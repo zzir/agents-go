@@ -53,7 +53,7 @@ function primaryArg(toolName: string, args: string): ArgBody {
       return { kind: 'markdown', text: parsed.plan };
     }
     if ((toolName === 'memory_write' || toolName === 'memory_append') && typeof parsed.text === 'string') {
-      // The approval card of an agent-scope write IS the review: scope, key,
+      // The approval card of a write that waits IS the review: scope, key,
       // and the text exactly as it would land.
       return { kind: 'memory', text: parsed.text, scope: typeof parsed.scope === 'string' && parsed.scope ? parsed.scope : 'session', key: typeof parsed.key === 'string' ? parsed.key : '', append: toolName === 'memory_append' };
     }

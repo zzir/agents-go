@@ -2548,12 +2548,12 @@ export interface paths {
         };
         /**
          * List memories
-         * @description Global memories and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
+         * @description Global memories, the caller's own, and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description global or agent */
+                    /** @description global, user or agent */
                     scope_kind?: string;
                     /** @description An agent id */
                     scope_id?: string;
@@ -2596,7 +2596,7 @@ export interface paths {
         put?: never;
         /**
          * Create memory
-         * @description Global memory is an admin's to write, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
+         * @description Global memory is an admin's to write, a user's memory that user's alone, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
          */
         post: {
             parameters: {
@@ -8373,8 +8373,8 @@ export interface components {
             metadata?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, agent or session; ScopeID the agent or session id,
-             *     empty for global.
+             * @description ScopeKind is global, user, agent or session; ScopeID the agent or session
+             *     id, empty for global, and for user the caller's own id or empty.
              */
             scope_kind?: string;
         };
@@ -9096,8 +9096,8 @@ export interface components {
             owner_id?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, agent or session; ScopeID names the agent or
-             *     session, empty for global.
+             * @description ScopeKind is global, user, agent or session; ScopeID names the user,
+             *     agent or session, empty for global.
              */
             scope_kind?: string;
             updated_at?: string;
@@ -9120,6 +9120,11 @@ export interface components {
              *     append over the session's memory.
              */
             memory_tools?: boolean;
+            /**
+             * @description UserWrite lets the model propose the memory of the person it works
+             *     with; each such write waits for that person's approval.
+             */
+            memory_user_write?: boolean;
         };
         /**
          * @description Prompt is what the last build put in front of the conversation; absent

@@ -149,7 +149,7 @@ func TestMemoryWriteRuleByScope(t *testing.T) {
 func TestMemoryValidationAndIdentity(t *testing.T) {
 	r, _, _ := newMemoryRig(t)
 	for _, bad := range []string{
-		`{"scope_kind":"user","key":"k","content":"x"}`,
+		`{"scope_kind":"team","key":"k","content":"x"}`,
 		`{"scope_kind":"agent","key":"k","content":"x"}`,
 		`{"scope_kind":"global","scope_id":"x","key":"k","content":"x"}`,
 		`{"scope_kind":"global","key":"../k","content":"x"}`,
@@ -252,5 +252,61 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 	}
 	if rows, _ := memories.ListScope(ctx, scopeOf(ac)); len(rows) != 0 {
 		t.Fatalf("the orphan survived the admin's delete")
+	}
+}
+
+// A user memory is its owner's alone: written with or without naming their
+// own id, and absent for everyone else, the admin included.
+func TestUserMemoryIsItsOwnersAlone(t *testing.T) {
+	r, _, _ := newMemoryRig(t)
+	body := func(id, key string) string {
+		return `{"scope_kind":"user","scope_id":"` + id + `","key":"` + key + `","content":"remember"}`
+	}
+	code, out := r.post(r.alice, body("", "language"))
+	if code != 201 || out["scope_id"] != r.aliceID {
+		t.Fatalf("alice writing her own: %d %v", code, out)
+	}
+	id, _ := out["id"].(string)
+	if code, out := r.post(r.alice, body(r.aliceID, "role")); code != 201 {
+		t.Fatalf("alice naming her own id: %d %v", code, out)
+	}
+	userRows := func(e *gin.Engine, query string) int {
+		t.Helper()
+		var rows []store.Memory
+		if err := json.Unmarshal(doJSON(t, e, http.MethodGet, "/memories"+query, "").Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, m := range rows {
+			if m.ScopeKind == store.MemoryScopeUser {
+				n++
+			}
+		}
+		return n
+	}
+	for name, e := range map[string]*gin.Engine{"bob": r.bob, "admin": r.admin} {
+		if code, _ := r.post(e, body(r.aliceID, "language")); code != 404 {
+			t.Fatalf("%s writing alice's memory: %d", name, code)
+		}
+		if w := doJSON(t, e, http.MethodGet, "/memories/"+id, ""); w.Code != 404 {
+			t.Fatalf("%s reading alice's memory: %d", name, w.Code)
+		}
+		if w := doJSON(t, e, http.MethodDelete, "/memories/"+id, ""); w.Code != 404 {
+			t.Fatalf("%s deleting alice's memory: %d", name, w.Code)
+		}
+		if n := userRows(e, ""); n != 0 {
+			t.Fatalf("%s lists %d user memories", name, n)
+		}
+	}
+	if n := userRows(r.alice, "?scope_kind=user"); n != 2 {
+		t.Fatalf("alice lists %d of her own, want 2", n)
+	}
+	// An edit that leaves scope_id out is still hers.
+	w := doJSON(t, r.alice, http.MethodPut, "/memories/"+id, `{"scope_kind":"user","key":"language","content":"new"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"content":"new"`) {
+		t.Fatalf("alice editing her own: %d %s", w.Code, w.Body.String())
+	}
+	if w := doJSON(t, r.alice, http.MethodDelete, "/memories/"+id, ""); w.Code != 204 {
+		t.Fatalf("alice deleting her own: %d %s", w.Code, w.Body.String())
 	}
 }

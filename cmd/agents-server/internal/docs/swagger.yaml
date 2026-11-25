@@ -872,8 +872,8 @@ components:
           type: string
         scope_kind:
           description: |-
-            ScopeKind is global, agent or session; ScopeID the agent or session id,
-            empty for global.
+            ScopeKind is global, user, agent or session; ScopeID the agent or session
+            id, empty for global, and for user the caller's own id or empty.
           type: string
       type: object
     handler.playgroundReq:
@@ -2048,8 +2048,8 @@ components:
           type: string
         scope_kind:
           description: |-
-            ScopeKind is global, agent or session; ScopeID names the agent or
-            session, empty for global.
+            ScopeKind is global, user, agent or session; ScopeID names the user,
+            agent or session, empty for global.
           type: string
         updated_at:
           type: string
@@ -2073,6 +2073,11 @@ components:
           description: |-
             Tools gives the agent's chat runs memory_list / read / search / write /
             append over the session's memory.
+          type: boolean
+        memory_user_write:
+          description: |-
+            UserWrite lets the model propose the memory of the person it works
+            with; each such write waits for that person's approval.
           type: boolean
       type: object
     store.PromptProfile:
@@ -4180,10 +4185,10 @@ paths:
       - mcp-servers
   /memories:
     get:
-      description: Global memories and the memories of agents visible to the caller.
-        Session memory is read under /sessions/{id}/memory.
+      description: Global memories, the caller's own, and the memories of agents visible
+        to the caller. Session memory is read under /sessions/{id}/memory.
       parameters:
-      - description: global or agent
+      - description: global, user or agent
         in: query
         name: scope_kind
         schema:
@@ -4220,8 +4225,9 @@ paths:
       tags:
       - memories
     post:
-      description: Global memory is an admin's to write, an agent's memory its editor's,
-        a session's its owner's. An existing key is replaced.
+      description: Global memory is an admin's to write, a user's memory that user's
+        alone, an agent's memory its editor's, a session's its owner's. An existing
+        key is replaced.
       requestBody:
         content:
           application/json:

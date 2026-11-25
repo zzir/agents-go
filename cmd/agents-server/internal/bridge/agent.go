@@ -423,7 +423,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// Every layer below is also MEASURED into result.Profile as it is added
 	// (see store.ContextProfile).
-	layerInstructions(ctx, deps, agent, ac, &result.Profile)
+	layerInstructions(ctx, deps, agent, ac, bc.ownerID, &result.Profile)
 
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
@@ -467,8 +467,9 @@ func splitApproveTools(names []string) (approveTools []string, approveCommands b
 }
 
 // layerInstructions wraps the agent's own instructions in the global system
-// prompt (invariant 67) and its memories, measuring each into the profile.
-func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, prof *store.PromptProfile) {
+// prompt (invariant 67) and the memories injected for ownerID's run, measuring
+// each into the profile.
+func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, ownerID string, prof *store.PromptProfile) {
 	prof.InstructionsChars = len(ac.Instructions)
 	if !ac.Behavior.OverrideSystemPrompt {
 		if global := deps.SettingReader.String(ctx, settings.KeySystemPrompt); global != "" {
@@ -476,7 +477,7 @@ func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent
 			prof.GlobalPromptChars = len(global)
 		}
 	}
-	memories, err := deps.Memories.ListInjectable(ctx, ac.ID)
+	memories, err := deps.Memories.ListInjectable(ctx, ac.ID, ownerID)
 	if err == nil && len(memories) > 0 {
 		block := buildMemoryBlock(memories)
 		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", block)
@@ -714,13 +715,25 @@ func ValidateAgentToolNames(ctx context.Context, mcpServers *store.McpServerStor
 	return nil
 }
 
+// buildMemoryBlock renders the injected memories: the person's own under a
+// heading that says whose they are, the global and agent rows under another.
 func buildMemoryBlock(memories []store.Memory) string {
-	var b strings.Builder
-	b.WriteString("## Memories\n")
+	var shared, own strings.Builder
 	for _, m := range memories {
-		fmt.Fprintf(&b, "- **%s**: %s\n", m.Key, m.Content)
+		b := &shared
+		if m.ScopeKind == store.MemoryScopeUser {
+			b = &own
+		}
+		fmt.Fprintf(b, "- **%s**: %s\n", m.Key, m.Content)
 	}
-	return b.String()
+	var blocks []string
+	if shared.Len() > 0 {
+		blocks = append(blocks, "## Memories\n"+shared.String())
+	}
+	if own.Len() > 0 {
+		blocks = append(blocks, "## About this user\n"+own.String())
+	}
+	return strings.Join(blocks, "\n")
 }
 
 // Provider selection lives in internal/providers/registry.go; nothing here

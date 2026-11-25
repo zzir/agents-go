@@ -25,14 +25,18 @@ func (r *Runner) memoryTools(ctx context.Context, ownerID string, built *BuildRe
 			return rm, memory.Scope{Kind: store.MemoryScopeSession, ID: sid}, nil
 		case store.MemoryScopeAgent:
 			return rm, memory.Scope{Kind: store.MemoryScopeAgent, ID: built.Config.ID}, nil
+		case store.MemoryScopeUser:
+			return rm, memory.Scope{Kind: store.MemoryScopeUser, ID: ownerID}, nil
 		}
 		return nil, memory.Scope{}, fmt.Errorf("memory: no scope %q", spec.Name)
 	}
 	return memory.Tools(specs, resolve)
 }
 
-// memoryScopes is what the model may reach: the session, then the agent when
-// the config allows it and the owner may edit it (decisions §5.29), after approval.
+// memoryScopes is what the model may reach: the session; the agent, written
+// when the config allows it and the owner may edit it (decisions §5.29); and
+// the owner's own memory when the config allows that. A write outside the
+// session waits for approval.
 func memoryScopes(built *BuildResult, ownerID string, admin bool) []memory.ScopeSpec {
 	session := store.MemoryPolicies[store.MemoryScopeSession]
 	agentP := store.MemoryPolicies[store.MemoryScopeAgent]
@@ -54,5 +58,15 @@ func memoryScopes(built *BuildResult, ownerID string, admin bool) []memory.Scope
 	default:
 		agent.Describe += " Read-only here: the agent's settings do not let you write it."
 	}
-	return append(specs, agent)
+	specs = append(specs, agent)
+	// Unlisted rather than read-only when off: the instructions already carry it.
+	if built.Config.Memory.UserWrite && ownerID != "" {
+		userP := store.MemoryPolicies[store.MemoryScopeUser]
+		specs = append(specs, memory.ScopeSpec{
+			Name: store.MemoryScopeUser, Writable: true, Approve: true,
+			MaxBytes: userP.MaxBytes, MaxKeys: userP.MaxKeys,
+			Describe: "what any agent should know about the person you are working with, in every future conversation; short, durable facts.",
+		})
+	}
+	return specs
 }

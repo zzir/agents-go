@@ -3,6 +3,7 @@ package store
 // The memory scope kinds, and who wrote a row.
 const (
 	MemoryScopeGlobal  = "global"
+	MemoryScopeUser    = "user"
 	MemoryScopeAgent   = "agent"
 	MemoryScopeSession = "session"
 
@@ -28,6 +29,7 @@ const (
 // Who may write a scope over the API.
 const (
 	MemoryWriteAdmin        = "admin"
+	MemoryWriteSelf         = "self"
 	MemoryWriteAgentEditor  = "agent_editor"
 	MemoryWriteSessionOwner = "session_owner"
 )
@@ -44,6 +46,7 @@ type MemoryPolicy struct {
 // MemoryPolicies is the matrix by scope kind; a kind it lacks is no scope.
 var MemoryPolicies = map[string]MemoryPolicy{
 	MemoryScopeGlobal:  {Write: MemoryWriteAdmin, MaxBytes: 8 << 10, MaxKeys: 64},
+	MemoryScopeUser:    {Write: MemoryWriteSelf, MaxBytes: 8 << 10, MaxKeys: 64},
 	MemoryScopeAgent:   {Write: MemoryWriteAgentEditor, MaxBytes: 8 << 10, MaxKeys: 64},
 	MemoryScopeSession: {Write: MemoryWriteSessionOwner, MaxBytes: 1_000_000, MaxKeys: 100},
 }

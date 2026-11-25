@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,39 +24,53 @@ func keysOf(rows []Memory) string {
 	return strings.Join(keys, ",")
 }
 
-// What an agent's instructions carry is an allow-list of scopes: global and
-// its own agent rows, never a session's.
+// What an agent's instructions carry is an allow-list of scopes: global, the
+// run owner's own and the agent's rows, never a session's or another person's.
 func TestMemoryInjectableIsAnAllowList(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
 	s := NewMemoryStore(db)
 	a1, a2 := NewID(), NewID()
+	alice, bob := NewID(), NewID()
 	for _, m := range []*Memory{
 		mem(MemoryScopeGlobal, "", "", "g", "global"),
 		mem(MemoryScopeAgent, a1, "", "mine", "a1"),
 		mem(MemoryScopeAgent, a2, "", "other", "a2"),
+		mem(MemoryScopeUser, alice, "", "alice", "hers"),
+		mem(MemoryScopeUser, bob, "", "bob", "his"),
 		mem(MemoryScopeSession, NewID(), "gen", "notes.md", "session"),
 	} {
 		if err := s.Upsert(ctx, m, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rows, err := s.ListInjectable(ctx, a1)
-	if err != nil {
-		t.Fatal(err)
+	injected := func(agentID, ownerID string) string {
+		t.Helper()
+		rows, err := s.ListInjectable(ctx, agentID, ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := strings.Split(keysOf(rows), ",")
+		slices.Sort(keys)
+		return strings.Join(keys, ",")
 	}
-	if got := keysOf(rows); got != "agent:mine,global:g" && got != "global:g,agent:mine" {
-		t.Fatalf("injectable = %s", got)
+	if got := injected(a1, alice); got != "agent:mine,global:g,user:alice" {
+		t.Fatalf("alice on a1 = %s", got)
 	}
-	rows, _ = s.ListInjectable(ctx, "")
-	if keysOf(rows) != "global:g" {
-		t.Fatalf("no agent: %s", keysOf(rows))
+	if got := injected(a1, ""); got != "agent:mine,global:g" {
+		t.Fatalf("no owner: %s", got)
+	}
+	if got := injected("", bob); got != "global:g,user:bob" {
+		t.Fatalf("no agent: %s", got)
+	}
+	if got := injected("", ""); got != "global:g" {
+		t.Fatalf("neither: %s", got)
 	}
 }
 
-// The configuration listing follows agent visibility: a member sees global
-// rows and the rows of agents they can see; an admin sees every agent's;
-// session rows appear for nobody.
+// The listing follows agent visibility: a member sees global rows and the rows
+// of agents they can see; an admin sees every agent's; a person's own rows
+// appear for that person alone, and session rows for nobody.
 func TestMemoryListConfigFollowsAgentVisibility(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
@@ -75,13 +90,15 @@ func TestMemoryListConfigFollowsAgentVisibility(t *testing.T) {
 		mem(MemoryScopeAgent, shared.ID, "", "s", "x"),
 		mem(MemoryScopeAgent, mineA.ID, "", "a", "x"),
 		mem(MemoryScopeAgent, mineB.ID, "", "b", "x"),
+		mem(MemoryScopeUser, alice, "", "ua", "x"),
+		mem(MemoryScopeUser, bob, "", "ub", "x"),
 		mem(MemoryScopeSession, NewID(), "gen", "n", "x"),
 	} {
 		if err := s.Upsert(ctx, m, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]int{"alice": 3, "bob": 3, "admin": 4}
+	want := map[string]int{"alice": 4, "bob": 4, "admin": 4}
 	for who, n := range want {
 		caller, admin := alice, false
 		switch who {
@@ -101,7 +118,13 @@ func TestMemoryListConfigFollowsAgentVisibility(t *testing.T) {
 			if r.ScopeKind == MemoryScopeSession {
 				t.Fatalf("%s sees a session memory", who)
 			}
+			if r.ScopeKind == MemoryScopeUser && r.ScopeID != caller {
+				t.Fatalf("%s sees another person's memory %q", who, r.Key)
+			}
 		}
+	}
+	if rows, _ := s.ListConfig(ctx, alice, false, MemoryScopeUser, ""); keysOf(rows) != "user:ua" {
+		t.Fatalf("alice narrowed to her own sees %s", keysOf(rows))
 	}
 	rows, _ := s.ListConfig(ctx, bob, false, MemoryScopeAgent, mineA.ID)
 	if len(rows) != 0 {
@@ -163,7 +186,7 @@ func TestMemoryUpsertAppendAndLimits(t *testing.T) {
 	if err := s.Upsert(ctx, mem(MemoryScopeAgent, agent, "", "one-too-many", "v"), nil); !errors.Is(err, ErrMemoryLimit) {
 		t.Fatalf("over the key limit: %v", err)
 	}
-	if err := s.Upsert(ctx, mem("user", "u", "", "k", "v"), nil); !errors.Is(err, ErrMemoryScope) {
+	if err := s.Upsert(ctx, mem("team", "t", "", "k", "v"), nil); !errors.Is(err, ErrMemoryScope) {
 		t.Fatalf("an unknown kind: %v", err)
 	}
 	guardErr := errors.New("guarded")
@@ -292,6 +315,19 @@ func TestRunMemoryWritesAsTheModel(t *testing.T) {
 	}
 	if err := NewRunMemory(db, memories, bob, false).Write(ctx, agentScope, "k", "v2"); err != nil {
 		t.Fatalf("the owner may: %v", err)
+	}
+	// The user scope is the run owner's, whatever id the call names.
+	if err := rm.Write(ctx, memoryScopeOf(MemoryScopeUser, bob), "role", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := memories.GetByKey(ctx, MemoryScope{Kind: MemoryScopeUser, ID: alice}, "role"); err != nil || row.WrittenBy != MemoryWrittenByModel || row.OwnerID != alice {
+		t.Fatalf("alice's row = %+v, %v", row, err)
+	}
+	if _, err := memories.GetByKey(ctx, MemoryScope{Kind: MemoryScopeUser, ID: bob}, "role"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the write reached bob's memory: %v", err)
+	}
+	if err := NewRunMemory(db, memories, "", false).Write(ctx, memoryScopeOf(MemoryScopeUser, ""), "k", "v"); !errors.Is(err, ErrMemoryScope) {
+		t.Fatalf("a run with no owner has no user memory: %v", err)
 	}
 }
 

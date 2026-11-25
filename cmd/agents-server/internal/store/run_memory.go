@@ -11,8 +11,8 @@ import (
 )
 
 // RunMemory implements memory.Store for a run: session memory under the
-// session's generation, agent memory under the agent's edit rule, every
-// write stamped as the model's on the session owner's behalf.
+// session's generation, the owner's own, agent memory under the agent's edit
+// rule, every write stamped as the model's on the session owner's behalf.
 type RunMemory struct {
 	db       *bun.DB
 	memories *MemoryStore
@@ -27,9 +27,15 @@ func NewRunMemory(db *bun.DB, memories *MemoryStore, ownerID string, admin bool)
 
 var _ memory.Store = (*RunMemory)(nil)
 
-// scope maps the SDK scope to rows: a session's current generation, or an agent.
+// scope maps the SDK scope to rows: a session's current generation, the run
+// owner's own memory whatever id the call names, or an agent.
 func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, error) {
 	switch sc.Kind {
+	case MemoryScopeUser:
+		if rm.ownerID == "" {
+			return MemoryScope{}, fmt.Errorf("%w: the run has no owner", ErrMemoryScope)
+		}
+		return MemoryScope{Kind: MemoryScopeUser, ID: rm.ownerID}, nil
 	case MemoryScopeSession:
 		ref, err := RefFor(ctx, rm.db, sc.ID)
 		if err != nil {

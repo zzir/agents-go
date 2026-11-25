@@ -34,9 +34,10 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
   // When set, "" is offered as a real option under this label (e.g. a global
   // scope); when unset, "" only renders as the placeholder.
   emptyLabel?: string;
-  // One more choice after the agents, under a divider: a value no agent
-  // carries (the memories of deleted agents).
-  extra?: { value: string; label: string };
+  // Choices no agent carries: a `top` one sits with the empty option (your
+  // own memory), the others after the agents under a divider (the memories
+  // of deleted agents).
+  extra?: { value: string; label: string; top?: boolean }[];
   ariaLabel?: string;
   size?: 'small' | 'medium' | 'large';
   block?: boolean;
@@ -45,8 +46,12 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
   const selected = agents.find(a => String(a.id) === value);
   const colliding = collidingNames(agents);
   const label = selected ? labelOf(selected)
-    : extra && value === extra.value ? extra.label
-    : (value === '' && emptyLabel) || placeholder;
+    : extra?.find(e => e.value === value)?.label
+    ?? ((value === '' && emptyLabel) || placeholder);
+  const fixed = (top: boolean) => (extra || []).filter(e => !!e.top === top).map(e => (
+    <ActionList.Item key={e.value} selected={value === e.value} onSelect={() => onChange(e.value)}>{e.label}</ActionList.Item>
+  ));
+  const after = fixed(false);
   return (
     <ActionMenu>
       <ActionMenu.Button aria-label={ariaLabel} size={size} block={block} className={className}
@@ -58,6 +63,7 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
           {emptyLabel && (
             <ActionList.Item selected={value === ''} onSelect={() => onChange('')}>{emptyLabel}</ActionList.Item>
           )}
+          {fixed(true)}
           {agents.map(a => (
             <ActionList.Item key={a.id} selected={String(a.id) === value} onSelect={() => onChange(String(a.id))}>
               <ActionList.LeadingVisual>
@@ -69,10 +75,10 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
               )}
             </ActionList.Item>
           ))}
-          {extra && (
+          {after.length > 0 && (
             <>
               <ActionList.Divider />
-              <ActionList.Item selected={value === extra.value} onSelect={() => onChange(extra.value)}>{extra.label}</ActionList.Item>
+              {after}
             </>
           )}
         </ActionList>

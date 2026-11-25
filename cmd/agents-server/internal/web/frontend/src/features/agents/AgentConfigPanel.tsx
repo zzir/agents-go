@@ -36,7 +36,7 @@ export const CONFIG_GROUPS: Record<string, string[]> = {
   session: ['history_limit'],
   approval: ['approval_mode', 'approve_tools'],
   compaction: ['compaction_enabled', 'compaction_threshold_tokens', 'compaction_window', 'compaction_model', 'compaction_prompt', 'compaction_mode'],
-  memory: ['memory_tools', 'memory_agent_write', 'history_tools'],
+  memory: ['memory_tools', 'memory_agent_write', 'memory_user_write', 'history_tools'],
 };
 
 // The spellings the server reads as "feed the bad tool name back to the
@@ -216,6 +216,7 @@ interface AgentFormData {
   compaction_mode: string;
   memory_tools: boolean;
   memory_agent_write: boolean;
+  memory_user_write: boolean;
   history_tools: boolean;
   handoffs?: string[];
   tools?: string[];
@@ -307,7 +308,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', thinking_mode: '', thinking_binding: true, workflow_authoring: false, checklist: false, background_commands: false, subagents: true, vision: false, override_system_prompt: false,
       compaction_enabled: false, compaction_threshold_tokens: '',
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
-      memory_tools: false, memory_agent_write: false, history_tools: false,
+      memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
       ...stored,
       ...initialApproval(stored as { approval_mode?: string; approve_tools?: string[] }),
     };
@@ -674,8 +675,12 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         <ToggleRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
           description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'memory_write and friends: notes that survive compaction, in the Context panel.'} />
         {(resetImplied || form.memory_tools) && (
-          <ToggleRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
-            description="Each such write waits for your approval, then reaches every session with this agent." />
+          <>
+            <ToggleRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
+              description="Each such write waits for your approval, then reaches every session with this agent." />
+            <ToggleRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
+              description="Each such write waits for the person's approval, then reaches all their sessions, with any agent." />
+          </>
         )}
         <ToggleRow label="History tools" checked={resetImplied || form.history_tools || false} disabled={resetImplied} onChange={v => set('history_tools', v)}
           description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'history_search and history_read find turns compaction folded away.'} />

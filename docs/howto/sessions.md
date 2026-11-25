@@ -281,8 +281,8 @@ for approval like any approval-gated tool ([Human in the loop](human_in_the_loop
 a read-only scope answers a write with a refusal the model can read.
 `memory.Snapshot` renders a scope as one text, which is what a context reset
 carries over. A `memory.Resolver` opens the store per call for a host whose
-scopes are known only then; the workbench binds the session and the agent
-that way, with the rules in `store.MemoryPolicies`
+scopes are known only then; the workbench binds the session, the agent and
+the person that way, with the rules in `store.MemoryPolicies`
 ([protocol](../reference/protocol.md#memories--apiv1memories)). A memory is
 never sent to the model on its own: it is read through the tools, so the
 context stays the log's projection

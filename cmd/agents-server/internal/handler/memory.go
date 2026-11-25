@@ -15,7 +15,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// MemoryHandler serves memories: the configuration scopes under /memories, a
+// MemoryHandler serves memories: the injected scopes under /memories, a
 // session's own under /sessions/:id/memory; the rules are store.MemoryPolicies
 // (invariant 64).
 type MemoryHandler struct {
@@ -32,8 +32,8 @@ func NewMemoryHandler(memories *store.MemoryStore, sessions *store.SessionStore,
 
 // memoryReq is the request body for Create and Update.
 type memoryReq struct {
-	// ScopeKind is global, agent or session; ScopeID the agent or session id,
-	// empty for global.
+	// ScopeKind is global, user, agent or session; ScopeID the agent or session
+	// id, empty for global, and for user the caller's own id or empty.
 	ScopeKind string `json:"scope_kind"`
 	ScopeID   string `json:"scope_id"`
 	// Key is unique within the scope; path-like, at most 200 characters.
@@ -42,10 +42,23 @@ type memoryReq struct {
 	Metadata string `json:"metadata"`
 }
 
+// bind reads and validates the body; a user memory with no scope_id is the caller's.
+func (h *MemoryHandler) bind(c *gin.Context) (memoryReq, error) {
+	var req memoryReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return req, badRequest(err.Error())
+	}
+	if req.ScopeKind == store.MemoryScopeUser && req.ScopeID == "" {
+		u, _ := server.CurrentUser(c)
+		req.ScopeID = u.ID
+	}
+	return req, req.validate()
+}
+
 func (r *memoryReq) validate() error {
 	policy, ok := store.MemoryPolicies[r.ScopeKind]
 	if !ok {
-		return badRequest("scope_kind must be global, agent or session")
+		return badRequest("scope_kind must be global, user, agent or session")
 	}
 	if r.ScopeKind == store.MemoryScopeGlobal && r.ScopeID != "" {
 		return badRequest("a global memory has no scope_id")
@@ -68,10 +81,10 @@ func (r *memoryReq) validate() error {
 // List responds with the configuration memories the caller may see.
 //
 //	@Summary		List memories
-//	@Description	Global memories and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
+//	@Description	Global memories, the caller's own, and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
 //	@Tags			memories
 //	@Produce		json
-//	@Param			scope_kind	query		string	false	"global or agent"
+//	@Param			scope_kind	query		string	false	"global, user or agent"
 //	@Param			scope_id	query		string	false	"An agent id"
 //	@Success		200			{array}		store.Memory
 //	@Failure		400			{object}	ErrorResponse
@@ -95,7 +108,7 @@ func (h *MemoryHandler) List(c *gin.Context) error {
 // Create writes a memory under its scope and key, replacing one that exists.
 //
 //	@Summary		Create memory
-//	@Description	Global memory is an admin's to write, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
+//	@Description	Global memory is an admin's to write, a user's memory that user's alone, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
 //	@Tags			memories
 //	@Accept			json
 //	@Produce		json
@@ -108,11 +121,8 @@ func (h *MemoryHandler) List(c *gin.Context) error {
 //	@Security		BearerAuth
 //	@Router			/memories [post]
 func (h *MemoryHandler) Create(c *gin.Context) error {
-	var req memoryReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		return badRequest(err.Error())
-	}
-	if err := req.validate(); err != nil {
+	req, err := h.bind(c)
+	if err != nil {
 		return err
 	}
 	m, err := h.writable(c, req)
@@ -171,11 +181,8 @@ func (h *MemoryHandler) Update(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	var req memoryReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		return badRequest(err.Error())
-	}
-	if err := req.validate(); err != nil {
+	req, err := h.bind(c)
+	if err != nil {
 		return err
 	}
 	if req.ScopeKind != prev.ScopeKind || req.ScopeID != prev.ScopeID || req.Key != prev.Key {
@@ -307,6 +314,10 @@ func (h *MemoryHandler) writable(c *gin.Context, req memoryReq) (*store.Memory, 
 		if u.Role != store.RoleAdmin {
 			return nil, forbidden("only an admin writes global memory")
 		}
+	case store.MemoryWriteSelf:
+		if req.ScopeID != u.ID {
+			return nil, errNotFound
+		}
 	case store.MemoryWriteAgentEditor:
 		ac, err := h.agents.Get(ctx, req.ScopeID)
 		if err != nil {
@@ -344,6 +355,10 @@ func (h *MemoryHandler) readable(c *gin.Context, m *store.Memory) error {
 		return errNotFound
 	}
 	switch m.ScopeKind {
+	case store.MemoryScopeUser:
+		if m.ScopeID != u.ID {
+			return errNotFound
+		}
 	case store.MemoryScopeAgent:
 		ac, err := h.agents.Get(ctx, m.ScopeID)
 		if err != nil {

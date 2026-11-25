@@ -45,15 +45,17 @@ func NewMemoryStore(db *bun.DB) *MemoryStore {
 	return &MemoryStore{CrudStore: NewCrudStore[Memory](db, "memory"), db: db}
 }
 
-// ListInjectable returns what an agent's instructions carry: global memory
-// and the agent's own — an allow-list, never "all but session".
-func (s *MemoryStore) ListInjectable(ctx context.Context, agentConfigID string) ([]Memory, error) {
+// ListInjectable returns what an agent's instructions carry on one person's
+// run: global memory, that person's own and the agent's — an allow-list, never
+// "all but session". An empty id leaves its scope out.
+func (s *MemoryStore) ListInjectable(ctx context.Context, agentConfigID, ownerID string) ([]Memory, error) {
 	var memories []Memory
-	q := s.db.NewSelect().Model(&memories)
+	q := s.db.NewSelect().Model(&memories).Where("mem.scope_kind = ?", MemoryScopeGlobal)
+	if ownerID != "" {
+		q = q.WhereOr("(mem.scope_kind = ? AND mem.scope_id = ?)", MemoryScopeUser, ownerID)
+	}
 	if agentConfigID != "" {
-		q = q.Where("(mem.scope_kind = ? OR (mem.scope_kind = ? AND mem.scope_id = ?))", MemoryScopeGlobal, MemoryScopeAgent, agentConfigID)
-	} else {
-		q = q.Where("mem.scope_kind = ?", MemoryScopeGlobal)
+		q = q.WhereOr("(mem.scope_kind = ? AND mem.scope_id = ?)", MemoryScopeAgent, agentConfigID)
 	}
 	if err := q.OrderExpr("mem.updated_at DESC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing memories for agent: %w", err)
@@ -61,12 +63,13 @@ func (s *MemoryStore) ListInjectable(ctx context.Context, agentConfigID string) 
 	return memories, nil
 }
 
-// ListConfig lists the configuration memories the caller may see (global
-// rows, and the rows of visible agents), narrowed by kind and scopeID.
+// ListConfig lists the injected memories the caller may see (global rows, the
+// caller's own, and the rows of visible agents), narrowed by kind and scopeID.
 func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin bool, kind, scopeID string) ([]Memory, error) {
 	var memories []Memory
 	q := s.db.NewSelect().Model(&memories).
-		Where("mem.scope_kind IN (?, ?)", MemoryScopeGlobal, MemoryScopeAgent)
+		Where("(mem.scope_kind IN (?, ?) OR (mem.scope_kind = ? AND mem.scope_id = ?))",
+			MemoryScopeGlobal, MemoryScopeAgent, MemoryScopeUser, callerID)
 	if kind != "" {
 		q = q.Where("mem.scope_kind = ?", kind)
 	}
@@ -77,7 +80,7 @@ func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin boo
 		// scope_id is text and the agent id a uuid: PostgreSQL needs the cast.
 		visible := s.db.NewSelect().Model((*AgentConfig)(nil)).ColumnExpr("CAST(id AS TEXT)").
 			Where("scope = ? OR owner_id = ?", ScopeGlobal, callerID)
-		q = q.Where("(mem.scope_kind = ? OR mem.scope_id IN (?))", MemoryScopeGlobal, visible)
+		q = q.Where("(mem.scope_kind <> ? OR mem.scope_id IN (?))", MemoryScopeAgent, visible)
 	}
 	if err := q.OrderExpr("mem.updated_at DESC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing memories: %w", err)

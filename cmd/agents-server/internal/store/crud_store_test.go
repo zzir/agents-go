@@ -108,7 +108,7 @@ func TestMemoryStoreListInjectable(t *testing.T) {
 	}
 
 	// agent-1 reads global + its own, never agent-2's.
-	got, err := s.ListInjectable(ctx, id("agent-1"))
+	got, err := s.ListInjectable(ctx, id("agent-1"), "")
 	if err != nil {
 		t.Fatalf("list for agent: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestMemoryStoreListInjectable(t *testing.T) {
 	}
 
 	// No agent reads only global memories.
-	globalOnly, err := s.ListInjectable(ctx, "")
+	globalOnly, err := s.ListInjectable(ctx, "", "")
 	if err != nil {
 		t.Fatalf("list global: %v", err)
 	}

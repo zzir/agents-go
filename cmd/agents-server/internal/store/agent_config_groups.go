@@ -252,6 +252,9 @@ type MemoryGroup struct {
 	// AgentWrite lets the model propose agent memory as well; each such
 	// write waits for the user's approval.
 	AgentWrite bool `json:"memory_agent_write,omitempty"`
+	// UserWrite lets the model propose the memory of the person it works
+	// with; each such write waits for that person's approval.
+	UserWrite bool `json:"memory_user_write,omitempty"`
 	// HistoryTools gives history_search and history_read over the session,
 	// folded history included.
 	HistoryTools bool `json:"history_tools,omitempty"`

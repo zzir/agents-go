@@ -137,8 +137,8 @@ reading or running one does not.
 **Host configuration** — sandboxes (test and container routes included),
 settings, guardrails, global memory — is read by everyone and written by
 admins: a member's `POST`/`PUT`/`DELETE` is `403`. An agent's memory follows
-the agent's edit rule and a session's memory is its owner's
-([Memories](#memories--apiv1memories)). Using configuration is not writing
+the agent's edit rule; a user's memory and a session's are their owner's
+alone, not the admin's ([Memories](#memories--apiv1memories)). Using configuration is not writing
 it: a member runs any agent, workflow or sandbox they can see, in their own
 session, approving their own tool calls.
 
@@ -696,18 +696,23 @@ no longer resolves fails the agent build rather than silently skipping
 ### Memories — `/api/v1/memories`
 
 A memory is one text under a **scope**: `global` (every agent reads it with
-every request), `agent` (that agent reads it), or `session` (the model's own
+every request), `user` (every agent reads it on that person's requests),
+`agent` (that agent reads it), or `session` (the model's own
 working notes for one session, never injected, read back on demand and
 carried into a context reset). `POST` is an upsert by scope and key; `PUT`
 changes content and metadata only, the identity must match. Who writes:
 [Authorization](#authorization) says who, and the model's part is the same
 table ([invariant 64](../explanation/workbench-invariants.md)). `GET /memories`
-lists the global and agent scopes (`scope_kind` and `scope_id` narrow);
-session memory is read under `/sessions/:id/memory`. Deleting an agent
+lists the global and agent scopes and the caller's own `user` rows
+(`scope_kind` and `scope_id` narrow);
+session memory is read under `/sessions/:id/memory`. A `user` memory's
+`scope_id` is the caller's id: left out it is filled in, and another
+person's is `404`
+([invariant 112](../explanation/workbench-invariants.md)). Deleting an agent
 deletes its memory with it; a row whose agent is already gone is listed to
 the admin, who alone may delete it, and edited by nobody. `written_by` says
 whether a person or the model wrote a row: the model writes session memory
-freely and agent memory only through an approved `memory_write`.
+freely, and agent or user memory only through an approved `memory_write`.
 
 ### Sandboxes — `/api/v1/sandboxes`
 

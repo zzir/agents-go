@@ -9,8 +9,9 @@ import { useApi, useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 
-// A configuration memory: global (every agent reads it) or an agent's. A
-// session's own memory lives with the session, in the Context panel.
+// An injected memory: global (every agent reads it), personal (every agent
+// reads it on your requests) or an agent's. A session's own memory lives with
+// the session, in the Context panel.
 interface Memory {
   id: string;
   scope_kind: string;
@@ -59,11 +60,12 @@ function MemoryForm({ initial, locked, onSave, onCancel, onDelete, saving, agent
       {fc(
         'Scope',
         <Select block value={form.scope_kind} disabled={locked}
-          onChange={e => setForm(prev => ({ ...prev, scope_kind: e.target.value, scope_id: e.target.value === 'global' ? '' : prev.scope_id }))}>
+          onChange={e => setForm(prev => ({ ...prev, scope_kind: e.target.value, scope_id: e.target.value === 'agent' ? prev.scope_id : '' }))}>
           <Select.Option value="global">Global — every agent</Select.Option>
+          <Select.Option value="user">Personal — every agent, only for you</Select.Option>
           <Select.Option value="agent">One agent</Select.Option>
         </Select>,
-        'Global memory is an admin\'s to write; an agent\'s memory is its editor\'s',
+        'Global is an admin\'s to write, personal yours alone, an agent\'s its editor\'s',
       )}
       {form.scope_kind === 'agent' && fc(
         'Agent',
@@ -105,8 +107,11 @@ function MemoryForm({ initial, locked, onSave, onCancel, onDelete, saving, agent
 // The picker value for the rows of agents since deleted, offered only while
 // any exist, for the admin to clear; no agent id looks like it.
 const DELETED = 'deleted';
+// The picker value for the caller's own memory, on offer even while empty.
+const PERSONAL = 'user';
 
-// The list shows one scope at a time: global (the default), or one agent's.
+// The list shows one scope at a time: global (the default), the caller's own,
+// or one agent's.
 export function MemoryPanel() {
   const { items: memories, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<Memory, MemoryFormData>(api.memories, 'memories');
@@ -118,21 +123,22 @@ export function MemoryPanel() {
   // Only an agent with a memory is on offer: one without would be an empty view.
   const withMemory = (agents || []).filter(a => memories.some(m => m.scope_kind === 'agent' && m.scope_id === a.id));
   // A scope that emptied (its last row deleted, its agent gone) falls back to global.
-  const listed = scope === DELETED ? orphans.length > 0 : withMemory.some(a => a.id === scope);
+  const listed = scope === PERSONAL || (scope === DELETED ? orphans.length > 0 : withMemory.some(a => a.id === scope));
   const view = scope && !listed ? '' : scope;
   const rows = view === '' ? memories.filter(m => m.scope_kind === 'global')
+    : view === PERSONAL ? memories.filter(m => m.scope_kind === 'user')
     : view === DELETED ? orphans
     : memories.filter(m => m.scope_kind === 'agent' && m.scope_id === view);
 
   const toForm = (m: Memory): MemoryFormData => ({ scope_kind: m.scope_kind, scope_id: m.scope_id || '', key: m.key, content: m.content, metadata: m.metadata || '' });
-  // A new memory lands in the scope on view.
-  const fresh: MemoryFormData = view && view !== DELETED
-    ? { scope_kind: 'agent', scope_id: view, key: '', content: '', metadata: '' }
+  // A new memory lands in the scope on view; the server names a personal one's owner.
+  const fresh: MemoryFormData = view === PERSONAL ? { scope_kind: 'user', scope_id: '', key: '', content: '', metadata: '' }
+    : view && view !== DELETED ? { scope_kind: 'agent', scope_id: view, key: '', content: '', metadata: '' }
     : { scope_kind: 'global', scope_id: '', key: '', content: '', metadata: '' };
 
   // A saved memory is shown where it landed, whichever scope was on view.
   const saveAndShow = async (f: MemoryFormData) => {
-    if (await save(f)) setScope(f.scope_kind === 'agent' ? f.scope_id : '');
+    if (await save(f)) setScope(f.scope_kind === 'agent' ? f.scope_id : f.scope_kind === 'user' ? PERSONAL : '');
   };
 
   const form = adding ? <MemoryForm key="add" initial={fresh} saving={saving} onSave={saveAndShow} onCancel={cancel} agents={agents} />
@@ -141,13 +147,18 @@ export function MemoryPanel() {
 
   const filter = (
     <AgentPicker size="small" ariaLabel="Scope" agents={withMemory} value={view} onChange={setScope} emptyLabel="Global"
-      extra={orphans.length ? { value: DELETED, label: `Deleted agents (${orphans.length})` } : undefined} />
+      extra={[
+        { value: PERSONAL, label: 'Personal', top: true },
+        ...(orphans.length ? [{ value: DELETED, label: `Deleted agents (${orphans.length})` }] : []),
+      ]} />
   );
 
   return (
     <CrudPanel title="Memory" filter={filter} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} noun="memories" isEmpty={rows.length === 0}
-      empty="No global memories yet."
-      emptyHint="A memory is text an agent reads with every request. What the model writes for itself during a session is in its Context panel.">
+      empty={view === PERSONAL ? 'No personal memories yet.' : 'No global memories yet.'}
+      emptyHint={view === PERSONAL
+        ? 'Text every agent reads with your requests and nobody else\'s: who you are, how you like to work.'
+        : 'A memory is text an agent reads with every request. What the model writes for itself during a session is in its Context panel.'}>
       {rows.map(m => (
         <ResourceRow key={m.id}
           title={m.key}

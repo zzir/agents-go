@@ -272,14 +272,14 @@ type Skill struct {
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
 }
 
-// Memory is one remembered text, keyed within its scope (global, agent or
-// session); the rules per scope are MemoryPolicies.
+// Memory is one remembered text, keyed within its scope (global, user, agent
+// or session); the rules per scope are MemoryPolicies.
 type Memory struct {
 	bun.BaseModel `bun:"table:memories,alias:mem"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
-	// ScopeKind is global, agent or session; ScopeID names the agent or
-	// session, empty for global.
+	// ScopeKind is global, user, agent or session; ScopeID names the user,
+	// agent or session, empty for global.
 	ScopeKind string `bun:"scope_kind,notnull" json:"scope_kind"`
 	ScopeID   string `bun:"scope_id,notnull"   json:"scope_id,omitempty"`
 	// Gen is the session generation a session memory belongs to; empty otherwise.

@@ -2644,3 +2644,29 @@ that waited and was never recorded is made up again at the next start, where
 it folds into the one still waiting or is refused as a replay.
 
 Rules: [invariant 111](workbench-invariants.md)
+
+### 5.123 A person's memory is a scope of its own
+
+Decided 2026-11-18 (workbench invariant 112).
+
+**Decision.** `user` is a fourth memory scope, keyed by the person: injected
+into every agent's instructions on that person's runs, under a heading of its
+own, and read and written over the API by them alone. The model proposes it
+through the approval gate agent memory uses (§5.62), where the agent sets
+`memory_user_write`, off by default.
+
+**Rejected.** Agent memory for it: it is per agent, and on a shared agent it
+reaches every user and is its editor's to write. Global memory: the admin's to
+write, and everyone's to read. A table of its own: the scope key already
+separates the rows (§5.62). The model's writes wherever the memory tools are:
+a reset mode turns those on, so the scope would arrive as a default with no
+measured gain (§5.82). A read-only listing in the tools while the switch is
+off: the instructions already carry the rows. The admin reading a member's: a
+session's memory is not the admin's either.
+
+**Cost accepted.** A second switch beside `memory_agent_write`. The rows are
+injected in full, as global and agent memory are, up to the scope's 64 keys of
+8 KiB each. A proposal in a turn nobody watches parks the session on its
+approval, and a trigger's deliveries wait behind it (§5.121).
+
+Rules: [invariant 64](workbench-invariants.md), [invariant 112](workbench-invariants.md)

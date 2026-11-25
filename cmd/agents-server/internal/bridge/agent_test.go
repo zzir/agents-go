@@ -175,7 +175,7 @@ func TestBuildFullAgentOverridesSystemPrompt(t *testing.T) {
 			agent.Instructions = agents.StaticInstructions(ac.Instructions)
 		}
 		var prof store.PromptProfile
-		layerInstructions(ctx, deps, agent, ac, &prof)
+		layerInstructions(ctx, deps, agent, ac, "", &prof)
 		return resolve(agent), prof
 	}
 	if text, prof := layer(&store.AgentConfig{Name: "inherits", Instructions: "Be brief."}); text != "Global rules.\n\nBe brief." || prof.GlobalPromptChars != len("Global rules.") {
