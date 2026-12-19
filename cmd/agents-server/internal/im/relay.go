@@ -29,14 +29,14 @@ func (s *Service) connected(a *store.IMAccount) *slack.Client {
 func permitsPeer(a, b *store.IMAccount, channel, user string) bool {
 	return a.ID != b.ID && a.TeamID != "" && a.TeamID == b.TeamID && b.Enabled && b.Verified &&
 		slices.Contains(b.Peers, a.ID) && (len(b.Channels) == 0 || slices.Contains(b.Channels, channel)) &&
-		user != "" && (b.Access == "members" || slices.Contains(b.Members, user))
+		((user != "" && (b.Access == "members" || slices.Contains(b.Members, user))) || (user == "" && b.AllowScheduledPeers))
 }
 
 // Re-evaluate matches just before sending. Targets and the transition to
 // sending are committed together so the incoming event may beat the receipt.
 func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store.IMRun, p *store.IMOutbound) []string {
 	p.Targets = nil
-	if p.Kind != "reply" || p.Part != p.Parts || r.Generation == "" || r.Destination != "thread" || !strings.Contains(r.Result, "@") {
+	if p.Kind != "reply" || p.Part != p.Parts || (!p.Root && r.Generation == "") || (r.Destination != "thread" && r.Destination != "root") || (r.Proactive && !r.AllowRelay) || !strings.Contains(r.Result, "@") {
 		return nil
 	}
 	rows, err := s.db.IMAccounts(ctx)
@@ -53,9 +53,12 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 	if len(requested) == 0 {
 		return nil
 	}
-	g, err := s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
-	if err != nil {
-		return nil
+	g := &store.IMRelay{}
+	if !p.Root {
+		g, err = s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
+		if err != nil {
+			return nil
+		}
 	}
 	left := s.relayLimit(ctx) - g.Hops
 	var ids []string
@@ -74,7 +77,7 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 			if _, err := s.db.CheckAccount(ctx, b.ID, b.Version); err != nil {
 				continue
 			}
-			if ch, _, err := authorize(ctx, client, &b, p.ChannelID, r.Initiator); err != nil || ch.DM {
+			if ch, _, err := authorizedTarget(ctx, client, &b, p.ChannelID, r.Initiator, r.Proactive); err != nil || ch.DM {
 				continue
 			}
 			p.Targets = append(p.Targets, b.ID)
@@ -108,7 +111,7 @@ func (s *Service) bindPeer(ctx context.Context, a *store.IMAccount, in *store.IM
 		if err != nil {
 			return "", err
 		}
-		if parent.Version != b.Version || !permitsPeer(&b, a, p.ChannelID, parent.Initiator) || parent.Status != "completed" || parent.Generation == "" {
+		if (parent.Initiator == "" && (!parent.Proactive || !parent.AllowRelay || !a.AllowScheduledPeers)) || parent.Version != b.Version || !permitsPeer(&b, a, p.ChannelID, parent.Initiator) || parent.Status != "completed" || parent.Generation == "" {
 			return "", store.ErrIMRelay
 		}
 		if err := s.checkRun(ctx, parent); err != nil {

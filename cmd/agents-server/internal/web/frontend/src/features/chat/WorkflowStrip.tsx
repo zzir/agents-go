@@ -21,7 +21,7 @@ function elapsed(ms: number): string {
 export function WorkflowStrip() {
   const items = useChatBackground();
   const { approve, reject, inspectTask, stopTask, retryTask, dismissTask } = useChatActions();
-  const { agentNames } = useChatSession();
+  const { agentNames, im } = useChatSession();
   // One flag per execution with a request in flight: two bars worked at once
   // must not free each other's buttons.
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
@@ -86,10 +86,12 @@ export function WorkflowStrip() {
                 {it.requestedBy && <> · {agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8)}</>}
               </span>
               <span className="wf-bar-actions" onClick={e => e.stopPropagation()}>
-                <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                  onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!))}>Approve</Button>
-                <Button size="small" variant="danger" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                  onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!))}>Reject</Button>
+                {im ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : <>
+                  <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
+                    onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!))}>Approve</Button>
+                  <Button size="small" variant="danger" disabled={busy.has(it.id) || held(it.pendingCallId)}
+                    onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!))}>Reject</Button>
+                </>}
               </span>
             </>
           ) : (

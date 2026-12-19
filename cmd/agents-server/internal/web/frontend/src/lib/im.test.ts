@@ -14,6 +14,9 @@ describe('IM input intent', () => {
     const target = imTarget('run', undefined, history);
     expect(target).toEqual({ runId: 'run', intent: 'slack' });
     expect(imTarget('run', { ...slack, source: 'peer' }, history)).toEqual(target);
+    expect(imTarget('run', { ...slack, source: 'wake' }, history)).toEqual(target);
+    expect(imTarget('run', { ...slack, source: 'schedule', destination: 'root' }, history)).toBeUndefined();
+    expect(imTarget('run', { ...slack, source: 'session' }, history)).toBeUndefined();
     expect(mayInject('run', 'steer', true, target)).toBe(true);
     expect(mayInject('run', 'follow_up', true, target)).toBe(false);
     expect(mayInject('other', 'steer', true, target)).toBe(false);
@@ -25,6 +28,9 @@ describe('IM input intent', () => {
     const live = { ...slack, source: 'workbench', destination: 'local' };
     const target = imTarget('run', live);
     expect(target).toEqual({ runId: 'run', intent: 'local' });
+    expect(imTarget('run', { ...live, source: 'session' })).toEqual(target);
+    expect(imTarget('run', { ...live, source: 'wake' })).toEqual(target);
+    expect(imTarget('run', { ...live, source: 'task' })).toBeUndefined();
     expect(mayInject('run', 'follow_up', true, target)).toBe(true);
     expect(mayInject('run', 'steer', true, target)).toBe(true);
     expect(mayInject('run', 'follow_up', false)).toBe(true);

@@ -18,16 +18,17 @@ import (
 
 // Service supervises one connection and one ordered drain per enabled account.
 type Service struct {
-	runner   *bridge.Runner
-	db       *store.IMStore
-	client   func(string, string) *slack.Client
-	baseURL  string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	syncMu   sync.Mutex
-	mu       sync.RWMutex
-	accounts map[string]*connection
+	OnScheduleChanged func(ownerID, accountID string)
+	runner            *bridge.Runner
+	db                *store.IMStore
+	client            func(string, string) *slack.Client
+	baseURL           string
+	ctx               context.Context
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	syncMu            sync.Mutex
+	mu                sync.RWMutex
+	accounts          map[string]*connection
 }
 
 type connection struct {
@@ -59,6 +60,9 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := s.db.RecoverIM(ctx); err != nil {
 		return err
 	}
+	if err := s.db.SweepIM(ctx, time.Now().Add(-7*24*time.Hour)); err != nil {
+		return err
+	}
 	open, err := s.db.OpenRuns(ctx, "")
 	if err != nil {
 		return err
@@ -78,6 +82,26 @@ func (s *Service) Start(ctx context.Context) error {
 			return err
 		}
 	}
+	s.wg.Go(func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		live := time.NewTicker(time.Minute)
+		defer live.Stop()
+		for {
+			select {
+			case <-s.ctx.Done():
+				return
+			case now := <-live.C:
+				if err := s.db.MarkWaiting(s.ctx, now); err != nil && s.ctx.Err() == nil {
+					logging.Ctx(s.ctx).Warn("IM queue heartbeat deferred")
+				}
+			case now := <-ticker.C:
+				if err := s.db.SweepIM(s.ctx, now.Add(-7*24*time.Hour)); err != nil && s.ctx.Err() == nil {
+					logging.Ctx(s.ctx).Warn("IM retention cleanup deferred")
+				}
+			}
+		}
+	})
 	rows, err := s.db.IMAccounts(ctx)
 	if err != nil {
 		return err
@@ -146,6 +170,7 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 			s.runner.CancelIMRun(ctx, r.ID)
 		}
 	}
+	s.runner.CancelIMTasks(ctx, id)
 	if !a.Enabled {
 		return nil
 	}
@@ -237,6 +262,10 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 			if err := s.drain(ctx, c, a); err != nil {
 				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
 					s.setStatus(c, "error", "access_revoked")
+					// The role or agent may have changed outside the IM editor.
+					if latest, e := s.db.GetAccount(ctx, a.ID); e == nil && (!latest.Enabled || latest.Version != a.Version) {
+						_ = s.Sync(ctx, a.ID)
+					}
 					cancel()
 					return
 				}
@@ -281,6 +310,19 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 	if !connected {
 		return store.ErrIMAccess
 	}
+	if r.Withheld || (r.Proactive && s.proactivePaused(ctx)) {
+		return store.ErrIMAccess
+	}
+	if r.Source == "wake" && r.ParentID != "" {
+		parent, err := s.db.GetRun(ctx, r.ParentID)
+		if err != nil {
+			return err
+		}
+		if parent.SessionID != r.SessionID || parent.AccountID != r.AccountID || parent.SessionGen != r.SessionGen {
+			return store.ErrIMAccess
+		}
+		return s.checkRun(ctx, parent)
+	}
 	if r.Source == "peer" {
 		g, err := s.db.Relay(ctx, a.TeamID, r.ChannelID, r.ThreadTS)
 		if err != nil {
@@ -301,6 +343,6 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 			return store.ErrIMAccess
 		}
 	}
-	_, _, err = authorize(ctx, c.client, a, r.ChannelID, r.Initiator)
+	_, _, err = authorizedTarget(ctx, c.client, a, r.ChannelID, r.Initiator, r.Proactive)
 	return err
 }

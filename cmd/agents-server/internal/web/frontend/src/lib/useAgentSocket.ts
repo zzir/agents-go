@@ -884,6 +884,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       changedTimer = window.setTimeout(() => {
         changedTimer = undefined;
         invalidate('im:accounts');
+        invalidate('im:schedules');
+        invalidate(/^im:schedule-runs:/);
         invalidate(SESSION_LISTS);
         if (accountChanged) invalidate(/^im:history:/);
         else sessions.forEach(id => invalidate('im:history:' + id));

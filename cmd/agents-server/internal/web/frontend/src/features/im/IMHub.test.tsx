@@ -6,6 +6,7 @@ import { invalidate } from '@/lib/apiCache';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMSession } from './IMSession';
 import { IMHub } from './IMHub';
+import { IMScheduled } from './IMScheduled';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => true));
 vi.mock('@primer/react', () => {
@@ -18,35 +19,75 @@ vi.mock('@primer/react', () => {
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
     TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(Box, { Option: Box }), SegmentedControl: Object.assign(Box, { Button }),
-    Checkbox: (props: ComponentProps<'input'>) => <input type="checkbox" {...props} />, ToggleSwitch: Button,
+    Checkbox: (props: ComponentProps<'input'>) => <input type="checkbox" {...props} />, ToggleSwitch: ({ checked, onClick, disabled }: ComponentProps<'button'> & { checked: boolean }) =>
+      <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={onClick} />,
   };
 });
 vi.mock('@/features/settings/AppearanceSection', () => ({ AppearanceSection: () => null }));
 vi.mock('@/features/settings/serverInfo', () => ({ useServerInfo: () => ({ data: null }) }));
 vi.mock('@/components/AgentAvatar', () => ({ AgentAvatar: () => null }));
-vi.mock('@/components/AgentPicker', () => ({ AgentPicker: () => null }));
+vi.mock('@/components/AgentPicker', () => ({ AgentPicker: () => null, ScopeHint: () => null, collidingNames: () => new Set() }));
 vi.mock('@/components/Loading', () => ({ Loading: () => null }));
 vi.mock('@/features/chat/WorkspaceControls', () => ({ NewWorkspaceDialog: () => null }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me' } }) }));
 
 const mine = {
-  id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected',
+  id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected' as const,
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
 const foreign = {
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
 let others: typeof mine[] = [];
+const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
+let lostReply = false;
+let longHistory = false;
+const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
 const fetchMock = async (url: string, opts: RequestInit) => {
   const path = url.slice('/api/v1'.length);
   requests.push({ path, method: opts.method, body: opts.body ? JSON.parse(String(opts.body)) : undefined });
   if (path === '/im/accounts') return Response.json({ accounts: [mine, foreign, ...others], encrypted: false });
   if (path === '/setting-defs') return Response.json([
+    { key: 'im_pause_proactive', kind: 'bool', group: 'im', label: 'Pause proactive messages' },
     { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
     { key: 'other', kind: 'string', group: 'prompt', label: 'Ordinary setting' },
   ]);
   if (path === '/settings') return Response.json([]);
+  if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
+    schedule, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
+  ]);
+  if (path === '/triggers/im/sch/fire') {
+    if (lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
+    return Response.json({ id: 'execution', status: 'queued' });
+  }
+  const first = '/triggers/im/sch/runs?limit=51';
+  if (longHistory && (path === first || path === first + '&before=' + runId(50))) {
+    const start = path === first ? 1 : 51;
+    return Response.json(Array.from({ length: start === 1 ? 51 : 50 }, (_, i) => ({
+      account_id: 'a', schedule_id: 'sch', id: runId(start + i), channel_id: 'C1', status: 'posted',
+      session_id: 'session-' + (start + i), brief: 'Report number ' + (start + i),
+    })));
+  }
+  if (path === first) return Response.json([
+    { account_id: 'a', schedule_id: 'sch', id: 'execution', status: 'unknown', session_id: 'hidden', run_id: 'r', channel_id: 'C1', schedule_version: 7, version: 2 },
+    { account_id: 'a', schedule_id: 'sch', id: 'other', status: 'paused', session_id: 'other' },
+    { account_id: 'a', schedule_id: 'sch', id: 'missed', status: 'skipped', reason: 'account_disabled' },
+    { account_id: 'b', schedule_id: 'sch', id: 'private', status: 'paused', session_id: 'private', brief: 'Foreign execution' },
+    { account_id: 'a', schedule_id: 'elsewhere', id: 'other-run', status: 'paused', session_id: 'elsewhere', brief: 'Unrelated execution' },
+  ]);
+  if (path === '/im/sessions/hidden') return Response.json({ deliveries: [
+    { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', status: 'unknown', version: 2, session_id: 'hidden' },
+    { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', version: 2, session_id: 'hidden' },
+    { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
+    { id: 'z', account_id: 'a', run_id: 'r', status: 'failed', version: 2, session_id: 'wrong' },
+    { id: 'other', account_id: 'b', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
+  ] });
+  if (path === '/workflows') return Response.json([
+    { id: 'w', scope: 'global', name: 'Execute plan', steps: [{ agent_config_id: 'agent' }] },
+    { id: 'missing', scope: 'global', name: 'Not ready', steps: [{ agent_config_id: 'agent' }, { agent_config_id: 'other' }] },
+    { id: 'private', owner_id: 'other', name: 'Another user workflow', steps: [{ agent_config_id: 'agent' }] },
+  ]);
   if (path === '/im/accounts/a') return Response.json(mine);
   if (path === '/im/manifest') return Response.json({ name: 'Scout' });
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] }]);
@@ -70,6 +111,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock);
   invalidate(/.*/);
   others = [];
+  lostReply = false;
+  longHistory = false;
   requests.length = 0;
   confirm.mockClear();
   openSession.mockClear();
@@ -118,13 +161,56 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Other workspace');
     expect(host.textContent).not.toContain('Private name');
     const boxes = host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
-    expect(boxes).toHaveLength(2);
+    expect(boxes).toHaveLength(3);
     await act(async () => { boxes[0].click(); });
     await input(host.querySelector<HTMLInputElement>('input[placeholder="U123, U789"]')!, 'U1, U2 U1');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
       approvers: ['U1', 'U2'], members: [], peers: ['same'], mcp_servers: [],
     });
+  });
+
+  it('offers only workflows with every step agent explicitly selected', async () => {
+    await click('Edit');
+    expect(host.textContent).not.toContain('Execute plan');
+    await act(async () => { host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1].click(); });
+    expect(host.textContent).toContain('Execute plan');
+    expect(host.textContent).not.toContain('Not ready');
+    expect(host.textContent).not.toContain('Another user workflow');
+    await act(async () => { host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2].click(); });
+    const toggles = host.querySelectorAll<HTMLButtonElement>('[role=switch]');
+    expect(toggles[2].disabled).toBe(true);
+    await act(async () => { toggles[1].click(); });
+    await click('Save');
+    expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
+      task_agents: ['agent'], task_workflows: ['w'], task_commands: false, allow_scheduled_peers: true,
+    });
+  });
+
+  it('distinguishes background work, unpublished posts and local conversations from connected threads', async () => {
+    const data = {
+      history: { place: { name: 'team', channel_id: 'C1' }, runs: [
+        { id: 'r', source: 'schedule', schedule_run_id: 'execution-1', destination: 'root', status: 'paused' },
+        { id: 'local', source: 'wake', destination: 'local', status: 'completed' },
+      ] },
+      error: null, reload: async () => {},
+    };
+    const stop = vi.fn();
+    await act(async () => { root.render(<IMSession detached={false} scheduled onStop={stop} {...data} />); });
+    expect(host.textContent).toContain('New Slack post');
+    expect(host.textContent).toContain('execution-1');
+    expect(host.textContent).toContain('No confirmed Slack thread');
+    await click('Stop run');
+    expect(stop).toHaveBeenCalledOnce();
+    await act(async () => { root.render(<IMSession detached={false} task {...data} />); });
+    expect(host.textContent).toContain('Background task');
+    expect(host.textContent).not.toContain('Future Slack replies');
+    expect(buttons('Stop run')).toHaveLength(0);
+    await act(async () => { root.render(<IMSession detached={false} derived derivedFrom="parent-session" {...data} />); });
+    expect(host.textContent).toContain('same Slack permissions');
+    expect(host.textContent).toContain('conversation parent-s');
+    expect(host.textContent).toContain('Task result → Workbench only');
+    expect(host.textContent).not.toContain('Future Slack replies');
   });
 
   it('separates relay origin, parent, original sender, approval expiry and actual receipt in a thread', async () => {
@@ -181,6 +267,7 @@ describe('IM account boundaries', () => {
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
       enabled: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
+      task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
     });
   });
 
@@ -207,5 +294,116 @@ describe('IM account boundaries', () => {
       path: '/im/accounts/a/deliveries/f', body: { action: 'retry', version: 2 },
     });
     expect(confirm).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Scheduled Slack messages', () => {
+  const show = () => act(async () => { root.render(<IMScheduled accounts={[mine]} openSession={openSession} />); });
+  it('keeps unsaved changes when switching views and separates the site-wide pause from relay settings', async () => {
+    expect(host.textContent).not.toContain('Pause proactive messages');
+    await click('Edit');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Unsaved');
+    await act(async () => { root.render(<IMHub tab="im/scheduled" openSession={openSession} />); });
+    const view = host.querySelector('.hub-view:not([hidden])')!;
+    expect(view.textContent).toContain('Pause proactive messages');
+    expect(view.textContent).not.toContain('Slack relay limit');
+    expect(view.textContent).not.toContain('Private name');
+    expect(view.textContent).not.toContain('Foreign schedule');
+    confirm.mockResolvedValueOnce(false);
+    const toggle = view.querySelector<HTMLButtonElement>('[role=switch]')!;
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
+    await act(async () => { toggle.click(); });
+    expect(requests.find(r => r.method === 'PUT')).toMatchObject({ path: '/settings/im_pause_proactive', body: { value: 'true' } });
+    await act(async () => { root.render(<IMHub openSession={openSession} />); });
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe('Unsaved');
+  });
+
+  it('creates a DM schedule with no channel, relay permission or server fields and an absolute deadline', async () => {
+    await show();
+    await click('New schedule');
+    const fill = (placeholder: string, text: string) => input(host.querySelector<HTMLInputElement>('input[placeholder="' + placeholder + '"]')!, text);
+    await fill('Morning update', 'Morning news');
+    await fill('C123', 'C1');
+    await click('Direct message');
+    expect(host.textContent).not.toContain('Allow scheduled relays');
+    await fill('U123', 'U1');
+    await fill('0 9 * * 1-5', '@hourly');
+    await fill('What should the agent check and report?', 'Report');
+    const deadline = '2028-05-20T12:00';
+    await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, deadline);
+    const toggles = host.querySelectorAll<HTMLButtonElement>('[role=switch]');
+    await act(async () => { toggles[1].click(); toggles[2].click(); });
+    await click('Save');
+    expect(requests.find(r => r.path === '/triggers/im' && r.method === 'POST')?.body).toEqual({
+      account_id: 'a', name: 'Morning news', schedule: '@hourly', dm: true, user_id: 'U1', brief: 'Report',
+      deadline: new Date(deadline).toISOString(), silent: true, enabled: true, allow_relay: false,
+    });
+  });
+
+  it('sends only writable fields and a revision on edit, and confirms versioned deletion', async () => {
+    await show();
+    await click('Edit');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="Morning update"]')!, 'Updated brief');
+    await click('Save');
+    const update = requests.find(r => r.method === 'PUT');
+    expect(update?.body).toMatchObject({ name: 'Updated brief', version: 8, channel_id: 'C1', account_id: 'a' });
+    expect(update?.body).not.toHaveProperty('target_name');
+    expect(update?.body).not.toHaveProperty('id');
+    confirm.mockResolvedValueOnce(false);
+    await click('Delete');
+    expect(requests.some(r => r.method === 'DELETE')).toBe(false);
+    await click('Delete');
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/sch?version=8');
+  });
+
+  it('pages by the last displayed execution UUID, excludes the lookahead and resets on a manual run', async () => {
+    longHistory = true;
+    await show();
+    await click('History');
+    expect(buttons('Open conversation')).toHaveLength(50);
+    expect(host.textContent).toContain('Report number 50');
+    expect(host.textContent).not.toContain('Report number 51');
+    await click('Older runs');
+    expect(requests.some(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(50))).toBe(true);
+    expect(buttons('Open conversation')).toHaveLength(50);
+    expect(host.textContent).toContain('Report number 51');
+    expect(host.textContent).not.toContain('Report number 50');
+    expect(buttons('Older runs')).toHaveLength(0);
+    await click('Open conversation');
+    expect(openSession).toHaveBeenCalledWith('session-51');
+    await click('Newest');
+    expect(host.textContent).toContain('Report number 50');
+    await click('Older runs');
+    await click('Run now');
+    expect(host.textContent).toContain('Report number 50');
+    expect(buttons('Newest')).toHaveLength(0);
+  });
+
+  it('retries an uncertain manual fire with the original UUID and reviews only its own delivery', async () => {
+    await show();
+    lostReply = true;
+    await click('Run now');
+    await click('Retry request');
+    const fires = requests.filter(r => r.path === '/triggers/im/sch/fire');
+    expect(fires).toHaveLength(2);
+    expect(fires[0].body).toEqual({ version: 8, request_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
+    expect(fires[1].body).toEqual(fires[0].body);
+    expect(host.textContent).toContain('Verify delivery');
+    expect(host.textContent).not.toContain('Foreign execution');
+    expect(host.textContent).not.toContain('Unrelated execution');
+    expect(buttons('Review approval')).toHaveLength(1);
+    expect(host.textContent).toContain('account_disabled');
+    await click('Review approval');
+    expect(openSession).toHaveBeenCalledWith('other');
+    await click('Open conversation');
+    expect(openSession).toHaveBeenCalledWith('hidden');
+    await click('Deliveries');
+    expect(buttons('Retry')).toHaveLength(1);
+    await click('Abandon');
+    expect(requests.find(r => r.path === '/im/accounts/a/deliveries/m')?.body).toEqual({ action: 'abandon', version: 2 });
+    await click('Run now');
+    expect(requests.filter(r => r.path === '/triggers/im/sch/fire')[2].body).not.toEqual(fires[0].body);
   });
 });

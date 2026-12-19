@@ -18,6 +18,13 @@ import (
 // resolveTask is the manager's AgentResolver: "" is the parent's own config, a
 // config id or name is that config; an unknown name fails, listing what exists.
 func (r *Runner) resolveTask(ctx context.Context, parentSessionID, name string) (tasks.Spec, error) {
+	parent, err := r.Deps.Sessions.Get(ctx, parentSessionID)
+	if err != nil {
+		return tasks.Spec{}, err
+	}
+	if parent.IsIM() {
+		return r.resolveIMTask(ctx, parent, name)
+	}
 	cfg, err := r.resolveSpawnAgent(ctx, parentSessionID, name)
 	if err != nil {
 		return tasks.Spec{}, err
@@ -54,6 +61,24 @@ func (r *Runner) resolveTask(ctx context.Context, parentSessionID, name string) 
 
 // launchTask is the manager's Launcher: it starts a run through the hub.
 func (r *Runner) launchTask(ctx context.Context, req tasks.LaunchRequest) error {
+	in := store.DecodeInherit(req.Inherit)
+	if in.IMParentRunID != "" {
+		child, err := r.Deps.Sessions.Get(ctx, req.SessionID)
+		if err != nil {
+			return err
+		}
+		id := in.TaskAgentID
+		if req.Kind == store.TaskKindWorkflow {
+			st, err := store.DecodeWorkflowState(req.State)
+			if err != nil || st.Current() == nil {
+				return ErrWorkflowUnavailable
+			}
+			id = st.Current().AgentConfigID
+		}
+		if _, err := r.imTaskExecution(ctx, child, req.RunID, id, in.WorkspaceID); err != nil {
+			return err
+		}
+	}
 	// A workflow's run is a STEP: agent and first turn come from the execution's state.
 	if req.Kind == store.TaskKindWorkflow {
 		return r.launchWorkflowStep(ctx, req)
@@ -62,11 +87,15 @@ func (r *Runner) launchTask(ctx context.Context, req tasks.LaunchRequest) error 
 	if req.Kind == store.TaskKindCommand {
 		return r.launchCommand(ctx, req)
 	}
-	in := store.DecodeInherit(req.Inherit)
 	// The task's own run shares the parent's workspace, and thereby its command-
 	// trust scope; the child's first run CAS-binds its hidden session with it.
-	_, err := r.startRunReserved(req.RunID, req.SessionID, in.TaskAgentID, in.WorkspaceID, TextInput(req.Input), "", nil, nil, nil)
+	_, err := r.startRunReserved(req.RunID, req.SessionID, in.TaskAgentID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil, nil)
 	return err
+}
+
+func taskRunInput(text string, in store.Inherit) RunInput {
+	im := in.IMParentRunID != ""
+	return RunInput{Text: text, im: im, WithholdTrust: im}
 }
 
 // taskStopSettleTimeout bounds a stop's wait for a finished task run's segment
@@ -197,6 +226,7 @@ func (r *Runner) publishTaskUpdated(ctx context.Context, t *tasks.Task) {
 		if p, err := r.Deps.PendingApprovals.Get(ctx, t.RunID); err == nil {
 			if calls := p.ParsedToolCalls(); len(calls) > 0 {
 				upd.PendingCallID, upd.PendingToolName = calls[0].ToolCallID, calls[0].ToolName
+				upd.PendingRunID, upd.PendingApprovalID = p.RunID, calls[0].ApprovalID
 			}
 		}
 	}

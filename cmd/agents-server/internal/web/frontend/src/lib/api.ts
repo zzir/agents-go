@@ -437,6 +437,18 @@ export const api = {
     list: () => request('/provider-types'),
   },
   im: {
+    schedules: {
+      ...crud<S['handler.IMScheduleView']>('/triggers/im'),
+      delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
+      fire: (id: string, version: number, requestId: string) => request<S['store.IMScheduleRun']>(`/triggers/im/${id}/fire`, {
+        method: 'POST', body: JSON.stringify({ version, request_id: requestId }),
+      }),
+      runs: (id: string, before: string, limit: number) => {
+        const params = new URLSearchParams({ limit: String(limit) });
+        if (before) params.set('before', before);
+        return request<S['store.IMScheduleRun'][]>(`/triggers/im/${id}/runs?${params}`);
+      },
+    },
     overview: () => request<S['handler.IMOverview']>('/im/accounts'),
     get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
     save: (id: string | undefined, data: S['handler.IMAccount']) =>

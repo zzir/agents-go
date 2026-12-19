@@ -43,11 +43,22 @@ func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecutio
 	if err != nil {
 		return nil, err
 	}
+	if p.AccountID != a.ID {
+		return nil, store.ErrIMAccess
+	}
+	switch sess.IMKind {
+	case "derived", "schedule":
+		thread := &store.IMConversation{SessionID: sess.ID, SessionGen: sess.Gen, PlaceID: p.ID}
+		return &imExecution{account: a, place: p, thread: thread}, nil
+	case "thread":
+	default:
+		return nil, store.ErrIMAccess
+	}
 	thread, err := db.Conversation(ctx, sess.ID)
 	if err != nil {
 		return nil, err
 	}
-	if p.AccountID != a.ID || thread.PlaceID != p.ID || thread.SessionGen != sess.Gen || thread.ThreadTS == "" {
+	if thread.PlaceID != p.ID || thread.SessionGen != sess.Gen || thread.ThreadTS == "" {
 		return nil, store.ErrIMAccess
 	}
 	return &imExecution{account: a, place: p, thread: thread}, nil
@@ -57,6 +68,9 @@ func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecutio
 func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agentID, workspaceID string) (*imExecution, error) {
 	if !sess.IsIM() {
 		return nil, nil
+	}
+	if sess.IMKind == "task" {
+		return r.imTaskExecution(ctx, sess, runID, agentID, workspaceID)
 	}
 	im, err := r.imAccess(ctx, sess)
 	if err != nil {
@@ -73,11 +87,16 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	}
 	switch row.Destination {
 	case "thread":
-		if (row.Source != "slack" && row.Source != "peer") || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
+		if sess.IMKind != "thread" || (row.Source != "slack" && row.Source != "peer" && row.Source != "wake") || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
+			return nil, store.ErrIMAccess
+		}
+	case "root":
+		if row.Source != "schedule" || sess.IMKind != "schedule" || !sess.Hidden || row.ThreadTS != "" || row.ChannelID != im.place.ChannelID || row.ScheduleRunID == "" {
 			return nil, store.ErrIMAccess
 		}
 	case "local":
-		if row.Source != "workbench" {
+		derived := row.Source == "session" && sess.IMKind == "derived"
+		if sess.IMKind == "schedule" || (row.Source != "workbench" && row.Source != "wake" && !derived) {
 			return nil, store.ErrIMAccess
 		}
 	default:
@@ -107,6 +126,9 @@ func (r *Runner) StartIMRun(runID, sessionID, agentID, workspaceID, text string,
 }
 
 func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, workspaceID string, input RunInput, plan *bool, onDone func(*RunOutcome)) (string, error) {
+	if sess.Hidden || (sess.IMKind != "thread" && sess.IMKind != "derived") {
+		return "", ErrIMBinding
+	}
 	if input.Intent != "local" || strings.TrimSpace(input.Text) == "" && len(input.AttachmentIDs) == 0 {
 		return "", fmt.Errorf("%w: send a new message with local intent", ErrIMBinding)
 	}
@@ -121,7 +143,7 @@ func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, w
 	if err != nil {
 		return "", err
 	}
-	row := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AgentConfigID: im.account.AgentConfigID, Original: input.Text,
+	row := &store.IMRun{ID: store.NewID(), AccountID: im.account.ID, SessionID: sess.ID, SessionGen: sess.Gen, AgentConfigID: im.account.AgentConfigID, Original: input.Text,
 		InputID: cmp.Or(input.InputID, store.NewID()), Input: workbenchInput(owner, input.Text), Version: im.account.Version}
 	input.Text, input.WithholdTrust, input.im = row.Input, true, true
 	return r.startRunReserved(row.ID, sess.ID, row.AgentConfigID, workspaceID, input, "", nil, onDone, func() error {
@@ -152,6 +174,9 @@ func workbenchInput(owner *store.User, text string) string {
 func (r *Runner) imOutcome(res *RunOutcome) {
 	if r.IMOutcome != nil {
 		r.guarded(res.RunID, "IM outcome", func() { r.IMOutcome(res) })
+		if (res.Cancelled || res.ErrCode != "" || res.ErrMessage != "") && res.CancelReason != protocol.RunCancelShutdown {
+			r.guarded(res.RunID, "stop IM children", func() { r.stopIMChildren(r.hub.rootCtx, res) })
+		}
 	}
 }
 
@@ -182,7 +207,8 @@ func (r *Runner) InjectInput(ctx context.Context, info RunInfo, queue, intent, i
 	if err != nil {
 		return false, err
 	}
-	if (im.run.Destination == "thread" && (intent != "slack" || queue != protocol.InjectQueueSteer)) ||
+	if im.run.Source == "task" || im.run.Destination == "root" ||
+		(im.run.Destination == "thread" && (intent != "slack" || queue != protocol.InjectQueueSteer)) ||
 		(im.run.Destination == "local" && intent != "local") {
 		return false, ErrIMBinding
 	}

@@ -18,6 +18,7 @@ import { UnsavedForm } from '@/components/UnsavedForm';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { AgentPicker } from '@/components/AgentPicker';
 import { SessionPicker, UnboundHint, withPickedSession } from '@/features/sessions/SessionPicker';
+import { CronField } from './CronField';
 import { useServerInfo } from '@/features/settings/serverInfo';
 import { UnsavedContext } from '@/lib/unsaved';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
@@ -57,8 +58,6 @@ interface TriggerFields {
   session_id: string;
   brief: string;
 }
-
-const SCHEDULE_HINT = 'Five fields (0 9 * * 1-5), or @hourly / @daily / @every 30m (a minute at least). A tick missed while down runs once at startup.';
 
 // SecretBox shows a freshly minted webhook secret, once, with what a caller
 // needs: the URL, the two headers, and a signing example.
@@ -295,9 +294,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, inlin
           <Select.Option value="cron">On a schedule (cron)</Select.Option>
           <Select.Option value="webhook">When called (webhook, signed)</Select.Option>
         </Select>)}
-        {form.kind === 'cron' && fc('Schedule', <TextInput block value={form.schedule} placeholder="0 9 * * 1-5"
-          onChange={e => set({ schedule: e.target.value })} />,
-          SCHEDULE_HINT + (timezone ? ` In server time (${timezone}) unless prefixed CRON_TZ=<zone>.` : ' In server time unless prefixed CRON_TZ=<zone>.'))}
+        {form.kind === 'cron' && <CronField value={form.schedule} timezone={timezone} onChange={schedule => set({ schedule })} />}
         {fc('Session', <SessionPicker value={form.session_id} onChange={id => set({ session_id: id })} />,
           form.target === 'agent' ? 'Where the turn happens' : 'Where each run reports back')}
         <UnboundHint key={form.session_id} sessionId={form.session_id} what={form.target === 'agent' ? 'the turn' : 'each run'} />

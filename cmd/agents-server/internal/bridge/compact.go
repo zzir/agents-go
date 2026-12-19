@@ -23,6 +23,9 @@ func (r *Runner) CompactSession(ctx context.Context, sessionID string) (compacte
 		return false, 0, 0, err // store.ErrNotFound flows through to a 404
 	}
 	if sess.IsIM() {
+		if sess.Hidden {
+			return false, 0, 0, ErrIMBinding
+		}
 		im, err := r.imAccess(ctx, sess)
 		if err != nil {
 			return false, 0, 0, err

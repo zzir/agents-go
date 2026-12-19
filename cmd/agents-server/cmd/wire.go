@@ -128,6 +128,8 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
+	svc.IM.OnScheduleChanged = ws.IMChanged
+	svc.Scheduler.EnableIMSchedules(ws.IMChanged, svc.IM.Wake)
 	ws.Audit = audit
 	workspaces := handler.NewWorkspaceHandler(st.Workspaces, st.Sandboxes, svc.Sandboxes, terminal, st.SettingReader)
 	workspaces.Audit = audit
@@ -147,25 +149,26 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 				Workspaces: st.Workspaces, Stopper: svc.Runner, Compactor: svc.Runner, Statuses: svc.Runner,
 				Settings: st.SettingReader,
 			}),
-			Runs:       handler.NewRunHandler(svc.Runner),
-			Approvals:  handler.NewApprovalHandler(st.PendingApprovals, svc.Runner),
-			Tasks:      handler.NewTaskHandler(st.Tasks, svc.Runner),
-			Agents:     handler.NewAgentConfigHandler(st.AgentConfigs, st.McpServers, st.Providers, st.Skills, svc.Guardrails),
-			McpServers: handler.NewMcpServerHandler(st.McpServers, svc.Mcp, svc.OAuth, baseURL),
-			IM:         handler.NewIMHandler(st.Stores, svc.IM, info.CredentialsSealed),
-			Memories:   handler.NewMemoryHandler(st.Memories, st.Sessions, st.AgentConfigs),
-			Settings:   handler.NewSettingHandler(st.Settings),
-			Skills:     handler.NewSkillHandler(st.Skills),
-			Providers:  handler.NewProviderHandler(st.Providers, svc.ChatGPT),
-			Workflows:  handler.NewWorkflowHandler(st.Workflows, st.AgentConfigs, st.Sessions, svc.Runner),
-			Triggers:   handler.NewTriggerHandler(st.Triggers, st.Sessions, st.Workflows, st.AgentConfigs, svc.Scheduler),
-			Guardrails: handler.NewGuardrailHandler(st.Guardrails, svc.Guardrails),
-			Sandboxes:  handler.NewSandboxHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, terminal),
-			Workspaces: workspaces,
-			Traces:     handler.NewTraceHandler(st.Traces, st.SettingReader),
-			Playground: handler.NewPlaygroundHandler(svc.Runner),
-			Files:      handler.NewAttachmentHandler(st.Attachments, st.SettingReader, st.Settings),
-			Server:     info,
+			Runs:        handler.NewRunHandler(svc.Runner),
+			Approvals:   handler.NewApprovalHandler(st.PendingApprovals, svc.Runner),
+			Tasks:       handler.NewTaskHandler(st.Tasks, svc.Runner),
+			Agents:      handler.NewAgentConfigHandler(st.AgentConfigs, st.McpServers, st.Providers, st.Skills, svc.Guardrails),
+			McpServers:  handler.NewMcpServerHandler(st.McpServers, svc.Mcp, svc.OAuth, baseURL),
+			IM:          handler.NewIMHandler(st.Stores, svc.IM, info.CredentialsSealed),
+			IMSchedules: handler.NewIMScheduleHandler(st.IM, svc.IM, svc.Scheduler),
+			Memories:    handler.NewMemoryHandler(st.Memories, st.Sessions, st.AgentConfigs),
+			Settings:    handler.NewSettingHandler(st.Settings),
+			Skills:      handler.NewSkillHandler(st.Skills),
+			Providers:   handler.NewProviderHandler(st.Providers, svc.ChatGPT),
+			Workflows:   handler.NewWorkflowHandler(st.Workflows, st.AgentConfigs, st.Sessions, svc.Runner),
+			Triggers:    handler.NewTriggerHandler(st.Triggers, st.Sessions, st.Workflows, st.AgentConfigs, svc.Scheduler),
+			Guardrails:  handler.NewGuardrailHandler(st.Guardrails, svc.Guardrails),
+			Sandboxes:   handler.NewSandboxHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, terminal),
+			Workspaces:  workspaces,
+			Traces:      handler.NewTraceHandler(st.Traces, st.SettingReader),
+			Playground:  handler.NewPlaygroundHandler(svc.Runner),
+			Files:       handler.NewAttachmentHandler(st.Attachments, st.SettingReader, st.Settings),
+			Server:      info,
 		},
 	}
 }

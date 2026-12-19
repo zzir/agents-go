@@ -34,6 +34,7 @@ const (
 	KeyTraceIncludeSensitiveData = "trace_include_sensitive_data"
 	KeyTraceSpanDataKB           = "trace_span_data_kb"
 	KeyLogSensitiveData          = "log_sensitive_data"
+	KeyIMPauseProactive          = "im_pause_proactive"
 	KeyIMRelayLimit              = "im_relay_limit"
 	KeyApprovalTTLMinutes        = "approval_ttl_minutes"
 	KeyMaxTasksPerSession        = "max_tasks_per_session"
@@ -132,6 +133,13 @@ var defs = []Def{{
 	Group:       GroupLogging,
 	Label:       "Log sensitive data",
 	Description: "Include prompts, tool arguments and model output in SDK log records, shown at --log-level debug.",
+	Default:     "false",
+}, {
+	Key:         KeyIMPauseProactive,
+	Kind:        KindBool,
+	Group:       GroupIM,
+	Label:       "Pause proactive Slack messages",
+	Description: "Skip scheduled runs and withhold unsent proactive messages. Incoming requests still work.",
 	Default:     "false",
 }, {
 	Key:         KeyIMRelayLimit,

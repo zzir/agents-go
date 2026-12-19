@@ -226,22 +226,20 @@ func (s *IMStore) ThreadBusy(ctx context.Context, account, channel, thread strin
 // StartLocal records a workbench turn with no Slack delivery obligation.
 func (s *IMStore) StartLocal(ctx context.Context, r *IMRun) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		a, err := lockInstallation(ctx, tx, r.AccountID, r.Version)
+		if err != nil {
+			return err
+		}
+		if err := a.checkReferences(ctx, tx); err != nil {
+			return err
+		}
 		var sess Session
 		if err := shareRow(ctx, tx, &sess, "id=?", r.SessionID); err != nil {
 			return err
 		}
-		if !sess.IsIM() || sess.Detached() {
+		if !sess.IsIM() || sess.Hidden || (sess.IMKind != "thread" && sess.IMKind != "derived") ||
+			sess.IMAccountID != a.ID || a.OwnerID != sess.OwnerID || a.AgentConfigID != r.AgentConfigID || sess.Gen != r.SessionGen {
 			return ErrIMAccess
-		}
-		var a IMAccount
-		if err := shareRow(ctx, tx, &a, "id=?", sess.IMAccountID); err != nil {
-			return err
-		}
-		if !a.Verified || !a.Enabled || a.OwnerID != sess.OwnerID || a.AgentConfigID != r.AgentConfigID || a.Version != r.Version || sess.Gen != r.SessionGen {
-			return ErrIMAccess
-		}
-		if err := a.checkReferences(ctx, tx); err != nil {
-			return err
 		}
 		busy, err := tx.NewSelect().Model((*IMRun)(nil)).Where("session_id=? AND status IN ('running','paused')", r.SessionID).Exists(ctx)
 		if err != nil {

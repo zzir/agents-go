@@ -33,8 +33,8 @@ export function imTarget(id: string | null, live?: IMRun, history?: IMHistory): 
   if (!id) return;
   const run = live?.id === id ? live : history?.runs?.find(r => r.id === id);
   if (run?.status !== 'running') return;
-  if (run.destination === 'local' && run.source === 'workbench') return { runId: id, intent: 'local' };
-  if (run.destination === 'thread' && (run.source === 'slack' || run.source === 'peer') && run.channel_id && run.channel_id === history?.place?.channel_id) {
+  if (run.destination === 'local' && (run.source === 'workbench' || run.source === 'session' || run.source === 'wake')) return { runId: id, intent: 'local' };
+  if (run.destination === 'thread' && (run.source === 'slack' || run.source === 'peer' || run.source === 'wake') && run.channel_id && run.channel_id === history?.place?.channel_id) {
     return { runId: id, intent: 'slack' };
   }
 }

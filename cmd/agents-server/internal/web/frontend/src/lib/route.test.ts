@@ -26,6 +26,9 @@ describe('readHash', () => {
     expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'im', settings: 'agents' });
     writeHash(null, null, 'im', null, false);
     expect(window.location.hash).toBe('#/im');
+    writeHash(null, null, 'im/scheduled', null, true);
+    expect(window.location.hash).toBe('#/im/scheduled');
+    expect(readHash().hub).toBe('im/scheduled');
   });
 
   it('reads Settings as a parameter over the view it covers', () => {

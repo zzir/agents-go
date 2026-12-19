@@ -54,6 +54,11 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 		if err := cancelNotices(ctx, tx, r.ID); err != nil {
 			return err
 		}
+		if current.Source == "schedule" {
+			if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='running'").Set("updated_at=?", time.Now().UTC()).Where("id=?", current.ScheduleRunID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		res, err := tx.NewUpdate().Model((*IMRun)(nil)).Set("status='running'").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='paused' AND pause=? AND version=?", r.ID, r.Pause, r.Version).Exec(ctx)
 		if err != nil {
 			return err
@@ -68,7 +73,7 @@ func cancelNotices(ctx context.Context, tx bun.Tx, id string) error {
 }
 
 func insertPost(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
-	if p.ChannelID == "" || p.ThreadTS == "" || p.Text == "" {
+	if p.ChannelID == "" || p.Text == "" || (p.ThreadTS == "" && (p.ScheduleRunID == "" || p.Kind != "reply" || p.Root != (p.Part == 1))) || (p.Root && p.ThreadTS != "") {
 		return ErrIMAccess
 	}
 	if p.ID == "" {
@@ -148,6 +153,16 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 				}
 			}
 		}
+		if r.Withheld {
+			posts = nil
+		}
+		if r.ScheduleRunID != "" && r.Source == "schedule" {
+			var err error
+			posts, err = scheduleOutcome(ctx, tx, &r, status, result, posts)
+			if err != nil {
+				return err
+			}
+		}
 		if r.Destination == "local" {
 			return nil
 		}
@@ -213,7 +228,7 @@ func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error
 			continue
 		}
 		seen[key] = true
-		if p.Status == "pending" && !p.RetryAt.After(time.Now()) {
+		if p.Status == "pending" && (p.ThreadTS != "" || p.Root) && !p.RetryAt.After(time.Now()) {
 			heads = append(heads, p)
 		}
 	}
@@ -225,6 +240,26 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if _, err := lockInstallation(ctx, tx, p.AccountID, config); err != nil {
 			return err
+		}
+		// Serialize the transition to sending with a site pause, including
+		// a scheduled DM's later task results.
+		if p.RunID != "" {
+			var run IMRun
+			if err := shareRow(ctx, tx, &run, "id=?", p.RunID); err != nil {
+				return err
+			}
+			if run.Withheld || run.AccountID != p.AccountID || run.SessionID != p.SessionID {
+				return ErrIMConflict
+			}
+		}
+		if p.ScheduleRunID != "" && p.Root {
+			allowed, err := tx.NewSelect().Model((*IMScheduleRun)(nil)).Where("id=? AND first_post_id=? AND run_id=? AND session_id=? AND account_id=? AND channel_id=? AND thread_ts='' AND status='delivering'", p.ScheduleRunID, p.ID, p.RunID, p.SessionID, p.AccountID, p.ChannelID).Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrIMConflict
+			}
 		}
 		res, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version).Exec(ctx)
 		if err != nil {
@@ -256,6 +291,11 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 		}
 		if err := requireRows(res); err != nil {
 			return ErrIMConflict
+		}
+		if p.ScheduleRunID != "" {
+			if err := scheduleReceipt(ctx, tx, p, status, ts, code); err != nil {
+				return err
+			}
 		}
 		if status == "cancelled" && p.RunID != "" {
 			_, err = tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='cancelled'").Set("version=version+1").Where("run_id=? AND kind=? AND pause=? AND part>? AND status IN ('failed','pending')", p.RunID, p.Kind, p.Pause, p.Part).Exec(ctx)
@@ -310,18 +350,37 @@ func (s *IMStore) Counts(ctx context.Context, id string) (queued, awaiting, unce
 // RecoverIM runs before any new socket opens.
 func (s *IMStore) RecoverIM(ctx context.Context) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='unknown'").Set("reason='restart during send'").Where("id IN (?)", tx.NewSelect().Model((*IMOutbound)(nil)).Column("schedule_run_id").Where("status='sending' AND schedule_run_id IS NOT NULL")).Exec(ctx); err != nil {
+			return err
+		}
 		if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='unknown'").Set("version=version+1").Set("error='restart during send'").Where("status='sending'").Exec(ctx); err != nil {
 			return err
 		}
-		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("reason='expired'").Where("status='received' AND created_at<? AND reason=''", time.Now().Add(-time.Hour)).Exec(ctx); err != nil {
+		now := time.Now().UTC()
+		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("reason='expired'").Set("text=''").Set("files=NULL").
+			Where("event_type='message' AND status IN ('received','queued') AND updated_at<? AND reason=''", now.Add(-time.Hour)).Exec(ctx); err != nil {
 			return err
 		}
-		_, err := tx.NewDelete().Model((*IMInbound)(nil)).Where("updated_at<? AND status IN ('deleted','rejected','cancelled','interrupted','failed','completed')", time.Now().Add(-7*24*time.Hour)).Exec(ctx)
-		return err
+		return markWaiting(ctx, tx, now)
 	})
 }
 
+// MarkWaiting distinguishes downtime from time spent behind another request,
+// a pending approval or an unresolved opening post.
+func (s *IMStore) MarkWaiting(ctx context.Context, now time.Time) error {
+	return markWaiting(ctx, s.db, now)
+}
+
+func markWaiting(ctx context.Context, db bun.IDB, now time.Time) error {
+	_, err := db.NewUpdate().Model((*IMInbound)(nil)).Set("updated_at=?", now.UTC()).
+		Where("event_type='message' AND status IN ('received','queued') AND reason=''").Exec(ctx)
+	return err
+}
+
 func checkIMIdle(ctx context.Context, tx bun.Tx, field, id string) error {
+	if err := checkIMTaskIdle(ctx, tx, field, id); err != nil {
+		return err
+	}
 	for _, test := range []struct {
 		model  any
 		states string
@@ -342,6 +401,9 @@ func checkIMIdle(ctx context.Context, tx bun.Tx, field, id string) error {
 }
 
 func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
+	if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("session_id=NULL").Set("session_gen=''").Where("session_id=?", id).Exec(ctx); err != nil {
+		return err
+	}
 	if err := checkIMIdle(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
@@ -350,7 +412,7 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 			return err
 		}
 	}
-	_, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='deleted'").Set("text=''").Set("files=NULL").Set("session_id=NULL").Set("run_id=NULL").Set("user_id=''").Where("session_id=?", id).Exec(ctx)
+	_, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='deleted'").Set("updated_at=?", time.Now().UTC()).Set("text=''").Set("files=NULL").Set("session_id=NULL").Set("run_id=NULL").Set("user_id=''").Where("session_id=?", id).Exec(ctx)
 	return err
 }
 
@@ -370,6 +432,15 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := checkIMIdle(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
+		var pending []string
+		if err := tx.NewSelect().Model((*Session)(nil)).Column("id").Where("im_account_id=? AND hidden AND im_kind='schedule'", id).Scan(ctx, &pending); err != nil {
+			return err
+		}
+		for _, sid := range pending {
+			if err := deleteScheduledTree(ctx, tx, sid); err != nil {
+				return err
+			}
+		}
 		places := tx.NewSelect().Model((*IMPlace)(nil)).ColumnExpr("CAST(id AS TEXT)").Where("account_id=?", id)
 		if _, err := tx.NewDelete().Model((*Memory)(nil)).Where("scope_kind='chat' AND scope_id IN (?)", places).Exec(ctx); err != nil {
 			return err
@@ -380,7 +451,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
-		for _, model := range []any{(*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		for _, model := range []any{(*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

@@ -17,9 +17,27 @@ func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 	if q.Before != "" && (compareTS(q.Before, q.ThreadTS) <= 0 || q.After != "" && compareTS(q.Before, q.After) <= 0) {
 		return History{}, nil
 	}
+	return c.history(ctx, q)
+}
+
+// RootHistory looks for scheduled first-post receipts. It returns delivery
+// references and sender IDs only, never unrelated channel content.
+func (c *Client) RootHistory(ctx context.Context, channelID, after string) (History, error) {
+	if !destinationID.MatchString(channelID) || after != "" && !timestamp.MatchString(after) {
+		return History{}, &Error{Code: "invalid_arguments"}
+	}
+	return c.history(ctx, HistoryQuery{ChannelID: channelID, After: after})
+}
+
+func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 	params := url.Values{
-		"channel": {q.ChannelID}, "ts": {q.ThreadTS}, "limit": {"200"},
+		"channel": {q.ChannelID}, "limit": {"200"},
 		"inclusive": {"false"}, "include_all_metadata": {"true"},
+	}
+	method := "conversations.history"
+	if q.ThreadTS != "" {
+		method = "conversations.replies"
+		params.Set("ts", q.ThreadTS)
 	}
 	if q.After != "" {
 		params.Set("oldest", q.After)
@@ -35,13 +53,17 @@ func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 			HasMore  bool     `json:"has_more"`
 			Meta     metadata `json:"response_metadata"`
 		}
-		if err := c.api(ctx, "conversations.replies", params, &page); err != nil {
+		if err := c.api(ctx, method, params, &page); err != nil {
 			return History{}, err
 		}
 		for _, m := range page.Messages {
+			thread := q.ThreadTS
+			if thread == "" {
+				thread = m.TS
+			}
 			if !timestamp.MatchString(m.TS) || seen[m.TS] || q.Exclude[m.TS] ||
-				(m.ThreadTS != "" && m.ThreadTS != q.ThreadTS) || (m.Channel != "" && m.Channel != q.ChannelID) ||
-				compareTS(m.TS, q.ThreadTS) < 0 || (q.After != "" && compareTS(m.TS, q.After) <= 0) ||
+				(m.ThreadTS != "" && m.ThreadTS != thread) || (m.Channel != "" && m.Channel != q.ChannelID) ||
+				compareTS(m.TS, thread) < 0 || (q.After != "" && compareTS(m.TS, q.After) <= 0) ||
 				(q.Before != "" && compareTS(m.TS, q.Before) >= 0) {
 				continue
 			}
@@ -51,7 +73,7 @@ func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 				continue
 			}
 			seen[m.TS] = true
-			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID, Text: m.Text, Files: m.files()}
+			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID}
 			// An unrelated app may attach metadata of any shape to a message.
 			if m.Metadata.Type == refType {
 				var payload struct{ Ref string }
@@ -59,10 +81,20 @@ func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 					msg.UserID, msg.AppID, msg.Ref = user, app, payload.Ref
 				}
 			}
+			if q.ThreadTS != "" {
+				msg.Text, msg.Files = m.Text, m.files()
+			} else if msg.Ref == "" || m.Subtype == "thread_broadcast" {
+				continue
+			}
 			result.Messages = append(result.Messages, msg)
 		}
 		result.trim()
 		if page.Meta.NextCursor == "" && !page.HasMore {
+			return result, nil
+		}
+		// conversations.history pages newest first, unlike replies.
+		if q.ThreadTS == "" && len(result.Messages) == 50 {
+			result.Truncated = true
 			return result, nil
 		}
 		if page.Meta.NextCursor == "" || params.Get("cursor") == page.Meta.NextCursor {

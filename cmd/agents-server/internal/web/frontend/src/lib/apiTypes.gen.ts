@@ -7647,6 +7647,462 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/triggers/im": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Slack schedules */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a Slack schedule */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Slack schedule and channel ID or DM member ID */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleView"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a Slack schedule */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Replace a Slack schedule at the supplied version */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Schedule and current version */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleView"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Remove a Slack schedule */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Current version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}/fire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a Slack schedule now */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Current version and request UUID */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleFire"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMScheduleRun"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a Slack schedule's runs */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Exclusive run ID from the same schedule */
+                    before?: string;
+                    /** @description Maximum runs to return */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMScheduleRun"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows": {
         parameters: {
             query?: never;
@@ -9003,6 +9459,7 @@ export interface components {
              */
             access?: "listed" | "members";
             agent_config_id?: string;
+            allow_scheduled_peers?: boolean;
             app_id?: string;
             /** @description AppToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
             app_token?: string;
@@ -9030,6 +9487,10 @@ export interface components {
             queued?: number;
             /** @enum {string} */
             status?: "disabled" | "connecting" | "connected" | "error";
+            /** @description TaskAgents and TaskWorkflows are explicit allowlists, empty by default. */
+            task_agents?: string[];
+            task_commands?: boolean;
+            task_workflows?: string[];
             team_id?: string;
             uncertain?: number;
             /** @description Verified is set only after both tokens have proved the same installation. */
@@ -9058,6 +9519,31 @@ export interface components {
             /** @description PostedTS is the verified Slack message timestamp, required for posted. */
             posted_ts?: string;
             /** @description Version is the delivery version shown to the operator. */
+            version?: number;
+        };
+        "handler.IMScheduleFire": {
+            request_id?: string;
+            version?: number;
+        };
+        "handler.IMScheduleView": {
+            account_id?: string;
+            allow_relay?: boolean;
+            brief?: string;
+            channel_id?: string;
+            created_at?: string;
+            deadline?: string;
+            dm?: boolean;
+            enabled?: boolean;
+            id?: string;
+            last_tick_at?: string;
+            name?: string;
+            next_fire_at?: string;
+            owner_id?: string;
+            schedule?: string;
+            silent?: boolean;
+            target_name?: string;
+            updated_at?: string;
+            user_id?: string;
             version?: number;
         };
         "handler.MemoryFile": {
@@ -9528,6 +10014,7 @@ export interface components {
         "handler.sessionDetail": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
@@ -9575,6 +10062,7 @@ export interface components {
         "handler.sessionView": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
@@ -10134,7 +10622,10 @@ export interface components {
             pause?: number;
             posted_ts?: string;
             retry_at?: string;
+            root?: boolean;
             run_id?: string;
+            /** @description Approval is written alongside this post, never exposed in delivery history. */
+            schedule_run_id?: string;
             session_id?: string;
             status?: string;
             thread_ts?: string;
@@ -10152,6 +10643,7 @@ export interface components {
         "store.IMRun": {
             account_id?: string;
             agent_config_id?: string;
+            allow_relay?: boolean;
             channel_id?: string;
             created_at?: string;
             destination?: string;
@@ -10166,6 +10658,8 @@ export interface components {
             parent_id?: string;
             pause?: number;
             place_id?: string;
+            proactive?: boolean;
+            schedule_run_id?: string;
             sender_id?: string;
             session_gen?: string;
             session_id?: string;
@@ -10173,6 +10667,35 @@ export interface components {
             status?: string;
             thread_ts?: string;
             updated_at?: string;
+            version?: number;
+        };
+        "store.IMScheduleRun": {
+            account_id?: string;
+            allow_relay?: boolean;
+            brief?: string;
+            channel_id?: string;
+            created_at?: string;
+            deadline?: string;
+            dm?: boolean;
+            due_at?: string;
+            fire_key?: string;
+            first_post_id?: string;
+            id?: string;
+            manual?: boolean;
+            name?: string;
+            owner_id?: string;
+            reason?: string;
+            run_id?: string;
+            schedule_id?: string;
+            schedule_version?: number;
+            session_gen?: string;
+            session_id?: string;
+            silent?: boolean;
+            status?: string;
+            target_name?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            user_id?: string;
             version?: number;
         };
         "store.Memory": {
@@ -10320,6 +10843,7 @@ export interface components {
         "store.Session": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
@@ -10350,6 +10874,8 @@ export interface components {
         "store.SessionGroup": {
             /** @description HistoryLimit caps how many recent session items each turn loads (0 = all). */
             history_limit?: number;
+            /** @description SessionTools enables reading visible history and starting local derived sessions. */
+            session_tools?: boolean;
         };
         "store.Skill": {
             /**

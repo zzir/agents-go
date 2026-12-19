@@ -11,27 +11,28 @@ import (
 // them to paths, so adding an endpoint is a handler method plus one line below.
 type Handlers struct {
 	// Authz resolves ownership for the route gates (see authz.go).
-	Authz      AuthzDeps
-	Auth       *AuthHandler
-	Sessions   *SessionHandler
-	Runs       *RunHandler
-	Approvals  *ApprovalHandler
-	Tasks      *TaskHandler
-	Agents     *AgentConfigHandler
-	McpServers *McpServerHandler
-	Memories   *MemoryHandler
-	IM         *IMHandler
-	Settings   *SettingHandler
-	Skills     *SkillHandler
-	Providers  *ProviderHandler
-	Workflows  *WorkflowHandler
-	Triggers   *TriggerHandler
-	Guardrails *GuardrailHandler
-	Sandboxes  *SandboxHandler
-	Workspaces *WorkspaceHandler
-	Traces     *TraceHandler
-	Playground *PlaygroundHandler
-	Files      *AttachmentHandler
+	Authz       AuthzDeps
+	Auth        *AuthHandler
+	Sessions    *SessionHandler
+	Runs        *RunHandler
+	Approvals   *ApprovalHandler
+	Tasks       *TaskHandler
+	Agents      *AgentConfigHandler
+	McpServers  *McpServerHandler
+	Memories    *MemoryHandler
+	IM          *IMHandler
+	IMSchedules *IMScheduleHandler
+	Settings    *SettingHandler
+	Skills      *SkillHandler
+	Providers   *ProviderHandler
+	Workflows   *WorkflowHandler
+	Triggers    *TriggerHandler
+	Guardrails  *GuardrailHandler
+	Sandboxes   *SandboxHandler
+	Workspaces  *WorkspaceHandler
+	Traces      *TraceHandler
+	Playground  *PlaygroundHandler
+	Files       *AttachmentHandler
 	// Server is the start-up configuration, served as read-only facts.
 	Server ServerInfo
 }
@@ -233,6 +234,14 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// the handler — the session id rides the body).
 		workflows.POST("/:id/runs", wrap(h.Workflows.Run))
 		h.registerTriggers(api)
+		schedules := api.Group("/triggers/im", admin)
+		schedules.GET("", wrap(h.IMSchedules.List))
+		schedules.POST("", wrap(h.IMSchedules.Create))
+		schedules.GET("/:id", wrap(h.IMSchedules.Get))
+		schedules.PUT("/:id", wrap(h.IMSchedules.Update))
+		schedules.DELETE("/:id", wrap(h.IMSchedules.Delete))
+		schedules.POST("/:id/fire", wrap(h.IMSchedules.Fire))
+		schedules.GET("/:id/runs", wrap(h.IMSchedules.Runs))
 	}
 	{
 		// Workspaces are personal: the admin surface (?all=true listing, foreign

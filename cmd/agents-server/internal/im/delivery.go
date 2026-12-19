@@ -62,7 +62,31 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 }
 
 func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p *store.IMOutbound) error {
-	ch, u, err := authorize(ctx, c.client, a, p.ChannelID, p.UserID)
+	var r *store.IMRun
+	var err error
+	proactive := p.ScheduleRunID != ""
+	if p.RunID != "" {
+		r, err = s.db.GetRun(ctx, p.RunID)
+		if err != nil {
+			return err
+		}
+		if r.Source == "wake" || r.Source == "peer" {
+			if err := s.checkRun(ctx, r); err != nil {
+				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
+					return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
+				}
+				return err
+			}
+		}
+		if r.Withheld {
+			return s.db.Receipt(ctx, p, "cancelled", "", "withheld", 0)
+		}
+		proactive = r.Proactive
+		if proactive && s.proactivePaused(ctx) {
+			return s.db.Receipt(ctx, p, "cancelled", "", "proactive messages paused", 0)
+		}
+	}
+	ch, u, err := authorizedTarget(ctx, c.client, a, p.ChannelID, p.UserID, proactive)
 	if errors.Is(err, store.ErrIMAccess) && p.Kind == "denied" && u.Member(a.TeamID) && ch.Allowed(a.TeamID, p.UserID) {
 		err = nil
 	}
@@ -73,11 +97,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		return s.db.Receipt(ctx, p, "failed", "", "access unavailable", 0)
 	}
 	var mentions []string
-	if p.RunID != "" {
-		r, err := s.db.GetRun(ctx, p.RunID)
-		if err != nil {
-			return err
-		}
+	if r != nil {
 		if p.Kind == "stopped" && r.Generation != "" {
 			g, err := s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
 			if err == nil && g.Generation == r.Generation && g.Stopped && g.StopRunID != r.ID {
@@ -104,16 +124,22 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return err
 		}
 	}
+	if p.Root && (p.ScheduleRunID == "" || p.Part != 1 || p.Kind != "reply" || p.ThreadTS != "") {
+		return store.ErrIMAccess
+	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		return err
 	}
 	var ts string
-	if !ch.DM && (p.Kind == "denied" || p.Kind == "refusal") {
+	switch {
+	case p.Root:
+		ts, err = c.client.PostRoot(ctx, slack.Root{ChannelID: p.ChannelID, Markdown: p.Text, Ref: p.ID, Mentions: mentions})
+	case !ch.DM && (p.Kind == "denied" || p.Kind == "refusal"):
 		err = c.client.Ephemeral(ctx, p.ChannelID, p.ThreadTS, p.UserID, p.Text)
 		if err == nil {
 			ts = "ephemeral"
 		}
-	} else {
+	default:
 		ts, err = c.client.Post(ctx, slack.Post{ApprovalToken: button, Mentions: mentions, ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: p.Text, Ref: p.ID, StopToken: p.StopToken})
 	}
 	status, code, delay := deliveryResult(err, p.Attempts)
@@ -138,14 +164,19 @@ func (s *Service) reconcile(ctx context.Context, c *connection, a *store.IMAccou
 	}
 	checked := 0
 	for _, p := range rows {
-		if p.Status != "unknown" || p.ThreadTS == "" || p.Kind == "denied" || p.Kind == "refusal" {
+		if p.Status != "unknown" || (p.ThreadTS == "" && !p.Root) || p.Kind == "denied" || p.Kind == "refusal" {
 			continue
 		}
 		if checked >= 5 {
 			break
 		}
 		checked++
-		h, err := c.client.History(ctx, slack.HistoryQuery{ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, After: p.ThreadTS})
+		var h slack.History
+		if p.Root {
+			h, err = c.client.RootHistory(ctx, p.ChannelID, "")
+		} else {
+			h, err = c.client.History(ctx, slack.HistoryQuery{ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, After: p.ThreadTS})
+		}
 		if err != nil {
 			continue
 		}

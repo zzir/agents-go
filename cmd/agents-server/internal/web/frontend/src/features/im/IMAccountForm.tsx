@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Button, Checkbox, Flash, FormControl, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
-import { AgentPicker } from '@/components/AgentPicker';
+import { AgentAvatar } from '@/components/AgentAvatar';
+import { AgentPicker, ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { FormActions } from '@/components/FormActions';
 import { LoadError } from '@/components/LoadError';
 import { ToggleRow } from '@/components/ToggleRow';
@@ -18,6 +19,10 @@ import { toast } from '@/lib/toast';
 type Agent = ApiSchemas['store.AgentConfig'];
 type Account = ApiSchemas['handler.IMAccount'];
 
+function hasMemory(a: Agent) {
+  return !!a.memory?.memory_tools || (!!a.compaction?.compaction_enabled && ['hybrid', 'reset'].includes(a.compaction.compaction_mode || ''));
+}
+
 function draft(a: Account) {
   return {
     name: a.name || '', description: a.description || '', enabled: !!a.enabled,
@@ -26,7 +31,8 @@ function draft(a: Account) {
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
     members: (a.members || []).join(', '), channels: (a.channels || []).join(', '),
     approvers: (a.approvers || []).join(', '), peers: a.peers || [],
-    mcp_servers: a.mcp_servers || [],
+    mcp_servers: a.mcp_servers || [], allow_scheduled_peers: !!a.allow_scheduled_peers,
+    task_agents: a.task_agents || [], task_workflows: a.task_workflows || [], task_commands: !!a.task_commands,
   };
 }
 
@@ -74,6 +80,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
   const { data: machines, error: machineError, reload: retryMachines } = useApi(() => api.sandboxes.list() as Promise<SandboxLite[]>, [], 'sandboxes');
   const { data: workspaces, mutateData, error: workspaceError, reload: retryWorkspaces } = useApi(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
   const { data: mcp, error: mcpError, reload: retryMCP } = useApi(api.mcpServers.list, [], 'mcp-servers');
+  const { data: workflows, error: workflowError, reload: retryWorkflows } = useApi(api.workflows.list, [], 'workflows');
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -83,7 +90,15 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
   const visible = agents.filter((a): a is Agent & { id: string } =>
     !!a.id && (a.scope === 'global' || (!!me?.id && me.id === a.owner_id)));
   const agent = visible.find(a => a.id === form.agent_config_id);
-  const memory = !!agent?.memory?.memory_tools || (!!agent?.compaction?.compaction_enabled && ['hybrid', 'reset'].includes(agent.compaction.compaction_mode || ''));
+  const memory = agent && hasMemory(agent);
+  const taskAgents = visible.filter(hasMemory);
+  const duplicates = collidingNames(taskAgents);
+  const missingAgents = form.task_agents.filter(id => !taskAgents.some(a => a.id === id));
+  const availableWorkflows = (workflows || []).filter(w => w.id && (w.scope === 'global' || (!!me?.id && w.owner_id === me.id))
+    && !!w.steps?.length && w.steps.every(step => !!step.agent_config_id && form.task_agents.includes(step.agent_config_id)
+      && taskAgents.some(a => a.id === step.agent_config_id)));
+  const missingWorkflows = form.task_workflows.filter(id => !availableWorkflows.some(w => w.id === id));
+  const commandReady = !!form.workspace_id && !!agent?.behavior?.background_commands;
   const servers = (mcp || []).filter(s => s.scope === 'global' && agent?.tools?.includes(s.id!));
   const unavailable = form.mcp_servers.filter(id => !servers.some(s => s.id === id));
   const peers = accounts.filter(a => a.owned && !!a.id && a.id !== initial.id &&
@@ -101,6 +116,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
       };
       await api.im.save(initial.id, data);
       invalidate('im:accounts');
+      invalidate('im:schedules');
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -126,7 +142,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
         <div className="form-group">
           <div className="form-group-title">Execution</div>
           {fc('Agent', <AgentPicker block agents={visible} value={form.agent_config_id}
-            onChange={id => setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [] }))} />,
+            onChange={id => setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }))} />,
             'Changes apply to the next turn in every thread. The agent uses your credentials with restricted tools.')}
           {!agent && !!form.agent_config_id && <Flash variant="warning">The selected agent is unavailable.</Flash>}
           {!!agent && !memory && <Flash variant="warning">Turn on Memory tools for this agent in Settings, or use reset or hybrid compaction.</Flash>}
@@ -170,6 +186,8 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
           {!peers.length && <p className="im-caption">{initial.team_id
             ? 'No other apps installed in this Slack workspace.'
             : 'Connect this app to Slack first to see apps from the same workspace.'}</p>}
+          <ToggleRow label="Accept scheduled relays" description="Selected apps may also request help without a member starting the conversation, if their schedule permits it."
+            checked={form.allow_scheduled_peers} onChange={v => set('allow_scheduled_peers', v)} />
           {!!missingPeers.length && <Button size="small" onClick={() => set('peers', form.peers.filter(id => !missingPeers.includes(id)))}>Remove unavailable peers ({missingPeers.length})</Button>}
         </div>
         <div className="form-group">
@@ -189,6 +207,34 @@ export function IMAccountForm({ initial, accounts, agents, onClose }: { initial:
           ))}
           {!servers.length && !mcpError && <span className="im-caption">No global MCP servers on this agent.</span>}
           {mcp && agent && unavailable.length > 0 && <Button size="small" onClick={() => set('mcp_servers', form.mcp_servers.filter(id => !unavailable.includes(id)))}>Remove unavailable servers ({unavailable.length})</Button>}
+        </div>
+        <div className="form-group">
+          <div className="form-group-title">Background tasks</div>
+          <p className="im-caption">Allow individual agents, including this one, to work in the background. Only agents with memory tools are eligible. Review each tool request in the workbench. Results follow the original conversation’s destination.</p>
+          {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents on the selected agent to run background agents.</Flash>}
+          {taskAgents.map(a => (
+            <FormControl key={a.id}>
+              <Checkbox checked={form.task_agents.includes(a.id)}
+                onChange={e => set('task_agents', e.target.checked ? [...form.task_agents, a.id] : form.task_agents.filter(id => id !== a.id))} />
+              <FormControl.Label><AgentAvatar avatar={a.avatar} name={a.name} /> {a.name} <ScopeHint agent={a} colliding={duplicates} /></FormControl.Label>
+            </FormControl>
+          ))}
+          {!taskAgents.length && <span className="im-caption">No eligible background agents.</span>}
+          {!!missingAgents.length && !!agents.length && <Button size="small" onClick={() => set('task_agents', form.task_agents.filter(id => !missingAgents.includes(id)))}>Remove unavailable agents ({missingAgents.length})</Button>}
+          <div className="form-group-title">Allowed workflows</div>
+          <p className="im-caption">Select every step’s agent above to make a workflow available here.</p>
+          {workflowError && <LoadError what="workflows" error={workflowError} onRetry={retryWorkflows} />}
+          {availableWorkflows.map(w => (
+            <FormControl key={w.id}>
+              <Checkbox checked={form.task_workflows.includes(w.id!)}
+                onChange={e => set('task_workflows', e.target.checked ? [...form.task_workflows, w.id!] : form.task_workflows.filter(id => id !== w.id))} />
+              <FormControl.Label>{w.name} · {w.scope === 'global' ? 'Global' : 'Private'}</FormControl.Label>
+              {w.description && <FormControl.Caption>{w.description}</FormControl.Caption>}
+            </FormControl>
+          ))}
+          {workflows && !!agents.length && !!missingWorkflows.length && <Button size="small" onClick={() => set('task_workflows', form.task_workflows.filter(id => !missingWorkflows.includes(id)))}>Remove unavailable workflows ({missingWorkflows.length})</Button>}
+          <ToggleRow label="Background commands" description="Requires a workspace and background commands enabled on the agent. Each command requires approval."
+            checked={form.task_commands} disabled={!form.task_commands && !commandReady} onChange={v => set('task_commands', v)} />
         </div>
         {error && <Flash variant="danger">{error}</Flash>}
         <FormActions saving={saving} saveDisabled={!dirty || !form.name.trim() || (!!form.agent_config_id && !memory) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}

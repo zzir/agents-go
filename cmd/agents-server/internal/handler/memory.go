@@ -481,7 +481,7 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 			return sc, false, false, errNotFound
 		}
 		sc.Gen = sess.Gen
-		if sess.Detached() {
+		if sess.Detached() || (sess.IsIM() && sess.Hidden) {
 			return sc, false, false, nil
 		}
 	case store.MemoryScopeChat:

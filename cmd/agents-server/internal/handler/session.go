@@ -290,7 +290,7 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 	}
 	if sess, err := gatedSession(c, h.Sessions); err != nil {
 		return err
-	} else if sess.Detached() {
+	} else if sess.Detached() || (sess.IsIM() && sess.Hidden) {
 		return conflict("a detached Slack transcript is read-only")
 	} else if sess.IsIM() && (req.AgentConfigID != nil || req.WorkspaceID != nil || req.OwnerID != nil) {
 		return bridge.ErrIMBinding
@@ -482,7 +482,7 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		// The plan phase carries over — invariant 33.
 		Planning: src.Planning,
 	}
-	if src.Detached() {
+	if src.Detached() || (src.IsIM() && src.Hidden) {
 		return conflict("a detached Slack transcript is read-only")
 	}
 	if src.IsIM() {

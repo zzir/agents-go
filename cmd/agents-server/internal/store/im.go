@@ -10,31 +10,35 @@ import (
 type IMAccount struct {
 	bun.BaseModel `bun:"table:im_accounts,alias:im_accounts"`
 
-	ID            string     `bun:"id,pk,type:uuid" json:"id"`
-	OwnerID       string     `bun:"owner_id,type:uuid,nullzero" json:"owner_id"`
-	Name          string     `bun:"name" json:"name"`
-	Description   string     `bun:"description" json:"description"`
-	Enabled       bool       `bun:"enabled" json:"enabled"`
-	Verified      bool       `bun:"verified" json:"verified"`
-	Version       int        `bun:"version" json:"version"`
-	AgentConfigID string     `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
-	WorkspaceID   string     `bun:"workspace_id,type:uuid,nullzero" json:"workspace_id"`
-	Access        string     `bun:"access" json:"access"`
-	Members       StringList `bun:"members,type:text" json:"members"`
-	Channels      StringList `bun:"channels,type:text" json:"channels"`
-	Approvers     StringList `bun:"approvers,type:text" json:"approvers"`
-	Peers         StringList `bun:"peers,type:text" json:"peers"`
-	MCPServers    StringList `bun:"mcp_servers,type:text" json:"mcp_servers"`
-	Concurrency   int        `bun:"concurrency" json:"concurrency"`
-	Instructions  string     `bun:"instructions" json:"instructions"`
-	BotToken      string     `bun:"bot_token" json:"-"`
-	AppToken      string     `bun:"app_token" json:"-"`
-	TeamID        string     `bun:"team_id" json:"team_id"`
-	AppID         string     `bun:"app_id" json:"app_id"`
-	BotID         string     `bun:"bot_id" json:"bot_id"`
-	BotUserID     string     `bun:"bot_user_id" json:"bot_user_id"`
-	CreatedAt     time.Time  `bun:"created_at" json:"created_at"`
-	UpdatedAt     time.Time  `bun:"updated_at" json:"updated_at"`
+	ID                  string     `bun:"id,pk,type:uuid" json:"id"`
+	OwnerID             string     `bun:"owner_id,type:uuid,nullzero" json:"owner_id"`
+	Name                string     `bun:"name" json:"name"`
+	Description         string     `bun:"description" json:"description"`
+	Enabled             bool       `bun:"enabled" json:"enabled"`
+	Verified            bool       `bun:"verified" json:"verified"`
+	Version             int        `bun:"version" json:"version"`
+	AgentConfigID       string     `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
+	WorkspaceID         string     `bun:"workspace_id,type:uuid,nullzero" json:"workspace_id"`
+	Access              string     `bun:"access" json:"access"`
+	Members             StringList `bun:"members,type:text" json:"members"`
+	Channels            StringList `bun:"channels,type:text" json:"channels"`
+	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
+	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
+	Peers               StringList `bun:"peers,type:text" json:"peers"`
+	MCPServers          StringList `bun:"mcp_servers,type:text" json:"mcp_servers"`
+	TaskAgents          StringList `bun:"task_agents,type:text" json:"task_agents"`
+	TaskWorkflows       StringList `bun:"task_workflows,type:text" json:"task_workflows"`
+	TaskCommands        bool       `bun:"task_commands" json:"task_commands"`
+	Concurrency         int        `bun:"concurrency" json:"concurrency"`
+	Instructions        string     `bun:"instructions" json:"instructions"`
+	BotToken            string     `bun:"bot_token" json:"-"`
+	AppToken            string     `bun:"app_token" json:"-"`
+	TeamID              string     `bun:"team_id" json:"team_id"`
+	AppID               string     `bun:"app_id" json:"app_id"`
+	BotID               string     `bun:"bot_id" json:"bot_id"`
+	BotUserID           string     `bun:"bot_user_id" json:"bot_user_id"`
+	CreatedAt           time.Time  `bun:"created_at" json:"created_at"`
+	UpdatedAt           time.Time  `bun:"updated_at" json:"updated_at"`
 }
 
 // IMPlace keeps chat memory addressable after the last thread is deleted.
@@ -107,6 +111,10 @@ type IMRun struct {
 	PlaceID       string       `bun:"place_id,type:uuid,nullzero" json:"place_id"`
 	AgentConfigID string       `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
 	InboundID     string       `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
+	ScheduleRunID string       `bun:"schedule_run_id,type:uuid,nullzero" json:"schedule_run_id,omitempty"`
+	AllowRelay    bool         `json:"allow_relay,omitempty"`
+	Withheld      bool         `json:"-"`
+	Proactive     bool         `json:"proactive,omitempty"`
 	Generation    string       `json:"generation,omitempty"`
 	ParentID      string       `bun:"parent_id" json:"parent_id,omitempty"`
 	SenderID      string       `bun:"sender_id" json:"sender_id,omitempty"`
@@ -134,29 +142,31 @@ type IMOutbound struct {
 	bun.BaseModel `bun:"table:im_outbound,alias:im_outbound"`
 
 	// Approval is written alongside this post, never exposed in delivery history.
-	Approval   *IMApproval `bun:"-" json:"-"`
-	ID         string      `bun:"id,pk,type:uuid" json:"id"`
-	AccountID  string      `bun:"account_id,type:uuid,nullzero" json:"account_id"`
-	RunID      string      `bun:"run_id,type:uuid,nullzero" json:"run_id"`
-	InboundID  string      `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
-	SessionID  string      `bun:"session_id,type:uuid,nullzero" json:"session_id"`
-	Version    int         `bun:"version" json:"version"`
-	ChannelID  string      `bun:"channel_id" json:"channel_id"`
-	ThreadTS   string      `bun:"thread_ts" json:"thread_ts"`
-	PostedTS   string      `bun:"posted_ts" json:"posted_ts"`
-	Kind       string      `bun:"kind" json:"kind"`
-	Status     string      `bun:"status" json:"status"`
-	Error      string      `bun:"error" json:"error"`
-	Part       int         `bun:"part" json:"part"`
-	Parts      int         `bun:"parts" json:"parts"`
-	Pause      int         `bun:"pause" json:"pause"`
-	Attempts   int         `bun:"attempts" json:"attempts"`
-	Text       string      `bun:"text" json:"-"`
-	UserID     string      `bun:"user_id" json:"-"`
-	Targets    StringList  `bun:"targets,type:text" json:"-"`
-	Generation string      `json:"generation,omitempty"`
-	StopToken  string      `bun:"stop_token" json:"-"`
-	RetryAt    time.Time   `bun:"retry_at" json:"retry_at"`
-	CreatedAt  time.Time   `bun:"created_at" json:"created_at"`
-	UpdatedAt  time.Time   `bun:"updated_at" json:"updated_at"`
+	ScheduleRunID string      `bun:"schedule_run_id,type:uuid,nullzero" json:"schedule_run_id,omitempty"`
+	Root          bool        `json:"root,omitempty"`
+	Approval      *IMApproval `bun:"-" json:"-"`
+	ID            string      `bun:"id,pk,type:uuid" json:"id"`
+	AccountID     string      `bun:"account_id,type:uuid,nullzero" json:"account_id"`
+	RunID         string      `bun:"run_id,type:uuid,nullzero" json:"run_id"`
+	InboundID     string      `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
+	SessionID     string      `bun:"session_id,type:uuid,nullzero" json:"session_id"`
+	Version       int         `bun:"version" json:"version"`
+	ChannelID     string      `bun:"channel_id" json:"channel_id"`
+	ThreadTS      string      `bun:"thread_ts" json:"thread_ts"`
+	PostedTS      string      `bun:"posted_ts" json:"posted_ts"`
+	Kind          string      `bun:"kind" json:"kind"`
+	Status        string      `bun:"status" json:"status"`
+	Error         string      `bun:"error" json:"error"`
+	Part          int         `bun:"part" json:"part"`
+	Parts         int         `bun:"parts" json:"parts"`
+	Pause         int         `bun:"pause" json:"pause"`
+	Attempts      int         `bun:"attempts" json:"attempts"`
+	Text          string      `bun:"text" json:"-"`
+	UserID        string      `bun:"user_id" json:"-"`
+	Targets       StringList  `bun:"targets,type:text" json:"-"`
+	Generation    string      `json:"generation,omitempty"`
+	StopToken     string      `bun:"stop_token" json:"-"`
+	RetryAt       time.Time   `bun:"retry_at" json:"retry_at"`
+	CreatedAt     time.Time   `bun:"created_at" json:"created_at"`
+	UpdatedAt     time.Time   `bun:"updated_at" json:"updated_at"`
 }

@@ -54,6 +54,16 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 			if err := refProviderScope(pv, m.Scope, m.OwnerID); err != nil {
 				return err
 			}
+			if prev.Session.SessionTools && !m.Session.SessionTools {
+				if err := cancelAgentOrders(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+			if !m.Memory.Tools && (!m.Compaction.Enabled || !m.Compaction.ResetMode()) {
+				if err := revokeIM(ctx, tx, "agent_config_id", id); err != nil {
+					return err
+				}
+			}
 			return checkFallbackRefs(ctx, tx, m.Resilience.FallbackModels, m.Scope, m.OwnerID)
 		})
 	})
@@ -73,7 +83,10 @@ func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner st
 		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("agent_config_id = ?", id).Exec(ctx); err != nil {
 			return fmt.Errorf("deleting triggers of agent config %s: %w", id, err)
 		}
-		if _, err := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled=FALSE").Set("verified=FALSE").Set("version=version+1").Set("agent_config_id=NULL").Where("agent_config_id=?", id).Exec(ctx); err != nil {
+		if err := revokeIM(ctx, tx, "agent_config_id", id); err != nil {
+			return err
+		}
+		if err := cancelAgentOrders(ctx, tx, id); err != nil {
 			return err
 		}
 		return deleteMemoriesOf(ctx, tx, MemoryScopeAgent, id)
@@ -142,6 +155,9 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 			return err
 		}
 		if err := checkFallbackRefs(ctx, tx, ac.Resilience.FallbackModels, scope, owner); err != nil {
+			return err
+		}
+		if err := cancelAgentOrders(ctx, tx, id); err != nil {
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*AgentConfig)(nil)).

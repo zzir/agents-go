@@ -8,7 +8,7 @@ import { Loading } from '@/components/Loading';
 
 type Delivery = ApiSchemas['store.IMOutbound'];
 
-function DeliveryActions({ message, accountId, mayRetry }: { message: Delivery; accountId: string; mayRetry: boolean }) {
+export function DeliveryActions({ message, accountId, mayRetry }: { message: Delivery; accountId: string; mayRetry: boolean }) {
   const confirm = useConfirm();
   const [postedTS, setPostedTS] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,7 +20,7 @@ function DeliveryActions({ message, accountId, mayRetry }: { message: Delivery; 
       confirmButtonContent: 'Abandon', confirmButtonType: 'danger',
     })) return;
     if (action === 'retry' && uncertain && !await confirm({
-      title: 'Risk posting a duplicate?', content: 'Slack may already have this message. Check the thread first. Only this part will be sent again.',
+      title: 'Risk posting a duplicate?', content: 'Slack may already have this message. Check the channel or DM first. Only this part will be sent again.',
       confirmButtonContent: 'Send again', confirmButtonType: 'danger',
     })) return;
     setBusy(true);
@@ -30,6 +30,7 @@ function DeliveryActions({ message, accountId, mayRetry }: { message: Delivery; 
       });
       invalidate('im:deliveries:' + accountId);
       invalidate('im:accounts');
+      invalidate(/^im:schedule-runs:/);
       if (message.session_id) invalidate('im:history:' + message.session_id);
     } catch (e) {
       toast.error((e as Error).message);

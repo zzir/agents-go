@@ -67,6 +67,10 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 			logging.Ctx(ctx).Debug("IM request deferred", "inbound_id", queue[i].ID)
 		}
 	}
+	s.runner.DrainIMWakeups(ctx, a.ID)
+	if err := s.schedules(ctx, c, a); err != nil {
+		return err
+	}
 	return s.statuses(ctx, c, a)
 }
 
@@ -76,6 +80,11 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	}
 	if in.EventType == "action" && (in.ActionID == slack.ApproveAction || in.ActionID == slack.RejectAction) {
 		return s.approvalAction(ctx, c.client, a, in)
+	}
+	if in.EventType == "message" && in.TS != in.ThreadTS {
+		if pending, err := s.db.PendingRoot(ctx, a.ID, in.ChannelID, in.ThreadTS); err != nil || pending {
+			return err
+		}
 	}
 	var peer string
 	if in.BotID != "" {
@@ -91,7 +100,8 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return err
 		}
 	}
-	ch, u, err := authorize(ctx, c.client, a, in.ChannelID, in.UserID)
+	automated := peer != "" && in.UserID == "" && a.AllowScheduledPeers
+	ch, u, err := authorizedTarget(ctx, c.client, a, in.ChannelID, in.UserID, automated)
 	if err != nil {
 		if !errors.Is(err, store.ErrIMAccess) {
 			return err
@@ -141,11 +151,11 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	}
 	from, source := u.Name, "slack"
 	if peer != "" {
-		from, source = peer+" (agent) · requested by "+u.Name, "peer"
+		from, source = peer+" (agent) · requested by "+cmp.Or(u.Name, "scheduled run"), "peer"
 	}
 	input, gap := s.input(ctx, c, a, in, conv, from, text)
 	r := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, InputID: in.ID,
-		Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
+		Proactive: automated, AllowRelay: automated, Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
 	claimed := false
 	_, err = s.runner.StartIMRun(r.ID, sess.ID, a.AgentConfigID, sess.WorkspaceID, input, func() error {
 		if ctx.Err() != nil {
@@ -273,7 +283,14 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		if prev.state == state && prev.runID == r.ID && time.Since(prev.at) < 45*time.Minute {
 			continue
 		}
-		native, err := c.client.SetStatus(ctx, slack.Status{ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, State: state, InitiatorUserID: r.Initiator})
+		title := ""
+		if r.Source == "slack" && r.Original != "" {
+			// Only reuse the member's first line, already visible at the destination.
+			// A title edited later on the workbench may contain private context.
+			first, _, _ := strings.Cut(slack.Input(r.Original, a.BotUserID, nil), "\n")
+			title = store.ClipName(first)
+		}
+		native, err := c.client.SetStatus(ctx, slack.Status{ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, Title: title, State: state, InitiatorUserID: r.Initiator})
 		if err != nil {
 			logging.Ctx(ctx).Debug("Slack status unavailable", "run_id", r.ID)
 		}

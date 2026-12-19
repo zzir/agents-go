@@ -74,7 +74,7 @@ func enterRelay(ctx context.Context, tx bun.Tx, a *IMAccount, in *IMInbound) err
 // An event can arrive before the sender records its HTTP response.
 func (s *IMStore) PeerPost(ctx context.Context, sender string, in *IMInbound) (*IMOutbound, error) {
 	var rows []IMOutbound
-	err := s.db.NewSelect().Model(&rows).Where("account_id=? AND channel_id=? AND thread_ts=? AND kind='reply' AND part=parts", sender, in.ChannelID, in.ThreadTS).
+	err := s.db.NewSelect().Model(&rows).Where("account_id=? AND channel_id=? AND (thread_ts=? OR (root AND thread_ts='' AND ?=?)) AND kind='reply' AND part=parts", sender, in.ChannelID, in.ThreadTS, in.ThreadTS, in.TS).
 		Where("((status='posted' AND posted_ts=?) OR status IN ('unknown','sending'))", in.TS).Scan(ctx)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (s *IMStore) StopRelay(ctx context.Context, r *IMRun) ([]IMRun, error) {
 		}
 		accounts := tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("team_id=?", a.TeamID)
 		filter := "account_id IN (?) AND channel_id=? AND thread_ts=? AND generation=?"
-		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("text=''").Set("files=NULL").Where(filter, accounts, r.ChannelID, r.ThreadTS, r.Generation).Where("bot_id<>'' AND status IN ('queued','received')").Exec(ctx); err != nil {
+		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("updated_at=?", time.Now().UTC()).Set("text=''").Set("files=NULL").Where(filter, accounts, r.ChannelID, r.ThreadTS, r.Generation).Where("bot_id<>'' AND status IN ('queued','received')").Exec(ctx); err != nil {
 			return err
 		}
 		return tx.NewSelect().Model(&peers).Where(filter, accounts, r.ChannelID, r.ThreadTS, r.Generation).Where("source='peer' AND id<>? AND status IN ('running','paused')", r.ID).Scan(ctx)

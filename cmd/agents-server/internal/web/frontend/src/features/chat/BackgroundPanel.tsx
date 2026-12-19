@@ -43,7 +43,7 @@ const GROUPS: Array<{ title: string; match: (s: BackgroundItem['status']) => boo
 // right-hand label is the duration, ticking while live. Rows open the detail lens.
 export function BackgroundListPanel({ onClose }: { onClose: () => void }) {
   const items = useChatBackground();
-  const { tasksError, agentNames } = useChatSession();
+  const { tasksError, agentNames, im } = useChatSession();
   const { approve: onApprove, reject: onReject, inspectTask: onOpen, stopTask, retryTask, retryTasks } = useChatActions();
   const { held, decide } = useDecisionHold();
   const hasActive = items.some(it => isLive(it.status));
@@ -87,7 +87,8 @@ export function BackgroundListPanel({ onClose }: { onClose: () => void }) {
               )}
               {isLive(it.status) && (
                 <div className="task-row-actions" onClick={e => e.stopPropagation()}>
-                  {it.status === 'input_required' && it.pendingCallId && onApprove && onReject && (
+                  {it.status === 'input_required' && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
+                  {it.status === 'input_required' && !im && it.pendingCallId && onApprove && onReject && (
                     <>
                       <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!))}>Approve</Button>
                       <RejectButton kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason))} />
@@ -155,11 +156,14 @@ export function BackgroundMissingPanel({ taskId, loading, onBack, onClose }: { t
 // workflow's steps share that session, so its transcript is every step in order.
 export function BackgroundDetailPanel({ item, view, onBack, onClose }: BackgroundDetailPanelProps) {
   const { approve: onApprove, reject: onReject, stopTask, retryTask } = useChatActions();
-  const { sessionId } = useChatSession();
+  const { sessionId, im } = useChatSession();
+  // Tool approvals must show the child card, including its arguments and
+  // the server's memory preview. Only a step gate has no such card.
+  const reviewInTranscript = im && item.status === 'input_required' && item.pendingToolName !== STEP_APPROVAL_TOOL;
   const confirm = useConfirm();
   // Run again starts a NEW execution with the same brief (side effects happen
   // again, hence the confirmation); a retry resumes this one where it stopped.
-  const rerunnable = item.kind === 'workflow' && !isLive(item.status) && !!item.state?.workflow_id && !!sessionId;
+  const rerunnable = !im && item.kind === 'workflow' && !isLive(item.status) && !!item.state?.workflow_id && !!sessionId;
   const runAgain = async () => {
     if (!item.state?.workflow_id || !sessionId) return;
     if (!await confirm({ title: 'Run again?', content: 'A new execution starts from the first step, with the same brief. Whatever the steps do — files, commands, sends — happens again.', confirmButtonContent: 'Run again' })) return;
@@ -172,7 +176,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
   };
   // A workflow opens on its steps: how far it got and what each cost is the
   // question a sequence gets asked; a task's only shape is its transcript.
-  const [tab, setTab] = useState<'steps' | 'transcript' | 'trace'>(item.kind === 'workflow' ? 'steps' : 'transcript');
+  const [tab, setTab] = useState<'steps' | 'transcript' | 'trace'>(!reviewInTranscript && item.kind === 'workflow' ? 'steps' : 'transcript');
   const { held, decide } = useDecisionHold();
   const live = isLive(item.status);
   const items = useChatBackground();
@@ -214,10 +218,11 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
   // The title row's buttons: the decision while one is asked, Stop while
   // live, and the ways to run again — a retry resumes the transcript below.
   const actions = [
-    item.status === 'input_required' && item.pendingCallId && onApprove && onReject && (
+    reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
+    item.status === 'input_required' && !reviewInTranscript && (!im || item.pendingDecision) && item.pendingCallId && onApprove && onReject && (
       <Fragment key="decide">
-        <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => onApprove(item.pendingCallId!))}>Approve</Button>
-        <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => onReject(item.pendingCallId!, reason))} />
+        <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => im ? onApprove(item.pendingCallId!, 'once', item.pendingDecision) : onApprove(item.pendingCallId!))}>Approve</Button>
+        <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => im ? onReject(item.pendingCallId!, reason, item.pendingDecision) : onReject(item.pendingCallId!, reason))} />
       </Fragment>
     ),
     live && <Button key="stop" size="small" onClick={() => stopTask(item.id)}>Stop</Button>,
@@ -322,7 +327,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
                       // A foreign transcript: approvals still route by call id, but the
                       // task offers (inspect/retry) belong to the parent's cards only.
                       return part.toolCalls.map(tc => (
-                        <ToolCallCard key={tc.tool_call_id} toolCall={tc} live={live}
+                        <ToolCallCard key={(tc.approval_id || '') + '/' + tc.tool_call_id} toolCall={tc} live={live}
                           stale={tc.tool_name === CHECKLIST_TOOL && !!taskChecklist && tc.tool_call_id !== taskChecklist.callId} />
                       ));
                     case 'error':

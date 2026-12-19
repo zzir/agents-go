@@ -33,7 +33,7 @@ export const CONFIG_GROUPS: Record<string, string[]> = {
   behavior: ['max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt', 'thinking_mode', 'thinking_binding'],
   resilience: ['retry_enabled', 'retry_policy', 'fallback_models'],
   guardrails: ['guardrails', 'output_schema'],
-  session: ['history_limit'],
+  session: ['history_limit', 'session_tools'],
   approval: ['approval_mode', 'approve_tools'],
   compaction: ['compaction_enabled', 'compaction_threshold_tokens', 'compaction_window', 'compaction_model', 'compaction_prompt', 'compaction_mode'],
   memory: ['memory_tools', 'memory_agent_write', 'memory_user_write', 'history_tools'],
@@ -193,6 +193,7 @@ interface AgentFormData {
   output_schema: string;
   error_handlers: string;
   history_limit: string;
+  session_tools: boolean;
   handoff_input_filter: string;
   max_tool_concurrency: string;
   tool_not_found_behavior: string;
@@ -302,6 +303,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       fallback_models: [],
       guardrails: '', output_schema: '', error_handlers: '',
       history_limit: '',
+      session_tools: false,
       // New agents default to a bounded fan-out; an existing agent keeps its
       // stored value (0 = unlimited) via the spread below.
       handoff_input_filter: '', max_tool_concurrency: initial ? '' : '8',
@@ -682,6 +684,8 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
               description="Each change needs the person’s approval. Their agents can read these files in personal conversations. Slack conversations never use personal memory." />
           </>
         )}
+        <ToggleRow label="Session tools" checked={!!form.session_tools} onChange={v => set('session_tools', v)}
+          description="List and read your other conversations. Start new conversations and send or stop work in those it starts. Slack agents can only access conversations from the same connection and channel or DM." />
         <ToggleRow label="History tools" checked={resetImplied || form.history_tools || false} disabled={resetImplied} onChange={v => set('history_tools', v)}
           description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'history_search and history_read find turns compaction folded away.'} />
       </div>

@@ -178,7 +178,9 @@ Tables are created automatically on startup:
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
 | `im_approvals`, `im_relays` | One-use card references and shared per-thread relay limits |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
-| `memories`          | Memory by scope: global, a user's, an agent's, a session's                           |
+| `im_schedules`, `im_schedule_runs` | Scheduled destinations, brief snapshots and execution outcomes |
+| `session_orders` | Pending local instructions and the source session and generation |
+| `memories` | Global, personal, agent, session and IM location memory files |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
 | `settings`          | Global key-value settings                                                           |
 | `sandboxes`         | Sandbox rows: where it runs (`docker` / `e2b`) and what runs on it                  |
@@ -197,6 +199,11 @@ Tables are created automatically on startup:
 | `identities`        | OAuth identities linked to a user                                                   |
 | `auth_tokens`       | Session tokens and personal access tokens (hashes only)                             |
 | `triggers`          | Cron and webhook starts filed on a session (see [Workflows](../reference/protocol.md#workflows--apiv1workflows)) |
+
+The Slack schema needs a fresh database when coming from a pre-IM build.
+Keep your previous database and its encryption key available for rollback.
+Run one server per database. A second instance can mistake live sends for
+interrupted deliveries.
 
 There is no migration mechanism yet
 ([decisions §5.59](../explanation/decisions.md#559-a-schema-change-recreates-the-database)):

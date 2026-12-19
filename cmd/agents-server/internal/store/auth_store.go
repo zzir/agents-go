@@ -154,6 +154,9 @@ func (s *UserStore) Patch(ctx context.Context, id string, p UserPatch) error {
 			if n == 0 {
 				return ErrLastAdmin
 			}
+			if err := revokeIM(ctx, tx, "owner_id", id); err != nil {
+				return err
+			}
 		}
 		u.UpdatedAt = time.Now().UTC()
 		_, err := tx.NewUpdate().Model(u).Column("role", "disabled_at", "updated_at").Where("id = ?", id).Exec(ctx)

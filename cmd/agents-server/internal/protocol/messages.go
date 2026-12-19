@@ -453,8 +453,10 @@ type TaskUpdated struct {
 	State           json.RawMessage `json:"state,omitempty"`
 	// PendingCallID / PendingToolName name the decision an input_required task
 	// waits on.
-	PendingCallID   string `json:"pending_call_id,omitempty"`
-	PendingToolName string `json:"pending_tool_name,omitempty"`
+	PendingCallID     string `json:"pending_call_id,omitempty"`
+	PendingRunID      string `json:"pending_run_id,omitempty"`
+	PendingApprovalID string `json:"pending_approval_id,omitempty"`
+	PendingToolName   string `json:"pending_tool_name,omitempty"`
 	// Dismissed is the row's hidden-from-the-strip flag.
 	Dismissed bool      `json:"dismissed,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`

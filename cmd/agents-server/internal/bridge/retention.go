@@ -73,7 +73,7 @@ func (r *Runner) RunApprovalReaper(ctx context.Context) {
 				// Against p.RunID, the attempt this approval belongs to, never
 				// the row's current run.
 				var ended bool
-				claimed, ended, err = tasks.ClaimApprovalCancelled(ctx, task.ID, p.RunID, "approval expired after "+strconv.Itoa(ttl)+" minutes")
+				claimed, ended, err = tasks.ClaimPendingCancelled(ctx, task.ID, &p, "approval expired after "+strconv.Itoa(ttl)+" minutes")
 				if err != nil {
 					log.Warn("expiring an approval; kept for the next round", "error", err, "run_id", p.RunID)
 					continue

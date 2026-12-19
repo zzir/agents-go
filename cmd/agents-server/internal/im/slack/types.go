@@ -44,6 +44,12 @@ type Post struct {
 	Mentions []string
 }
 
+// Root is the first fragment of a scheduled message. It must carry a delivery reference.
+type Root struct {
+	ChannelID, Markdown, Ref string
+	Mentions                 []string
+}
+
 // Status describes this agent's state. Slack applies the title and initiator on creation.
 type Status struct {
 	ChannelID, ThreadTS, State, Title, InitiatorUserID string

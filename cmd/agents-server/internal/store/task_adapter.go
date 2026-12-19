@@ -27,6 +27,8 @@ type Inherit struct {
 	// TaskAgentID is the agent the task itself runs as, which is usually a
 	// different one.
 	TaskAgentID string `json:"task_agent_id,omitempty"`
+	// A wakeup for a different IM request always forms its own group.
+	IMParentRunID string `json:"im_parent_run_id,omitempty"`
 }
 
 // DecodeInherit reads an Inherit payload, returning the zero value for an
@@ -68,6 +70,7 @@ func toSDK(t *Task) *tasks.Task {
 			AgentConfigID: t.ParentAgentConfigID,
 			WorkspaceID:   t.ParentWorkspaceID,
 			TaskAgentID:   t.AgentConfigID,
+			IMParentRunID: t.IMParentRunID,
 		}),
 		Status:    tasks.Status(t.Status),
 		Summary:   t.Summary,
@@ -102,6 +105,7 @@ func (a *TaskAdapter) Create(ctx context.Context, t *tasks.Task) error {
 		// AgentConfigID is the task's own agent; ParentAgentConfigID is the
 		// snapshot the wake-up run uses.
 		AgentConfigID:       inherit.TaskAgentID,
+		IMParentRunID:       inherit.IMParentRunID,
 		ParentAgentConfigID: inherit.AgentConfigID,
 		ParentWorkspaceID:   inherit.WorkspaceID,
 		Attempt:             t.Attempt,
@@ -166,6 +170,7 @@ func taskWakeup(row *Task, st tasks.Status, summary, result, attempt string) *Wa
 		Inherit: string(EncodeInherit(Inherit{
 			AgentConfigID: row.ParentAgentConfigID,
 			WorkspaceID:   row.ParentWorkspaceID,
+			IMParentRunID: row.IMParentRunID,
 		})),
 		ParentRunID: row.ParentRunID,
 		Payload:     tasks.DefaultNotifyFormatter([]tasks.Task{*t}),

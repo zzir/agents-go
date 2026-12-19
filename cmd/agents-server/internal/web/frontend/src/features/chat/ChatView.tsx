@@ -26,7 +26,7 @@ import { CompactionCard } from '@/features/chat/CompactionCard';
 import { Greeting } from '@/features/chat/Greeting';
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 import { ChatToc } from '@/features/chat/ChatToc';
-import { IMSession, useIMHistory } from '@/features/im/IMSession';
+import { DerivedSource, IMSession, useIMHistory } from '@/features/im/IMSession';
 import { imTarget, slackPlace, type IMTarget } from '@/lib/im';
 import { MessageInput } from '@/features/chat/MessageInput';
 import type { AttachmentMeta } from '@/lib/attachments';
@@ -128,6 +128,7 @@ interface ChatViewProps {
   // '' when none bound.
   sessionAgentId?: string;
   imKind?: string;
+  derivedFrom?: string;
   approvalExpires?: string;
   // The session's workspace binding, or null while unbound — invariant 27.
   sessionBinding?: SessionBinding | null;
@@ -142,7 +143,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  sessionId, sessionName, sessionAgentId, imKind, approvalExpires, sessionBinding, ownPending, state, panel, actions,
+  sessionId, sessionName, sessionAgentId, imKind, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -157,6 +158,8 @@ export function ChatView({
   } = actions;
   const im = !!imKind;
   const detached = imKind === 'detached';
+  const scheduled = imKind === 'schedule';
+  const restricted = im && imKind !== 'thread' && imKind !== 'derived';
   const imData = useIMHistory(im && !detached ? sessionId : null);
   const target = useMemo(() => im && running ? imTarget(liveRunId, state.liveIM, imData.history) : undefined,
     [im, running, liveRunId, state.liveIM, imData.history]);
@@ -445,11 +448,14 @@ export function ChatView({
   // The detail lens is live: tell the socket layer which child session to tail.
   const inspectedChild = inspectedItem?.childSessionId;
   const inspectedId = inspectedItem?.id;
+  // A task.updated may be the only event after reconnect. Read the new
+  // child snapshot when the persisted pause changes, even on the same task.
+  const inspectedApproval = inspectedItem?.pendingDecision?.approval_id;
   useEffect(() => {
     if (!sessionId || !inspectedId || !inspectedChild) return;
     onWatchTask(sessionId, inspectedId, inspectedChild);
     return () => onUnwatchTask(sessionId);
-  }, [sessionId, inspectedId, inspectedChild, onWatchTask, onUnwatchTask]);
+  }, [sessionId, inspectedId, inspectedChild, inspectedApproval, onWatchTask, onUnwatchTask]);
 
   // Runs the trace panel can offer "jump to message" for: those with an anchor
   // in the RENDERED timeline. A regenerated-away attempt has none, so it gets
@@ -511,9 +517,9 @@ export function ChatView({
   );
   const turnActions = useMemo<ChatActions>(() => ({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
-    fork: detached ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
-    openTrace, replayRun, compact: detached ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [im, detached, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
+    openTrace, replayRun, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const topBar = (
     <ChatTopBar
@@ -746,7 +752,7 @@ export function ChatView({
           // branch switch included, which running alone would miss.
           reloadKey={entries}
           onClose={() => onPanelChange(null)}
-          onCompact={detached ? undefined : onCompact}
+          onCompact={restricted ? undefined : onCompact}
           onSettingsOpen={onSettingsOpen}
         />
       )}
@@ -829,20 +835,22 @@ export function ChatView({
     <div className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
-        {im && <IMSession detached={detached} approvalExpires={approvalExpires} {...imData} />}
+        {im ? <IMSession detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom}
+          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
+          : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">
           <div ref={composedScrollRef} className="chat-messages" onClick={handleCopyClick}>
             {/* One child, so useScrollToBottom can watch the log's height. */}
             <div className="chat-log">{messages.map(renderMessage)}</div>
           </div>
           <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />
-          {!detached && <ComposerDock
+          {!restricted && <ComposerDock
             following={isSticky}
             transcriptRef={chatElRef}
             responding={running}
             onJump={scrollToBottom}
             rows={<>
-              {!im && <WorkflowStrip />}
+              <WorkflowStrip />
               {/* Mounted empty: a live region announces what is added to it,
                   not what it arrives holding. */}
               <div className="chat-queued" aria-live="polite">

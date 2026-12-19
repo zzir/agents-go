@@ -249,6 +249,7 @@ interface CompactionEntry {
 type TimelineEntry = UserEntry | SystemEntry | TurnEntry | CompactionEntry;
 
 interface ToolCallPatch {
+  approvalRunId?: string;
   approval_id?: string;
   memory_preview?: ToolCall['memory_preview'];
   output?: string;

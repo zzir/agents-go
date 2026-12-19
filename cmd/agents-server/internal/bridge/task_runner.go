@@ -158,7 +158,14 @@ func (r *Runner) StopTask(taskID string, graceful bool) (*TaskInfo, error) {
 func (r *Runner) RetryTask(taskID string) (*TaskInfo, error) {
 	// A workflow at a bound is refused HERE, before the claim (a refusal after
 	// it owes a wake-up).
-	if row, err := r.Deps.Tasks.Get(r.hub.rootCtx, taskID); err == nil && row.Kind == store.TaskKindWorkflow {
+	row, err := r.Deps.Tasks.Get(r.hub.rootCtx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.checkIMRetry(r.hub.rootCtx, row); err != nil {
+		return nil, err
+	}
+	if row.Kind == store.TaskKindWorkflow {
 		if st, derr := store.DecodeWorkflowState(row.State); derr == nil {
 			tokens, terr := r.executionTokens(r.hub.rootCtx, st, row.ChildSessionID)
 			if terr != nil {

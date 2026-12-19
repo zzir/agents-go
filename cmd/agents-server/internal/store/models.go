@@ -23,6 +23,9 @@ type Session struct {
 	Origin      string `bun:"origin,notnull" json:"origin,omitempty"`
 	IMAccountID string `bun:"im_account_id,type:uuid,nullzero" json:"im_account_id,omitempty"`
 	IMPlaceID   string `bun:"im_place_id,type:uuid,nullzero" json:"im_place_id,omitempty"`
+	DerivedFrom string `bun:"derived_from,type:uuid,nullzero" json:"derived_from,omitempty"`
+	DerivedGen  string `json:"-"`
+	DerivedRoot string `json:"-"`
 	IMKind      string `bun:"im_kind" json:"im_kind,omitempty"`
 	Name        string `bun:"name,notnull" json:"name"`
 	Pinned      bool   `bun:"pinned"               json:"pinned"`
@@ -60,11 +63,13 @@ type Task struct {
 	// generations it names; by-session reads compare them.
 	ParentSessionGen string `bun:"parent_session_gen" json:"-"`
 	ParentRunID      string `bun:"parent_run_id,nullzero,type:uuid" json:"parent_run_id,omitempty"`
-	ToolCallID       string `bun:"tool_call_id"         json:"tool_call_id,omitempty"`
-	Label            string `bun:"label"                json:"label,omitempty"`
-	AgentConfigID    string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
-	ChildSessionID   string `bun:"child_session_id,notnull,type:uuid" json:"child_session_id"`
-	ChildSessionGen  string `bun:"child_session_gen"        json:"-"`
+	// IMParentRunID pins a task's authority to its server-verified IM request.
+	IMParentRunID   string `bun:"im_parent_run_id,nullzero,type:uuid" json:"-"`
+	ToolCallID      string `bun:"tool_call_id"         json:"tool_call_id,omitempty"`
+	Label           string `bun:"label"                json:"label,omitempty"`
+	AgentConfigID   string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
+	ChildSessionID  string `bun:"child_session_id,notnull,type:uuid" json:"child_session_id"`
+	ChildSessionGen string `bun:"child_session_gen"        json:"-"`
 	// Depth is how many task hops from a user-initiated run; the recursion
 	// bound (MaxDepth) reads it.
 	Depth int `bun:"depth" json:"depth,omitempty"`

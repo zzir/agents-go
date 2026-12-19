@@ -29,10 +29,22 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 	if err != nil {
 		return nil, err
 	}
+	var wf *store.Workflow
 	if sess.IsIM() {
-		return nil, fmt.Errorf("%w: workflows cannot target Slack sessions", ErrWorkflowUnavailable)
+		if toolCallID == "" || tasks.ParentRunID(ctx) == "" {
+			return nil, ErrWorkflowUnavailable
+		}
+		im, err := r.imParent(ctx, sess, tasks.ParentRunID(ctx))
+		if err != nil {
+			return nil, ErrWorkflowUnavailable
+		}
+		wf, err = r.taskWorkflow(ctx, im, workflowID)
+		if err != nil {
+			return nil, ErrWorkflowUnavailable
+		}
+	} else {
+		wf, err = r.Deps.Workflows.Get(ctx, workflowID)
 	}
-	wf, err := r.Deps.Workflows.Get(ctx, workflowID)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +302,7 @@ func (r *Runner) startWorkflowStep(ctx context.Context, req tasks.LaunchRequest,
 	}
 	// The sandbox comes from the PARENT (Inherit); the agent is the step's own.
 	in := store.DecodeInherit(req.Inherit)
-	_, err = r.startRunReserved(req.RunID, req.SessionID, step.AgentConfigID, in.WorkspaceID, TextInput(req.Input), "", nil, nil, nil)
+	_, err = r.startRunReserved(req.RunID, req.SessionID, step.AgentConfigID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil, nil)
 	return err
 }
 
@@ -301,10 +313,14 @@ func (r *Runner) pauseWorkflowStep(ctx context.Context, req tasks.LaunchRequest,
 	args, _ := json.Marshal(map[string]any{
 		"step": stepName(step), "index": st.StepIndex(step.ID) + 1, "count": len(st.Steps),
 	})
-	calls, _ := json.Marshal([]store.PendingToolCall{{
-		ToolCallID: "step-" + req.RunID, ToolName: store.StepApprovalToolName, Arguments: string(args),
-	}})
 	in := store.DecodeInherit(req.Inherit)
+	approvalID := ""
+	if in.IMParentRunID != "" {
+		approvalID = store.NewID()
+	}
+	calls, _ := json.Marshal([]store.PendingToolCall{{
+		ToolCallID: "step-" + req.RunID, ToolName: store.StepApprovalToolName, Arguments: string(args), ApprovalID: approvalID,
+	}})
 	// State, pause and approval land in ONE transaction under this run
 	// (invariant 37); the manager reports the row once the launch settles.
 	won, err := r.Deps.Tasks.Pause(ctx, req.TaskID, req.RunID, st.Encode(), &store.PendingApproval{
@@ -335,7 +351,7 @@ func (r *Runner) resolveStepApproval(ctx context.Context, pending *store.Pending
 		if reason = strings.TrimSpace(reason); reason != "" {
 			summary += ": " + reason
 		}
-		claimed, ended, err := r.Deps.Tasks.ClaimApprovalCancelled(mctx, row.ID, pending.RunID, summary)
+		claimed, ended, err := r.Deps.Tasks.ClaimPendingCancelled(mctx, row.ID, pending, summary)
 		if err != nil {
 			return "", err
 		}
@@ -347,9 +363,21 @@ func (r *Runner) resolveStepApproval(ctx context.Context, pending *store.Pending
 		}
 		return "", nil
 	}
+	if row.IMParentRunID != "" {
+		child, err := r.Deps.Sessions.Get(ctx, pending.SessionID)
+		if err != nil {
+			return "", err
+		}
+		if _, err := r.imTaskExecution(ctx, child, pending.RunID, pending.AgentConfigID, pending.WorkspaceID); err != nil {
+			return "", err
+		}
+		if err := r.checkIMExpiry(ctx, pending, row.ID); err != nil {
+			return "", err
+		}
+	}
 	// Claim and reclaim in one write — invariant 37; nothing is written when
 	// either side does not hold.
-	outcome, err := r.Deps.Tasks.ClaimApprovalWorking(mctx, row.ID, pending.RunID)
+	outcome, err := r.Deps.Tasks.ClaimPendingWorking(mctx, row.ID, pending)
 	if err != nil {
 		return "", fmt.Errorf("reclaiming the execution: %w", err)
 	}
@@ -388,6 +416,7 @@ func (r *Runner) resolveStepApproval(ctx context.Context, pending *store.Pending
 		Input: st.PendingInput,
 		Inherit: store.EncodeInherit(store.Inherit{
 			AgentConfigID: row.ParentAgentConfigID, WorkspaceID: row.ParentWorkspaceID,
+			IMParentRunID: row.IMParentRunID,
 		}),
 	}
 	if lerr := r.startWorkflowStep(mctx, req, st, step); lerr != nil {

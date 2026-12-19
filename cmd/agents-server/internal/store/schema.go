@@ -14,6 +14,7 @@ import (
 // verifySchema probes.
 var schemaModels = []any{
 	(*Session)(nil),
+	(*SessionOrder)(nil),
 	(*IMRelay)(nil),
 	(*IMApproval)(nil),
 	(*IMAccount)(nil),
@@ -22,6 +23,8 @@ var schemaModels = []any{
 	(*IMRun)(nil),
 	(*IMInbound)(nil),
 	(*IMOutbound)(nil),
+	(*IMSchedule)(nil),
+	(*IMScheduleRun)(nil),
 	(*entryRow)(nil),
 	(*appendPointRow)(nil),
 	(*AgentConfig)(nil),
@@ -102,6 +105,7 @@ func schemaIndexes(pg bool) []schemaIndex {
 		workflowName = "lower(name)"
 	}
 	return []schemaIndex{
+		{model: (*SessionOrder)(nil), name: "idx_session_order", columns: []string{"session_id", "created_at"}},
 		{model: (*IMApproval)(nil), name: "idx_im_approval_message", unique: true, columns: []string{"outbound_id"}},
 		{model: (*IMApproval)(nil), name: "idx_im_approval_call", unique: true, columns: []string{"run_id", "pause", "call_id"}},
 		{model: (*IMApproval)(nil), name: "idx_im_approval_state", columns: []string{"account_id", "status"}},
@@ -112,10 +116,16 @@ func schemaIndexes(pg bool) []schemaIndex {
 		{model: (*IMConversation)(nil), name: "idx_im_thread", unique: true, columns: []string{"place_id", "thread_ts"}},
 		{model: (*IMConversation)(nil), name: "idx_im_session", unique: true, columns: []string{"session_id"}},
 		{model: (*IMInbound)(nil), name: "idx_im_message", unique: true, columns: []string{"account_id", "channel_id", "ts"}},
+		{model: (*IMInbound)(nil), name: "idx_im_waiting", columns: []string{"status", "updated_at"}},
 		{model: (*IMInbound)(nil), name: "idx_im_queue", columns: []string{"account_id", "status", "created_at"}},
 		{model: (*IMRun)(nil), name: "idx_im_run_session", columns: []string{"session_id", "status"}},
 		{model: (*IMOutbound)(nil), name: "idx_im_part", unique: true, columns: []string{"run_id", "kind", "pause", "part"}},
 		{model: (*IMOutbound)(nil), name: "idx_im_delivery", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMSchedule)(nil), name: "idx_im_schedule_owner", columns: []string{"owner_id"}},
+		{model: (*IMSchedule)(nil), name: "idx_im_schedule_account", columns: []string{"account_id"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_tick", unique: true, columns: []string{"schedule_id", "fire_key"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_queue", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_history", columns: []string{"schedule_id", "created_at"}},
 		// Entry rows are addressed by (session, generation); both indexes are
 		// UNIQUE and load-bearing: seqs and entry ids are never issued twice
 		// (spec §2.5e2).

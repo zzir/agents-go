@@ -40,7 +40,7 @@ const GROUP_TITLES: Record<string, string> = {
   storage: 'Attachment storage',
 };
 
-export function SettingsPanel({ imOnly = false }: { imOnly?: boolean } = {}) {
+export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = {}) {
   const readOnly = useReadOnly();
   const confirm = useConfirm();
   const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
@@ -52,6 +52,11 @@ export function SettingsPanel({ imOnly = false }: { imOnly?: boolean } = {}) {
   }, [settings]);
 
   const handleSave = async (key: string, value: string): Promise<boolean> => {
+    if (key === 'im_pause_proactive' && value === 'true' && !await confirm({
+      title: 'Pause scheduled Slack messages site-wide?',
+      content: 'Unsent messages will not resume automatically. New scheduled messages will be skipped. Members can still ask questions in Slack.',
+      confirmButtonContent: 'Pause messages', confirmButtonType: 'danger',
+    })) return false;
     setSaving(prev => ({ ...prev, [key]: true }));
     try {
       await api.settings.set(key, value);
@@ -86,7 +91,8 @@ export function SettingsPanel({ imOnly = false }: { imOnly?: boolean } = {}) {
   // Group headers come from the def order the server serves, not a table here.
   const groups: { name: string; defs: SettingDef[] }[] = [];
   for (const def of defs || []) {
-    if ((def.group === 'im') !== imOnly) continue;
+    if ((def.group === 'im') !== !!imOnly) continue;
+    if (imOnly && (def.key === 'im_pause_proactive') !== (imOnly === 'scheduled')) continue;
     const last = groups[groups.length - 1];
     if (last && last.name === def.group) last.defs.push(def);
     else groups.push({ name: def.group, defs: [def] });
@@ -164,7 +170,7 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
       setDraft(v);
       void onSave(v).then(ok => { if (!ok) setDraft(value); });
     };
-    return <ToggleRow label={def.label} description={def.description} checked={boolOf(def, draft)} onChange={store} />;
+    return <ToggleRow label={def.label} description={def.description} checked={boolOf(def, draft)} disabled={saving} onChange={store} />;
   }
   const caption = settingCaption(def);
   // The row stays mounted after its Save, so the draft against the stored

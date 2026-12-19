@@ -1133,10 +1133,6 @@ a `run.entry` of the user's
 
 ### Known gaps
 
-- An expired **chat** approval leaves the hub's record `interrupted` until
-  the run's retention passes; only a task approval's expiry publishes a
-  terminal `run.cancelled`. `GET /runs/:id` inside that window shows a pause
-  no decision can resume.
 - `run.tool_progress` can arrive twice across a gap replay: the envelope
   carries no sequence number, so a replayed delta cannot be told from a fresh
   one until the envelope carries `seq`.
@@ -1179,3 +1175,49 @@ A `peer` run keeps the original initiator and carries `sender_id`,
 `parent_id` and `generation`. Specify accepted sender account IDs in
 `peers` on each receiver. The site-wide `im_relay_limit` counts accepted
 requests across all participating installations in the thread.
+
+### Scheduled messages
+
+Use `/api/v1/triggers/im` as the collection. The owning administrator can
+list (`GET`) and create (`POST`) rules, fetch or replace `/{id}` (`GET`,
+`PUT`) and delete `/{id}?version=N`. A replacement includes the current
+`version`. The installation is fixed. Supply a channel ID or, with
+`dm: true`, a member ID. The server resolves the DM. The optional
+`deadline` is an absolute RFC 3339 timestamp.
+
+`POST /{id}/fire` takes `version` and a caller-generated UUID in
+`request_id`. Reuse the ID when retrying the same request. The response
+identifies the execution. Manual runs leave the cron baseline unchanged.
+`GET /{id}/runs?limit=50` lists newest first. Pass the last returned
+execution ID as `before` for the next page. The limit is 1–100. Refresh on
+`im.changed` or reconnect.
+
+A run starts `queued` or `skipped`. Execution can be `running`, `paused`
+or `silent`. Delivery progresses through `delivering` to `posted` once
+every fragment has a receipt. Inspect `unknown`, `failed` and `abandoned`
+in the history and resolve uncertain parts through the installation's
+deliveries API. A `schedule` run has destination `root`. Its first confirmed
+post exposes the session as a `thread`. Before that, approval is available
+only in the workbench.
+
+Use `im_pause_proactive` to skip new proactive work and withhold outstanding
+posts across resume. Human requests remain available. Scheduled relays
+require `allow_relay` on the schedule, the sender in the receiver's `peers`
+and `allow_scheduled_peers` on the receiver.
+
+### IM tasks and local session tools
+
+The account fields `task_agents` and `task_workflows` name permitted IDs.
+All step agents need an individual grant. `task_commands` also requires a
+workspace and agent support. Each defaults to empty or off. In a WebSocket
+`task.updated` event, use `pending_run_id`, `pending_approval_id` and
+`pending_call_id` to address the child decision. Refresh approvals from
+the parent session after reconnecting. A `task` run returns locally. A
+`wake` run inherits its parent's audience.
+
+Set `session.session_tools` on the agent to offer `session_list`,
+`session_start`, `session_send` and `session_stop`. History tools accept
+`scope: "session:<id>"` for a readable session or `"task:<id>"` for a task
+of this conversation. A bare task ID still works. Omit the scope for the
+current session. Instructions for a derived IM session use source `session`
+and destination `local`.

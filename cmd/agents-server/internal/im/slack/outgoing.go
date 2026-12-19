@@ -18,14 +18,34 @@ type metadata struct {
 
 // Post requires a thread root even for errors and control messages.
 func (c *Client) Post(ctx context.Context, p Post) (string, error) {
-	if p.ChannelID == "" || !timestamp.MatchString(p.ThreadTS) || strings.TrimSpace(p.Markdown) == "" {
+	if !timestamp.MatchString(p.ThreadTS) {
+		return "", &Error{Code: "invalid_arguments"}
+	}
+	return c.post(ctx, p)
+}
+
+// PostRoot creates a scheduled thread. An absent thread on Post never selects this path.
+func (c *Client) PostRoot(ctx context.Context, root Root) (string, error) {
+	if strings.TrimSpace(root.Ref) == "" || !destinationID.MatchString(root.ChannelID) {
+		return "", &Error{Code: "invalid_arguments"}
+	}
+	return c.post(ctx, Post{ChannelID: root.ChannelID, Markdown: root.Markdown, Ref: root.Ref, Mentions: root.Mentions})
+}
+
+var destinationID = regexp.MustCompile(`^[CDG][A-Za-z0-9_-]+$`)
+
+func (c *Client) post(ctx context.Context, p Post) (string, error) {
+	if p.ChannelID == "" || strings.TrimSpace(p.Markdown) == "" {
 		return "", &Error{Code: "invalid_arguments"}
 	}
 	text := inert(p.Markdown)
 	if utf8.RuneCountInString(text) > maxChars {
 		return "", &Error{Code: "msg_too_long"}
 	}
-	args := map[string]any{"channel": p.ChannelID, "thread_ts": p.ThreadTS, "unfurl_links": false, "unfurl_media": false}
+	args := map[string]any{"channel": p.ChannelID, "unfurl_links": false, "unfurl_media": false}
+	if p.ThreadTS != "" {
+		args["thread_ts"] = p.ThreadTS
+	}
 	if p.Ref != "" {
 		args["metadata"] = map[string]any{"event_type": refType, "event_payload": map[string]string{"ref": p.Ref}}
 	}
@@ -48,8 +68,12 @@ func (c *Client) Post(ctx context.Context, p Post) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	thread := p.ThreadTS
+	if thread == "" {
+		thread = result.TS
+	}
 	if result.Channel != p.ChannelID || !timestamp.MatchString(result.TS) ||
-		(result.Message.ThreadTS != "" && result.Message.ThreadTS != p.ThreadTS) ||
+		(result.Message.ThreadTS != "" && result.Message.ThreadTS != thread) ||
 		(result.Message.TS != "" && result.Message.TS != result.TS) {
 		return "", transient("receipt_mismatch", true)
 	}

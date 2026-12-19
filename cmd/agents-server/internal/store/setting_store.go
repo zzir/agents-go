@@ -57,6 +57,9 @@ func (s *SettingStore) Get(ctx context.Context, key string) (*Setting, error) {
 
 // Set inserts or updates the value for key (upsert on key conflict).
 func (s *SettingStore) Set(ctx context.Context, key, value string) error {
+	if key == "im_pause_proactive" && value == "true" {
+		return s.SetMany(ctx, map[string]string{key: value})
+	}
 	return s.upsert(ctx, s.db, key, value)
 }
 
@@ -68,6 +71,9 @@ func (s *SettingStore) upsert(ctx context.Context, db bun.IDB, key, value string
 		Set("value = EXCLUDED.value").
 		Exec(ctx); err != nil {
 		return fmt.Errorf("setting %s: %w", key, err)
+	}
+	if key == "im_pause_proactive" && value == "true" {
+		return pauseIM(ctx, db)
 	}
 	return nil
 }

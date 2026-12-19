@@ -40,6 +40,9 @@ func (s *TaskStore) Create(ctx context.Context, t *Task) error {
 	now := time.Now().UTC()
 	t.CreatedAt = now
 	t.UpdatedAt = now
+	if t.IMParentRunID != "" {
+		return s.createIMTask(ctx, t)
+	}
 	// The generations are read and the row written in ONE statement.
 	if _, err := s.db.NewInsert().Model(t).
 		Value("parent_session_gen", genOf, t.ParentSessionID).
@@ -416,11 +419,32 @@ const (
 // transaction: the approval row deleted (the exclusive claim) and the task
 // flipped input_required → working under runID — invariant 37.
 func (s *TaskStore) ClaimApprovalWorking(ctx context.Context, taskID, runID string) (ClaimOutcome, error) {
+	return s.claimApprovalWorking(ctx, taskID, runID, nil)
+}
+
+// ClaimPendingWorking prevents a decision for one task pause from claiming
+// another pause of the same run, even if the model reused a call id.
+func (s *TaskStore) ClaimPendingWorking(ctx context.Context, taskID string, p *PendingApproval) (ClaimOutcome, error) {
+	return s.claimApprovalWorking(ctx, taskID, p.RunID, p)
+}
+
+func claimTaskPause(tx bun.Tx, runID string, p *PendingApproval) *bun.DeleteQuery {
+	q := tx.NewDelete().Model((*PendingApproval)(nil)).Where("run_id = ?", runID)
+	if p != nil {
+		q = q.Where("session_id=? AND created_at=?", p.SessionID, p.CreatedAt)
+		if len(p.ToolCalls) > 0 {
+			q = q.Where("tool_calls=?", string(p.ToolCalls))
+		}
+	}
+	return q
+}
+
+func (s *TaskStore) claimApprovalWorking(ctx context.Context, taskID, runID string, p *PendingApproval) (ClaimOutcome, error) {
 	outcome := ClaimTaken
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// The row first (absent = another decision took it), then the task; not
 		// paused on this run rolls back.
-		del, err := tx.NewDelete().Model((*PendingApproval)(nil)).Where("run_id = ?", runID).Exec(ctx)
+		del, err := claimTaskPause(tx, runID, p).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -461,8 +485,17 @@ func (s *TaskStore) ClaimApprovalWorking(ctx context.Context, taskID, runID stri
 // cancelled, owing no wake-up (invariant 37). claimed: took the row; ended:
 // moved the task.
 func (s *TaskStore) ClaimApprovalCancelled(ctx context.Context, taskID, runID, summary string) (claimed, ended bool, err error) {
+	return s.claimApprovalCancelled(ctx, taskID, runID, summary, nil)
+}
+
+// ClaimPendingCancelled ends only the reviewed or expired pause of a task.
+func (s *TaskStore) ClaimPendingCancelled(ctx context.Context, taskID string, p *PendingApproval, summary string) (claimed, ended bool, err error) {
+	return s.claimApprovalCancelled(ctx, taskID, p.RunID, summary, p)
+}
+
+func (s *TaskStore) claimApprovalCancelled(ctx context.Context, taskID, runID, summary string, p *PendingApproval) (claimed, ended bool, err error) {
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		del, err := tx.NewDelete().Model((*PendingApproval)(nil)).Where("run_id = ?", runID).Exec(ctx)
+		del, err := claimTaskPause(tx, runID, p).Exec(ctx)
 		if err != nil {
 			return err
 		}

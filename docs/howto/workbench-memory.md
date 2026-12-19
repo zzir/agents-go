@@ -17,7 +17,11 @@ bytes. It keeps its existing reset snapshot budget.
 
 ## Upgrading
 
-Existing rows stay in place. With a reader installed, each eligible mount
+The memory change alone leaves existing rows in place. The [Slack schema](workbench-deploy.md)
+requires a fresh database when upgrading from a pre-IM build. Export any
+memory files you need and preserve a backup first.
+
+With a reader installed, each eligible mount
 contributes its index and up to 100 other paths within 8 KiB of directory
 text. Old files without an index remain readable with `memory_view`.
 Without a reader the agent receives up to 512 KiB of bodies per mount,

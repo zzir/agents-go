@@ -29,7 +29,7 @@ func (a *SessionRepoAdapter) Create(ctx context.Context, opts session.CreateOpti
 	}
 	// A served session inherits its parent's owner; one without a parent
 	// belongs to the local account.
-	owner := LocalUserID
+	row := &Session{ID: id, OwnerID: LocalUserID, Name: opts.Title, Hidden: opts.Hidden}
 	if opts.ParentID != "" {
 		parent, err := a.sessions.Get(ctx, opts.ParentID)
 		if errors.Is(err, ErrNotFound) {
@@ -38,14 +38,14 @@ func (a *SessionRepoAdapter) Create(ctx context.Context, opts session.CreateOpti
 		if err != nil {
 			return nil, fmt.Errorf("creating a served session: parent: %w", err)
 		}
-		owner = parent.OwnerID
-	}
-	row := &Session{
-		ID:      id,
-		OwnerID: owner,
-		Name:    opts.Title,
-		// Hidden sessions are the task transcripts, excluded from the chat list.
-		Hidden: opts.Hidden,
+		row.OwnerID = parent.OwnerID
+		if parent.IsIM() {
+			if !opts.Hidden || parent.Detached() || parent.IMKind == "task" {
+				return nil, ErrIMAccess
+			}
+			row.Origin, row.IMKind = "im", "task"
+			row.IMAccountID, row.IMPlaceID, row.WorkspaceID = parent.IMAccountID, parent.IMPlaceID, parent.WorkspaceID
+		}
 	}
 	if err := a.sessions.Create(ctx, row); err != nil {
 		return nil, err

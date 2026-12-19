@@ -196,8 +196,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     owed a turn carrying P" is a `wakeups` row, written with the task's
     terminal status and drained when the session can take a turn — the end of
     any run on it, and startup after `FailOrphans` (`bridge/waker.go`). One
-    turn pays every same-`inherit` debt; a wake run that fails after launch
-    leaves the notification as a durable entry (`bridge/partial_turn.go`).
+    turn pays debts with the same inheritance, including the IM parent run.
+    A failed wake leaves a durable entry (`bridge/partial_turn.go`).
 33. **Plan mode is a restraint, so only a person turns it on, and it belongs
     to the session.** The switch is the run request's `plan` field (`/plan
     <message>`, `/plan off <message>`), applied inside the run reservation;
@@ -209,7 +209,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     memory, history or workflow-authoring tools; the checklist comes along
     when the agent has one (invariant 91); `BackgroundInstructions` is its
     suffix. A trigger's turn and a wake-up are chat runs. Background is "a
-    task's child session", a FAILED lookup an error; a chat run drops the task tools only via `behavior.subagents: false`.
+    task's child session". Fail closed on a lookup error. IM also needs grants (121).
 35. **A step's approval is answerable from the session that asked.**
     `GET /sessions/:id/approvals` includes the approvals paused inside this
     session's tasks, tagged with their task, so the chat is the one approval
@@ -419,12 +419,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `401` and charges the guess budget, the rest is `503 unavailable`
     uncharged, and an open WebSocket's `Recheck` keeps the connection and
     asks again on the next frame (`server/auth.go`, `server/ws.go`).
-72. **A hidden session exists only as a task's child; without that edge it
-    is collected.** The hourly sweep (`bridge/retention.go`) deletes a hidden
-    session no task row names over a live edge, once past the spawn grace,
-    through the same cascade as a delete; `task_session_retention_days` takes a
-    finished task's transcript and its row together after the window. Nothing
-    else creates or keeps a hidden session (`session_repo_adapter.go`).
+72. **A hidden session needs a task or a scheduled execution.** The hourly
+    sweep collects sessions with neither reference after the spawn grace.
+    `task_session_retention_days` takes a finished task and its transcript
+    together. `SweepSchedules` keeps unresolved deliveries and collects
+    closed, unpublished conversations after seven days (invariant 120).
 73. **A reconnect never leaves a loaded session stale.** The socket coming
     back re-reads the session on screen (timeline under its live tail, task
     rows never moving backwards, stored trace rows winning), unmarks every
@@ -437,12 +436,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     that word. A list's blank state says why it is blank: nothing yet (and
     how to add one), the Mine filter, or a search that matched none
     (`features/settings/listEmpty.ts`).
-75. **`spawn_task` offers the run's handoff graph and hands the SDK the built
-    id.** Its description lists the entry agent's handoff targets, the call
-    resolves `agent_name` against them (`tasks.SpawnTarget`) and passes the
-    config id the build gave that target — never a name lookup, which a
-    same-named private agent would capture — so the task runs as the agent
-    the model was offered (`bridge/spawn_tool.go`; decisions §5.72).
+75. **`spawn_task` uses the target ID offered to the model.** Ordinary chat
+    offers the entry agent's handoff graph (`tasks.SpawnTarget`, §5.72).
+    IM offers the installation's selected agents and workflows and disables
+    direct handoffs. Resolve names within that set to prevent a same-named
+    private agent from receiving the task (invariant 121).
 76. **The sidebar orders by what the session said, not what it is called.**
     `updated_at`, the listing's sort key, moves only when the transcript
     does (a run's per-turn persist, `touchSessionIn`) or the plan phase
@@ -562,7 +560,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     (`Kind` command, `ToolCallID` the call's); the launcher runs it on the
     parent's workspace sandbox with no agent and no hub run; a stop kills it; its
     ending wakes the parent; its retry ceiling is one. The flag is offered only
-    on a chat run of an agent with `behavior.background_commands` on, and a
+    in chat with `behavior.background_commands` and any required IM grant. A
     sandbox stop ends the workspace's commands first — see decisions §5.97.
 97. **The card that started a task is its anchor.** A card whose display
     carries a `task_id` — `spawn_task`'s, or `exec_command`'s run in the
@@ -684,3 +682,17 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      session generation, run, approval version and call. A Slack action also
      proves membership and matches the posted card. Retirement removes
      authority immediately, independently of the remote edit (§5.128).
+120. **A schedule opens a thread exactly at the first receipt.** Each tick
+     or manual request has one execution. Only its first part may open a
+     thread. Commit the receipt, mapping and visibility together. A site
+     pause withholds outstanding proactive work across resume. In-flight
+     requests still need reconciliation (§5.129).
+121. **IM tasks answer to the original run.** Check the installation's task
+     grants, parent generation and destination again on execution, retry,
+     approval and wake. Group results by parent run. Only that parent's
+     wake can post, and only to a verified thread (§5.130).
+122. **Session tools direct only visible, local children.** Reads stay with
+     the same owner and mode, and for IM the same installation and place.
+     Send and stop require a direct creation edge, matching generation,
+     agent and workspace. Orders reserve the session before consumption
+     and confer no standing command grants (§5.130).

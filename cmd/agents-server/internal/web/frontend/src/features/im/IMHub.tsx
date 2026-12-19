@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Button, Flash, Label, Stack, useConfirm } from '@primer/react';
-import { PlusIcon, SyncIcon } from '@primer/octicons-react';
+import { useEffect, useState } from 'react';
+import { Button, Flash, Label, SegmentedControl, Stack, useConfirm } from '@primer/react';
+import { ClockIcon, DependabotIcon, PlusIcon, SyncIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
@@ -10,11 +10,18 @@ import { toast } from '@/lib/toast';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
+import type { IMTab } from '@/lib/route';
+import { IMScheduled } from './IMScheduled';
 import './im.css';
 
 type Account = ApiSchemas['handler.IMAccount'];
 
-export function IMHub({ openSession }: { openSession: (id: string) => void }) {
+export function IMHub({ tab = 'im', onTabChange, openSession }: {
+  tab?: IMTab; onTabChange?: (tab: IMTab) => void; openSession: (id: string) => void;
+}) {
+  // Preserve each view's drafts and scroll position across switches.
+  const [scheduledMounted, setScheduledMounted] = useState(tab === 'im/scheduled');
+  useEffect(() => { if (tab === 'im/scheduled') setScheduledMounted(true); }, [tab]);
   const { data, error, loading, reload } = useApi(api.im.overview, [], 'im:accounts');
   const { data: agents, error: agentError, reload: reloadAgents } = useApi(api.agents.list, [], 'agents');
   const [editing, setEditing] = useState<Account | null>(null);
@@ -27,7 +34,7 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
       title: action === 'disable' ? 'Disable this connection?' : 'Delete this connection?',
       content: action === 'disable'
         ? 'This stops new Slack requests, delivery retries and approval resumes. Only the owner can enable the connection again.'
-        : 'Resolve unfinished work and deliveries first. This deletes credentials, Slack conversation links, chat memory and delivery records. Existing conversations become read-only. Messages in Slack stay there.',
+        : 'Resolve unfinished work and deliveries first. This deletes credentials, schedules, Slack conversation links, chat memory and delivery records. Existing conversations become read-only. Messages in Slack stay there.',
       confirmButtonContent: action === 'disable' ? 'Disable' : 'Delete',
       confirmButtonType: 'danger',
     })) return;
@@ -42,6 +49,7 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
       else await api.im.delete(id, account.version!);
       invalidate('im:accounts');
       invalidate('im:deliveries:' + id);
+      invalidate('im:schedules');
       if (action === 'delete') invalidate(/^im:history:/);
     } catch (e) {
       toast.error((e as Error).message);
@@ -81,12 +89,16 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
   };
   return (
     <div className="hub">
-      <div className="chat-topbar">
+      <div className="chat-topbar hub-topbar">
         <div className="chat-topbar-info"><div className="chat-topbar-title">IM</div></div>
-        <span className="im-caption">Slack</span>
+        <SegmentedControl aria-label="IM view" size="small" onChange={i => onTabChange?.(i === 1 ? 'im/scheduled' : 'im')}>
+          <SegmentedControl.Button selected={tab === 'im'} leadingIcon={DependabotIcon}>Agents</SegmentedControl.Button>
+          <SegmentedControl.Button selected={tab === 'im/scheduled'} leadingIcon={ClockIcon}>Scheduled</SegmentedControl.Button>
+        </SegmentedControl>
+        <div className="chat-topbar-info" aria-hidden="true" />
       </div>
       <div className="hub-body">
-        <div className="hub-view">
+        <div className="hub-view" hidden={tab !== 'im'}>
           <div className="hub-content">
             <Stack gap="normal">
               {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
@@ -110,10 +122,17 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
                   : <div className="Box im-empty">No Slack apps connected. Create an IM agent to generate an app manifest.</div>}
               </>}
               {/* Keep the site setting draft while editing a connection. */}
-              <div hidden={!!editing}><SettingsPanel imOnly /></div>
+              <div hidden={!!editing}><SettingsPanel imOnly="agents" /></div>
             </Stack>
           </div>
         </div>
+        {scheduledMounted && <div className="hub-view" hidden={tab !== 'im/scheduled'}>
+          <div className="hub-content">
+            {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
+            {loading && !data && <Loading kind="list" />}
+            {data && <IMScheduled accounts={(data.accounts || []).filter(a => a.owned)} openSession={openSession} />}
+          </div>
+        </div>}
       </div>
     </div>
   );

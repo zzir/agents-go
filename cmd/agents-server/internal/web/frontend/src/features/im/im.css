@@ -43,3 +43,6 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
 .im-runs details { padding-block: var(--base-size-4); border-top: 1px solid var(--borderColor-muted); }
 .im-original { white-space: pre-wrap; padding: var(--base-size-8); background: var(--bgColor-default); margin-block: var(--base-size-4); }
 .im-agent { color: var(--fgColor-muted); font-size: var(--base-text-size-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-inline: var(--base-size-8); }
+.im-run-detail { margin-top: var(--base-size-4); overflow-wrap: anywhere; font-size: var(--base-text-size-sm); }
+.im-run-detail summary { color: var(--fgColor-accent); cursor: pointer; }
+.im-run-deliveries { flex-basis: 100%; }

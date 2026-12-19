@@ -83,10 +83,17 @@ func (r *ConnRegistry) Broadcast(ctx context.Context, env *protocol.Envelope, ex
 		logging.Ctx(ctx).Warn("broadcast: resolving session", "error", err, "session_id", sessionID)
 		return
 	}
+	r.sendOwner(sess.OwnerID, env, exceptRunID)
+}
+
+func (r *ConnRegistry) sendOwner(ownerID string, env *protocol.Envelope, exceptRunID string) {
+	if ownerID == "" {
+		return
+	}
 	r.mu.Lock()
 	conns := make([]*server.WSConn, 0, len(r.conns))
 	for conn, subs := range r.conns {
-		if conn.User.ID != sess.OwnerID || (exceptRunID != "" && subs.has(exceptRunID)) {
+		if conn.User.ID != ownerID || (exceptRunID != "" && subs.has(exceptRunID)) {
 			continue
 		}
 		conns = append(conns, conn)

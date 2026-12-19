@@ -36,7 +36,10 @@ text. The workbench masks configured tokens in either mode.
 After you select an agent and enable the connection, refresh **IM**. Wait for
 **connected**. Open **Edit** and verify the workspace, app and bot user IDs.
 To rotate tokens, edit the same connection and replace the relevant value.
-Use a new connection for a different workspace or bot.
+Use a new connection for a different Slack workspace or bot. Saving an
+existing connection invalidates the previous configuration version. Finish
+or resolve outstanding work first. Even a description edit can interrupt
+work in progress.
 
 - Send a DM from an allowed member. To continue, reply in the same thread.
   Each new top-level message starts another topic.
@@ -58,6 +61,7 @@ Use a new connection for a different workspace or bot.
 | `installation_or_access_mismatch` | Check the previously verified identity, whether another connection already uses it, and whether the owner and selected agent are still eligible. |
 | Connected but silent | Check the Slack member ID, the allowlist, channel membership and event subscriptions. Use a bot-only installation. The connector requires the event's [authorization](https://docs.slack.dev/apis/events-api/) to identify the installed bot. |
 | Missing permissions or history | Compare the installed scopes with the generated manifest, then reinstall after changes. DM verification uses [`im:read`](https://docs.slack.dev/reference/methods/conversations.info/). Thread history uses [`conversations.replies`](https://docs.slack.dev/reference/methods/conversations.replies/). |
+
 ## Add Slack approvers
 
 In **IM → Edit → Approver member IDs**, enter the Slack IDs of the people
@@ -89,6 +93,44 @@ Plain references, quoted requests, code and DMs do not start a relay.
 The default limit is six handoffs per thread after a human mention.
 Set **Slack relay limit** to zero to turn off relays.
 
+## Schedule a Slack message
+
+1. Open **IM → Scheduled → New schedule**. Choose a connected app you own
+   and enter an allowed channel ID or an eligible member's Slack user ID.
+   The bot must already belong to the channel. Anyone in it can read the
+   report. Saving a DM [opens the conversation](https://docs.slack.dev/reference/methods/conversations.open/)
+   with that member, which requires `im:write`.
+2. Set a schedule and a brief. For example, `CRON_TZ=Asia/Shanghai 0 9 * * 1-5`
+   runs at 09:00 on weekdays in Shanghai. Without a zone the clock uses the
+   server's timezone. The optional **Deadline** uses your local time. The
+   server skips new starts once that instant passes.
+3. Select **Skip empty reports** if the agent should stay silent when
+   there is nothing to report. Only the exact final answer
+   `NOTHING_TO_REPORT` suppresses delivery. For a channel, leave **Allow
+   scheduled relays** off unless this schedule may ask other apps for help
+   without a member initiating the request. Each receiving app also needs
+   to allow the sender and enable **Accept scheduled relays**.
+4. Enable the schedule, save and select **Run now** to test it. This can
+   post to Slack immediately. If the response is interrupted, use **Retry
+   request** to check the same execution. A fresh **Run now** starts another
+   execution. Manual runs leave the cron clock unchanged.
+
+Check **History** for the result. Before the first post, review approvals
+in the workbench. The first confirmed fragment starts a Slack thread and
+makes the conversation visible. Further fragments go to that thread.
+**Posted** means all fragments have receipts. If the first receipt is
+missing, the connector checks [channel or DM history](https://docs.slack.dev/reference/methods/conversations.history/)
+for the app's delivery reference. Open **Deliveries** to resolve any
+remaining uncertainty. A matching message body alone cannot prove delivery.
+Unpublished conversations expire seven days after resolution.
+
+Editing or disabling a schedule cancels queued starts. Work already running
+keeps its original destination. After downtime, the clock makes up at most
+one missed tick per enabled schedule. To stop proactive posting site-wide,
+turn on **Pause proactive Slack messages**. New ticks are skipped and
+unsent work stays withheld after the pause ends. Check **History** for
+messages that were already in flight. Members can still ask questions.
+
 ## Manage conversations and delivery
 
 Choose an agent with memory tools enabled. Start without a workspace. If
@@ -108,8 +150,70 @@ A matching remote reference can clear an unknown send automatically. When
 you cannot establish receipt, retrying may duplicate a post. Abandoning
 cancels the remaining fragments. Neither action repeats model or tool work.
 Check external effects before requesting a new run after an interruption.
+On startup, requests still waiting when the service went offline for over
+an hour expire. The queue records its last online time once a minute. A
+long approval wait while the service is running does not age the queue.
 
 Deleting a conversation leaves Slack messages and location memory in place.
 Manage shared files under **Memory**. Disable the installation and resolve
 open deliveries before deleting it. Deletion removes its location memory
 and leaves visible sessions as read-only histories for their owner.
+
+## Allow background work
+
+Background work starts disabled for each Slack installation. In **IM**,
+open **Background tasks** and select the agents that may receive work.
+Include the bound agent if it may delegate to itself. Enable subagents on
+that agent. For a workflow, select every step's agent and then the workflow.
+The server checks these choices again at each step, approval and retry.
+
+For a long command, bind a workspace and turn on **Background commands**
+both on the agent and on the installation. Review each command separately.
+A background command runs once. Inspect its side effects before asking for
+another run.
+
+Review child tool calls and paused workflow steps in the workbench.
+Background agents cannot hand work off again or use the owner's personal
+memory. A result returns to its original request. Workbench requests stay
+local, and Slack replies stay in the original thread. Scheduled results
+wait for confirmed delivery of the opening message and all its parts.
+A silent or stopped request cannot start a new thread.
+
+## Let an agent manage local sessions
+
+Enable **Session tools** on the bound agent only if it may read the other
+visible conversations for this installation in the same channel or DM.
+This includes local turns in those conversations. An ordinary session
+with that option can read its owner's visible ordinary conversations.
+
+Ask the agent to start a new session for work you want to continue yourself.
+Find it in the sidebar. It uses the same agent and workspace. An IM child
+retains its place and restrictions and sends no Slack messages. Ask in the
+original session to give that child another instruction or stop its active
+turn. A busy child waits for its turn or approval. Use a background task
+when you need the result back automatically.
+
+A search lists up to 30 sessions. Each run can create up to four children.
+A parent can have up to 16 children and 16 queued instructions. Children
+cannot start more sessions. The tools start disabled. Transferring a
+session, binding a workspace or disabling these tools discards pending
+instructions that rely on the old permissions.
+
+## Check before opening access
+
+Use two internal apps, test members with different grants, and separate
+public and private test channels. Keep the first tests free of private data.
+
+- Verify both bot identities and try the wrong app token in a test draft.
+  Check that a revoked connection stops new work and cannot approve an old call.
+- Test a new DM, a reply in its thread and a channel message mentioning
+  both apps. Confirm status, title and stop behavior in your Slack clients.
+- Check live notifications for a directed request, a quoted name and a
+  code block. Check long messages for ordered parts and one final mention.
+- Race a workbench decision against the Slack button on a harmless call.
+  Confirm one decision and one result.
+- Test a silent run and a scheduled post. Reply immediately. Confirm that
+  the reply appears in the published session. Check message metadata and
+  recovery after a disconnect before relying on automatic reconciliation.
+- Check shared memory, workspace and MCP access with each test member.
+  Confirm that the other administrator sees only the installation status.

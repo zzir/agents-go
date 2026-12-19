@@ -50,7 +50,7 @@ func TestBotCandidatesAreNotPeople(t *testing.T) {
 		{`"id":"B2"`, `"id":"B3"`}, {`"user_id":"U2"`, `"user_id":"U3"`},
 		{`"subtype"`, `"app_id":"A8","subtype"`}, {"bot_message", "message_changed"},
 		{"app_mention", `message","channel_type":"im`}, {"app_mention", "agent_session_stopped"},
-		{"1.000001", "1.000002"},
+		{"1.000001", "1.000003"},
 	} {
 		if _, ok := eventFrame(strings.Replace(msg, replace[0], replace[1], 1)).event(installation); ok {
 			t.Errorf("accepted %q", replace)

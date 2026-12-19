@@ -55,10 +55,15 @@ type IMSettings struct {
 	Access  string   `json:"access" enums:"listed,members"`
 	Members []string `json:"members"`
 	// Channels restricts the internal channels the bot has joined. Empty allows all of them.
-	Channels   []string `json:"channels"`
-	Approvers  []string `json:"approvers"`
-	Peers      []string `json:"peers"`
-	MCPServers []string `json:"mcp_servers"`
+	Channels            []string `json:"channels"`
+	Approvers           []string `json:"approvers"`
+	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
+	Peers               []string `json:"peers"`
+	MCPServers          []string `json:"mcp_servers"`
+	// TaskAgents and TaskWorkflows are explicit allowlists, empty by default.
+	TaskAgents    []string `json:"task_agents"`
+	TaskWorkflows []string `json:"task_workflows"`
+	TaskCommands  bool     `json:"task_commands"`
 	// Concurrency limits simultaneous runs in different threads. Defaults to 4.
 	Concurrency  int    `json:"concurrency"`
 	Instructions string `json:"instructions"`
@@ -136,7 +141,8 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 	out.IMSettings = &IMSettings{
 		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
 		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers),
-		Peers: nonNilList(a.Peers), MCPServers: nonNilList(a.MCPServers), Concurrency: a.Concurrency, Instructions: a.Instructions,
+		TaskAgents: nonNilList(a.TaskAgents), TaskWorkflows: nonNilList(a.TaskWorkflows), TaskCommands: a.TaskCommands,
+		AllowScheduledPeers: a.AllowScheduledPeers, Peers: nonNilList(a.Peers), MCPServers: nonNilList(a.MCPServers), Concurrency: a.Concurrency, Instructions: a.Instructions,
 		BotToken: maskSecret(a.BotToken), AppToken: maskSecret(a.AppToken), Verified: a.Verified, TeamID: a.TeamID, AppID: a.AppID,
 		BotID: a.BotID, BotUserID: a.BotUserID, Error: reason, Queued: queued, Awaiting: awaiting, Uncertain: uncertain,
 	}
@@ -235,8 +241,9 @@ func (h *IMHandler) save(c *gin.Context, id string) error {
 	a := &store.IMAccount{
 		ID: id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
 		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
-		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, Peers: req.Peers,
+		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
+		TaskAgents: req.TaskAgents, TaskWorkflows: req.TaskWorkflows, TaskCommands: req.TaskCommands,
 		BotToken: strings.TrimSpace(req.BotToken), AppToken: strings.TrimSpace(req.AppToken),
 	}
 	ctx := c.Request.Context()
@@ -456,12 +463,15 @@ func (h *IMHandler) History(c *gin.Context) error {
 	if place.AccountID != a.ID {
 		return errNotFound
 	}
-	conv, err := h.st.IM.Conversation(ctx, sess.ID)
-	if err != nil {
-		return err
-	}
-	if conv.PlaceID != place.ID || conv.SessionGen != sess.Gen {
-		return errNotFound
+	var conv *store.IMConversation
+	if sess.IMKind == "thread" {
+		conv, err = h.st.IM.Conversation(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		if conv.PlaceID != place.ID || conv.SessionGen != sess.Gen {
+			return errNotFound
+		}
 	}
 	runs, err := h.st.IM.History(ctx, sess.ID)
 	if err != nil {

@@ -40,7 +40,7 @@ import { MeContext, useMeLoader } from '@/lib/me';
 import { useAuthMode } from '@/lib/authMode';
 import { useNarrow, invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
-import { type Hub, readHash, writeHash, consumeAuthFragment, restoreReturnHash } from '@/lib/route';
+import { type Hub, isIMTab, readHash, writeHash, consumeAuthFragment, restoreReturnHash } from '@/lib/route';
 import { frameTooLarge } from '@/lib/messageSize';
 import { installExternalLinkOpener } from '@/lib/externalLinks';
 
@@ -140,7 +140,7 @@ function App() {
   // The active session's name and binding, from the existence-check fetch below
   // and the title_updated / workspace_bound events; the id rejects a response that
   // lands after a session switch.
-  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string } | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string; derivedFrom?: string } | null>(null);
   const [imRevision, setIMRevision] = useState(0);
   // Bindings announced over the socket, per session: the broadcast can land while
   // the session GET is in flight (meta is null then), and an announced binding
@@ -167,8 +167,9 @@ function App() {
 
   const [ss, setSS] = useState<Record<string, SessionState>>({});
   // The socket may attach to an IM run before the session detail arrives.
+  const liveIM = activeSession ? ss[activeSession]?.liveIM : undefined;
   const imKind = sessionMeta?.id === activeSession && sessionMeta?.origin === 'im'
-    ? sessionMeta.imKind || 'thread' : activeSession && ss[activeSession]?.liveIM ? 'thread' : undefined;
+    ? sessionMeta.imKind || 'thread' : liveIM?.destination === 'root' ? 'schedule' : liveIM ? 'thread' : undefined;
   // The latest state for callbacks that read it without depending on it —
   // a callback rebuilt per streaming frame would re-render the memoized view.
   const ssRef = useRef(ss);
@@ -276,12 +277,12 @@ function App() {
       // until the decision so a confirmed Back keeps its Forward entry.
       if (confirming) return;
       const next = readHash();
-      if (next.hub !== 'im' && imEdits.any()) {
+      if (!isIMTab(next.hub) && imEdits.any()) {
         confirming = true;
         let left = false;
         void leaveIM(() => { left = true; apply(readHash()); }).finally(() => {
           confirming = false;
-          if (!left) writeHash(null, null, 'im', null, true);
+          if (!left) writeHash(null, null, hubTab, null, true);
         });
       } else apply(next);
     };
@@ -291,7 +292,7 @@ function App() {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, [imEdits, leaveIM]);
+  }, [imEdits, leaveIM, hubTab]);
 
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
@@ -413,7 +414,7 @@ function App() {
     api.sessions.get(activeSession)
       .then((sess) => {
         if (cancelled) return;
-        const s = sess as { name?: string; workspace_id?: string; agent_config_id?: string; origin?: string; im_kind?: string };
+        const s = sess as { name?: string; workspace_id?: string; agent_config_id?: string; origin?: string; im_kind?: string; derived_from?: string };
         // A re-read a status announcement started since is the newer answer.
         if (pendingGen === ownPendingGen.current) readOwnPending(activeSession, sess);
         // A binding announced while this fetch was in flight wins — invariant 27.
@@ -421,7 +422,7 @@ function App() {
         setSessionMeta({
           id: activeSession,
           name: s?.name || '',
-          origin: s?.origin, imKind: s?.im_kind,
+          origin: s?.origin, imKind: s?.im_kind, derivedFrom: s?.derived_from,
           workspaceId: announced || s?.workspace_id || '',
           // The session's server-side agent: the composer's fallback when this
           // browser holds no draft (a fork, another device).
@@ -578,9 +579,9 @@ function App() {
   // draft until the server confirms that *this* local turn has started.
   const handleLocalSend = useCallback(async (input: string) => {
     const sid = activeSession;
-    if (!sid || imKind !== 'thread') return false;
+    if (!sid || (imKind !== 'thread' && imKind !== 'derived')) return false;
     if (WORKFLOW_COMMAND.test(input)) {
-      toast.info('Workflows cannot run in Slack conversations');
+      toast.info('Manual workflow runs are unavailable in Slack conversations');
       return false;
     }
     const off = PLAN_OFF_COMMAND.test(input);
@@ -644,7 +645,10 @@ function App() {
     if (!activeSession) return;
     updateSS(activeSession, s => {
       const patched = patchToolCall(s.messages, toolCallId, patch, decision?.run_id, decision?.approval_id);
-      return patched ? { ...s, messages: patched } : s;
+      if (patched) return { ...s, messages: patched };
+      if (!decision || !s.taskView) return s;
+      const messages = patchToolCall(s.taskView.messages, toolCallId, patch, decision.run_id, decision.approval_id);
+      return messages ? { ...s, taskView: { ...s.taskView, messages } } : s;
     });
   }, [activeSession, updateSS]);
 
@@ -724,7 +728,7 @@ function App() {
   }, []);
 
   const handleFork = useCallback(async (messageId: string | number) => {
-    if (!activeSession || imKind === 'detached') return;
+    if (!activeSession || (imKind && imKind !== 'thread' && imKind !== 'derived')) return;
     if (imKind && !await confirm(IM_FORK)) return;
     try {
       const forked = await api.sessions.fork(activeSession, String(messageId));
@@ -861,7 +865,7 @@ function App() {
   }), [narrow, leaveIM]);
 
   const handleOpenHub = useCallback(() => void leaveIM(() => {
-    setHubTab(tab => tab && tab !== 'im' ? tab : 'definitions');
+    setHubTab(tab => tab && !isIMTab(tab) ? tab : 'definitions');
     if (narrow) setSidebarOpen(false);
   }), [narrow, leaveIM]);
 
@@ -912,9 +916,9 @@ function App() {
     </>
   );
 
-  const main = hubTab === 'im' ? (
+  const main = isIMTab(hubTab) ? (
     isAdmin ? <UnsavedContext value={imEdits}>
-      <React.Suspense fallback={null}><IMHub openSession={handleSelectSession} /></React.Suspense>
+      <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={handleSelectSession} /></React.Suspense>
     </UnsavedContext> : isAdmin === false ? <Flash variant="warning">Only admins can manage Slack connections.</Flash> : null
   ) : hubTab ? (
     <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
@@ -922,6 +926,7 @@ function App() {
     <MemoizedChatView
       sessionId={activeSession}
       imKind={imKind}
+      derivedFrom={sessionMeta?.id === activeSession ? sessionMeta.derivedFrom : undefined}
       approvalExpires={ownPending?.id === activeSession ? ownPending?.expiresAt : undefined}
       sessionName={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.name : ''}
       sessionAgentId={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.agentConfigId : undefined}
@@ -937,7 +942,7 @@ function App() {
     <ThemeProvider>
       <MeContext value={meState}>
         <AttentionSignals announced={sessionStatuses} />
-        <AppShell imEntry={isAdmin && <IMEntry selected={hubTab === 'im'} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
+        <AppShell imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
           {/* A bad turn payload must not take the sidebar, composer and socket
               down with it; switching session or hub tab retries. */}

@@ -4,7 +4,9 @@ import type { HubTab } from '@/features/workflows/WorkflowsHub';
 // The URL names the view: a session (with its Inspector lens) or the Workflows
 // hub (with its tab; the last session stays in state beside it). settings is the
 // dialog over the view (`?settings=<tab>`, invariant 61): '' first tab, null closed.
-export type Hub = HubTab | 'im';
+export type IMTab = 'im' | 'im/scheduled';
+export type Hub = HubTab | IMTab;
+export const isIMTab = (tab: Hub | null): tab is IMTab => tab === 'im' || tab === 'im/scheduled';
 export interface HashState { sessionId: string | null; panel: InspectorPanel; hub: Hub | null; settings: string | null }
 
 // splitSettings takes the settings parameter off a fragment. A `#/settings/:tab`
@@ -23,7 +25,7 @@ function splitSettings(h: string): { view: string; settings: string | null } {
 
 export function readHash(): HashState {
   const { view: h, settings } = splitSettings(window.location.hash);
-  if (h === '#/im') return { sessionId: null, panel: null, hub: 'im', settings };
+  if (h === '#/im' || h === '#/im/scheduled') return { sessionId: null, panel: null, hub: h === '#/im' ? 'im' : 'im/scheduled', settings };
   const hub = /^#\/workflows(?:\/(definitions|triggers|runs))?$/.exec(h);
   if (hub) return { sessionId: null, panel: null, hub: (hub[1] as HubTab) || 'definitions', settings };
   const m = /^#\/session\/([a-zA-Z0-9_-]+)(?:\/(trace\/([a-zA-Z0-9_-]+)|trace|tasks|context|task\/([a-zA-Z0-9_-]+)))?$/.exec(h);
@@ -39,7 +41,7 @@ export function readHash(): HashState {
 
 // viewHash is the fragment naming a view, '' for the empty one.
 export function viewHash(sessionId: string | null, panel: InspectorPanel, hub: Hub | null): string {
-  if (hub === 'im') return '#/im';
+  if (isIMTab(hub)) return '#/' + hub;
   if (hub) return `#/workflows/${hub}`;
   if (!sessionId) return '';
   let next = `#/session/${sessionId}`;

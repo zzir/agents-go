@@ -339,7 +339,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		if im != nil && (im.run.Status != "running" || (spec.built != nil && spec.built.im == nil)) {
 			lookupErr = store.ErrIMAccess
 		}
-		if task != nil || sess.OwnerID != ownerID {
+		if (task != nil) != (sess.IMKind == "task") || sess.OwnerID != ownerID {
 			lookupErr = store.ErrIMAccess
 		}
 	}
@@ -698,6 +698,12 @@ func (r *Runner) CancelRun(runID string) {
 		// A restart leaves a durable pause without a hub record.
 		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
 			if sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, pending.SessionID); err == nil && sess.IsIM() {
+				if sess.IMKind == "task" {
+					if task, err := r.Deps.Tasks.ByChildSession(r.hub.rootCtx, sess.ID); err == nil && task.RunID == runID {
+						_, _ = r.StopTask(task.ID, false)
+					}
+					return
+				}
 				r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
 			}
 		}

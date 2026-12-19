@@ -25,8 +25,10 @@ See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
 
 [Connect Slack](../../docs/howto/workbench-im-slack.md) for DM and channel
-threads. Use a fresh database for this schema. Preserve a backup of any
-existing database before upgrading.
+threads, peer relays and scheduled reports. Review [background grants](../../docs/howto/workbench-im-slack.md#allow-background-work)
+and [session tools](../../docs/howto/workbench-im-slack.md#let-an-agent-manage-local-sessions)
+before delegating work. Use a fresh database for this schema. Preserve a
+backup of any existing database before upgrading.
 
 ## In this directory
 

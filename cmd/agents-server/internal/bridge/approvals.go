@@ -229,6 +229,9 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 	}
 	// A workflow step waiting to START has no run to resume.
 	if pending.Kind == store.ApprovalKindStep {
+		if call.ApprovalID != "" && scope != ApprovalOnce && scope != "" {
+			return "", pending.SessionID, ErrIMBinding
+		}
 		runID, err = r.resolveStepApproval(ctx, pending, approve, reason)
 		return runID, pending.SessionID, err
 	}
@@ -344,7 +347,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return "", store.ErrIMAccess
 	}
 	if sess.IsIM() {
-		if d.batch || d.scope != ApprovalOnce && d.scope != "" || taskMeta != nil {
+		if d.batch || d.scope != ApprovalOnce && d.scope != "" || (taskMeta != nil) != (sess.IMKind == "task") || (taskMeta != nil && d.im.Click != nil) {
 			return "", ErrIMBinding
 		}
 		r.hub.waitDone(pending.RunID, time.Now().Add(approvalSettleTimeout))
@@ -355,6 +358,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
 			d.im.ExpiresAt = pending.CreatedAt.Add(time.Duration(ttl) * time.Minute)
 			if !time.Now().Before(d.im.ExpiresAt) {
+				if taskMeta != nil {
+					return "", r.checkIMExpiry(mctx, pending, taskMeta.TaskID)
+				}
 				r.abandonApproval(mctx, pending, "expired")
 				return "", store.ErrNotFound
 			}
@@ -413,7 +419,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// Deleting the record is the exclusive claim, ahead of the resume; for a
 	// task the claim and the row's CAS are ONE write — invariant 23.
 	if taskMeta != nil && taskMeta.TaskID != "" {
-		outcome, cerr := r.Deps.Tasks.ClaimApprovalWorking(mctx, taskMeta.TaskID, pending.RunID)
+		outcome, cerr := r.Deps.Tasks.ClaimPendingWorking(mctx, taskMeta.TaskID, pending)
 		if cerr != nil {
 			return "", fmt.Errorf("reclaiming task %s: %w", taskMeta.TaskID, cerr)
 		}
@@ -435,6 +441,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if taskMeta != nil && taskMeta.TaskID != "" {
 			if cur, gerr := r.Deps.Tasks.Get(mctx, taskMeta.TaskID); gerr == nil && tasks.Status(cur.Status).Terminal() {
 				return errResumeStopped
+			}
+			if im != nil {
+				_, err := r.imTaskExecution(mctx, sess, pending.RunID, pending.AgentConfigID, pending.WorkspaceID)
+				return err
 			}
 		}
 		if im != nil {
@@ -477,6 +487,21 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		}
 	}
 	return runID, nil
+}
+
+func (r *Runner) checkIMExpiry(ctx context.Context, p *store.PendingApproval, taskID string) error {
+	ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes)
+	if ttl <= 0 || time.Now().Before(p.CreatedAt.Add(time.Duration(ttl)*time.Minute)) {
+		return nil
+	}
+	_, ended, err := r.Deps.Tasks.ClaimPendingCancelled(ctx, taskID, p, "approval expired")
+	if err != nil {
+		return err
+	}
+	if ended {
+		r.AnnounceTask(ctx, taskID)
+	}
+	return store.ErrNotFound
 }
 
 // notPausedError names why a task's approval claim found it not paused:
@@ -546,6 +571,11 @@ func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingAppr
 	}
 	r.imCancelled(pending, reason)
 	r.PublishSessionStatus(ctx, pending.SessionID)
+	// A paused segment has already run postRun. An explicit stop frees its
+	// queue now. Supersession leaves the slot for the user's replacement.
+	if reason == protocol.RunCancelStopped {
+		r.drainSessionOrders(r.hub.rootCtx)
+	}
 	return true
 }
 

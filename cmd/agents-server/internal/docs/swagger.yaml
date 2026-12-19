@@ -513,6 +513,8 @@ components:
           type: string
         agent_config_id:
           type: string
+        allow_scheduled_peers:
+          type: boolean
         app_id:
           type: string
         app_token:
@@ -585,6 +587,20 @@ components:
           - connected
           - error
           type: string
+        task_agents:
+          description: TaskAgents and TaskWorkflows are explicit allowlists, empty
+            by default.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        task_commands:
+          type: boolean
+        task_workflows:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
         team_id:
           type: string
         uncertain:
@@ -647,6 +663,54 @@ components:
           type: string
         version:
           description: Version is the delivery version shown to the operator.
+          type: integer
+      type: object
+    handler.IMScheduleFire:
+      properties:
+        request_id:
+          type: string
+        version:
+          type: integer
+      type: object
+    handler.IMScheduleView:
+      properties:
+        account_id:
+          type: string
+        allow_relay:
+          type: boolean
+        brief:
+          type: string
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        deadline:
+          type: string
+        dm:
+          type: boolean
+        enabled:
+          type: boolean
+        id:
+          type: string
+        last_tick_at:
+          type: string
+        name:
+          type: string
+        next_fire_at:
+          type: string
+        owner_id:
+          type: string
+        schedule:
+          type: string
+        silent:
+          type: boolean
+        target_name:
+          type: string
+        updated_at:
+          type: string
+        user_id:
+          type: string
+        version:
           type: integer
       type: object
     handler.MemoryFile:
@@ -1375,6 +1439,8 @@ components:
           type: string
         created_at:
           type: string
+        derived_from:
+          type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
             leave it out.
@@ -1447,6 +1513,8 @@ components:
         agent_config_id:
           type: string
         created_at:
+          type: string
+        derived_from:
           type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
@@ -2386,7 +2454,13 @@ components:
           type: string
         retry_at:
           type: string
+        root:
+          type: boolean
         run_id:
+          type: string
+        schedule_run_id:
+          description: Approval is written alongside this post, never exposed in delivery
+            history.
           type: string
         session_id:
           type: string
@@ -2420,6 +2494,8 @@ components:
           type: string
         agent_config_id:
           type: string
+        allow_relay:
+          type: boolean
         channel_id:
           type: string
         created_at:
@@ -2451,6 +2527,10 @@ components:
           type: integer
         place_id:
           type: string
+        proactive:
+          type: boolean
+        schedule_run_id:
+          type: string
         sender_id:
           type: string
         session_gen:
@@ -2464,6 +2544,63 @@ components:
         thread_ts:
           type: string
         updated_at:
+          type: string
+        version:
+          type: integer
+      type: object
+    store.IMScheduleRun:
+      properties:
+        account_id:
+          type: string
+        allow_relay:
+          type: boolean
+        brief:
+          type: string
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        deadline:
+          type: string
+        dm:
+          type: boolean
+        due_at:
+          type: string
+        fire_key:
+          type: string
+        first_post_id:
+          type: string
+        id:
+          type: string
+        manual:
+          type: boolean
+        name:
+          type: string
+        owner_id:
+          type: string
+        reason:
+          type: string
+        run_id:
+          type: string
+        schedule_id:
+          type: string
+        schedule_version:
+          type: integer
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        silent:
+          type: boolean
+        status:
+          type: string
+        target_name:
+          type: string
+        thread_ts:
+          type: string
+        updated_at:
+          type: string
+        user_id:
           type: string
         version:
           type: integer
@@ -2684,6 +2821,8 @@ components:
           type: string
         created_at:
           type: string
+        derived_from:
+          type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
             leave it out.
@@ -2728,6 +2867,10 @@ components:
           description: HistoryLimit caps how many recent session items each turn loads
             (0 = all).
           type: integer
+        session_tools:
+          description: SessionTools enables reading visible history and starting local
+            derived sessions.
+          type: boolean
       type: object
     store.Skill:
       properties:
@@ -8136,6 +8279,332 @@ paths:
       summary: Rotate a webhook trigger's secret
       tags:
       - triggers
+  /triggers/im:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/handler.IMScheduleView'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: List Slack schedules
+      tags:
+      - im
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/handler.IMScheduleView'
+                description: Slack schedule and channel ID or DM member ID
+                summary: schedule
+        description: Slack schedule and channel ID or DM member ID
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Create a Slack schedule
+      tags:
+      - im
+  /triggers/im/{id}:
+    delete:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Current version
+        in: query
+        name: version
+        required: true
+        schema:
+          type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Remove a Slack schedule
+      tags:
+      - im
+    get:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Get a Slack schedule
+      tags:
+      - im
+    put:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/handler.IMScheduleView'
+                description: Schedule and current version
+                summary: schedule
+        description: Schedule and current version
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Replace a Slack schedule at the supplied version
+      tags:
+      - im
+  /triggers/im/{id}/fire:
+    post:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/handler.IMScheduleFire'
+                description: Current version and request UUID
+                summary: fire
+        description: Current version and request UUID
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMScheduleRun'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Run a Slack schedule now
+      tags:
+      - im
+  /triggers/im/{id}/runs:
+    get:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Exclusive run ID from the same schedule
+        in: query
+        name: before
+        schema:
+          type: string
+      - description: Maximum runs to return
+        in: query
+        name: limit
+        schema:
+          default: 50
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/store.IMScheduleRun'
+                type: array
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: List a Slack schedule's runs
+      tags:
+      - im
   /workflows:
     get:
       responses:

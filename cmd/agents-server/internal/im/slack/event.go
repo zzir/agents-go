@@ -99,8 +99,9 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 		var ok bool
 		event.BotID = m.BotID
 		event.BotUser, event.BotAppID, ok = m.sender()
-		// Only a thread reply can be a relay. Never treat a bot as its human initiator.
-		if m.Type != "app_mention" || m.ThreadTS == "" || compareTS(m.TS, m.ThreadTS) <= 0 ||
+		// A scheduled first post may itself address a peer. Leave the
+		// candidate unprivileged until the service verifies the receipt.
+		if m.Type != "app_mention" || (m.ThreadTS != "" && compareTS(m.TS, m.ThreadTS) < 0) ||
 			m.BotID == id.BotID || event.BotUser == id.BotUserID || event.BotAppID == id.AppID ||
 			!ok || m.BotProfile.Deleted || m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID {
 			return Event{}, false

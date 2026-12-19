@@ -221,6 +221,8 @@ export interface TaskRow {
   // task.updated only: the decision an input_required task waits on, for a pause
   // with no run event to learn it from (a step waiting to start).
   pending_call_id?: string;
+  pending_run_id?: string;
+  pending_approval_id?: string;
   pending_tool_name?: string;
   created_at?: string;
   updated_at?: string;

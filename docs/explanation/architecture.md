@@ -256,4 +256,8 @@ installation versions, thread bindings, inbox receipts, runs and physical
 posts. The bridge reserves the same hub slot as workbench input and builds
 the restricted agent from session provenance. An outcome wakes the drain.
 Recovery reconciles approvals and uncertain deliveries before reopening
-connections. See [the Slack guide](../howto/workbench-im-slack.md).
+connections. The trigger scheduler shares its clock and catch-up rules
+with IM. Each firing has its own execution record. A first receipt publishes
+the hidden session. Task wake-ups carry their originating IM run through
+the existing waker. Local session instructions use a separate queue and
+reserve through the same hub. See [the Slack guide](../howto/workbench-im-slack.md).

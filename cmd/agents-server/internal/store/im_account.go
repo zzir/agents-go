@@ -178,6 +178,9 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		if err := a.checkReferences(ctx, tx); err != nil {
 			return err
 		}
+		if err := a.checkTaskTargets(ctx, tx); err != nil {
+			return err
+		}
 		a.TeamID, a.AppID, a.BotID, a.BotUserID = prev.TeamID, prev.AppID, prev.BotID, prev.BotUserID
 		a.Verified = false
 		a.Version = prev.Version + 1
@@ -194,7 +197,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 			return err
 		}
 		if a.AgentConfigID != "" {
-			if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("agent_config_id = ?", a.AgentConfigID).Where("im_account_id = ? AND im_kind = 'thread'", a.ID).Exec(ctx); err != nil {
+			if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("agent_config_id = ?", a.AgentConfigID).Where("im_account_id = ? AND im_kind IN ('thread','derived')", a.ID).Exec(ctx); err != nil {
 				return err
 			}
 		}
@@ -217,7 +220,21 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 }
 
 func fenceIMVersion(ctx context.Context, tx bun.Tx, id string) error {
-	if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("text=''").Set("files=NULL").Set("reason='configuration changed'").Where("account_id=? AND status IN ('received','queued')", id).Exec(ctx); err != nil {
+	sessions := tx.NewSelect().Model((*Session)(nil)).Column("id").Where("im_account_id=?", id)
+	if _, err := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state=?", WakeCancelled).
+		Where("kind=? AND state=? AND session_id IN (?)", WakeKindTask, WakePending, sessions).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewDelete().Model((*SessionOrder)(nil)).Where("parent_id IN (?)", sessions).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='skipped'").Set("reason='configuration changed'").Set("updated_at=?", time.Now().UTC()).Where("account_id=? AND status='queued'", id).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='failed'").Set("reason='configuration changed'").Set("updated_at=?", time.Now().UTC()).Where("account_id=? AND status='delivering'", id).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("updated_at=?", time.Now().UTC()).Set("text=''").Set("files=NULL").Set("reason='configuration changed'").Where("account_id=? AND status IN ('received','queued')", id).Exec(ctx); err != nil {
 		return err
 	}
 	_, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='failed'").Set("error='configuration changed'").Set("version=version+1").Where("account_id=? AND status='pending'", id).Exec(ctx)
@@ -239,5 +256,27 @@ func (s *IMStore) Verify(ctx context.Context, a *IMAccount) error {
 		return ErrIMAccess
 	}
 	a.Verified = true
+	return nil
+}
+
+// revokeIM fences outstanding work in the same transaction as removing
+// the user's role or the referenced agent.
+func revokeIM(ctx context.Context, tx bun.Tx, field, id string) error {
+	var ids []string
+	if err := rowLock(tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("?=?", bun.Ident(field), id), "UPDATE").Scan(ctx, &ids); err != nil {
+		return err
+	}
+	for _, account := range ids {
+		q := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled=FALSE").Set("verified=FALSE").Set("version=version+1").Set("updated_at=?", time.Now().UTC()).Where("id=?", account)
+		if field == "agent_config_id" {
+			q = q.Set("agent_config_id=NULL")
+		}
+		if _, err := q.Exec(ctx); err != nil {
+			return err
+		}
+		if err := fenceIMVersion(ctx, tx, account); err != nil {
+			return err
+		}
+	}
 	return nil
 }

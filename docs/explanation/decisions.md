@@ -2747,3 +2747,39 @@ also gives expiry and the two interfaces the same authority.
 
 **Cost accepted.** Older clients need a refresh before deciding an IM call.
 The thread can show a stale button until Slack acknowledges its update.
+
+### 5.129 Publish a scheduled conversation on its first receipt
+
+**Decision.** Use the existing trigger clock with a distinct execution record
+for each due time or manual request. Start in a hidden session. Only the
+opening fragment may create a Slack thread. Its receipt binds the session
+and makes it visible in one transaction. The last receipt settles delivery.
+
+The model can ask for approval, stay silent or finish while Slack is offline.
+Publishing on model completion would give people a thread that may never
+exist. A reply can also reach the socket before the post returns.
+
+**Cost accepted.** While an opening receipt is uncertain, unbound replies at
+that location can wait for reconciliation. Pausing proactive posts withholds
+unsent work even after an operator resumes the clock. A post already in
+flight can still arrive.
+
+### 5.130 Separate delegation from starting a conversation
+
+**Decision.** Let the installation name eligible background agents and
+workflows. A task keeps the parent run that authorized it through steps,
+retries, approvals and wake-ups. Only the parent can deliver its result.
+Direct SDK handoffs stay disabled for IM.
+
+For work a person can continue, create a visible local session with the
+same binding. Recheck the parent generation when taking an instruction.
+Only its direct creator can send or stop through the tools. A reader can
+see other visible conversations within its own scope.
+
+A session identifies a conversation that can receive work from different
+audiences. The last active speaker cannot establish which of them should
+receive an earlier task's result.
+
+**Cost accepted.** Local instructions wait behind active turns and approvals.
+A derived session cannot delegate to another session through these tools.
+Use a background task when the caller needs a result automatically.

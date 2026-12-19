@@ -116,7 +116,7 @@ func TestInboundFiltering(t *testing.T) {
 	for _, replacement := range [][2]string{
 		{"T1", "T2"}, {"A1", "A2"}, {"U1", "U9"}, {"U2", "U1"}, {"is_bot\":true", "is_bot\":false"},
 		{`"is_bot":true`, `"is_bot":true,"is_enterprise_install":true`},
-		{`"text":`, `"bot_id":"B9","text":`},
+		{`"text":`, `"bot_id":"B1","text":`},
 		{`"text":`, `"subtype":"message_changed","text":`},
 		{`"text":`, `"subtype":"bot_message","text":`},
 		{`"text":`, `"subtype":"channel_join","text":`},

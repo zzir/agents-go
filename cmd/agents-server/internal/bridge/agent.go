@@ -173,7 +173,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		ownerID:     ownerID, im: im,
 	}
 	// Only a watched run may hand a command to the background (invariant 96).
-	if !background && im == nil {
+	if !background && (im == nil || (im.account.TaskCommands && im.run.Source != "wake")) {
 		bc.backgroundCommand = r.backgroundCommand
 	}
 	result, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
@@ -189,12 +189,19 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 			result.PrefixBoundAgents[r.Agent.Name] = r.PrefixBound
 		}
 	}
-	if err == nil && !background && im == nil && result.Config.Behavior.SubagentsOn() {
+	if err == nil && !background && result.Config.Behavior.SubagentsOn() {
 		// The model's background surface, never for a background run (invariant
 		// 34); an agent may opt out (behavior.subagents=false).
 		mark := len(result.Agent.Tools)
-		result.Agent.Tools = append(result.Agent.Tools, r.spawnTool(ctx, ownerID, result))
-		result.Agent.Tools = append(result.Agent.Tools, r.tasks.TaskTools()...)
+		if im == nil {
+			result.Agent.Tools = append(result.Agent.Tools, r.spawnTool(ctx, ownerID, result))
+			result.Agent.Tools = append(result.Agent.Tools, r.tasks.TaskTools()...)
+		} else if len(im.account.TaskAgents) > 0 || im.account.TaskCommands {
+			if len(im.account.TaskAgents) > 0 && im.run.Source != "wake" {
+				result.Agent.Tools = append(result.Agent.Tools, r.imSpawnTool(ctx, im))
+			}
+			result.Agent.Tools = append(result.Agent.Tools, r.imTaskTools(im)...)
+		}
 		bucketToolsSince(result.Agent, mark, store.ToolSourceTasks, &result.Profile)
 	}
 	// Workflow authoring is opt-in per agent and chat-only — invariant 39.
@@ -207,10 +214,14 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	// The tools read the run context's session, a task's parent's
 	// (trustSessionID). A reset mode implies the memory and history tools.
 	resetMode := err == nil && result.Config.Compaction.Enabled && result.Config.Compaction.ResetMode()
-	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode) {
+	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode || result.Config.Session.SessionTools) {
 		mark := len(result.Agent.Tools)
-		if result.Config.Memory.HistoryTools || resetMode {
-			result.Agent.Tools = append(result.Agent.Tools, r.historyTools(im)...)
+		sessions := result.Config.Session.SessionTools && (im == nil || im.run.Destination != "root")
+		if sessions {
+			result.Agent.Tools = append(result.Agent.Tools, r.sessionTools(agentConfigID, im)...)
+		}
+		if result.Config.Memory.HistoryTools || resetMode || sessions {
+			result.Agent.Tools = append(result.Agent.Tools, r.historyTools(im, agentConfigID, sessions)...)
 		}
 		guidance := ""
 		if result.Config.Memory.Tools || resetMode {
@@ -291,6 +302,14 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
+				if im.run.Source == "task" {
+					child, err := deps.Sessions.Get(ctx, im.run.SessionID)
+					if err != nil {
+						return err
+					}
+					_, err = r.imTaskExecution(ctx, child, im.run.ID, agentConfigID, workspaceID)
+					return err
+				}
 				_, err := deps.IM.CheckAccount(ctx, im.account.ID, im.run.Version)
 				return err
 			})
@@ -404,7 +423,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		if !ac.Approval.Asks() {
 			ac.Approval.Mode = store.ApprovalModeOnChange
 		}
-		ac.Behavior.BackgroundCommands = false
+		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.im.account.TaskCommands && !bc.background && bc.im.run.Source != "wake"
 		ac.Handoffs = nil
 	}
 	agent := &agents.Agent{
@@ -508,7 +527,7 @@ func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent
 		}
 	}
 	if im != nil {
-		text := im.instructions()
+		text := im.instructions() + peerGuidance(ctx, deps, im)
 		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", text)
 		prof.IMChars = len(text)
 	}

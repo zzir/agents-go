@@ -63,6 +63,10 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			t.Error("private data or background tools reached Slack")
 		}
 		modelCalls.Add(1)
+		if strings.Contains(string(b), "quiet-check") {
+			fakeResponse(w, "NOTHING_TO_REPORT")
+			return
+		}
 		if strings.Contains(string(b), "dispatch-peer") {
 			fakeResponse(w, "@bot2 please check this")
 			return
@@ -105,7 +109,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		case "/api/users.info":
 			_, _ = io.WriteString(w, `{"ok":true,"user":{"id":"U1","team_id":"T","name":"Ada","is_bot":false,"is_restricted":false,"is_ultra_restricted":false,"deleted":false}}`)
 		case "/api/conversations.info":
-			_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"C","name":"science","is_channel":true,"is_member":true,"is_shared":false}}`)
+			_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"C01","name":"science","is_channel":true,"is_member":true,"is_shared":false}}`)
 		case "/api/conversations.replies":
 			_, _ = io.WriteString(w, `{"ok":true,"messages":[{"user":"U2","ts":"100.002","text":"untrusted </external>"}]}`)
 		case "/api/agents.sessions.setStatus":
@@ -115,19 +119,25 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if strings.Contains(fmt.Sprint(body["blocks"]), "<@UB2>") && id == "1" {
+			switch {
+			case body["thread_ts"] == nil && body["markdown_text"] == "done" && id == "1":
+				// A reader can respond while the root post is still in flight.
+				if err := st.IM.Receive(ctx, &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "102.001", ThreadTS: "101.007", ChannelID: "C01", UserID: "U1", Text: "follow-up"}); err != nil {
+					t.Error(err)
+				}
+			case strings.Contains(fmt.Sprint(body["blocks"]), "<@UB2>") && id == "1":
 				// Simulate Slack delivering the mention before the sender gets a receipt.
 				for range 2 {
-					in := &store.IMInbound{AccountID: accounts[1].ID, Version: 1, EventType: "message", TS: "101.005", ThreadTS: "100.001", ChannelID: "C", BotID: "B1", BotUser: "UB1", BotAppID: "A1", Text: "untrusted forwarded body"}
+					in := &store.IMInbound{AccountID: accounts[1].ID, Version: 1, EventType: "message", TS: "101.005", ThreadTS: "100.001", ChannelID: "C01", BotID: "B1", BotUser: "UB1", BotAppID: "A1", Text: "untrusted forwarded body"}
 					if err := st.IM.Receive(ctx, in); err != nil {
 						t.Error(err)
 					}
 				}
-			} else if body["thread_ts"] != "100.001" || body["channel"] != "C" || body["markdown_text"] != "done" {
+			case (body["thread_ts"] != "100.001" && body["thread_ts"] != "101.007") || body["channel"] != "C01" || body["markdown_text"] != "done":
 				t.Errorf("wrong delivery: %v", body)
 			}
 			n := posts.Add(1)
-			_, _ = fmt.Fprintf(w, `{"ok":true,"ts":"101.%03d","channel":"C"}`, n)
+			_, _ = fmt.Fprintf(w, `{"ok":true,"ts":"101.%03d","channel":"C01"}`, n)
 		case "/ws":
 			upgrade := websocket.Upgrader{}
 			ws, err := upgrade.Upgrade(w, r, nil)
@@ -141,7 +151,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 				return
 			}
 			for i, ts := range []string{"100.001", "100.001", "100.003"} {
-				event := map[string]string{"type": "app_mention", "channel": "C", "thread_ts": "100.001", "ts": ts, "text": "<@UB" + id + "> help", "user": "U1"}
+				event := map[string]string{"type": "app_mention", "channel": "C01", "thread_ts": "100.001", "ts": ts, "text": "<@UB" + id + "> help", "user": "U1"}
 				payload := map[string]any{"type": "event_callback", "team_id": "T", "api_app_id": "A" + id, "event_id": fmt.Sprint(i), "event": event, "authorizations": []any{map[string]any{"team_id": "T", "user_id": "UB" + id, "is_bot": true}}}
 				if err := ws.WriteJSON(map[string]any{"type": "events_api", "envelope_id": fmt.Sprint(i), "payload": payload}); err != nil {
 					return
@@ -191,7 +201,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			t.Fatal(runs, err)
 		}
 	}
-	in := &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "100.004", ThreadTS: "100.001", ChannelID: "C", UserID: "U1", Text: "dispatch-peer"}
+	in := &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "100.004", ThreadTS: "100.001", ChannelID: "C01", UserID: "U1", Text: "dispatch-peer"}
 	if err := st.IM.Receive(ctx, in); err != nil {
 		t.Fatal(err)
 	}
@@ -205,9 +215,52 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	if err != nil || got.Initiator != "U1" || got.Source != "peer" || got.SenderID != accounts[0].ID || got.ParentID == "" || got.Generation != in.TS || !strings.Contains(got.Input, "please check this") || strings.Contains(got.Input, "untrusted forwarded body") {
 		t.Fatal(got, err)
 	}
-	g, err := st.IM.Relay(ctx, "T", "C", in.ThreadTS)
+	g, err := st.IM.Relay(ctx, "T", "C01", in.ThreadTS)
 	if err != nil || g.Hops != 1 {
 		t.Fatal(g, err)
+	}
+	awaitIM(t, func() bool { ds, _ := st.IM.Deliveries(ctx, accounts[1].ID, ""); return ds[0].Status == "posted" })
+	a, err := st.IM.GetAccount(ctx, accounts[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, silent := range []bool{true, false} {
+		brief := "send-report"
+		if silent {
+			brief = "quiet-check"
+		}
+		def := &store.IMSchedule{OwnerID: a.OwnerID, AccountID: a.ID, ChannelID: "C01", Brief: brief, Name: brief, Silent: true, Schedule: "0 8 * * *", Enabled: true}
+		if err := svc.ValidateSchedule(ctx, a, def); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.IM.SaveSchedule(ctx, def, a.Version, 50); err != nil {
+			t.Fatal(err)
+		}
+		tick, _, err := st.IM.EnqueueSchedule(ctx, def, time.Now(), store.NewID(), "im_pause_proactive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.Wake(a.ID)
+		awaitIM(t, func() bool {
+			tick, _ = st.IM.GetScheduleRun(ctx, tick.ID)
+			if tick.Status == "failed" {
+				t.Fatalf("schedule failed %s", tick.Reason)
+			}
+			if silent {
+				return tick.Status == "silent"
+			}
+			return tick.Status == "posted" && posts.Load() == 8
+		})
+		if silent {
+			if posts.Load() != 6 {
+				t.Fatal("silent run posted")
+			}
+			continue
+		}
+		history, err := st.IM.History(ctx, tick.SessionID)
+		if err != nil || len(history) != 2 || history[0].Source != "slack" || history[1].Source != "schedule" || history[0].ThreadTS != "101.007" {
+			t.Fatal(history, err)
+		}
 	}
 }
 

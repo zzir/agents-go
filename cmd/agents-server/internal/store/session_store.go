@@ -31,7 +31,7 @@ func (s *Session) Ref() session.Ref { return session.Ref{ID: s.ID, Gen: s.Gen} }
 func (s *Session) IsIM() bool { return s.Origin == "im" }
 
 // Detached reports an IM transcript that cannot be resumed.
-func (s *Session) Detached() bool { return s.IsIM() && s.IMKind != "thread" }
+func (s *Session) Detached() bool { return s.IsIM() && s.IMKind == "detached" }
 
 // OpenEntries returns the entry store of the session currently answering to id.
 func (s *SessionStore) OpenEntries(ctx context.Context, id string) (*EntryStore, error) {
@@ -95,6 +95,8 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 // or the first user message (case-insensitive; "" = every session). Pinned
 // sessions come whole with the first page.
 type SessionPage struct {
+	// Within limits model access before applying search and pagination.
+	Within *Session
 	Limit  int
 	Before string
 	Query  string
@@ -113,6 +115,13 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			q = q.Where("s.owner_id = ?", ownerID)
 		} else {
 			q = q.Where("s.origin <> 'im'")
+		}
+		if src := page.Within; src != nil {
+			if src.IsIM() {
+				q = q.Where("s.origin='im' AND s.im_kind IN ('derived','thread') AND s.im_account_id=? AND s.im_place_id=?", src.IMAccountID, src.IMPlaceID)
+			} else {
+				q = q.Where("s.origin<>'im'")
+			}
 		}
 		if page.Query != "" {
 			like := "%" + escapeLike(strings.ToLower(page.Query)) + "%"
@@ -212,7 +221,7 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 // (invariant 76). ErrNotFound-wrapping error when absent.
 func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string, pinned *bool) error {
 	q := s.db.NewUpdate().Model((*Session)(nil)).
-		Where("id = ?", id).Where("origin <> 'im' OR im_kind = 'thread'")
+		Where("id = ?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
 	if name != nil {
 		q = q.Set("name = ?", *name)
 	}
@@ -271,6 +280,9 @@ func (s *SessionStore) BindWorkspaceIfEmpty(ctx context.Context, id, workspaceID
 		}
 		n, err := res.RowsAffected()
 		bound = n > 0
+		if err == nil && bound {
+			return cancelSessionOrders(ctx, tx, id)
+		}
 		return err
 	})
 	if err != nil {
@@ -330,9 +342,14 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 			return fmt.Errorf("reassigning session %s: %w", id, err)
 		}
 		n, err := res.RowsAffected()
-		if err == nil && n == 0 {
+		if err != nil {
+			return err
+		}
+		if n == 0 {
 			return ErrNotFound
 		}
+		_, err = tx.NewDelete().Model((*SessionOrder)(nil)).
+			Where("(parent_id=? OR session_id=?) AND owner_id<>?", id, id, ownerID).Exec(ctx)
 		return err
 	})
 }
@@ -383,6 +400,9 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 		if err := deleteIMSession(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	if err := cancelSessionOrders(ctx, tx, id); err != nil {
+		return err
 	}
 	attachmentIDs, err := attachmentRefsOf(ctx, tx, id)
 	if err != nil {
