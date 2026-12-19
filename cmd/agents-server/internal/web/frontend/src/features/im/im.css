@@ -13,17 +13,33 @@
 }
 .sidebar-rail-foot { display: flex; flex-direction: column; align-items: center; gap: var(--base-size-8); }
 .im-heading { font-size: var(--text-title-size-medium); font-weight: var(--base-text-weight-semibold); margin: 0; }
-.im-form { max-width: 768px; margin-inline: auto; }
+.im-form { max-width: 768px; }
 .im-form summary { font-weight: var(--base-text-weight-medium); cursor: pointer; }
 .im-line, .im-title, .im-actions, .im-caption { display: flex; flex-wrap: wrap; gap: var(--base-size-8); align-items: center; overflow-wrap: anywhere; }
 .im-line { justify-content: space-between; gap: var(--base-size-12); }
-.im-account, .im-empty { padding: var(--base-size-16); }
-.im-account + .im-account { border-top: 1px solid var(--borderColor-muted); }
-.im-main { flex: 1 1 240px; min-width: 0; }
-.im-caption, .im-empty { color: var(--fgColor-muted); font-size: var(--base-text-size-sm); }
+.im-hub .Box-header {
+  padding: var(--base-size-12) var(--base-size-16);
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-semibold);
+  margin: 0;
+  background: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+.im-hub .im-account { padding: var(--base-size-12) var(--base-size-16); }
+.im-hub .im-account:not(.im-line) { display: block; }
+.im-main { flex: 1 1 0; min-width: 0; }
+.im-caption { color: var(--fgColor-muted); font-size: var(--text-caption-size); }
 .im-caption { gap: var(--base-size-6); margin: 0; }
 p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
-.im-empty { text-align: center; }
+.im-site-settings { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
+.im-site-settings summary { cursor: pointer; font-weight: var(--base-text-weight-semibold); padding-block: var(--base-size-12); }
+.im-site-settings summary svg { color: var(--fgColor-muted); margin-inline: var(--base-size-4); }
+@media (max-width: 767px) {
+  .im-wide { display: none; }
+  .im-hub .hub-view { padding: var(--base-size-16); }
+  .im-hub .im-account, .im-hub .Box-header { padding-inline: var(--base-size-12); }
+  .im-hub .im-line { gap: var(--base-size-8); }
+}
 .im-error { color: var(--fgColor-danger); }
 .im-manifest, .im-deliveries { margin: var(--base-size-12) 0 0; padding: var(--base-size-12); background: var(--bgColor-muted); border-radius: var(--borderRadius-medium); }
 .im-manifest { overflow: auto; max-height: 300px; }

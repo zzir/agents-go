@@ -8,7 +8,7 @@ request deletion.
 
 ## Install the Slack app
 
-1. Open **IM → New IM agent**. Enter a name (up to 35 characters) and a
+1. Open **IM → Agents → New agent**. Enter a name (up to 35 characters) and a
    description (up to 300). Select **Generate manifest → Copy JSON**.
 2. Open [Your Apps](https://api.slack.com/apps), choose **Create New App →
    From a manifest**, select the intended workspace, paste the JSON and review
@@ -112,7 +112,7 @@ Set **Slack relay limit** to zero to turn off relays.
    scheduled relays** off unless this schedule may ask other apps for help
    without a member initiating the request. Each receiving app also needs
    to allow the sender and enable **Accept scheduled relays**.
-4. Enable the schedule, save and select **Run now** to test it. This can
+4. Enable the schedule, save and select **… → Run now** to test it. This can
    post to Slack immediately. If the response is interrupted, use **Retry
    request** to check the same execution. A fresh **Run now** starts another
    execution. Manual runs leave the cron clock unchanged.
@@ -125,14 +125,15 @@ makes the conversation visible. Further fragments go to that thread.
 fails, the workbench retries that write. A send still unresolved after a
 minute moves to **Unknown** on the next queue heartbeat. If the first receipt is
 missing, the connector checks [channel or DM history](https://docs.slack.dev/reference/methods/conversations.history/)
-for the app's delivery reference. Open **Deliveries** to resolve any
-remaining uncertainty. A matching message body alone cannot prove delivery.
+for the app's delivery reference. Open **Verify** on the connection to resolve any
+remaining uncertainty. Otherwise, use **Deliveries** to review recent posts. A matching message body alone cannot prove delivery.
 Unpublished conversations expire seven days after resolution.
 
 Editing or disabling a schedule cancels queued starts. Work already running
 keeps its original destination. After downtime, the clock makes up at most
 one missed tick per enabled schedule. To stop proactive posting site-wide,
-turn on **Pause proactive Slack messages**. This requests a stop for active
+open **Scheduled → Site-wide pause settings** (the gear) and turn on
+**Pause proactive Slack messages**. This requests a stop for active
 proactive runs and their tasks, closing associated approvals. New ticks
 are skipped and unsent work stays withheld after the pause ends. Check **History** for
 messages that were already in flight. Members can still ask questions.

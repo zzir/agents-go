@@ -14,8 +14,14 @@ vi.mock('@primer/react', () => {
   const Button = ({ children, onClick, disabled }: ComponentProps<'button'>) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>;
   const Input = ({ type, value, onChange, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
     <input type={type} aria-label={label} value={value} onChange={onChange} placeholder={placeholder} />;
+  const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
+    <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
-    PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box }),
+    IconButton: ({ 'aria-label': label, ...props }: ComponentProps<'button'>) => <Button {...props}>{label}</Button>,
+    ActionList: Object.assign(Box, { Item, LeadingVisual: Box, Divider: Box }),
+    ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
+    CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
+    PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
     TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(Box, { Option: Box }), SegmentedControl: Object.assign(Box, { Button }),
@@ -23,6 +29,7 @@ vi.mock('@primer/react', () => {
       <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={onClick} />,
   };
 });
+vi.mock('@primer/react/experimental', () => ({ Blankslate: () => null }));
 vi.mock('@/features/settings/AppearanceSection', () => ({ AppearanceSection: () => null }));
 vi.mock('@/features/settings/serverInfo', () => ({ useServerInfo: () => ({ data: null }) }));
 vi.mock('@/components/AgentAvatar', () => ({ AgentAvatar: () => null }));
@@ -41,6 +48,7 @@ const foreign = {
 let others: typeof mine[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
 const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
+let paused = false;
 let lostReply = false;
 let longHistory = false;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -55,7 +63,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
     { key: 'other', kind: 'string', group: 'prompt', label: 'Ordinary setting' },
   ]);
-  if (path === '/settings') return Response.json([]);
+  if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
     schedule, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
   ]);
@@ -114,6 +122,7 @@ beforeEach(async () => {
   invalidate(/.*/);
   others = [];
   approvals = [];
+  paused = false;
   lostReply = false;
   longHistory = false;
   requests.length = 0;
@@ -256,6 +265,20 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('app-sender');
   });
 
+  it('keeps clean connections quiet and shows a site-wide pause across tabs', async () => {
+    expect(host.textContent).not.toMatch(/0 queued|0 awaiting approval|0 to verify|paused site-wide/);
+    expect(host.querySelector('details')?.open).toBe(false);
+    paused = true;
+    await click('Refresh');
+    const active = () => host.querySelector('.hub-view:not([hidden])')!.textContent;
+    expect(active()).toContain('paused site-wide');
+    await act(async () => { root.render(<IMHub tab="im/scheduled" openSession={openSession} />); });
+    expect(active()).toContain('paused site-wide');
+    paused = false;
+    await click('Refresh schedules');
+    expect(host.textContent).not.toContain('paused site-wide');
+  });
+
   it('redacts other admins and offers them only an emergency stop with confirmation', async () => {
     expect(host.textContent).toContain('plain text');
     expect(host.textContent).toContain('Scout');
@@ -287,7 +310,7 @@ describe('IM account boundaries', () => {
   });
 
   it('keeps new drafts disabled with an empty access list and no team grants', async () => {
-    await click('New IM agent');
+    await click('New agent');
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Draft');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
@@ -330,6 +353,7 @@ describe('Scheduled Slack messages', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Unsaved');
     await act(async () => { root.render(<IMHub tab="im/scheduled" openSession={openSession} />); });
     const view = host.querySelector('.hub-view:not([hidden])')!;
+    await click('Site-wide pause settings');
     expect(view.textContent).toContain('Pause proactive messages');
     expect(view.textContent).not.toContain('Slack relay limit');
     expect(view.textContent).not.toContain('Private name');
@@ -358,8 +382,8 @@ describe('Scheduled Slack messages', () => {
     await fill('What should the agent check and report?', 'Report');
     const deadline = '2028-05-20T12:00';
     await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, deadline);
-    const toggles = host.querySelectorAll<HTMLButtonElement>('[role=switch]');
-    await act(async () => { toggles[1].click(); toggles[2].click(); });
+    const toggles = host.querySelectorAll<HTMLButtonElement>('.im-form [role=switch]');
+    await act(async () => { toggles[0].click(); toggles[1].click(); });
     await click('Save');
     expect(requests.find(r => r.path === '/triggers/im' && r.method === 'POST')?.body).toEqual({
       account_id: 'a', name: 'Morning news', schedule: '@hourly', dm: true, user_id: 'U1', brief: 'Report',

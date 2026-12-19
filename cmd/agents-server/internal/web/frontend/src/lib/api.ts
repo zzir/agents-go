@@ -345,7 +345,7 @@ export const api = {
   // What the command line decided: read-only, fixed for the process.
   server: () => request('/server'),
   settings: {
-    list: () => request('/settings'),
+    list: () => request<S['handler.SettingView'][]>('/settings'),
     // The registry the panel renders from — kinds, defaults, labels. A new
     // global setting is a Go entry; nothing here enumerates keys.
     defs: () => request('/setting-defs'),

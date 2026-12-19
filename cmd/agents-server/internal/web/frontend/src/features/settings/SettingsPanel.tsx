@@ -54,7 +54,7 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
   const handleSave = async (key: string, value: string): Promise<boolean> => {
     if (key === 'im_pause_proactive' && value === 'true' && !await confirm({
       title: 'Pause scheduled Slack messages site-wide?',
-      content: 'Unsent messages will not resume automatically. New scheduled messages will be skipped. Members can still ask questions in Slack.',
+      content: 'This requests a stop for active scheduled runs and their tasks, closes pending approvals and skips future runs. Unsent messages will not resume automatically. An in-flight post may still reach Slack. Members can still ask questions in Slack.',
       confirmButtonContent: 'Pause messages', confirmButtonType: 'danger',
     })) return false;
     setSaving(prev => ({ ...prev, [key]: true }));
@@ -116,14 +116,14 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
       <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form settings-form">
       {groups.map(g => (
         <div key={g.name} className="form-group">
-          <PageHeader>
+          {!imOnly && <PageHeader>
             <PageHeader.TitleArea>
               <PageHeader.Title as="h3">{GROUP_TITLES[g.name] || g.name}</PageHeader.Title>
             </PageHeader.TitleArea>
             {g.name === 'storage' && (
               <PageHeader.Description>Saved as one group — the fields below store together on Save, not one at a time.</PageHeader.Description>
             )}
-          </PageHeader>
+          </PageHeader>}
           {g.name === 'storage' ? (
             <div className="settings-card">
               <StorageForm defs={g.defs} getValue={getValue} onSaved={reload} />

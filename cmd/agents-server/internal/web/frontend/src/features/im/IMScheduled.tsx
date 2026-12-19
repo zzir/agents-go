@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Flash, Label, Link, Stack, useConfirm } from '@primer/react';
-import { PlusIcon, SyncIcon } from '@primer/octicons-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ActionList, Button, CounterLabel, Flash, IconButton, Label, Link, PageHeader, Stack, useConfirm } from '@primer/react';
+import { Blankslate } from '@primer/react/experimental';
+import { ClockIcon, GearIcon, PencilIcon, PlayIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { useServerInfo } from '@/features/settings/serverInfo';
 import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
+import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import { IMMenu, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
 import { IMScheduleForm } from './IMScheduleForm';
 import { useIMHistory } from './IMSession';
@@ -18,9 +22,10 @@ type Account = ApiSchemas['handler.IMAccount'];
 type OpenSession = (id: string) => void;
 const RUNS_PER_PAGE = 50;
 
-function destination(t: Schedule | Run) {
-  const name = t.target_name ? (t.dm ? t.target_name : '#' + t.target_name.replace(/^#/, '')) + ' · ' : '';
-  return (t.dm ? 'DM with ' : '') + name + (t.dm ? t.user_id : t.channel_id);
+function destination(t: Schedule | Run, compact = false) {
+  const name = t.target_name && (t.dm ? t.target_name : '#' + t.target_name.replace(/^#/, ''));
+  const id = t.dm ? t.user_id : t.channel_id;
+  return (t.dm ? 'DM with ' : '') + (name && compact ? name : [name, id].filter(Boolean).join(' · '));
 }
 
 function requestId() {
@@ -114,6 +119,7 @@ function ScheduleRow({ schedule: t, account, timezone, edit, openSession }: {
   schedule: Schedule; account: Account; timezone?: string; edit: () => void; openSession: OpenSession;
 }) {
   const confirm = useConfirm();
+  const zone = /^(?:CRON_)?TZ=(\S+)/.exec(t.schedule || '')?.[1] || timezone;
   // Closed is null. The empty cursor names the newest page, including after Run now.
   const [before, setBefore] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -162,34 +168,55 @@ function ScheduleRow({ schedule: t, account, timezone, edit, openSession }: {
     }
   };
   return (
-    <div className="im-account">
+    <div className="Box-row im-account">
       <div className="im-line">
         <div className="im-main">
-          <div className="im-title"><strong>{t.name}</strong><Label variant={t.enabled ? 'success' : 'secondary'}>{t.enabled ? 'Enabled' : 'Disabled'}</Label></div>
-          <div className="im-caption">{destination(t)}</div>
+          <div className="im-title"><strong>{t.name}</strong><IMStatusLabel status={t.enabled ? 'enabled' : 'disabled'} /></div>
           <div className="im-caption">
-            <code>{t.schedule}</code>{timezone && !/^(CRON_)?TZ=/.test(t.schedule || '') && ' · ' + timezone}
-            {t.next_fire_at && ' · Next ' + new Date(t.next_fire_at).toLocaleString()}
-            {t.deadline && ' · Deadline ' + new Date(t.deadline).toLocaleString()}
+            <bdi title={destination(t)}>{destination(t, true)}</bdi>
+            {t.enabled && t.next_fire_at && <time dateTime={t.next_fire_at}>· Next run {formatTime(t.next_fire_at)} local</time>}
+            {t.enabled && t.deadline && <time dateTime={t.deadline}>· Deadline {formatTime(t.deadline)} local</time>}
+            {t.enabled && zone && <span>· Schedule zone {zone}</span>}
           </div>
         </div>
         <div className="im-actions">
           <Button size="small" aria-expanded={before !== null} onClick={() => setBefore(before === null ? '' : null)}>History</Button>
-          <Button size="small" disabled={busy || (!pending && !t.enabled)} onClick={() => void fire()}>{pending ? 'Retry request' : 'Run now'}</Button>
-          <Button size="small" disabled={busy} onClick={edit}>Edit</Button>
-          <Button size="small" disabled={busy} variant="danger" onClick={() => void remove()}>Delete</Button>
+          <IMMenu name={t.name!} disabled={busy}>
+            {!pending && <ActionList.Item disabled={!t.enabled} onSelect={() => void fire()}>
+              <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
+              Run now
+            </ActionList.Item>}
+            <ActionList.Item onSelect={edit}>
+              <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
+              Edit
+            </ActionList.Item>
+            <ActionList.Divider />
+            <ActionList.Item variant="danger" onSelect={() => void remove()}>
+              <ActionList.LeadingVisual><TrashIcon /></ActionList.LeadingVisual>
+              Delete
+            </ActionList.Item>
+          </IMMenu>
         </div>
       </div>
-      {error && <Flash variant="danger">{error}</Flash>}
+      {error && <Flash variant="danger">
+        <div className="im-line">
+          <span className="im-main">{error}</span>
+          {pending && <Button size="small" disabled={busy} onClick={() => void fire()}>Retry request</Button>}
+        </div>
+      </Flash>}
       {before !== null && <ScheduleHistory key={before} id={t.id!} before={before} onPage={setBefore} account={account} openSession={openSession} />}
     </div>
   );
 }
 
-export function IMScheduled({ accounts, openSession }: { accounts: Account[]; openSession: OpenSession }) {
+export function IMScheduled({ accounts, openSession, approvals }: {
+  accounts: Account[]; openSession: OpenSession; approvals?: ReactNode;
+}) {
   const { data: server } = useServerInfo();
   const { data, loading, error, reload } = useApi(api.im.schedules.list, [], 'im:schedules');
   const [editing, setEditing] = useState<Schedule | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsId = useId();
   const ready = accounts.filter(a => a.verified);
   const grouped = new Map<string, Schedule[]>();
   for (const t of data || []) {
@@ -200,28 +227,46 @@ export function IMScheduled({ accounts, openSession }: { accounts: Account[]; op
   }
   return (
     <Stack gap="normal">
-      <SettingsPanel imOnly="scheduled" />
       {editing && <IMScheduleForm initial={editing} accounts={accounts} timezone={server?.timezone} onClose={() => setEditing(null)} />}
       <div hidden={!!editing}>
         <Stack gap="normal">
-          <div className="im-line">
-            <h2 className="im-heading">Scheduled Slack messages</h2>
-            <div className="im-actions">
-              <Button size="small" leadingVisual={SyncIcon} disabled={loading} onClick={() => { invalidate('im:approvals'); void reload(); }}>Refresh schedules</Button>
-              <Button size="small" leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
+          <PageHeader className="im-page-header">
+            <PageHeader.TitleArea>
+              <PageHeader.Title as="h2">Scheduled<span className="im-wide"> messages</span></PageHeader.Title>
+            </PageHeader.TitleArea>
+            <PageHeader.Actions>
+              <IconButton variant="invisible" icon={GearIcon} aria-label="Site-wide pause settings"
+                aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)} />
+              <IconButton variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
+                onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
+              <Button leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
                 onClick={() => setEditing({ account_id: ready.length === 1 ? ready[0].id : undefined })}>New schedule</Button>
-            </div>
-          </div>
+            </PageHeader.Actions>
+            <PageHeader.Description>Send recurring Slack messages to channels or individual members.</PageHeader.Description>
+          </PageHeader>
+          <div id={settingsId} hidden={!settingsOpen}><SettingsPanel imOnly="scheduled" /></div>
+          {approvals}
           {error && <LoadError what="schedules" error={error} onRetry={reload} />}
           {loading && !data && <Loading kind="list" />}
           {accounts.map(account => {
             const list = grouped.get(account.id!);
             return list && <section key={account.id} className="Box">
-              <h3 className="Box-header im-title">{account.name}<Label>{account.status}</Label></h3>
+              <h3 className="Box-header im-title">
+                <AgentAvatar name={account.name} />
+                {account.name}
+                <CounterLabel>{list.length}</CounterLabel>
+                {account.status !== 'connected' && <IMStatusLabel status={account.status} />}
+              </h3>
               {list.map(t => <ScheduleRow key={t.id} schedule={t} account={account} timezone={server?.timezone} edit={() => setEditing(t)} openSession={openSession} />)}
             </section>;
           })}
-          {data && !data.length && <div className="Box im-empty">{ready.length ? 'No scheduled messages yet.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}</div>}
+          {data && !error && !accounts.some(a => grouped.has(a.id!)) && <div className="Box">
+            <Blankslate>
+              <Blankslate.Visual><ClockIcon size={24} /></Blankslate.Visual>
+              <Blankslate.Heading>No scheduled messages yet</Blankslate.Heading>
+              <Blankslate.Description>{ready.length ? 'Create a schedule to send a recurring Slack message.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}</Blankslate.Description>
+            </Blankslate>
+          </div>}
         </Stack>
       </div>
     </Stack>
