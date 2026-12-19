@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -523,7 +524,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
 	}
 
-	out, err = r.finishResult(res, runID, sessionID, agentConfigID, workspaceID, sendEvent)
+	out, err = r.finishResult(res, runID, sessionID, agentConfigID, workspaceID, built.memoryReviews, sendEvent)
 	if err != nil {
 		// The pause could not be made durable (invariant 37): the segment
 		// fails, retryable.
@@ -607,18 +608,26 @@ func (r *Runner) resumeStreamed(ctx context.Context, runID string, state *agents
 
 // finishResult turns a finished SDK result into the outcome. A pause is made
 // DURABLE (the approval row) before it is announced; a failed write fails it.
-func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string, sendEvent func(string, any)) (*RunOutcome, error) {
+func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string, previous memoryReviews, sendEvent func(string, any)) (*RunOutcome, error) {
 	if len(res.Interruptions) > 0 {
-		if err := r.persistInterruption(res, runID, sessionID, agentConfigID, workspaceID); err != nil {
+		reviews, err := r.prepareReviews(context.Background(), res, sessionID, agentConfigID, previous)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.persistInterruption(res, runID, sessionID, agentConfigID, workspaceID, reviews); err != nil {
 			return nil, fmt.Errorf("recording the pending approval: %w", err)
 		}
 		for _, item := range res.Interruptions {
+			var preview json.RawMessage
+			if p := reviews.preview(item.CallID); p != nil {
+				preview, _ = json.Marshal(p)
+			}
 			sendEvent(protocol.EventRunToolCall, protocol.RunToolCall{
 				RunID:         runID,
 				ToolCallID:    item.CallID,
 				ToolName:      item.ToolName,
 				Arguments:     item.Arguments,
-				NeedsApproval: true,
+				NeedsApproval: true, MemoryPreview: preview,
 			})
 		}
 		// Terminal for this segment; the decision reopens this run id.

@@ -218,6 +218,7 @@ export function appendCancelledPart(msgs: Msgs, thinking: string, remaining: str
 export function appendToolCall(msgs: Msgs, tc: ToolCall, flushed: string): Msgs | null {
   const patched = patchToolCall(msgs, tc.tool_call_id, {
     tool_name: tc.tool_name, arguments: tc.arguments, needs_approval: tc.needs_approval,
+    ...(tc.memory_preview && { memory_preview: tc.memory_preview }),
   });
   if (patched) return patched;
   const turn = lastTurn(msgs);

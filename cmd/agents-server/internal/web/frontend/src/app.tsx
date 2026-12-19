@@ -49,7 +49,7 @@ const SETTINGS_TABS: DialogTab[] = [
   { key: 'mcp',        label: 'MCP servers', icon: McpIcon,         load: () => import('@/features/mcp/McpServerPanel'), scoped: true },
   { key: 'skills',     label: 'Skills',      icon: SparkleIcon,     load: () => import('@/features/skills/SkillsPanel'), scoped: true },
   { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel') },
-  { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel') },
+  { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel'), scoped: true },
   { key: 'guardrails', label: 'Guardrails',  icon: ShieldCheckIcon, load: () => import('@/features/guardrails/GuardrailPanel') },
 ];
 

@@ -319,7 +319,7 @@ alone, with no `all=true`; a decision is made on the call itself.
 `POST /sessions/:id/approvals/approve-all` answers one pause in one go: every
 call the session's **own** run is paused on is approved once each and the run
 resumes once — a plan (`submit_plan`), a workflow save (`save_workflow`) and
-a memory proposal (`memory_write`, `memory_append`) are left out and stay for
+a memory proposal (write, append, edit, move or delete) are left out and stay for
 a decision each, and a background task's pause is not touched (it is answered
 on the task). It answers `{run_id, approved}`; a session with no pause of its
 own is `404`, a pause made only of the excepted calls is `400`, and a live run
@@ -695,24 +695,27 @@ no longer resolves fails the agent build rather than silently skipping
 
 ### Memories — `/api/v1/memories`
 
-A memory is one text under a **scope**: `global` (every agent reads it with
-every request), `user` (every agent reads it on that person's requests),
-`agent` (that agent reads it), or `session` (the model's own
-working notes for one session, never injected, read back on demand and
-carried into a context reset). `POST` is an upsert by scope and key; `PUT`
-changes content and metadata only, the identity must match. Who writes:
-[Authorization](#authorization) says who, and the model's part is the same
-table ([invariant 64](../explanation/workbench-invariants.md)). `GET /memories`
-lists the global and agent scopes and the caller's own `user` rows
-(`scope_kind` and `scope_id` narrow);
-session memory is read under `/sessions/:id/memory`. A `user` memory's
-`scope_id` is the caller's id: left out it is filled in, and another
-person's is `404`
-([invariant 112](../explanation/workbench-invariants.md)). Deleting an agent
-deletes its memory with it; a row whose agent is already gone is listed to
-the admin, who alone may delete it, and edited by nobody. `written_by` says
-whether a person or the model wrote a row: the model writes session memory
-freely, and agent or user memory only through an approved `memory_write`.
+Memory files live under a mount. A client can discover visible mounts and
+their current capabilities at `/memories/scopes`. Page through one mount at
+`/memories/files`, then load a file at `/memories/:id`. The compatibility
+`GET /memories` includes full bodies for global, visible agent and personal
+files. Session files use [the session routes](#sessions--apiv1sessions).
+
+A personal file belongs to the caller. Omit the owner id to use your own.
+Another person's file returns 404. Agent editing follows the agent's edit
+rule. Only an admin can delete an orphaned agent file. Every request checks
+access again, including a request by id.
+
+Use create-only POST for a new file. Use the displayed version on PUT and
+DELETE. A rename requires a version and stays in one mount. A recursive
+delete at `/memories/delete-directory` requires the whole reviewed set of
+relative paths and versions. A conflict returns 409. Reload before deciding
+again. Legacy upserts and unconditional edits of the same file still work.
+
+A pending memory call carries the same preview on the WebSocket and in
+the approval listing. The version check happens when the tool runs, even
+if another call held the turn open. Reject a pre-upgrade proposal without a
+preview and request it again. See [invariant 113](../explanation/workbench-invariants.md).
 
 ### Sandboxes — `/api/v1/sandboxes`
 

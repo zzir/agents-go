@@ -196,6 +196,7 @@
 }
 .ctx-row-open .ctx-chev { transform: rotate(90deg); }
 .ctx-row-sub { padding-left: 18px; color: var(--fgColor-muted); }
+.ctx-row-name.ctx-memory-layer { white-space: normal; overflow-wrap: anywhere; }
 .ctx-row-sub .ctx-row-fill { opacity: 0.45; }
 .ctx-row-bar {
   position: relative;
@@ -212,39 +213,6 @@
 }
 .ctx-row-pct { text-align: right; }
 
-/* Session memory: key, size, delete on one line; a key opens its text under it. */
-.ctx-mem {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-8);
-  padding: 3px var(--base-size-2);
-  border-radius: var(--borderRadius-small);
-}
-.ctx-mem:hover { background: var(--bgColor-muted); }
-.ctx-mem-key {
-  flex: 1;
-  min-width: 0;
-  background: none;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ctx-mem-key:hover { text-decoration: underline; }
-.ctx-mem-del {
-  display: inline-flex;
-  background: none;
-  border: 0;
-  padding: 0 var(--base-size-2);
-  color: var(--fgColor-muted);
-  cursor: pointer;
-}
-.ctx-mem-del:hover { color: var(--fgColor-danger); }
 .ctx-mem-text {
   margin: var(--base-size-2) 0 var(--base-size-6);
   white-space: pre-wrap;

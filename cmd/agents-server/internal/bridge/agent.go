@@ -125,7 +125,8 @@ type BuildResult struct {
 	releaseSandbox func()
 	// runSessionID is the session the run on this build writes, set by the
 	// runner before the run starts; empty on a build that serves no run.
-	runSessionID string
+	runSessionID  string
+	memoryReviews memoryReviews
 }
 
 // Release drops the build's hold on its sandbox instance. Every builder MUST
@@ -162,6 +163,7 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 		stack:       make(map[string]bool),
 		cache:       make(map[string]*BuildResult),
 		workspaceID: workspaceID,
+		background:  background,
 		ownerID:     ownerID,
 	}
 	// Only a watched run may hand a command to the background (invariant 96).
@@ -337,8 +339,9 @@ func (b *BuildResult) SentProfile() store.PromptProfile {
 // agentBuildCtx threads a recursive handoff build: stack is the recursion PATH
 // (cycle detection — a diamond's shared node is no back-edge), cache reuses builds.
 type agentBuildCtx struct {
-	stack map[string]bool
-	cache map[string]*BuildResult
+	background bool
+	stack      map[string]bool
+	cache      map[string]*BuildResult
 	// workspaceID is the session's bound workspace, applied to every sandbox
 	// toolset of this run — handoff targets included.
 	workspaceID string
@@ -423,7 +426,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// Every layer below is also MEASURED into result.Profile as it is added
 	// (see store.ContextProfile).
-	layerInstructions(ctx, deps, agent, ac, bc.ownerID, &result.Profile)
+	reader := !bc.background && len(bc.stack) == 1 && (ac.Memory.Tools || (ac.Compaction.Enabled && ac.Compaction.ResetMode()))
+	layerInstructions(ctx, deps, agent, ac, bc.ownerID, reader, &result.Profile)
 
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
@@ -469,7 +473,7 @@ func splitApproveTools(names []string) (approveTools []string, approveCommands b
 // layerInstructions wraps the agent's own instructions in the global system
 // prompt (invariant 67) and the memories injected for ownerID's run, measuring
 // each into the profile.
-func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, ownerID string, prof *store.PromptProfile) {
+func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, ownerID string, reader bool, prof *store.PromptProfile) {
 	prof.InstructionsChars = len(ac.Instructions)
 	if !ac.Behavior.OverrideSystemPrompt {
 		if global := deps.SettingReader.String(ctx, settings.KeySystemPrompt); global != "" {
@@ -477,11 +481,13 @@ func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent
 			prof.GlobalPromptChars = len(global)
 		}
 	}
-	memories, err := deps.Memories.ListInjectable(ctx, ac.ID, ownerID)
-	if err == nil && len(memories) > 0 {
-		block := buildMemoryBlock(memories)
+	block, layers, err := memoryInstructions(ctx, deps.Memories, ac.ID, ownerID, reader)
+	if err != nil {
+		logging.Ctx(ctx).Warn("loading memories", "error", err)
+	} else if block != "" {
 		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", block)
 		prof.MemoryChars = len(block)
+		prof.MemoryLayers = layers
 	}
 }
 
@@ -713,27 +719,6 @@ func ValidateAgentToolNames(ctx context.Context, mcpServers *store.McpServerStor
 		prefixOwner[cfg.Name] = id
 	}
 	return nil
-}
-
-// buildMemoryBlock renders the injected memories: the person's own under a
-// heading that says whose they are, the global and agent rows under another.
-func buildMemoryBlock(memories []store.Memory) string {
-	var shared, own strings.Builder
-	for _, m := range memories {
-		b := &shared
-		if m.ScopeKind == store.MemoryScopeUser {
-			b = &own
-		}
-		fmt.Fprintf(b, "- **%s**: %s\n", m.Key, m.Content)
-	}
-	var blocks []string
-	if shared.Len() > 0 {
-		blocks = append(blocks, "## Memories\n"+shared.String())
-	}
-	if own.Len() > 0 {
-		blocks = append(blocks, "## About this user\n"+own.String())
-	}
-	return strings.Join(blocks, "\n")
 }
 
 // Provider selection lives in internal/providers/registry.go; nothing here

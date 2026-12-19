@@ -290,11 +290,12 @@ type RunInjected struct {
 
 // RunToolCall is emitted when the agent invokes a tool (or requests approval for one).
 type RunToolCall struct {
-	RunID         string `json:"run_id"`
-	ToolCallID    string `json:"tool_call_id"`
-	ToolName      string `json:"tool_name"`
-	Arguments     string `json:"arguments"`
-	NeedsApproval bool   `json:"needs_approval"`
+	MemoryPreview json.RawMessage `json:"memory_preview,omitempty"`
+	RunID         string          `json:"run_id"`
+	ToolCallID    string          `json:"tool_call_id"`
+	ToolName      string          `json:"tool_name"`
+	Arguments     string          `json:"arguments"`
+	NeedsApproval bool            `json:"needs_approval"`
 }
 
 // RunToolResult carries the output of a completed tool call. The display

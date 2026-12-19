@@ -771,11 +771,30 @@ model may do about it. The first lever is the budget notice.
 - **A storage may answer the search itself** (`session.HistorySearcher`); one
   that leaves folded entries out of `Entries` must, or the folded history is
   unsearchable. Either way one predicate decides a hit, `MatchesHistory`.
-- **Memory is the host's, by scope.** `memory.Tools` reads and writes the
-  scopes the host binds (`ScopeSpec`): which are writable, which wait for
-  approval and their limits are host policy, never the SDK's.
-- **A memory is never projected.** The model reaches it through the tools, so
-  the context stays the log's projection; a reset carries a `Snapshot`.
+- **The host mounts scopes by unique name.** `memory.Tools` exposes only
+  those mounts. Each `ScopeSpec` determines writability, approval and limits.
+  Model paths include the mount, as in `session/work/plan.md`.
+- **Directories are implicit.** Relative keys reject empty, `.` and `..`
+  components and control characters. New files cannot share a name with a
+  directory. A legacy collision reads as a file at `a`, a directory at `a/`.
+- **Both lookup tools set `Tool.ReadOnly`.** `memory_view` lists mounts at the
+  empty path, shows two directory levels or reads numbered lines of a file.
+  `memory_search` finds literal text within a file or subtree.
+- **Writes are atomic.** `memory_write` replaces, `memory_append` extends,
+  and both create missing files. `memory_edit` replaces a nonempty literal
+  only if it occurs exactly once, including overlapping occurrences.
+- **A move stays in its mount.** `memory_move` renames a file to a vacant
+  destination within its size limit. `memory_delete` removes a file or a
+  subtree on path boundaries. Deleting the mount itself is refused.
+- **A conditional change applies to exactly the files reviewed.** A non-nil
+  `Change.Expected` must match `TargetVersions` at commit, including all
+  descendants of a deleted directory. An empty slice requires absence.
+- **A conflict leaves the scope intact.** `Store.Apply` checks preconditions,
+  paths, contents and quotas in the same transaction as the mutation.
+  A file's version changes on every write, including deletion and recreation.
+- **The session projection excludes memory.** The model reaches files through
+  tools. A host can also inject notes into instructions or supply a bounded
+  `memory.Snapshot` for a reset.
 - **A model-requested reset lands at the save point of the turn that asked,
   never mid-turn.** `new_context` sets the request on the `RunContext`; the
   save point performs it on the persisted log, after its own pass.
@@ -2051,7 +2070,8 @@ Defaults that callers may depend on:
 | `RunResult.Usage` / `RunState.Usage` | detached snapshot | Never the live accumulator; read without synchronization. Mid-run, `RunContext.Usage` is live — read it via `Snapshot()` |
 | Budget notice | off | `ContextBudget{Window, WindowFor, Occupied}.InputFilter()` appends `Context budget: about N of W tokens in use (P% left).` as the last input item ([§2.5i](#25i-the-model-manages-its-own-context)) |
 | History tools | 20 hits, 2,000-character excerpts, 20,000-character reads, 1,000-character queries | `history.MaxLimit`, `ExcerptChars`, `MaxReadChars`, `MaxQueryChars`; a case-insensitive literal substring, newest first, no ranking ([§2.5i](#25i-the-model-manages-its-own-context)) |
-| Memory tools | 1,000,000 bytes per key, 100 keys per scope, 200-character keys; 20,000-character reads, 500-character search matches | `memory.DefaultMaxBytes`, `DefaultMaxKeys`, `MaxKeyChars`, `MaxReadChars`, `MaxMatchChars`; a host's `ScopeSpec` may lower the first two ([§2.5i](#25i-the-model-manages-its-own-context)) |
+| Memory tools | 1,000,000 bytes per file, 100 files per scope, 200 characters per relative path. `ScopeSpec` can set other file and count limits or lower the root `MEMORY.md` limit via `MaxIndexBytes` | `memory.DefaultMaxBytes`, `DefaultMaxKeys`, `MaxKeyChars` ([§2.5i](#25i-the-model-manages-its-own-context)) |
+| Memory reads | 20,000 characters per file read. Literal search ignores case by default, with up to 1,000 query characters, 20 files, 10 matching lines per file and 500 characters per matching line | `memory.MaxReadChars`, `MaxQueryChars`, `MaxSearchFiles`, `MaxSearchMatches`, `MaxMatchChars` |
 
 ---
 

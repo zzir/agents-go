@@ -35,7 +35,7 @@ func TestMemoryScopesFollowTheEditRule(t *testing.T) {
 	}
 	for _, c := range cases {
 		specs := memoryScopes(c.built, c.caller, c.admin)
-		if len(specs) != 2 || specs[0].Name != "session" || !specs[0].Writable || specs[0].Approve {
+		if len(specs) != 4 || specs[0].Name != "session" || !specs[0].Writable || specs[0].Approve {
 			t.Fatalf("%s: session spec = %+v", c.name, specs[0])
 		}
 		agent := specs[1]
@@ -48,20 +48,19 @@ func TestMemoryScopesFollowTheEditRule(t *testing.T) {
 	}
 }
 
-// The person's own memory is offered only when the config allows it and the
-// run has an owner; then every write waits for approval.
+// The write switch leaves personal and global reads available.
 func TestMemoryScopesOfferUserMemoryOnlyWhenAllowed(t *testing.T) {
 	owner := store.NewID()
 	on := &BuildResult{Config: store.AgentConfig{Memory: store.MemoryGroup{Tools: true, UserWrite: true}, OwnerID: store.NewID()}}
 	off := &BuildResult{Config: store.AgentConfig{Memory: store.MemoryGroup{Tools: true}, OwnerID: owner}}
 	specs := memoryScopes(on, owner, false)
-	if len(specs) != 3 || specs[2].Name != "user" || !specs[2].Writable || !specs[2].Approve {
+	if len(specs) != 4 || specs[2].Name != "user" || !specs[2].Writable || !specs[2].Approve {
 		t.Fatalf("allowed: %+v", specs)
 	}
-	if specs := memoryScopes(on, "", false); len(specs) != 2 {
+	if specs := memoryScopes(on, "", false); len(specs) != 3 {
 		t.Fatalf("a run with no owner: %+v", specs)
 	}
-	if specs := memoryScopes(off, owner, false); len(specs) != 2 {
+	if specs := memoryScopes(off, owner, false); len(specs) != 4 || specs[2].Name != "user" || specs[2].Writable || specs[3].Name != "global" || specs[3].Writable {
 		t.Fatalf("not allowed: %+v", specs)
 	}
 }
@@ -85,19 +84,19 @@ func TestUserMemoryIsInjectedForItsOwnerOnly(t *testing.T) {
 		agent := &agents.Agent{Name: "a"}
 		var prof store.PromptProfile
 		ac := &store.AgentConfig{Name: "a", Behavior: store.BehaviorGroup{OverrideSystemPrompt: true}}
-		layerInstructions(ctx, deps, agent, ac, ownerID, &prof)
+		layerInstructions(ctx, deps, agent, ac, ownerID, false, &prof)
 		text, err := agent.Instructions(ctx, nil, agent)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return text, prof.MemoryChars
 	}
-	const shared, own = "## Memories\n- **house**: Cite sources.\n", "## About this user\n- **language**: Reply in Chinese.\n"
-	if text, n := layer(alice); !strings.Contains(text, shared+"\n"+own) || n != len(shared)+1+len(own) {
+	const shared, own = "Cite sources.", "Reply in Chinese."
+	if text, n := layer(alice); !strings.Contains(text, shared) || !strings.Contains(text, own) || n != len(text) {
 		t.Fatalf("alice's run: %q (%d chars measured)", text, n)
 	}
 	for _, other := range []string{bob, ""} {
-		if text, _ := layer(other); !strings.Contains(text, shared) || strings.Contains(text, "About this user") {
+		if text, _ := layer(other); !strings.Contains(text, shared) || strings.Contains(text, own) {
 			t.Fatalf("owner %q: %q", other, text)
 		}
 	}

@@ -1,7 +1,7 @@
 import type { AttachmentMeta } from '@/lib/attachments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WSClient } from '@/lib/ws';
-import { EV, ERR, type InjectQueue, type RunDiagnostic, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
+import { EV, ERR, type InjectQueue, type PendingCall, type RunDiagnostic, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
 import { buildTimeline, type DisplayExtra, type EntryView, type TimelineEntry, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
@@ -238,7 +238,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
   // the stored entries, with a durable pending approval's tool calls merged
   // into the turn they belong to.
   const fetchTimeline = useCallback(async (sid: string): Promise<FetchedTimeline> => {
-    type PendingApproval = { run_id: string; user_input?: string; task_id?: string; tool_calls?: Array<{ tool_call_id: string; tool_name: string; arguments: string }> };
+    type PendingApproval = { run_id: string; user_input?: string; task_id?: string; tool_calls?: PendingCall[] };
     const [msgs, pendingAll] = await Promise.all([
       api.sessions.messages(sid) as Promise<EntryView[]>,
       (api.sessions.approvals(sid) as Promise<PendingApproval[]>).catch(() => [] as PendingApproval[]),
@@ -262,7 +262,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       }
     }
     const toolCalls: ToolCall[] = pending.flatMap(p => (p.tool_calls || []).map(tc => ({
-      tool_call_id: tc.tool_call_id, tool_name: tc.tool_name, arguments: tc.arguments,
+      ...tc,
       output: null, status: null, needs_approval: true,
     }))).filter(tc => !seen.has(tc.tool_call_id));
     if (toolCalls.length === 0) return { entries, timeline };
@@ -699,7 +699,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       reloadMessages(sid);
     });
 
-    ws.on(EV.runToolCall, (p: { run_id: string; tool_call_id: string; tool_name: string; arguments: string; needs_approval?: boolean }) => {
+    ws.on(EV.runToolCall, (p: PendingCall & { run_id: string; needs_approval?: boolean }) => {
       if (tasks.toolCall(p)) return;
       const sid = runMapRef.current[p.run_id];
       if (!sid) return;
@@ -712,7 +712,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       if (!replayed) streamBufsRef.current[p.run_id] = '';
       // needs_approval is undefined, not false: a reload only marks pending
       // calls — invariant 16.
-      const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
+      const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
       updateSS(sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);
         // The task's terminal fold may have run before this card existed

@@ -2,12 +2,14 @@ package memory_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/memory"
+	"github.com/zzir/agents-go/agents/memory/memorytest"
 	"github.com/zzir/agents-go/internal/agentstest"
 )
 
@@ -44,12 +46,12 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewInMemoryStore()
 	model := agentstest.NewFakeModel(
-		call("memory_write", "c1", `{"scope":"","key":"plan.md","text":"one\ntwo"}`),
-		call("memory_append", "c2", `{"scope":"session","key":"plan.md","text":"\nthree"}`),
-		call("memory_list", "c3", `{"scope":""}`),
-		call("memory_read", "c4", `{"scope":"","key":"plan.md","start_line":2,"end_line":-1,"offset":0,"limit":0}`),
-		call("memory_search", "c5", `{"scope":"","query":"TWO","key_prefix":"","max_files":0,"max_matches_per_file":0}`),
-		call("memory_read", "c6", `{"scope":"","key":"nope","start_line":0,"end_line":0,"offset":0,"limit":0}`),
+		call("memory_write", "c1", `{"path":"session/plan.md","text":"one\ntwo"}`),
+		call("memory_append", "c2", `{"path":"session/plan.md","text":"\nthree"}`),
+		call("memory_view", "c3", `{"path":"session/"}`),
+		call("memory_view", "c4", `{"path":"session/plan.md","start_line":2,"end_line":-1,"offset":0,"limit":0}`),
+		call("memory_search", "c5", `{"path":"session/","query":"TWO","max_files":0,"max_matches_per_file":0}`),
+		call("memory_view", "c6", `{"path":"session/nope","start_line":0,"end_line":0,"offset":0,"limit":0}`),
 		agentstest.Turn{Items: []agents.OutputItem{agentstest.MessageItem("m", "done")}},
 	)
 	agent := &agents.Agent{Name: "a", ModelImpl: model, Tools: memory.Tools(specs(), memory.Static(store))}
@@ -61,22 +63,22 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	if len(outs) != 6 {
 		t.Fatalf("outputs = %d: %q", len(outs), outs)
 	}
-	if !strings.HasPrefix(outs[0], "Wrote plan.md in session (7 bytes now)") {
+	if !strings.HasPrefix(outs[0], "Wrote session/plan.md") {
 		t.Fatalf("write: %q", outs[0])
 	}
-	if !strings.HasPrefix(outs[1], "Appended to plan.md in session (13 bytes now)") {
+	if !strings.HasPrefix(outs[1], "Appended to session/plan.md") {
 		t.Fatalf("append: %q", outs[1])
 	}
-	if !strings.Contains(outs[2], "1 memories in session") || !strings.Contains(outs[2], "plan.md (13 bytes") {
+	if !strings.Contains(outs[2], "session/plan.md (13 bytes)") {
 		t.Fatalf("list: %q", outs[2])
 	}
-	if outs[3] != "Lines 2-3 of 3:\ntwo\nthree" {
+	if outs[3] != "Lines 2-3 of 3:\n2: two\n3: three" {
 		t.Fatalf("read range: %q", outs[3])
 	}
 	if !strings.Contains(outs[4], "plan.md:\n  2: two") {
 		t.Fatalf("search: %q", outs[4])
 	}
-	if outs[5] != `No memory "nope" in session.` {
+	if outs[5] != `No memory at "session/nope".` {
 		t.Fatalf("missing: %q", outs[5])
 	}
 	if text, _ := store.Read(ctx, sessionScope, "plan.md"); text != "one\ntwo\nthree" {
@@ -90,13 +92,13 @@ func TestMemoryToolsScopeRules(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewInMemoryStore()
 	model := agentstest.NewFakeModel(
-		call("memory_write", "c1", `{"scope":"global","key":"k","text":"x"}`),
-		call("memory_write", "c2", `{"scope":"nowhere","key":"k","text":"x"}`),
-		call("memory_write", "c3", `{"scope":"","key":"../k","text":"x"}`),
-		call("memory_write", "c4", `{"scope":"","key":"big","text":"`+strings.Repeat("x", 65)+`"}`),
-		call("memory_write", "c5", `{"scope":"","key":"a","text":"x"}`),
-		call("memory_write", "c6", `{"scope":"","key":"b","text":"x"}`),
-		call("memory_write", "c7", `{"scope":"","key":"c","text":"x"}`),
+		call("memory_write", "c1", `{"path":"global/k","text":"x"}`),
+		call("memory_write", "c2", `{"path":"nowhere/k","text":"x"}`),
+		call("memory_write", "c3", `{"path":"session/../k","text":"x"}`),
+		call("memory_write", "c4", `{"path":"session/big","text":"`+strings.Repeat("x", 65)+`"}`),
+		call("memory_write", "c5", `{"path":"session/a","text":"x"}`),
+		call("memory_write", "c6", `{"path":"session/b","text":"x"}`),
+		call("memory_write", "c7", `{"path":"session/c","text":"x"}`),
 		agentstest.Turn{Items: []agents.OutputItem{agentstest.MessageItem("m", "done")}},
 	)
 	tools := memory.Tools(specs(), memory.Static(store))
@@ -106,7 +108,7 @@ func TestMemoryToolsScopeRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	outs := toolOutputs(res)
-	want := []string{"global is read-only for you", `No memory scope "nowhere"`, "empty, . or .. segment", "allows 64 per memory", "Wrote a", "Wrote b", "already holds 2 memories"}
+	want := []string{"global/ is read-only for you", `No memory scope "nowhere"`, "empty, . or .. segment", "limit 64", "Wrote session/a", "Wrote session/b", "already holds 2 files"}
 	for i, w := range want {
 		if !strings.Contains(outs[i], w) {
 			t.Fatalf("output %d = %q, want it to contain %q", i, outs[i], w)
@@ -118,18 +120,18 @@ func TestMemoryToolsScopeRules(t *testing.T) {
 		if tool.Name == "memory_write" {
 			write = tool
 		}
-		if tool.Name == "memory_list" || tool.Name == "memory_read" || tool.Name == "memory_search" {
+		if tool.Name == "memory_view" || tool.Name == "memory_search" {
 			if !tool.ReadOnly {
 				t.Fatalf("%s must be read-only", tool.Name)
 			}
 		}
 	}
 	for args, want := range map[string]bool{
-		`{"scope":"agent","key":"k","text":"x"}`:   true,
-		`{"scope":"session","key":"k","text":"x"}`: false,
-		`{"scope":"","key":"k","text":"x"}`:        false,
-		`{"scope":"global","key":"k","text":"x"}`:  false,
-		`not json`: false,
+		`{"path":"agent/k","text":"x"}`:            true,
+		`{"path":"session/k","text":"x"}`:          false,
+		`{"scope":"agent","key":"old","text":"x"}`: false,
+		`{"path":"global/k","text":"x"}`:           false,
+		`not json`:                                 false,
 	} {
 		got, err := write.NeedsApprovalFunc(ctx, nil, args, "c")
 		if err != nil || got != want {
@@ -169,7 +171,7 @@ func TestSnapshotFitsThenLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(cut, "## a.md\nay") || !strings.Contains(cut, "Not shown (read with memory_read)\n- c.md (100 bytes)") || len(cut) > 100 {
+	if !strings.Contains(cut, "## a.md\nay") || !strings.Contains(cut, "Not shown (read with memory_view)\n- c.md (100 bytes)") || len(cut) > 100 {
 		t.Fatalf("cut = %q (%d bytes)", cut, len(cut))
 	}
 	empty, err := memory.Snapshot(ctx, store, agentScope, 0)
@@ -213,9 +215,9 @@ func TestMemoryReadAndSearchAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := agentstest.NewFakeModel(
-		call("memory_read", "c1", `{"scope":"","key":"big.md","start_line":0,"end_line":0,"offset":0,"limit":0}`),
-		call("memory_read", "c2", `{"scope":"","key":"big.md","start_line":0,"end_line":0,"offset":20000,"limit":100}`),
-		call("memory_search", "c3", `{"scope":"","query":"needle","key_prefix":"","max_files":0,"max_matches_per_file":0}`),
+		call("memory_view", "c1", `{"path":"session/big.md","start_line":0,"end_line":0,"offset":0,"limit":0}`),
+		call("memory_view", "c2", `{"path":"session/big.md","start_line":0,"end_line":0,"offset":20000,"limit":100}`),
+		call("memory_search", "c3", `{"path":"session/","query":"needle","max_files":0,"max_matches_per_file":0}`),
 		agentstest.Turn{Items: []agents.OutputItem{agentstest.MessageItem("m", "done")}},
 	)
 	specs := []memory.ScopeSpec{{Scope: sessionScope, Name: "session", Writable: true, Describe: "notes."}}
@@ -228,13 +230,155 @@ func TestMemoryReadAndSearchAreBounded(t *testing.T) {
 	if len(outs) != 3 {
 		t.Fatalf("outputs = %d", len(outs))
 	}
-	if len(outs[0]) > memory.MaxReadChars+120 || !strings.Contains(outs[0], "more characters after offset 20000; pass offset=20000") {
+	if len(outs[0]) > memory.MaxReadChars+120 || !strings.Contains(outs[0], "more characters after offset 20000. Pass offset=20000") {
 		t.Fatalf("first read = %d bytes, tail %q", len(outs[0]), outs[0][len(outs[0])-90:])
 	}
-	if !strings.HasPrefix(outs[1], strings.Repeat("x", 100)) || !strings.Contains(outs[1], "after offset 20100") {
+	if !strings.HasPrefix(outs[1], "1: "+strings.Repeat("x", 100)) || !strings.Contains(outs[1], "after offset 20100") {
 		t.Fatalf("second read = %q…", outs[1][:60])
 	}
-	if len(outs[2]) > memory.MaxMatchChars+200 || !strings.Contains(outs[2], "more characters; memory_read shows the rest") {
+	if len(outs[2]) > memory.MaxMatchChars+200 || !strings.Contains(outs[2], "more characters; memory_view shows the rest") {
 		t.Fatalf("search = %d bytes", len(outs[2]))
+	}
+}
+
+func TestInMemoryStore(t *testing.T) {
+	memorytest.Run(t, func(_ *testing.T) (memory.Store, memory.Scope) {
+		return memory.NewInMemoryStore(), sessionScope
+	})
+}
+
+func TestPathTools(t *testing.T) {
+	ctx := t.Context()
+	store := memory.NewInMemoryStore()
+	tools := memory.Tools(specs(), memory.Static(store))
+	if len(tools) != 7 {
+		t.Fatalf("got %d tools", len(tools))
+	}
+	for _, call := range []struct {
+		name, args, want string
+	}{
+		{"memory_view", `{"path":""}`, "global/"},
+		{"memory_write", `{"path":"session/a/deep/file","text":"one\nTwo"}`, "Wrote"},
+		{"memory_append", `{"path":"session/ab","text":"two"}`, "Appended"},
+		{"memory_view", `{"path":"session"}`, "session/a/deep/ (7 bytes)"},
+		{"memory_view", `{"path":"session/a/"}`, "session/a/deep/file (7 bytes)"},
+		{"memory_view", `{"path":"session/a/deep/file"}`, "1: one\n2: Two"},
+		{"memory_search", `{"path":"session/a","query":"two","case_sensitive":true}`, "Nothing"},
+		{"memory_search", `{"path":"session/a","query":"two"}`, "session/a/deep/file:\n  2: Two"},
+		{"memory_edit", `{"path":"session/a/deep/file","old_text":"Two","new_text":"2"}`, "Edited"},
+		{"memory_move", `{"path":"session/a/deep/file","to":"agent/secret"}`, "across mounts"},
+		{"memory_move", `{"path":"session/a/deep/file","to":"session/other/item.md"}`, "Moved"},
+		{"memory_view", `{"path":"session/other/item.md","start_line":-1}`, "2: 2"},
+		{"memory_delete", `{"path":"session/"}`, "under a mount"},
+		{"memory_delete", `{"path":"session/other/"}`, "Deleted"},
+	} {
+		var found bool
+		for _, tool := range tools {
+			if tool.Name != call.name {
+				continue
+			}
+			found = true
+			out, err := tool.OnInvoke(ctx, &agents.ToolContext{}, call.args)
+			if err != nil || !strings.Contains(out.Text(), call.want) {
+				t.Fatalf("%s(%s) = %q, %v, expected %q", call.name, call.args, out.Text(), err, call.want)
+			}
+			if call.name == "memory_view" && call.args == `{"path":"session"}` && strings.Contains(out.Text(), "deep/file") {
+				t.Fatalf("listed more than two levels: %q", out.Text())
+			}
+		}
+		if !found {
+			t.Fatalf("missing tool %s", call.name)
+		}
+	}
+	if files, err := store.List(ctx, sessionScope); err != nil || len(files) != 1 || files[0].Key != "ab" {
+		t.Fatalf("remaining files: %+v, %v", files, err)
+	}
+}
+
+func TestChangeArgumentsAndApprovals(t *testing.T) {
+	store := memory.NewInMemoryStore()
+	args := map[string]string{
+		"memory_write":  `{"path":"agent/n","text":"memo"}`,
+		"memory_append": `{"path":"agent/n","text":"+"}`,
+		"memory_edit":   `{"path":"agent/n","old_text":"memo","new_text":"new"}`,
+		"memory_move":   `{"path":"agent/n","to":"agent/d/n"}`,
+		"memory_delete": `{"path":"agent/d/"}`,
+	}
+	for _, tool := range memory.Tools(specs(), memory.Static(store)) {
+		raw, change := args[tool.Name]
+		if !change {
+			if !tool.ReadOnly || tool.NeedsApproval {
+				t.Fatalf("%s must be a read tool", tool.Name)
+			}
+			continue
+		}
+		if tool.ReadOnly || !tool.NeedsApproval {
+			t.Fatalf("%s must be a mutation", tool.Name)
+		}
+		spec, c, err := memory.ParseChange(tool.Name, raw)
+		if err != nil || spec != "agent" || c.Op != strings.TrimPrefix(tool.Name, "memory_") || c.Key == "" {
+			t.Fatalf("%s: %s %+v %v", tool.Name, spec, c, err)
+		}
+		for _, mount := range []string{"agent", "session", "global"} {
+			rawArgs := strings.ReplaceAll(raw, "agent/", mount+"/")
+			pause, err := tool.NeedsApprovalFunc(t.Context(), nil, rawArgs, "call")
+			if err != nil || pause != (mount == "agent") {
+				t.Fatalf("%s %s: pause=%t err=%v", tool.Name, rawArgs, pause, err)
+			}
+		}
+		out, err := tool.OnInvoke(t.Context(), &agents.ToolContext{}, strings.ReplaceAll(raw, "agent/", "global/"))
+		if err != nil || !strings.Contains(out.Text(), "read-only") {
+			t.Fatalf("read-only %s = %q, %v", tool.Name, out.Text(), err)
+		}
+	}
+	for _, tc := range []struct{ name, raw string }{
+		{"memory_append", `{"scope":"agent","key":"x","text":"old schema"}`},
+		{"memory_write", `{"path":"x"}`},
+		{"memory_move", `{"path":"session/x","to":"user/y"}`},
+		{"memory_delete", `{"path":"agent/"}`},
+		{"memory_edit", `{"path":"session/x","old_text":"","new_text":"new"}`},
+		{"memory_delete", `{"path":"session//a"}`},
+	} {
+		if _, _, err := memory.ParseChange(tc.name, tc.raw); !errors.Is(err, memory.ErrInvalid) {
+			t.Errorf("ParseChange(%s, %s): %v", tc.name, tc.raw, err)
+		}
+	}
+}
+
+type legacyStore struct{ memory.Store }
+
+func (legacyStore) List(context.Context, memory.Scope) ([]memory.Info, error) {
+	return []memory.Info{{Key: "a", Bytes: 1, Version: "1"}, {Key: "a/b", Bytes: 1, Version: "2"}}, nil
+}
+
+func (legacyStore) Read(_ context.Context, _ memory.Scope, key string) (string, error) {
+	return key, nil
+}
+
+func TestLegacyNameCollision(t *testing.T) {
+	store := legacyStore{}
+	view := memory.Tools(specs(), memory.Static(store))[0]
+	for path, want := range map[string]string{
+		"session/":    "also a directory",
+		"session/a":   "1: a",
+		"session/a/":  "session/a/b",
+		"session/a/b": "1: a/b",
+	} {
+		out, err := view.OnInvoke(t.Context(), &agents.ToolContext{}, `{"path":"`+path+`"}`)
+		if err != nil || !strings.Contains(out.Text(), want) {
+			t.Errorf("view %s: %q, %v", path, out.Text(), err)
+		}
+	}
+	files, _ := store.List(t.Context(), sessionScope)
+	for _, c := range []memory.Change{{Op: "delete", Key: "a"}, {Op: "write", Key: "a"}, {Op: "edit", Key: "a/b", Old: "a", Text: "z"}} {
+		if _, err := memory.Plan(c, files, "a"); !errors.Is(err, memory.ErrConflict) {
+			t.Errorf("ambiguous change %+v: %v", c, err)
+		}
+	}
+	if m, err := memory.Plan(memory.Change{Op: "move", Key: "a", To: "renamed"}, files, "a"); err != nil || m.Key != "renamed" || len(m.Delete) != 1 || m.Delete[0] != "a" {
+		t.Errorf("move legacy file: %+v, %v", m, err)
+	}
+	if m, err := memory.Plan(memory.Change{Op: "delete", Key: "a/"}, files, ""); err != nil || len(m.Delete) != 1 || m.Delete[0] != "a/b" {
+		t.Errorf("explicit directory: %+v, %v", m, err)
 	}
 }

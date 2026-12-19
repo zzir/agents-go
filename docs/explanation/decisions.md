@@ -2660,13 +2660,31 @@ reaches every user and is its editor's to write. Global memory: the admin's to
 write, and everyone's to read. A table of its own: the scope key already
 separates the rows (§5.62). The model's writes wherever the memory tools are:
 a reset mode turns those on, so the scope would arrive as a default with no
-measured gain (§5.82). A read-only listing in the tools while the switch is
-off: the instructions already carry the rows. The admin reading a member's: a
+measured gain (§5.82). The admin reading a member's: a
 session's memory is not the admin's either.
 
-**Cost accepted.** A second switch beside `memory_agent_write`. The rows are
-injected in full, as global and agent memory are, up to the scope's 64 keys of
-8 KiB each. A proposal in a turn nobody watches parks the session on its
+**Cost accepted.** A second switch beside `memory_agent_write`. The injection budget
+follows §5.124. A proposal in a turn nobody watches parks the session on its
 approval, and a trigger's deliveries wait behind it (§5.121).
 
 Rules: [invariant 64](workbench-invariants.md), [invariant 112](workbench-invariants.md)
+
+### 5.124 Memory files share one atomic change contract
+
+Decided 2026-12-20.
+
+**Decision.** Implicit directories keep existing keys intact. Stores plan and
+commit a change under one lock. An approval pins each affected file version
+or the absence of the file. An agent with a reader gets an index and paths.
+A build without a reader keeps a bounded body budget.
+
+**Rejected.** Separate physical files would split a session fork across stores.
+Reading, editing and writing in separate calls could overwrite a concurrent edit.
+Always sending every body would charge every turn for the entire archive.
+Sending just paths to a handoff target would make its memory inaccessible.
+
+**Cost accepted.** A tool-enabled agent must fetch details outside the index.
+The SDK store contract and tool arguments require a minor release. A stale
+proposal needs another approval.
+
+Rules: spec §2.5i and workbench invariants 64, 113.

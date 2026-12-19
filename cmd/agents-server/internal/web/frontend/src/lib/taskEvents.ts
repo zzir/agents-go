@@ -1,4 +1,4 @@
-import { TASK_KIND_WORKFLOW, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
+import { TASK_KIND_WORKFLOW, type PendingCall, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import {
   ensureLiveTurn, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart,
@@ -222,7 +222,7 @@ export interface TaskRouter {
   output(p: { run_id: string; final_output?: string }): boolean;
   error(p: { run_id: string; message: string }): boolean;
   cancelled(p: { run_id: string }): boolean;
-  toolCall(p: { run_id: string; tool_call_id: string; tool_name: string; arguments: string; needs_approval?: boolean }): boolean;
+  toolCall(p: PendingCall & { run_id: string; needs_approval?: boolean }): boolean;
   toolProgress(p: { run_id: string; call_id: string; delta: string; renderer?: string }): boolean;
   toolResult(p: { run_id: string; tool_call_id: string; output: string; title?: string; summary?: string; renderer?: string; is_error?: boolean }): boolean;
   interrupted(p: { run_id: string }): boolean;
@@ -497,7 +497,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
         const flushed = buf.text;
         buf.text = '';
         updateTaskView(p.run_id, v => {
-          const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
+          const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
           const msgs = appendToolCall(ensureLiveTurn(v.messages, p.run_id) || v.messages, tc, flushed);
           return msgs ? { ...v, messages: msgs, streaming: '' } : v;
         });

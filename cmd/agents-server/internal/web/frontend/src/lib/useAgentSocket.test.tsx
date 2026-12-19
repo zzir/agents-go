@@ -174,6 +174,26 @@ describe('useAgentSocket reconnect', () => {
   });
 });
 
+it('keeps the same memory preview when a live pause is replayed or reloaded', async () => {
+  const call = {
+    tool_call_id: 'c1', tool_name: 'memory_edit', arguments: '{"path":"user/notes.md"}',
+    memory_preview: { path: 'user/notes.md', before: 'before', after: 'after' },
+  };
+  const t = await mount(() => S1);
+  await act(async () => {
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, input: 'edit' });
+    t.sock().receive(EV.runToolCall, { run_id: RUN, ...call });
+    t.sock().receive(EV.runToolCall, { run_id: RUN, ...call, needs_approval: true });
+    t.sock().receive(EV.runInterrupted, { run_id: RUN });
+  });
+  const calls = (sid: string) => t.store[sid].messages.flatMap(m => m.role === 'turn' ? m.parts.flatMap(p => p.type === 'tools' ? p.toolCalls : []) : []);
+  expect(calls(S1)).toEqual([{ ...call, needs_approval: true, output: null, status: null }]);
+  apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [call] }]);
+  await act(async () => { await t.hook().loadSession(S2); });
+  expect(calls(S2)).toEqual(calls(S1));
+  await t.unmount();
+});
+
 describe('useAgentSocket session status', () => {
   // The sidebar's markers are the server's word (invariant 3): the event is
   // handed on as it came, for a conversation this tab never opened too.

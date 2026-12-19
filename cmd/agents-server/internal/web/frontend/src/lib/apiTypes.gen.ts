@@ -2548,14 +2548,14 @@ export interface paths {
         };
         /**
          * List memories
-         * @description Global memories, the caller's own, and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
+         * @description Returns full bodies for compatibility. Use /memories/scopes and /memories/files for a directory listing. Session memory is read separately.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description global, user or agent */
                     scope_kind?: string;
-                    /** @description An agent id */
+                    /** @description An agent id or the caller's user id */
                     scope_id?: string;
                 };
                 header?: never;
@@ -2596,7 +2596,7 @@ export interface paths {
         put?: never;
         /**
          * Create memory
-         * @description Global memory is an admin's to write, a user's memory that user's alone, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
+         * @description An existing key is replaced unless create_only is true.
          */
         post: {
             parameters: {
@@ -2618,7 +2618,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Bad Request */
@@ -2641,6 +2641,15 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2691,7 +2700,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Not Found */
@@ -2716,7 +2725,7 @@ export interface paths {
         };
         /**
          * Update memory
-         * @description A memory's scope and key are its identity and must match the row; only content and metadata change.
+         * @description The scope is fixed. Pass the current version to reject stale edits or rename within that scope.
          */
         put: {
             parameters: {
@@ -2741,7 +2750,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Bad Request */
@@ -2771,6 +2780,15 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
                 /** @description Internal Server Error */
                 500: {
                     headers: {
@@ -2785,11 +2803,14 @@ export interface paths {
         post?: never;
         /**
          * Delete memory
-         * @description Who may write the scope may delete; a memory whose agent has been deleted is an admin's to delete.
+         * @description Who may write the scope may delete. Only an admin can remove an orphaned agent memory.
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Refuse a changed file */
+                    version?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Memory ID */
@@ -2824,6 +2845,15 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
                 /** @description Internal Server Error */
                 500: {
                     headers: {
@@ -2835,6 +2865,207 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/delete-directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete a memory directory */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Directory and confirmed file versions */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.memoryDeleteReq"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List memory file metadata */
+        get: {
+            parameters: {
+                query: {
+                    /** @description global, user, agent or session */
+                    scope_kind: string;
+                    /** @description Agent or session ID, or the caller's user ID */
+                    scope_id?: string;
+                    /** @description Page size, 1 to 200 (default 100) */
+                    limit?: number;
+                    /** @description Next cursor from the preceding page */
+                    after?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.MemoryPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List memory scopes and permissions */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.MemoryScope"][];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4997,7 +5228,7 @@ export interface paths {
                 path: {
                     /** @description Session ID */
                     id: string;
-                    /** @description Memory key */
+                    /** @description Relative memory path */
                     key: string;
                 };
                 cookie?: never;
@@ -5010,7 +5241,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Not Found */
@@ -8120,6 +8351,43 @@ export interface components {
         "handler.ErrorResponse": {
             error?: components["schemas"]["protocol.APIError"];
         };
+        "handler.MemoryFile": {
+            content?: string;
+            created_at?: string;
+            id?: string;
+            /** @description Key is unique within the scope; a session memory's key is path-like. */
+            key?: string;
+            metadata?: string;
+            /**
+             * @description OwnerID is the user who wrote it: the caller, or the session's owner when
+             *     the model did.
+             */
+            owner_id?: string;
+            scope_id?: string;
+            /**
+             * @description ScopeKind is global, user, agent or session; ScopeID names the user,
+             *     agent or session, empty for global.
+             */
+            scope_kind?: string;
+            updated_at?: string;
+            version?: string;
+            /** @description WrittenBy is user or model. */
+            written_by?: string;
+        };
+        "handler.MemoryPage": {
+            can_delete?: boolean;
+            can_write?: boolean;
+            files?: components["schemas"]["handler.SessionMemoryInfo"][];
+            /** @description Next is the after cursor for the next page, absent on the last page. */
+            next?: string;
+        };
+        "handler.MemoryScope": {
+            can_delete?: boolean;
+            can_write?: boolean;
+            name?: string;
+            scope_id?: string;
+            scope_kind?: string;
+        };
         "handler.ServerInfo": {
             /**
              * @description CredentialsSealed reports whether stored credentials are encrypted at
@@ -8162,6 +8430,7 @@ export interface components {
             id?: string;
             key?: string;
             updated_at?: string;
+            version?: string;
             written_by?: string;
         };
         "handler.SetOwnerRequest": {
@@ -8366,17 +8635,27 @@ export interface components {
              */
             read_only_hint?: boolean;
         };
+        "handler.memoryDeleteReq": {
+            /** @description Expected must enumerate every file under Key at its confirmed version. */
+            expected?: components["schemas"]["memory.Version"][];
+            /** @description Key is a directory ending in /. */
+            key?: string;
+            scope_id?: string;
+            scope_kind?: string;
+        };
         "handler.memoryReq": {
             content?: string;
-            /** @description Key is unique within the scope; path-like, at most 200 characters. */
+            /** @description CreateOnly refuses an existing key on POST. */
+            create_only?: boolean;
+            /** @description Key is a relative path of at most 200 characters. */
             key?: string;
             metadata?: string;
+            /** @description ScopeID names the agent or session. Omit it for global or the caller's own memory. */
             scope_id?: string;
-            /**
-             * @description ScopeKind is global, user, agent or session; ScopeID the agent or session
-             *     id, empty for global, and for user the caller's own id or empty.
-             */
+            /** @description ScopeKind is global, user, agent or session. */
             scope_kind?: string;
+            /** @description Version pins the current file, required for a rename. */
+            version?: string;
         };
         "handler.playgroundReq": {
             /** @description AgentConfigID selects whose provider credentials and default model to use. */
@@ -8693,6 +8972,10 @@ export interface components {
             revision?: number;
             /** @description SandboxID is what the workspace runs on — the machine and the image. */
             sandbox_id: string;
+        };
+        "memory.Version": {
+            key?: string;
+            version?: string;
         };
         "protocol.APIError": {
             code?: string;
@@ -9115,16 +9398,19 @@ export interface components {
              *     write waits for the user's approval.
              */
             memory_agent_write?: boolean;
-            /**
-             * @description Tools gives the agent's chat runs memory_list / read / search / write /
-             *     append over the session's memory.
-             */
+            /** @description Tools enables path-based memory tools and index-only injection on chat runs. */
             memory_tools?: boolean;
             /**
              * @description UserWrite lets the model propose the memory of the person it works
              *     with; each such write waits for that person's approval.
              */
             memory_user_write?: boolean;
+        };
+        "store.MemoryLayer": {
+            chars?: number;
+            indexed?: boolean;
+            omitted?: number;
+            scope?: string;
         };
         /**
          * @description Prompt is what the last build put in front of the conversation; absent
@@ -9139,6 +9425,7 @@ export interface components {
             /** @description The instruction layers, in the order WrapInstructions composed them. */
             instructions_chars?: number;
             memory_chars?: number;
+            memory_layers?: components["schemas"]["store.MemoryLayer"][];
             /**
              * @description PlanPreambleChars is the plan-mode preamble, sent only while the session
              *     is planning.

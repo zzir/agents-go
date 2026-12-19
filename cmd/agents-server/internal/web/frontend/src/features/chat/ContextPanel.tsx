@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link, useConfirm } from '@primer/react';
+import { Fragment, useMemo, useState } from 'react';
+import { Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { ChevronRightIcon, MeterIcon, XIcon } from '@primer/octicons-react';
+import { ChevronRightIcon, MeterIcon, SyncIcon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
+import { LoadError } from '@/components/LoadError';
+import { MemoryTree, formatBytes, useDeleteMemory, type MemoryFile } from '@/features/memory/MemoryTree';
 import { Loading } from '@/components/Loading';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -23,6 +25,7 @@ interface PromptProfile {
   instructions_chars?: number;
   global_prompt_chars?: number;
   memory_chars?: number;
+  memory_layers?: { scope: string; chars: number; omitted: number; indexed: boolean }[];
   sandbox_prompt_chars?: number;
   context_guidance_chars?: number;
   skills_index_chars?: number;
@@ -55,7 +58,7 @@ const CHARS_PER_TOKEN = 4;
 const est = (chars: number) => Math.round(chars / CHARS_PER_TOKEN);
 
 // One layer of the window, on the estimate ruler.
-interface Layer { label: string; tokens: number; unavailable?: boolean }
+interface Layer { label: string; tokens: number; unavailable?: boolean; memory?: boolean }
 // The window's composition in four groups — the prompt layers, the skills
 // index, the tool surface, the messages — on the one estimate ruler so the
 // shares add up (invariant 28). A group of one layer is shown as that layer.
@@ -67,7 +70,12 @@ function compositionGroups(data: ContextReport): Group[] {
   const prompt = [
     ...layer('Instructions', p.instructions_chars),
     ...layer('System prompt', p.global_prompt_chars),
-    ...layer('Memory', p.memory_chars),
+    ...(p.memory_layers?.length
+      ? p.memory_layers.map(m => ({
+        label: `Memory · ${m.scope}/ · ${m.indexed ? 'index + paths' : 'contents'}${m.omitted ? ' · ' + m.omitted + ' omitted' : ''}`,
+        tokens: est(m.chars), memory: true,
+      }))
+      : layer('Memory', p.memory_chars)),
     ...layer('Sandbox prompt', p.sandbox_prompt_chars),
     ...layer('Context guidance', p.context_guidance_chars),
     ...layer('Plan mode preamble', p.plan_preamble_chars),
@@ -111,12 +119,6 @@ interface ContextPanelProps {
 
 const fmt = (n: number) => n.toLocaleString();
 
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
 // approx renders an estimate at the precision it has: two significant figures
 // behind a ~, while provider figures keep every digit — invariant 28.
 function approx(n: number): string {
@@ -158,6 +160,7 @@ function Composition({ groups }: { groups: Group[] }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const total = groups.reduce((n, g) => n + g.tokens, 0);
   const toggle = (label: string) => setOpen(o => ({ ...o, [label]: !o[label] }));
+  const name = (row: Layer) => <span className={'ctx-row-name' + (row.memory ? ' ctx-memory-layer' : '')}>{row.label}</span>;
   const cells = (row: Layer, extra?: string) => (
     <>
       <span className="ctx-row-bar"><span className="ctx-row-fill" style={{ width: row.unavailable ? '0%' : `${total > 0 ? (row.tokens / total) * 100 : 0}%` }} /></span>
@@ -174,7 +177,7 @@ function Composition({ groups }: { groups: Group[] }) {
         if (single) {
           return (
             <li key={g.label} className="ctx-row">
-              <span className="ctx-row-name">{g.layers[0].label}</span>
+              {name(g.layers[0])}
               {cells(g.layers[0])}
             </li>
           );
@@ -189,7 +192,7 @@ function Composition({ groups }: { groups: Group[] }) {
             {g.layers.map((l, i) => (
               // Keyed by position too: two MCP servers may share a display name.
               <li key={`${i}-${l.label}`} className="ctx-row ctx-row-sub" hidden={!isOpen}>
-                <span className="ctx-row-name">{l.label}</span>
+                {name(l)}
                 {cells(l)}
               </li>
             ))}
@@ -200,64 +203,33 @@ function Composition({ groups }: { groups: Group[] }) {
   );
 }
 
-interface SessionMemoryInfo { id: string; key: string; bytes: number; written_by: string; updated_at: string }
+function SessionFile({ file }: { file: MemoryFile }) {
+  const { data, error, reload } = useApi(() => api.memories.get(file.id), [file.id]);
+  if (error) return <LoadError what="file" error={error} onRetry={reload} />;
+  return data ? <pre className="ctx-mem-text">{data.content}</pre> : <Loading kind="inline" />;
+}
 
-// SessionMemory lists what the model wrote for itself in this conversation:
-// the memory that survives compaction and a reset. Read-only here; a key
-// opens its text, and the owner can delete one.
 function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; running: boolean; reloadKey?: unknown }) {
-  const { data, reload } = useApi<SessionMemoryInfo[]>(() => api.sessions.memory(sessionId) as Promise<SessionMemoryInfo[]>, [sessionId, running, reloadKey]);
-  const [open, setOpen] = useState<string | null>(null);
-  // Content is cached per key AND version: a memory the model rewrote moves
-  // its updated_at, so the next expand (or the open row) fetches it again.
-  const [content, setContent] = useState<Record<string, string>>({});
-  const rows = data || [];
-  const versionOf = (r: SessionMemoryInfo) => `${r.key}@${r.updated_at}`;
-  const openRow = rows.find(r => r.key === open);
-  const openVersion = openRow ? versionOf(openRow) : null;
-  useEffect(() => {
-    if (!openRow || !openVersion || content[openVersion] !== undefined) return;
-    let cancelled = false;
-    api.sessions.memoryKey(sessionId, openRow.key)
-      .then(m => { if (!cancelled) setContent(prev => ({ ...prev, [openVersion]: m.content ?? '' })); })
-      .catch(e => { if (!cancelled) setContent(prev => ({ ...prev, [openVersion]: `(could not load: ${e instanceof Error ? e.message : String(e)})` })); });
-    return () => { cancelled = true; };
-  }, [sessionId, openRow, openVersion, content]);
-  const show = (key: string) => setOpen(open === key ? null : key);
-  const confirm = useConfirm();
-  // A delete confirms like every other one (invariant 41).
-  const del = async (row: SessionMemoryInfo) => {
-    if (!await confirm({
-      title: `Delete “${row.key}”?`,
-      content: 'The memory is removed from this session. This cannot be undone.',
-      confirmButtonContent: 'Delete',
-      confirmButtonType: 'danger',
-    })) return;
-    await api.memories.delete(row.id);
-    setContent(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${row.key}@`))));
-    if (open === row.key) setOpen(null);
-    reload();
-  };
-  if (rows.length === 0) return null;
-  const total = rows.reduce((n, r) => n + r.bytes, 0);
+  const scope = { scope_kind: 'session', scope_id: sessionId };
+  const { data, error, reload } = useApi(() => api.memories.files(scope), [sessionId, running, reloadKey]);
+  const [open, setOpen] = useState('');
+  const files = data?.files || [];
+  const file = files.find(f => f.id === open);
+  const remove = useDeleteMemory(scope, files, () => void reload());
+  if (!error && !files.length) return null;
+  const total = files.reduce((n, r) => n + r.bytes, 0);
   return (
     <section className="ctx-sec">
       <div className="ctx-cap">
-        <span>Memory</span>
-        <span className="ctx-mono">{rows.length} {rows.length === 1 ? 'key' : 'keys'} · {fmtBytes(total)}</span>
+        <span>Session memory</span>
+        <button type="button" className="ctx-compact-btn" aria-label="Refresh session memory" onClick={() => void reload()}><SyncIcon size={12} /></button>
+        <span className="ctx-mono">{files.length} {files.length === 1 ? 'file' : 'files'} · {formatBytes(total)}</span>
       </div>
-      {rows.map(r => (
-        <div key={r.id}>
-          <div className="ctx-mem">
-            <button type="button" className="ctx-mono ctx-mem-key" onClick={() => show(r.key)} title={r.written_by === 'model' ? 'Written by the model' : 'Written by you'}>{r.key}</button>
-            <span className="ctx-mono ctx-muted">{fmtBytes(r.bytes)}</span>
-            <button type="button" className="ctx-mem-del" onClick={() => del(r)} title="Delete this memory" aria-label={`Delete memory ${r.key}`}><XIcon size={12} /></button>
-          </div>
-          {open === r.key && (
-            <pre className="ctx-mem-text">{content[versionOf(r)] === undefined ? 'Loading…' : content[versionOf(r)]}</pre>
-          )}
-        </div>
-      ))}
+      {error && <LoadError what="files" error={error} onRetry={reload} />}
+      <MemoryTree session files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
+        onDelete={data?.can_delete && !error ? remove : undefined}>
+        {file && <SessionFile key={file.id + ':' + file.version} file={file} />}
+      </MemoryTree>
     </section>
   );
 }
@@ -307,9 +279,12 @@ export function ContextPanel({ sessionId, running, reloadKey, onClose, onCompact
       {loading && !data ? (
         <Loading kind="panel" />
       ) : !data || (used === 0 && !data.compaction_tokens) ? (
-        <Blankslate>
-          <Blankslate.Description>Nothing in context yet.</Blankslate.Description>
-        </Blankslate>
+        <div className="ctx-body">
+          <Blankslate>
+            <Blankslate.Description>Nothing in context yet.</Blankslate.Description>
+          </Blankslate>
+          <SessionMemory key={sessionId} sessionId={sessionId} running={running} reloadKey={reloadKey} />
+        </div>
       ) : (
         <div className="ctx-body">
           <section className="ctx-sec">
@@ -407,7 +382,7 @@ export function ContextPanel({ sessionId, running, reloadKey, onClose, onCompact
             </section>
           )}
 
-          <SessionMemory sessionId={sessionId} running={running} reloadKey={reloadKey} />
+          <SessionMemory key={sessionId} sessionId={sessionId} running={running} reloadKey={reloadKey} />
         </div>
       )}
     </SidePanel>

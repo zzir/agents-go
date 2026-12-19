@@ -5,19 +5,21 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect"
 
+	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/agents/session"
 )
 
 // Memory write refusals, each one policy rule.
 var (
 	ErrMemoryScope     = errors.New("no such memory scope")
-	ErrMemoryTooLarge  = errors.New("memory exceeds the scope's size limit")
-	ErrMemoryLimit     = errors.New("the scope holds its limit of memories")
+	ErrMemoryTooLarge  = memory.ErrTooLarge
+	ErrMemoryLimit     = memory.ErrLimit
 	ErrMemoryForbidden = errors.New("the scope is not yours to write")
 )
 
@@ -88,6 +90,27 @@ func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin boo
 	return memories, nil
 }
 
+// MemoryAgents returns the agents whose memory the caller may open, plus
+// orphan ids an admin can clean up.
+func (s *MemoryStore) MemoryAgents(ctx context.Context, callerID string, admin bool) ([]AgentConfig, []string, error) {
+	var agents []AgentConfig
+	q := s.db.NewSelect().Model(&agents).Column("id", "name", "owner_id", "scope")
+	if err := visibleTo(q, callerID, admin).OrderExpr("name ASC, id ASC").Scan(ctx); err != nil {
+		return nil, nil, err
+	}
+	if !admin {
+		return agents, nil, nil
+	}
+	var orphans []string
+	if err := s.db.NewSelect().Model((*Memory)(nil)).Column("scope_id").Distinct().
+		Where("mem.scope_kind = ?", MemoryScopeAgent).
+		Where("NOT EXISTS (SELECT 1 FROM agent_configs ac WHERE CAST(ac.id AS TEXT) = mem.scope_id)").
+		OrderExpr("scope_id").Scan(ctx, &orphans); err != nil {
+		return nil, nil, err
+	}
+	return agents, orphans, nil
+}
+
 // ListScope lists one scope's memories by key.
 func (s *MemoryStore) ListScope(ctx context.Context, sc MemoryScope) ([]Memory, error) {
 	var memories []Memory
@@ -110,90 +133,170 @@ func (s *MemoryStore) GetByKey(ctx context.Context, sc MemoryScope, key string) 
 	return m, nil
 }
 
-// Upsert writes m under its scope and key, creating or replacing; guard runs
-// first in the same transaction (an agent's edit rule), nil is unguarded.
-func (s *MemoryStore) Upsert(ctx context.Context, m *Memory, guard func(ctx context.Context, tx bun.Tx) error) error {
-	return s.write(ctx, m, false, guard)
+// Version names the file and the write, including after delete and recreate.
+func (m *Memory) Version() string { return memoryVersion(m.ID, m.UpdatedAt) }
+
+func memoryVersion(id string, at time.Time) string {
+	return id + "." + strconv.FormatInt(at.UnixMicro(), 10)
 }
 
-// AppendContent adds text to the end of a memory, creating it when new; the
-// writer and owner are stamped on the row either way.
-func (s *MemoryStore) AppendContent(ctx context.Context, sc MemoryScope, key, text, writtenBy, ownerID string, guard func(ctx context.Context, tx bun.Tx) error) error {
-	return s.write(ctx, &Memory{
-		ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, Key: key,
-		Content: text, WrittenBy: writtenBy, OwnerID: ownerID,
-	}, true, guard)
+// MemoryFile describes a file without loading its body or application metadata.
+type MemoryFile struct {
+	ID        string    `json:"id"`
+	Key       string    `json:"key"`
+	Bytes     int       `json:"bytes"`
+	WrittenBy string    `json:"written_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Version   string    `bun:"-" json:"version"`
 }
 
-// Delete removes one memory by id; ErrNotFound when absent.
+// ListFiles reads a page in key order. A zero limit selects the entire scope.
+func (s *MemoryStore) ListFiles(ctx context.Context, sc MemoryScope, after string, limit int) ([]MemoryFile, error) {
+	return memoryFiles(ctx, s.db, sc, after, limit)
+}
+
+func memoryFiles(ctx context.Context, db bun.IDB, sc MemoryScope, after string, limit int) ([]MemoryFile, error) {
+	q := scopedMemories(db.NewSelect().Model((*Memory)(nil)), sc).
+		Column("id", "key", "written_by", "updated_at")
+	if db.Dialect().Name() == dialect.PG {
+		q = q.ColumnExpr("octet_length(mem.content) AS bytes")
+	} else {
+		q = q.ColumnExpr("length(CAST(mem.content AS BLOB)) AS bytes")
+	}
+	if after != "" {
+		q = q.Where("mem.key > ?", after)
+	}
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var rows []MemoryFile
+	if err := q.OrderExpr("mem.key ASC").Scan(ctx, &rows); err != nil {
+		return nil, fmt.Errorf("listing %s memory files: %w", sc.Kind, err)
+	}
+	for i := range rows {
+		rows[i].Version = memoryVersion(rows[i].ID, rows[i].UpdatedAt)
+	}
+	return rows, nil
+}
+
+// ListInfo supplies the SDK's file listing, without fetching the bodies.
+func (s *MemoryStore) ListInfo(ctx context.Context, sc MemoryScope) ([]memory.Info, error) {
+	return memoryInfo(ctx, s.db, sc)
+}
+
+func memoryInfo(ctx context.Context, db bun.IDB, sc MemoryScope) ([]memory.Info, error) {
+	rows, err := memoryFiles(ctx, db, sc, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]memory.Info, len(rows))
+	for i, f := range rows {
+		out[i] = memory.Info{Key: f.Key, Bytes: f.Bytes, UpdatedAt: f.UpdatedAt, Version: f.Version}
+	}
+	return out, nil
+}
+
+// Upsert writes a workbench-maintained file. guard runs inside the transaction.
+func (s *MemoryStore) Upsert(ctx context.Context, m *Memory, guard func(context.Context, bun.Tx) error) error {
+	return s.apply(ctx, m, memory.Change{Op: "write", Key: m.Key, Text: m.Content}, guard)
+}
+
+// AppendContent creates a file or appends to it atomically.
+func (s *MemoryStore) AppendContent(ctx context.Context, sc MemoryScope, key, text, writtenBy, ownerID string, guard func(context.Context, bun.Tx) error) error {
+	m := &Memory{ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, WrittenBy: writtenBy, OwnerID: ownerID}
+	return s.apply(ctx, m, memory.Change{Op: "append", Key: key, Text: text}, guard)
+}
+
+// Delete removes one memory by id. User and model actions go through ApplyAs.
 func (s *MemoryStore) Delete(ctx context.Context, id string) error { return s.delete(ctx, id) }
 
-// write is the one transaction behind Upsert and AppendContent; a create the
-// unique index refuses (a racing creator won) is retried once against that row.
-func (s *MemoryStore) write(ctx context.Context, m *Memory, appendTo bool, guard func(ctx context.Context, tx bun.Tx) error) error {
-	var err error
-	for range 2 {
-		err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			return upsertMemory(ctx, tx, m, appendTo, guard)
-		})
-		if _, dup := UniqueViolation(err); err == nil || !dup {
-			return err
-		}
+func clampMemoryLimit(request, policy int) int {
+	if request > 0 && (policy == 0 || request < policy) {
+		return request
 	}
-	return err
+	return policy
 }
 
-func upsertMemory(ctx context.Context, tx bun.Tx, m *Memory, appendTo bool, guard func(ctx context.Context, tx bun.Tx) error) error {
+// apply serializes every file operation on the scope, including absent keys.
+func (s *MemoryStore) apply(ctx context.Context, m *Memory, c memory.Change, guard func(context.Context, bun.Tx) error) error {
 	policy, ok := MemoryPolicies[m.ScopeKind]
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrMemoryScope, m.ScopeKind)
 	}
-	if guard != nil {
-		if err := guard(ctx, tx); err != nil {
-			return err
-		}
-	}
-	// Read under a lock: two appends never start from the same content.
 	sc := MemoryScope{Kind: m.ScopeKind, ID: m.ScopeID, Gen: m.Gen}
-	prev := new(Memory)
-	err := rowLock(scopedMemories(tx.NewSelect().Model(prev), sc).Where("mem.key = ?", m.Key), "UPDATE").Scan(ctx)
-	if err == nil && appendTo {
-		m.Content = prev.Content + m.Content
-	}
-	if len(m.Content) > policy.MaxBytes {
-		return fmt.Errorf("%w: %d bytes, limit %d", ErrMemoryTooLarge, len(m.Content), policy.MaxBytes)
-	}
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		// The count below is serialized per scope by an advisory lock on
-		// PostgreSQL (creates of different keys share no row lock).
-		if tx.Dialect().Name() == dialect.PG {
-			if _, lerr := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext(?))", sc.Kind+"|"+sc.ID+"|"+sc.Gen); lerr != nil {
-				return fmt.Errorf("locking %s memories: %w", sc.Kind, lerr)
+	c.MaxBytes = clampMemoryLimit(c.MaxBytes, policy.MaxBytes)
+	c.MaxKeys = clampMemoryLimit(c.MaxKeys, policy.MaxKeys)
+	c.MaxIndexBytes = clampMemoryLimit(c.MaxIndexBytes, policy.MaxIndexBytes)
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if guard != nil {
+			if err := guard(ctx, tx); err != nil {
+				return err
 			}
 		}
-		n, cerr := scopedMemories(tx.NewSelect().Model((*Memory)(nil)), sc).Count(ctx)
-		if cerr != nil {
-			return fmt.Errorf("counting %s memories: %w", sc.Kind, cerr)
+		if tx.Dialect().Name() == dialect.PG {
+			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext(?))", sc.Kind+"|"+sc.ID+"|"+sc.Gen); err != nil {
+				return fmt.Errorf("locking %s memories: %w", sc.Kind, err)
+			}
 		}
-		if n >= policy.MaxKeys {
-			return fmt.Errorf("%w: %d", ErrMemoryLimit, policy.MaxKeys)
+		return applyMemory(ctx, tx, sc, m, c)
+	})
+}
+
+func applyMemory(ctx context.Context, tx bun.Tx, sc MemoryScope, m *Memory, c memory.Change) error {
+	files, err := memoryInfo(ctx, tx, sc)
+	if err != nil {
+		return err
+	}
+	prev := new(Memory)
+	err = scopedMemories(tx.NewSelect().Model(prev), sc).Where("mem.key = ?", c.Key).Scan(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("reading memory %q: %w", c.Key, err)
+	}
+	if m.ID != "" {
+		if m.ID != prev.ID {
+			return memory.ErrConflict
 		}
-		if _, err := tx.NewInsert().Model(m).Exec(ctx); err != nil {
-			return fmt.Errorf("writing memory %q: %w", m.Key, err)
+		// An explicit file id disambiguates a legacy file with same-named children.
+		if c.Op == "delete" {
+			files = []memory.Info{{Key: prev.Key, Version: prev.Version()}}
 		}
-		return nil
-	case err != nil:
-		return fmt.Errorf("reading memory %q: %w", m.Key, err)
+	}
+	current := prev.Content
+	if c.Op == "move" && m.WrittenBy == MemoryWrittenByUser {
+		// A conditional PUT can rename and edit in one operation.
+		current = m.Content
+	}
+	plan, err := memory.Plan(c, files, current)
+	if err != nil {
+		return err
+	}
+	if plan.Key == "" {
+		_, err = tx.NewDelete().Model((*Memory)(nil)).
+			Where("scope_kind = ? AND scope_id = ? AND gen = ?", sc.Kind, sc.ID, sc.Gen).
+			Where("key IN (?)", bun.List(plan.Delete)).Exec(ctx)
+		return err
+	}
+	m.Key, m.Content = plan.Key, plan.Text
+	if prev.ID == "" {
+		_, err = tx.NewInsert().Model(m).Returning("id, created_at, updated_at").Exec(ctx)
+		return err
+	}
+	if m.WrittenBy == MemoryWrittenByModel && c.Op != "write" {
+		m.Metadata = prev.Metadata
 	}
 	m.ID, m.CreatedAt = prev.ID, prev.CreatedAt
-	m.UpdatedAt = time.Now().UTC()
-	if _, err := tx.NewUpdate().Model(m).
-		Column("content", "metadata", "written_by", "owner_id", "updated_at").
-		Where("id = ?", prev.ID).Exec(ctx); err != nil {
-		return fmt.Errorf("replacing memory %q: %w", m.Key, err)
+	m.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	if !m.UpdatedAt.After(prev.UpdatedAt) {
+		m.UpdatedAt = prev.UpdatedAt.Add(time.Microsecond)
 	}
-	return nil
+	res, err := tx.NewUpdate().Model((*Memory)(nil)).
+		Set("key = ?", m.Key).Set("content = ?", m.Content).Set("metadata = ?", m.Metadata).
+		Set("written_by = ?", m.WrittenBy).Set("owner_id = ?", uuidOrNull(m.OwnerID)).Set("updated_at = ?", m.UpdatedAt).
+		Where("id = ?", m.ID).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	return requireRows(res)
 }
 
 // scopedMemories narrows a query to one scope's rows.

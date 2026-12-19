@@ -135,7 +135,7 @@ describe('ToolCallCard approval', () => {
   });
 
   it('offers any other tool one approve, named for what it does', () => {
-    const a = mount(pending('memory_write', { key: 'k', text: 't' }));
+    const a = mount({ ...pending('memory_write', { path: 'agent/k', text: 't' }), memory_preview: { path: 'agent/k', after: 't' } });
     expect(a.buttons().map(b => b.textContent)).toEqual(['Approve', 'Reject', 'Reject with reason…']);
     a.click('Approve');
     expect(a.approve).toHaveBeenCalledWith('c1', 'once');
@@ -157,6 +157,39 @@ describe('ToolCallCard approval', () => {
     const c = mount(pending('save_workflow', { name: 'w' }));
     expect(c.buttons()[0].textContent).toBe('Save workflow');
     c.unmount();
+  });
+
+  it('reviews server paths and source changes including the exact delete set', () => {
+    const path = 'agent/notes.md';
+    const edit = mount({ ...pending('memory_edit', { path }), memory_preview: { path, before: 'shared\nold', after: 'shared\nnew' } });
+    expect(edit.host.textContent).toContain('Everyone using this agent');
+    expect(edit.host.querySelector('.diff-del')?.textContent).toBe('-old');
+    expect(edit.host.querySelector('.diff-add')?.textContent).toBe('+new');
+    edit.unmount();
+    const move = mount({ ...pending('memory_move', { path }), memory_preview: { path, destination: 'agent/projects/notes.md' } });
+    expect(move.host.textContent).toContain('agent/notes.md → agent/projects/notes.md');
+    move.unmount();
+    const paths = ['user/a/one', 'user/a/two'];
+    const del = mount({ ...pending('memory_delete', { path: 'user/a/' }), memory_preview: { path: 'user/a/', paths } });
+    expect(del.host.querySelector('pre')?.textContent).toBe(paths.join('\n'));
+    del.click('Approve');
+    expect(del.approve).toHaveBeenCalledWith('c1', 'once');
+    del.unmount();
+  });
+
+  it('only offers rejection for a legacy, incomplete or invalid memory proposal, even with y', () => {
+    for (const call of [
+      pending('memory_write', { key: 'old', text: 'legacy' }),
+      { ...pending('memory_delete', { path: 'user/a/' }), memory_preview: { path: 'user/a/' } },
+      { ...pending('memory_append', { path: 'agent/k' }), memory_preview: { path: 'agent/k', error: 'locked' } },
+    ]) {
+      const card = mount(call);
+      expect(card.buttons().map(b => b.textContent)).toEqual(['Reject', 'Reject with reason…']);
+      expect(card.host.textContent).toContain('propose the change again');
+      act(() => { card.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
+      expect(card.approve).not.toHaveBeenCalled();
+      card.unmount();
+    }
   });
 
   // With the card focused, y approves (once, for a command) and n opens the

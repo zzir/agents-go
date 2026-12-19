@@ -5,9 +5,9 @@ import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import; the panel's pieces are plain
 // elements here, and the confirm dialog answers whatever the test decides.
-const { answer, confirmSpy, deleteSpy } = vi.hoisted(() => {
+const { answer, confirmSpy, deleteSpy, fileGet } = vi.hoisted(() => {
   const answer = { value: false };
-  return { answer, confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null) };
+  return { answer, fileGet: vi.fn(async () => ({ key: 'notes', content: 'remember this' })), confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null) };
 });
 vi.mock('@primer/react', () => ({
   Link: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
@@ -19,18 +19,26 @@ vi.mock('@primer/react/experimental', () => {
   Blankslate.Description = ({ children }: { children?: ReactNode }) => <p>{children}</p>;
   return { Blankslate };
 });
-vi.mock('@primer/octicons-react', () => ({ MeterIcon: () => null, XIcon: () => null, ChevronRightIcon: () => null }));
+vi.mock('@primer/octicons-react', () => ({ MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null, TrashIcon: () => null, ChevronRightIcon: () => null }));
 vi.mock('@/layout/SidePanel', () => ({ SidePanel: ({ children }: { children?: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div>loading</div> }));
 vi.mock('@/lib/api', () => ({
   api: {
     sessions: {
       context: async () => ({ input_tokens: 100, output_tokens: 10, cached_tokens: 0, cache_write_tokens: 0, session_input_tokens: 100, session_output_tokens: 10, compaction_enabled: false, compaction_tokens: 0,
-        prompt: { instructions_chars: 40, context_guidance_chars: 400, plan_preamble_chars: 640, background_chars: 320 } }),
-      memory: async () => [{ id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1' }],
-      memoryKey: async () => ({ content: 'remember this' }),
+        prompt: { instructions_chars: 40, memory_chars: 1200, memory_layers: [
+          { scope: 'agent', indexed: true, chars: 400, omitted: 2 },
+          { scope: 'user', indexed: false, chars: 800, omitted: 0 },
+        ], context_guidance_chars: 400, plan_preamble_chars: 640, background_chars: 320 } }),
     },
-    memories: { delete: deleteSpy },
+    memories: {
+      delete: deleteSpy,
+      files: async () => ({ can_delete: true, files: [
+        { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', version: 'v1' },
+        { id: 'm2', key: 'approved-plan.md', bytes: 24, written_by: 'plan_approval', updated_at: 't2', version: 'v2' },
+      ] }),
+      get: fileGet,
+    },
   },
 }));
 // The real useApi caches by key and reloads on a subscription bus; what the
@@ -70,13 +78,18 @@ describe('ContextPanel', () => {
     const { host, unmount } = await mount();
     const del = host.querySelector('button[aria-label="Delete memory notes"]') as HTMLButtonElement | null;
     expect(del).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Delete memory approved-plan.md"]')).toBeNull();
+    expect(fileGet).not.toHaveBeenCalled();
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="notes"]')!.click(); });
+    expect(fileGet).toHaveBeenCalledWith('m1');
+    expect(host.textContent).toContain('remember this');
     answer.value = false;
     await act(async () => { del!.click(); });
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(deleteSpy).not.toHaveBeenCalled();
     answer.value = true;
     await act(async () => { del!.click(); });
-    expect(deleteSpy).toHaveBeenCalledWith('m1');
+    expect(deleteSpy).toHaveBeenCalledWith('m1', 'v1');
     unmount();
   });
 
@@ -90,7 +103,9 @@ describe('ContextPanel', () => {
       expect(text).toContain(label);
     }
     const layers = host.querySelectorAll('.ctx-row-sub');
-    expect(layers).toHaveLength(4);
+    expect(layers).toHaveLength(6);
+    expect(text).toContain('Memory · agent/ · index + paths · 2 omitted');
+    expect(text).toContain('Memory · user/ · contents');
     expect([...layers].every(l => l.hasAttribute('hidden'))).toBe(true);
     const group = host.querySelector('.ctx-row-group') as HTMLElement;
     expect(group.textContent).toContain('Prompt');

@@ -246,8 +246,7 @@ func (g CompactionGroup) ResetMode() bool {
 
 // MemoryGroup holds the model's memory surface.
 type MemoryGroup struct {
-	// Tools gives the agent's chat runs memory_list / read / search / write /
-	// append over the session's memory.
+	// Tools enables path-based memory tools and index-only injection on chat runs.
 	Tools bool `json:"memory_tools,omitempty"`
 	// AgentWrite lets the model propose agent memory as well; each such
 	// write waits for the user's approval.

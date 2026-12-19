@@ -1,3 +1,4 @@
+import type { PendingCall } from '@/lib/protocol';
 import type { AttachmentMeta } from '@/lib/attachments';
 // ItemDisplay mirrors the SDK's agents.ItemDisplay: what the runner decided an
 // entry looks like, recorded when it happened. The frontend never parses
@@ -103,10 +104,7 @@ interface CompactionInfo {
 // The ONE ToolCall / TurnPart definition, imported by the streaming path
 // (streamReducer), the replay path (buildTimeline) and every renderer —
 // invariant 16.
-interface ToolCall {
-  tool_call_id: string;
-  tool_name: string;
-  arguments: string;
+interface ToolCall extends PendingCall {
   output: string | null;
   // approved / rejected (live), completed, or not_run — a call an abandoned
   // pause never ran, with not_run saying why (a run.cancelled reason).
@@ -250,6 +248,7 @@ interface CompactionEntry {
 type TimelineEntry = UserEntry | SystemEntry | TurnEntry | CompactionEntry;
 
 interface ToolCallPatch {
+  memory_preview?: ToolCall['memory_preview'];
   output?: string;
   status?: string | null;
   tool_name?: string;

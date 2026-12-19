@@ -41,12 +41,14 @@ type MemoryPolicy struct {
 	// MaxBytes caps one memory's content, MaxKeys the memories of one scope.
 	MaxBytes int
 	MaxKeys  int
+	// MaxIndexBytes applies only to the root MEMORY.md. Zero uses MaxBytes.
+	MaxIndexBytes int
 }
 
 // MemoryPolicies is the matrix by scope kind; a kind it lacks is no scope.
 var MemoryPolicies = map[string]MemoryPolicy{
-	MemoryScopeGlobal:  {Write: MemoryWriteAdmin, MaxBytes: 8 << 10, MaxKeys: 64},
-	MemoryScopeUser:    {Write: MemoryWriteSelf, MaxBytes: 8 << 10, MaxKeys: 64},
-	MemoryScopeAgent:   {Write: MemoryWriteAgentEditor, MaxBytes: 8 << 10, MaxKeys: 64},
+	MemoryScopeGlobal:  {Write: MemoryWriteAdmin, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
+	MemoryScopeUser:    {Write: MemoryWriteSelf, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
+	MemoryScopeAgent:   {Write: MemoryWriteAgentEditor, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
 	MemoryScopeSession: {Write: MemoryWriteSessionOwner, MaxBytes: 1_000_000, MaxKeys: 100},
 }

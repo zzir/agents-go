@@ -328,6 +328,7 @@ type ContextProfile struct {
 // PromptProfile is the ContextProfile payload: the instruction layers and the
 // tool surface, sized in CHARACTERS (invariant 28).
 type PromptProfile struct {
+	MemoryLayers []MemoryLayer `json:"memory_layers,omitempty"`
 	// The instruction layers, in the order WrapInstructions composed them.
 	InstructionsChars  int `json:"instructions_chars,omitempty"`
 	GlobalPromptChars  int `json:"global_prompt_chars,omitempty"`
@@ -606,9 +607,10 @@ const (
 // PendingToolCall is one tool call awaiting approval, projected from a run's
 // interruptions for the approvals listing.
 type PendingToolCall struct {
-	ToolCallID string `json:"tool_call_id"`
-	ToolName   string `json:"tool_name"`
-	Arguments  string `json:"arguments"`
+	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
+	ToolCallID    string         `json:"tool_call_id"`
+	ToolName      string         `json:"tool_name"`
+	Arguments     string         `json:"arguments"`
 }
 
 // ParsedToolCalls decodes the ToolCalls JSON, returning nil on malformed data.

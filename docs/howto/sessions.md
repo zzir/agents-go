@@ -260,10 +260,8 @@ program shows the tools in use.
 
 ### Giving the model a memory
 
-`memory.Tools` gives the model `memory_list`, `memory_read`, `memory_search`,
-`memory_write` and `memory_append` over the scopes you bind. A scope is a
-name the model uses, a store behind it, and your policy: writable or not,
-approval or not, its limits.
+Mount each scope under a name. In this example the model can keep its own
+working notes under `session/`. A change under `agent/` waits for approval.
 
 ```go
 store := memory.NewInMemoryStore()
@@ -276,17 +274,32 @@ scopes := []memory.ScopeSpec{
 agent.Tools = append(agent.Tools, memory.Tools(scopes, memory.Static(store))...)
 ```
 
-The first scope is the default. A write to an `Approve` scope pauses the run
-for approval like any approval-gated tool ([Human in the loop](human_in_the_loop.md));
-a read-only scope answers a write with a refusal the model can read.
-`memory.Snapshot` renders a scope as one text, which is what a context reset
-carries over. A `memory.Resolver` opens the store per call for a host whose
-scopes are known only then; the workbench binds the session, the agent and
-the person that way, with the rules in `store.MemoryPolicies`
-([protocol](../reference/protocol.md#memories--apiv1memories)). A memory is
-never sent to the model on its own: it is read through the tools, so the
-context stays the log's projection
-([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context)).
+Ask the model to call `memory_append` with
+`{"path":"session/research/cities.md","text":"Lima"}`, then browse
+`session/` with `memory_view`. Use the same tool on the file to read numbered
+lines. For long files, pass `start_line` and `end_line` (inclusive, negative
+counts from the end) or continue with the character `offset` shown in a
+truncated result. Search a directory with `memory_search`, for example
+`{"path":"session/research/","query":"lima"}`.
+
+Use `memory_write` for whole files and `memory_edit` with `old_text` and
+`new_text` for one exact replacement. To rename a file, give `memory_move` its
+`path` and `to`, both under the same mount. A directory passed to
+`memory_delete` removes its entire subtree. End the path with `/` to require
+a directory. To resolve a legacy name collision, move the file first.
+
+Leave `Writable` false for reference material. A writable mount with
+`Approve` set follows the usual [approval flow](human_in_the_loop.md).
+For a versioned review, decode the proposed tool arguments with
+`memory.ParseChange`, capture `memory.TargetVersions` from the reviewed
+listing, then supply that slice as `Change.Expected` in the store's `Apply`.
+A stale proposal returns `memory.ErrConflict`. Check custom stores with
+`memorytest.Run` ([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context)).
+
+For dynamic mounts, pass a `memory.Resolver` that opens the appropriate store
+and scope at call time. The [workbench](../reference/protocol.md#memories--apiv1memories)
+uses this to bind notes to the session, agent and person.
+`memory.Snapshot` renders a scope as a single bounded text for a reset.
 
 ### Letting the model reset its context
 

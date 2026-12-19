@@ -1,174 +1,216 @@
 import { useState } from 'react';
-import { TextInput, Textarea, Stack, Select } from '@primer/react';
-import { AgentPicker } from '@/components/AgentPicker';
+import { Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
+import { ArrowLeftIcon, ChevronRightIcon, FileDirectoryIcon, PlusIcon, SyncIcon } from '@primer/octicons-react';
+import { AgentAvatar } from '@/components/AgentAvatar';
+import { collidingNames } from '@/components/AgentPicker';
 import { FormActions } from '@/components/FormActions';
-import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
-import { ResourceRow } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
-import { useApi, useCrud } from '@/lib/hooks';
+import { LoadError } from '@/components/LoadError';
+import { Loading } from '@/components/Loading';
+import { UnsavedForm } from '@/components/UnsavedForm';
+import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { useApi } from '@/lib/hooks';
+import { useAsyncMarkdown } from '@/lib/markdown';
 import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
+import { INDEX, MemoryTree, useDeleteMemory, type MemoryFile } from './MemoryTree';
 
-// An injected memory: global (every agent reads it), personal (every agent
-// reads it on your requests) or an agent's. A session's own memory lives with
-// the session, in the Context panel.
-interface Memory {
-  id: string;
-  scope_kind: string;
-  scope_id?: string;
-  key: string;
-  content: string;
-  metadata?: string;
-  written_by: string;
-  created_at: string;
-  updated_at: string;
+type Scope = ApiSchemas['handler.MemoryScope'];
+type Document = ApiSchemas['handler.MemoryFile'];
+
+function Editor({ scope, initial, onSaved, onCancel }: {
+  scope: MemoryScopeRef;
+  initial: Document;
+  onSaved: (id: string) => void;
+  onCancel: () => void;
+}) {
+  const [key, setKey] = useState(initial.key ?? '');
+  const [content, setContent] = useState(initial.content ?? '');
+  const [metadata, setMetadata] = useState(initial.metadata ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const confirm = useConfirm();
+  const moving = !!initial.id && key !== initial.key;
+  const dirty = key !== (initial.key ?? '') || content !== (initial.content ?? '') || metadata !== (initial.metadata ?? '');
+  const save = async () => {
+    if (moving && !await confirm({
+      title: 'Move this memory file?',
+      content: <pre className="memory-targets">{initial.key}{'\n→ '}{key}</pre>,
+      confirmButtonContent: 'Move and save',
+    })) return;
+    setSaving(true);
+    setError('');
+    try {
+      const data = { ...scope, key, content, metadata };
+      const result = initial.id
+        ? await api.memories.update(initial.id, { ...data, version: initial.version })
+        : await api.memories.create(data);
+      onSaved(result.id!);
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      setError(err.message + (err.status === 409 ? ' Your draft is still here. Copy your changes before reloading the latest file.' : ''));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <UnsavedForm dirty={dirty}>
+      <Stack gap="normal">
+        {fc('File path', <TextInput block monospace value={key} onChange={e => setKey(e.target.value)} placeholder="topics/releases.md" disabled={saving} />,
+          'Use / to create folders. Change the path to rename or move a file within this memory.')}
+        {fc('Content', <Textarea block value={content} onChange={e => setContent(e.target.value)} rows={12} className="memory-source" disabled={saving} />,
+          key === INDEX ? 'This index is sent in full. Up to 8 KiB.' : 'Markdown supported. Up to 64 KiB.')}
+        <JsonField label="Metadata (JSON)" value={metadata} onChange={setMetadata} />
+        {error && <Flash variant="danger">{error}</Flash>}
+        <FormActions saving={saving} saveDisabled={!key || !content || !dirty} onSave={save} onCancel={saving ? null : onCancel} />
+      </Stack>
+    </UnsavedForm>
+  );
 }
 
-interface AgentConfig {
-  id: string;
-  name: string;
-  avatar?: string;
-  scope?: string;
-}
-
-interface MemoryFormData {
-  scope_kind: string;
-  scope_id: string;
-  key: string;
-  content: string;
-  metadata: string;
-}
-
-interface MemoryFormProps {
-  initial: MemoryFormData;
-  // An edit keeps its scope and key: they identify the memory.
-  locked?: boolean;
-  onSave: (form: MemoryFormData) => void;
-  onCancel?: (() => void) | null;
-  onDelete?: (() => void) | null;
-  saving?: boolean;
-  agents: AgentConfig[] | null;
-}
-
-function MemoryForm({ initial, locked, onSave, onCancel, onDelete, saving, agents }: MemoryFormProps) {
-  const [form, setForm] = useState<MemoryFormData>(initial);
-  const set = (k: keyof MemoryFormData, v: string) =>
-    setForm(prev => ({ ...prev, [k]: v }));
-
+function FileView({ file, onEdit, onRefresh }: {
+  file: MemoryFile;
+  onEdit?: (doc: Document) => void;
+  onRefresh: () => void;
+}) {
+  const { data, error, reload } = useApi(() => api.memories.get(file.id), [file.id]);
+  const [source, setSource] = useState(false);
+  const html = useAsyncMarkdown(data?.content || '');
+  if (error) return <LoadError what="file" error={error} onRetry={reload} />;
+  if (!data) return <Loading kind="inline" />;
+  if (data.id !== file.id || data.version !== file.version || data.key !== file.key) {
+    return <LoadError what="file" error="The file changed. Refresh the list to view it." onRetry={onRefresh} />;
+  }
   return (
     <Stack gap="normal">
-      {fc(
-        'Scope',
-        <Select block value={form.scope_kind} disabled={locked}
-          onChange={e => setForm(prev => ({ ...prev, scope_kind: e.target.value, scope_id: e.target.value === 'agent' ? prev.scope_id : '' }))}>
-          <Select.Option value="global">Global — every agent</Select.Option>
-          <Select.Option value="user">Personal — every agent, only for you</Select.Option>
-          <Select.Option value="agent">One agent</Select.Option>
-        </Select>,
-        'Global is an admin\'s to write, personal yours alone, an agent\'s its editor\'s',
-      )}
-      {form.scope_kind === 'agent' && fc(
-        'Agent',
-        <AgentPicker
-          agents={agents || []}
-          value={form.scope_id || ''}
-          onChange={id => set('scope_id', id)}
-          emptyLabel="(choose an agent)"
-        />,
-      )}
-      {fc(
-        'Key',
-        <TextInput block
-          value={form.key}
-          disabled={locked}
-          onChange={e => set('key', e.target.value)}
-          placeholder="unique-key"
-        />,
-      )}
-      {fc(
-        'Content',
-        <Textarea block
-          value={form.content}
-          onChange={e => set('content', e.target.value)}
-          rows={4}
-        />,
-      )}
-      <JsonField
-        label="Metadata (JSON)"
-        value={form.metadata}
-        onChange={v => set('metadata', v)}
-        placeholder='{"tag": "value"}'
-      />
-      <FormActions saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
+      <div className="memory-toolbar">
+        <bdi className="memory-name">{file.key}</bdi>
+        <Button size="small" onClick={() => setSource(!source)}>{source ? 'Preview' : 'Source'}</Button>
+        {onEdit && <Button size="small" onClick={() => onEdit(data)}>Edit</Button>}
+      </div>
+      {file.key === INDEX && <span className="memory-caption">This index is included in full with every request.</span>}
+      {source ? <pre className="memory-source">{data.content}</pre> : <div className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />}
+      {data.metadata && <details><summary>Metadata</summary><pre className="memory-source">{data.metadata}</pre></details>}
     </Stack>
   );
 }
 
-// The picker value for the rows of agents since deleted, offered only while
-// any exist, for the admin to clear; no agent id looks like it.
-const DELETED = 'deleted';
-// The picker value for the caller's own memory, on offer even while empty.
-const PERSONAL = 'user';
+const scopeKey = (s: Scope) => s.scope_kind + '/' + (s.scope_id ?? '');
 
-// The list shows one scope at a time: global (the default), the caller's own,
-// or one agent's.
-export function MemoryPanel() {
-  const { items: memories, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
-    useCrud<Memory, MemoryFormData>(api.memories, 'memories');
-  const { data: agents } = useApi<AgentConfig[]>(() => api.agents.list() as Promise<AgentConfig[]>, [], 'agents');
-  const [scope, setScope] = useState('');
-
-  const known = new Set((agents || []).map(a => a.id));
-  const orphans = agents ? memories.filter(m => m.scope_kind === 'agent' && !known.has(m.scope_id || '')) : [];
-  // Only an agent with a memory is on offer: one without would be an empty view.
-  const withMemory = (agents || []).filter(a => memories.some(m => m.scope_kind === 'agent' && m.scope_id === a.id));
-  // A scope that emptied (its last row deleted, its agent gone) falls back to global.
-  const listed = scope === PERSONAL || (scope === DELETED ? orphans.length > 0 : withMemory.some(a => a.id === scope));
-  const view = scope && !listed ? '' : scope;
-  const rows = view === '' ? memories.filter(m => m.scope_kind === 'global')
-    : view === PERSONAL ? memories.filter(m => m.scope_kind === 'user')
-    : view === DELETED ? orphans
-    : memories.filter(m => m.scope_kind === 'agent' && m.scope_id === view);
-
-  const toForm = (m: Memory): MemoryFormData => ({ scope_kind: m.scope_kind, scope_id: m.scope_id || '', key: m.key, content: m.content, metadata: m.metadata || '' });
-  // A new memory lands in the scope on view; the server names a personal one's owner.
-  const fresh: MemoryFormData = view === PERSONAL ? { scope_kind: 'user', scope_id: '', key: '', content: '', metadata: '' }
-    : view && view !== DELETED ? { scope_kind: 'agent', scope_id: view, key: '', content: '', metadata: '' }
-    : { scope_kind: 'global', scope_id: '', key: '', content: '', metadata: '' };
-
-  // A saved memory is shown where it landed, whichever scope was on view.
-  const saveAndShow = async (f: MemoryFormData) => {
-    if (await save(f)) setScope(f.scope_kind === 'agent' ? f.scope_id : f.scope_kind === 'user' ? PERSONAL : '');
+function MemoryBrowser({ scopes, active, select, refreshScopes }: {
+  scopes: Scope[];
+  active: Scope;
+  select: (key: string) => void;
+  refreshScopes: () => void;
+}) {
+  const scope = { scope_kind: active.scope_kind!, scope_id: active.scope_id ?? '' };
+  const { data, loading, error, reload } = useApi(() => api.memories.files(scope), [scope.scope_kind, scope.scope_id]);
+  const [selected, setSelected] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
+  const [edit, setEdit] = useState<Document | null>(null);
+  const files = data?.files || [];
+  const file = files.find(f => f.id === selected);
+  const writable = !!(active.can_write && data?.can_write && !error);
+  const hasIndex = files.some(f => f.key === INDEX);
+  const remove = useDeleteMemory(scope, files, keys => {
+    if (file && keys.includes(file.key)) setSelected('');
+    void reload();
+  });
+  const refresh = () => { refreshScopes(); void reload(); };
+  const open = (f: MemoryFile) => setSelected(f.id);
+  const collisions = collidingNames(scopes.filter(s => s.scope_kind === 'agent').map(s => ({ id: s.scope_id!, name: s.name })));
+  const label = (s: Scope) => s.scope_kind === 'agent' && collisions.has(s.name!) ? s.name + ' · ' + s.scope_id!.slice(0, 8) : s.name;
+  const root = (s: Scope) => {
+    const current = scopeKey(s) === scopeKey(active);
+    return (
+      <div key={scopeKey(s)}>
+        <button type="button" className="memory-node memory-root" aria-label={label(s)} aria-expanded={current && !collapsed} onClick={() => {
+          setCollapsed(current && !collapsed);
+          setSelected('');
+          select(scopeKey(s));
+        }}>
+          <ChevronRightIcon size={12} />
+          {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} /> : <FileDirectoryIcon size={16} />}
+          <bdi>{label(s)}</bdi>
+        </button>
+        {current && !collapsed && (
+          <div className="memory-children">
+            {error && <LoadError what="files" error={error} onRetry={reload} />}
+            {loading && !data && <Loading kind="inline" />}
+            {data && !error && !files.length && <div className="memory-caption">No files yet</div>}
+            <MemoryTree files={files} selected={selected} onOpen={open} onDelete={active.can_delete && data?.can_delete && !error ? remove : undefined} />
+          </div>
+        )}
+      </div>
+    );
   };
-
-  const form = adding ? <MemoryForm key="add" initial={fresh} saving={saving} onSave={saveAndShow} onCancel={cancel} agents={agents} />
-    : editing ? <MemoryForm key={editing.id} locked initial={toForm(editing)} saving={saving} onSave={saveAndShow} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.key)) cancel(); }} agents={agents} />
-    : null;
-
-  const filter = (
-    <AgentPicker size="small" ariaLabel="Scope" agents={withMemory} value={view} onChange={setScope} emptyLabel="Global"
-      extra={[
-        { value: PERSONAL, label: 'Personal', top: true },
-        ...(orphans.length ? [{ value: DELETED, label: `Deleted agents (${orphans.length})` }] : []),
-      ]} />
-  );
-
+  const group = (kind: string, label: string) => {
+    const children = scopes.filter(s => s.scope_kind === kind);
+    if (!children.length) return null;
+    return (
+      <details open={scope.scope_kind === kind}>
+        <summary className="memory-node memory-root"><ChevronRightIcon size={12} /><FileDirectoryIcon size={16} />{label}</summary>
+        <div className="memory-children">{children.map(root)}</div>
+      </details>
+    );
+  };
   return (
-    <CrudPanel title="Memory" filter={filter} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} noun="memories" isEmpty={rows.length === 0}
-      empty={view === PERSONAL ? 'No personal memories yet.' : 'No global memories yet.'}
-      emptyHint={view === PERSONAL
-        ? 'Text every agent reads with your requests and nobody else\'s: who you are, how you like to work.'
-        : 'A memory is text an agent reads with every request. What the model writes for itself during a session is in its Context panel.'}>
-      {rows.map(m => (
-        <ResourceRow key={m.id}
-          title={m.key}
-          sub={m.content.substring(0, 120) + (m.content.length > 120 ? '…' : '')}
-          actions={view === DELETED
-            ? <RowActionsMenu name={m.key} onDelete={() => void remove(m.id, m.key)} />
-            : <RowActionsMenu name={m.key} onEdit={() => startEdit(m)} />}
-        />
-      ))}
-    </CrudPanel>
+    <div className="memory-panel">
+      <PageHeader>
+        <PageHeader.TitleArea><PageHeader.Title>Memory</PageHeader.Title></PageHeader.TitleArea>
+        {!edit && <PageHeader.Actions>
+          <Button size="small" leadingVisual={SyncIcon} onClick={refresh} disabled={loading}>Refresh</Button>
+          {writable && <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={() => setEdit({})}>New file</Button>}
+        </PageHeader.Actions>}
+      </PageHeader>
+      <div className="memory-layout" data-open={!!file || !!edit}>
+        <fieldset className="memory-folders" aria-label="Memory files" disabled={!!edit}>
+          {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}
+          {group('agent', 'Agents')}
+          {group('chat', 'Chats')}
+        </fieldset>
+        <section className="memory-detail" key={edit ? 'editor' : selected}>
+          <div className="memory-toolbar">
+            {file && !edit && <Button size="small" leadingVisual={ArrowLeftIcon} onClick={() => setSelected('')}>Files</Button>}
+            {active.scope_kind === 'agent' && <AgentAvatar name={active.name} />}
+            <strong>{label(active)}</strong>
+            {data && !writable && <Label>Read-only</Label>}
+          </div>
+          {edit ? (
+            <Editor scope={scope} initial={edit} onCancel={() => setEdit(null)} onSaved={id => {
+              setEdit(null);
+              setSelected(id);
+              setCollapsed(false);
+              void reload();
+            }} />
+          ) : file ? (
+            loading ? <Loading kind="inline" /> : <FileView key={file.version} file={file} onEdit={writable ? setEdit : undefined} onRefresh={refresh} />
+          ) : data && !error && (
+            <Stack gap="normal">
+              <p>{scope.scope_kind === 'user' ? 'Only agents working for you can read your personal files.'
+                : scope.scope_kind === 'global' ? 'Every agent can read global files.'
+                : 'All sessions using this agent can read these files.'}</p>
+              <p>With memory tools enabled, the agent receives <code>MEMORY.md</code> and a list of paths. It can open other files as needed.</p>
+              {!hasIndex && <p>Use <code>MEMORY.md</code> for key facts and links to topic files. Existing files stay available without an index.</p>}
+              {!hasIndex && writable && <div><Button size="small" onClick={() => setEdit({ key: INDEX })}>Create MEMORY.md</Button></div>}
+            </Stack>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function MemoryPanel() {
+  const { data, loading, error, reload } = useApi(api.memories.scopes);
+  const [selected, select] = useState('');
+  const scopes = data || [];
+  const active = scopes.find(s => scopeKey(s) === selected) ?? scopes[0];
+  return (
+    <>
+      {error && <LoadError what="memory scopes" error={error} onRetry={reload} />}
+      {loading && !data && <Loading kind="list" />}
+      {active && <MemoryBrowser key={scopeKey(active)} scopes={scopes} active={active} select={select} refreshScopes={reload} />}
+    </>
   );
 }
 

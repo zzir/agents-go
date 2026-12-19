@@ -375,7 +375,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 64. **Memory is one table by scope, and each rule has one home.** A row's
     `scope_kind` (global, user, agent, session) decides who writes it over the
     API and its limits, from `store.MemoryPolicies` (decisions §5.62); which scopes
-    are injected is `MemoryStore.ListInjectable`'s allow-list, and what the
+    are injected is `memoryInstructions`' allow-list, and what the
     model may write is the bridge's `memoryScopes`. Session rows follow their
     session (a fork copies, a delete cascades), agent rows their agent.
 65. **A reset checkpoint carries the session memory and keeps the newest user
@@ -507,8 +507,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 87. **An approved plan is the session's `approved-plan.md`.** The approval
     that unlocks the run writes the plan into session memory under that key,
     marked `plan_approval`; a failed write is logged and the unlock stands.
-    The model reads the key and cannot write it, so what it holds is what a
-    person approved; a later approval replaces it (`bridge/approvals.go`,
+    The model cannot change, delete or move this key or target it with a
+    move. A later approval replaces it (`bridge/approvals.go`,
     `store/run_memory.go`).
 88. **Another model's reasoning replays within its backend family and is
     dropped across.** `EntryStore.SetBackend` names the run's provider type;
@@ -652,6 +652,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 112. **A person's memory is theirs alone.** A `user` row is listed, read,
      written and deleted over the API only by the person its `scope_id` names
      — not by the admin — and is injected only on runs that person owns
-     (`ListInjectable`); a run's `user` scope is its owner's whatever id a
+     (`memoryInstructions`); a run's `user` scope is its owner's whatever id a
      call names (`RunMemory.scope`). The model writes it only where the agent
      sets `memory_user_write` — decisions §5.123.
+113. **A memory decision covers exactly the proposed change.** Five mutations
+     require individual decisions whenever approval applies. A pause pins the
+     target versions, including every file in a directory deletion, until the
+     tool commits. A read-only mount stays read-only. The build sends paths
+     and the index only when that agent has a reader — decisions §5.124.

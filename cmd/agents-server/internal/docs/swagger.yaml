@@ -500,6 +500,68 @@ components:
         error:
           $ref: '#/components/schemas/protocol.APIError'
       type: object
+    handler.MemoryFile:
+      properties:
+        content:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: string
+        key:
+          description: Key is unique within the scope; a session memory's key is path-like.
+          type: string
+        metadata:
+          type: string
+        owner_id:
+          description: |-
+            OwnerID is the user who wrote it: the caller, or the session's owner when
+            the model did.
+          type: string
+        scope_id:
+          type: string
+        scope_kind:
+          description: |-
+            ScopeKind is global, user, agent or session; ScopeID names the user,
+            agent or session, empty for global.
+          type: string
+        updated_at:
+          type: string
+        version:
+          type: string
+        written_by:
+          description: WrittenBy is user or model.
+          type: string
+      type: object
+    handler.MemoryPage:
+      properties:
+        can_delete:
+          type: boolean
+        can_write:
+          type: boolean
+        files:
+          items:
+            $ref: '#/components/schemas/handler.SessionMemoryInfo'
+          type: array
+          uniqueItems: false
+        next:
+          description: Next is the after cursor for the next page, absent on the last
+            page.
+          type: string
+      type: object
+    handler.MemoryScope:
+      properties:
+        can_delete:
+          type: boolean
+        can_write:
+          type: boolean
+        name:
+          type: string
+        scope_id:
+          type: string
+        scope_kind:
+          type: string
+      type: object
     handler.ServerInfo:
       properties:
         credentials_sealed:
@@ -559,6 +621,8 @@ components:
         key:
           type: string
         updated_at:
+          type: string
+        version:
           type: string
         written_by:
           type: string
@@ -859,21 +923,44 @@ components:
             hint, never trusted on its own.
           type: boolean
       type: object
-    handler.memoryReq:
+    handler.memoryDeleteReq:
       properties:
-        content:
-          type: string
+        expected:
+          description: Expected must enumerate every file under Key at its confirmed
+            version.
+          items:
+            $ref: '#/components/schemas/memory.Version'
+          type: array
+          uniqueItems: false
         key:
-          description: Key is unique within the scope; path-like, at most 200 characters.
-          type: string
-        metadata:
+          description: Key is a directory ending in /.
           type: string
         scope_id:
           type: string
         scope_kind:
-          description: |-
-            ScopeKind is global, user, agent or session; ScopeID the agent or session
-            id, empty for global, and for user the caller's own id or empty.
+          type: string
+      type: object
+    handler.memoryReq:
+      properties:
+        content:
+          type: string
+        create_only:
+          description: CreateOnly refuses an existing key on POST.
+          type: boolean
+        key:
+          description: Key is a relative path of at most 200 characters.
+          type: string
+        metadata:
+          type: string
+        scope_id:
+          description: ScopeID names the agent or session. Omit it for global or the
+            caller's own memory.
+          type: string
+        scope_kind:
+          description: ScopeKind is global, user, agent or session.
+          type: string
+        version:
+          description: Version pins the current file, required for a rename.
           type: string
       type: object
     handler.playgroundReq:
@@ -1386,6 +1473,13 @@ components:
       required:
       - name
       - sandbox_id
+      type: object
+    memory.Version:
+      properties:
+        key:
+          type: string
+        version:
+          type: string
       type: object
     protocol.APIError:
       properties:
@@ -2070,15 +2164,25 @@ components:
             write waits for the user's approval.
           type: boolean
         memory_tools:
-          description: |-
-            Tools gives the agent's chat runs memory_list / read / search / write /
-            append over the session's memory.
+          description: Tools enables path-based memory tools and index-only injection
+            on chat runs.
           type: boolean
         memory_user_write:
           description: |-
             UserWrite lets the model propose the memory of the person it works
             with; each such write waits for that person's approval.
           type: boolean
+      type: object
+    store.MemoryLayer:
+      properties:
+        chars:
+          type: integer
+        indexed:
+          type: boolean
+        omitted:
+          type: integer
+        scope:
+          type: string
       type: object
     store.PromptProfile:
       description: |-
@@ -2101,6 +2205,11 @@ components:
           type: integer
         memory_chars:
           type: integer
+        memory_layers:
+          items:
+            $ref: '#/components/schemas/store.MemoryLayer'
+          type: array
+          uniqueItems: false
         plan_preamble_chars:
           description: |-
             PlanPreambleChars is the plan-mode preamble, sent only while the session
@@ -4185,15 +4294,15 @@ paths:
       - mcp-servers
   /memories:
     get:
-      description: Global memories, the caller's own, and the memories of agents visible
-        to the caller. Session memory is read under /sessions/{id}/memory.
+      description: Returns full bodies for compatibility. Use /memories/scopes and
+        /memories/files for a directory listing. Session memory is read separately.
       parameters:
       - description: global, user or agent
         in: query
         name: scope_kind
         schema:
           type: string
-      - description: An agent id
+      - description: An agent id or the caller's user id
         in: query
         name: scope_id
         schema:
@@ -4225,9 +4334,7 @@ paths:
       tags:
       - memories
     post:
-      description: Global memory is an admin's to write, a user's memory that user's
-        alone, an agent's memory its editor's, a session's its owner's. An existing
-        key is replaced.
+      description: An existing key is replaced unless create_only is true.
       requestBody:
         content:
           application/json:
@@ -4244,7 +4351,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: Created
         "400":
           content:
@@ -4264,6 +4371,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4277,13 +4390,18 @@ paths:
       - memories
   /memories/{id}:
     delete:
-      description: Who may write the scope may delete; a memory whose agent has been
-        deleted is an admin's to delete.
+      description: Who may write the scope may delete. Only an admin can remove an
+        orphaned agent memory.
       parameters:
       - description: Memory ID
         in: path
         name: id
         required: true
+        schema:
+          type: string
+      - description: Refuse a changed file
+        in: query
+        name: version
         schema:
           type: string
       responses:
@@ -4301,6 +4419,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4325,7 +4449,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "404":
           content:
@@ -4345,8 +4469,8 @@ paths:
       tags:
       - memories
     put:
-      description: A memory's scope and key are its identity and must match the row;
-        only content and metadata change.
+      description: The scope is fixed. Pass the current version to reject stale edits
+        or rename within that scope.
       parameters:
       - description: Memory ID
         in: path
@@ -4370,7 +4494,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "400":
           content:
@@ -4390,6 +4514,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4399,6 +4529,133 @@ paths:
       security:
       - BearerAuth: []
       summary: Update memory
+      tags:
+      - memories
+  /memories/delete-directory:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/handler.memoryDeleteReq'
+                description: Directory and confirmed file versions
+                summary: body
+        description: Directory and confirmed file versions
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: Delete a memory directory
+      tags:
+      - memories
+  /memories/files:
+    get:
+      parameters:
+      - description: global, user, agent or session
+        in: query
+        name: scope_kind
+        required: true
+        schema:
+          type: string
+      - description: Agent or session ID, or the caller's user ID
+        in: query
+        name: scope_id
+        schema:
+          type: string
+      - description: Page size, 1 to 200 (default 100)
+        in: query
+        name: limit
+        schema:
+          type: integer
+      - description: Next cursor from the preceding page
+        in: query
+        name: after
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.MemoryPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: List memory file metadata
+      tags:
+      - memories
+  /memories/scopes:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/handler.MemoryScope'
+                type: array
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: List memory scopes and permissions
       tags:
       - memories
   /playground/generate:
@@ -5861,7 +6118,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: Memory key
+      - description: Relative memory path
         in: path
         name: key
         required: true
@@ -5872,7 +6129,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "404":
           content:

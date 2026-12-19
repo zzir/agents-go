@@ -159,7 +159,25 @@ export const STEP_APPROVAL_TOOL = 'start_step';
 
 // The decisions Approve all leaves to a person one by one (mirror of the
 // bridge's perCallApprovals).
-export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', 'memory_write', 'memory_append']);
+export const MEMORY_MUTATIONS = new Set(['memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
+export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', ...MEMORY_MUTATIONS]);
+
+// The server's snapshot bound to a pending memory decision.
+export interface MemoryPreview {
+  path: string;
+  destination?: string;
+  paths?: string[];
+  before?: string;
+  after?: string;
+  error?: string;
+}
+
+export interface PendingCall {
+  tool_call_id: string;
+  tool_name: string;
+  arguments: string;
+  memory_preview?: MemoryPreview;
+}
 
 // WorkflowState is a workflow task's `state`: the definition snapshot and where
 // the sequence stands (mirror of store.WorkflowState).

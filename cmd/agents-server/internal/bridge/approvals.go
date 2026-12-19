@@ -54,7 +54,7 @@ func (e *StaleApprovalAttemptError) Error() string {
 
 // persistInterruption writes an interrupted run's SDK state and pending calls
 // BEFORE the pause is announced; a failure fails the segment instead.
-func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string) error {
+func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string, reviews memoryReviews) error {
 	if res.State == nil {
 		return errors.New("the paused run carries no state to resume from")
 	}
@@ -65,9 +65,10 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 	calls := make([]store.PendingToolCall, 0, len(res.Interruptions))
 	for _, item := range res.Interruptions {
 		calls = append(calls, store.PendingToolCall{
-			ToolCallID: item.CallID,
-			ToolName:   item.ToolName,
-			Arguments:  item.Arguments,
+			MemoryPreview: reviews.preview(item.CallID),
+			ToolCallID:    item.CallID,
+			ToolName:      item.ToolName,
+			Arguments:     item.Arguments,
 		})
 	}
 	callsJSON, _ := json.Marshal(calls)
@@ -196,9 +197,12 @@ func (r *Runner) restorePlanPhase(ctx context.Context, phase *middleware.PlanPha
 // fires when the continuation terminates. sessionID is set whenever the row was
 // loaded.
 func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
-	pending, _, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
+	pending, call, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
 	if err != nil {
 		return "", "", err
+	}
+	if approve && memoryMutation(call.ToolName) && (call.MemoryPreview == nil || call.MemoryPreview.Error != "") {
+		return "", pending.SessionID, errors.New("this memory proposal cannot be applied. Reject it and ask for a fresh proposal")
 	}
 	// A workflow step waiting to START has no run to resume.
 	if pending.Kind == store.ApprovalKindStep {
@@ -228,6 +232,7 @@ func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve
 // one: a plan, a workflow definition, a memory the model proposes.
 var perCallApprovals = map[string]bool{
 	middleware.PlanToolName: true, WorkflowSaveToolName: true, "memory_write": true, "memory_append": true,
+	"memory_edit": true, "memory_move": true, "memory_delete": true,
 }
 
 // ErrNothingToApproveAll is ApproveAll on a pause whose every call is one a
@@ -321,6 +326,11 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	state, err := agents.RunStateFromJSON([]byte(pending.State), registry)
 	if err != nil {
 		return "", fmt.Errorf("restoring run state: %w", err)
+	}
+	if raw := state.Extra[reviewKey]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &rebuilt.memoryReviews); err != nil {
+			return "", fmt.Errorf("restoring memory reviews: %w", err)
+		}
 	}
 	// The phase comes from the session's column (invariant 33); a failed read retries.
 	resumeRef, refErr := store.RefFor(ctx, r.db, pending.SessionID)

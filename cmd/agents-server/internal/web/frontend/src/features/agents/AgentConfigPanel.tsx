@@ -673,13 +673,13 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         {/* A reset mode implies both tool sets (bridge/agent.go), so the
             switches show that rather than an Off the run ignores. */}
         <ToggleRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
-          description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'memory_write and friends: notes that survive compaction, in the Context panel.'} />
+          description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'Read memory files on demand and keep session notes in Context. Only MEMORY.md and a file list are sent up front.'} />
         {(resetImplied || form.memory_tools) && (
           <>
             <ToggleRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
-              description="Each such write waits for your approval, then reaches every session with this agent." />
+              description="Editors approve each change. All sessions using this agent can read its files." />
             <ToggleRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
-              description="Each such write waits for the person's approval, then reaches all their sessions, with any agent." />
+              description="Each change needs the person’s approval. Any agent they use can read their files." />
           </>
         )}
         <ToggleRow label="History tools" checked={resetImplied || form.history_tools || false} disabled={resetImplied} onChange={v => set('history_tools', v)}

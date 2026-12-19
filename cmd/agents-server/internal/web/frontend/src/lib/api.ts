@@ -154,6 +154,27 @@ function setOwner(base: string) {
     request<null>(`${base}/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) });
 }
 
+export interface MemoryScopeRef {
+  scope_kind: string;
+  scope_id: string;
+}
+
+// Collect one mount's metadata before showing directory actions. No file
+// bodies are read here, even for a recursive deletion.
+async function memoryFiles(scope: MemoryScopeRef) {
+  const files: Required<S['handler.SessionMemoryInfo']>[] = [];
+  const params = new URLSearchParams({ scope_kind: scope.scope_kind, scope_id: scope.scope_id, limit: '100' });
+  for (;;) {
+    const page = await request<S['handler.MemoryPage']>('/memories/files?' + params);
+    for (const file of page.files || []) {
+      if (!file.id || !file.key || !file.version) throw new Error('Incomplete file metadata');
+      files.push(file as Required<S['handler.SessionMemoryInfo']>);
+    }
+    if (!page.next) return { files, can_write: !!page.can_write, can_delete: !!page.can_delete };
+    params.set('after', page.next);
+  }
+}
+
 export const api = {
   auth: {
     me: () => request<AuthUser>('/auth/me'),
@@ -217,10 +238,7 @@ export const api = {
     context: (id: string | number) => request(`/sessions/${id}/context`),
     // Forces one compaction pass now; {compacted:false} means nothing to fold.
     compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
-    // The session's own memory: what the model wrote for itself, keys and
-    // sizes, then one key in full.
-    memory: (id: string | number) => request<S['handler.SessionMemoryInfo'][]>(`/sessions/${id}/memory`),
-    memoryKey: (id: string | number, key: string) => request<S['store.Memory']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
+    memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
     approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
     // Approves every call of the session's own pause at once (the per-call
     // kinds excepted, see PER_CALL_APPROVALS) and resumes the run once.
@@ -263,7 +281,19 @@ export const api = {
     clearOAuth: (id: string | number) => request(`/mcp-servers/${id}/oauth-token`, { method: 'DELETE' }),
     tools: (id: string | number) => request(`/mcp-servers/${id}/tools`),
   },
-  memories: crud<S['store.Memory']>('/memories'),
+  memories: {
+    scopes: () => request<S['handler.MemoryScope'][]>('/memories/scopes'),
+    files: memoryFiles,
+    get: (id: string) => request<S['handler.MemoryFile']>(`/memories/${id}`),
+    create: (data: S['handler.memoryReq']) =>
+      request<S['handler.MemoryFile']>('/memories', { method: 'POST', body: JSON.stringify({ ...data, create_only: true }) }),
+    update: (id: string, data: S['handler.memoryReq']) =>
+      request<S['handler.MemoryFile']>(`/memories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string, version: string) =>
+      request<null>(`/memories/${id}?version=${encodeURIComponent(version)}`, { method: 'DELETE' }),
+    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; version: string }[]) =>
+      request<null>('/memories/delete-directory', { method: 'POST', body: JSON.stringify({ ...scope, key, expected }) }),
+  },
   playground: {
     // One model call over SSE: onDelta/onReasoning fire per chunk, the promise resolves
     // with the terminal `done` payload; `signal` aborts the model call server-side.
