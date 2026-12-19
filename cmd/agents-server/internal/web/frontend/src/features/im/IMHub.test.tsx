@@ -4,7 +4,7 @@ import { act, type ReactNode, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
-import { IMSession } from './IMSession';
+import { IMReplyNotice, IMSession } from './IMSession';
 import { IMHub } from './IMHub';
 import { IMScheduled } from './IMScheduled';
 
@@ -20,11 +20,13 @@ vi.mock('@primer/react', () => {
     IconButton: ({ 'aria-label': label, ...props }: ComponentProps<'button'>) => <Button {...props}>{label}</Button>,
     ActionList: Object.assign(Box, { Item, LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
-    CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
+    Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
     TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
-    Select: Object.assign(Box, { Option: Box }), SegmentedControl: Object.assign(Box, { Button }),
+    Select: Object.assign(({ children, value, onChange, 'aria-label': label }: ComponentProps<'select'>) =>
+      <select aria-label={label} value={value} onChange={onChange}>{children}</select>,
+    { Option: (props: ComponentProps<'option'>) => <option {...props} /> }), SegmentedControl: Object.assign(Box, { Button }),
     Checkbox: (props: ComponentProps<'input'>) => <input type="checkbox" {...props} />, ToggleSwitch: ({ checked, onClick, disabled }: ComponentProps<'button'> & { checked: boolean }) =>
       <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={onClick} />,
   };
@@ -138,8 +140,12 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
 });
-const buttons = (text: string) => [...host.querySelectorAll('button')].filter(el => el.textContent === text);
+const buttons = (text: string) => [...host.querySelectorAll('button')].filter(el => !el.closest('[hidden]') && el.textContent === text);
 const click = (text: string, index = 0) => act(async () => { buttons(text)[index].click(); });
+const checkboxFor = (text: string) => [...host.querySelectorAll<HTMLInputElement>('.im-form input[type=checkbox]')]
+  .find(el => el.parentElement?.textContent?.includes(text))!;
+const toggleFor = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form [role=switch]')]
+  .find(el => el.parentElement?.textContent?.includes(text))!;
 const input = (el: HTMLInputElement, text: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, text);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -191,12 +197,15 @@ describe('IM account boundaries', () => {
     ];
     await click('Refresh');
     await click('Edit');
-    expect(host.textContent).toContain('Peer');
-    expect(host.textContent).not.toContain('Other workspace');
-    expect(host.textContent).not.toContain('Private name');
-    const boxes = host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
-    expect(boxes).toHaveLength(3);
-    await act(async () => { boxes[0].click(); });
+    expect(buttons('Collaboration')[0].getAttribute('aria-expanded')).toBe('false');
+    await click('Collaboration');
+    const form = host.querySelector('.im-form')!;
+    expect(form.textContent).toContain('Peer');
+    expect(form.textContent).not.toContain('Other workspace');
+    expect(form.textContent).not.toContain('Private name');
+    expect(form.querySelectorAll('input[type=checkbox]')).toHaveLength(3);
+    await act(async () => { checkboxFor('Peer').click(); });
+    await click('Collaboration');
     await input(host.querySelector<HTMLInputElement>('input[placeholder="U123, U789"]')!, 'U1, U2 U1');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
@@ -207,18 +216,27 @@ describe('IM account boundaries', () => {
   it('offers only workflows with every step agent explicitly selected', async () => {
     await click('Edit');
     expect(host.textContent).not.toContain('Execute plan');
-    await act(async () => { host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1].click(); });
+    await act(async () => { checkboxFor('Writer').click(); });
     expect(host.textContent).toContain('Execute plan');
     expect(host.textContent).not.toContain('Not ready');
     expect(host.textContent).not.toContain('Another user workflow');
-    await act(async () => { host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2].click(); });
-    const toggles = host.querySelectorAll<HTMLButtonElement>('[role=switch]');
-    expect(toggles[2].disabled).toBe(true);
-    await act(async () => { toggles[1].click(); });
+    await act(async () => { checkboxFor('Execute plan').click(); });
+    await click('Workspace');
+    expect(toggleFor('Background commands').disabled).toBe(true);
+    await click('Collaboration');
+    await act(async () => { toggleFor('Accept scheduled relays').click(); });
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
       task_agents: ['agent'], task_workflows: ['w'], task_commands: false, allow_scheduled_peers: true,
     });
+  });
+
+  it('explains the actual workbench or Slack target next to the composer', async () => {
+    await act(async () => { root.render(<IMReplyNotice joining={false} derived={false} />); });
+    expect(host.textContent).toContain('Future Slack replies');
+    await act(async () => { root.render(<IMReplyNotice joining derived={false} />); });
+    expect(host.textContent).toContain('Join Slack reply');
+    expect(host.textContent).not.toContain('stay here');
   });
 
   it('distinguishes background work, unpublished posts and local conversations from connected threads', async () => {
@@ -231,6 +249,7 @@ describe('IM account boundaries', () => {
     };
     const stop = vi.fn();
     await act(async () => { root.render(<IMSession detached={false} scheduled onStop={stop} {...data} />); });
+    await click('Sources and deliveries');
     expect(host.textContent).toContain('New Slack post');
     expect(host.textContent).toContain('execution-1');
     expect(host.textContent).toContain('No confirmed Slack thread');
@@ -257,7 +276,8 @@ describe('IM account boundaries', () => {
     await act(async () => {
       root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} approvalExpires="2026-01-01T00:00:00Z" />);
     });
-    for (const word of ['#team', 'Slack relay', 'U7', 'app-sender', 'prior-run', '2.2', 'Please check', 'completed', 'posted', '3.3', 'Approval expires']) {
+    await click('Sources and deliveries');
+    for (const word of ['#team', 'Slack relay', 'U7', 'app-sender', 'prior-run', '2.2', 'Please check', 'completed', 'Posted', '3.3', 'Approval expires']) {
       expect(host.textContent).toContain(word);
     }
     await act(async () => { root.render(<IMSession detached history={history} error={null} reload={async () => {}} />); });
@@ -300,7 +320,7 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
     expect(host.textContent).not.toContain('Unused server');
-    const checkbox = host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    const checkbox = checkboxFor('Shared server');
     expect(checkbox.checked).toBe(false);
     await act(async () => { checkbox.click(); });
     await click('Save');
@@ -309,14 +329,46 @@ describe('IM account boundaries', () => {
     });
   });
 
+  it('respects unsaved edits and the existing confirmation in the connection danger zone', async () => {
+    await click('Edit');
+    const name = host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!;
+    await input(name, 'Updated');
+    expect(buttons('Disable')[0].disabled).toBe(true);
+    await input(name, mine.name);
+    confirm.mockResolvedValueOnce(false);
+    await click('Disable');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.im-form')).not.toBeNull();
+    expect(requests.some(r => r.path === '/im/accounts/a/disable')).toBe(false);
+    await click('Disable');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(requests.filter(r => r.path === '/im/accounts/a/disable')).toHaveLength(1);
+    expect(host.querySelector('.im-form')).toBeNull();
+  });
+
   it('keeps new drafts disabled with an empty access list and no team grants', async () => {
     await click('New agent');
+    expect(host.textContent).toMatch(/1\. Configure agent.*2\. Create Slack app.*3\. Install and connect/);
+    expect(host.textContent).not.toContain('Danger zone');
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Draft');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
       enabled: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
       task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
     });
+  });
+
+  it('filters the current delivery page and restores focus on return', async () => {
+    const opener = buttons('Deliveries')[0];
+    opener.focus();
+    await click('Deliveries');
+    const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Filter this page by status"]')!;
+    await act(async () => { filter.value = 'failed'; filter.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(buttons('Mark as posted')).toHaveLength(0);
+    expect(buttons('Retry')).toHaveLength(1);
+    await click('Back to agents');
+    expect(document.activeElement).toBe(opener);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
   it('confirms duplicate risk for an unknown delivery and posts a versioned decision for just that part', async () => {
@@ -425,6 +477,7 @@ describe('Scheduled Slack messages', () => {
     await click('Newest');
     expect(host.textContent).toContain('Report number 50');
     await click('Older runs');
+    await click('Back to schedules');
     await click('Run now');
     expect(host.textContent).toContain('Report number 50');
     expect(buttons('Newest')).toHaveLength(0);
@@ -452,6 +505,7 @@ describe('Scheduled Slack messages', () => {
     expect(buttons('Retry')).toHaveLength(1);
     await click('Abandon');
     expect(requests.find(r => r.path === '/im/accounts/a/deliveries/m')?.body).toEqual({ action: 'abandon', version: 2 });
+    await click('Back to schedules');
     await click('Run now');
     expect(requests.filter(r => r.path === '/triggers/im/sch/fire')[2].body).not.toEqual(fires[0].body);
   });

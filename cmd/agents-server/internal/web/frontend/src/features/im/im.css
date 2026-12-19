@@ -12,7 +12,6 @@
   border-radius: var(--borderRadius-full);
 }
 .sidebar-rail-foot { display: flex; flex-direction: column; align-items: center; gap: var(--base-size-8); }
-.im-heading { font-size: var(--text-title-size-medium); font-weight: var(--base-text-weight-semibold); margin: 0; }
 .im-form { max-width: 768px; }
 .im-form summary { font-weight: var(--base-text-weight-medium); cursor: pointer; }
 .im-line, .im-title, .im-actions, .im-caption { display: flex; flex-wrap: wrap; gap: var(--base-size-8); align-items: center; overflow-wrap: anywhere; }
@@ -40,20 +39,42 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   .im-hub .im-account, .im-hub .Box-header { padding-inline: var(--base-size-12); }
   .im-hub .im-line { gap: var(--base-size-8); }
 }
-.im-error { color: var(--fgColor-danger); }
-.im-manifest, .im-deliveries { margin: var(--base-size-12) 0 0; padding: var(--base-size-12); background: var(--bgColor-muted); border-radius: var(--borderRadius-medium); }
-.im-manifest { overflow: auto; max-height: 300px; }
-.im-deliveries .im-line + .im-line { padding-top: var(--base-size-8); margin-top: var(--base-size-8); border-top: 1px solid var(--borderColor-muted); }
+.im-error { color: var(--fgColor-danger); overflow-wrap: anywhere; }
+.im-manifest {
+  margin: var(--base-size-12) 0 0;
+  padding: var(--base-size-12);
+  background: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+  overflow: auto;
+  max-height: 300px;
+}
+.im-run-detail + .im-actions, .im-run-deliveries { margin-top: var(--base-size-12); }
+.im-record .im-main { flex-basis: 180px; }
+.im-record .im-actions { row-gap: var(--base-size-4); }
 .im-banner {
   flex-shrink: 0;
-  padding: var(--base-size-8) var(--base-size-16);
-  font-size: var(--base-text-size-sm);
-  background: var(--bgColor-attention-muted);
+  padding: var(--base-size-6) var(--base-size-16);
+  font-size: var(--text-caption-size);
+  background: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
   overflow-wrap: anywhere;
   max-height: 35vh;
   overflow: auto;
 }
-.im-banner summary { cursor: pointer; color: var(--fgColor-accent); }
+.im-banner-attention { background: var(--bgColor-attention-muted); }
+.im-banner .im-line { gap: var(--base-size-4) var(--base-size-8); }
+.im-banner .im-title > bdi { color: var(--fgColor-muted); }
+.im-banner summary { cursor: pointer; }
+.im-reply-notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--base-size-6);
+  padding: var(--base-size-4) var(--base-size-8) var(--base-size-8);
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+}
+.im-reply-notice svg { flex-shrink: 0; align-self: center; }
+
 .im-runs { margin-top: var(--base-size-8); }
 .im-runs summary { color: var(--fgColor-default); }
 .im-runs details { padding-block: var(--base-size-4); border-top: 1px solid var(--borderColor-muted); }
@@ -61,4 +82,20 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
 .im-agent { color: var(--fgColor-muted); font-size: var(--base-text-size-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-inline: var(--base-size-8); }
 .im-run-detail { margin-top: var(--base-size-4); overflow-wrap: anywhere; font-size: var(--base-text-size-sm); }
 .im-run-detail summary { color: var(--fgColor-accent); cursor: pointer; }
-.im-run-deliveries { flex-basis: 100%; }
+
+
+.im-form .im-form-section, .im-form .im-more > .disclosure-header {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  padding-top: var(--base-size-16);
+}
+.im-form h3 { font-size: var(--base-text-size-md); }
+.im-form-section h4 { font-size: var(--base-text-size-sm); margin: 0; }
+.im-form-section > p.im-caption { margin-top: 0; }
+.im-more > .disclosure-header { font: var(--text-title-shorthand-small); }
+.im-more > .disclosure-body { padding-top: var(--base-size-16); }
+.im-form .form-actions { margin-top: 0; }
+.im-danger {
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-danger-muted);
+  border-radius: var(--borderRadius-medium);
+}

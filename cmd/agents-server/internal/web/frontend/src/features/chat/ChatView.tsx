@@ -26,7 +26,7 @@ import { CompactionCard } from '@/features/chat/CompactionCard';
 import { Greeting } from '@/features/chat/Greeting';
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 import { ChatToc } from '@/features/chat/ChatToc';
-import { DerivedSource, IMSession, useIMHistory } from '@/features/im/IMSession';
+import { DerivedSource, IMReplyNotice, IMSession, useIMHistory } from '@/features/im/IMSession';
 import { imTarget, slackPlace, type IMTarget } from '@/lib/im';
 import { MessageInput } from '@/features/chat/MessageInput';
 import type { AttachmentMeta } from '@/lib/attachments';
@@ -835,7 +835,7 @@ export function ChatView({
     <div className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
-        {im ? <IMSession detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom}
+        {im ? <IMSession key={sessionId} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
           onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
           : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">
@@ -861,6 +861,7 @@ export function ChatView({
                   </div>
                 ))}
               </div>
+              {im && <IMReplyNotice derived={imKind === 'derived'} joining={target?.intent === 'slack'} />}
             </>}
             composer={compact => (
               <MessageInput

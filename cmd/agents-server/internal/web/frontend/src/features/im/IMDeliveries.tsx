@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Button, Label, Link, TextInput, useConfirm } from '@primer/react';
+import { Button, Link, RelativeTime, TextInput, useConfirm } from '@primer/react';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { LoadError } from '@/components/LoadError';
+import { IMRecordHeader, IMStatusLabel } from './IMControls';
 import { Loading } from '@/components/Loading';
 
 type Delivery = ApiSchemas['store.IMOutbound'];
@@ -53,7 +54,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
 export function IMReceipt({ message: m }: { message: Delivery }) {
   return (
     <div className="im-caption">
-      <Label variant={m.status === 'unknown' ? 'attention' : m.status === 'failed' ? 'danger' : m.status === 'posted' ? 'success' : 'secondary'}>{m.status}</Label>
+      <IMStatusLabel status={m.status} />
       {m.kind} {m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : ''}
       {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
       {m.posted_ts && <code>{m.posted_ts}</code>}
@@ -62,31 +63,52 @@ export function IMReceipt({ message: m }: { message: Delivery }) {
   );
 }
 
-export function IMDeliveries({ accountId, openSession, mayRetry }: { accountId: string; mayRetry: boolean; openSession: (id: string) => void }) {
-  const { data, error, loading, reload } = useApi(() => api.im.deliveries(accountId), [accountId], 'im:deliveries:' + accountId);
+export function IMDeliveries({ account, openSession, onBack }: {
+  account: ApiSchemas['handler.IMAccount']; openSession: (id: string) => void; onBack: () => void;
+}) {
+  const id = account.id!;
+  const mayRetry = !!account.enabled && !!account.verified;
+  const { data, error, loading, reload } = useApi(() => api.im.deliveries(id), [id], 'im:deliveries:' + id);
+  const [filter, setFilter] = useState('');
+  const records = data || [];
+  const messages = records.filter(m => !filter || m.status === filter);
   return (
-    <div className="im-deliveries">
-      <div className="im-line">
-        <strong>Recent deliveries</strong>
-        <Button size="small" onClick={() => void reload()} disabled={loading}>Refresh</Button>
-      </div>
-      {!mayRetry && <p className="im-caption">Enable and verify this connection before retrying deliveries.</p>}
+    <>
+      <IMRecordHeader parent="Back to agents" onBack={onBack} title="Recent deliveries"
+        description={<>{account.name} · {mayRetry ? 'Check Slack before retrying an unconfirmed delivery.' : 'Enable and verify this connection before retrying deliveries.'}</>}
+        records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload} />
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
-      {loading && !data && <Loading kind="inline" />}
-      {!loading && !error && !data?.length && <span className="im-caption">No deliveries yet.</span>}
-      {data?.map(m => (
-        <div key={m.id} className="im-line">
-          <div className="im-main">
-            <IMReceipt message={m} />
-            <div className="im-caption">
-              {m.created_at && new Date(m.created_at).toLocaleString()} · {m.channel_id} · {m.thread_ts}
-              {m.generation && <span> · Relay request {m.generation}</span>}
+      {loading && !data && <Loading kind="list" />}
+      {!loading && !error && !messages.length && <p className="im-caption">{filter ? 'No matching deliveries on this page.' : 'No deliveries yet.'}</p>}
+      {!!messages.length && <div className="Box">
+        {messages.map(m => (
+          <div key={m.id} className="Box-row im-account">
+            <div className="im-line im-record">
+              <div className="im-main">
+                <div className="im-title">
+                  <IMStatusLabel status={m.status} />
+                  <strong>{m.kind}{m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : ''}</strong>
+                </div>
+                <div className="im-caption">
+                  {m.channel_id}
+                  {m.created_at && <RelativeTime datetime={m.created_at} />}
+                  {!!m.attempts && m.attempts > 1 && <span>· {m.attempts} attempts</span>}
+                </div>
+              </div>
               {m.session_id && <Link as="button" type="button" onClick={() => openSession(m.session_id!)}>Open conversation</Link>}
             </div>
+            {m.error && <p className="im-error">{m.error}</p>}
+            <details className="im-run-detail">
+              <summary>Delivery details</summary>
+              <div>Delivery <code>{m.id}</code> · Attempts {m.attempts || 0}</div>
+              {m.thread_ts && <div>Slack thread <code>{m.thread_ts}</code></div>}
+              {m.posted_ts && <div>Slack timestamp <code>{m.posted_ts}</code></div>}
+              {m.generation && <div>Relay request <code>{m.generation}</code></div>}
+            </details>
+            <DeliveryActions key={m.version} accountId={id} mayRetry={mayRetry} message={m} />
           </div>
-          <DeliveryActions key={m.version} accountId={accountId} mayRetry={mayRetry} message={m} />
-        </div>
-      ))}
-    </div>
+        ))}
+      </div>}
+    </>
   );
 }

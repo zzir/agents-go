@@ -34,7 +34,7 @@ text. The workbench masks configured tokens in either mode.
 ## Check the installation
 
 After you select an agent and enable the connection, refresh **IM**. Wait for
-**connected**. Open **Edit** and verify the workspace, app and bot user IDs.
+**Connected**. Open **… → Edit** and verify the workspace, app and bot user IDs.
 To rotate tokens, edit the same connection and replace the relevant value.
 Use a new connection for a different Slack workspace or bot. Saving an
 existing connection invalidates the previous configuration version. Finish
@@ -93,7 +93,7 @@ decision is recorded or expires, the old buttons lose their authority.
 Relays require Slack to send an [app mention](https://docs.slack.dev/concepts/agent-design/).
 Plain references, quoted requests, code and DMs do not start a relay.
 The default limit is six handoffs per thread after a human mention.
-Set **Slack relay limit** to zero to turn off relays.
+Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to turn off relays.
 
 ## Schedule a Slack message
 
@@ -117,7 +117,8 @@ Set **Slack relay limit** to zero to turn off relays.
    request** to check the same execution. A fresh **Run now** starts another
    execution. Manual runs leave the cron clock unchanged.
 
-Check **History** for the result. Before the first post, the connection
+Check **History** for the result. Status filters apply to the current page.
+Use **Back to schedules** to return to your place in the list. Before the first post, the connection
 owner can open **Scheduled approvals → Review** from either IM tab.
 The first confirmed fragment starts a Slack thread and
 makes the conversation visible. Further fragments go to that thread.
@@ -162,7 +163,8 @@ an hour expire. The queue records its last online time once a minute. A
 long approval wait while the service is running does not age the queue.
 
 Deleting a conversation leaves Slack messages and location memory in place.
-Manage shared files under **Memory**. Disable the installation and resolve
+Manage shared files under **Memory**. Use **… → Disable** or the danger zone
+in the connection editor to disable the installation. Resolve
 open deliveries before deleting it. Deletion removes its location memory
 and leaves visible sessions as read-only histories for their owner.
 

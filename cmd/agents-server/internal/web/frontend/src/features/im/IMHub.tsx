@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, PageHeader, RelativeTime, SegmentedControl, Stack, useConfirm } from '@primer/react';
+import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, PageHeader, RelativeTime, SegmentedControl, useConfirm } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { ClockIcon, DependabotIcon, GearIcon, PencilIcon, PlusIcon, StopIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
@@ -9,7 +9,7 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
-import { IMMenu, IMStatusLabel } from './IMControls';
+import { IMMenu, IMPages, IMStatusLabel } from './IMControls';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import type { IMTab } from '@/lib/route';
@@ -58,6 +58,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   const [busy, setBusy] = useState('');
   const confirm = useConfirm();
   const owned = (data?.accounts || []).filter(a => a.owned);
+  const selected = owned.find(a => a.id === deliveries);
   const approvals = !!owned.length && <ScheduledApprovals accounts={owned} openSession={openSession} />;
   const act = async (account: Account, action: 'disable' | 'delete' | 'edit') => {
     const id = account.id!;
@@ -68,13 +69,13 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
         : 'Resolve unfinished work and deliveries first. This deletes credentials, schedules, Slack conversation links, chat memory and delivery records. Existing conversations become read-only. Messages in Slack stay there.',
       confirmButtonContent: action === 'disable' ? 'Disable' : 'Delete',
       confirmButtonType: 'danger',
-    })) return;
+    })) return false;
     setBusy(id);
     try {
       if (action === 'edit') {
         const current = await api.im.get(id);
         if (current.owned) setEditing(current);
-        return;
+        return false;
       }
       if (action === 'disable') await api.im.disable(id);
       else await api.im.delete(id, account.version!);
@@ -82,8 +83,10 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
       invalidate('im:deliveries:' + id);
       invalidate('im:schedules');
       if (action === 'delete') invalidate(/^im:history:/);
+      return true;
     } catch (e) {
       toast.error((e as Error).message);
+      return false;
     } finally {
       setBusy('');
     }
@@ -107,7 +110,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
           </div>
           <div className="im-actions">
             {a.owned && (
-              <Button size="small" aria-expanded={deliveries === id} onClick={() => setDeliveries(deliveries === id ? '' : id)}>
+              <Button size="small" onClick={() => setDeliveries(id)}>
                 {a.uncertain ? `Verify (${a.uncertain})` : 'Deliveries'}
               </Button>
             )}
@@ -130,7 +133,6 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             </IMMenu>}
           </div>
         </div>
-        {a.owned && deliveries === id && <IMDeliveries key={id} accountId={id} mayRetry={!!a.enabled && !!a.verified} openSession={openSession} />}
       </div>
     );
   };
@@ -145,61 +147,57 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
         <div className="chat-topbar-info" aria-hidden="true" />
       </div>
       <div className="hub-body">
-        <div className="hub-view" hidden={tab !== 'im'}>
-          <div className="hub-content">
-            <Stack gap="normal">
-              {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
-              {agentError && <LoadError what="agents" error={agentError} onRetry={reloadAgents} />}
-              {loading && !data && <Loading kind="list" />}
-              {data && !data.encrypted && (
-                <Flash variant="warning">Both Slack tokens will be stored in plain text in the database. Set AGENTS_SECRET_KEY or use --secret-key-file to encrypt them.</Flash>
-              )}
-              {pauseNotice}
-              {editing ? (
-                <IMAccountForm initial={editing} accounts={data?.accounts || []} agents={agents || []} onClose={() => setEditing(null)} />
-              ) : data && <>
-                <PageHeader className="im-page-header">
-                  <PageHeader.TitleArea variant="medium">
-                    <PageHeader.Title as="h2">IM agents</PageHeader.Title>
-                  </PageHeader.TitleArea>
-                  <PageHeader.Actions>
-                    <IconButton size="small" icon={SyncIcon} variant="invisible" aria-label="Refresh" disabled={loading}
-                      onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
-                    <Button size="small" leadingVisual={PlusIcon} variant="primary" disabled={!!busy} onClick={() => setEditing({})}>New agent</Button>
-                  </PageHeader.Actions>
-                  <PageHeader.Description>
-                    Connection owners manage credentials and memory and can read Slack conversations, including DMs.
-                  </PageHeader.Description>
-                </PageHeader>
-                {tab === 'im' && approvals}
-                {!!data.accounts?.length ? <div className="Box">{data.accounts.map(row)}</div> : (
-                  <div className="Box">
-                    <Blankslate>
-                      <Blankslate.Visual><DependabotIcon size={24} /></Blankslate.Visual>
-                      <Blankslate.Heading>No Slack apps connected</Blankslate.Heading>
-                      <Blankslate.Description>Create an IM agent to generate a Slack app manifest.</Blankslate.Description>
-                    </Blankslate>
-                  </div>
-                )}
-              </>}
-              {/* Native disclosure keeps an unsaved site setting mounted when collapsed. */}
-              <details className="im-site-settings" hidden={!!editing}>
-                <summary><GearIcon /> Site-wide IM settings</summary>
-                <SettingsPanel imOnly="agents" />
-              </details>
-            </Stack>
-          </div>
-        </div>
-        {scheduledMounted && <div className="hub-view" hidden={tab !== 'im/scheduled'}>
-          <div className="hub-content">
+        <IMPages hidden={tab !== 'im'} notice={<>
+          {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
+          {agentError && <LoadError what="agents" error={agentError} onRetry={reloadAgents} />}
+          {loading && !data && <Loading kind="list" />}
+          {data && !data.encrypted && (
+            <Flash variant="warning">Both Slack tokens will be stored in plain text in the database. Set AGENTS_SECRET_KEY or use --secret-key-file to encrypt them.</Flash>
+          )}
+          {pauseNotice}
+        </>} detail={editing ? (
+          <IMAccountForm initial={editing} accounts={data?.accounts || []} agents={agents || []} onClose={() => setEditing(null)}
+            onStop={editing.id ? () => act(editing, editing.enabled ? 'disable' : 'delete') : undefined} />
+        ) : selected && (
+          <IMDeliveries key={selected.id} account={selected} openSession={openSession} onBack={() => setDeliveries('')} />
+        )}>
+          {data && <>
+            <PageHeader className="im-page-header">
+              <PageHeader.TitleArea variant="medium">
+                <PageHeader.Title as="h2">IM agents</PageHeader.Title>
+              </PageHeader.TitleArea>
+              <PageHeader.Actions>
+                <IconButton size="small" icon={SyncIcon} variant="invisible" aria-label="Refresh" disabled={loading}
+                  onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
+                <Button size="small" leadingVisual={PlusIcon} variant="primary" disabled={!!busy} onClick={() => setEditing({})}>New agent</Button>
+              </PageHeader.Actions>
+              <PageHeader.Description>
+                Connection owners manage credentials and memory and can read Slack conversations, including DMs.
+              </PageHeader.Description>
+            </PageHeader>
+            {tab === 'im' && !editing && !selected && approvals}
+            {!!data.accounts?.length ? <div className="Box">{data.accounts.map(row)}</div> : (
+              <div className="Box">
+                <Blankslate>
+                  <Blankslate.Visual><DependabotIcon size={24} /></Blankslate.Visual>
+                  <Blankslate.Heading>No Slack apps connected</Blankslate.Heading>
+                  <Blankslate.Description>Create an IM agent to generate a Slack app manifest.</Blankslate.Description>
+                </Blankslate>
+              </div>
+            )}
+          </>}
+          {/* Native disclosure keeps an unsaved site setting mounted when collapsed. */}
+          <details className="im-site-settings">
+            <summary><GearIcon /> Site-wide IM settings</summary>
+            <SettingsPanel imOnly="agents" />
+          </details>
+        </IMPages>
+        {scheduledMounted && <IMScheduled hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
+          approvals={tab === 'im/scheduled' && approvals} notice={<>
             {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
             {loading && !data && <Loading kind="list" />}
-            {data && <Stack gap="normal">
-              {pauseNotice}
-              <IMScheduled accounts={owned} openSession={openSession} approvals={tab === 'im/scheduled' && approvals} />
-            </Stack>}
-          </div>
-        </div>}
+            {pauseNotice}
+          </>} />}
       </div>
     </div>
   );
