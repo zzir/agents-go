@@ -207,7 +207,7 @@ export function IMScheduled({ accounts, openSession }: { accounts: Account[]; op
           <div className="im-line">
             <h2 className="im-heading">Scheduled Slack messages</h2>
             <div className="im-actions">
-              <Button size="small" leadingVisual={SyncIcon} disabled={loading} onClick={() => void reload()}>Refresh schedules</Button>
+              <Button size="small" leadingVisual={SyncIcon} disabled={loading} onClick={() => { invalidate('im:approvals'); void reload(); }}>Refresh schedules</Button>
               <Button size="small" leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
                 onClick={() => setEditing({ account_id: ready.length === 1 ? ready[0].id : undefined })}>New schedule</Button>
             </div>

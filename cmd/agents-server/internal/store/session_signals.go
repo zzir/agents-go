@@ -13,22 +13,18 @@ import (
 	"github.com/zzir/agents-go/agents/session"
 )
 
-// The reads a conversation's status is derived from: each covers the visible
-// sessions of an owner (EveryOwner for all), among ids when given.
-
 // OpenApproval is a pending approval with the conversation a person opens to
 // answer it: the session it was filed on, or the parent of the task it paused.
 type OpenApproval struct {
-	RunID     string          `bun:"run_id"`
-	SessionID string          `bun:"session_id"`
-	Kind      string          `bun:"kind"`
-	ToolCalls json.RawMessage `bun:"tool_calls"`
-	CreatedAt time.Time       `bun:"created_at"`
-	// OpenSessionID is the visible conversation; TaskID and TaskLabel are set
-	// for a task's approval.
-	OpenSessionID string `bun:"open_session_id"`
-	TaskID        string `bun:"task_id"`
-	TaskLabel     string `bun:"task_label"`
+	RunID               string          `bun:"run_id"`
+	SessionID           string          `bun:"session_id"`
+	Kind                string          `bun:"kind"`
+	ToolCalls           json.RawMessage `bun:"tool_calls"`
+	CreatedAt           time.Time       `bun:"created_at"`
+	OpenSessionID       string          `bun:"open_session_id"`
+	IMScheduleAccountID string          `bun:"im_schedule_account_id"`
+	TaskID              string          `bun:"task_id"`
+	TaskLabel           string          `bun:"task_label"`
 }
 
 // Calls decodes the approval's pending tool calls, nil on malformed data.
@@ -37,9 +33,8 @@ func (a *OpenApproval) Calls() []PendingToolCall {
 	return p.ParsedToolCalls()
 }
 
-// ofVisibleSessions narrows q to visible sessions (alias) of ownerID, among ids when given.
-func ofVisibleSessions(q *bun.SelectQuery, alias, ownerID string, ids []string) *bun.SelectQuery {
-	q = q.Where("?.hidden = ?", bun.Ident(alias), false)
+// ofSessions narrows q to sessions (alias) of ownerID, among ids when given.
+func ofSessions(q *bun.SelectQuery, alias, ownerID string, ids []string) *bun.SelectQuery {
 	if ownerID != EveryOwner {
 		q = q.Where("?.owner_id = ?", bun.Ident(alias), ownerID)
 	}
@@ -47,6 +42,18 @@ func ofVisibleSessions(q *bun.SelectQuery, alias, ownerID string, ids []string) 
 		q = q.Where("?.id IN (?)", bun.Ident(alias), bun.List(ids))
 	}
 	return q
+}
+
+// Before a first Slack post the owner reviews approvals on the hidden schedule
+// session. A task still opens through its parent, never its own transcript.
+func ofApprovalSessions(q *bun.SelectQuery, alias, ownerID string, ids []string) *bun.SelectQuery {
+	q = ofSessions(q, alias, ownerID, ids)
+	a := bun.Ident(alias)
+	if ownerID == EveryOwner && ids == nil {
+		return q.Where("NOT ?.hidden", a)
+	}
+	return q.Where("NOT ?.hidden OR (?.origin = 'im' AND ?.im_kind = 'schedule')", a, a, a).
+		ColumnExpr("CASE WHEN ?.hidden THEN ?.im_account_id END AS im_schedule_account_id", a, a)
 }
 
 // ListOpen returns the approvals the owner's conversations wait on, oldest
@@ -60,7 +67,7 @@ func (s *PendingApprovalStore) ListOpen(ctx context.Context, ownerID string, ids
 	}
 	const cols = "pa.run_id, pa.session_id, pa.kind, pa.tool_calls, pa.created_at"
 	var own []OpenApproval
-	if err := ofVisibleSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
+	if err := ofApprovalSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
 		ColumnExpr(cols).
 		ColumnExpr("pa.session_id AS open_session_id").
 		Join("JOIN sessions AS s ON s.id = pa.session_id"), "s", ownerID, ids).
@@ -68,7 +75,7 @@ func (s *PendingApprovalStore) ListOpen(ctx context.Context, ownerID string, ids
 		return nil, fmt.Errorf("listing open approvals: %w", err)
 	}
 	var ofTasks []OpenApproval
-	if err := ofVisibleSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
+	if err := ofApprovalSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
 		ColumnExpr(cols).
 		ColumnExpr("t.parent_session_id AS open_session_id").
 		ColumnExpr("t.id AS task_id").
@@ -100,10 +107,11 @@ func (s *TaskStore) LiveSignals(ctx context.Context, ownerID string, ids []strin
 		return nil, nil
 	}
 	var out []TaskSignal
-	if err := ofVisibleSessions(s.db.NewSelect().Model((*Task)(nil)).
+	if err := ofSessions(s.db.NewSelect().Model((*Task)(nil)).
 		Distinct().
 		ColumnExpr("t.parent_session_id, t.status").
 		Join("JOIN sessions AS ps ON ps.id = t.parent_session_id").
+		Where("NOT ps.hidden").
 		Where(liveParent).
 		Where("t.status IN (?)", bun.List([]string{taskWorking, taskInputRequired})), "ps", ownerID, ids).
 		Scan(ctx, &out); err != nil {
@@ -126,7 +134,8 @@ func (s *SessionStore) EndedInError(ctx context.Context, ownerID string, ids []s
 		Where("e2.session_id = s.id").Where("e2.gen = s.gen").
 		Where("e2.run_id IS NOT NULL").
 		OrderExpr("e2.seq DESC").Limit(1)
-	tips := ofVisibleSessions(s.db.NewSelect().TableExpr("sessions AS s").
+	tips := ofSessions(s.db.NewSelect().TableExpr("sessions AS s").
+		Where("NOT s.hidden").
 		ColumnExpr("s.id AS session_id").
 		ColumnExpr("(?) AS last_id", last), "s", ownerID, ids)
 	var rows []struct {

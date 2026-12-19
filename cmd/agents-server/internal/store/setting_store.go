@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/uptrace/bun"
 )
+
+const imPauseKey = "im_pause_proactive"
 
 // SettingStore persists key/value server settings.
 type SettingStore struct {
@@ -15,6 +19,8 @@ type SettingStore struct {
 	// isSecret says which keys hold credentials, sealed at rest (SealIf);
 	// handed in, since the settings registry imports this package.
 	isSecret func(key string) bool
+	// OnIMPause runs after the transaction withholding proactive work commits.
+	OnIMPause func(context.Context)
 }
 
 // NewSettingStore returns a SettingStore backed by db.
@@ -57,10 +63,18 @@ func (s *SettingStore) Get(ctx context.Context, key string) (*Setting, error) {
 
 // Set inserts or updates the value for key (upsert on key conflict).
 func (s *SettingStore) Set(ctx context.Context, key, value string) error {
-	if key == "im_pause_proactive" && value == "true" {
+	if pausesIM(key, value) {
 		return s.SetMany(ctx, map[string]string{key: value})
 	}
 	return s.upsert(ctx, s.db, key, value)
+}
+
+func pausesIM(key, value string) bool {
+	if key != imPauseKey {
+		return false
+	}
+	paused, _ := strconv.ParseBool(strings.TrimSpace(value))
+	return paused
 }
 
 // upsert writes key's value, sealed when the key holds a credential.
@@ -72,7 +86,7 @@ func (s *SettingStore) upsert(ctx context.Context, db bun.IDB, key, value string
 		Exec(ctx); err != nil {
 		return fmt.Errorf("setting %s: %w", key, err)
 	}
-	if key == "im_pause_proactive" && value == "true" {
+	if pausesIM(key, value) {
 		return pauseIM(ctx, db)
 	}
 	return nil
@@ -81,7 +95,7 @@ func (s *SettingStore) upsert(ctx context.Context, db bun.IDB, key, value string
 // SetMany writes a group of settings in ONE transaction: a non-empty value
 // upserts, an empty one deletes the row (back to the default) — invariant 58.
 func (s *SettingStore) SetMany(ctx context.Context, kv map[string]string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		for key, value := range kv {
 			if value == "" {
 				if _, err := tx.NewDelete().Model((*Setting)(nil)).Where("key = ?", key).Exec(ctx); err != nil {
@@ -95,13 +109,18 @@ func (s *SettingStore) SetMany(ctx context.Context, kv map[string]string) error 
 		}
 		return nil
 	})
+	if err == nil && s.OnIMPause != nil && pausesIM(imPauseKey, kv[imPauseKey]) {
+		s.OnIMPause(context.WithoutCancel(ctx))
+	}
+	return err
 }
 
 // Modify sets key from its stored value in one transaction: read locked (found
 // is false when none), ask value for the new one, upsert. value's error comes
 // back as given.
 func (s *SettingStore) Modify(ctx context.Context, key string, value func(prev string, found bool) (string, error)) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	var pause bool
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var prev string
 		st := new(Setting)
 		err := lockRow(ctx, tx, st, "key = ?", key)
@@ -120,8 +139,13 @@ func (s *SettingStore) Modify(ctx context.Context, key string, value func(prev s
 		if err != nil {
 			return err
 		}
+		pause = pausesIM(key, next)
 		return s.upsert(ctx, tx, key, next)
 	})
+	if err == nil && s.OnIMPause != nil && pause {
+		s.OnIMPause(context.WithoutCancel(ctx))
+	}
+	return err
 }
 
 // List returns all settings ordered by key, the secret key check excepted.

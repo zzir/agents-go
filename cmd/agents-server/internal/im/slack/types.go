@@ -40,6 +40,7 @@ type Message struct {
 type Post struct {
 	ChannelID, ThreadTS, Markdown, Ref string
 	StopToken, ApprovalToken           string
+	disclosure                         string
 	// Mentions contains approved Slack bot user IDs on the last reply only.
 	Mentions []string
 }
@@ -48,6 +49,7 @@ type Post struct {
 type Root struct {
 	ChannelID, Markdown, Ref string
 	Mentions                 []string
+	Disclosure               string
 }
 
 // Status describes this agent's state. Slack applies the title and initiator on creation.

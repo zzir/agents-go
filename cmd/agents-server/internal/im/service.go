@@ -39,6 +39,7 @@ type connection struct {
 	status, problem string
 	states          map[string]threadState
 	reconcileAt     time.Time
+	reconcileAfter  string
 }
 
 // New wires the run hooks before any work can start.
@@ -51,7 +52,21 @@ func New(r *bridge.Runner, baseURL string) *Service {
 	r.IMOutcome = s.outcome
 	r.IMStop = s.stopRelay
 	r.IMCheck = s.checkRun
+	r.Deps.Settings.OnIMPause = s.cancelWithheld
 	return s
+}
+
+func (s *Service) cancelWithheld(ctx context.Context) {
+	open, err := s.db.OpenRuns(ctx, "")
+	if err != nil {
+		logging.Ctx(ctx).Warn("listing withheld IM runs", "error", err)
+	}
+	for _, r := range open {
+		if r.Withheld {
+			s.runner.CancelIMRun(ctx, r.ID)
+		}
+	}
+	s.runner.CancelIMTasks(ctx, "")
 }
 
 // Start restores interrupted deliveries before opening a socket.
@@ -92,6 +107,7 @@ func (s *Service) Start(ctx context.Context) error {
 			case <-s.ctx.Done():
 				return
 			case now := <-live.C:
+				s.recoverSends(s.ctx, now)
 				if err := s.db.MarkWaiting(s.ctx, now); err != nil && s.ctx.Err() == nil {
 					logging.Ctx(s.ctx).Warn("IM queue heartbeat deferred")
 				}
@@ -166,7 +182,7 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 		return err
 	}
 	for _, r := range runs {
-		if !a.Enabled || r.Version != a.Version {
+		if r.Withheld || !a.Enabled || r.Version != a.Version {
 			s.runner.CancelIMRun(ctx, r.ID)
 		}
 	}

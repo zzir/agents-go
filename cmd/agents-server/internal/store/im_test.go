@@ -33,6 +33,39 @@ func testIMAccount(t *testing.T) (*Stores, *IMAccount) {
 	return st, a
 }
 
+func TestIMReceiptChecksRotate(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	var posts []IMOutbound
+	for range 7 {
+		posts = append(posts, IMOutbound{ID: NewID(), AccountID: a.ID, Status: "unknown", Kind: "reply", ThreadTS: "123.001"})
+	}
+	posts = append(posts,
+		IMOutbound{ID: NewID(), AccountID: a.ID, Status: "unknown", Kind: "denied", ThreadTS: "123.001"},
+		IMOutbound{ID: NewID(), AccountID: a.ID, Status: "failed", Kind: "reply", ThreadTS: "123.001"},
+		IMOutbound{ID: NewID(), AccountID: NewID(), Status: "unknown", Kind: "reply", ThreadTS: "123.001"})
+	if _, err := st.IM.db.NewInsert().Model(&posts).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	var after string
+	for range 2 {
+		batch, err := st.IM.ReceiptChecks(ctx, a.ID, after)
+		if err != nil || len(batch) != 5 {
+			t.Fatal(batch, err)
+		}
+		for _, post := range batch {
+			after = post.ID
+			seen[post.ID] = true
+		}
+	}
+	for i, post := range posts {
+		if seen[post.ID] != (i < 7) {
+			t.Fatalf("wrong receipt selection at %d", i)
+		}
+	}
+}
+
 func TestIMCredentialRotation(t *testing.T) {
 	for _, sealed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "plain", true: "sealed"}[sealed], func(t *testing.T) {

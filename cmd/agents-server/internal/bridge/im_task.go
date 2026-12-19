@@ -319,7 +319,7 @@ func (r *Runner) stopIMTask(ctx context.Context, id string) {
 	}
 }
 
-// CancelIMTasks retires old work and debts when an installation's version changes.
+// CancelIMTasks retires obsolete work for one account or a site-wide pause.
 func (r *Runner) CancelIMTasks(ctx context.Context, accountID string) {
 	rows, err := r.Deps.IM.ObsoleteTasks(ctx, accountID)
 	if err != nil {
@@ -329,5 +329,7 @@ func (r *Runner) CancelIMTasks(ctx context.Context, accountID string) {
 	for _, t := range rows {
 		r.stopIMTask(ctx, t.ID)
 	}
-	r.DrainIMWakeups(ctx, accountID)
+	if accountID != "" {
+		r.DrainIMWakeups(ctx, accountID)
+	}
 }

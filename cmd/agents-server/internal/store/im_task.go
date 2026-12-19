@@ -118,14 +118,20 @@ func checkIMTaskIdle(ctx context.Context, tx bun.Tx, field, id string) error {
 	return nil
 }
 
-// ObsoleteTasks finds outstanding work from a replaced or disabled account.
+// ObsoleteTasks finds revoked tasks for one account, or just the tasks
+// withheld by a site-wide pause when accountID is empty.
 func (s *IMStore) ObsoleteTasks(ctx context.Context, accountID string) ([]Task, error) {
 	var rows []Task
-	err := s.db.NewSelect().Model(&rows).ColumnExpr("t.*").
+	q := s.db.NewSelect().Model(&rows).ColumnExpr("t.*").
 		Join("JOIN im_runs AS r ON r.id=t.im_parent_run_id").
-		Join("JOIN im_accounts AS a ON a.id=r.account_id").
-		Where("a.id=? AND (NOT a.enabled OR NOT a.verified OR a.version<>r.version)", accountID).
-		Where("t.status NOT IN " + taskTerminalSet).Scan(ctx)
+		Where("t.status NOT IN " + taskTerminalSet)
+	if accountID == "" {
+		q = q.Where("r.withheld")
+	} else {
+		q = q.Join("JOIN im_accounts AS a ON a.id=r.account_id").
+			Where("a.id=? AND (r.withheld OR NOT a.enabled OR NOT a.verified OR a.version<>r.version)", accountID)
+	}
+	err := q.Scan(ctx)
 	return rows, err
 }
 

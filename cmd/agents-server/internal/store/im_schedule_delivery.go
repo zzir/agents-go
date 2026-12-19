@@ -44,7 +44,7 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 			return ErrIMConflict
 		}
 		p := &IMPlace{AccountID: a.ID, ChannelID: t.ChannelID, UserID: t.UserID, DM: t.DM, Name: t.TargetName}
-		if _, err := ensurePlace(ctx, tx, p); err != nil {
+		if err := ensurePlace(ctx, tx, p); err != nil {
 			return err
 		}
 		sess, err := createIMSession(ctx, tx, a, p, ClipName(a.Name+" · "+t.TargetName+" · "+t.Name), true)

@@ -80,6 +80,9 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	if err != nil {
 		return nil, err
 	}
+	if row.Withheld {
+		return nil, store.ErrNotFound
+	}
 	if row.AccountID != im.account.ID || row.SessionID != sess.ID || row.SessionGen != sess.Gen ||
 		row.PlaceID != im.place.ID || row.Version != im.account.Version || agentID != im.account.AgentConfigID ||
 		agentID != row.AgentConfigID || workspaceID != sess.WorkspaceID {
@@ -247,7 +250,7 @@ func (r *Runner) injectionID(runID, input string) string {
 	return ""
 }
 
-// CancelIMRun stops work for a disabled or reconfigured account. A paused
+// CancelIMRun stops work that has lost its authorization. A paused
 // run may have no live hub record after a restart.
 func (r *Runner) CancelIMRun(ctx context.Context, runID string) {
 	if r.hub.Cancel(runID) {

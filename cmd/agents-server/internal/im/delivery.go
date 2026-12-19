@@ -124,16 +124,24 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return err
 		}
 	}
-	if p.Root && (p.ScheduleRunID == "" || p.Part != 1 || p.Kind != "reply" || p.ThreadTS != "") {
+	if p.Root && (p.ScheduleRunID == "" || p.Part != 1 || p.ThreadTS != "" || ch.DM != (p.UserID != "") ||
+		(p.Kind != "reply" && (!ch.DM || p.Kind != "disclosure"))) {
 		return store.ErrIMAccess
 	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
+		if errors.Is(err, store.ErrIMDisclosed) {
+			return s.db.Receipt(ctx, p, "cancelled", "", "already disclosed", 0)
+		}
 		return err
 	}
 	var ts string
 	switch {
 	case p.Root:
-		ts, err = c.client.PostRoot(ctx, slack.Root{ChannelID: p.ChannelID, Markdown: p.Text, Ref: p.ID, Mentions: mentions})
+		root := slack.Root{ChannelID: p.ChannelID, Markdown: p.Text, Ref: p.ID, Mentions: mentions}
+		if p.Kind == "disclosure" {
+			root.Disclosure = dmDisclosure
+		}
+		ts, err = c.client.PostRoot(ctx, root)
 	case !ch.DM && (p.Kind == "denied" || p.Kind == "refusal"):
 		err = c.client.Ephemeral(ctx, p.ChannelID, p.ThreadTS, p.UserID, p.Text)
 		if err == nil {
@@ -146,31 +154,51 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	if status == "posted" && ts == "" {
 		status, code = "unknown", "missing receipt"
 	}
+	return s.recordReceipt(ctx, p, status, ts, code, delay)
+}
+
+// A versioned local write is safe to repeat even if the first commit succeeded.
+func (s *Service) recordReceipt(ctx context.Context, p *store.IMOutbound, status, ts, code string, delay time.Duration) error {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := s.db.Receipt(save, p, status, ts, code, delay); err != nil {
+	err := s.db.Receipt(save, p, status, ts, code, delay)
+	if err != nil && !errors.Is(err, store.ErrIMConflict) && save.Err() == nil {
+		logging.Ctx(save).Warn("Retrying IM receipt write", "message_id", p.ID)
+		err = s.db.Receipt(save, p, status, ts, code, delay)
+	}
+	if err != nil {
 		return fmt.Errorf("recording IM receipt: %w", err)
 	}
-	s.changed(save, a.ID, p.SessionID)
+	s.changed(save, p.AccountID, p.SessionID)
 	return nil
+}
+
+// Allow both Slack requests (including the metadata fallback) and the local write to finish.
+func (s *Service) recoverSends(ctx context.Context, now time.Time) {
+	rows, err := s.db.StaleSends(ctx, now.Add(-time.Minute))
+	if err != nil {
+		logging.Ctx(ctx).Warn("IM receipt recovery deferred")
+		return
+	}
+	for i := range rows {
+		p := &rows[i]
+		if err := s.db.Receipt(ctx, p, "unknown", "", "receipt not recorded", 0); err == nil {
+			s.changed(ctx, p.AccountID, p.SessionID)
+		} else if !errors.Is(err, store.ErrIMConflict) {
+			logging.Ctx(ctx).Warn("IM receipt recovery deferred", "message_id", p.ID)
+		}
+	}
 }
 
 // A lost response is never grounds for a retry. Only the pinned installation
 // in the original thread can supply evidence of a successful send.
 func (s *Service) reconcile(ctx context.Context, c *connection, a *store.IMAccount) {
-	rows, err := s.db.Deliveries(ctx, a.ID, "")
+	rows, err := s.db.ReceiptChecks(ctx, a.ID, c.reconcileAfter)
 	if err != nil {
 		return
 	}
-	checked := 0
 	for _, p := range rows {
-		if p.Status != "unknown" || (p.ThreadTS == "" && !p.Root) || p.Kind == "denied" || p.Kind == "refusal" {
-			continue
-		}
-		if checked >= 5 {
-			break
-		}
-		checked++
+		c.reconcileAfter = p.ID
 		var h slack.History
 		if p.Root {
 			h, err = c.client.RootHistory(ctx, p.ChannelID, "")

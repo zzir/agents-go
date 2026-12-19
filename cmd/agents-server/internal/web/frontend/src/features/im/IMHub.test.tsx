@@ -39,6 +39,7 @@ const foreign = {
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
 let others: typeof mine[] = [];
+let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
 const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
 let lostReply = false;
 let longHistory = false;
@@ -48,6 +49,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   const path = url.slice('/api/v1'.length);
   requests.push({ path, method: opts.method, body: opts.body ? JSON.parse(String(opts.body)) : undefined });
   if (path === '/im/accounts') return Response.json({ accounts: [mine, foreign, ...others], encrypted: false });
+  if (path === '/approvals') return Response.json(approvals);
   if (path === '/setting-defs') return Response.json([
     { key: 'im_pause_proactive', kind: 'bool', group: 'im', label: 'Pause proactive messages' },
     { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
@@ -111,6 +113,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock);
   invalidate(/.*/);
   others = [];
+  approvals = [];
   lostReply = false;
   longHistory = false;
   requests.length = 0;
@@ -134,6 +137,28 @@ const input = (el: HTMLInputElement, text: string) => act(async () => {
 });
 
 describe('IM account boundaries', () => {
+  it('reviews unpublished schedules from either tab without opening history or exposing other requests', async () => {
+    approvals = [
+      { session_id: 'hidden', im_schedule_account_id: 'a', tool_name: 'memory_write', run_id: 'r' },
+      { session_id: 'elsewhere', im_schedule_account_id: 'b', tool_name: 'foreign_tool', run_id: 'r2' },
+      { session_id: 'ordinary', tool_name: 'local_tool', run_id: 'r3' },
+    ];
+    await click('Refresh');
+    expect(host.textContent).toContain('Scheduled approvals 1');
+    expect(host.textContent).toContain('memory_write');
+    expect(host.textContent).not.toMatch(/foreign_tool|local_tool/);
+    await click('Review');
+    expect(openSession).toHaveBeenCalledWith('hidden');
+    await act(async () => { root.render(<IMHub tab="im/scheduled" openSession={openSession} />); });
+    expect(buttons('Review')).toHaveLength(1);
+    await click('Review');
+    expect(openSession).toHaveBeenCalledTimes(2);
+    expect(requests.some(r => r.path.includes('/runs') || r.method === 'POST')).toBe(false);
+    approvals = [];
+    await click('Refresh schedules');
+    expect(host.textContent).not.toContain('Scheduled approvals');
+  });
+
   it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from General', async () => {
     expect(host.textContent).toContain('Slack relay limit');
     expect(host.textContent).not.toContain('Ordinary setting');

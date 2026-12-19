@@ -42,7 +42,9 @@ or resolve outstanding work first. Even a description edit can interrupt
 work in progress.
 
 - Send a DM from an allowed member. To continue, reply in the same thread.
-  Each new top-level message starts another topic.
+  Each new top-level message starts another topic. Look for the privacy
+  notice before the first answer. If a schedule starts the DM, its opening
+  message includes the notice. A silent run sends nothing.
 - Mention the bot in the test channel. Mention it again on every follow-up.
   Other messages in that thread can be included as context. Every channel
   member can see replies and approval notices. An attachment is shown by name
@@ -115,10 +117,13 @@ Set **Slack relay limit** to zero to turn off relays.
    request** to check the same execution. A fresh **Run now** starts another
    execution. Manual runs leave the cron clock unchanged.
 
-Check **History** for the result. Before the first post, review approvals
-in the workbench. The first confirmed fragment starts a Slack thread and
+Check **History** for the result. Before the first post, the connection
+owner can open **Scheduled approvals → Review** from either IM tab.
+The first confirmed fragment starts a Slack thread and
 makes the conversation visible. Further fragments go to that thread.
-**Posted** means all fragments have receipts. If the first receipt is
+**Posted** means all fragments have receipts. If the local receipt write
+fails, the workbench retries that write. A send still unresolved after a
+minute moves to **Unknown** on the next queue heartbeat. If the first receipt is
 missing, the connector checks [channel or DM history](https://docs.slack.dev/reference/methods/conversations.history/)
 for the app's delivery reference. Open **Deliveries** to resolve any
 remaining uncertainty. A matching message body alone cannot prove delivery.
@@ -127,8 +132,9 @@ Unpublished conversations expire seven days after resolution.
 Editing or disabling a schedule cancels queued starts. Work already running
 keeps its original destination. After downtime, the clock makes up at most
 one missed tick per enabled schedule. To stop proactive posting site-wide,
-turn on **Pause proactive Slack messages**. New ticks are skipped and
-unsent work stays withheld after the pause ends. Check **History** for
+turn on **Pause proactive Slack messages**. This requests a stop for active
+proactive runs and their tasks, closing associated approvals. New ticks
+are skipped and unsent work stays withheld after the pause ends. Check **History** for
 messages that were already in flight. Members can still ask questions.
 
 ## Manage conversations and delivery

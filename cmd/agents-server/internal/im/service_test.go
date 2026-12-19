@@ -33,6 +33,10 @@ func awaitIM(t *testing.T, ready func() bool) {
 }
 
 func fakeResponse(w http.ResponseWriter, text string) {
+	fakeOutput(w, []any{map[string]any{"type": "message", "id": "m1", "status": "completed", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}})
+}
+
+func fakeOutput(w http.ResponseWriter, output []any) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	send := func(event string, n int, resp any) {
 		raw, _ := json.Marshal(map[string]any{"type": event, "sequence_number": n, "response": resp})
@@ -41,7 +45,7 @@ func fakeResponse(w http.ResponseWriter, text string) {
 	data := map[string]any{"id": "resp_1", "model": "gpt-test", "object": "response", "created_at": 0, "status": "in_progress", "output": []any{}}
 	send("response.created", 0, data)
 	data["status"] = "completed"
-	data["output"] = []any{map[string]any{"type": "message", "id": "m1", "status": "completed", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}}
+	data["output"] = output
 	send("response.completed", 1, data)
 }
 

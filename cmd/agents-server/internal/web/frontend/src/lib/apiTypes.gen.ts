@@ -9370,6 +9370,8 @@ export interface components {
             created_at?: string;
             /** @description ExpiresAt is when the wait ends unanswered; absent when approvals do not expire. */
             expires_at?: string;
+            /** @description IMScheduleAccountID identifies the Slack connection for an unpublished scheduled message. */
+            im_schedule_account_id?: string;
             /** @description Kind is "step" for a workflow step waiting to start, empty for a tool call. */
             kind?: string;
             run_id?: string;

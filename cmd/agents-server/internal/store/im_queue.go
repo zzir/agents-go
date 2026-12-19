@@ -121,22 +121,45 @@ func (s *IMStore) Reject(ctx context.Context, in IMInbound, reason string, notic
 	})
 }
 
-func ensurePlace(ctx context.Context, tx bun.Tx, p *IMPlace) (bool, error) {
+func ensurePlace(ctx context.Context, tx bun.Tx, p *IMPlace) error {
 	var old IMPlace
 	err := tx.NewSelect().Model(&old).Where("account_id=? AND channel_id=?", p.AccountID, p.ChannelID).Scan(ctx)
 	if err == nil {
 		if old.DM != p.DM || (p.DM && old.UserID != p.UserID) {
-			return false, ErrIMAccess
+			return ErrIMAccess
 		}
 		*p = old
-		return false, nil
+		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+		return err
 	}
 	p.ID = NewID()
 	_, err = tx.NewInsert().Model(p).Exec(ctx)
-	return true, err
+	return err
+}
+
+// ErrIMDisclosed retires a standalone retry after another post delivered the notice.
+var ErrIMDisclosed = errors.New("DM disclosure already posted")
+
+// Hold the installation lock. A queued standalone notice has priority over
+// scheduled roots. An uncertain send must be resolved before either can proceed.
+func dmDisclosed(ctx context.Context, tx bun.Tx, account, channel string, waitForNotice bool) (bool, error) {
+	var status string
+	err := tx.NewSelect().Model((*IMOutbound)(nil)).Column("status").
+		Where("account_id=? AND channel_id=? AND kind='disclosure'", account, channel).
+		Where("status IN ('posted','sending','unknown') OR (? AND NOT root AND status='pending')", waitForNotice).
+		OrderExpr("CASE WHEN status='posted' THEN 0 ELSE 1 END").Limit(1).Scan(ctx, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if status != "posted" {
+		return false, ErrIMConflict
+	}
+	return true, nil
 }
 
 func createIMSession(ctx context.Context, tx bun.Tx, a *IMAccount, p *IMPlace, name string, hidden bool) (*Session, error) {
@@ -166,8 +189,15 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 		if err := enterRelay(ctx, tx, a, in); err != nil {
 			return err
 		}
-		first, err := ensurePlace(ctx, tx, p)
-		if err != nil {
+		notify := p.DM && in.Status == "received" && disclosure != ""
+		if notify {
+			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true)
+			if err != nil {
+				return err
+			}
+			notify = !posted
+		}
+		if err := ensurePlace(ctx, tx, p); err != nil {
 			return err
 		}
 		err = tx.NewSelect().Model(&conv).Where("place_id=? AND thread_ts=?", p.ID, in.ThreadTS).Scan(ctx)
@@ -180,13 +210,13 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 			if _, err := tx.NewInsert().Model(&conv).Exec(ctx); err != nil {
 				return err
 			}
-			if first && p.DM && disclosure != "" {
-				if err := insertPost(ctx, tx, &IMOutbound{AccountID: a.ID, SessionID: sess.ID, InboundID: in.ID, ChannelID: p.ChannelID, ThreadTS: in.ThreadTS, UserID: p.UserID, Kind: "disclosure", Text: disclosure}); err != nil {
-					return err
-				}
-			}
 		} else if err != nil {
 			return err
+		}
+		if notify {
+			if err := insertPost(ctx, tx, &IMOutbound{AccountID: a.ID, SessionID: conv.SessionID, InboundID: in.ID, ChannelID: p.ChannelID, ThreadTS: in.ThreadTS, UserID: p.UserID, Kind: "disclosure", Text: disclosure}); err != nil {
+				return err
+			}
 		}
 		in.SessionID = conv.SessionID
 		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='queued'").Set("session_id=?", conv.SessionID).Set("sender_id=?", in.SenderID).Set("generation=?", in.Generation).Set("parent_id=?", in.ParentID).Set("user_id=?", in.UserID).Where("id=? AND status=?", in.ID, in.Status).Exec(ctx)

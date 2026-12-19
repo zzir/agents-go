@@ -314,7 +314,9 @@ timeout is visible.
 waiting on them, across their sessions and those sessions' background tasks,
 oldest first. Each names the session to open (`session_id` — the parent's
 for a task's call) and when it expires. It is read-only and the caller's
-alone, with no `all=true`; a decision is made on the call itself.
+alone, with no `all=true`. A decision is made on the call itself. Pending
+calls before a scheduled Slack post include `im_schedule_account_id` for
+the owning connection. Its unpublished session stays out of session lists.
 
 `POST /sessions/:id/approvals/approve-all` answers one pause in one go: every
 call the session's **own** run is paused on is approved once each and the run
@@ -1163,6 +1165,13 @@ Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
 the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
 decision invalidates the version.
 
+A scheduled DM can carry the privacy notice and the first fragment in
+one post (`root: true`, `kind: "disclosure"`). A standalone DM notice
+uses the same kind with no root flag. An unrecorded send moves from
+`sending` to `unknown` on the first heartbeat after a minute. The
+connector checks the original installation's delivery reference before
+recording a match. An unmatched reference stays open for review.
+
 ### IM approvals and peer requests
 
 An IM tool call that needs approval includes `approval_id`. Include that
@@ -1200,8 +1209,9 @@ deliveries API. A `schedule` run has destination `root`. Its first confirmed
 post exposes the session as a `thread`. Before that, approval is available
 only in the workbench.
 
-Use `im_pause_proactive` to skip new proactive work and withhold outstanding
-posts across resume. Human requests remain available. Scheduled relays
+Use `im_pause_proactive` to skip new proactive work, retire its pending
+approvals and withhold outstanding posts across resume. Human requests
+remain available. Scheduled relays
 require `allow_relay` on the schedule, the sender in the receiver's `peers`
 and `allow_scheduled_peers` on the receiver.
 

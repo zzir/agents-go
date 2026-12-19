@@ -356,6 +356,10 @@ components:
           description: ExpiresAt is when the wait ends unanswered; absent when approvals
             do not expire.
           type: string
+        im_schedule_account_id:
+          description: IMScheduleAccountID identifies the Slack connection for an
+            unpublished scheduled message.
+          type: string
         kind:
           description: Kind is "step" for a workflow step waiting to start, empty
             for a tool call.

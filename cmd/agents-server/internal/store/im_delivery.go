@@ -21,7 +21,7 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 		if err := lockRow(ctx, tx, &current, "id=?", r.ID); err != nil {
 			return err
 		}
-		if current.Status != "paused" || current.Version != a.Version || current.AccountID != a.ID ||
+		if current.Status != "paused" || current.Withheld || current.Version != a.Version || current.AccountID != a.ID ||
 			current.Pause != r.Pause || current.SessionID != r.SessionID || current.SessionGen != r.SessionGen {
 			return ErrNotFound
 		}
@@ -213,6 +213,25 @@ func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutb
 	return rows, err
 }
 
+// StaleSends includes disabled installations so their owners can resolve lost receipts.
+func (s *IMStore) StaleSends(ctx context.Context, before time.Time) ([]IMOutbound, error) {
+	var rows []IMOutbound
+	err := s.db.NewSelect().Model(&rows).Where("status='sending' AND updated_at<?", before.UTC()).Scan(ctx)
+	return rows, err
+}
+
+// ReceiptChecks rotates through unresolved posts independently of the history page.
+func (s *IMStore) ReceiptChecks(ctx context.Context, account, after string) ([]IMOutbound, error) {
+	var rows []IMOutbound
+	q := s.db.NewSelect().Model(&rows).Where("account_id=? AND status='unknown'", account).
+		Where("(root OR thread_ts<>'') AND kind NOT IN ('denied','refusal')")
+	if after != "" {
+		q = q.OrderExpr("CASE WHEN id>? THEN 0 ELSE 1 END", after)
+	}
+	err := q.OrderExpr("id").Limit(5).Scan(ctx)
+	return rows, err
+}
+
 // NextPosts returns at most one unsettled fragment per audience in send order.
 func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error) {
 	var rows []IMOutbound
@@ -253,7 +272,7 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 			}
 		}
 		if p.ScheduleRunID != "" && p.Root {
-			allowed, err := tx.NewSelect().Model((*IMScheduleRun)(nil)).Where("id=? AND first_post_id=? AND run_id=? AND session_id=? AND account_id=? AND channel_id=? AND thread_ts='' AND status='delivering'", p.ScheduleRunID, p.ID, p.RunID, p.SessionID, p.AccountID, p.ChannelID).Exists(ctx)
+			allowed, err := tx.NewSelect().Model((*IMScheduleRun)(nil)).Where("id=? AND first_post_id=? AND run_id=? AND session_id=? AND account_id=? AND channel_id=? AND user_id=? AND thread_ts='' AND status='delivering'", p.ScheduleRunID, p.ID, p.RunID, p.SessionID, p.AccountID, p.ChannelID, p.UserID).Exists(ctx)
 			if err != nil {
 				return err
 			}
@@ -261,7 +280,23 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 				return ErrIMConflict
 			}
 		}
-		res, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version).Exec(ctx)
+		q := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version)
+		if (p.Root && p.UserID != "") || p.Kind == "disclosure" {
+			posted, err := dmDisclosed(ctx, tx, p.AccountID, p.ChannelID, p.Root)
+			if err != nil {
+				return err
+			}
+			if p.Root {
+				p.Kind = "reply"
+				if !posted {
+					p.Kind = "disclosure"
+				}
+				q = q.Set("kind=?", p.Kind)
+			} else if posted {
+				return ErrIMDisclosed
+			}
+		}
+		res, err := q.Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -298,7 +333,11 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 			}
 		}
 		if status == "cancelled" && p.RunID != "" {
-			_, err = tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='cancelled'").Set("version=version+1").Where("run_id=? AND kind=? AND pause=? AND part>? AND status IN ('failed','pending')", p.RunID, p.Kind, p.Pause, p.Part).Exec(ctx)
+			kind := p.Kind
+			if p.Root {
+				kind = "reply"
+			}
+			_, err = tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='cancelled'").Set("version=version+1").Where("run_id=? AND kind=? AND pause=? AND part>? AND status IN ('failed','pending')", p.RunID, kind, p.Pause, p.Part).Exec(ctx)
 		}
 		return err
 	})

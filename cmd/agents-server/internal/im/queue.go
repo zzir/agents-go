@@ -264,6 +264,10 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 	}
 	active := map[string]bool{}
 	for _, r := range open {
+		if r.Withheld {
+			s.runner.CancelIMRun(ctx, r.ID)
+			continue
+		}
 		if r.Destination != "thread" {
 			continue
 		}

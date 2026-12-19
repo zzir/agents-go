@@ -16,6 +16,28 @@ import './im.css';
 
 type Account = ApiSchemas['handler.IMAccount'];
 
+function ScheduledApprovals({ accounts, openSession }: { accounts: Account[]; openSession: (id: string) => void }) {
+  const { data, error, reload } = useApi(api.approvals, [], 'im:approvals');
+  if (error) return <LoadError what="scheduled approvals" error={error} onRetry={reload} />;
+  const names = new Map(accounts.map(a => [a.id, a.name]));
+  const calls = data?.filter(c => c.session_id && c.im_schedule_account_id && names.has(c.im_schedule_account_id));
+  if (!calls?.length) return null;
+  return (
+    <section className="Box">
+      <h3 className="Box-header im-title">Scheduled approvals <Label variant="attention">{calls.length}</Label></h3>
+      {calls.map(c => (
+        <div className="im-account im-line" key={c.run_id + ':' + c.tool_call_id}>
+          <div className="im-main">
+            <strong>{names.get(c.im_schedule_account_id)}</strong> · {c.tool_name}
+            <div className="im-caption">{c.created_at && new Date(c.created_at).toLocaleString()}</div>
+          </div>
+          <Button size="small" onClick={() => openSession(c.session_id!)}>Review</Button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function IMHub({ tab = 'im', onTabChange, openSession }: {
   tab?: IMTab; onTabChange?: (tab: IMTab) => void; openSession: (id: string) => void;
 }) {
@@ -28,6 +50,8 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   const [deliveries, setDeliveries] = useState('');
   const [busy, setBusy] = useState('');
   const confirm = useConfirm();
+  const owned = (data?.accounts || []).filter(a => a.owned);
+  const approvals = !!owned.length && <ScheduledApprovals accounts={owned} openSession={openSession} />;
   const act = async (account: Account, action: 'disable' | 'delete' | 'edit') => {
     const id = account.id!;
     if (action !== 'edit' && !await confirm({
@@ -110,10 +134,11 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
               {editing ? (
                 <IMAccountForm initial={editing} accounts={data?.accounts || []} agents={agents || []} onClose={() => setEditing(null)} />
               ) : data && <>
+                {tab === 'im' && approvals}
                 <div className="im-line">
                   <h2 className="im-heading">IM agents</h2>
                   <div className="im-actions">
-                    <Button leadingVisual={SyncIcon} size="small" disabled={loading} onClick={() => void reload()}>Refresh</Button>
+                    <Button leadingVisual={SyncIcon} size="small" disabled={loading} onClick={() => { invalidate('im:approvals'); void reload(); }}>Refresh</Button>
                     <Button leadingVisual={PlusIcon} variant="primary" size="small" disabled={!!busy} onClick={() => setEditing({})}>New IM agent</Button>
                   </div>
                 </div>
@@ -130,7 +155,10 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
           <div className="hub-content">
             {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
             {loading && !data && <Loading kind="list" />}
-            {data && <IMScheduled accounts={(data.accounts || []).filter(a => a.owned)} openSession={openSession} />}
+            {data && <Stack gap="normal">
+              {tab === 'im/scheduled' && approvals}
+              <IMScheduled accounts={owned} openSession={openSession} />
+            </Stack>}
           </div>
         </div>}
       </div>

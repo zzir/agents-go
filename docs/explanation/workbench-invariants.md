@@ -661,7 +661,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 114. **The installation owner alone reads IM sessions.** Scope lists, search,
      admin views and notifications before disclosure. The pinned team and app,
      location, session generation, run initiator and destination come from
-     server records. A private fork drops the mapping and workspace (§5.125).
+     server records. A private fork drops the mapping and workspace. The
+     first DM includes the disclosure, even for a scheduled post. Only a
+     confirmed delivery satisfies that obligation (§5.125).
 115. **IM restrictions follow the session.** Include local runs, explicit
      steering and approval resumes. No personal memory, standing grants or
      unlisted MCP servers. Workspace mutations require review. A location's
@@ -672,8 +674,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      request keeps its thread position while releasing compute (§5.126).
 117. **Execution and delivery settle separately.** Commit the checked result
      and ordered fragments together. A lost receipt suspends later replies
-     there until verified or explicitly resolved. Delivery never reruns a
-     tool. Local output has no Slack outbox.
+     there until verified or explicitly resolved. Retry the local write
+     under the same version. Move stalled sends to unknown during normal
+     operation. Delivery never reruns a tool. Local output has no Slack outbox.
 118. **A relay preserves its originator.** Only the verified final fragment
      can address peers, only in its channel thread. Recheck the independent
      user grant per recipient. A human timestamp opens a generation once.
@@ -684,9 +687,10 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      authority immediately, independently of the remote edit (§5.128).
 120. **A schedule opens a thread exactly at the first receipt.** Each tick
      or manual request has one execution. Only its first part may open a
-     thread. Commit the receipt, mapping and visibility together. A site
-     pause withholds outstanding proactive work across resume. In-flight
-     requests still need reconciliation (§5.129).
+     thread. Commit the receipt, mapping and visibility together. The owner
+     can review pending approvals before publication. A site pause retires
+     those approvals and withholds outstanding proactive work across resume.
+     In-flight requests still need reconciliation (§5.129).
 121. **IM tasks answer to the original run.** Check the installation's task
      grants, parent generation and destination again on execution, retry,
      approval and wake. Group results by parent run. Only that parent's

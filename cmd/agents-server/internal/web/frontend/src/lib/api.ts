@@ -201,6 +201,7 @@ export const api = {
       delete: (id: string) => request<null>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     },
   },
+  approvals: () => request<S['bridge.PendingCall'][]>('/approvals'),
   sessions: {
     ...crud<S['store.Session']>('/sessions'),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned

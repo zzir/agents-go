@@ -515,7 +515,7 @@ describe('IM socket', () => {
     t.sock().receive(EV.imChanged, { account_id: 'app', session_id: S2 });
     vi.advanceTimersByTime(150);
     const keys = vi.mocked(invalidate).mock.calls.map(args => args[0]);
-    expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
+    expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:approvals', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
     expect(keys.filter(k => k === 'im:accounts')).toHaveLength(1);
     await t.unmount();
   });

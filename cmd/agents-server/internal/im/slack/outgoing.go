@@ -29,7 +29,7 @@ func (c *Client) PostRoot(ctx context.Context, root Root) (string, error) {
 	if strings.TrimSpace(root.Ref) == "" || !destinationID.MatchString(root.ChannelID) {
 		return "", &Error{Code: "invalid_arguments"}
 	}
-	return c.post(ctx, Post{ChannelID: root.ChannelID, Markdown: root.Markdown, Ref: root.Ref, Mentions: root.Mentions})
+	return c.post(ctx, Post{ChannelID: root.ChannelID, Markdown: root.Markdown, Ref: root.Ref, Mentions: root.Mentions, disclosure: root.Disclosure})
 }
 
 var destinationID = regexp.MustCompile(`^[CDG][A-Za-z0-9_-]+$`)
@@ -83,8 +83,17 @@ func (c *Client) post(ctx context.Context, p Post) (string, error) {
 func (p Post) format(args map[string]any, text string) error {
 	control := p.StopToken != "" || p.ApprovalToken != ""
 	switch {
-	case (control && len(p.Mentions) > 0) || (p.StopToken != "" && p.ApprovalToken != ""):
+	case ((control || p.disclosure != "") && len(p.Mentions) > 0) || (p.StopToken != "" && p.ApprovalToken != ""):
 		return &Error{Code: "invalid_arguments"}
+	case p.disclosure != "":
+		// Keep the notice in the same root without displacing a full first fragment.
+		notice := inert(p.disclosure)
+		args["blocks"] = []any{
+			map[string]any{"type": "section", "text": map[string]string{"type": "plain_text", "text": notice}},
+			map[string]string{"type": "markdown", "text": text},
+		}
+		fallback := []rune(notice + "\n\n" + text)
+		args["text"] = string(fallback[:min(len(fallback), 4000)])
 	case control:
 		if utf8.RuneCountInString(text) > 3000 || len(p.StopToken) > 2000 || len(p.ApprovalToken) > 2000 {
 			return &Error{Code: "invalid_blocks"}

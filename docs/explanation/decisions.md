@@ -2701,8 +2701,14 @@ A shared administrator inbox would make direct messages searchable by
 unrelated staff. Mapping members to personal workbench accounts would
 silently import private tools, memory and standing grants into public work.
 
-**Cost accepted.** A designated operator can see DMs. Members must know that
-before use. Changing staff requires a new connection.
+Creating a DM location says nothing about what its member has seen. A
+schedule can create one and stay silent. Use the posted disclosure receipt
+as evidence. Include the notice in a scheduled opening message so a follow-up
+always belongs to the report's thread.
+
+**Cost accepted.** A designated operator can see DMs. Deleting the conversation
+with the disclosure receipt can cause the next DM to repeat the notice.
+Changing staff requires a new connection.
 
 ### 5.126 Track each request and each physical reply
 
@@ -2714,6 +2720,10 @@ ordered outbox entries in the transaction that records the outcome.
 A follow-up inside an existing SDK run could consume two requests and emit
 just one final answer. Replaying a crashed run could repeat a tool side
 effect. Even a lost HTTP response can mean the audience received a message.
+If a local write fails after Slack accepts a post, the same version can
+commit the receipt only once. A periodic check also finds sends left in
+progress after the write budget expires. Rotating the history checks lets
+older posts make progress even when some references are missing.
 
 **Cost accepted.** Uncertainty blocks progress in that thread until verified
 by matching remote metadata or resolved by the owner. Other threads continue.
@@ -2758,6 +2768,9 @@ and makes it visible in one transaction. The last receipt settles delivery.
 The model can ask for approval, stay silent or finish while Slack is offline.
 Publishing on model completion would give people a thread that may never
 exist. A reply can also reach the socket before the post returns.
+The owner's approval inbox therefore lists pending calls independently
+of publication. A site pause closes withheld approvals through the normal
+stop path. Leaving them open would offer a decision that cannot resume.
 
 **Cost accepted.** While an opening receipt is uncertain, unbound replies at
 that location can wait for reconciliation. Pausing proactive posts withholds
