@@ -3,10 +3,10 @@ import { Flash, Heading, PageHeader, Select, Stack, Textarea, TextInput, useConf
 import { FormActions } from '@/components/FormActions';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UnsavedForm } from '@/components/UnsavedForm';
-import { CronField } from '@/features/workflows/CronField';
 import { api, type ApiSchemas } from '@/lib/api';
 import { fc, seg } from '@/lib/form';
 import { invalidate } from '@/lib/hooks';
+import { IMFrequency } from './IMFrequency';
 
 type Schedule = ApiSchemas['handler.IMScheduleView'];
 
@@ -18,7 +18,7 @@ function localTime(instant?: string) {
 
 function draft(t: Schedule) {
   return {
-    name: t.name || '', account_id: t.account_id || '', schedule: t.schedule || '', brief: t.brief || '',
+    name: t.name || '', account_id: t.account_id || '', schedule: t.schedule ?? '0 9 * * *', brief: t.brief || '',
     dm: !!t.dm, target: (t.dm ? t.user_id : t.channel_id) || '', deadline: localTime(t.deadline),
     enabled: !!t.enabled, allow_relay: !t.dm && !!t.allow_relay, silent: !!t.silent,
   };
@@ -86,8 +86,8 @@ export function IMScheduleForm({ accounts, initial, timezone, onClose }: {
         </Stack>
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">Timing</Heading>
-          <CronField timezone={timezone} value={form.schedule} onChange={schedule => set({ schedule })} />
-          {fc('Deadline (optional)', <TextInput type="datetime-local" value={form.deadline} onChange={e => set({ deadline: e.target.value })} />,
+          <IMFrequency timezone={timezone} value={form.schedule} onChange={schedule => set({ schedule })} />
+          {fc('Deadline (optional)', <TextInput block type="datetime-local" value={form.deadline} onChange={e => set({ deadline: e.target.value })} />,
             'In your local time (' + Intl.DateTimeFormat().resolvedOptions().timeZone + '). Runs after the deadline are skipped.')}
         </Stack>
         <Stack as="section" className="im-form-section" gap="normal">

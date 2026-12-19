@@ -102,9 +102,13 @@ Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to
    The bot must already belong to the channel. Anyone in it can read the
    report. Saving a DM [opens the conversation](https://docs.slack.dev/reference/methods/conversations.open/)
    with that member, which requires `im:write`.
-2. Set a schedule and a brief. For example, `CRON_TZ=Asia/Shanghai 0 9 * * 1-5`
+2. Select **Frequency** and write a brief. New schedules default to 09:00
+   daily and start disabled. Hourly schedules run at the selected minute.
+   A monthly schedule skips months without the selected day. Use **Custom
+   cron** for other rules. For example, `CRON_TZ=Asia/Shanghai 0 9 * * 1-5`
    runs at 09:00 on weekdays in Shanghai. Without a zone the clock uses the
-   server's timezone. The optional **Deadline** uses your local time. The
+   server's timezone. A preset retains the zone of an existing rule.
+   The optional **Deadline** uses your local time. The
    server skips new starts once that instant passes.
 3. Select **Skip empty reports** if the agent should stay silent when
    there is nothing to report. Only the exact final answer

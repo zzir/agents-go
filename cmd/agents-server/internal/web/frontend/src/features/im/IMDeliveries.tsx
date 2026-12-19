@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Button, Link, RelativeTime, TextInput, useConfirm } from '@primer/react';
+import { MailIcon } from '@primer/octicons-react';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { LoadError } from '@/components/LoadError';
-import { IMRecordHeader, IMStatusLabel } from './IMControls';
+import { IMEmpty, IMRecordHeader, IMStatusLabel } from './IMControls';
 import { Loading } from '@/components/Loading';
 
 type Delivery = ApiSchemas['store.IMOutbound'];
@@ -79,7 +80,11 @@ export function IMDeliveries({ account, openSession, onBack }: {
         records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload} />
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
-      {!loading && !error && !messages.length && <p className="im-caption">{filter ? 'No matching deliveries on this page.' : 'No deliveries yet.'}</p>}
+      {!loading && !error && !messages.length && (
+        <IMEmpty icon={MailIcon} title={filter ? 'No matching deliveries' : 'No deliveries yet'}>
+          {filter ? 'Choose a different status to see other deliveries on this page.' : 'Slack delivery attempts for this connection will appear here.'}
+        </IMEmpty>
+      )}
       {!!messages.length && <div className="Box">
         {messages.map(m => (
           <div key={m.id} className="Box-row im-account">

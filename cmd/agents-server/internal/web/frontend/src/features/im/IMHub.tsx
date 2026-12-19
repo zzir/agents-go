@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, PageHeader, RelativeTime, SegmentedControl, useConfirm } from '@primer/react';
-import { Blankslate } from '@primer/react/experimental';
 import { ClockIcon, DependabotIcon, GearIcon, PencilIcon, PlusIcon, StopIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
@@ -9,7 +8,7 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
-import { IMMenu, IMPages, IMStatusLabel } from './IMControls';
+import { IMEmpty, IMMenu, IMPages, IMStatusLabel } from './IMControls';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import type { IMTab } from '@/lib/route';
@@ -28,7 +27,7 @@ function ScheduledApprovals({ accounts, openSession }: { accounts: Account[]; op
     <section className="Box">
       <h3 className="Box-header im-title">Scheduled approvals <CounterLabel>{calls.length}</CounterLabel></h3>
       {calls.map(c => (
-        <div className="Box-row im-account im-line" key={c.run_id + ':' + c.tool_call_id}>
+        <div className="Box-row im-account im-line" role="group" aria-label={names.get(c.im_schedule_account_id)} key={c.run_id + ':' + c.tool_call_id}>
           <div className="im-main">
             <strong>{names.get(c.im_schedule_account_id)}</strong> · {c.tool_name}
             <div className="im-caption">{c.created_at && <RelativeTime datetime={c.created_at} />}</div>
@@ -48,8 +47,10 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   useEffect(() => { if (tab === 'im/scheduled') setScheduledMounted(true); }, [tab]);
   const { data, error, loading, reload } = useApi(api.im.overview, [], 'im:accounts');
   const { data: agents, error: agentError, reload: reloadAgents } = useApi(api.agents.list, [], 'agents');
-  const { data: settings } = useApi(api.settings.list, [], 'settings');
-  const pauseNotice = settings?.some(s => s.key === 'im_pause_proactive' && s.value === 'true') && (
+  const { data: settings, error: settingsError, reload: retrySettings } = useApi(api.settings.list, [], 'settings');
+  const pauseNotice = settingsError
+    ? <LoadError what="site-wide pause status" error={settingsError} onRetry={retrySettings} />
+    : settings?.some(s => s.key === 'im_pause_proactive' && s.value === 'true') && (
     <Banner variant="warning" title="Proactive Slack messages are paused site-wide"
       description="Scheduled runs are skipped. To resume future runs, open Site-wide pause settings in Scheduled." />
   );
@@ -97,7 +98,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
     const name = a.owned ? a.name! : 'Another admin’s connection · ' + id.slice(0, 8);
     const details = [agent && agent.name !== name && agent.name, a.queued && `${a.queued} queued`, a.awaiting && `${a.awaiting} awaiting approval`].filter(Boolean);
     return (
-      <div key={id} className="Box-row im-account">
+      <div key={id} className="Box-row im-account" role="group" aria-label={name}>
         <div className="im-line">
           {a.owned && <AgentAvatar avatar={agent?.avatar} name={agent?.name || name} size={32} />}
           <div className="im-main">
@@ -110,7 +111,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
           </div>
           <div className="im-actions">
             {a.owned && (
-              <Button size="small" onClick={() => setDeliveries(id)}>
+              <Button size="small" disabled={!!busy} onClick={() => setDeliveries(id)}>
                 {a.uncertain ? `Verify (${a.uncertain})` : 'Deliveries'}
               </Button>
             )}
@@ -167,9 +168,9 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
                 <PageHeader.Title as="h2">IM agents</PageHeader.Title>
               </PageHeader.TitleArea>
               <PageHeader.Actions>
-                <IconButton size="small" icon={SyncIcon} variant="invisible" aria-label="Refresh" disabled={loading}
+                <IconButton icon={SyncIcon} variant="invisible" aria-label="Refresh" disabled={loading}
                   onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
-                <Button size="small" leadingVisual={PlusIcon} variant="primary" disabled={!!busy} onClick={() => setEditing({})}>New agent</Button>
+                <Button leadingVisual={PlusIcon} variant="primary" disabled={!!busy} onClick={() => setEditing({})}>New agent</Button>
               </PageHeader.Actions>
               <PageHeader.Description>
                 Connection owners manage credentials and memory and can read Slack conversations, including DMs.
@@ -177,13 +178,9 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             </PageHeader>
             {tab === 'im' && !editing && !selected && approvals}
             {!!data.accounts?.length ? <div className="Box">{data.accounts.map(row)}</div> : (
-              <div className="Box">
-                <Blankslate>
-                  <Blankslate.Visual><DependabotIcon size={24} /></Blankslate.Visual>
-                  <Blankslate.Heading>No Slack apps connected</Blankslate.Heading>
-                  <Blankslate.Description>Create an IM agent to generate a Slack app manifest.</Blankslate.Description>
-                </Blankslate>
-              </div>
+              <IMEmpty icon={DependabotIcon} title="No Slack apps connected">
+                Create an IM agent to generate a Slack app manifest.
+              </IMEmpty>
             )}
           </>}
           {/* Native disclosure keeps an unsaved site setting mounted when collapsed. */}
@@ -192,7 +189,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             <SettingsPanel imOnly="agents" />
           </details>
         </IMPages>
-        {scheduledMounted && <IMScheduled hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
+        {scheduledMounted && data && <IMScheduled hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
           approvals={tab === 'im/scheduled' && approvals} notice={<>
             {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
             {loading && !data && <Loading kind="list" />}

@@ -6,8 +6,11 @@ import './im.css';
 export function IMEntry({ onOpen, selected }: { onOpen: () => void; selected: boolean }) {
   const { data, error } = useApi(api.im.overview, [], 'im:accounts');
   const count = (data?.disconnected || 0) + (data?.awaiting || 0) + (data?.uncertain || 0);
-  const info = error ? 'Status unavailable' : data
-    ? `${data.disconnected || 0} disconnected, ${data.awaiting || 0} awaiting approval, ${data.uncertain || 0} deliveries to verify` : '';
+  const info = error ? 'Status unavailable' : [
+    data?.disconnected && `${data.disconnected} disconnected`,
+    data?.awaiting && `${data.awaiting} awaiting approval`,
+    data?.uncertain && `${data.uncertain} to verify`,
+  ].filter(Boolean).join(', ');
   return (
     <Button size="small" variant="invisible" className="im-entry" aria-pressed={selected} onClick={onOpen}
       title={info || 'Slack connections'} aria-label={'IM' + (info ? ' · ' + info : '')}>

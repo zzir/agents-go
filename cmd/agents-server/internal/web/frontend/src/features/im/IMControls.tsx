@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
-import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon } from '@primer/octicons-react';
+import { Blankslate } from '@primer/react/experimental';
+import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon, type Icon } from '@primer/octicons-react';
 
 export function IMMenu({ name, disabled, children }: { name: string; disabled?: boolean; children: ReactNode }) {
   return (
@@ -12,6 +13,18 @@ export function IMMenu({ name, disabled, children }: { name: string; disabled?: 
         <ActionList>{children}</ActionList>
       </ActionMenu.Overlay>
     </ActionMenu>
+  );
+}
+
+export function IMEmpty({ icon: Icon, title, children }: { icon: Icon; title: string; children: ReactNode }) {
+  return (
+    <div className="Box">
+      <Blankslate>
+        <Blankslate.Visual><Icon size={24} /></Blankslate.Visual>
+        <Blankslate.Heading>{title}</Blankslate.Heading>
+        <Blankslate.Description>{children}</Blankslate.Description>
+      </Blankslate>
+    </div>
   );
 }
 
@@ -64,7 +77,7 @@ export function IMRecordHeader({ parent, onBack, title, description, reload, loa
   parent: string; onBack: () => void; title: string; description: ReactNode; reload: () => void;
   loading: boolean; records: { status?: string }[]; status: string; onStatus: (s: string) => void; children?: ReactNode;
 }) {
-  const options = new Set(records.map(r => r.status).filter(Boolean));
+  const options = new Set(records.map(r => r.status).filter((s): s is string => !!s));
   if (status) options.add(status);
   return (
     <>
@@ -80,7 +93,7 @@ export function IMRecordHeader({ parent, onBack, title, description, reload, loa
       {(options.size > 1 || status) && <div>
         <Select size="small" aria-label="Filter this page by status" value={status} onChange={e => onStatus(e.target.value)}>
           <Select.Option value="">All statuses on this page</Select.Option>
-          {[...options].sort().map(s => s && <Select.Option key={s} value={s}>{statusText(s)}</Select.Option>)}
+          {[...options].sort().map(s => <Select.Option key={s} value={s}>{statusText(s)}</Select.Option>)}
         </Select>
       </div>}
     </>

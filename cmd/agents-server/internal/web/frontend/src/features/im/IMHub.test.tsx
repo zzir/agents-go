@@ -7,6 +7,7 @@ import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMReplyNotice, IMSession } from './IMSession';
 import { IMHub } from './IMHub';
 import { IMScheduled } from './IMScheduled';
+import { IMScheduleForm } from './IMScheduleForm';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => true));
 vi.mock('@primer/react', () => {
@@ -50,7 +51,10 @@ const foreign = {
 let others: typeof mine[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
 const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
+let deadline: string | undefined;
 let paused = false;
+let settingsFailed = false;
+let fireDelay: Promise<void> | undefined;
 let lostReply = false;
 let longHistory = false;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -65,11 +69,13 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
     { key: 'other', kind: 'string', group: 'prompt', label: 'Ordinary setting' },
   ]);
+  if (path === '/settings' && settingsFailed) return Response.json({ error: { message: 'Offline' } }, { status: 503 });
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
-    schedule, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
+    { ...schedule, next_fire_at: '2028-04-05T02:00:00Z', deadline }, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
   ]);
   if (path === '/triggers/im/sch/fire') {
+    if (fireDelay) await fireDelay;
     if (lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
     return Response.json({ id: 'execution', status: 'queued' });
   }
@@ -124,7 +130,10 @@ beforeEach(async () => {
   invalidate(/.*/);
   others = [];
   approvals = [];
+  deadline = undefined;
   paused = false;
+  settingsFailed = false;
+  fireDelay = undefined;
   lostReply = false;
   longHistory = false;
   requests.length = 0;
@@ -299,6 +308,15 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('paused site-wide');
   });
 
+  it('exposes a failed pause status refresh even while site settings are collapsed', async () => {
+    settingsFailed = true;
+    await click('Refresh');
+    expect(host.querySelector('.hub-view:not([hidden])')!.textContent).toContain('Could not load site-wide pause status');
+    settingsFailed = false;
+    await click('Refresh');
+    expect(host.textContent).not.toContain('Could not load site-wide pause status');
+  });
+
   it('redacts other admins and offers them only an emergency stop with confirmation', async () => {
     expect(host.textContent).toContain('plain text');
     expect(host.textContent).toContain('Scout');
@@ -399,6 +417,26 @@ describe('IM account boundaries', () => {
 
 describe('Scheduled Slack messages', () => {
   const show = () => act(async () => { root.render(<IMScheduled accounts={[mine]} openSession={openSession} />); });
+  const field = (label: string) => [...host.querySelectorAll<HTMLSelectElement>('.im-form select')]
+    .find(el => el.parentElement?.firstElementChild?.textContent === label)!;
+  const select = (label: string, value: string) => act(async () => {
+    const el = field(label);
+    el.value = value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const time = () => host.querySelector<HTMLInputElement>('input[type=time]')!;
+  const custom = () => host.querySelector<HTMLInputElement>('input[placeholder="0 9 * * 1-5"]')!;
+  it('does not promise a scheduled run at or beyond the deadline', async () => {
+    deadline = '2028-04-05T10:00:00+08:00';
+    await show();
+    expect(host.textContent).toContain('No scheduled run before the deadline');
+    expect(host.textContent).not.toContain('Next run');
+    deadline = '2028-04-05T10:01:00+08:00';
+    await click('Refresh schedules');
+    expect(host.textContent).toContain('Next run');
+    expect(host.textContent).not.toContain('No scheduled run before the deadline');
+  });
+
   it('keeps unsaved changes when switching views and separates the site-wide pause from relay settings', async () => {
     expect(host.textContent).not.toContain('Pause proactive messages');
     await click('Edit');
@@ -430,6 +468,10 @@ describe('Scheduled Slack messages', () => {
     await click('Direct message');
     expect(host.textContent).not.toContain('Allow scheduled relays');
     await fill('U123', 'U1');
+    expect(field('Frequency').value).toBe('daily');
+    expect(time().value).toBe('09:00');
+    expect(toggleFor('Enable schedule').getAttribute('aria-checked')).toBe('false');
+    await select('Frequency', 'custom');
     await fill('0 9 * * 1-5', '@hourly');
     await fill('What should the agent check and report?', 'Report');
     const deadline = '2028-05-20T12:00';
@@ -443,13 +485,60 @@ describe('Scheduled Slack messages', () => {
     });
   });
 
+  it('converts clock presets to five fields and requires a complete time', async () => {
+    await show();
+    await click('Edit');
+    expect(custom().value).toBe('@daily');
+    await select('Frequency', 'weekly');
+    await select('Day of week', '0');
+    await input(time(), '');
+    expect(buttons('Save')[0].disabled).toBe(true);
+    await input(time(), '23:45');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body?.schedule).toBe('45 23 * * 0');
+  });
+
+  it('preserves a preset time and zone through hourly and monthly edits', async () => {
+    await act(async () => { root.render(<IMScheduleForm accounts={[mine]} timezone="Local (CST UTC+08:00)"
+      initial={{ ...schedule, schedule: 'TZ=UTC 15 7 * * 6' }} onClose={vi.fn()} />); });
+    expect(host.textContent).toContain('Schedule zone · UTC');
+    expect(field('Day of week').value).toBe('6');
+    expect(time().value).toBe('07:15');
+    await select('Frequency', 'hourly');
+    expect(field('Minute').value).toBe('15');
+    await select('Minute', '5');
+    await select('Frequency', 'custom');
+    expect(custom().value).toBe('TZ=UTC 5 * * * *');
+    await select('Frequency', 'monthly');
+    expect(time().value).toBe('07:05');
+    await select('Day of month', '31');
+    expect(host.textContent).toContain('Months without this day are skipped');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body?.schedule).toBe('TZ=UTC 5 7 31 * *');
+  });
+
+  it('keeps complex rules and custom edits verbatim across preset changes', async () => {
+    const rule = 'CRON_TZ=Asia/Shanghai  30 9 * * 1-5';
+    await act(async () => { root.render(<IMScheduleForm accounts={[mine]} initial={{ ...schedule, schedule: rule }} onClose={vi.fn()} />); });
+    expect(custom().value).toBe(rule);
+    await select('Frequency', 'monthly');
+    await select('Frequency', 'custom');
+    expect(custom().value).toBe(rule);
+    expect(buttons('Save')[0].disabled).toBe(true);
+    await input(custom(), 'CRON_TZ=UTC @every 90m');
+    await select('Frequency', 'daily');
+    await select('Frequency', 'custom');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body?.schedule).toBe('CRON_TZ=UTC @every 90m');
+  });
+
   it('sends only writable fields and a revision on edit, and confirms versioned deletion', async () => {
     await show();
     await click('Edit');
     await input(host.querySelector<HTMLInputElement>('input[placeholder="Morning update"]')!, 'Updated brief');
     await click('Save');
     const update = requests.find(r => r.method === 'PUT');
-    expect(update?.body).toMatchObject({ name: 'Updated brief', version: 8, channel_id: 'C1', account_id: 'a' });
+    expect(update?.body).toMatchObject({ name: 'Updated brief', version: 8, schedule: '@daily', channel_id: 'C1', account_id: 'a' });
     expect(update?.body).not.toHaveProperty('target_name');
     expect(update?.body).not.toHaveProperty('id');
     confirm.mockResolvedValueOnce(false);
@@ -467,6 +556,7 @@ describe('Scheduled Slack messages', () => {
     expect(host.textContent).toContain('Report number 50');
     expect(host.textContent).not.toContain('Report number 51');
     await click('Older runs');
+    expect(document.activeElement).toBe(host.querySelector('.hub-view:not([hidden])'));
     expect(requests.some(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(50))).toBe(true);
     expect(buttons('Open conversation')).toHaveLength(50);
     expect(host.textContent).toContain('Report number 51');
@@ -481,6 +571,20 @@ describe('Scheduled Slack messages', () => {
     await click('Run now');
     expect(host.textContent).toContain('Report number 50');
     expect(buttons('Newest')).toHaveLength(0);
+  });
+
+  it('does not let a delayed Run now replace an editor opened while it was pending', async () => {
+    await show();
+    let finish!: () => void;
+    fireDelay = new Promise<void>(resolve => { finish = resolve; });
+    await click('Run now');
+    await click('New schedule');
+    await act(async () => { finish(); });
+    expect(host.querySelector('.im-form')).not.toBeNull();
+    await click('Cancel');
+    expect(buttons('History')).toHaveLength(1);
+    expect(buttons('Back to schedules')).toHaveLength(0);
+    expect(requests.filter(r => r.path.endsWith('/fire'))).toHaveLength(1);
   });
 
   it('retries an uncertain manual fire with the original UUID and reviews only its own delivery', async () => {

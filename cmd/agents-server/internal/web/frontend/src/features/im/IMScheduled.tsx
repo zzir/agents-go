@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, CounterLabel, Flash, IconButton, Link, PageHeader, RelativeTime, Stack, useConfirm } from '@primer/react';
-import { Blankslate } from '@primer/react/experimental';
 import { ClockIcon, GearIcon, PencilIcon, PlayIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
@@ -11,7 +10,7 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
-import { IMMenu, IMPages, IMRecordHeader, IMStatusLabel } from './IMControls';
+import { IMEmpty, IMMenu, IMPages, IMRecordHeader, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
 import { IMScheduleForm } from './IMScheduleForm';
 import { useIMHistory } from './IMSession';
@@ -64,10 +63,14 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
   useEffect(() => () => { if (before) invalidate(key); }, [key, before]);
   const [reviewing, setReviewing] = useState('');
   const top = useRef<HTMLDivElement>(null);
-  const page = (cursor: string) => {
-    top.current?.scrollIntoView?.({ block: 'start' });
-    onPage(cursor);
-  };
+  useLayoutEffect(() => {
+    // Pagination remounts this view, including the button that had focus.
+    const pane = top.current?.closest<HTMLElement>('.hub-view');
+    if (pane) {
+      pane.scrollTop = 0;
+      pane.focus({ preventScroll: true });
+    }
+  }, []);
   const runs = !error && data ? data.filter(r => r.schedule_id === id && r.account_id === account.id) : [];
   const next = runs.length > RUNS_PER_PAGE ? runs[RUNS_PER_PAGE - 1].id : undefined;
   const records = runs.slice(0, RUNS_PER_PAGE);
@@ -78,13 +81,15 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
         <IMRecordHeader parent="Back to schedules" onBack={onBack} title="Run history"
           description={<>{account.name} / {schedule.name} · Unpublished conversations expire seven days after resolution.</>}
           records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload}>
-          {before && <Button size="small" onClick={() => page('')}>Newest</Button>}
+          {before && <Button size="small" onClick={() => onPage('')}>Newest</Button>}
         </IMRecordHeader>
         {error && <LoadError what="run history" error={error} onRetry={reload} />}
         {loading && !data && <Loading kind="inline" />}
-        {!error && !loading && !visible.length && <p className="im-caption">
-          {filter ? 'No matching runs on this page.' : before ? 'No older runs.' : 'No runs yet.'}
-        </p>}
+        {!error && !loading && !visible.length && (
+          <IMEmpty icon={ClockIcon} title={filter ? 'No matching runs' : before ? 'No older runs' : 'No runs yet'}>
+            {filter ? 'Choose a different status to see other runs on this page.' : before ? 'Return to the newest runs.' : 'Manual and scheduled runs will appear here.'}
+          </IMEmpty>
+        )}
         {!!visible.length && <div className="Box">
           {visible.map(r => (
             <div key={r.id} className="Box-row im-account">
@@ -120,7 +125,7 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
             </div>
           ))}
         </div>}
-        {next && <div className="im-line"><Button size="small" disabled={loading} onClick={() => page(next)}>Older runs</Button></div>}
+        {next && <div className="im-line"><Button size="small" disabled={loading} onClick={() => onPage(next)}>Older runs</Button></div>}
       </Stack>
     </div>
   );
@@ -131,6 +136,8 @@ function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
 }) {
   const confirm = useConfirm();
   const zone = /^(?:CRON_)?TZ=(\S+)/.exec(t.schedule || '')?.[1] || timezone;
+  // The API reports the next cron tick even if the deadline will skip it.
+  const afterDeadline = t.next_fire_at && t.deadline && Date.parse(t.next_fire_at) >= Date.parse(t.deadline);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // An interrupted reply may hide a committed fire. Replay the same request
@@ -177,13 +184,15 @@ function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
     }
   };
   return (
-    <div className="Box-row im-account">
+    <div className="Box-row im-account" role="group" aria-label={t.name}>
       <div className="im-line">
         <div className="im-main">
           <div className="im-title"><strong>{t.name}</strong><IMStatusLabel status={t.enabled ? 'enabled' : 'disabled'} /></div>
           <div className="im-caption">
             <bdi title={destination(t)}>{destination(t, true)}</bdi>
-            {t.enabled && t.next_fire_at && <time dateTime={t.next_fire_at}>· Next run {formatTime(t.next_fire_at)} local</time>}
+            {t.enabled && t.next_fire_at && (afterDeadline
+              ? <span>· No scheduled run before the deadline</span>
+              : <time dateTime={t.next_fire_at}>· Next run {formatTime(t.next_fire_at)} local</time>)}
             {t.enabled && t.deadline && <time dateTime={t.deadline}>· Deadline {formatTime(t.deadline)} local</time>}
             {t.enabled && zone && <span>· Schedule zone {zone}</span>}
           </div>
@@ -222,8 +231,9 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
 }) {
   const { data: server } = useServerInfo();
   const { data, loading, error, reload } = useApi(api.im.schedules.list, [], 'im:schedules');
-  const [editing, setEditing] = useState<Schedule | null>(null);
-  const [history, setHistory] = useState<{ id: string; before: string }>();
+  const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; before: string }>();
+  const editing = detail && 'editing' in detail ? detail.editing : undefined;
+  const history = detail && 'id' in detail ? detail : undefined;
   const selected = history && data?.find(t => t.id === history.id);
   const owner = selected && accounts.find(a => a.id === selected.account_id);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -238,13 +248,13 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
   }
   return (
     <IMPages hidden={hidden} notice={notice} detail={editing ? (
-      <IMScheduleForm initial={editing} accounts={accounts} timezone={server?.timezone} onClose={() => setEditing(null)} />
+      <IMScheduleForm initial={editing} accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
     ) : history && selected && owner && (
       <ScheduleHistory key={history.id + history.before} schedule={selected} account={owner} before={history.before}
-        onPage={before => setHistory({ id: history.id, before })} onBack={() => setHistory(undefined)} openSession={openSession} />
+        onPage={before => setDetail({ id: history.id, before })} onBack={() => setDetail(undefined)} openSession={openSession} />
     )}>
       <PageHeader className="im-page-header">
-        <PageHeader.TitleArea>
+        <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2">Scheduled<span className="im-wide"> messages</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Actions>
@@ -253,7 +263,7 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
           <IconButton variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
             onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
           <Button leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
-            onClick={() => setEditing({ account_id: ready.length === 1 ? ready[0].id : undefined })}>New schedule</Button>
+            onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
         </PageHeader.Actions>
         <PageHeader.Description>Send recurring Slack messages to channels or individual members.</PageHeader.Description>
       </PageHeader>
@@ -270,17 +280,16 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
             <CounterLabel>{list.length}</CounterLabel>
             {account.status !== 'connected' && <IMStatusLabel status={account.status} />}
           </h3>
-          {list.map(t => <ScheduleRow key={t.id} schedule={t} account={account} timezone={server?.timezone} edit={() => setEditing(t)}
-            showHistory={() => setHistory({ id: t.id!, before: '' })} />)}
+          {/* A slow Run now must not replace a different detail opened while it was in flight. */}
+          {list.map(t => <ScheduleRow key={t.id} schedule={t} account={account} timezone={server?.timezone} edit={() => setDetail({ editing: t })}
+            showHistory={() => setDetail(current => current ?? { id: t.id!, before: '' })} />)}
         </section>;
       })}
-      {data && !error && !accounts.some(a => grouped.has(a.id!)) && <div className="Box">
-        <Blankslate>
-          <Blankslate.Visual><ClockIcon size={24} /></Blankslate.Visual>
-          <Blankslate.Heading>No scheduled messages yet</Blankslate.Heading>
-          <Blankslate.Description>{ready.length ? 'Create a schedule to send a recurring Slack message.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}</Blankslate.Description>
-        </Blankslate>
-      </div>}
+      {data && !error && !accounts.some(a => grouped.has(a.id!)) && (
+        <IMEmpty icon={ClockIcon} title="No scheduled messages yet">
+          {ready.length ? 'Create a schedule to send a recurring Slack message.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}
+        </IMEmpty>
+      )}
     </IMPages>
   );
 }
