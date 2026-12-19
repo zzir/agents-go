@@ -613,6 +613,7 @@ const (
 // PendingToolCall is one tool call awaiting approval, projected from a run's
 // interruptions for the approvals listing.
 type PendingToolCall struct {
+	ApprovalID    string         `json:"approval_id,omitempty"`
 	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
 	ToolCallID    string         `json:"tool_call_id"`
 	ToolName      string         `json:"tool_name"`

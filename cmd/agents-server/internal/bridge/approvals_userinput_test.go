@@ -61,7 +61,7 @@ func TestPersistInterruptionStoresUserInput(t *testing.T) {
 		Interruptions: []*agents.ToolApprovalItem{{ToolName: "shell", CallID: "call-1"}},
 	}
 
-	if err := runner.persistInterruption(result, runID, store.NewID(), "", "", nil); err != nil {
+	if err := runner.persistInterruption(result, runID, store.NewID(), "", "", store.NewID(), nil); err != nil {
 		t.Fatalf("persistInterruption: %v", err)
 	}
 	got, err := approvals.Get(ctx, runID)

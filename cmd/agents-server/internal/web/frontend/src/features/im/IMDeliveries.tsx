@@ -79,6 +79,7 @@ export function IMDeliveries({ accountId, openSession, mayRetry }: { accountId: 
             <IMReceipt message={m} />
             <div className="im-caption">
               {m.created_at && new Date(m.created_at).toLocaleString()} · {m.channel_id} · {m.thread_ts}
+              {m.generation && <span> · Relay request {m.generation}</span>}
               {m.session_id && <Link as="button" type="button" onClick={() => openSession(m.session_id!)}>Open conversation</Link>}
             </div>
           </div>

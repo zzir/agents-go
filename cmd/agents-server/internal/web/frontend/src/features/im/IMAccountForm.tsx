@@ -25,7 +25,7 @@ function draft(a: Account) {
     bot_token: a.bot_token || '', app_token: a.app_token || '',
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
     members: (a.members || []).join(', '), channels: (a.channels || []).join(', '),
-    approvers: (a.approvers || []).join(', '), peers: (a.peers || []).join(', '),
+    approvers: (a.approvers || []).join(', '), peers: a.peers || [],
     mcp_servers: a.mcp_servers || [],
   };
 }
@@ -69,7 +69,7 @@ function Manifest({ name, description }: { name: string; description: string }) 
   );
 }
 
-export function IMAccountForm({ initial, agents, onClose }: { initial: Account; agents: Agent[]; onClose: () => void }) {
+export function IMAccountForm({ initial, accounts, agents, onClose }: { initial: Account; accounts: Account[]; agents: Agent[]; onClose: () => void }) {
   const { me } = useMe();
   const { data: machines, error: machineError, reload: retryMachines } = useApi(() => api.sandboxes.list() as Promise<SandboxLite[]>, [], 'sandboxes');
   const { data: workspaces, mutateData, error: workspaceError, reload: retryWorkspaces } = useApi(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
@@ -86,6 +86,9 @@ export function IMAccountForm({ initial, agents, onClose }: { initial: Account; 
   const memory = !!agent?.memory?.memory_tools || (!!agent?.compaction?.compaction_enabled && ['hybrid', 'reset'].includes(agent.compaction.compaction_mode || ''));
   const servers = (mcp || []).filter(s => s.scope === 'global' && agent?.tools?.includes(s.id!));
   const unavailable = form.mcp_servers.filter(id => !servers.some(s => s.id === id));
+  const peers = accounts.filter(a => a.owned && !!a.id && a.id !== initial.id &&
+    !!initial.team_id && a.team_id === initial.team_id && !!a.bot_user_id);
+  const missingPeers = form.peers.filter(id => !peers.some(p => p.id === id));
   const save = async () => {
     setSaving(true);
     setError('');
@@ -93,7 +96,7 @@ export function IMAccountForm({ initial, agents, onClose }: { initial: Account; 
       const data = {
         ...form, version: initial.version,
         name: form.name.trim(), description: form.description.trim(), app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
-        members: ids(form.members), channels: ids(form.channels), approvers: ids(form.approvers), peers: ids(form.peers),
+        members: ids(form.members), channels: ids(form.channels), approvers: ids(form.approvers),
         concurrency: parseOptionalPositive(form.concurrency, 'Concurrency') || 4,
       };
       await api.im.save(initial.id, data);
@@ -150,12 +153,24 @@ export function IMAccountForm({ initial, agents, onClose }: { initial: Account; 
           {seg('Who can ask', form.access, [['listed', 'Listed members'], ['members', 'All members']], v => set('access', v === 'members' ? 'members' : 'listed'), 'Guests, external users and other bots cannot start a conversation.')}
           {form.access === 'listed' && fc('Member IDs', <TextInput block value={form.members} onChange={e => set('members', e.target.value)} placeholder="U123, U456" />, 'Separate IDs with commas. An empty list allows no one.')}
           {fc('Channel IDs', <TextInput block value={form.channels} onChange={e => set('channels', e.target.value)} placeholder="C123, C456" />, 'Leave empty for all internal channels the bot has joined. All channel members can see replies and approval notices.')}
-          <details>
-            <summary>Prepare approvers and peers</summary>
-            <p className="im-caption">Slack approvals and agent relays are not active yet. Approve calls in the workbench.</p>
-            {fc('Approver member IDs', <TextInput block value={form.approvers} onChange={e => set('approvers', e.target.value)} />)}
-            {fc('Peer connection IDs', <TextInput block value={form.peers} onChange={e => set('peers', e.target.value)} />)}
-          </details>
+          {fc('Approver member IDs', <TextInput block value={form.approvers} onChange={e => set('approvers', e.target.value)} placeholder="U123, U789" />,
+            'These members can approve or reject eligible tool calls in Slack threads they can access. This does not grant permission to ask questions. Sensitive changes stay in the workbench.')}
+        </div>
+        <div className="form-group">
+          <div className="form-group-title">Incoming Slack relays</div>
+          <p className="im-caption">Choose which of your other apps may ask this agent for help in a shared channel. Both apps must be present and the original sender must have access. DMs never relay.</p>
+          {peers.map(p => (
+            <FormControl key={p.id}>
+              <Checkbox checked={form.peers.includes(p.id!)}
+                onChange={e => set('peers', e.target.checked ? [...form.peers, p.id!] : form.peers.filter(id => id !== p.id))} />
+              <FormControl.Label>{p.name}</FormControl.Label>
+              <FormControl.Caption>{p.bot_user_id} · {p.status}</FormControl.Caption>
+            </FormControl>
+          ))}
+          {!peers.length && <p className="im-caption">{initial.team_id
+            ? 'No other apps installed in this Slack workspace.'
+            : 'Connect this app to Slack first to see apps from the same workspace.'}</p>}
+          {!!missingPeers.length && <Button size="small" onClick={() => set('peers', form.peers.filter(id => !missingPeers.includes(id)))}>Remove unavailable peers ({missingPeers.length})</Button>}
         </div>
         <div className="form-group">
           <div className="form-group-title">Team MCP servers</div>

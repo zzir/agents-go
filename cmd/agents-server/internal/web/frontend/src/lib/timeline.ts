@@ -249,6 +249,7 @@ interface CompactionEntry {
 type TimelineEntry = UserEntry | SystemEntry | TurnEntry | CompactionEntry;
 
 interface ToolCallPatch {
+  approval_id?: string;
   memory_preview?: ToolCall['memory_preview'];
   output?: string;
   status?: string | null;
@@ -497,16 +498,19 @@ export function rowKeys(messages: Array<{ role: string; messageId?: string | num
 export function findToolCall(messages: TimelineEntry[], toolCallId: string): ToolCall | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'turn') continue;
-    for (const part of (messages[i] as TurnEntry).parts) {
+    const parts = (messages[i] as TurnEntry).parts;
+    for (let j = parts.length - 1; j >= 0; j--) {
+      const part = parts[j];
       if (part.type !== 'tools') continue;
-      const tc = (part as ToolsPart).toolCalls.find(t => t.tool_call_id === toolCallId);
-      if (tc) return tc;
+      for (let k = part.toolCalls.length - 1; k >= 0; k--) {
+        if (part.toolCalls[k].tool_call_id === toolCallId) return part.toolCalls[k];
+      }
     }
   }
   return null;
 }
 
-export function patchToolCall(messages: TimelineEntry[], toolCallId: string, patch: ToolCallPatch, runId?: string): TimelineEntry[] | null {
+export function patchToolCall(messages: TimelineEntry[], toolCallId: string, patch: ToolCallPatch, runId?: string, approvalId?: string): TimelineEntry[] | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'turn') continue;
     const turnMsg = messages[i] as TurnEntry;
@@ -515,8 +519,15 @@ export function patchToolCall(messages: TimelineEntry[], toolCallId: string, pat
     for (let j = parts.length - 1; j >= 0; j--) {
       if (parts[j].type !== 'tools') continue;
       const tcs = (parts[j] as ToolsPart).toolCalls;
-      const idx = tcs.findIndex(tc => tc.tool_call_id === toolCallId);
-      if (idx >= 0) {
+      for (let idx = tcs.length - 1; idx >= 0; idx--) {
+        const current = tcs[idx];
+        if (current.tool_call_id !== toolCallId || (approvalId && current.approval_id !== approvalId)) continue;
+        // A new pause can carry an undecided call forward, replacing its
+        // version. A completed call with the same tool id is a separate row.
+        if (patch.approval_id && current.status && current.approval_id !== patch.approval_id) return null;
+        // A transient tool announcement must not overwrite an earlier
+        // versioned call while the durable decision is still on its way.
+        if (current.approval_id && patch.tool_name && !patch.approval_id) return messages;
         const newTcs = [...tcs];
         newTcs[idx] = { ...newTcs[idx], ...patch };
         parts[j] = { ...parts[j], toolCalls: newTcs } as ToolsPart;

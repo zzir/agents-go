@@ -348,6 +348,8 @@ components:
       type: object
     bridge.PendingCall:
       properties:
+        approval_id:
+          type: string
         created_at:
           type: string
         expires_at:
@@ -2366,6 +2368,8 @@ components:
           type: string
         error:
           type: string
+        generation:
+          type: string
         id:
           type: string
         inbound_id:
@@ -2422,6 +2426,8 @@ components:
           type: string
         destination:
           type: string
+        generation:
+          type: string
         id:
           type: string
         inbound_id:
@@ -2439,9 +2445,13 @@ components:
           type: string
         original:
           type: string
+        parent_id:
+          type: string
         pause:
           type: integer
         place_id:
+          type: string
+        sender_id:
           type: string
         session_gen:
           type: string
@@ -3408,6 +3418,11 @@ paths:
         name: run_id
         schema:
           type: string
+      - description: Required for an IM session to identify the current pause
+        in: query
+        name: approval_id
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -3468,6 +3483,11 @@ paths:
       - description: Required for an IM session to identify the exact run
         in: query
         name: run_id
+        schema:
+          type: string
+      - description: Required for an IM session to identify the current pause
+        in: query
+        name: approval_id
         schema:
           type: string
       requestBody:

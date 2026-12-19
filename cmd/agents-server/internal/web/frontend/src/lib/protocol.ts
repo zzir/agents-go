@@ -165,6 +165,7 @@ export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', ...ME
 
 // The server's snapshot bound to a pending memory decision.
 export interface MemoryPreview {
+  version?: string;
   path: string;
   destination?: string;
   paths?: string[];
@@ -174,6 +175,7 @@ export interface MemoryPreview {
 }
 
 export interface PendingCall {
+  approval_id?: string;
   tool_call_id: string;
   tool_name: string;
   arguments: string;

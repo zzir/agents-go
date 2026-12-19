@@ -23,7 +23,7 @@ const TerminalPanel = React.lazy(() =>
 );
 import { checkAuth, getToken, api, exchangeCode, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
-import { IM_FORK, mayInject, newInputId, type IMTarget } from '@/lib/im';
+import { IM_FORK, mayInject, newInputId, type IMDecision, type IMTarget } from '@/lib/im';
 import { IMEntry } from '@/features/im/IMEntry';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { UnsavedContext } from '@/lib/unsaved';
@@ -640,25 +640,25 @@ function App() {
     return wsRef.current.send(EV.runCancel, { run_id: runId, mode: graceful ? 'graceful' : '' });
   }, [activeSession, wsRef, sessionRunRef]);
 
-  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch) => {
+  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch, decision?: IMDecision) => {
     if (!activeSession) return;
     updateSS(activeSession, s => {
-      const patched = patchToolCall(s.messages, toolCallId, patch);
+      const patched = patchToolCall(s.messages, toolCallId, patch, decision?.run_id, decision?.approval_id);
       return patched ? { ...s, messages: patched } : s;
     });
   }, [activeSession, updateSS]);
 
-  const handleApprove = useCallback((toolCallId: string, scope?: string, runId?: string) => {
+  const handleApprove = useCallback((toolCallId: string, scope?: string, decision?: IMDecision) => {
     if (!wsRef.current) return;
-    if (imKind && !runId) {
-      toast.error('Missing approval run — refresh before deciding');
+    if (imKind && !decision) {
+      toast.error('Missing approval details — refresh before deciding');
       return;
     }
-    updateToolCall(toolCallId, { status: 'approved' });
-    if (!wsRef.current.send(EV.toolApprove, { tool_call_id: toolCallId, scope, run_id: runId })) {
+    updateToolCall(toolCallId, { status: 'approved' }, decision);
+    if (!wsRef.current.send(EV.toolApprove, { tool_call_id: toolCallId, scope: imKind ? 'once' : scope, ...decision })) {
       // The socket is down: undo the optimistic status so the card stays
       // actionable — a silently dropped approval would strand the paused run.
-      updateToolCall(toolCallId, { status: null });
+      updateToolCall(toolCallId, { status: null }, decision);
       toast.error('Not connected — approval not sent, try again');
     }
   }, [updateToolCall, wsRef, imKind]);
@@ -677,15 +677,15 @@ function App() {
     }
   }, [updateToolCall]);
 
-  const handleReject = useCallback((toolCallId: string, reason?: string, runId?: string) => {
+  const handleReject = useCallback((toolCallId: string, reason?: string, decision?: IMDecision) => {
     if (!wsRef.current) return;
-    if (imKind && !runId) {
-      toast.error('Missing approval run — refresh before deciding');
+    if (imKind && !decision) {
+      toast.error('Missing approval details — refresh before deciding');
       return;
     }
-    updateToolCall(toolCallId, { status: 'rejected' });
-    if (!wsRef.current.send(EV.toolReject, { tool_call_id: toolCallId, reason: reason || undefined, run_id: runId })) {
-      updateToolCall(toolCallId, { status: null });
+    updateToolCall(toolCallId, { status: 'rejected' }, decision);
+    if (!wsRef.current.send(EV.toolReject, { tool_call_id: toolCallId, reason: reason || undefined, ...decision })) {
+      updateToolCall(toolCallId, { status: null }, decision);
       toast.error('Not connected — rejection not sent, try again');
     }
   }, [updateToolCall, wsRef, imKind]);

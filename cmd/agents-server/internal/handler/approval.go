@@ -105,6 +105,9 @@ type approvalResultResp struct {
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
 //	@Param			run_id			query		string		false	"Required for an IM session to identify the exact run"
+//
+//	@Param			approval_id		query		string		false	"Required for an IM session to identify the current pause"
+//
 //	@Param			body			body		approveReq	false	"Optional approval scope"
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"
@@ -130,6 +133,9 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
 //	@Param			run_id			query		string		false	"Required for an IM session to identify the exact run"
+//
+//	@Param			approval_id		query		string		false	"Required for an IM session to identify the current pause"
+//
 //	@Param			body			body		rejectReq	false	"Optional rejection reason"
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"

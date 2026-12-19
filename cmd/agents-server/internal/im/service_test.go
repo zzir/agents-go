@@ -63,6 +63,10 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			t.Error("private data or background tools reached Slack")
 		}
 		modelCalls.Add(1)
+		if strings.Contains(string(b), "dispatch-peer") {
+			fakeResponse(w, "@bot2 please check this")
+			return
+		}
 		fakeResponse(w, "done")
 	}))
 	defer model.Close()
@@ -77,6 +81,9 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	var accounts []store.IMAccount
 	for _, id := range []string{"1", "2"} {
 		a := store.IMAccount{OwnerID: store.LocalUserID, Name: "bot" + id, AgentConfigID: agent.ID, Enabled: true, BotToken: "bot" + id, AppToken: "app" + id, Members: store.StringList{"U1"}}
+		if id == "2" {
+			a.Peers = store.StringList{accounts[0].ID}
+		}
 		if err := st.IM.SaveAccount(ctx, &a, "********"); err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +115,15 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if body["thread_ts"] != "100.001" || body["channel"] != "C" || body["markdown_text"] != "done" {
+			if strings.Contains(fmt.Sprint(body["blocks"]), "<@UB2>") && id == "1" {
+				// Simulate Slack delivering the mention before the sender gets a receipt.
+				for range 2 {
+					in := &store.IMInbound{AccountID: accounts[1].ID, Version: 1, EventType: "message", TS: "101.005", ThreadTS: "100.001", ChannelID: "C", BotID: "B1", BotUser: "UB1", BotAppID: "A1", Text: "untrusted forwarded body"}
+					if err := st.IM.Receive(ctx, in); err != nil {
+						t.Error(err)
+					}
+				}
+			} else if body["thread_ts"] != "100.001" || body["channel"] != "C" || body["markdown_text"] != "done" {
 				t.Errorf("wrong delivery: %v", body)
 			}
 			n := posts.Add(1)
@@ -175,6 +190,24 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		if err != nil || len(runs) != 2 || !strings.Contains(runs[0].Input, "&lt;/external&gt;") || runs[1].Input == runs[0].Input {
 			t.Fatal(runs, err)
 		}
+	}
+	in := &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "100.004", ThreadTS: "100.001", ChannelID: "C", UserID: "U1", Text: "dispatch-peer"}
+	if err := st.IM.Receive(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wake(in.AccountID)
+	awaitIM(t, func() bool { svc.Wake(accounts[1].ID); return posts.Load() >= 6 })
+	if modelCalls.Load() != 6 {
+		t.Fatal("duplicate peer execution", modelCalls.Load())
+	}
+	rows, _ := st.IM.Deliveries(ctx, accounts[1].ID, "")
+	got, err := st.IM.GetRun(ctx, rows[0].RunID)
+	if err != nil || got.Initiator != "U1" || got.Source != "peer" || got.SenderID != accounts[0].ID || got.ParentID == "" || got.Generation != in.TS || !strings.Contains(got.Input, "please check this") || strings.Contains(got.Input, "untrusted forwarded body") {
+		t.Fatal(got, err)
+	}
+	g, err := st.IM.Relay(ctx, "T", "C", in.ThreadTS)
+	if err != nil || g.Hops != 1 {
+		t.Fatal(g, err)
 	}
 }
 

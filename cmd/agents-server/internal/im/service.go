@@ -48,6 +48,7 @@ func New(r *bridge.Runner, baseURL string) *Service {
 	}
 	s := &Service{runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
 	r.IMOutcome = s.outcome
+	r.IMStop = s.stopRelay
 	r.IMCheck = s.checkRun
 	return s
 }
@@ -251,10 +252,12 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 	}()
 	err := socket.Serve(ctx, func(ctx context.Context, e slack.Event) error {
 		ts := e.TS
-		if e.Type != "message" {
+		if e.Type == "action" {
+			ts = e.Type + ":" + e.EventID
+		} else if e.Type != "message" {
 			ts = e.Type + ":" + e.EventTS
 		}
-		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
+		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, BotID: e.BotID, BotUser: e.BotUser, BotAppID: e.BotAppID, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
 		if err := s.db.Receive(ctx, in); err != nil {
 			return err
 		}
@@ -277,6 +280,26 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 	s.mu.RUnlock()
 	if !connected {
 		return store.ErrIMAccess
+	}
+	if r.Source == "peer" {
+		g, err := s.db.Relay(ctx, a.TeamID, r.ChannelID, r.ThreadTS)
+		if err != nil {
+			return err
+		}
+		if g.Stopped || g.Generation != r.Generation {
+			return store.ErrIMAccess
+		}
+		parent, err := s.db.GetRun(ctx, r.ParentID)
+		if err != nil {
+			return err
+		}
+		b, err := s.db.CheckAccount(ctx, r.SenderID, parent.Version)
+		if err != nil {
+			return err
+		}
+		if !permitsPeer(b, a, r.ChannelID, r.Initiator) || s.connected(b) == nil || parent.Initiator != r.Initiator || parent.Generation != r.Generation || parent.AccountID != b.ID {
+			return store.ErrIMAccess
+		}
 	}
 	_, _, err = authorize(ctx, c.client, a, r.ChannelID, r.Initiator)
 	return err

@@ -32,10 +32,13 @@ function RunHistory({ history }: { history: IMHistory }) {
       {history.runs?.map(r => (
         <details key={r.id}>
           <summary>
-            <strong>{r.source === 'slack' ? 'Slack' : 'Workbench'}</strong> · {r.initiator} → {r.destination === 'thread' ? 'Slack thread' : 'Workbench only'} · {r.status}
+            <strong>{r.source === 'peer' ? 'Slack relay' : r.source === 'slack' ? 'Slack' : 'Workbench'}</strong> · {r.initiator} → {r.destination === 'thread' ? 'Slack thread' : 'Workbench only'} · {r.status}
             {r.created_at && ' · ' + new Date(r.created_at).toLocaleString()}
           </summary>
           <div>Run <code>{r.id}</code>{r.pause ? ' · pauses ' + r.pause : ''}</div>
+          {r.sender_id && <div>Sending connection <code>{r.sender_id}</code></div>}
+          {r.parent_id && <div>Parent run <code>{r.parent_id}</code></div>}
+          {r.generation && <div>Relay started by <code>{r.generation}</code></div>}
           <div className="im-original">{r.original}</div>
           {r.injections?.map(i => (
             <div key={i.id}>Workbench · {i.initiator} · {i.queue} requested<div className="im-original">{i.original}</div></div>

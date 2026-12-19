@@ -16,6 +16,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (e *StaleApprovalAttemptError) Error() string {
 
 // persistInterruption writes an interrupted run's SDK state and pending calls
 // BEFORE the pause is announced; a failure fails the segment instead.
-func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string, reviews memoryReviews) error {
+func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID, approvalID string, reviews memoryReviews) error {
 	if res.State == nil {
 		return errors.New("the paused run carries no state to resume from")
 	}
@@ -65,6 +66,7 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 	calls := make([]store.PendingToolCall, 0, len(res.Interruptions))
 	for _, item := range res.Interruptions {
 		calls = append(calls, store.PendingToolCall{
+			ApprovalID:    approvalID,
 			MemoryPreview: reviews.preview(item.CallID),
 			ToolCallID:    item.CallID,
 			ToolName:      item.ToolName,
@@ -207,6 +209,20 @@ func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve
 // ResolveOwnedCall keeps the exact row that passed the caller's ownership
 // check. A repeated tool id elsewhere cannot redirect this decision.
 func (r *Runner) ResolveOwnedCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
+	return r.resolveCall(ctx, pending, call, approve, scope, reason, nil, onDone)
+}
+
+// ResolveSlackCall accepts only a button action corroborated by its durable
+// receipt. The clicker never becomes the resumed run's initiator.
+func (r *Runner) ResolveSlackCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, in *store.IMInbound, approve bool) error {
+	if in == nil || pending.Kind != "" {
+		return store.ErrIMAccess
+	}
+	_, _, err := r.resolveCall(ctx, pending, call, approve, ApprovalOnce, "", in, nil)
+	return err
+}
+
+func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, click *store.IMInbound, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
 	toolCallID := call.ToolCallID
 	if approve && memoryMutation(call.ToolName) && (call.MemoryPreview == nil || call.MemoryPreview.Error != "") {
 		return "", pending.SessionID, errors.New("this memory proposal cannot be applied. Reject it and ask for a fresh proposal")
@@ -217,7 +233,7 @@ func (r *Runner) ResolveOwnedCall(ctx context.Context, pending *store.PendingApp
 		return runID, pending.SessionID, err
 	}
 	var item *agents.ToolApprovalItem
-	d := approvalDecision{scope: scope, apply: func(state *agents.RunState) error {
+	d := approvalDecision{scope: scope, im: store.IMDecision{Pending: pending, Call: *call, Approve: approve, Click: click}, apply: func(state *agents.RunState) error {
 		if item = findApprovalItem(state, toolCallID); item == nil {
 			return fmt.Errorf("tool call %s not found in run state", toolCallID)
 		}
@@ -285,6 +301,7 @@ func (r *Runner) ApproveAll(ctx context.Context, sessionID string, onDone func(*
 // decides the calls (before anything is claimed), trust writes standing trust
 // after the claim.
 type approvalDecision struct {
+	im    store.IMDecision
 	scope ApprovalScope
 	batch bool
 	apply func(state *agents.RunState) error
@@ -323,6 +340,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return "", err
 	}
 	var im *imExecution
+	if !sess.IsIM() && d.im.Click != nil {
+		return "", store.ErrIMAccess
+	}
 	if sess.IsIM() {
 		if d.batch || d.scope != ApprovalOnce && d.scope != "" || taskMeta != nil {
 			return "", ErrIMBinding
@@ -331,6 +351,13 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		im, err = r.execution(ctx, sess, pending.RunID, pending.AgentConfigID, pending.WorkspaceID)
 		if err != nil {
 			return "", err
+		}
+		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
+			d.im.ExpiresAt = pending.CreatedAt.Add(time.Duration(ttl) * time.Minute)
+			if !time.Now().Before(d.im.ExpiresAt) {
+				r.abandonApproval(mctx, pending, "expired")
+				return "", store.ErrNotFound
+			}
 		}
 		if im.run.Status != "paused" {
 			return "", store.ErrIMConflict
@@ -396,8 +423,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		case store.ClaimTaskNotPaused:
 			return "", r.notPausedError(mctx, taskMeta.TaskID, pending.RunID)
 		}
-	} else if err := r.Deps.PendingApprovals.Claim(mctx, pending); err != nil {
-		return "", fmt.Errorf("claiming pending approval: %w", err)
+	} else if im == nil {
+		if err := r.Deps.PendingApprovals.Claim(mctx, pending); err != nil {
+			return "", fmt.Errorf("claiming pending approval: %w", err)
+		}
 	}
 
 	// The continuation reopens the SAME run id; verify runs after the run
@@ -409,7 +438,8 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			}
 		}
 		if im != nil {
-			return r.Deps.IM.Resume(mctx, im.run)
+			// The pending row, card and run are claimed in the same transaction.
+			return r.Deps.IM.Resume(mctx, im.run, d.im)
 		}
 		// Standing trust is written after the claim held and before the launch.
 		if d.trust != nil {
@@ -434,7 +464,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			if _, perr := r.Deps.Tasks.Pause(mctx, taskMeta.TaskID, pending.RunID, nil, pending); perr != nil {
 				logging.Ctx(ctx).Error("restoring the paused task after a failed resume", "error", perr, "task_id", taskMeta.TaskID)
 			}
-		} else {
+		} else if im == nil {
 			r.restorePendingApproval(mctx, pending)
 		}
 		return "", err

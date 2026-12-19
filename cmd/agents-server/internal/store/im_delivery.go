@@ -8,13 +8,47 @@ import (
 )
 
 // Resume validates the exact approval generation before reopening a paused run.
-func (s *IMStore) Resume(ctx context.Context, r *IMRun) error {
+func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		a, err := lockInstallation(ctx, tx, r.AccountID, r.Version)
 		if err != nil {
 			return err
 		}
 		if err := a.checkReferences(ctx, tx); err != nil {
+			return err
+		}
+		var current IMRun
+		if err := lockRow(ctx, tx, &current, "id=?", r.ID); err != nil {
+			return err
+		}
+		if current.Status != "paused" || current.Version != a.Version || current.AccountID != a.ID ||
+			current.Pause != r.Pause || current.SessionID != r.SessionID || current.SessionGen != r.SessionGen {
+			return ErrNotFound
+		}
+		if err := checkRelay(ctx, tx, a, &current); err != nil {
+			return err
+		}
+		var sess Session
+		if err := shareRow(ctx, tx, &sess, "id=?", current.SessionID); err != nil {
+			return err
+		}
+		if !sess.IsIM() || sess.Gen != current.SessionGen || sess.OwnerID != a.OwnerID ||
+			sess.IMAccountID != a.ID || sess.IMPlaceID != current.PlaceID || current.AgentConfigID != a.AgentConfigID {
+			return ErrIMAccess
+		}
+		if current.Destination != "local" {
+			n, err := tx.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND destination<>'local' AND status='running'", a.ID).Count(ctx)
+			if err != nil {
+				return err
+			}
+			if n >= a.Concurrency {
+				return ErrIMConflict
+			}
+		}
+		if err := claimDecision(ctx, tx, a, &current, decision); err != nil {
+			return err
+		}
+		if err := retireApprovals(ctx, tx, r.ID, "replaced"); err != nil {
 			return err
 		}
 		if err := cancelNotices(ctx, tx, r.ID); err != nil {
@@ -71,9 +105,18 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 		if err := lockRow(ctx, tx, &r, "id=?", runID); err != nil {
 			return err
 		}
+		cardStatus := status
+		if status == "expired" {
+			status = "cancelled"
+		}
 		endPause := r.Status == "paused" && (status == "cancelled" || status == "interrupted")
 		if r.Status != "running" && !endPause {
 			return nil
+		}
+		if endPause {
+			if err := retireApprovals(ctx, tx, r.ID, cardStatus); err != nil {
+				return err
+			}
 		}
 		if err := cancelNotices(ctx, tx, r.ID); err != nil {
 			return err
@@ -111,8 +154,12 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 		for i := range posts {
 			p := &posts[i]
 			p.AccountID, p.UserID, p.RunID, p.SessionID, p.InboundID = r.AccountID, r.Initiator, r.ID, r.SessionID, r.InboundID
+			p.Generation = r.Generation
 			p.ChannelID, p.ThreadTS, p.Pause = r.ChannelID, r.ThreadTS, r.Pause
 			if err := insertPost(ctx, tx, p); err != nil {
+				return err
+			}
+			if err := insertApproval(ctx, tx, &r, p); err != nil {
 				return err
 			}
 		}
@@ -179,7 +226,7 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 		if _, err := lockInstallation(ctx, tx, p.AccountID, config); err != nil {
 			return err
 		}
-		res, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version).Exec(ctx)
+		res, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -298,7 +345,7 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := checkIMIdle(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
-	for _, model := range []any{(*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
+	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
 		if _, err := tx.NewDelete().Model(model).Where("session_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
@@ -333,7 +380,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
-		for _, model := range []any{(*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		for _, model := range []any{(*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

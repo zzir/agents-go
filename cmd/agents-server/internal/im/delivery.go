@@ -27,12 +27,12 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 	status, kind, text := "completed", "reply", out.FinalText
 	switch {
 	case out.Interrupted:
-		status, kind, text = "paused", "approval", "Waiting for the workbench owner to review a tool request."
-		if s.baseURL != "" {
-			text += " " + s.baseURL + "/#/session/" + r.SessionID
-		}
+		status, kind, text = "paused", "approval", "Waiting for approval."
 	case out.Cancelled:
 		status, kind, text = "cancelled", "stopped", "Stopped."
+		if out.CancelReason == "expired" {
+			status, text = "expired", "The approval request expired."
+		}
 		if s.ctx != nil && s.ctx.Err() != nil {
 			status, kind, text = "interrupted", "error", "Interrupted during shutdown. Check for side effects before trying again. Reference "+out.RunID
 		}
@@ -42,7 +42,13 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 		text = "The run completed without a text reply. Reference " + out.RunID
 	}
 	var posts []store.IMOutbound
-	if r.Destination != "local" {
+	if r.Destination == "thread" && status == "paused" {
+		posts, err = s.approvalPosts(ctx, r)
+		if err != nil {
+			logging.Ctx(ctx).Warn("IM approval notice unavailable", "run_id", r.ID)
+			posts = []store.IMOutbound{{Kind: kind, Text: "Waiting for workbench approval."}}
+		}
+	} else if r.Destination != "local" {
 		parts := slack.Split(text)
 		for i, part := range parts {
 			posts = append(posts, store.IMOutbound{Kind: kind, Text: part, Part: i + 1, Parts: len(parts)})
@@ -66,10 +72,20 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		}
 		return s.db.Receipt(ctx, p, "failed", "", "access unavailable", 0)
 	}
+	var mentions []string
 	if p.RunID != "" {
 		r, err := s.db.GetRun(ctx, p.RunID)
 		if err != nil {
 			return err
+		}
+		if p.Kind == "stopped" && r.Generation != "" {
+			g, err := s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
+			if err == nil && g.Generation == r.Generation && g.Stopped && g.StopRunID != r.ID {
+				return s.db.Receipt(ctx, p, "cancelled", "", "stop already acknowledged", 0)
+			}
+		}
+		if !ch.DM {
+			mentions = s.postMentions(ctx, a, r, p)
 		}
 		if r.Version != a.Version && p.Error != "manual" {
 			return s.db.Receipt(ctx, p, "failed", "", "configuration changed", 0)
@@ -81,6 +97,13 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
 		return err
 	}
+	var button string
+	if p.Kind == "approval" {
+		button, err = s.db.ApprovalToken(ctx, p)
+		if err != nil {
+			return err
+		}
+	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		return err
 	}
@@ -91,7 +114,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			ts = "ephemeral"
 		}
 	} else {
-		ts, err = c.client.Post(ctx, slack.Post{ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: p.Text, Ref: p.ID, StopToken: p.StopToken})
+		ts, err = c.client.Post(ctx, slack.Post{ApprovalToken: button, Mentions: mentions, ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: p.Text, Ref: p.ID, StopToken: p.StopToken})
 	}
 	status, code, delay := deliveryResult(err, p.Attempts)
 	if status == "posted" && ts == "" {

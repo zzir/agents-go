@@ -366,7 +366,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
               <IconButton
                 icon={SquareCircleIcon}
                 variant="invisible"
-                aria-label="Stop now (Shift-click to finish the current turn first)"
+                aria-label={joinSlack ? 'Stop this run and its Slack relays' : 'Stop now (Shift-click to finish the current turn first)'}
                 onClick={(e) => { e.preventDefault(); onCancel(e.shiftKey); }}
                 style={{ color: 'var(--fgColor-danger)' }}
               />
@@ -380,7 +380,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
                   <ActionList>
                     <ActionList.Item variant="danger" onSelect={() => onCancel(false)}>
                       Stop now
-                      <ActionList.Description variant="block">Cancels the run where it is.</ActionList.Description>
+                      <ActionList.Description variant="block">{joinSlack ? 'Cancels this run and its Slack relays.' : 'Cancels the run where it is.'}</ActionList.Description>
                     </ActionList.Item>
                     <ActionList.Item onSelect={() => onCancel(true)}>
                       Finish this turn, then stop

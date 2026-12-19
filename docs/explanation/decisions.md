@@ -2719,3 +2719,31 @@ effect. Even a lost HTTP response can mean the audience received a message.
 by matching remote metadata or resolved by the owner. Other threads continue.
 
 Rules in workbench invariants 114–117.
+
+### 5.127 Relay authority travels with the posted request
+
+**Decision.** Resolve a peer event through the sender's last posted fragment,
+including the addressed recipient, original human and generation. Count a
+hop at admission under the shared thread row. Only a newer human message
+can reopen the relay budget. Never trigger a local second copy.
+
+The most recent speaker can change while an earlier model is thinking.
+Using that speaker as the caller would let the first person borrow the
+second person's access. A limit on each bot would multiply with fan-out.
+
+**Cost accepted.** An early event waits for the sender's receipt. A stale
+generation can lose the opportunity to notify another assistant.
+
+### 5.128 Bind an approval to a single interruption
+
+**Decision.** Workbench decisions name the run, call and public approval
+version. Slack receives an independent random button reference. Confirm the
+actor, installation, audience and posted card on every click. Claim the
+pending decision before resuming any work, even for a single-use grant.
+
+Model call IDs may recur across runs and across pauses. A stale button could
+otherwise approve a new operation. Keeping one copy of the pending SDK state
+also gives expiry and the two interfaces the same authority.
+
+**Cost accepted.** Older clients need a refresh before deciding an IM call.
+The thread can show a stale button until Slack acknowledges its update.

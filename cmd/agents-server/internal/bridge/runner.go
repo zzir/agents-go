@@ -29,6 +29,7 @@ type EventSink func(env *protocol.Envelope)
 type Runner struct {
 	// IMCheck verifies current Slack access before a public run resumes.
 	IMCheck func(context.Context, *store.IMRun) error
+	IMStop  func(context.Context, string)
 	// IMOutcome persists segment outcomes before releasing the session.
 	IMOutcome func(*RunOutcome)
 	db        *bun.DB
@@ -640,7 +641,8 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConf
 		if err != nil {
 			return nil, err
 		}
-		if err := r.persistInterruption(res, runID, sessionID, agentConfigID, workspaceID, reviews); err != nil {
+		approvalID := store.NewID()
+		if err := r.persistInterruption(res, runID, sessionID, agentConfigID, workspaceID, approvalID, reviews); err != nil {
 			return nil, fmt.Errorf("recording the pending approval: %w", err)
 		}
 		for _, item := range res.Interruptions {
@@ -649,6 +651,7 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConf
 				preview, _ = json.Marshal(p)
 			}
 			sendEvent(protocol.EventRunToolCall, protocol.RunToolCall{
+				ApprovalID:    approvalID,
 				RunID:         runID,
 				ToolCallID:    item.CallID,
 				ToolName:      item.ToolName,
@@ -671,6 +674,9 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConf
 // StopRunAfterTurn asks the in-flight run to stop after its current turn; a
 // run with no live stop hook (between turns, paused) takes CancelRun's path.
 func (r *Runner) StopRunAfterTurn(runID string) {
+	if r.IMStop != nil {
+		r.IMStop(r.hub.rootCtx, runID)
+	}
 	if !r.hub.StopAfterTurn(runID) {
 		r.CancelRun(runID)
 	}
@@ -679,6 +685,9 @@ func (r *Runner) StopRunAfterTurn(runID string) {
 // CancelRun cancels the in-flight run with the given run id; a chat run
 // paused for approval is abandoned (abandonApproval), a task's is its task's to stop.
 func (r *Runner) CancelRun(runID string) {
+	if r.IMStop != nil {
+		r.IMStop(r.hub.rootCtx, runID)
+	}
 	if info, ok := r.hub.Info(runID); ok && info.Status == RunInterrupted && info.Task == nil {
 		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
 			r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)

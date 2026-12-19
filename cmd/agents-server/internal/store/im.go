@@ -69,6 +69,13 @@ type IMInbound struct {
 	ID          string `bun:"id,pk,type:uuid" json:"id"`
 	AccountID   string `bun:"account_id,type:uuid,nullzero" json:"account_id"`
 	Version     int    `bun:"version" json:"version"`
+	BotID       string `bun:"bot_id"`
+	BotUser     string
+	BotAppID    string `bun:"bot_app_id"`
+	SenderID    string `bun:"sender_id"`
+	Generation  string
+	ParentID    string `bun:"parent_id"`
+	RelayLimit  int    `bun:"-"`
 	EventType   string
 	ActionID    string
 	ActionValue string
@@ -100,6 +107,9 @@ type IMRun struct {
 	PlaceID       string       `bun:"place_id,type:uuid,nullzero" json:"place_id"`
 	AgentConfigID string       `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
 	InboundID     string       `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
+	Generation    string       `json:"generation,omitempty"`
+	ParentID      string       `bun:"parent_id" json:"parent_id,omitempty"`
+	SenderID      string       `bun:"sender_id" json:"sender_id,omitempty"`
 	Source        string       `bun:"source" json:"source"`
 	Initiator     string       `bun:"initiator" json:"initiator"`
 	Destination   string       `bun:"destination" json:"destination"`
@@ -123,26 +133,30 @@ type IMRun struct {
 type IMOutbound struct {
 	bun.BaseModel `bun:"table:im_outbound,alias:im_outbound"`
 
-	ID        string    `bun:"id,pk,type:uuid" json:"id"`
-	AccountID string    `bun:"account_id,type:uuid,nullzero" json:"account_id"`
-	RunID     string    `bun:"run_id,type:uuid,nullzero" json:"run_id"`
-	InboundID string    `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
-	SessionID string    `bun:"session_id,type:uuid,nullzero" json:"session_id"`
-	Version   int       `bun:"version" json:"version"`
-	ChannelID string    `bun:"channel_id" json:"channel_id"`
-	ThreadTS  string    `bun:"thread_ts" json:"thread_ts"`
-	PostedTS  string    `bun:"posted_ts" json:"posted_ts"`
-	Kind      string    `bun:"kind" json:"kind"`
-	Status    string    `bun:"status" json:"status"`
-	Error     string    `bun:"error" json:"error"`
-	Part      int       `bun:"part" json:"part"`
-	Parts     int       `bun:"parts" json:"parts"`
-	Pause     int       `bun:"pause" json:"pause"`
-	Attempts  int       `bun:"attempts" json:"attempts"`
-	Text      string    `bun:"text" json:"-"`
-	UserID    string    `bun:"user_id" json:"-"`
-	StopToken string    `bun:"stop_token" json:"-"`
-	RetryAt   time.Time `bun:"retry_at" json:"retry_at"`
-	CreatedAt time.Time `bun:"created_at" json:"created_at"`
-	UpdatedAt time.Time `bun:"updated_at" json:"updated_at"`
+	// Approval is written alongside this post, never exposed in delivery history.
+	Approval   *IMApproval `bun:"-" json:"-"`
+	ID         string      `bun:"id,pk,type:uuid" json:"id"`
+	AccountID  string      `bun:"account_id,type:uuid,nullzero" json:"account_id"`
+	RunID      string      `bun:"run_id,type:uuid,nullzero" json:"run_id"`
+	InboundID  string      `bun:"inbound_id,type:uuid,nullzero" json:"inbound_id"`
+	SessionID  string      `bun:"session_id,type:uuid,nullzero" json:"session_id"`
+	Version    int         `bun:"version" json:"version"`
+	ChannelID  string      `bun:"channel_id" json:"channel_id"`
+	ThreadTS   string      `bun:"thread_ts" json:"thread_ts"`
+	PostedTS   string      `bun:"posted_ts" json:"posted_ts"`
+	Kind       string      `bun:"kind" json:"kind"`
+	Status     string      `bun:"status" json:"status"`
+	Error      string      `bun:"error" json:"error"`
+	Part       int         `bun:"part" json:"part"`
+	Parts      int         `bun:"parts" json:"parts"`
+	Pause      int         `bun:"pause" json:"pause"`
+	Attempts   int         `bun:"attempts" json:"attempts"`
+	Text       string      `bun:"text" json:"-"`
+	UserID     string      `bun:"user_id" json:"-"`
+	Targets    StringList  `bun:"targets,type:text" json:"-"`
+	Generation string      `json:"generation,omitempty"`
+	StopToken  string      `bun:"stop_token" json:"-"`
+	RetryAt    time.Time   `bun:"retry_at" json:"retry_at"`
+	CreatedAt  time.Time   `bun:"created_at" json:"created_at"`
+	UpdatedAt  time.Time   `bun:"updated_at" json:"updated_at"`
 }

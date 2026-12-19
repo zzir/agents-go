@@ -14,6 +14,7 @@ import (
 
 // PendingCall is one decision a person is waited on for.
 type PendingCall struct {
+	ApprovalID string `json:"approval_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	ToolName   string `json:"tool_name"`
 	// Kind is "step" for a workflow step waiting to start, empty for a tool call.
@@ -129,7 +130,7 @@ func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []stri
 		sig := of(a.OpenSessionID)
 		for _, c := range a.Calls() {
 			call := PendingCall{
-				ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
+				ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
 				SessionID: a.OpenSessionID, TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
 			}
 			if ttl > 0 {

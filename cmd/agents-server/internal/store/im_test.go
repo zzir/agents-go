@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -113,17 +114,27 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 		t.Fatalf("claims %d open %d %v", winners.Load(), len(open), err)
 	}
 	id := open[0].ID
+	call := PendingToolCall{ToolCallID: "one", ApprovalID: NewID()}
+	raw, _ := json.Marshal([]PendingToolCall{call})
+	if err := st.PendingApprovals.Save(ctx, &PendingApproval{RunID: id, SessionID: conv.SessionID, State: "{}", ToolCalls: raw}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := st.PendingApprovals.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := IMDecision{Pending: pending, Call: call, Approve: true}
 	if err := db.Settle(ctx, id, "paused", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Resume(ctx, &open[0]); err == nil {
+	if err := db.Resume(ctx, &open[0], decision); err == nil {
 		t.Fatal("stale pause reused")
 	}
 	paused, err := db.GetRun(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Resume(ctx, paused); err != nil {
+	if err := db.Resume(ctx, paused, decision); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Settle(ctx, id, "completed", "abc", []IMOutbound{{Kind: "reply", Text: "a", Part: 1, Parts: 3}, {Kind: "reply", Text: "b", Part: 2, Parts: 3}, {Kind: "reply", Text: "c", Part: 3, Parts: 3}}); err != nil {

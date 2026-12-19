@@ -676,3 +676,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      and ordered fragments together. A lost receipt suspends later replies
      there until verified or explicitly resolved. Delivery never reruns a
      tool. Local output has no Slack outbox.
+118. **A relay preserves its originator.** Only the verified final fragment
+     can address peers, only in its channel thread. Recheck the independent
+     user grant per recipient. A human timestamp opens a generation once.
+     A peer receipt and its shared hop consume one transaction (§5.127).
+119. **Each pause has its own decision version.** An IM decision pins the
+     session generation, run, approval version and call. A Slack action also
+     proves membership and matches the posted card. Retirement removes
+     authority immediately, independently of the remote edit (§5.128).

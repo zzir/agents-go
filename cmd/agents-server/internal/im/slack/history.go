@@ -2,6 +2,7 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -51,8 +52,12 @@ func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 			}
 			seen[m.TS] = true
 			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID, Text: m.Text, Files: m.files()}
+			// An unrelated app may attach metadata of any shape to a message.
 			if m.Metadata.Type == refType {
-				msg.Ref = m.Metadata.Payload.Ref
+				var payload struct{ Ref string }
+				if user, app, ok := m.sender(); ok && json.Unmarshal(m.Metadata.Payload, &payload) == nil {
+					msg.UserID, msg.AppID, msg.Ref = user, app, payload.Ref
+				}
 			}
 			result.Messages = append(result.Messages, msg)
 		}

@@ -152,7 +152,11 @@ func (s *PendingApprovalStore) FindCall(ctx context.Context, runID, toolCallID s
 // Claim removes only the pause the caller actually inspected. A later pause
 // on the same run is another decision.
 func (s *PendingApprovalStore) Claim(ctx context.Context, p *PendingApproval) error {
-	res, err := s.db.NewDelete().Model((*PendingApproval)(nil)).
+	return claimPending(ctx, s.db, p)
+}
+
+func claimPending(ctx context.Context, db bun.IDB, p *PendingApproval) error {
+	res, err := db.NewDelete().Model((*PendingApproval)(nil)).
 		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt).Exec(ctx)
 	if err != nil {
 		return err

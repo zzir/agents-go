@@ -13,6 +13,7 @@ describe('IM input intent', () => {
     expect(imTarget('run', { ...slack, status: 'paused' }, history)).toBeUndefined();
     const target = imTarget('run', undefined, history);
     expect(target).toEqual({ runId: 'run', intent: 'slack' });
+    expect(imTarget('run', { ...slack, source: 'peer' }, history)).toEqual(target);
     expect(mayInject('run', 'steer', true, target)).toBe(true);
     expect(mayInject('run', 'follow_up', true, target)).toBe(false);
     expect(mayInject('other', 'steer', true, target)).toBe(false);

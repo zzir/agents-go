@@ -145,6 +145,7 @@ type RunSubscribe struct {
 
 // ToolApprove is the client's approval of a pending tool call awaiting human review.
 type ToolApprove struct {
+	ApprovalID string `json:"approval_id,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
@@ -153,6 +154,7 @@ type ToolApprove struct {
 
 // ToolReject is the client's rejection of a pending tool call, with an optional reason.
 type ToolReject struct {
+	ApprovalID string `json:"approval_id,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	Reason     string `json:"reason,omitempty"`
@@ -303,6 +305,7 @@ type RunInjected struct {
 
 // RunToolCall is emitted when the agent invokes a tool (or requests approval for one).
 type RunToolCall struct {
+	ApprovalID    string          `json:"approval_id,omitempty"`
 	MemoryPreview json.RawMessage `json:"memory_preview,omitempty"`
 	RunID         string          `json:"run_id"`
 	ToolCallID    string          `json:"tool_call_id"`

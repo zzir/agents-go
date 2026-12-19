@@ -507,6 +507,8 @@ export interface paths {
                 query?: {
                     /** @description Required for an IM session to identify the exact run */
                     run_id?: string;
+                    /** @description Required for an IM session to identify the current pause */
+                    approval_id?: string;
                 };
                 header?: never;
                 path: {
@@ -593,6 +595,8 @@ export interface paths {
                 query?: {
                     /** @description Required for an IM session to identify the exact run */
                     run_id?: string;
+                    /** @description Required for an IM session to identify the current pause */
+                    approval_id?: string;
                 };
                 header?: never;
                 path: {
@@ -8906,6 +8910,7 @@ export interface components {
             task_id?: string;
         };
         "bridge.PendingCall": {
+            approval_id?: string;
             created_at?: string;
             /** @description ExpiresAt is when the wait ends unanswered; absent when approvals do not expire. */
             expires_at?: string;
@@ -10120,6 +10125,7 @@ export interface components {
             channel_id?: string;
             created_at?: string;
             error?: string;
+            generation?: string;
             id?: string;
             inbound_id?: string;
             kind?: string;
@@ -10149,6 +10155,7 @@ export interface components {
             channel_id?: string;
             created_at?: string;
             destination?: string;
+            generation?: string;
             id?: string;
             inbound_id?: string;
             initiator?: string;
@@ -10156,8 +10163,10 @@ export interface components {
             input?: string;
             input_id?: string;
             original?: string;
+            parent_id?: string;
             pause?: number;
             place_id?: string;
+            sender_id?: string;
             session_gen?: string;
             session_id?: string;
             source?: string;

@@ -32,6 +32,7 @@ export function MemoryChange({ tool, preview }: { tool: string; preview: MemoryP
       <div className="ToolCallCard-memory-head">
         <bdi>{preview.path}</bdi>
         {preview.destination && <> → <bdi>{preview.destination}</bdi></>}
+        {!preview.error && preview.version && <span> · {preview.version === 'new' ? 'New file' : 'Version ' + preview.version}</span>}
       </div>
       {preview.path.startsWith('agent/') && <span>Everyone using this agent can read these files across sessions, including other Slack channels and DMs.</span>}
       {tool === 'memory_delete' ? (

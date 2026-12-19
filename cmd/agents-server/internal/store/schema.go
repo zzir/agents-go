@@ -14,6 +14,8 @@ import (
 // verifySchema probes.
 var schemaModels = []any{
 	(*Session)(nil),
+	(*IMRelay)(nil),
+	(*IMApproval)(nil),
 	(*IMAccount)(nil),
 	(*IMPlace)(nil),
 	(*IMConversation)(nil),
@@ -100,6 +102,10 @@ func schemaIndexes(pg bool) []schemaIndex {
 		workflowName = "lower(name)"
 	}
 	return []schemaIndex{
+		{model: (*IMApproval)(nil), name: "idx_im_approval_message", unique: true, columns: []string{"outbound_id"}},
+		{model: (*IMApproval)(nil), name: "idx_im_approval_call", unique: true, columns: []string{"run_id", "pause", "call_id"}},
+		{model: (*IMApproval)(nil), name: "idx_im_approval_state", columns: []string{"account_id", "status"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_receipt", columns: []string{"account_id", "channel_id", "posted_ts"}},
 		{model: (*IMAccount)(nil), name: "idx_im_name", unique: true, expr: workflowName, columns: []string{"name"}},
 		{model: (*IMAccount)(nil), name: "idx_im_installation", unique: true, columns: []string{"team_id", "app_id"}, where: "app_id <> ''"},
 		{model: (*IMPlace)(nil), name: "idx_im_place", unique: true, columns: []string{"account_id", "channel_id"}},

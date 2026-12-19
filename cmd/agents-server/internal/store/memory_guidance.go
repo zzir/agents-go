@@ -18,6 +18,7 @@ type MemoryLayer struct {
 
 // MemoryPreview is the exact change shown with a pending call.
 type MemoryPreview struct {
+	Version     string   `json:"version,omitempty"`
 	Path        string   `json:"path"`
 	Destination string   `json:"destination,omitempty"`
 	Paths       []string `json:"paths,omitempty"`

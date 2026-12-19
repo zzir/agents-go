@@ -18,6 +18,9 @@ func (im *imExecution) instructions() string {
 		target = "Your final answer will be posted to the original Slack thread. Be concise."
 	}
 	audience := "This is a shared channel. Consider everyone who can read it. When asking for an answer, remind the person to mention you."
+	if !im.place.DM && im.run.Destination == "thread" {
+		target += " To request help from an authorized peer, use a separate line like @Analyst please verify the total. Ordinary references do not notify anyone. Replies from peers are independent turns."
+	}
 	if im.place.DM {
 		audience = "This is a direct message. Each top-level message starts a new topic. Use chat/ for facts shared between topics."
 	}

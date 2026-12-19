@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
+import { SettingsPanel } from '@/features/settings/SettingsPanel';
+import { IMSession } from './IMSession';
 import { IMHub } from './IMHub';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => true));
@@ -12,12 +14,15 @@ vi.mock('@primer/react', () => {
   const Input = ({ type, value, onChange, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
     <input type={type} aria-label={label} value={value} onChange={onChange} placeholder={placeholder} />;
   return {
+    PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
     TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(Box, { Option: Box }), SegmentedControl: Object.assign(Box, { Button }),
     Checkbox: (props: ComponentProps<'input'>) => <input type="checkbox" {...props} />, ToggleSwitch: Button,
   };
 });
+vi.mock('@/features/settings/AppearanceSection', () => ({ AppearanceSection: () => null }));
+vi.mock('@/features/settings/serverInfo', () => ({ useServerInfo: () => ({ data: null }) }));
 vi.mock('@/components/AgentAvatar', () => ({ AgentAvatar: () => null }));
 vi.mock('@/components/AgentPicker', () => ({ AgentPicker: () => null }));
 vi.mock('@/components/Loading', () => ({ Loading: () => null }));
@@ -25,17 +30,23 @@ vi.mock('@/features/chat/WorkspaceControls', () => ({ NewWorkspaceDialog: () => 
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me' } }) }));
 
 const mine = {
-  id: 'a', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected',
+  id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected',
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
 const foreign = {
-  id: 'b', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
+  id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
+let others: typeof mine[] = [];
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
 const fetchMock = async (url: string, opts: RequestInit) => {
   const path = url.slice('/api/v1'.length);
   requests.push({ path, method: opts.method, body: opts.body ? JSON.parse(String(opts.body)) : undefined });
-  if (path === '/im/accounts') return Response.json({ accounts: [mine, foreign], encrypted: false });
+  if (path === '/im/accounts') return Response.json({ accounts: [mine, foreign, ...others], encrypted: false });
+  if (path === '/setting-defs') return Response.json([
+    { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
+    { key: 'other', kind: 'string', group: 'prompt', label: 'Ordinary setting' },
+  ]);
+  if (path === '/settings') return Response.json([]);
   if (path === '/im/accounts/a') return Response.json(mine);
   if (path === '/im/manifest') return Response.json({ name: 'Scout' });
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] }]);
@@ -58,6 +69,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', fetchMock);
   invalidate(/.*/);
+  others = [];
   requests.length = 0;
   confirm.mockClear();
   openSession.mockClear();
@@ -79,6 +91,60 @@ const input = (el: HTMLInputElement, text: string) => act(async () => {
 });
 
 describe('IM account boundaries', () => {
+  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from General', async () => {
+    expect(host.textContent).toContain('Slack relay limit');
+    expect(host.textContent).not.toContain('Ordinary setting');
+    const relay = host.querySelector<HTMLInputElement>('input[type=number]')!;
+    expect(relay.placeholder).toBe('6');
+    await input(relay, '0');
+    await click('Edit');
+    await click('Cancel');
+    expect(host.querySelector<HTMLInputElement>('input[type=number]')!.value).toBe('0');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')).toMatchObject({ path: '/settings/im_relay_limit', body: { value: '0' } });
+    await act(async () => { root.render(<SettingsPanel />); });
+    expect(host.textContent).not.toContain('Slack relay limit');
+    expect(host.textContent).toContain('Ordinary setting');
+  });
+
+  it('saves only selected peer connection IDs from this owner and workspace, separately from approvers', async () => {
+    others = [
+      { ...mine, id: 'same', bot_user_id: 'U3', name: 'Peer' },
+      { ...mine, id: 'different', team_id: 'T2', bot_user_id: 'U4', name: 'Other workspace' },
+    ];
+    await click('Refresh');
+    await click('Edit');
+    expect(host.textContent).toContain('Peer');
+    expect(host.textContent).not.toContain('Other workspace');
+    expect(host.textContent).not.toContain('Private name');
+    const boxes = host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+    expect(boxes).toHaveLength(2);
+    await act(async () => { boxes[0].click(); });
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="U123, U789"]')!, 'U1, U2 U1');
+    await click('Save');
+    expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
+      approvers: ['U1', 'U2'], members: [], peers: ['same'], mcp_servers: [],
+    });
+  });
+
+  it('separates relay origin, parent, original sender, approval expiry and actual receipt in a thread', async () => {
+    const history = {
+      place: { name: 'team', channel_id: 'C1' }, conversation: { thread_ts: '1.1' },
+      runs: [{ id: 'r', source: 'peer', initiator: 'U7', sender_id: 'app-sender', parent_id: 'prior-run', generation: '2.2',
+        original: 'Please check', destination: 'thread', status: 'completed' }],
+      deliveries: [{ id: 'o', run_id: 'r', kind: 'reply', status: 'posted', posted_ts: '3.3' }],
+    };
+    await act(async () => {
+      root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} approvalExpires="2026-01-01T00:00:00Z" />);
+    });
+    for (const word of ['#team', 'Slack relay', 'U7', 'app-sender', 'prior-run', '2.2', 'Please check', 'completed', 'posted', '3.3', 'Approval expires']) {
+      expect(host.textContent).toContain(word);
+    }
+    await act(async () => { root.render(<IMSession detached history={history} error={null} reload={async () => {}} />); });
+    expect(host.textContent).toContain('Read-only history');
+    expect(host.textContent).not.toContain('app-sender');
+  });
+
   it('redacts other admins and offers them only an emergency stop with confirmation', async () => {
     expect(host.textContent).toContain('plain text');
     expect(host.textContent).toContain('Scout');

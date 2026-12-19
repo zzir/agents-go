@@ -7,7 +7,7 @@
 //   2. a user-rejected call keeps status 'rejected' live but replays as 'completed'
 //      (per-call status is not persisted; the rejection notice survives in the output text).
 import { describe, it, expect } from 'vitest';
-import { buildTimeline, findToolCall, rowKeys, type EntryView, type TimelineEntry, type TurnEntry } from '@/lib/timeline';
+import { buildTimeline, findToolCall, patchToolCall, rowKeys, type EntryView, type TimelineEntry, type TurnEntry } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, applyTaskTerminal, startTaskAttempt, syncTaskCard, appendHandoffPart,
@@ -830,4 +830,22 @@ describe('host notes', () => {
     expect(out[0].role).toBe('system');
     expect((out[0] as { content?: string }).content).toContain('Container rebuilt');
   });
+});
+
+
+it('keeps two pauses that reuse a tool id distinct and ignores stale optimistic decisions', () => {
+  const call = { approvalRunId: RUN, tool_call_id: 'repeated', tool_name: 'exec_command', status: null, output: null };
+  let msgs = ensureLiveTurn([], RUN, 'q')!;
+  msgs = appendToolCall(msgs, { ...call, arguments: 'first', needs_approval: true, approval_id: 'old' }, '')!;
+  msgs = applyToolResult(msgs, call.tool_call_id, 'done')!;
+  msgs = appendToolCall(msgs, { ...call, arguments: 'second' }, '')!;
+  msgs = appendToolCall(msgs, { ...call, arguments: 'second', needs_approval: true, approval_id: 'new' }, '')!;
+  expect(partsOf(msgs)).toMatchObject([{ type: 'tools', toolCalls: [
+    { approval_id: 'old', arguments: 'first', status: 'completed' },
+    { approval_id: 'new', arguments: 'second', status: null },
+  ] }]);
+  expect(findToolCall(msgs, call.tool_call_id)?.approval_id).toBe('new');
+  expect(patchToolCall(msgs, call.tool_call_id, { status: 'approved' }, RUN, 'missing')).toBeNull();
+  const rejected = patchToolCall(msgs, call.tool_call_id, { status: 'rejected' }, RUN, 'new')!;
+  expect(findToolCall(rejected, call.tool_call_id)?.status).toBe('rejected');
 });

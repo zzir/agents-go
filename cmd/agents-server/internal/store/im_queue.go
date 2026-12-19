@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -77,6 +78,19 @@ func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error
 		}
 		out = append(out, row)
 	}
+	// Preserve the head of each individual thread, then give human heads priority.
+	slices.SortStableFunc(out, func(a, b IMInbound) int {
+		priority := func(i IMInbound) int {
+			if i.EventType != "message" {
+				return 0
+			}
+			if i.BotID != "" {
+				return 2
+			}
+			return 1
+		}
+		return priority(a) - priority(b)
+	})
 	return out, err
 }
 
@@ -149,6 +163,9 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 		if in.ThreadTS == "" || p.AccountID != a.ID || p.ChannelID != in.ChannelID {
 			return ErrIMAccess
 		}
+		if err := enterRelay(ctx, tx, a, in); err != nil {
+			return err
+		}
 		first, err := ensurePlace(ctx, tx, p)
 		if err != nil {
 			return err
@@ -172,7 +189,7 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 			return err
 		}
 		in.SessionID = conv.SessionID
-		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='queued'").Set("session_id=?", conv.SessionID).Where("id=? AND status IN ('received','queued')", in.ID).Exec(ctx)
+		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='queued'").Set("session_id=?", conv.SessionID).Set("sender_id=?", in.SenderID).Set("generation=?", in.Generation).Set("parent_id=?", in.ParentID).Set("user_id=?", in.UserID).Where("id=? AND status=?", in.ID, in.Status).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -250,6 +267,9 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 			return err
 		}
 		if err := a.checkReferences(ctx, tx); err != nil {
+			return err
+		}
+		if err := checkRelay(ctx, tx, a, r); err != nil {
 			return err
 		}
 		if r.ThreadTS == "" || r.AgentConfigID != a.AgentConfigID {

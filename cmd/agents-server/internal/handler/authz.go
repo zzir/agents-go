@@ -73,7 +73,7 @@ func requireRunOwner(c *gin.Context, info bridge.RunInfo, ok bool) error {
 // ownsApproval returns the pending tool call toolCallID when userID owns the
 // session it is filed on (a task's hidden session inherits the parent's owner);
 // foreign is ErrNotFound.
-func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, runID, toolCallID string) (*ownedCall, error) {
+func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, runID, toolCallID, approvalID string) (*ownedCall, error) {
 	pending, call, err := approvals.FindCall(ctx, runID, toolCallID)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, se
 	if err != nil {
 		return nil, err
 	}
-	if sess.OwnerID != userID || (sess.IsIM() && runID == "") {
+	if sess.OwnerID != userID || (sess.IsIM() && (runID == "" || approvalID == "")) || (approvalID != "" && call.ApprovalID != approvalID) {
 		return nil, store.ErrNotFound
 	}
 	return &ownedCall{pending, call}, nil
@@ -168,7 +168,7 @@ func (d AuthzDeps) taskGate() gin.HandlerFunc {
 func (d AuthzDeps) approvalGate() gin.HandlerFunc {
 	return wrap(func(c *gin.Context) error {
 		u, _ := server.CurrentUser(c)
-		pending, err := ownsApproval(c.Request.Context(), d.Approvals, d.Sessions, u.ID, c.Query("run_id"), c.Param("tool_call_id"))
+		pending, err := ownsApproval(c.Request.Context(), d.Approvals, d.Sessions, u.ID, c.Query("run_id"), c.Param("tool_call_id"), c.Query("approval_id"))
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -133,6 +134,12 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 	}
 	rev.Scope = sc
 	rev.Expected = memory.TargetVersions(c, files)
+	rev.Preview.Version = "new"
+	if len(rev.Expected) > 0 {
+		raw, _ := json.Marshal(rev.Expected)
+		sum := sha256.Sum256(raw)
+		rev.Preview.Version = fmt.Sprintf("%x", sum[:8])
+	}
 	var before string
 	if c.Op != "delete" && len(rev.Expected) > 0 {
 		row, err := r.Deps.Memories.GetByKey(ctx, sc, c.Key)

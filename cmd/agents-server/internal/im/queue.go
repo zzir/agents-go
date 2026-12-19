@@ -44,6 +44,8 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 		c.reconcileAt = time.Now().Add(2 * time.Minute)
 		s.reconcile(ctx, c, a)
 	}
+	s.updateApprovalCards(ctx, c.client, a)
+	s.retireStops(ctx, c.client, a)
 	posts, err := s.db.NextPosts(ctx, a.ID)
 	if err != nil {
 		return err
@@ -72,7 +74,18 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if in.Version != a.Version {
 		return store.ErrIMAccess
 	}
-	if in.EventType == "message" {
+	if in.EventType == "action" && (in.ActionID == slack.ApproveAction || in.ActionID == slack.RejectAction) {
+		return s.approvalAction(ctx, c.client, a, in)
+	}
+	var peer string
+	if in.BotID != "" {
+		var err error
+		peer, err = s.bindPeer(ctx, a, in)
+		if err != nil {
+			return s.relayDenied(ctx, in, err)
+		}
+	}
+	if in.EventType == "message" && (in.BotID != "" || in.Status == "queued") {
 		busy, err := s.db.ThreadBusy(ctx, a.ID, in.ChannelID, in.ThreadTS)
 		if err != nil || busy {
 			return err
@@ -84,7 +97,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return err
 		}
 		var notice *store.IMOutbound
-		if in.EventType == "message" && u.Member(a.TeamID) && in.DM == ch.DM {
+		if in.EventType == "message" && in.BotID == "" && u.Member(a.TeamID) && in.DM == ch.DM {
 			notice = &store.IMOutbound{Kind: "denied", AccountID: a.ID, UserID: u.ID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: "You are not on this assistant's access list. Ask its owner for access."}
 		}
 		return s.db.Reject(ctx, *in, "access", notice)
@@ -111,18 +124,28 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	first, _, _ := strings.Cut(text, "\n")
 	conv, err := s.db.Attach(ctx, in, p, fmt.Sprintf("%s · %s · %s", a.Name, name, first), dmDisclosure)
 	if err != nil {
+		if errors.Is(err, store.ErrIMRelay) {
+			return s.relayDenied(ctx, in, err)
+		}
 		return err
 	}
 	if in.Status == "received" {
 		s.changed(ctx, a.ID, conv.SessionID)
+		if busy, err := s.db.ThreadBusy(ctx, a.ID, in.ChannelID, in.ThreadTS); busy || err != nil {
+			return err
+		}
 	}
 	sess, err := s.runner.Deps.Sessions.Get(ctx, conv.SessionID)
 	if err != nil {
 		return err
 	}
-	input, gap := s.input(ctx, c, a, in, conv, u.Name, text)
+	from, source := u.Name, "slack"
+	if peer != "" {
+		from, source = peer+" (agent) · requested by "+u.Name, "peer"
+	}
+	input, gap := s.input(ctx, c, a, in, conv, from, text)
 	r := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, InputID: in.ID,
-		Source: "slack", Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
+		Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
 	claimed := false
 	_, err = s.runner.StartIMRun(r.ID, sess.ID, a.AgentConfigID, sess.WorkspaceID, input, func() error {
 		if ctx.Err() != nil {
@@ -193,6 +216,9 @@ func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMIn
 			continue
 		}
 		if in.EventType == "action" {
+			if in.ActionID != slack.StopAction {
+				continue
+			}
 			ok, err := s.db.MatchesStop(ctx, &r, &in)
 			if err != nil {
 				return err
@@ -209,6 +235,7 @@ func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMIn
 				continue
 			}
 		}
+		s.stopRelay(ctx, r.ID)
 		s.runner.CancelIMRun(ctx, r.ID)
 		break
 	}
@@ -229,6 +256,12 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 	for _, r := range open {
 		if r.Destination != "thread" {
 			continue
+		}
+		if r.Source == "peer" && r.Status == "paused" {
+			if g, err := s.db.Relay(ctx, a.TeamID, r.ChannelID, r.ThreadTS); err == nil && (g.Generation != r.Generation || g.Stopped) {
+				s.runner.CancelIMRun(ctx, r.ID)
+				continue
+			}
 		}
 		key := r.ChannelID + "/" + r.ThreadTS
 		active[key] = true

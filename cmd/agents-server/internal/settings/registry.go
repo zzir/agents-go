@@ -34,6 +34,7 @@ const (
 	KeyTraceIncludeSensitiveData = "trace_include_sensitive_data"
 	KeyTraceSpanDataKB           = "trace_span_data_kb"
 	KeyLogSensitiveData          = "log_sensitive_data"
+	KeyIMRelayLimit              = "im_relay_limit"
 	KeyApprovalTTLMinutes        = "approval_ttl_minutes"
 	KeyMaxTasksPerSession        = "max_tasks_per_session"
 	KeyMaxTerminalsPerSandbox    = "max_terminals_per_sandbox"
@@ -51,6 +52,7 @@ const (
 // The groups the panel renders as sections, in the order defs are listed. A
 // group's defs sit together: the panel opens a section wherever the group changes.
 const (
+	GroupIM      = "im"
 	GroupPrompt  = "prompt"
 	GroupTracing = "tracing"
 	GroupLogging = "logging"
@@ -131,6 +133,15 @@ var defs = []Def{{
 	Label:       "Log sensitive data",
 	Description: "Include prompts, tool arguments and model output in SDK log records, shown at --log-level debug.",
 	Default:     "false",
+}, {
+	Key:         KeyIMRelayLimit,
+	Kind:        KindInt,
+	Group:       GroupIM,
+	Label:       "Slack relay limit",
+	Description: "Shared number of peer requests per thread since the last human mention. Set to 0 to disable relays.",
+	Default:     "6",
+	Min:         0,
+	Max:         100,
 }, {
 	Key:         KeyApprovalTTLMinutes,
 	Kind:        KindInt,

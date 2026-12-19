@@ -73,7 +73,7 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	}
 	switch row.Destination {
 	case "thread":
-		if row.Source != "slack" || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
+		if (row.Source != "slack" && row.Source != "peer") || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
 			return nil, store.ErrIMAccess
 		}
 	case "local":

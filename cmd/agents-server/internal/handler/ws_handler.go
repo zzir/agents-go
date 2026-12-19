@@ -171,7 +171,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.approve", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.RunID, msg.ToolCallID, true, bridge.ParseApprovalScope(msg.Scope), "")
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, true, bridge.ParseApprovalScope(msg.Scope), "")
 
 		case protocol.EventToolReject:
 			var msg protocol.ToolReject
@@ -179,7 +179,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.reject", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.RunID, msg.ToolCallID, false, bridge.ApprovalOnce, msg.Reason)
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, false, bridge.ApprovalOnce, msg.Reason)
 
 		case protocol.EventRunCancel:
 			var msg protocol.RunCancel
@@ -262,9 +262,9 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 // resolve applies an approve/reject decision (persisted by the runner). The
 // decision resumes the SAME run id; OnRunAttach re-attaches connections not yet
 // watching.
-func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID string, approve bool, scope bridge.ApprovalScope, reason string) {
+func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID string, approve bool, scope bridge.ApprovalScope, reason string) {
 	log := logging.Ctx(conn.Context())
-	pending, err := ownsApproval(conn.Context(), h.approvals, h.sessions, conn.User.ID, runID, toolCallID)
+	pending, err := ownsApproval(conn.Context(), h.approvals, h.sessions, conn.User.ID, runID, toolCallID, approvalID)
 	if err != nil {
 		msg := "approval not found"
 		if !errors.Is(err, store.ErrNotFound) {

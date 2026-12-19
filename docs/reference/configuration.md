@@ -95,6 +95,7 @@ entry in the settings registry (invariant 40). Keys by panel group:
 | `trace_include_sensitive_data` | tracing | `true` | Record prompts, outputs and tool arguments in new runs' traces; off keeps timing and usage only. |
 | `trace_span_data_kb` | tracing | `1024` | Cap on one stored payload element (an item, tool arguments or result); past it that element becomes a marker. |
 | `log_sensitive_data` | logging | `false` | Include prompts, tool arguments and model output in SDK log records, shown at --log-level debug. |
+| `im_relay_limit` | im | `6` (max `100`) | Shared number of peer requests per thread since the last human mention. Set to 0 to disable relays. |
 | `approval_ttl_minutes` | limits | `1440` | How long a run may await tool approval before it expires, the wait noted in the transcript. 0 disables expiry. |
 | `max_tasks_per_session` | limits | `6` | Live background tasks one session may run at once — a guard against runaway fan-out, read at each spawn. |
 | `task_session_retention_days` | limits | — | Days a finished background task keeps its transcript and row; its result stays in the session it reported to. 0 keeps them. |

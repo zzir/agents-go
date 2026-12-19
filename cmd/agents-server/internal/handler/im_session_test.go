@@ -149,14 +149,26 @@ func TestIMPausedDecisionsStayOnTheirRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := waiting[0].RunID
-	if _, err := ownsApproval(ctx, r.runner.Deps.PendingApprovals, r.sessions, memberUser.ID, run, "same"); err != nil {
+	calls := waiting[0].ParsedToolCalls()
+	version := store.NewID()
+	calls[0].ApprovalID = version
+	waiting[0].ToolCalls, _ = json.Marshal(calls)
+	if err := r.runner.Deps.PendingApprovals.Save(ctx, &waiting[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ownsApproval(ctx, r.runner.Deps.PendingApprovals, r.sessions, memberUser.ID, run, "same", version); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/v1/approvals/same/approve", "/api/v1/approvals/same/reject"} {
 		if w := serve(r.engine, as(memberUser, http.MethodPost, path, "{}")); w.Code != 404 {
 			t.Errorf("unscoped %s = %d", path, w.Code)
 		}
-		if w := serve(r.engine, as(adminUser, http.MethodPost, path+"?run_id="+run, "{}")); w.Code != 404 {
+		for _, query := range []string{"?run_id=" + run, "?run_id=" + run + "&approval_id=old"} {
+			if w := serve(r.engine, as(memberUser, http.MethodPost, path+query, "{}")); w.Code != 404 {
+				t.Errorf("stale %s = %d", path, w.Code)
+			}
+		}
+		if w := serve(r.engine, as(adminUser, http.MethodPost, path+"?run_id="+run+"&approval_id="+version, "{}")); w.Code != 404 {
 			t.Errorf("foreign %s = %d", path, w.Code)
 		}
 	}

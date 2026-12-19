@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 )
@@ -18,14 +19,30 @@ type wireMessage struct {
 	Type, Subtype, Channel, User, Text, TS string
 	BotID                                  string `json:"bot_id"`
 	AppID                                  string `json:"app_id"`
-	ChannelType                            string `json:"channel_type"`
-	ThreadTS                               string `json:"thread_ts"`
-	EventTS                                string `json:"event_ts"`
-	Files                                  []struct{ Name, Title string }
-	Metadata                               struct {
-		Type    string               `json:"event_type"`
-		Payload struct{ Ref string } `json:"event_payload"`
+	BotProfile                             struct {
+		ID      string
+		AppID   string `json:"app_id"`
+		UserID  string `json:"user_id"`
+		TeamID  string `json:"team_id"`
+		Deleted bool
+	} `json:"bot_profile"`
+	ChannelType string `json:"channel_type"`
+	ThreadTS    string `json:"thread_ts"`
+	EventTS     string `json:"event_ts"`
+	Files       []struct{ Name, Title string }
+	Metadata    struct {
+		Type    string          `json:"event_type"`
+		Payload json.RawMessage `json:"event_payload"`
 	}
+}
+
+// sender checks that top-level IDs and the optional bot profile agree.
+func (m wireMessage) sender() (user, app string, ok bool) {
+	profile := m.BotProfile
+	user = cmp.Or(m.User, profile.UserID)
+	app = cmp.Or(m.AppID, profile.AppID)
+	return user, app, m.BotID != "" && (profile.ID == "" || profile.ID == m.BotID) &&
+		(profile.UserID == "" || profile.UserID == user) && (profile.AppID == "" || profile.AppID == app)
 }
 
 func (m wireMessage) files() []string {
@@ -74,10 +91,24 @@ func (e envelope) event(id Identity) (Event, bool) {
 }
 
 func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
-	if m.User == "" || m.User == id.BotUserID || m.User == "USLACKBOT" || m.Channel == "" || m.BotID != "" || m.AppID != "" {
+	if m.User == id.BotUserID || m.User == "USLACKBOT" || m.Channel == "" {
 		return Event{}, false
 	}
 	event := Event{EventID: eventID, EventTS: m.EventTS, ChannelID: m.Channel, ThreadTS: m.ThreadTS, UserID: m.User}
+	if m.BotID != "" {
+		var ok bool
+		event.BotID = m.BotID
+		event.BotUser, event.BotAppID, ok = m.sender()
+		// Only a thread reply can be a relay. Never treat a bot as its human initiator.
+		if m.Type != "app_mention" || m.ThreadTS == "" || compareTS(m.TS, m.ThreadTS) <= 0 ||
+			m.BotID == id.BotID || event.BotUser == id.BotUserID || event.BotAppID == id.AppID ||
+			!ok || m.BotProfile.Deleted || m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID {
+			return Event{}, false
+		}
+		event.UserID = ""
+	} else if m.User == "" || m.AppID != "" || m.BotProfile.ID != "" || m.BotProfile.AppID != "" || m.BotProfile.UserID != "" {
+		return Event{}, false
+	}
 	switch m.Type {
 	case "agent_session_stopped":
 		event.Type = "stop"
@@ -94,7 +125,13 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 	default:
 		return Event{}, false
 	}
-	if m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "thread_broadcast" {
+	switch m.Subtype {
+	case "", "file_share", "thread_broadcast":
+	case "bot_message":
+		if m.BotID == "" {
+			return Event{}, false
+		}
+	default:
 		return Event{}, false
 	}
 	if event.ThreadTS == "" {
@@ -135,12 +172,14 @@ func (e envelope) action(id Identity) (Event, bool) {
 		return Event{}, false
 	}
 	m, a := p.Message, p.Actions[0]
-	if m.BotID != id.BotID || (m.User != "" && m.User != id.BotUserID) || (m.AppID != "" && m.AppID != id.AppID) ||
+	user, app, ok := m.sender()
+	if !ok || m.BotID != id.BotID || (user != "" && user != id.BotUserID) || (app != "" && app != id.AppID) ||
 		p.Container.MessageTS != m.TS || !timestamp.MatchString(m.TS) || !timestamp.MatchString(m.ThreadTS) ||
-		(p.Container.ThreadTS != "" && p.Container.ThreadTS != m.ThreadTS) || a.Type != "button" || a.ID != StopAction ||
+		(p.Container.ThreadTS != "" && p.Container.ThreadTS != m.ThreadTS) || a.Type != "button" ||
+		(a.ID != StopAction && a.ID != ApproveAction && a.ID != RejectAction) ||
 		a.Value == "" || !timestamp.MatchString(a.TS) {
 		return Event{}, false
 	}
-	return Event{Type: "action", EventID: p.Channel.ID + ":" + m.TS + ":" + a.TS, EventTS: a.TS, ChannelID: p.Channel.ID,
+	return Event{Type: "action", EventID: p.Channel.ID + ":" + m.TS + ":" + p.User.ID + ":" + a.ID + ":" + a.TS, EventTS: a.TS, ChannelID: p.Channel.ID,
 		ThreadTS: m.ThreadTS, MessageTS: m.TS, UserID: p.User.ID, ActionID: a.ID, ActionValue: a.Value}, true
 }

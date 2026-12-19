@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Button, Label } from '@primer/react';
 import { StatusLabel } from '@/lib/status';
 import { ToolsIcon, StackIcon, SyncIcon } from '@primer/octicons-react';
@@ -176,7 +176,14 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
   const { im } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
-  const run = im ? toolCall.approvalRunId : undefined;
+  const decision = useMemo(() => im && toolCall.approvalRunId && toolCall.approval_id
+    ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
+    : undefined, [im, toolCall.approvalRunId, toolCall.approval_id]);
+  const canDecide = !im || !!decision;
+  const approveOnce = useCallback(() => {
+    if (!im) onApprove?.(tool_call_id, 'once');
+    else if (decision) onApprove?.(tool_call_id, 'once', decision);
+  }, [im, onApprove, decision, tool_call_id]);
   const { retryableByCallId, liveTaskStatusByCallId, liveTaskLabelByCallId, taskLabelById } = useChatTaskLookups();
   // Keyed by this session's call ids, so a card in a foreign transcript simply
   // misses — no live badge, no retry offer.
@@ -264,15 +271,14 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   const rejectRef = useRef<RejectHandle>(null);
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || !pendingApproval) return;
+    if (!el || !pendingApproval || !canDecide) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
       if (e.key === 'y' && !blocked) {
         e.preventDefault();
         el.querySelector<HTMLElement>('.disclosure-header')?.focus();
-        if (im) onApprove?.(tool_call_id, 'once', run);
-        else onApprove?.(tool_call_id, 'once');
+        approveOnce();
       } else if (e.key === 'n') {
         e.preventDefault();
         rejectRef.current?.ask();
@@ -280,7 +286,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, tool_call_id, onApprove, im, run, blocked]);
+  }, [pendingApproval, canDecide, approveOnce, blocked]);
   // A card with live output opens itself: a spinner the user has to click to
   // see through defeats the point of streaming it.
 
@@ -400,11 +406,12 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       {blocked && (
         <p role="alert">{preview?.error || 'No valid preview is available.'} Reject this request and ask the agent to propose the change again.</p>
       )}
-      {pendingApproval && (onApprove || onReject) && (
+      {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
+      {pendingApproval && canDecide && (onApprove || onReject) && (
         <div className="ToolCallCard-approval">
           {blocked ? null : tool_name === 'exec_command' && !im ? (
             <>
-              <Button size="small" variant="primary" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'once'))}>
+              <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
                 Approve once
               </Button>
               <Button size="small" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'same'))}>
@@ -415,11 +422,11 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
               </Button>
             </>
           ) : (
-            <Button size="small" variant="primary" onClick={() => decide(() => im ? onApprove?.(tool_call_id, 'once', run) : onApprove?.(tool_call_id, 'once'))}>
+            <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
               {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
-          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => im ? onReject?.(tool_call_id, reason, run) : onReject?.(tool_call_id, reason))} />
+          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => decision ? onReject?.(tool_call_id, reason, decision) : onReject?.(tool_call_id, reason))} />
         </div>
       )}
     </Disclosure>

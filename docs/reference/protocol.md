@@ -1166,3 +1166,16 @@ posting its version and action to `/accounts/{id}/deliveries/{message_id}`.
 Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
 the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
 decision invalidates the version.
+
+### IM approvals and peer requests
+
+An IM tool call that needs approval includes `approval_id`. Include that
+value, `tool_call_id` and `run_id` in the WebSocket decision. For the
+existing REST approve and reject endpoints pass `run_id` and `approval_id`
+in the query. A new pause invalidates the previous version. IM grants
+apply once. A workbench approval version cannot activate a Slack button.
+
+A `peer` run keeps the original initiator and carries `sender_id`,
+`parent_id` and `generation`. Specify accepted sender account IDs in
+`peers` on each receiver. The site-wide `im_relay_limit` counts accepted
+requests across all participating installations in the thread.

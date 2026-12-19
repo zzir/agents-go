@@ -7,6 +7,7 @@ import { Loading } from '@/components/Loading';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
+import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import './im.css';
@@ -85,7 +86,7 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
         <span className="im-caption">Slack</span>
       </div>
       <div className="hub-body">
-        <div className="hub-view" key={editing ? 'edit' : 'list'}>
+        <div className="hub-view">
           <div className="hub-content">
             <Stack gap="normal">
               {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
@@ -95,7 +96,7 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
                 <Flash variant="warning">Both Slack tokens will be stored in plain text in the database. Set AGENTS_SECRET_KEY or use --secret-key-file to encrypt them.</Flash>
               )}
               {editing ? (
-                <IMAccountForm initial={editing} agents={agents || []} onClose={() => setEditing(null)} />
+                <IMAccountForm initial={editing} accounts={data?.accounts || []} agents={agents || []} onClose={() => setEditing(null)} />
               ) : data && <>
                 <div className="im-line">
                   <h2 className="im-heading">IM agents</h2>
@@ -108,6 +109,8 @@ export function IMHub({ openSession }: { openSession: (id: string) => void }) {
                 {!!data.accounts?.length ? <div className="Box">{data.accounts.map(row)}</div>
                   : <div className="Box im-empty">No Slack apps connected. Create an IM agent to generate an app manifest.</div>}
               </>}
+              {/* Keep the site setting draft while editing a connection. */}
+              <div hidden={!!editing}><SettingsPanel imOnly /></div>
             </Stack>
           </div>
         </div>

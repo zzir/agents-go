@@ -468,6 +468,24 @@ describe('useAgentSocket run events', () => {
 });
 
 describe('IM socket', () => {
+  it('rotates the version of calls carried over to a new pause and restores the current one from REST', async () => {
+    const t = await mount(() => S1);
+    const started = { session_id: S1, run_id: RUN, origin: 'im', source: 'peer', destination: 'thread' };
+    const call = { tool_call_id: 'repeated', tool_name: 'exec_command', arguments: '{}' };
+    const current = (sid: string) => t.store[sid].messages.flatMap(m => m.role === 'turn' ? m.parts.flatMap(p => p.type === 'tools' ? p.toolCalls : []) : []);
+    for (const version of ['v1', 'v2']) {
+      t.sock().receive(EV.runStarted, started);
+      t.sock().receive(EV.runToolCall, { run_id: RUN, ...call });
+      t.sock().receive(EV.runToolCall, { run_id: RUN, ...call, needs_approval: true, approval_id: version });
+      t.sock().receive(EV.runInterrupted, { run_id: RUN });
+      expect(current(S1)).toMatchObject([{ ...call, needs_approval: true, approval_id: version, approvalRunId: RUN }]);
+    }
+    apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [{ ...call, approval_id: 'v2' }] }]);
+    await act(async () => { await t.hook().loadSession(S2); });
+    expect(current(S2)).toEqual(current(S1));
+    await t.unmount();
+  });
+
   it('correlates a refused start to the local draft without ending the competing Slack run', async () => {
     const t = await mount(() => S1);
     const payload = { session_id: S1, input: 'private draft', intent: 'local', input_id: 'tab-1' };

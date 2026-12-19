@@ -48,6 +48,12 @@ const maxChars = 12_000
 // Split prepares at most four Slack markdown_text messages. Reopen a split
 // code fence with its language on the next message.
 func Split(text string) []string {
+	parts, _ := split(text)
+	return parts
+}
+
+// split also reports how many source runes were hidden by the four-post cap.
+func split(text string) ([]string, int) {
 	const truncated = "\n\n[Reply truncated]"
 	rest := []rune(inert(strings.TrimSpace(text)))
 	var parts []string
@@ -61,7 +67,7 @@ func Split(text string) []string {
 			if opened != "" {
 				chunk += "\n```"
 			}
-			return append(parts, chunk)
+			return append(parts, chunk), 0
 		}
 		last := len(parts) == 3
 		if last {
@@ -78,12 +84,12 @@ func Split(text string) []string {
 			prefix = opened + "\n"
 		}
 		if last {
-			return append(parts, chunk+truncated)
+			return append(parts, chunk+truncated), len(rest) - n
 		}
 		parts = append(parts, chunk)
 		rest = rest[n:]
 	}
-	return parts
+	return parts, 0
 }
 
 func breakAt(text []rune, n int) int {

@@ -1,16 +1,21 @@
 package slack
 
-// StopAction identifies the fallback button for a specific run.
-const StopAction = "stop"
+// Button action IDs for the server's single-run controls.
+const (
+	StopAction    = "stop"
+	ApproveAction = "approve"
+	RejectAction  = "reject"
+)
 
 // Event is the accepted, credential-free subset of a Socket Mode delivery.
 type Event struct {
-	Type, EventID, EventTS                          string
-	ChannelID, ThreadTS, TS, UserID, BotID, BotUser string
-	Text                                            string
-	Files                                           []string
-	DM                                              bool
-	ActionID, ActionValue, MessageTS                string
+	Type, EventID, EventTS           string
+	ChannelID, ThreadTS, TS, UserID  string
+	BotID, BotUser, BotAppID         string
+	Text                             string
+	Files                            []string
+	DM                               bool
+	ActionID, ActionValue, MessageTS string
 }
 
 // HistoryQuery uses exclusive time bounds. Exclude contains known message timestamps.
@@ -31,9 +36,12 @@ type Message struct {
 	Files                               []string
 }
 
-// Post targets a thread. StopToken adds a stop button instead of rendered Markdown.
+// Post targets a thread. Control tokens and peer mentions are mutually exclusive.
 type Post struct {
-	ChannelID, ThreadTS, Markdown, Ref, StopToken string
+	ChannelID, ThreadTS, Markdown, Ref string
+	StopToken, ApprovalToken           string
+	// Mentions contains approved Slack bot user IDs on the last reply only.
+	Mentions []string
 }
 
 // Status describes this agent's state. Slack applies the title and initiator on creation.

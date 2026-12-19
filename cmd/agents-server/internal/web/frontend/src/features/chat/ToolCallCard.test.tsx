@@ -66,12 +66,21 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 
 describe('ToolCallCard approval', () => {
   it('ties both IM decisions to this run and never offers command trust', () => {
-    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r' }, false, undefined, true);
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: 'pause-2' }, false, undefined, true);
     expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Reject', 'Reject with reason…']);
     m.click('Approve once');
     m.click('Reject');
-    expect(m.approve).toHaveBeenCalledWith('c1', 'once', 'r');
-    expect(m.reject).toHaveBeenCalledWith('c1', undefined, 'r');
+    expect(m.approve).toHaveBeenCalledWith('c1', 'once', { run_id: 'r', approval_id: 'pause-2' });
+    expect(m.reject).toHaveBeenCalledWith('c1', undefined, { run_id: 'r', approval_id: 'pause-2' });
+    m.unmount();
+  });
+
+  it('does not approve an IM call without its pause version, even with the keyboard shortcut', () => {
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r' }, false, undefined, true);
+    expect(m.buttons()).toEqual([]);
+    expect(m.host.textContent).toContain('Missing approval details');
+    act(() => { m.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
+    expect(m.approve).not.toHaveBeenCalled();
     m.unmount();
   });
 
@@ -145,7 +154,8 @@ describe('ToolCallCard approval', () => {
   });
 
   it('offers any other tool one approve, named for what it does', () => {
-    const a = mount({ ...pending('memory_write', { path: 'agent/k', text: 't' }), memory_preview: { path: 'agent/k', after: 't' } });
+    const a = mount({ ...pending('memory_write', { path: 'agent/k', text: 't' }), memory_preview: { path: 'agent/k', after: 't', version: 'v123' } });
+    expect(a.host.textContent).toContain('Version v123');
     expect(a.buttons().map(b => b.textContent)).toEqual(['Approve', 'Reject', 'Reject with reason…']);
     a.click('Approve');
     expect(a.approve).toHaveBeenCalledWith('c1', 'once');

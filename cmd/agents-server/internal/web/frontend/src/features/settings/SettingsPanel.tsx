@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
 import { Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, useConfirm } from '@primer/react';
+import { LoadError } from '@/components/LoadError';
 import { SecretInput } from '@/components/SecretInput';
 import { ToggleRow } from '@/components/ToggleRow';
 import { AppearanceSection } from '@/features/settings/AppearanceSection';
@@ -31,6 +32,7 @@ interface SettingDef {
 }
 
 const GROUP_TITLES: Record<string, string> = {
+  im: 'Site-wide IM settings',
   prompt: 'Prompt',
   tracing: 'Tracing',
   logging: 'Logging',
@@ -38,11 +40,11 @@ const GROUP_TITLES: Record<string, string> = {
   storage: 'Attachment storage',
 };
 
-export function SettingsPanel() {
+export function SettingsPanel({ imOnly = false }: { imOnly?: boolean } = {}) {
   const readOnly = useReadOnly();
   const confirm = useConfirm();
-  const { data: defs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
-  const { data: settings, reload } = useApi<Setting[]>(() => api.settings.list() as Promise<Setting[]>, [], 'settings');
+  const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
+  const { data: settings, reload, error: settingsError } = useApi<Setting[]>(() => api.settings.list() as Promise<Setting[]>, [], 'settings');
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
   const getValue = useCallback((key: string): string => {
@@ -84,6 +86,7 @@ export function SettingsPanel() {
   // Group headers come from the def order the server serves, not a table here.
   const groups: { name: string; defs: SettingDef[] }[] = [];
   for (const def of defs || []) {
+    if ((def.group === 'im') !== imOnly) continue;
     const last = groups[groups.length - 1];
     if (last && last.name === def.group) last.defs.push(def);
     else groups.push({ name: def.group, defs: [def] });
@@ -91,16 +94,20 @@ export function SettingsPanel() {
 
   return (
     <Stack gap="spacious">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title>General</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>This browser&apos;s appearance, then settings that apply to all agents.</PageHeader.Description>
-      </PageHeader>
-      <AppearanceSection />
+      {!imOnly && <>
+        <PageHeader>
+          <PageHeader.TitleArea>
+            <PageHeader.Title>General</PageHeader.Title>
+          </PageHeader.TitleArea>
+          <PageHeader.Description>This browser&apos;s appearance, then settings that apply to all agents.</PageHeader.Description>
+        </PageHeader>
+        <AppearanceSection />
+      </>}
+      {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
+      {settingsError && <LoadError what="settings" error={settingsError} onRetry={reload} />}
       {/* A member sees the values and can change none: one fieldset over
           the rows disables every input and the Save each would show. */}
-      <fieldset disabled={readOnly} className="readonly-form settings-form">
+      <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form settings-form">
       {groups.map(g => (
         <div key={g.name} className="form-group">
           <PageHeader>
@@ -131,8 +138,8 @@ export function SettingsPanel() {
         </div>
       ))}
       </fieldset>
-      {unknown.length > 0 && <UnknownSection rows={unknown} onDelete={readOnly ? null : handleDelete} />}
-      <ServerSection />
+      {!imOnly && unknown.length > 0 && <UnknownSection rows={unknown} onDelete={readOnly ? null : handleDelete} />}
+      {!imOnly && <ServerSection />}
     </Stack>
   );
 }

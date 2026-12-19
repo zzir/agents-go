@@ -289,7 +289,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
     const toolCalls: ToolCall[] = pending.flatMap(p => (p.tool_calls || []).map(tc => ({
       ...tc, approvalRunId: p.run_id,
       output: null, status: null, needs_approval: true,
-    }))).filter(tc => !seen.has(tc.approvalRunId + '/' + tc.tool_call_id));
+    }))).filter(tc => tc.approval_id || !seen.has(tc.approvalRunId + '/' + tc.tool_call_id));
     if (toolCalls.length === 0) return { entries, timeline };
     const runId = pending[0].run_id;
     const userInput = pending[0].user_input || '';
@@ -757,7 +757,11 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       if (!replayed) streamBufsRef.current[p.run_id] = '';
       // needs_approval is undefined, not false: a reload only marks pending
       // calls — invariant 16.
-      const tc = { approvalRunId: p.run_id, tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
+      const tc: ToolCall = {
+        approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
+        tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments,
+        memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
+      };
       updateSS(sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);
         // The task's terminal fold may have run before this card existed

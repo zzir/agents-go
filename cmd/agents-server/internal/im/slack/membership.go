@@ -135,13 +135,18 @@ func (c *Client) Channel(ctx context.Context, id string) (Channel, error) {
 	if identity == nil {
 		return Channel{}, transient("identity_unverified", false)
 	}
-	member, err := c.channelMember(ctx, id, identity.BotUserID)
+	member, err := c.IsMember(ctx, id, identity.BotUserID)
 	out.internal = member
 	return out, err
 }
 
-func (c *Client) channelMember(ctx context.Context, channel, user string) (bool, error) {
+// IsMember verifies a particular user's channel membership across all pages.
+func (c *Client) IsMember(ctx context.Context, channel, user string) (bool, error) {
+	if channel == "" || user == "" {
+		return false, &Error{Code: "invalid_arguments"}
+	}
 	params := url.Values{"channel": {channel}, "limit": {"200"}}
+	seen := map[string]bool{}
 	for {
 		var page struct {
 			Members []string
@@ -158,9 +163,10 @@ func (c *Client) channelMember(ctx context.Context, channel, user string) (bool,
 		if page.Meta.NextCursor == "" {
 			return false, nil
 		}
-		if page.Meta.NextCursor == params.Get("cursor") {
+		if seen[page.Meta.NextCursor] {
 			return false, transient("repeated_cursor", false)
 		}
+		seen[page.Meta.NextCursor] = true
 		params.Set("cursor", page.Meta.NextCursor)
 	}
 }
