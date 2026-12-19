@@ -20,6 +20,7 @@ type Handlers struct {
 	Agents     *AgentConfigHandler
 	McpServers *McpServerHandler
 	Memories   *MemoryHandler
+	IM         *IMHandler
 	Settings   *SettingHandler
 	Skills     *SkillHandler
 	Providers  *ProviderHandler
@@ -74,6 +75,20 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 	}
 	// Route-level authz — authz.go, decisions §5.29.
 	admin := wrap(requireAdmin)
+	{
+		accounts := api.Group("/im/accounts", admin)
+		accounts.GET("", wrap(h.IM.List))
+		accounts.POST("", wrap(h.IM.Create))
+		accounts.GET("/:id", wrap(h.IM.Get))
+		accounts.PUT("/:id", wrap(h.IM.Update))
+		accounts.DELETE("/:id", wrap(h.IM.Delete))
+		accounts.POST("/:id/disable", wrap(h.IM.Disable))
+		accounts.GET("/:id/manifest", wrap(h.IM.Manifest))
+		accounts.GET("/:id/deliveries", wrap(h.IM.Deliveries))
+		accounts.POST("/:id/deliveries/:message_id", wrap(h.IM.Resolve))
+		api.POST("/im/manifest", admin, wrap(h.IM.Preview))
+		api.GET("/im/sessions/:id", h.Authz.sessionGate(), wrap(h.IM.History))
+	}
 	{
 		sessions := api.Group("/sessions")
 		sessions.GET("", wrap(h.Sessions.List))

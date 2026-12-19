@@ -15,16 +15,22 @@ import (
 
 // historyTools builds history_search / history_read for a chat run; the
 // session is opened per call, and a scope names one of its own background tasks.
-func (r *Runner) historyTools(_ context.Context, _ string) []*agents.Tool {
+func (r *Runner) historyTools(im *imExecution) []*agents.Tool {
+	help := "scope may be a task_id from spawn_task, to search that task's own conversation instead of this one."
+	if im != nil {
+		help = "Leave scope empty to read this Slack thread only."
+	}
 	resolve := func(ctx context.Context, tc *agents.ToolContext, scope string) (history.Source, error) {
 		sid, _ := tc.Context.(string)
 		if sid == "" {
 			return nil, errors.New("history: no session in the run context")
 		}
+		if im != nil && (scope != "" || sid != im.run.SessionID) {
+			return nil, ErrIMBinding
+		}
 		return historySource(ctx, r.db, r.Deps.Tasks.Get, sid, scope)
 	}
-	return history.Tools(resolve,
-		"scope may be a task_id from spawn_task, to search that task's own conversation instead of this one.")
+	return history.Tools(resolve, help)
 }
 
 // taskLookup is the one task read the scope check needs.

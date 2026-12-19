@@ -33,7 +33,7 @@ export function MemoryChange({ tool, preview }: { tool: string; preview: MemoryP
         <bdi>{preview.path}</bdi>
         {preview.destination && <> → <bdi>{preview.destination}</bdi></>}
       </div>
-      {preview.path.startsWith('agent/') && <span>Everyone using this agent can read these files across sessions.</span>}
+      {preview.path.startsWith('agent/') && <span>Everyone using this agent can read these files across sessions, including other Slack channels and DMs.</span>}
       {tool === 'memory_delete' ? (
         <>
           <strong>Delete {preview.paths!.length} {preview.paths!.length === 1 ? 'file' : 'files'}</strong>

@@ -14,6 +14,12 @@ import (
 // verifySchema probes.
 var schemaModels = []any{
 	(*Session)(nil),
+	(*IMAccount)(nil),
+	(*IMPlace)(nil),
+	(*IMConversation)(nil),
+	(*IMRun)(nil),
+	(*IMInbound)(nil),
+	(*IMOutbound)(nil),
 	(*entryRow)(nil),
 	(*appendPointRow)(nil),
 	(*AgentConfig)(nil),
@@ -94,6 +100,16 @@ func schemaIndexes(pg bool) []schemaIndex {
 		workflowName = "lower(name)"
 	}
 	return []schemaIndex{
+		{model: (*IMAccount)(nil), name: "idx_im_name", unique: true, expr: workflowName, columns: []string{"name"}},
+		{model: (*IMAccount)(nil), name: "idx_im_installation", unique: true, columns: []string{"team_id", "app_id"}, where: "app_id <> ''"},
+		{model: (*IMPlace)(nil), name: "idx_im_place", unique: true, columns: []string{"account_id", "channel_id"}},
+		{model: (*IMConversation)(nil), name: "idx_im_thread", unique: true, columns: []string{"place_id", "thread_ts"}},
+		{model: (*IMConversation)(nil), name: "idx_im_session", unique: true, columns: []string{"session_id"}},
+		{model: (*IMInbound)(nil), name: "idx_im_message", unique: true, columns: []string{"account_id", "channel_id", "ts"}},
+		{model: (*IMInbound)(nil), name: "idx_im_queue", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMRun)(nil), name: "idx_im_run_session", columns: []string{"session_id", "status"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_part", unique: true, columns: []string{"run_id", "kind", "pause", "part"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_delivery", columns: []string{"account_id", "status", "created_at"}},
 		// Entry rows are addressed by (session, generation); both indexes are
 		// UNIQUE and load-bearing: seqs and entry ids are never issued twice
 		// (spec §2.5e2).

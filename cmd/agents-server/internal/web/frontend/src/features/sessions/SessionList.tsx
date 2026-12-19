@@ -2,6 +2,7 @@ import './sessions.css';
 import { useState, useEffect, useRef, type FormEvent, type ReactElement, type RefObject, type SyntheticEvent } from 'react';
 import { ActionList, ActionMenu, Dialog, FormControl, IconButton, TextInput, useConfirm } from '@primer/react';
 import { KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { IM_DELETE, IM_FORK } from '@/lib/im';
 import { api } from '@/lib/api';
 import { useApi, useDebouncedValue } from '@/lib/hooks';
 import type { SessionStatus } from '@/lib/protocol';
@@ -13,6 +14,8 @@ interface Session {
   id: string;
   name: string;
   pinned: boolean;
+  origin?: string;
+  im_kind?: string;
   // The status the server derived when the list was read; absent on a row a
   // mutation returned.
   status?: SessionStatus;
@@ -90,21 +93,23 @@ function SessionItem({ s, activeId, isRunning, isAwaiting, onSelect, onPin, onRe
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
         <ActionMenu.Overlay>
           <ActionList>
-            <ActionList.Item onSelect={menuAction(() => onPin(s.id, !s.pinned))}>
-              <ActionList.LeadingVisual>
-                {s.pinned ? <PinSlashIcon size={16} /> : <PinIcon size={16} />}
-              </ActionList.LeadingVisual>
-              {s.pinned ? 'Unpin' : 'Pin'}
-            </ActionList.Item>
-            <ActionList.Item onSelect={menuAction(() => onRename(s))}>
-              <ActionList.LeadingVisual><PencilIcon size={16} /></ActionList.LeadingVisual>
-              Rename
-            </ActionList.Item>
-            <ActionList.Item onSelect={menuAction(() => onFork(s.id))}>
-              <ActionList.LeadingVisual><RepoForkedIcon size={16} /></ActionList.LeadingVisual>
-              Fork
-            </ActionList.Item>
-            <ActionList.Divider />
+            {s.im_kind !== 'detached' && <>
+              <ActionList.Item onSelect={menuAction(() => onPin(s.id, !s.pinned))}>
+                <ActionList.LeadingVisual>
+                  {s.pinned ? <PinSlashIcon size={16} /> : <PinIcon size={16} />}
+                </ActionList.LeadingVisual>
+                {s.pinned ? 'Unpin' : 'Pin'}
+              </ActionList.Item>
+              <ActionList.Item onSelect={menuAction(() => onRename(s))}>
+                <ActionList.LeadingVisual><PencilIcon size={16} /></ActionList.LeadingVisual>
+                Rename
+              </ActionList.Item>
+              <ActionList.Item onSelect={menuAction(() => onFork(s.id))}>
+                <ActionList.LeadingVisual><RepoForkedIcon size={16} /></ActionList.LeadingVisual>
+                {s.origin === 'im' ? 'Fork privately' : 'Fork'}
+              </ActionList.Item>
+              <ActionList.Divider />
+            </>}
             <ActionList.Item variant="danger" onSelect={menuAction(() => onDelete(s.id))}>
               <ActionList.LeadingVisual><TrashIcon size={16} /></ActionList.LeadingVisual>
               Delete
@@ -198,10 +203,11 @@ export function SessionList({ activeId, onSelect, onDelete: onDeleteNotify, onRe
   // The heaviest delete in the app — the conversation goes with its messages,
   // traces and tasks — so it confirms like every other one (invariant 41).
   const handleDelete = async (id: string) => {
-    const name = (sessions || []).find(s => s.id === id)?.name || id.slice(0, 8);
+    const row = sessions?.find(s => s.id === id);
+    const name = row?.name || id.slice(0, 8);
     const ok = await confirmDialog({
       title: `Delete “${name}”?`,
-      content: 'The session is removed with its messages, traces and tasks. This cannot be undone.',
+      content: row?.im_kind === 'thread' ? IM_DELETE : 'The session is removed with its messages, traces and tasks. This cannot be undone.',
       confirmButtonContent: 'Delete',
       confirmButtonType: 'danger',
     });
@@ -219,6 +225,9 @@ export function SessionList({ activeId, onSelect, onDelete: onDeleteNotify, onRe
   };
 
   const handleFork = async (id: string) => {
+    const row = sessions?.find(s => s.id === id);
+    if (!row || row.im_kind === 'detached') return;
+    if (row.origin === 'im' && !await confirmDialog(IM_FORK)) return;
     try {
       const forked = await api.sessions.fork(id) as Session;
       mutateData(prev => (prev ? [forked, ...prev] : [forked]));

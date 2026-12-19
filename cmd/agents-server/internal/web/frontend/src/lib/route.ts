@@ -4,7 +4,8 @@ import type { HubTab } from '@/features/workflows/WorkflowsHub';
 // The URL names the view: a session (with its Inspector lens) or the Workflows
 // hub (with its tab; the last session stays in state beside it). settings is the
 // dialog over the view (`?settings=<tab>`, invariant 61): '' first tab, null closed.
-export interface HashState { sessionId: string | null; panel: InspectorPanel; hub: HubTab | null; settings: string | null }
+export type Hub = HubTab | 'im';
+export interface HashState { sessionId: string | null; panel: InspectorPanel; hub: Hub | null; settings: string | null }
 
 // splitSettings takes the settings parameter off a fragment. A `#/settings/:tab`
 // bookmark reads as the root view with that tab and is rewritten in the current form.
@@ -22,6 +23,7 @@ function splitSettings(h: string): { view: string; settings: string | null } {
 
 export function readHash(): HashState {
   const { view: h, settings } = splitSettings(window.location.hash);
+  if (h === '#/im') return { sessionId: null, panel: null, hub: 'im', settings };
   const hub = /^#\/workflows(?:\/(definitions|triggers|runs))?$/.exec(h);
   if (hub) return { sessionId: null, panel: null, hub: (hub[1] as HubTab) || 'definitions', settings };
   const m = /^#\/session\/([a-zA-Z0-9_-]+)(?:\/(trace\/([a-zA-Z0-9_-]+)|trace|tasks|context|task\/([a-zA-Z0-9_-]+)))?$/.exec(h);
@@ -36,7 +38,8 @@ export function readHash(): HashState {
 }
 
 // viewHash is the fragment naming a view, '' for the empty one.
-export function viewHash(sessionId: string | null, panel: InspectorPanel, hub: HubTab | null): string {
+export function viewHash(sessionId: string | null, panel: InspectorPanel, hub: Hub | null): string {
+  if (hub === 'im') return '#/im';
   if (hub) return `#/workflows/${hub}`;
   if (!sessionId) return '';
   let next = `#/session/${sessionId}`;
@@ -61,7 +64,7 @@ export function currentViewHash(): string {
 // writeHash puts the state in the URL: a new history entry when push (a view
 // move, Settings opening), else the entry in place; nothing when the URL
 // already says it.
-export function writeHash(sessionId: string | null, panel: InspectorPanel, hub: HubTab | null, settings: string | null, push: boolean) {
+export function writeHash(sessionId: string | null, panel: InspectorPanel, hub: Hub | null, settings: string | null, push: boolean) {
   const view = viewHash(sessionId, panel, hub);
   const next = settings == null ? view : settingsHash(view, settings);
   if (window.location.hash === next) return;

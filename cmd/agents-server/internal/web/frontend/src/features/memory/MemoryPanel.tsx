@@ -8,6 +8,7 @@ import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
+import { slackPlace } from '@/lib/im';
 import { useApi } from '@/lib/hooks';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { fc } from '@/lib/form';
@@ -118,7 +119,12 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   const refresh = () => { refreshScopes(); void reload(); };
   const open = (f: MemoryFile) => setSelected(f.id);
   const collisions = collidingNames(scopes.filter(s => s.scope_kind === 'agent').map(s => ({ id: s.scope_id!, name: s.name })));
-  const label = (s: Scope) => s.scope_kind === 'agent' && collisions.has(s.name!) ? s.name + ' · ' + s.scope_id!.slice(0, 8) : s.name;
+  const label = (s: Scope) => {
+    if (s.scope_kind === 'chat') return slackPlace(s);
+    if (s.scope_kind !== 'agent' || !collisions.has(s.name!)) return s.name;
+    const hint = !s.agent_scope ? '' : s.agent_scope === 'global' ? 'Global · ' : 'Private · ';
+    return s.name + ' · ' + hint + s.scope_id!.slice(0, 8);
+  };
   const root = (s: Scope) => {
     const current = scopeKey(s) === scopeKey(active);
     return (
@@ -129,7 +135,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           select(scopeKey(s));
         }}>
           <ChevronRightIcon size={12} />
-          {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} /> : <FileDirectoryIcon size={16} />}
+          {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} avatar={s.avatar} /> : <FileDirectoryIcon size={16} />}
           <bdi>{label(s)}</bdi>
         </button>
         {current && !collapsed && (
@@ -146,10 +152,28 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   const group = (kind: string, label: string) => {
     const children = scopes.filter(s => s.scope_kind === kind);
     if (!children.length) return null;
+    const locations = new Map<string, Scope[]>();
+    if (kind === 'chat') {
+      for (const child of children) {
+        const group = locations.get(child.account_id!) || [];
+        group.push(child);
+        locations.set(child.account_id!, group);
+      }
+    }
     return (
       <details open={scope.scope_kind === kind}>
         <summary className="memory-node memory-root"><ChevronRightIcon size={12} /><FileDirectoryIcon size={16} />{label}</summary>
-        <div className="memory-children">{children.map(root)}</div>
+        <div className="memory-children">
+          {kind !== 'chat' ? children.map(root) : [...locations].map(([account, places]) => (
+            <details key={account} open={active.account_id === account}>
+              <summary className="memory-node memory-root">
+                <ChevronRightIcon size={12} /><FileDirectoryIcon size={16} />
+                <bdi>{places[0].account_name} · {account.slice(0, 8)}</bdi>
+              </summary>
+              <div className="memory-children">{places.map(root)}</div>
+            </details>
+          ))}
+        </div>
       </details>
     );
   };
@@ -171,8 +195,10 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
         <section className="memory-detail" key={edit ? 'editor' : selected}>
           <div className="memory-toolbar">
             {file && !edit && <Button size="small" leadingVisual={ArrowLeftIcon} onClick={() => setSelected('')}>Files</Button>}
-            {active.scope_kind === 'agent' && <AgentAvatar name={active.name} />}
-            <strong>{label(active)}</strong>
+            {active.scope_kind === 'agent' && <AgentAvatar name={active.name} avatar={active.avatar} />}
+            <strong>{active.account_name && active.account_name + ' · '}{label(active)}</strong>
+            {active.scope_kind === 'chat' && active.can_delete && data?.can_delete && !edit && !error && !!files.length &&
+              <Button size="small" variant="danger" onClick={() => void remove('/')}>Clear chat memory</Button>}
             {data && !writable && <Label>Read-only</Label>}
           </div>
           {edit ? (
@@ -187,6 +213,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           ) : data && !error && (
             <Stack gap="normal">
               <p>{scope.scope_kind === 'user' ? 'Only agents working for you can read your personal files.'
+                : scope.scope_kind === 'chat' ? 'Every thread in this location shares these files. Future members may learn what is stored here, even after a conversation is deleted.'
                 : scope.scope_kind === 'global' ? 'Every agent can read global files.'
                 : 'All sessions using this agent can read these files.'}</p>
               <p>With memory tools enabled, the agent receives <code>MEMORY.md</code> and a list of paths. It can open other files as needed.</p>

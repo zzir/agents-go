@@ -155,7 +155,7 @@ interface TurnBlockProps {
 export const TurnBlock = memo(function TurnBlock({ parts, streaming, reasoning, isLive, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
-  const { running, compacting, workspaceBound } = useChatSession();
+  const { running, compacting, workspaceBound, im } = useChatSession();
   const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, replayRun, compact } = useChatActions();
   // On a bound session the attempts and forks share the workspace's files,
   // and the controls say so (decisions §5.28).
@@ -273,7 +273,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, streaming, reasoning, 
               icon={RepoForkedIcon}
               variant="invisible"
               size="small"
-              aria-label={shared ? 'Fork — ' + shared.fork : 'Fork'}
+              aria-label={im ? 'Fork privately' : shared ? 'Fork — ' + shared.fork : 'Fork'}
               onClick={() => fork(String(messageId))}
             />
           )}

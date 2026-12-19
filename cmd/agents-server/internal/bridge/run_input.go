@@ -14,6 +14,12 @@ import (
 // RunInput is what a person's message carries into a run: the text, and the
 // image attachments uploaded beforehand (invariant 57); every other path is text-only.
 type RunInput struct {
+	// Intent and AbandonRunID record the sender's choice for an IM session.
+	Intent       string
+	InputID      string
+	AbandonRunID string
+	// im can be set only by one of the two launch paths that persist IM runs.
+	im            bool
 	Text          string
 	AttachmentIDs []string
 	// WithholdTrust starts the run without the session's standing command

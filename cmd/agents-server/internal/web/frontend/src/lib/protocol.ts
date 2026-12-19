@@ -13,6 +13,7 @@ export const EV = {
 
   // server → client
   authOk: 'auth.ok',
+  imChanged: 'im.changed',
   runStarted: 'run.started',
   runAgentStart: 'run.agent_start',
   runStep: 'run.step',

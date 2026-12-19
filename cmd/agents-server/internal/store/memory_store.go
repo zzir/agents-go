@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -94,7 +96,7 @@ func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin boo
 // orphan ids an admin can clean up.
 func (s *MemoryStore) MemoryAgents(ctx context.Context, callerID string, admin bool) ([]AgentConfig, []string, error) {
 	var agents []AgentConfig
-	q := s.db.NewSelect().Model(&agents).Column("id", "name", "owner_id", "scope")
+	q := s.db.NewSelect().Model(&agents).Column("id", "name", "owner_id", "scope", "avatar")
 	if err := visibleTo(q, callerID, admin).OrderExpr("name ASC, id ASC").Scan(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -246,6 +248,15 @@ func applyMemory(ctx context.Context, tx bun.Tx, sc MemoryScope, m *Memory, c me
 	files, err := memoryInfo(ctx, tx, sc)
 	if err != nil {
 		return err
+	}
+	// A person can clear the entire place after confirming its exact
+	// contents. The SDK still refuses deletion of a mount point.
+	if c.Op == "delete" && c.Key == "/" && sc.Kind == MemoryScopeChat && m.WrittenBy == MemoryWrittenByUser {
+		slices.SortFunc(files, func(a, b memory.Info) int { return strings.Compare(a.Key, b.Key) })
+		if len(c.Expected) == 0 || !slices.EqualFunc(c.Expected, files, func(v memory.Version, f memory.Info) bool { return v.Key == f.Key && v.Version == f.Version }) {
+			return memory.ErrConflict
+		}
+		return deleteMemoriesOf(ctx, tx, sc.Kind, sc.ID)
 	}
 	prev := new(Memory)
 	err = scopedMemories(tx.NewSelect().Model(prev), sc).Where("mem.key = ?", c.Key).Scan(ctx)

@@ -176,8 +176,9 @@ func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send 
 			// A user message in the middle of the run: the live view splits its
 			// turn here, where a reload will (invariant 16).
 			if e.Item.RawInput != nil {
+				input := session.ItemText(*e.Item.RawInput)
 				send(protocol.EventRunInjected, protocol.RunInjected{
-					RunID: runID, Input: session.ItemText(*e.Item.RawInput), Index: r.hub.nextInjection(runID),
+					RunID: runID, Input: input, InputID: r.injectionID(runID, input), Index: r.hub.nextInjection(runID),
 				})
 			}
 		case agents.ItemHandoffOutput:

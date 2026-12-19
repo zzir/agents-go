@@ -1,0 +1,99 @@
+package slack
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// History pages forward over the open interval, retaining the newest unseen messages.
+func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
+	if q.ChannelID == "" || !timestamp.MatchString(q.ThreadTS) ||
+		q.After != "" && !timestamp.MatchString(q.After) || q.Before != "" && !timestamp.MatchString(q.Before) {
+		return History{}, &Error{Code: "invalid_arguments"}
+	}
+	if q.Before != "" && (compareTS(q.Before, q.ThreadTS) <= 0 || q.After != "" && compareTS(q.Before, q.After) <= 0) {
+		return History{}, nil
+	}
+	params := url.Values{
+		"channel": {q.ChannelID}, "ts": {q.ThreadTS}, "limit": {"200"},
+		"inclusive": {"false"}, "include_all_metadata": {"true"},
+	}
+	if q.After != "" {
+		params.Set("oldest", q.After)
+	}
+	if q.Before != "" {
+		params.Set("latest", q.Before)
+	}
+	var result History
+	seen := make(map[string]bool)
+	for range 20 {
+		var page struct {
+			Messages []wireMessage
+			HasMore  bool     `json:"has_more"`
+			Meta     metadata `json:"response_metadata"`
+		}
+		if err := c.api(ctx, "conversations.replies", params, &page); err != nil {
+			return History{}, err
+		}
+		for _, m := range page.Messages {
+			if !timestamp.MatchString(m.TS) || seen[m.TS] || q.Exclude[m.TS] ||
+				(m.ThreadTS != "" && m.ThreadTS != q.ThreadTS) || (m.Channel != "" && m.Channel != q.ChannelID) ||
+				compareTS(m.TS, q.ThreadTS) < 0 || (q.After != "" && compareTS(m.TS, q.After) <= 0) ||
+				(q.Before != "" && compareTS(m.TS, q.Before) >= 0) {
+				continue
+			}
+			switch m.Subtype {
+			case "", "file_share", "thread_broadcast", "bot_message":
+			default:
+				continue
+			}
+			seen[m.TS] = true
+			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID, Text: m.Text, Files: m.files()}
+			if m.Metadata.Type == refType {
+				msg.Ref = m.Metadata.Payload.Ref
+			}
+			result.Messages = append(result.Messages, msg)
+		}
+		result.trim()
+		if page.Meta.NextCursor == "" && !page.HasMore {
+			return result, nil
+		}
+		if page.Meta.NextCursor == "" || params.Get("cursor") == page.Meta.NextCursor {
+			return History{}, transient("history_incomplete", false)
+		}
+		params.Set("cursor", page.Meta.NextCursor)
+	}
+	return History{}, &Error{Code: "history_page_limit"}
+}
+
+func (h *History) trim() {
+	slices.SortFunc(h.Messages, func(a, b Message) int { return compareTS(a.TS, b.TS) })
+	remaining := 64 << 10
+	for i := len(h.Messages) - 1; i >= 0; i-- {
+		m := h.Messages[i]
+		remaining -= len(m.Text) + len(m.UserID) + len(m.BotID) + len(m.TS)
+		for _, name := range m.Files {
+			remaining -= len(name)
+		}
+		if remaining < 0 || len(h.Messages)-i > 50 {
+			h.Truncated = true
+			h.Messages = slices.Delete(h.Messages, 0, i+1)
+			break
+		}
+	}
+}
+
+// Slack emits decimal Unix timestamps. Compare seconds first, then the fractional part.
+func compareTS(a, b string) int {
+	as, af, _ := strings.Cut(a, ".")
+	bs, bf, _ := strings.Cut(b, ".")
+	if len(as) != len(bs) {
+		return len(as) - len(bs)
+	}
+	if as != bs {
+		return strings.Compare(as, bs)
+	}
+	return strings.Compare(strings.TrimRight(af, "0"), strings.TrimRight(bf, "0"))
+}

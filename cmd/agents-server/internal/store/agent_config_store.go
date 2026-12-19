@@ -73,6 +73,9 @@ func (s *AgentConfigStore) DeleteOwnedBy(ctx context.Context, id, expectOwner st
 		if _, err := tx.NewDelete().Model((*Trigger)(nil)).Where("agent_config_id = ?", id).Exec(ctx); err != nil {
 			return fmt.Errorf("deleting triggers of agent config %s: %w", id, err)
 		}
+		if _, err := tx.NewUpdate().Model((*IMAccount)(nil)).Set("enabled=FALSE").Set("verified=FALSE").Set("version=version+1").Set("agent_config_id=NULL").Where("agent_config_id=?", id).Exec(ctx); err != nil {
+			return err
+		}
 		return deleteMemoriesOf(ctx, tx, MemoryScopeAgent, id)
 	})
 }

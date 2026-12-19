@@ -19,7 +19,7 @@ vi.mock('@primer/react', () => {
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    ActionList, ActionMenu,
+    ActionList, ActionMenu, Button: 'button',
     IconButton: ({ 'aria-label': label, onClick, disabled, type }: { 'aria-label'?: string; onClick?: (e: unknown) => void; disabled?: boolean; type?: 'submit' | 'button' }) => (
       <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} />
     ),
@@ -56,9 +56,10 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   const root = createRoot(host);
   const onSend = vi.fn();
   const onCancel = vi.fn();
-  act(() => {
-    root.render(<MessageInput sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...props} />);
+  const render = (next: typeof props) => act(() => {
+    root.render(<MessageInput sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...next} />);
   });
+  render(props);
   const textarea = () => host.querySelector('textarea') as HTMLTextAreaElement;
   // Typing as React sees it: the native setter, then an input event.
   const type = (text: string) => act(() => {
@@ -68,10 +69,47 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   const key = (k: string, init: KeyboardEventInit = {}) => act(() => {
     textarea().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
   });
-  return { host, onSend, onCancel, textarea, type, key, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  return { host, render, onSend, onCancel, textarea, type, key, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 describe('MessageInput keys', () => {
+  it('keeps a draft local when Slack starts and requires the explicit channel action for a steer', () => {
+    const onLocalSend = vi.fn();
+    const join = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const m = mount({ onLocalSend });
+    m.type('do not post automatically');
+    m.render({ running: true, disabled: true, onLocalSend, joinSlack: { runId: 'r', place: '#ops', send: join } });
+    m.key('Enter');
+    expect(m.textarea().value).toBe('do not post automatically');
+    expect(onLocalSend).not.toHaveBeenCalled();
+    expect(join).not.toHaveBeenCalled();
+    expect(m.onSend).not.toHaveBeenCalled();
+    expect(m.host.textContent).not.toContain('Follow up');
+    const button = m.host.querySelector<HTMLButtonElement>('button[aria-label="Join Slack reply · #ops"]')!;
+    expect(button.type).toBe('button');
+    act(() => button.click());
+    expect(join).toHaveBeenCalledWith('do not post automatically');
+    expect(m.textarea().value).toBe('do not post automatically');
+    act(() => button.click());
+    expect(m.textarea().value).toBe('');
+    m.unmount();
+  });
+
+  it('preserves local text on a refused or cancelled start and clears it only on acknowledgement', async () => {
+    const onLocalSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const m = mount({ onLocalSend });
+    m.type('local only');
+    m.key('Enter');
+    await act(async () => {});
+    expect(m.textarea().value).toBe('local only');
+    m.key('Enter');
+    await act(async () => {});
+    expect(m.textarea().value).toBe('');
+    expect(onLocalSend).toHaveBeenCalledTimes(2);
+    expect(m.onSend).not.toHaveBeenCalled();
+    m.unmount();
+  });
+
   it('sends on Enter and clears the box; Shift+Enter keeps typing', () => {
     const m = mount();
     m.type('hello');

@@ -1062,13 +1062,19 @@ func (s *EntryStore) ForkSession(ctx context.Context, dst *Session, upToID strin
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// Confirm the source still exists inside the tx, by (id, gen): an id
 		// alone would match a REPLACEMENT session created since.
-		exists, err := tx.NewSelect().Model((*Session)(nil)).
-			Where("id = ?", src.ID).Where("gen = ?", src.Gen).Exists(ctx)
-		if err != nil {
+		var parent Session
+		if err := shareRow(ctx, tx, &parent, "id = ?", src.ID); err != nil {
 			return fmt.Errorf("fork source check: %w", err)
 		}
-		if !exists {
+		if parent.Gen != src.Gen || parent.Detached() {
 			return ErrNotFound
+		}
+		if parent.IsIM() {
+			if dst.OwnerID != parent.OwnerID {
+				return ErrNotFound
+			}
+			// The private copy has no authority over the source's thread or files.
+			dst.Origin, dst.IMPlaceID, dst.IMAccountID, dst.IMKind, dst.WorkspaceID = "", "", "", "", ""
 		}
 		now := time.Now().UTC()
 		dst.CreatedAt, dst.UpdatedAt = now, now

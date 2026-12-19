@@ -10,6 +10,7 @@ import { taskRetryable, type TaskState } from '@/lib/useAgentSocket';
 
 export interface ChatSessionState {
   sessionId: string | null;
+  im?: boolean;
   running: boolean;
   compacting: boolean;
   // Agent-config id → avatar path, for the parts that name an agent by id
@@ -29,11 +30,11 @@ export interface ChatSessionState {
 }
 
 export interface ChatActions {
-  approve?: (toolCallId: string, scope?: string) => void;
+  approve?: (toolCallId: string, scope?: string, runId?: string) => void;
   // Approves the given pending calls of one pause at once, resuming once.
   approveAll?: (toolCallIds: string[]) => void;
   // reason, when given, is what the model reads as the rejected call's output.
-  reject?: (toolCallId: string, reason?: string) => void;
+  reject?: (toolCallId: string, reason?: string, runId?: string) => void;
   fork?: (messageId: string) => void;
   switchBranch?: (tipEntryId: string) => void;
   // Branches back to the user ENTRY id and runs again.

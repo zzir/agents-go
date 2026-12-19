@@ -24,6 +24,10 @@ resolves today is what gets built and audited.
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
 
+[Connect Slack](../../docs/howto/workbench-im-slack.md) for DM and channel
+threads. Use a fresh database for this schema. Preserve a backup of any
+existing database before upgrading.
+
 ## In this directory
 
 - **The wire surface.** What the API and the WebSocket mean is

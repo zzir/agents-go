@@ -27,6 +27,12 @@ func NewSessionStore(db *bun.DB) *SessionStore {
 // Ref addresses the session's entries: its id and the generation owning them.
 func (s *Session) Ref() session.Ref { return session.Ref{ID: s.ID, Gen: s.Gen} }
 
+// IsIM also covers a session whose account was removed.
+func (s *Session) IsIM() bool { return s.Origin == "im" }
+
+// Detached reports an IM transcript that cannot be resumed.
+func (s *Session) Detached() bool { return s.IsIM() && s.IMKind != "thread" }
+
 // OpenEntries returns the entry store of the session currently answering to id.
 func (s *SessionStore) OpenEntries(ctx context.Context, id string) (*EntryStore, error) {
 	ref, err := RefFor(ctx, s.db, id)
@@ -75,6 +81,8 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 	q := s.db.NewSelect().Model(&sessions).Where("hidden = ?", false)
 	if ownerID != EveryOwner {
 		q = q.Where("owner_id = ?", ownerID)
+	} else {
+		q = q.Where("origin <> 'im'")
 	}
 	if err := q.OrderExpr("updated_at DESC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing sessions: %w", err)
@@ -103,6 +111,8 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 		q := s.db.NewSelect().Where("s.hidden = ?", false)
 		if ownerID != EveryOwner {
 			q = q.Where("s.owner_id = ?", ownerID)
+		} else {
+			q = q.Where("s.origin <> 'im'")
 		}
 		if page.Query != "" {
 			like := "%" + escapeLike(strings.ToLower(page.Query)) + "%"
@@ -132,7 +142,7 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 	if page.Before != "" {
 		cursor := new(Session)
 		err := s.db.NewSelect().Model(cursor).Where("id = ?", page.Before).Where("hidden = ?", false).Scan(ctx)
-		if err == nil && ownerID != EveryOwner && cursor.OwnerID != ownerID {
+		if err == nil && ((ownerID != EveryOwner && cursor.OwnerID != ownerID) || (ownerID == EveryOwner && cursor.IsIM())) {
 			err = sql.ErrNoRows
 		}
 		if err != nil {
@@ -185,7 +195,7 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 	res, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("name = ?", name).
 		Where("id = ?", id).
-		Where("name = ?", DefaultSessionName).
+		Where("name = ?", DefaultSessionName).Where("origin <> 'im'").
 		Exec(ctx)
 	if err != nil {
 		return false, fmt.Errorf("naming session %s: %w", id, err)
@@ -202,7 +212,7 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 // (invariant 76). ErrNotFound-wrapping error when absent.
 func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string, pinned *bool) error {
 	q := s.db.NewUpdate().Model((*Session)(nil)).
-		Where("id = ?", id)
+		Where("id = ?", id).Where("origin <> 'im' OR im_kind = 'thread'")
 	if name != nil {
 		q = q.Set("name = ?", *name)
 	}
@@ -229,7 +239,7 @@ func (s *SessionStore) BindAgentIfEmpty(ctx context.Context, id, agentConfigID s
 	if _, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("agent_config_id = ?", agentConfigID).
 		Where("id = ?", id).
-		Where("agent_config_id IS NULL").
+		Where("agent_config_id IS NULL").Where("origin <> 'im'").
 		Exec(ctx); err != nil {
 		return fmt.Errorf("binding session %s to agent config %s: %w", id, agentConfigID, err)
 	}
@@ -254,7 +264,7 @@ func (s *SessionStore) BindWorkspaceIfEmpty(ctx context.Context, id, workspaceID
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
 			Set("workspace_id = ?", workspaceID).
 			Where("id = ?", id).
-			Where("workspace_id IS NULL").
+			Where("workspace_id IS NULL").Where("origin <> 'im'").
 			Exec(ctx)
 		if err != nil {
 			return err
@@ -313,7 +323,7 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
-			Set("owner_id = ?", ownerID).
+			Set("owner_id = ?", ownerID).Where("origin <> 'im'").
 			Where("id IN (?)", bun.List(tree)).
 			Exec(ctx)
 		if err != nil {
@@ -365,8 +375,14 @@ func sessionTree(ctx context.Context, db bun.IDB, id string) ([]string, error) {
 func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool) error {
 	// The session row's lock first, the order every entry write takes
 	// (EntryStore.lockSessionIn).
-	if err := lockRow(ctx, tx, new(Session), "id = ?", id); err != nil && !errors.Is(err, ErrNotFound) {
+	var sess Session
+	if err := lockRow(ctx, tx, &sess, "id = ?", id); err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("deleting session %s: %w", id, err)
+	}
+	if sess.IsIM() {
+		if err := deleteIMSession(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	attachmentIDs, err := attachmentRefsOf(ctx, tx, id)
 	if err != nil {
@@ -450,13 +466,13 @@ func (s *SessionStore) DeleteOrphanHidden(ctx context.Context, cutoff time.Time)
 	const orphan = `NOT EXISTS (SELECT 1 FROM tasks AS t WHERE t.child_session_id = s.id AND t.child_session_gen = s.gen)`
 	var ids []string
 	if err := s.db.NewSelect().Model((*Session)(nil)).Column("id").
-		Where("s.hidden = ?", true).Where("s.created_at < ?", cutoff).Where(orphan).
+		Where("s.hidden = ?", true).Where("s.origin <> 'im'").Where("s.created_at < ?", cutoff).Where(orphan).
 		Scan(ctx, &ids); err != nil {
 		return 0, fmt.Errorf("listing orphan hidden sessions: %w", err)
 	}
 	return s.collect(ctx, ids, func(ctx context.Context, tx bun.Tx, id string) (bool, error) {
 		return tx.NewSelect().Model((*Session)(nil)).
-			Where("s.id = ?", id).Where("s.hidden = ?", true).Where("s.created_at < ?", cutoff).Where(orphan).
+			Where("s.id = ?", id).Where("s.hidden = ?", true).Where("s.origin <> 'im'").Where("s.created_at < ?", cutoff).Where(orphan).
 			Exists(ctx)
 	})
 }
@@ -491,7 +507,8 @@ func (s *SessionStore) collect(ctx context.Context, ids []string, still func(ctx
 	n := 0
 	for _, id := range ids {
 		err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			if err := lockRow(ctx, tx, new(Session), "id = ?", id); err != nil {
+			var sess Session
+			if err := lockRow(ctx, tx, &sess, "id = ?", id); err != nil {
 				return err
 			}
 			ok, err := still(ctx, tx, id)

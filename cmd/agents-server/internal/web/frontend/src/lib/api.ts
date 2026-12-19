@@ -436,9 +436,23 @@ export const api = {
   providerTypes: {
     list: () => request('/provider-types'),
   },
+  im: {
+    overview: () => request<S['handler.IMOverview']>('/im/accounts'),
+    get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
+    save: (id: string | undefined, data: S['handler.IMAccount']) =>
+      request<S['handler.IMAccount']>(id ? `/im/accounts/${id}` : '/im/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(data) }),
+    disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
+    delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
+    manifest: (name: string, description: string) =>
+      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description }) }),
+    deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
+    resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
+      request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
+    history: (id: string) => request<S['handler.IMHistory']>(`/im/sessions/${id}`),
+  },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.
-    inject: (runId: string, body: { queue: InjectQueue; input: string }) =>
+    inject: (runId: string, body: { queue: InjectQueue; input: string; intent?: 'local' | 'slack'; input_id?: string }) =>
       request<{ run_id: string; queue: string }>(`/runs/${runId}/inject`, { method: 'POST', body: JSON.stringify(body) }),
   },
   tasks: {

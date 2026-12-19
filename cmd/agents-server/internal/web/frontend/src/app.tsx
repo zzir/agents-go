@@ -1,6 +1,6 @@
 import type { AttachmentMeta } from '@/lib/attachments';
 import React, { useState, useCallback, useEffect, useRef, useMemo, memo } from 'react';
-import { Flash, Button, IconButton } from '@primer/react';
+import { Flash, Button, IconButton, useConfirm } from '@primer/react';
 import {
   DependabotIcon, McpIcon, ShieldCheckIcon, SparkleIcon, CpuIcon,
   ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, CommentDiscussionIcon, LogIcon, PlusIcon, WorkflowIcon,
@@ -15,6 +15,7 @@ import { AttentionSignals } from '@/features/sessions/AttentionSignals';
 import { ChatView, type ChatViewActions, type InspectorPanel } from '@/features/chat/ChatView';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
+const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ default: m.IMHub })));
 // Lazy: the xterm chunk loads when the terminal panel first opens; the panel
 // then stays mounted while hidden — invariant 81.
 const TerminalPanel = React.lazy(() =>
@@ -22,7 +23,11 @@ const TerminalPanel = React.lazy(() =>
 );
 import { checkAuth, getToken, api, exchangeCode, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
-import { WorkflowsHub, type HubTab } from '@/features/workflows/WorkflowsHub';
+import { IM_FORK, mayInject, newInputId, type IMTarget } from '@/lib/im';
+import { IMEntry } from '@/features/im/IMEntry';
+import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
+import { UnsavedContext } from '@/lib/unsaved';
+import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
 import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
@@ -35,7 +40,7 @@ import { MeContext, useMeLoader } from '@/lib/me';
 import { useAuthMode } from '@/lib/authMode';
 import { useNarrow, invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
-import { readHash, writeHash, consumeAuthFragment, restoreReturnHash } from '@/lib/route';
+import { type Hub, readHash, writeHash, consumeAuthFragment, restoreReturnHash } from '@/lib/route';
 import { frameTooLarge } from '@/lib/messageSize';
 import { installExternalLinkOpener } from '@/lib/externalLinks';
 
@@ -120,8 +125,10 @@ function App() {
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
   const [activePanel, setActivePanel] = useState<InspectorPanel>(() => readHash().panel);
-  // The Workflows hub, when it is the open view (null = a conversation).
-  const [hubTab, setHubTab] = useState<HubTab | null>(() => readHash().hub);
+  const confirm = useConfirm();
+  const { registry: imEdits, guardedClose: leaveIM } = useUnsavedRegistry();
+  // IM or Workflows, when open (null = a conversation).
+  const [hubTab, setHubTab] = useState<Hub | null>(() => readHash().hub);
   const [settingsOpen, setSettingsOpen] = useState(() => readHash().settings != null);
   const [settingsTab, setSettingsTab] = useState<string | undefined>(() => readHash().settings || undefined);
   const settingsOpenRef = useRef(settingsOpen);
@@ -133,7 +140,8 @@ function App() {
   // The active session's name and binding, from the existence-check fetch below
   // and the title_updated / workspace_bound events; the id rejects a response that
   // lands after a session switch.
-  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string } | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string } | null>(null);
+  const [imRevision, setIMRevision] = useState(0);
   // Bindings announced over the socket, per session: the broadcast can land while
   // the session GET is in flight (meta is null then), and an announced binding
   // wins over what the GET returns — invariant 27.
@@ -158,6 +166,9 @@ function App() {
   }, []);
 
   const [ss, setSS] = useState<Record<string, SessionState>>({});
+  // The socket may attach to an IM run before the session detail arrives.
+  const imKind = sessionMeta?.id === activeSession && sessionMeta?.origin === 'im'
+    ? sessionMeta.imKind || 'thread' : activeSession && ss[activeSession]?.liveIM ? 'thread' : undefined;
   // The latest state for callbacks that read it without depending on it —
   // a callback rebuilt per streaming frame would re-render the memoized view.
   const ssRef = useRef(ss);
@@ -240,8 +251,7 @@ function App() {
   // The URL is read back on every navigation (hashchange and popstate both fire;
   // the handler is idempotent); the settings parameter opens or closes the dialog.
   useEffect(() => {
-    const onHash = () => {
-      const { sessionId, panel, hub, settings } = readHash();
+    const apply = ({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
       if (settings != null) {
         setSettingsTab(settings || undefined);
         setSettingsOpen(true);
@@ -260,13 +270,28 @@ function App() {
       setActiveSession(prev => prev === sessionId ? prev : sessionId);
       setActivePanel(prev => panelKey(prev) === panelKey(panel) ? prev : panel);
     };
+    let confirming = false;
+    const onHash = () => {
+      // popstate and hashchange describe one move. Defer changing the URL
+      // until the decision so a confirmed Back keeps its Forward entry.
+      if (confirming) return;
+      const next = readHash();
+      if (next.hub !== 'im' && imEdits.any()) {
+        confirming = true;
+        let left = false;
+        void leaveIM(() => { left = true; apply(readHash()); }).finally(() => {
+          confirming = false;
+          if (!left) writeHash(null, null, 'im', null, true);
+        });
+      } else apply(next);
+    };
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onHash);
     return () => {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, []);
+  }, [imEdits, leaveIM]);
 
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
@@ -301,11 +326,12 @@ function App() {
   // Whether the open session's OWN run waits on a decision (a task's pause is
   // not that): read off the session detail's pending calls, re-read on each
   // status announcement.
-  const [ownPending, setOwnPending] = useState<{ id: string; pending: boolean } | null>(null);
+  const [ownPending, setOwnPending] = useState<{ id: string; pending: boolean; runId?: string; expiresAt?: string } | null>(null);
   const ownPendingGen = useRef(0);
   const readOwnPending = useCallback((sid: string, detail: unknown) => {
-    const calls = (detail as { pending?: Array<{ task_id?: string }> } | null)?.pending || [];
-    setOwnPending({ id: sid, pending: calls.some(c => !c.task_id) });
+    const calls = (detail as { pending?: Array<{ task_id?: string; run_id?: string; expires_at?: string }> } | null)?.pending || [];
+    const waiting = calls.find(c => !c.task_id);
+    setOwnPending({ id: sid, pending: !!waiting, runId: waiting?.run_id, expiresAt: waiting?.expires_at });
   }, []);
   const refreshOwnPending = useCallback((sid: string) => {
     const gen = ++ownPendingGen.current;
@@ -322,6 +348,7 @@ function App() {
   // the workspace binding (recorded in announcedBindings, which outlives a cleared meta).
   const sessionEvents = useMemo(() => ({
     activeSession: () => activeSessionRef.current,
+    onIMChanged: () => { if (imKind) setIMRevision(n => n + 1); },
     onTitleUpdated: (sid: string, title: string) => {
       setSessionMeta(prev => (prev && prev.id === sid ? { ...prev, name: title } : prev));
     },
@@ -346,9 +373,9 @@ function App() {
         refreshOwnPending(sid);
       }
     },
-  }), [refreshOwnPending]);
+  }), [refreshOwnPending, imKind]);
 
-  const { wsRef, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents);
+  const { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents);
 
   // patchTask applies a server-confirmed task state (the stop API's response)
   // directly, for when no hub broadcast will come (a paused task stopped after
@@ -373,7 +400,7 @@ function App() {
   }, [updateSS]);
 
   useEffect(() => {
-    setSessionMeta(null);
+    setSessionMeta(prev => prev?.id === activeSession ? prev : null);
     if (!activeSession) return;
     let cancelled = false;
     // The id may come from the URL and not exist; the messages endpoint answers
@@ -386,7 +413,7 @@ function App() {
     api.sessions.get(activeSession)
       .then((sess) => {
         if (cancelled) return;
-        const s = sess as { name?: string; workspace_id?: string; agent_config_id?: string };
+        const s = sess as { name?: string; workspace_id?: string; agent_config_id?: string; origin?: string; im_kind?: string };
         // A re-read a status announcement started since is the newer answer.
         if (pendingGen === ownPendingGen.current) readOwnPending(activeSession, sess);
         // A binding announced while this fetch was in flight wins — invariant 27.
@@ -394,6 +421,7 @@ function App() {
         setSessionMeta({
           id: activeSession,
           name: s?.name || '',
+          origin: s?.origin, imKind: s?.im_kind,
           workspaceId: announced || s?.workspace_id || '',
           // The session's server-side agent: the composer's fallback when this
           // browser holds no draft (a fork, another device).
@@ -407,7 +435,7 @@ function App() {
         else tryLoad(); // transient error — try loading anyway
       });
     return () => { cancelled = true; };
-  }, [activeSession, loadSession, readOwnPending]);
+  }, [activeSession, loadSession, readOwnPending, imRevision]);
 
   // The session's trace summary, once (loadTraces guards): turn labels and the
   // trace/context lenses join to its spans; payloads stay lazy — invariant 22.
@@ -546,26 +574,62 @@ function App() {
     }
   }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession]);
 
+  // Unlike an ordinary send, an IM send has no optimistic bubble. Keep the
+  // draft until the server confirms that *this* local turn has started.
+  const handleLocalSend = useCallback(async (input: string) => {
+    const sid = activeSession;
+    if (!sid || imKind !== 'thread') return false;
+    if (WORKFLOW_COMMAND.test(input)) {
+      toast.info('Workflows cannot run in Slack conversations');
+      return false;
+    }
+    const off = PLAN_OFF_COMMAND.test(input);
+    const plan = off ? false : PLAN_COMMAND.test(input) ? true : undefined;
+    const text = plan === undefined ? input : input.replace(off ? PLAN_OFF_COMMAND : PLAN_COMMAND, '');
+    if (!text.trim()) {
+      toast.info('Add a message after the plan command');
+      return false;
+    }
+    const waiting = ownPending?.id === sid && ownPending.pending;
+    const abandon = waiting ? ownPending.runId : undefined;
+    if (waiting && !abandon) {
+      toast.info('Refresh the conversation before replacing the pending run');
+      return false;
+    }
+    const payload = { session_id: sid, input: text, plan, intent: 'local', input_id: newInputId(), abandon_run_id: abandon };
+    if (frameTooLarge(EV.runCreate, payload)) {
+      toast.error('Message is too large');
+      return false;
+    }
+    if (abandon && !await confirm({
+      title: 'Abandon the pending run?',
+      content: 'Run ' + abandon + ' will stop. Its pending tool calls will be discarded and it cannot finish its reply. Your new reply will appear only in the workbench.',
+      confirmButtonContent: 'Abandon and send locally', confirmButtonType: 'danger',
+    })) return false;
+    if (activeSessionRef.current !== sid) return false;
+    return sendLocal(payload);
+  }, [activeSession, imKind, ownPending, confirm, sendLocal]);
+
   // handleInject queues a message on the live run — a steer read at its next
   // step, or a follow-up taken when it finishes; what could not be queued goes
   // back to the box.
-  const handleInject = useCallback((text: string, queue: InjectQueue): boolean => {
+  const handleInject = useCallback((text: string, queue: InjectQueue, target?: IMTarget): boolean => {
     const sid = activeSession;
     const runId = sid ? ssRef.current[sid]?.liveRunId : null;
-    if (!sid || !runId) {
-      toast.info('The run just ended — send it as a new message');
+    if (!sid || !runId || !mayInject(runId, queue, !!imKind, target)) {
+      toast.info('The run changed — your message is still in the box');
       return false;
     }
-    const item = { clientMsgId: nextClientMsgId(), runId, text, queue };
+    const item = { clientMsgId: target ? newInputId() : nextClientMsgId(), runId, text, queue };
     queueInput(sid, item);
-    api.runs.inject(runId, { queue, input: text }).catch((e: Error & { status?: number }) => {
+    api.runs.inject(runId, { queue, input: text, ...(target && { intent: target.intent, input_id: item.clientMsgId }) }).catch((e: Error & { status?: number }) => {
       // Only what is still queued comes back here: the run's end returns the rest.
       if (!dropQueued(sid, item.clientMsgId)) return;
       putBackInComposer(sid, activeSessionRef.current === sid, text);
       toast.error(e?.status === 409 ? `Not queued — ${e.message}` : 'Could not queue the message — it is back in the box');
     });
     return true;
-  }, [activeSession, queueInput, dropQueued]);
+  }, [activeSession, imKind, queueInput, dropQueued]);
 
   // handleCancel reports whether the stop was SENT: no live run, or a socket
   // that is down, is a stop that did not happen.
@@ -584,16 +648,20 @@ function App() {
     });
   }, [activeSession, updateSS]);
 
-  const handleApprove = useCallback((toolCallId: string, scope?: string) => {
+  const handleApprove = useCallback((toolCallId: string, scope?: string, runId?: string) => {
     if (!wsRef.current) return;
+    if (imKind && !runId) {
+      toast.error('Missing approval run — refresh before deciding');
+      return;
+    }
     updateToolCall(toolCallId, { status: 'approved' });
-    if (!wsRef.current.send(EV.toolApprove, { tool_call_id: toolCallId, scope })) {
+    if (!wsRef.current.send(EV.toolApprove, { tool_call_id: toolCallId, scope, run_id: runId })) {
       // The socket is down: undo the optimistic status so the card stays
       // actionable — a silently dropped approval would strand the paused run.
       updateToolCall(toolCallId, { status: null });
       toast.error('Not connected — approval not sent, try again');
     }
-  }, [updateToolCall, wsRef]);
+  }, [updateToolCall, wsRef, imKind]);
 
   // One decision for a whole pause: the cards show approved at once; a
   // refusal puts them back, since the pause is still there to answer.
@@ -609,14 +677,18 @@ function App() {
     }
   }, [updateToolCall]);
 
-  const handleReject = useCallback((toolCallId: string, reason?: string) => {
+  const handleReject = useCallback((toolCallId: string, reason?: string, runId?: string) => {
     if (!wsRef.current) return;
+    if (imKind && !runId) {
+      toast.error('Missing approval run — refresh before deciding');
+      return;
+    }
     updateToolCall(toolCallId, { status: 'rejected' });
-    if (!wsRef.current.send(EV.toolReject, reason ? { tool_call_id: toolCallId, reason } : { tool_call_id: toolCallId })) {
+    if (!wsRef.current.send(EV.toolReject, { tool_call_id: toolCallId, reason: reason || undefined, run_id: runId })) {
       updateToolCall(toolCallId, { status: null });
       toast.error('Not connected — rejection not sent, try again');
     }
-  }, [updateToolCall, wsRef]);
+  }, [updateToolCall, wsRef, imKind]);
 
   const handleDeleteSession = useCallback((deletedId: string) => {
     deleteSession(deletedId);
@@ -652,7 +724,8 @@ function App() {
   }, []);
 
   const handleFork = useCallback(async (messageId: string | number) => {
-    if (!activeSession) return;
+    if (!activeSession || imKind === 'detached') return;
+    if (imKind && !await confirm(IM_FORK)) return;
     try {
       const forked = await api.sessions.fork(activeSession, String(messageId));
       invalidate(SESSION_LISTS);
@@ -661,7 +734,7 @@ function App() {
     } catch (e) {
       toast.error((e as Error).message || 'Fork failed');
     }
-  }, [activeSession]);
+  }, [activeSession, imKind, confirm]);
 
   const handleSwitchBranch = useCallback(async (tipEntryId: string) => {
     if (!activeSession) return;
@@ -743,11 +816,11 @@ function App() {
   // One object of callbacks, rebuilt only when one of them is; the memo'd
   // view compares it by reference.
   const chatActions = useMemo<ChatViewActions>(() => ({
-    onSend: handleSend, onCancel: handleCancel, onApprove: handleApprove, onApproveAll: handleApproveAll, onReject: handleReject, onInject: handleInject, onFork: handleFork,
+    onSend: handleSend, onLocalSend: handleLocalSend, onCancel: handleCancel, onApprove: handleApprove, onApproveAll: handleApproveAll, onReject: handleReject, onInject: handleInject, onFork: handleFork,
     onSwitchBranch: handleSwitchBranch, onCompact: handleCompact, onRegenerate: handleRegenerate,
     onWatchTask: watchTask, onUnwatchTask: unwatchTask, onPatchTask: patchTask, onLoadSpan: handleLoadSpan,
     onPanelChange: setActivePanel, onTerminalOpen: handleTerminalOpen, onSettingsOpen: handleOpenSettings, onRetryLoad: handleRetryLoad, onRetryTasks: handleRetryTasks,
-  }), [handleSend, handleCancel, handleApprove, handleApproveAll, handleReject, handleInject, handleFork, handleSwitchBranch, handleCompact,
+  }), [handleSend, handleLocalSend, handleCancel, handleApprove, handleApproveAll, handleReject, handleInject, handleFork, handleSwitchBranch, handleCompact,
     handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks]);
 
   // A signature that moves with any workflow execution in any session (every
@@ -780,17 +853,17 @@ function App() {
     }, 0);
   }, []);
 
-  const handleSelectSession = useCallback((id: string | null) => {
+  const handleSelectSession = useCallback((id: string | null) => void leaveIM(() => {
     setActiveSession(id);
     setActivePanel(null);
     setHubTab(null);
     if (narrow) setSidebarOpen(false);
-  }, [narrow]);
+  }), [narrow, leaveIM]);
 
-  const handleOpenHub = useCallback(() => {
-    setHubTab(tab => tab || 'definitions');
+  const handleOpenHub = useCallback(() => void leaveIM(() => {
+    setHubTab(tab => tab && tab !== 'im' ? tab : 'definitions');
     if (narrow) setSidebarOpen(false);
-  }, [narrow]);
+  }), [narrow, leaveIM]);
 
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
@@ -839,11 +912,17 @@ function App() {
     </>
   );
 
-  const main = hubTab ? (
-    <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={activeSession} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+  const main = hubTab === 'im' ? (
+    isAdmin ? <UnsavedContext value={imEdits}>
+      <React.Suspense fallback={null}><IMHub openSession={handleSelectSession} /></React.Suspense>
+    </UnsavedContext> : isAdmin === false ? <Flash variant="warning">Only admins can manage Slack connections.</Flash> : null
+  ) : hubTab ? (
+    <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
   ) : (
     <MemoizedChatView
       sessionId={activeSession}
+      imKind={imKind}
+      approvalExpires={ownPending?.id === activeSession ? ownPending?.expiresAt : undefined}
       sessionName={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.name : ''}
       sessionAgentId={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.agentConfigId : undefined}
       sessionBinding={sessionBinding}
@@ -858,7 +937,8 @@ function App() {
     <ThemeProvider>
       <MeContext value={meState}>
         <AttentionSignals announced={sessionStatuses} />
-        <AppShell onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
+        <AppShell imEntry={isAdmin && <IMEntry selected={hubTab === 'im'} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
+          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
           {/* A bad turn payload must not take the sidebar, composer and socket
               down with it; switching session or hub tab retries. */}
           <ErrorBoundary resetKey={hubTab ?? activeSession}>{main}</ErrorBoundary>

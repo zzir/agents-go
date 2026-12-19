@@ -1,0 +1,213 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	gingzip "github.com/gin-contrib/gzip"
+	"github.com/gin-gonic/gin"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
+)
+
+func TestSmallManifestUnderCompressionFloor(t *testing.T) {
+	e := gin.New()
+	e.Use(gingzip.Gzip(gingzip.DefaultCompression, gingzip.WithMinLength(1024)))
+	e.POST("/im/manifest", wrap((&IMHandler{}).Preview))
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/im/manifest", strings.NewReader(`{"name":"Reviewer","description":"Work"}`))
+	r.Header.Set("Accept-Encoding", "gzip")
+	e.ServeHTTP(w, r)
+	resp := w.Result()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Encoding") != "" || !json.Valid(w.Body.Bytes()) {
+		t.Fatalf("unexpected manifest %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+type imTestService struct {
+	synced, woken []string
+}
+
+func (s *imTestService) Sync(_ context.Context, id string) error {
+	s.synced = append(s.synced, id)
+	return nil
+}
+func (*imTestService) Status(string) (string, string) { return "disabled", "safe_test_code" }
+func (s *imTestService) Wake(id string)               { s.woken = append(s.woken, id) }
+
+func imEngine(st *store.Stores, svc IMService, user protocol.UserInfo) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
+	Handlers{Authz: AuthzDeps{Sessions: st.Sessions}, IM: NewIMHandler(st, svc, false)}.Register(e.Group(server.APIPrefix))
+	return e
+}
+
+func imCall(t *testing.T, e *gin.Engine, method, path, body string, want int) string {
+	t.Helper()
+	w := doJSON(t, e, method, server.APIPrefix+"/im"+path, body)
+	if w.Code != want {
+		t.Fatalf("%s %s got %d, want %d (%s)", method, path, w.Code, want, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "secret") {
+		t.Fatal("response included a credential or internal payload")
+	}
+	return w.Body.String()
+}
+
+func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &imTestService{}
+	owner := imEngine(st, svc, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	foreign := imEngine(st, svc, adminUser)
+	member := imEngine(st, svc, memberUser)
+	const draft = `{"name":"Private bot","description":"Workspace notes","owner_id":"fake","bot_token":"xoxb-secret","app_token":"xapp-secret","team_id":"T2","verified":true,"members":["U1"]}`
+	imCall(t, member, http.MethodPost, "/accounts", draft, 403)
+	imCall(t, member, http.MethodGet, "/accounts", "", 403)
+	imCall(t, member, http.MethodPost, "/manifest", draft, 403)
+	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","enabled":true}`, 400)
+	imCall(t, owner, http.MethodPost, "/manifest", `{"name":"invalid"}`, 400)
+	v := imCall(t, owner, http.MethodPost, "/accounts", draft, 201)
+	var row IMAccount
+	if err := json.Unmarshal([]byte(v), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.IMSettings == nil || !row.Owned || row.OwnerID != local.ID || row.ID == "" || row.Version != 1 || row.Verified || row.TeamID != "" ||
+		row.AppToken != SecretMask || row.BotToken != SecretMask || row.Access != "listed" || row.Concurrency != 4 || row.Channels == nil {
+		t.Fatalf("unexpected account %s", v)
+	}
+	path := "/accounts/" + row.ID
+	if got := imCall(t, owner, http.MethodGet, path, "", 200); got != v {
+		t.Fatalf("inconsistent view: %s", got)
+	}
+	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
+	if preview := imCall(t, owner, http.MethodPost, "/manifest", draft, 200); preview != manifest || !strings.Contains(preview, "Private bot") {
+		t.Error("draft and saved manifests differ")
+	}
+	if got := imCall(t, owner, http.MethodGet, path+"/deliveries", "", 200); got != "[]" {
+		t.Fatalf("empty deliveries: %s", got)
+	}
+	updated := imCall(t, owner, http.MethodPut, path, v, 200)
+	stored, err := st.IM.GetAccount(ctx, row.ID)
+	if err != nil || stored.Version != 2 || stored.BotToken != "xoxb-secret" || stored.AppToken != "xapp-secret" {
+		t.Fatal("mask round trip lost the original credentials", err)
+	}
+	imCall(t, owner, http.MethodPut, path, v, 409)
+	for _, suffix := range []string{"", "/manifest", "/deliveries"} {
+		imCall(t, foreign, http.MethodGet, path+suffix, "", 404)
+	}
+	imCall(t, foreign, http.MethodPut, path, updated, 404)
+	imCall(t, foreign, http.MethodDelete, path+"?version=2", "", 404)
+	imCall(t, member, http.MethodPost, path+"/disable", "", 403)
+	redacted := imCall(t, foreign, http.MethodGet, "/accounts", "", 200)
+	var result struct {
+		Accounts            []map[string]any
+		Awaiting, Uncertain int
+	}
+	if err := json.Unmarshal([]byte(redacted), &result); err != nil || len(result.Accounts) != 1 {
+		t.Fatal("overview", redacted)
+	}
+	r := result.Accounts[0]
+	if len(r) != 5 || r["id"] != row.ID || r["owned"] != false || r["version"] != float64(2) || r["enabled"] != false || r["status"] != "disabled" {
+		t.Fatal("unexpected foreign projection", redacted)
+	}
+	imCall(t, foreign, http.MethodPost, path+"/disable", "", 204)
+	if len(svc.synced) != 3 || svc.synced[2] != row.ID {
+		t.Fatal("missed synchronization", svc.synced)
+	}
+	imCall(t, owner, http.MethodDelete, path+"?version=2", "", 409)
+	imCall(t, owner, http.MethodDelete, path+"?version=3", "", 204)
+	imCall(t, owner, http.MethodGet, path, "", 404)
+}
+
+func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac := &store.AgentConfig{ID: store.NewID(), Name: "a", Scope: store.ScopePrivate, OwnerID: local.ID, Memory: store.MemoryGroup{Tools: true}}
+	if err := st.AgentConfigs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	a := &store.IMAccount{OwnerID: local.ID, Name: "team", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret", Enabled: true}
+	if err := st.IM.SaveAccount(ctx, a, SecretMask); err != nil {
+		t.Fatal(err)
+	}
+	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
+	if err := st.IM.Verify(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventID: "Ev1", EventType: "message", UserID: "U2", ChannelID: "D1", TS: "1.000001", ThreadTS: "1.000001", DM: true}
+	if err := st.IM.Receive(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	place := &store.IMPlace{AccountID: a.ID, ChannelID: in.ChannelID, UserID: in.UserID, DM: true, Name: "DM name"}
+	conv, err := st.IM.Attach(ctx, in, place, "DM topic", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &store.IMRun{ID: store.NewID(), SessionID: conv.SessionID, SessionGen: conv.SessionGen, PlaceID: place.ID, AccountID: a.ID, Version: a.Version, AgentConfigID: ac.ID,
+		InboundID: in.ID, Source: "slack", Destination: "thread", Initiator: in.UserID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Original: "owner-only body"}
+	if err := st.IM.Claim(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.Settle(ctx, run.ID, "completed", "secret result", []store.IMOutbound{{Kind: "answer", Text: "secret output", StopToken: "secret button"}}); err != nil {
+		t.Fatal(err)
+	}
+	posts, err := st.IM.NextPosts(ctx, a.ID)
+	if err != nil || len(posts) != 1 {
+		t.Fatal("posts", err)
+	}
+	post := &posts[0]
+	if err := st.IM.Sending(ctx, post, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.Receipt(ctx, post, "unknown", "", "no_receipt", 0); err != nil {
+		t.Fatal(err)
+	}
+	svc := &imTestService{}
+	owner := imEngine(st, svc, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	foreign := imEngine(st, svc, adminUser)
+	history := "/sessions/" + conv.SessionID
+	imCall(t, foreign, http.MethodGet, history, "", 404)
+	if foreignOverview := imCall(t, foreign, http.MethodGet, "/accounts", "", 200); strings.Contains(foreignOverview, "owner-only") || !strings.Contains(foreignOverview, `"uncertain":0`) {
+		t.Fatal(foreignOverview)
+	}
+	body := imCall(t, owner, http.MethodGet, history, "", 200)
+	var h IMHistory
+	if err := json.Unmarshal([]byte(body), &h); err != nil || h.Place == nil || h.Place.ID != place.ID || h.Conversation == nil || h.Conversation.ThreadTS != in.ThreadTS ||
+		len(h.Runs) != 1 || h.Runs[0].Original != run.Original || len(h.Deliveries) != 1 || h.Deliveries[0].Status != "unknown" {
+		t.Fatal("history", body)
+	}
+	path := "/accounts/" + a.ID + "/deliveries/" + post.ID
+	decision := fmt.Sprintf(`{"action":"posted","posted_ts":"2.000001","version":%d}`, h.Deliveries[0].Version)
+	imCall(t, foreign, http.MethodPost, path, decision, 404)
+	imCall(t, owner, http.MethodPost, path, strings.Replace(decision, "2.000001", "abc", 1), 400)
+	imCall(t, owner, http.MethodPost, path, decision, 204)
+	imCall(t, owner, http.MethodPost, path, decision, 409)
+	if len(svc.woken) != 1 || svc.woken[0] != a.ID {
+		t.Fatal("missed delivery wakeup")
+	}
+	if after := imCall(t, owner, http.MethodGet, history, "", 200); !strings.Contains(after, `"posted_ts":"2.000001"`) {
+		t.Fatal("resolution missing", after)
+	}
+	imCall(t, owner, http.MethodPost, "/accounts/"+a.ID+"/disable", "", 204)
+	imCall(t, owner, http.MethodDelete, "/accounts/"+a.ID+"?version=2", "", 204)
+	imCall(t, owner, http.MethodGet, history, "", 404)
+}

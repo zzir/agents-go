@@ -27,9 +27,13 @@ type EventSink func(env *protocol.Envelope)
 // Runner executes streamed agent runs; lifecycle, cancellation, buffering and
 // fan-out are the hub's, so a run outlives the connection that started it.
 type Runner struct {
-	db   *bun.DB
-	Deps *AgentDeps
-	hub  *RunHub
+	// IMCheck verifies current Slack access before a public run resumes.
+	IMCheck func(context.Context, *store.IMRun) error
+	// IMOutcome persists segment outcomes before releasing the session.
+	IMOutcome func(*RunOutcome)
+	db        *bun.DB
+	Deps      *AgentDeps
+	hub       *RunHub
 	// tasks owns the background-task lifecycle. It keeps no wake-up state: the
 	// debt lives in wakeups (waker.go).
 	tasks *tasks.Manager
@@ -148,6 +152,13 @@ type RunOutcome struct {
 // ErrSessionBusy when a run is live; a run paused for approval is abandoned
 // first — invariant 19.
 func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input RunInput, plan *bool, onDone func(*RunOutcome)) (string, error) {
+	sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if sess.IsIM() {
+		return r.startLocal(r.hub.rootCtx, sess, agentConfigID, workspaceID, input, plan, onDone)
+	}
 	r.abandonPaused(r.hub.rootCtx, sessionID, protocol.RunCancelSuperseded)
 	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, input, "", plan, onDone, nil)
 }
@@ -166,6 +177,10 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 	seg, ctx, plan, boundNow, err := r.reserveRun(runID, sessionID, agentConfigID, workspaceID)
 	if err != nil {
 		return "", err
+	}
+	if input.im != plan.im {
+		r.withdrawRun(runID, sessionID, seg)
+		return "", ErrIMBinding
 	}
 	if reserved != nil {
 		if err := reserved(); err != nil {
@@ -223,6 +238,7 @@ func (r *Runner) launchSegment(seg *runSegment, runID, sessionID string, onDone 
 // endSegment is a segment's terminal bookkeeping: free the slot, drain and
 // settle (postRun), tell the caller; the last two each recover on their own.
 func (r *Runner) endSegment(runID, sessionID string, result *RunOutcome, onDone func(*RunOutcome)) {
+	r.imOutcome(result)
 	r.hub.finish(runID, result.Interrupted)
 	r.guarded(runID, "postRun", func() { r.postRun(runID, sessionID, result) })
 	if onDone != nil {
@@ -315,7 +331,18 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		task, ownerID = info.Task, info.OwnerID
 	}
 	// The run's own grants, kept by run id for a resume and the tasks it spawns.
-	if r.withholdsTrust(ctx, runID, task, spec.fresh, spec.withholdTrust) {
+	sess, lookupErr := r.Deps.Sessions.Get(ctx, sessionID)
+	var im *imExecution
+	if lookupErr == nil && sess.IsIM() {
+		im, lookupErr = r.execution(ctx, sess, runID, agentConfigID, workspaceID)
+		if im != nil && (im.run.Status != "running" || (spec.built != nil && spec.built.im == nil)) {
+			lookupErr = store.ErrIMAccess
+		}
+		if task != nil || sess.OwnerID != ownerID {
+			lookupErr = store.ErrIMAccess
+		}
+	}
+	if im != nil || r.withholdsTrust(ctx, runID, task, spec.fresh, spec.withholdTrust) {
 		own := r.Deps.SandboxManager.Trust().WithholdRun(trustSessionID(sessionID, task), runID)
 		ctx = sandboxes.WithRunTrust(ctx, own)
 	}
@@ -330,6 +357,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// A resume re-announces the prompt for a browser attached at resume;
 	// earlier subscribers dedup it.
 	started := protocol.RunStarted{RunID: runID, SessionID: sessionID, Input: spec.input}
+	im.announce(&started)
 	if attErr == nil && len(spec.attachmentIDs) > 0 {
 		base := r.Deps.SettingReader.S3Config(ctx).PublicBaseURL
 		for _, id := range spec.attachmentIDs {
@@ -433,10 +461,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	// A session that does not exist refuses the run; this read (RefFor for a
 	// resume) is what lets EndSessionDelete lift the mark.
-	if spec.fresh {
-		if _, err := r.Deps.Sessions.Get(ctx, sessionID); err != nil {
-			return failLookup(err, "session not found: "+sessionID)
-		}
+	if lookupErr != nil {
+		return failLookup(lookupErr, "session not found: "+sessionID)
 	}
 
 	// A BACKGROUND run (a task's, a workflow step's) is built without what only
@@ -444,7 +470,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	built := spec.built
 	if built == nil {
 		var err error
-		built, err = r.buildFullAgent(ctx, agentConfigID, workspaceID, task != nil, ownerID)
+		built, err = r.buildForRun(ctx, agentConfigID, workspaceID, task != nil, ownerID, im)
 		if err != nil {
 			return failTurn("", protocol.CodeConfigError, err, "", "")
 		}
@@ -510,7 +536,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	// The title runs beside the run; task sessions are pre-named, a resume's
 	// original run already fired it.
-	if spec.fresh && task == nil {
+	if spec.fresh && task == nil && im == nil {
 		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, agent.Model, spec.input, provider, sendEvent)
 	}
 
@@ -659,5 +685,12 @@ func (r *Runner) CancelRun(runID string) {
 			return
 		}
 	}
-	r.hub.Cancel(runID)
+	if !r.hub.Cancel(runID) {
+		// A restart leaves a durable pause without a hub record.
+		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
+			if sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, pending.SessionID); err == nil && sess.IsIM() {
+				r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
+			}
+		}
+	}
 }

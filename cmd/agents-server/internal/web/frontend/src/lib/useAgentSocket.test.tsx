@@ -187,7 +187,7 @@ it('keeps the same memory preview when a live pause is replayed or reloaded', as
     t.sock().receive(EV.runInterrupted, { run_id: RUN });
   });
   const calls = (sid: string) => t.store[sid].messages.flatMap(m => m.role === 'turn' ? m.parts.flatMap(p => p.type === 'tools' ? p.toolCalls : []) : []);
-  expect(calls(S1)).toEqual([{ ...call, needs_approval: true, output: null, status: null }]);
+  expect(calls(S1)).toEqual([{ ...call, approvalRunId: RUN, needs_approval: true, output: null, status: null }]);
   apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [call] }]);
   await act(async () => { await t.hook().loadSession(S2); });
   expect(calls(S2)).toEqual(calls(S1));
@@ -463,6 +463,42 @@ describe('useAgentSocket run events', () => {
     ] }));
     await act(async () => { t.sock().receive(EV.runError, { session_id: S1, code: ERR.sessionBusy, message: 'busy' }); });
     expect(t.store[S1].messages.map(m => (m as { content?: string }).content)).toEqual(['first']);
+    await t.unmount();
+  });
+});
+
+describe('IM socket', () => {
+  it('correlates a refused start to the local draft without ending the competing Slack run', async () => {
+    const t = await mount(() => S1);
+    const payload = { session_id: S1, input: 'private draft', intent: 'local', input_id: 'tab-1' };
+    const sent = t.hook().sendLocal(payload);
+    expect(t.sock().sentOf(EV.runCreate)).toEqual([payload]);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', channel_id: 'C', input_id: 'inbound', input: '[someone] question' });
+    t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'tab-1', code: ERR.sessionBusy, message: 'busy' });
+    expect(await sent).toBe(false);
+    expect(t.store[S1].liveIM).toMatchObject({ id: RUN, source: 'slack', destination: 'thread', channel_id: 'C' });
+    expect(t.store[S1].running).toBe(true);
+    expect(t.store[S1].messages).toHaveLength(2);
+    await t.unmount();
+  });
+
+  it('acknowledges the exact wrapped input, coalesces cache invalidations and matches injected IDs', async () => {
+    const t = await mount(() => S1);
+    vi.useFakeTimers();
+    const sent = t.hook().sendLocal({ session_id: S1, input: 'q', input_id: 'own' });
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', input: '[me] q', input_id: 'own', source: 'workbench', destination: 'local' });
+    expect(await sent).toBe(true);
+    t.hook().queueInput(S1, { clientMsgId: 'queue-1', runId: RUN, queue: 'steer', text: 'same' });
+    t.sock().receive(EV.runInjected, { run_id: RUN, input_id: 'other-tab', input: 'same', index: 1 });
+    expect(t.store[S1].queued).toHaveLength(1);
+    t.sock().receive(EV.runInjected, { run_id: RUN, input_id: 'queue-1', input: '[me] same', index: 2 });
+    expect(t.store[S1].queued).toEqual([]);
+    t.sock().receive(EV.imChanged, { account_id: 'app', session_id: S1 });
+    t.sock().receive(EV.imChanged, { account_id: 'app', session_id: S2 });
+    vi.advanceTimersByTime(150);
+    const keys = vi.mocked(invalidate).mock.calls.map(args => args[0]);
+    expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
+    expect(keys.filter(k => k === 'im:accounts')).toHaveLength(1);
     await t.unmount();
   });
 });

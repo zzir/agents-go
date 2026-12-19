@@ -29,11 +29,17 @@ func NewMemoryHandler(memories *store.MemoryStore, sessions *store.SessionStore,
 
 // MemoryScope describes a visible root, including an empty one.
 type MemoryScope struct {
-	ScopeKind string `json:"scope_kind"`
-	ScopeID   string `json:"scope_id"`
-	Name      string `json:"name"`
-	CanWrite  bool   `json:"can_write"`
-	CanDelete bool   `json:"can_delete"`
+	Avatar      string `json:"avatar,omitempty"`
+	AgentScope  string `json:"agent_scope,omitempty"`
+	AccountID   string `json:"account_id,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	DM          bool   `json:"dm,omitempty"`
+	ChannelID   string `json:"channel_id,omitempty"`
+	ScopeKind   string `json:"scope_kind"`
+	ScopeID     string `json:"scope_id"`
+	Name        string `json:"name"`
+	CanWrite    bool   `json:"can_write"`
+	CanDelete   bool   `json:"can_delete"`
 }
 
 // MemoryFile includes an opaque version for conditional edits and deletes.
@@ -62,7 +68,7 @@ type MemoryPage struct {
 }
 
 type memoryReq struct {
-	// ScopeKind is global, user, agent or session.
+	// ScopeKind is global, user, agent, chat or session.
 	ScopeKind string `json:"scope_kind"`
 	// ScopeID names the agent or session. Omit it for global or the caller's own memory.
 	ScopeID string `json:"scope_id"`
@@ -79,7 +85,7 @@ type memoryReq struct {
 type memoryDeleteReq struct {
 	ScopeKind string `json:"scope_kind"`
 	ScopeID   string `json:"scope_id"`
-	// Key is a directory ending in /.
+	// Key is a directory ending in /. A chat owner may use / to clear the entire place.
 	Key string `json:"key"`
 	// Expected must enumerate every file under Key at its confirmed version.
 	Expected []memory.Version `json:"expected"`
@@ -150,10 +156,17 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 	}
 	for _, ac := range agents {
 		write := editableRow(c, ac.Scope, ac.OwnerID) == nil
-		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeAgent, ScopeID: ac.ID, Name: ac.Name, CanWrite: write, CanDelete: write})
+		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeAgent, ScopeID: ac.ID, Name: ac.Name, Avatar: ac.Avatar, AgentScope: ac.Scope, CanWrite: write, CanDelete: write})
 	}
 	for _, id := range orphans {
 		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeAgent, ScopeID: id, Name: "Deleted agent " + id, CanDelete: true})
+	}
+	chats, err := h.store.ChatMemoryScopes(c.Request.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	for _, p := range chats {
+		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeChat, ScopeID: p.ID, Name: p.Name, AccountID: p.AccountID, AccountName: p.AccountName, ChannelID: p.ChannelID, DM: p.DM, CanWrite: true, CanDelete: true})
 	}
 	c.JSON(http.StatusOK, out)
 	return nil
@@ -164,7 +177,7 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 //	@Summary	List memory file metadata
 //	@Tags		memories
 //	@Produce	json
-//	@Param		scope_kind	query		string	true	"global, user, agent or session"
+//	@Param		scope_kind	query		string	true	"global, user, agent, chat or session"
 //	@Param		scope_id	query		string	false	"Agent or session ID, or the caller's user ID"
 //	@Param		limit		query		int		false	"Page size, 1 to 200 (default 100)"
 //	@Param		after		query		string	false	"Next cursor from the preceding page"
@@ -468,6 +481,17 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 			return sc, false, false, errNotFound
 		}
 		sc.Gen = sess.Gen
+		if sess.Detached() {
+			return sc, false, false, nil
+		}
+	case store.MemoryScopeChat:
+		owned, err := h.store.OwnsChat(ctx, u.ID, id)
+		if err != nil {
+			return sc, false, false, err
+		}
+		if !owned {
+			return sc, false, false, errNotFound
+		}
 	case store.MemoryScopeAgent:
 		ac, err := h.agents.Get(ctx, id)
 		if err != nil {
@@ -488,7 +512,7 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 		write := editableRow(c, ac.Scope, ac.OwnerID) == nil
 		return sc, write, write, nil
 	default:
-		return sc, false, false, badRequest("scope_kind must be global, user, agent or session")
+		return sc, false, false, badRequest("scope_kind must be global, user, agent, chat or session")
 	}
 	return sc, true, true, nil
 }

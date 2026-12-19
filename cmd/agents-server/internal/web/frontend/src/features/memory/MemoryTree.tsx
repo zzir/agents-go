@@ -16,11 +16,13 @@ export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDe
   const confirm = useConfirm();
   return async (path: string) => {
     const directory = path.endsWith('/');
-    const targets = files.filter(f => directory ? f.key.startsWith(path) : f.key === path);
+    const clear = path === '/' && scope.scope_kind === 'chat';
+    const targets = clear ? files : files.filter(f => directory ? f.key.startsWith(path) : f.key === path);
     if (!targets.length) return;
     if (!await confirm({
-      title: directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
+      title: clear ? 'Clear memory for this Slack location?' : directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
       content: <div>This permanently removes the following from {scope.scope_kind} memory.
+        {clear && ' This affects every thread in the location. Conversation history stays intact.'}
         <pre className="memory-targets">{targets.map(f => f.key).join('\n')}</pre>
       </div>,
       confirmButtonContent: 'Delete',

@@ -17,6 +17,8 @@ type RunMemory struct {
 	memories *MemoryStore
 	ownerID  string
 	admin    bool
+	// im is pinned by the launch path. A tool cannot supply these ids.
+	im *IMRun
 }
 
 // NewRunMemory binds a run's memory access to its session owner.
@@ -24,11 +26,34 @@ func NewRunMemory(db *bun.DB, memories *MemoryStore, ownerID string, admin bool)
 	return &RunMemory{db: db, memories: memories, ownerID: ownerID, admin: admin}
 }
 
+// NewIMRunMemory fixes the run's audience and always withholds admin rights.
+func NewIMRunMemory(db *bun.DB, memories *MemoryStore, ownerID string, run *IMRun) *RunMemory {
+	return &RunMemory{db: db, memories: memories, ownerID: ownerID, im: run}
+}
+
 var _ memory.Store = (*RunMemory)(nil)
 
 // scope never takes a user id from the tool.
 func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, error) {
+	if rm.im != nil {
+		if sc.Kind == MemoryScopeUser || (sc.Kind == MemoryScopeSession && sc.ID != rm.im.SessionID) ||
+			(sc.Kind == MemoryScopeAgent && sc.ID != rm.im.AgentConfigID) {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+	}
 	switch sc.Kind {
+	case MemoryScopeChat:
+		if rm.im == nil || rm.im.PlaceID == "" || sc.ID != rm.im.PlaceID {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+		owned, err := rm.memories.OwnsChat(ctx, rm.ownerID, rm.im.PlaceID)
+		if err != nil {
+			return MemoryScope{}, err
+		}
+		if !owned {
+			return MemoryScope{}, ErrNotFound
+		}
+		return MemoryScope{Kind: MemoryScopeChat, ID: rm.im.PlaceID}, nil
 	case MemoryScopeGlobal:
 		return MemoryScope{Kind: MemoryScopeGlobal}, nil
 	case MemoryScopeUser:
@@ -41,7 +66,8 @@ func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, e
 		if err != nil {
 			return MemoryScope{}, err
 		}
-		if sess.OwnerID != rm.ownerID {
+		if sess.OwnerID != rm.ownerID || sess.IsIM() != (rm.im != nil) || sess.Detached() ||
+			(rm.im != nil && (sess.Gen != rm.im.SessionGen || sess.IMPlaceID != rm.im.PlaceID || sess.IMAccountID != rm.im.AccountID)) {
 			return MemoryScope{}, ErrNotFound
 		}
 		return SessionMemoryScope(sess.Ref()), nil
@@ -138,12 +164,14 @@ func (s *MemoryStore) ApplyAs(ctx context.Context, m *Memory, admin bool, c memo
 			if m.ScopeID != m.OwnerID {
 				return ErrNotFound
 			}
+		case MemoryWriteChatOwner:
+			return guardChat(ctx, tx, m.OwnerID, m.ScopeID)
 		case MemoryWriteSessionOwner:
 			var sess Session
 			if err := shareRow(ctx, tx, &sess, "id = ?", m.ScopeID); err != nil {
 				return err
 			}
-			if sess.OwnerID != m.OwnerID || sess.Gen != m.Gen {
+			if sess.OwnerID != m.OwnerID || sess.Gen != m.Gen || sess.Detached() {
 				return ErrNotFound
 			}
 			if c.Key == ApprovedPlanKey || c.To == ApprovedPlanKey {

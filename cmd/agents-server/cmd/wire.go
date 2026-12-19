@@ -16,6 +16,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/docs"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/handler"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
@@ -58,6 +59,7 @@ func auditRecorder(audit *store.AuditStore, log *slog.Logger) protocol.AuditFunc
 
 // services is the bridge layer: what runs, connects and keeps time.
 type services struct {
+	IM         *im.Service
 	Runner     *bridge.Runner
 	Mcp        *mcpservers.Manager
 	OAuth      *mcpservers.OAuthCoordinator
@@ -104,6 +106,9 @@ func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protoco
 // Close releases what the bridge holds open: MCP connections and sandbox
 // instances; the runner and the scheduler are stopped by run's shutdown sequence.
 func (s *services) Close() {
+	if s.IM != nil {
+		s.IM.Close()
+	}
 	s.Mcp.CloseAll()
 	s.Sandboxes.CloseAll()
 }
@@ -119,6 +124,7 @@ type handlers struct {
 // newHandlers builds the handlers on the stores and the bridge; info is the
 // process facts /server reports. Handlers.Auth is left for newServer.
 func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL string, info handler.ServerInfo) *handlers {
+	svc.IM = im.New(svc.Runner, baseURL)
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
@@ -146,6 +152,7 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 			Tasks:      handler.NewTaskHandler(st.Tasks, svc.Runner),
 			Agents:     handler.NewAgentConfigHandler(st.AgentConfigs, st.McpServers, st.Providers, st.Skills, svc.Guardrails),
 			McpServers: handler.NewMcpServerHandler(st.McpServers, svc.Mcp, svc.OAuth, baseURL),
+			IM:         handler.NewIMHandler(st.Stores, svc.IM, info.CredentialsSealed),
 			Memories:   handler.NewMemoryHandler(st.Memories, st.Sessions, st.AgentConfigs),
 			Settings:   handler.NewSettingHandler(st.Settings),
 			Skills:     handler.NewSkillHandler(st.Skills),

@@ -84,7 +84,7 @@ func TestUserMemoryIsInjectedForItsOwnerOnly(t *testing.T) {
 		agent := &agents.Agent{Name: "a"}
 		var prof store.PromptProfile
 		ac := &store.AgentConfig{Name: "a", Behavior: store.BehaviorGroup{OverrideSystemPrompt: true}}
-		layerInstructions(ctx, deps, agent, ac, ownerID, false, &prof)
+		layerInstructions(ctx, deps, agent, ac, ownerID, false, &prof, nil)
 		text, err := agent.Instructions(ctx, nil, agent)
 		if err != nil {
 			t.Fatal(err)

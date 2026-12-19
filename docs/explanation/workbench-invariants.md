@@ -660,3 +660,19 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      target versions, including every file in a directory deletion, until the
      tool commits. A read-only mount stays read-only. The build sends paths
      and the index only when that agent has a reader — decisions §5.124.
+114. **The installation owner alone reads IM sessions.** Scope lists, search,
+     admin views and notifications before disclosure. The pinned team and app,
+     location, session generation, run initiator and destination come from
+     server records. A private fork drops the mapping and workspace (§5.125).
+115. **IM restrictions follow the session.** Include local runs, explicit
+     steering and approval resumes. No personal memory, standing grants or
+     unlisted MCP servers. Workspace mutations require review. A location's
+     chat files survive the deletion of its last conversation.
+116. **One receipt precedes one independent request.** Commit the installation,
+     channel and message timestamp before acknowledging the envelope. Claim
+     after reservation. Only a persisted input advances history. A paused
+     request keeps its thread position while releasing compute (§5.126).
+117. **Execution and delivery settle separately.** Commit the checked result
+     and ordered fragments together. A lost receipt suspends later replies
+     there until verified or explicitly resolved. Delivery never reruns a
+     tool. Local output has no Slack outbox.

@@ -40,6 +40,9 @@ func (r *Runner) resolveSpawnAgent(ctx context.Context, parentSessionID, name st
 	if err != nil {
 		return nil, fmt.Errorf("spawn_task: resolving the parent session: %w", err)
 	}
+	if sess.IsIM() {
+		return nil, ErrIMBinding
+	}
 	if n := strings.TrimSpace(name); n != "" {
 		cfg, err := r.agentConfigByName(ctx, sess.OwnerID, n)
 		if err != nil {

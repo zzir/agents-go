@@ -18,12 +18,13 @@ interface AppShellProps {
   sidebarPane: ReactNode;
   // The sidebar actions the rail keeps: Workflows and New (invariant 68).
   railActions: ReactNode;
+  imEntry?: ReactNode;
   sidebarOpen: boolean;
   onSidebarToggle: (open: boolean) => void;
   children: ReactNode;
 }
 
-export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
+export function AppShell({ onSettingsOpen, sidebarPane, railActions, imEntry, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
   const { theme, preference, setPreference } = useTheme();
   // Light, dark, or the system's: one menu behind the current theme's icon.
   const themeMenu = (size?: 'small') => (
@@ -66,6 +67,7 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
         <header className="mobile-header">
           <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-actions">
+            {imEntry}
             {themeMenu()}
             <UserMenu onSettingsOpen={onSettingsOpen} compact align="end" />
           </div>
@@ -86,6 +88,7 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
               {!narrow && (
                 <div className="sidebar-footer">
                   <UserMenu onSettingsOpen={onSettingsOpen} />
+                  {!rail && imEntry}
                   {themeMenu('small')}
                 </div>
               )}
@@ -95,6 +98,7 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
                 <IconButton icon={SidebarExpandIcon} variant="invisible" aria-label="Expand sidebar" onClick={expand} />
                 {railActions}
                 <div className="sidebar-rail-foot">
+                  {imEntry}
                   <UserMenu onSettingsOpen={onSettingsOpen} compact />
                 </div>
               </div>

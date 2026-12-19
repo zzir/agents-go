@@ -2688,3 +2688,34 @@ The SDK store contract and tool arguments require a minor release. A stale
 proposal needs another approval.
 
 Rules: spec §2.5i and workbench invariants 64, 113.
+
+### 5.125 A Slack installation borrows a team identity
+
+**Decision.** One administrator owns the credentials and the resulting
+sessions. The installed app identifies the audience. The initiating member
+and delivery target belong to the run. Local participation in an IM session
+uses the same restricted tools. A private fork copies the chosen history
+into an ordinary session and drops the workspace and Slack mapping.
+
+A shared administrator inbox would make direct messages searchable by
+unrelated staff. Mapping members to personal workbench accounts would
+silently import private tools, memory and standing grants into public work.
+
+**Cost accepted.** A designated operator can see DMs. Members must know that
+before use. Changing staff requires a new connection.
+
+### 5.126 Track each request and each physical reply
+
+**Decision.** Acknowledge a Slack request after committing its unique receipt.
+Reserve the session through the existing hub before claiming that receipt.
+A pause keeps its place in the thread. Each completed answer creates its own
+ordered outbox entries in the transaction that records the outcome.
+
+A follow-up inside an existing SDK run could consume two requests and emit
+just one final answer. Replaying a crashed run could repeat a tool side
+effect. Even a lost HTTP response can mean the audience received a message.
+
+**Cost accepted.** Uncertainty blocks progress in that thread until verified
+by matching remote metadata or resolved by the owner. Other threads continue.
+
+Rules in workbench invariants 114–117.

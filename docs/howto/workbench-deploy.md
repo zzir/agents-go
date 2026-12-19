@@ -175,6 +175,8 @@ Tables are created automatically on startup:
 | `agent_configs`     | Agent configurations                                                                |
 | `mcp_servers`       | MCP server configurations                                                           |
 | `skills`            | Stored `SKILL.md` documents (name/description denormalized from frontmatter)        |
+| `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
+| `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
 | `memories`          | Memory by scope: global, a user's, an agent's, a session's                           |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
 | `settings`          | Global key-value settings                                                           |

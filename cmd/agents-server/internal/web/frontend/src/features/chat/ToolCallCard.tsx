@@ -5,7 +5,7 @@ import { ToolsIcon, StackIcon, SyncIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { type ToolCall } from '@/lib/timeline';
-import { useChatActions, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
+import { useChatActions, useChatSession, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
 import { RejectButton, type RejectHandle } from '@/features/chat/RejectButton';
 import { ToolOutputBody } from '@/features/chat/ToolOutputBody';
 import { WorkflowSpecBody } from '@/features/chat/WorkflowSpecBody';
@@ -174,7 +174,9 @@ function mcpArgSummary(args: string): { text: string; mono: boolean } | null {
 
 export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
+  const { im } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
+  const run = im ? toolCall.approvalRunId : undefined;
   const { retryableByCallId, liveTaskStatusByCallId, liveTaskLabelByCallId, taskLabelById } = useChatTaskLookups();
   // Keyed by this session's call ids, so a card in a foreign transcript simply
   // misses — no live badge, no retry offer.
@@ -269,7 +271,8 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       if (e.key === 'y' && !blocked) {
         e.preventDefault();
         el.querySelector<HTMLElement>('.disclosure-header')?.focus();
-        onApprove?.(tool_call_id, 'once');
+        if (im) onApprove?.(tool_call_id, 'once', run);
+        else onApprove?.(tool_call_id, 'once');
       } else if (e.key === 'n') {
         e.preventDefault();
         rejectRef.current?.ask();
@@ -277,7 +280,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, tool_call_id, onApprove, blocked]);
+  }, [pendingApproval, tool_call_id, onApprove, im, run, blocked]);
   // A card with live output opens itself: a spinner the user has to click to
   // see through defeats the point of streaming it.
 
@@ -397,9 +400,9 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       {blocked && (
         <p role="alert">{preview?.error || 'No valid preview is available.'} Reject this request and ask the agent to propose the change again.</p>
       )}
-      {pendingApproval && (
+      {pendingApproval && (onApprove || onReject) && (
         <div className="ToolCallCard-approval">
-          {blocked ? null : tool_name === 'exec_command' ? (
+          {blocked ? null : tool_name === 'exec_command' && !im ? (
             <>
               <Button size="small" variant="primary" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'once'))}>
                 Approve once
@@ -412,11 +415,11 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
               </Button>
             </>
           ) : (
-            <Button size="small" variant="primary" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'once'))}>
-              {tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
+            <Button size="small" variant="primary" onClick={() => decide(() => im ? onApprove?.(tool_call_id, 'once', run) : onApprove?.(tool_call_id, 'once'))}>
+              {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
-          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => onReject && onReject(tool_call_id, reason))} />
+          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => im ? onReject?.(tool_call_id, reason, run) : onReject?.(tool_call_id, reason))} />
         </div>
       )}
     </Disclosure>

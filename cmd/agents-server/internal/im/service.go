@@ -1,0 +1,283 @@
+// Package im connects Slack installations to the workbench's existing runner.
+package im
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+)
+
+// Service supervises one connection and one ordered drain per enabled account.
+type Service struct {
+	runner   *bridge.Runner
+	db       *store.IMStore
+	client   func(string, string) *slack.Client
+	baseURL  string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	syncMu   sync.Mutex
+	mu       sync.RWMutex
+	accounts map[string]*connection
+}
+
+type connection struct {
+	account         store.IMAccount
+	client          *slack.Client
+	wake            chan struct{}
+	cancel          context.CancelFunc
+	status, problem string
+	states          map[string]threadState
+	reconcileAt     time.Time
+}
+
+// New wires the run hooks before any work can start.
+func New(r *bridge.Runner, baseURL string) *Service {
+	u, err := url.Parse(baseURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		baseURL = ""
+	}
+	s := &Service{runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
+	r.IMOutcome = s.outcome
+	r.IMCheck = s.checkRun
+	return s
+}
+
+// Start restores interrupted deliveries before opening a socket.
+func (s *Service) Start(ctx context.Context) error {
+	s.ctx, s.cancel = context.WithCancel(ctx)
+	if err := s.db.RecoverIM(ctx); err != nil {
+		return err
+	}
+	open, err := s.db.OpenRuns(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, r := range open {
+		_, err := s.runner.Deps.PendingApprovals.Get(ctx, r.ID)
+		switch {
+		case err == nil:
+			if r.Status != "paused" {
+				s.outcome(&bridge.RunOutcome{RunID: r.ID, SessionID: r.SessionID, Interrupted: true})
+			}
+		case errors.Is(err, store.ErrNotFound):
+			if err := s.db.Settle(ctx, r.ID, "interrupted", "", []store.IMOutbound{{Kind: "error", Text: "Processing was interrupted. Check for side effects before trying again. Reference " + r.ID}}); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+	rows, err := s.db.IMAccounts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range rows {
+		if err := s.Sync(ctx, a.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Close stops input, waits for database writes, and leaves unconfirmed posts for recovery.
+func (s *Service) Close() {
+	s.syncMu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.syncMu.Unlock()
+	s.wg.Wait()
+}
+
+// Status exposes only fixed diagnostic codes.
+func (s *Service) Status(id string) (string, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if c := s.accounts[id]; c != nil {
+		return c.status, c.problem
+	}
+	return "disabled", ""
+}
+
+func (s *Service) setStatus(c *connection, status, problem string) {
+	s.mu.Lock()
+	c.status, c.problem = status, problem
+	s.mu.Unlock()
+}
+
+// Sync fences old credentials and running work on every configuration change.
+func (s *Service) Sync(ctx context.Context, id string) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.ctx == nil || s.ctx.Err() != nil {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	a, err := s.db.GetAccount(ctx, id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	s.mu.Lock()
+	if old := s.accounts[id]; old != nil {
+		old.cancel()
+		delete(s.accounts, id)
+	}
+	s.mu.Unlock()
+	if a == nil {
+		return nil
+	}
+	runs, err := s.db.OpenRuns(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if !a.Enabled || r.Version != a.Version {
+			s.runner.CancelIMRun(ctx, r.ID)
+		}
+	}
+	if !a.Enabled {
+		return nil
+	}
+	a, err = s.db.Credentials(ctx, id, a.Version)
+	if err != nil {
+		return err
+	}
+	connCtx, cancel := context.WithCancel(s.ctx)
+	client := s.client(a.BotToken, a.AppToken)
+	a.BotToken, a.AppToken = "", ""
+	c := &connection{account: *a, client: client, wake: make(chan struct{}, 1), cancel: cancel, status: "connecting", states: map[string]threadState{}}
+	s.mu.Lock()
+	s.accounts[id] = c
+	s.mu.Unlock()
+	s.wg.Go(func() { s.connect(connCtx, c) })
+	return nil
+}
+
+// Wake requests a drain. Coalescing is safe because work is stored in the database.
+func (s *Service) Wake(id string) {
+	s.mu.RLock()
+	c := s.accounts[id]
+	s.mu.RUnlock()
+	if c != nil {
+		select {
+		case c.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *Service) changed(ctx context.Context, id, sid string) {
+	s.Wake(id)
+	if sid != "" && s.runner.OnBroadcast != nil {
+		if env, err := protocol.NewEnvelope(protocol.EventIMChanged, protocol.IMChanged{AccountID: id, SessionID: sid}); err == nil {
+			s.runner.OnBroadcast(ctx, env, "", sid)
+		}
+	}
+}
+
+func (s *Service) connect(ctx context.Context, c *connection) {
+	delay := time.Second
+	for ctx.Err() == nil {
+		socket, err := c.client.Connect(ctx)
+		if err == nil {
+			a := c.account
+			i := socket.Identity
+			a.TeamID, a.AppID, a.BotID, a.BotUserID = i.TeamID, i.AppID, i.BotID, i.BotUserID
+			if err = s.db.Verify(ctx, &a); err == nil {
+				if _, err = s.db.CheckAccount(ctx, a.ID, a.Version); err == nil {
+					delay = time.Second
+					s.setStatus(c, "connected", "")
+					err = s.serve(ctx, c, socket, &a)
+				}
+			}
+			_ = socket.Close()
+			if _, unique := store.UniqueViolation(err); unique || errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
+				s.setStatus(c, "error", "installation_or_access_mismatch")
+				return
+			}
+		}
+		code := "connection_interrupted"
+		if e, ok := errors.AsType[*slack.Error](err); ok {
+			code = e.Code
+			if e.Terminal {
+				s.setStatus(c, "error", code)
+				return
+			}
+		}
+		s.setStatus(c, "connecting", code)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, time.Minute)
+	}
+}
+
+func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket, a *store.IMAccount) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			if err := s.drain(ctx, c, a); err != nil {
+				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
+					s.setStatus(c, "error", "access_revoked")
+					cancel()
+					return
+				}
+				logging.Ctx(ctx).Warn("IM drain deferred", "account_id", a.ID)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-c.wake:
+			case <-ticker.C:
+			}
+		}
+	}()
+	err := socket.Serve(ctx, func(ctx context.Context, e slack.Event) error {
+		ts := e.TS
+		if e.Type != "message" {
+			ts = e.Type + ":" + e.EventTS
+		}
+		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
+		if err := s.db.Receive(ctx, in); err != nil {
+			return err
+		}
+		s.Wake(a.ID)
+		return nil
+	})
+	cancel()
+	<-done
+	return err
+}
+
+func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
+	a, err := s.db.CheckAccount(ctx, r.AccountID, r.Version)
+	if err != nil {
+		return err
+	}
+	s.mu.RLock()
+	c := s.accounts[a.ID]
+	connected := c != nil && c.status == "connected" && c.account.Version == a.Version
+	s.mu.RUnlock()
+	if !connected {
+		return store.ErrIMAccess
+	}
+	_, _, err = authorize(ctx, c.client, a, r.ChannelID, r.Initiator)
+	return err
+}

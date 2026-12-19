@@ -61,8 +61,10 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 	}
 	// Into a session the caller owns; a foreign one reads as absent — and a
 	// workflow the caller may not see reads the same way.
-	if _, err := requireOwnedSession(c, h.sessions, req.SessionID); err != nil {
+	if sess, err := requireOwnedSession(c, h.sessions, req.SessionID); err != nil {
 		return err
+	} else if sess.IsIM() {
+		return badRequest("workflows cannot target Slack sessions")
 	}
 	if _, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow); err != nil {
 		return err

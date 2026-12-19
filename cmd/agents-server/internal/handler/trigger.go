@@ -137,6 +137,9 @@ func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 	if !ownsSession(c, sess) {
 		return nil, badRequest("session_id names no session")
 	}
+	if sess.IsIM() {
+		return nil, badRequest("ordinary triggers cannot target Slack sessions")
+	}
 	if sess.Hidden {
 		return nil, badRequest("session_id names a task's own session; a trigger reports to a session of its own")
 	}

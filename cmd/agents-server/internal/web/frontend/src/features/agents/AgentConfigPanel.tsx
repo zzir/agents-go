@@ -679,7 +679,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             <ToggleRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
               description="Editors approve each change. All sessions using this agent can read its files." />
             <ToggleRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
-              description="Each change needs the person’s approval. Any agent they use can read their files." />
+              description="Each change needs the person’s approval. Their agents can read these files in personal conversations. Slack conversations never use personal memory." />
           </>
         )}
         <ToggleRow label="History tools" checked={resetImplied || form.history_tools || false} disabled={resetImplied} onChange={v => set('history_tools', v)}

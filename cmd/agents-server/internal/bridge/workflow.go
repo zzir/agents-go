@@ -25,6 +25,13 @@ var ErrWorkflowUnavailable = errors.New("workflow unavailable")
 // step. input is the brief; toolCallID the spawn_task call its card follows
 // (invariant 30); origin who started it when no run did (zero for a tool call's).
 func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID, input, toolCallID string, origin store.WorkflowOrigin) (*tasks.Info, error) {
+	sess, err := r.Deps.Sessions.Get(ctx, parentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	if sess.IsIM() {
+		return nil, fmt.Errorf("%w: workflows cannot target Slack sessions", ErrWorkflowUnavailable)
+	}
 	wf, err := r.Deps.Workflows.Get(ctx, workflowID)
 	if err != nil {
 		return nil, err

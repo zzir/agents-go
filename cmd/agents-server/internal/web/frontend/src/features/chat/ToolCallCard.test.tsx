@@ -40,7 +40,7 @@ const SESSION: ChatSessionState = { sessionId: 's1', running: true, compacting: 
 const noop = () => {};
 const resolve = async () => {};
 
-function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: string) => void) {
+function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: string) => void, im = false) {
   const approve = vi.fn();
   const reject = vi.fn();
   const actions: ChatActions = { approve, reject, openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
@@ -49,7 +49,7 @@ function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: str
   const root = createRoot(host);
   act(() => {
     root.render(
-      <ChatSessionProvider session={SESSION} actions={actions} tasks={deriveChatTasks({})}>
+      <ChatSessionProvider session={{ ...SESSION, im }} actions={actions} tasks={deriveChatTasks({})}>
         <ToolCallCard toolCall={toolCall} live stale={stale} onInspectTask={onInspectTask} />
       </ChatSessionProvider>,
     );
@@ -65,6 +65,16 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
+  it('ties both IM decisions to this run and never offers command trust', () => {
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r' }, false, undefined, true);
+    expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Reject', 'Reject with reason…']);
+    m.click('Approve once');
+    m.click('Reject');
+    expect(m.approve).toHaveBeenCalledWith('c1', 'once', 'r');
+    expect(m.reject).toHaveBeenCalledWith('c1', undefined, 'r');
+    m.unmount();
+  });
+
   it('offers exec_command its three trust tiers and a reject, each sending its scope', () => {
     const m = mount(pending('exec_command', { cmd: 'ls -la' }));
     expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Trust this command', 'Trust all this session', 'Reject', 'Reject with reason…']);

@@ -105,6 +105,7 @@ interface CompactionInfo {
 // (streamReducer), the replay path (buildTimeline) and every renderer —
 // invariant 16.
 interface ToolCall extends PendingCall {
+  approvalRunId?: string;
   output: string | null;
   // approved / rejected (live), completed, or not_run — a call an abandoned
   // pause never ran, with not_run saying why (a run.cancelled reason).
@@ -505,10 +506,11 @@ export function findToolCall(messages: TimelineEntry[], toolCallId: string): Too
   return null;
 }
 
-export function patchToolCall(messages: TimelineEntry[], toolCallId: string, patch: ToolCallPatch): TimelineEntry[] | null {
+export function patchToolCall(messages: TimelineEntry[], toolCallId: string, patch: ToolCallPatch, runId?: string): TimelineEntry[] | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'turn') continue;
     const turnMsg = messages[i] as TurnEntry;
+    if (runId && turnMsg.runId !== runId) continue;
     const parts = [...turnMsg.parts];
     for (let j = parts.length - 1; j >= 0; j--) {
       if (parts[j].type !== 'tools') continue;

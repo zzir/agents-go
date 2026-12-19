@@ -504,7 +504,10 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Required for an IM session to identify the exact run */
+                    run_id?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Tool call ID */
@@ -587,7 +590,10 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Required for an IM session to identify the exact run */
+                    run_id?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Tool call ID */
@@ -1936,6 +1942,640 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/im/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Slack accounts and connection status */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMOverview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a Slack account */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Account settings */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMAccount"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a Slack account */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Replace a Slack account at the supplied version */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Account settings */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMAccount"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete an idle, disabled Slack account */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Current account version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List an account's delivery records */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMOutbound"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/deliveries/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm, retry or abandon one delivery */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                    /** @description Delivery ID */
+                    message_id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Version and decision */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.IMResolution"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a Slack account immediately */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the Slack app manifest for this account */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate a Slack manifest from a draft */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Name and description */
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never> | components["schemas"]["handler.imManifestRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the Slack thread and delivery history for a session */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMHistory"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp-servers": {
         parameters: {
             query?: never;
@@ -2965,7 +3605,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description global, user, agent or session */
+                    /** @description global, user, agent, chat or session */
                     scope_kind: string;
                     /** @description Agent or session ID, or the caller's user ID */
                     scope_id?: string;
@@ -8351,6 +8991,70 @@ export interface components {
         "handler.ErrorResponse": {
             error?: components["schemas"]["protocol.APIError"];
         };
+        "handler.IMAccount": {
+            /**
+             * @description Access defaults to listed. An empty member list then grants nobody access.
+             * @enum {string}
+             */
+            access?: "listed" | "members";
+            agent_config_id?: string;
+            app_id?: string;
+            /** @description AppToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
+            app_token?: string;
+            approvers?: string[];
+            awaiting?: number;
+            bot_id?: string;
+            /** @description BotToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
+            bot_token?: string;
+            bot_user_id?: string;
+            /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
+            channels?: string[];
+            /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
+            concurrency?: number;
+            description?: string;
+            enabled?: boolean;
+            error?: string;
+            id?: string;
+            instructions?: string;
+            mcp_servers?: string[];
+            members?: string[];
+            name?: string;
+            owned?: boolean;
+            owner_id?: string;
+            peers?: string[];
+            queued?: number;
+            /** @enum {string} */
+            status?: "disabled" | "connecting" | "connected" | "error";
+            team_id?: string;
+            uncertain?: number;
+            /** @description Verified is set only after both tokens have proved the same installation. */
+            verified?: boolean;
+            /** @description Version is required when updating or deleting a saved account. */
+            version?: number;
+            workspace_id?: string;
+        };
+        "handler.IMHistory": {
+            conversation?: components["schemas"]["store.IMConversation"];
+            deliveries?: components["schemas"]["store.IMOutbound"][];
+            place?: components["schemas"]["store.IMPlace"];
+            runs?: components["schemas"]["store.IMRun"][];
+        };
+        "handler.IMOverview": {
+            accounts?: components["schemas"]["handler.IMAccount"][];
+            awaiting?: number;
+            disconnected?: number;
+            /** @description Encrypted reports whether a storage key protects new credentials. */
+            encrypted?: boolean;
+            uncertain?: number;
+        };
+        "handler.IMResolution": {
+            /** @enum {string} */
+            action?: "retry" | "posted" | "abandon";
+            /** @description PostedTS is the verified Slack message timestamp, required for posted. */
+            posted_ts?: string;
+            /** @description Version is the delivery version shown to the operator. */
+            version?: number;
+        };
         "handler.MemoryFile": {
             content?: string;
             created_at?: string;
@@ -8382,8 +9086,14 @@ export interface components {
             next?: string;
         };
         "handler.MemoryScope": {
+            account_id?: string;
+            account_name?: string;
+            agent_scope?: string;
+            avatar?: string;
             can_delete?: boolean;
             can_write?: boolean;
+            channel_id?: string;
+            dm?: boolean;
             name?: string;
             scope_id?: string;
             scope_kind?: string;
@@ -8541,6 +9251,8 @@ export interface components {
             redirect_url?: string;
         };
         "handler.createRunReq": {
+            /** @description AbandonRunID confirms replacing exactly this thread's paused run. */
+            abandon_run_id?: string;
             agent_config_id?: string;
             /**
              * @description AttachmentIDs name previously uploaded images (POST /attachments) to
@@ -8548,6 +9260,9 @@ export interface components {
              */
             attachment_ids?: string[];
             input?: string;
+            input_id?: string;
+            /** @description Intent must be local for a workbench turn on a Slack thread. */
+            intent?: string;
             /**
              * @description Plan asks the session to start this run in the planning phase (true) or
              *     out of it (false); absent leaves the phase as it stands.
@@ -8567,8 +9282,15 @@ export interface components {
         "handler.fireReq": {
             payload?: string;
         };
+        "handler.imManifestRequest": {
+            description?: string;
+            name?: string;
+        };
         "handler.injectReq": {
             input?: string;
+            input_id?: string;
+            /** @description Intent is local for a workbench run or slack to steer a public reply. */
+            intent?: string;
             /** @description Queue is steer, next_turn or follow_up. */
             queue?: string;
         };
@@ -8638,7 +9360,7 @@ export interface components {
         "handler.memoryDeleteReq": {
             /** @description Expected must enumerate every file under Key at its confirmed version. */
             expected?: components["schemas"]["memory.Version"][];
-            /** @description Key is a directory ending in /. */
+            /** @description Key is a directory ending in /. A chat owner may use / to clear the entire place. */
             key?: string;
             scope_id?: string;
             scope_kind?: string;
@@ -8652,7 +9374,7 @@ export interface components {
             metadata?: string;
             /** @description ScopeID names the agent or session. Omit it for global or the caller's own memory. */
             scope_id?: string;
-            /** @description ScopeKind is global, user, agent or session. */
+            /** @description ScopeKind is global, user, agent, chat or session. */
             scope_kind?: string;
             /** @description Version pins the current file, required for a rename. */
             version?: string;
@@ -8804,6 +9526,9 @@ export interface components {
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.
@@ -8812,6 +9537,8 @@ export interface components {
             name?: string;
             /** @description OldestPendingAt is when the longest-waiting decision was asked for. */
             oldest_pending_at?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.
@@ -8846,6 +9573,9 @@ export interface components {
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.
@@ -8854,6 +9584,8 @@ export interface components {
             name?: string;
             /** @description OldestPendingAt is when the longest-waiting decision was asked for. */
             oldest_pending_at?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.
@@ -9365,6 +10097,75 @@ export interface components {
             guardrails?: string;
             output_schema?: string;
         };
+        "store.IMConversation": {
+            gap?: boolean;
+            id?: string;
+            place_id?: string;
+            seen_ts?: string;
+            session_gen?: string;
+            session_id?: string;
+            thread_ts?: string;
+        };
+        "store.IMInjection": {
+            id?: string;
+            initiator?: string;
+            input?: string;
+            input_id?: string;
+            original?: string;
+            queue?: string;
+        };
+        "store.IMOutbound": {
+            account_id?: string;
+            attempts?: number;
+            channel_id?: string;
+            created_at?: string;
+            error?: string;
+            id?: string;
+            inbound_id?: string;
+            kind?: string;
+            part?: number;
+            parts?: number;
+            pause?: number;
+            posted_ts?: string;
+            retry_at?: string;
+            run_id?: string;
+            session_id?: string;
+            status?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            version?: number;
+        };
+        "store.IMPlace": {
+            account_id?: string;
+            channel_id?: string;
+            dm?: boolean;
+            id?: string;
+            name?: string;
+            user_id?: string;
+        };
+        "store.IMRun": {
+            account_id?: string;
+            agent_config_id?: string;
+            channel_id?: string;
+            created_at?: string;
+            destination?: string;
+            id?: string;
+            inbound_id?: string;
+            initiator?: string;
+            injections?: components["schemas"]["store.IMInjection"][];
+            input?: string;
+            input_id?: string;
+            original?: string;
+            pause?: number;
+            place_id?: string;
+            session_gen?: string;
+            session_id?: string;
+            source?: string;
+            status?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            version?: number;
+        };
         "store.Memory": {
             content?: string;
             created_at?: string;
@@ -9422,6 +10223,7 @@ export interface components {
             /** @description ContextGuidanceChars is the memory and reset guidance the build appended. */
             context_guidance_chars?: number;
             global_prompt_chars?: number;
+            im_chars?: number;
             /** @description The instruction layers, in the order WrapInstructions composed them. */
             instructions_chars?: number;
             memory_chars?: number;
@@ -9512,7 +10314,12 @@ export interface components {
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
             name?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.

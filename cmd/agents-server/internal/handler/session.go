@@ -259,8 +259,12 @@ func (h *SessionHandler) Get(c *gin.Context) error {
 // sessionPatchReq is the request body for Patch; absent fields are unchanged.
 // The workspace binding is NOT patchable (decisions §5.28).
 type sessionPatchReq struct {
-	Name   *string `json:"name"`
-	Pinned *bool   `json:"pinned"`
+	// Detect stale clients attempting to rebind a shared session.
+	AgentConfigID *string `json:"agent_config_id" swaggerignore:"true"`
+	WorkspaceID   *string `json:"workspace_id" swaggerignore:"true"`
+	OwnerID       *string `json:"owner_id" swaggerignore:"true"`
+	Name          *string `json:"name"`
+	Pinned        *bool   `json:"pinned"`
 }
 
 // Patch applies a partial update (rename and/or pin) to the session identified
@@ -283,6 +287,13 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 	var req sessionPatchReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest(err.Error())
+	}
+	if sess, err := gatedSession(c, h.Sessions); err != nil {
+		return err
+	} else if sess.Detached() {
+		return conflict("a detached Slack transcript is read-only")
+	} else if sess.IsIM() && (req.AgentConfigID != nil || req.WorkspaceID != nil || req.OwnerID != nil) {
+		return bridge.ErrIMBinding
 	}
 	if req.Name != nil && *req.Name == "" {
 		return badRequest("name cannot be empty")
@@ -325,14 +336,20 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 //	@Router		/sessions/{id}/owner [put]
 func (h *SessionHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
+		sess, err := h.Sessions.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sess.IsIM() {
+			if !ownsSession(c, sess) {
+				return errNotFound
+			}
+			return conflict("Slack sessions cannot change owner")
+		}
 		if _, err := h.Users.ByID(ctx, userID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return store.ErrNoSuchUser
 			}
-			return err
-		}
-		sess, err := h.Sessions.Get(ctx, id)
-		if err != nil {
 			return err
 		}
 		// A workspace-bound session transfers only to the workspace's owner — invariant 52.
@@ -386,15 +403,22 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 		return err
 	}
 	// Management, not reading: the owner or an admin.
-	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && u.Role != store.RoleAdmin {
+	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && (sess.IsIM() || u.Role != store.RoleAdmin) {
 		return errNotFound
 	}
 	boundWorkspace = sess.WorkspaceID
 	// Stop the live run and every task before the cascade, or one keeps
 	// writing into deleted rows.
-	h.Stopper.StopSessionTree(id)
-	err = h.Sessions.Delete(c.Request.Context(), id)
-	h.Stopper.EndSessionDelete(id)
+	if sess.IsIM() {
+		// Refuse to delete unfinished Slack work without cancelling it.
+		err = fencedError(h.Stopper.WithSessionTreeFenced(c.Request.Context(), id, func() error {
+			return h.Sessions.Delete(c.Request.Context(), id)
+		}))
+	} else {
+		h.Stopper.StopSessionTree(id)
+		err = h.Sessions.Delete(c.Request.Context(), id)
+		h.Stopper.EndSessionDelete(id)
+	}
 	if err != nil {
 		return err
 	}
@@ -457,6 +481,13 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		WorkspaceID: src.WorkspaceID,
 		// The plan phase carries over — invariant 33.
 		Planning: src.Planning,
+	}
+	if src.Detached() {
+		return conflict("a detached Slack transcript is read-only")
+	}
+	if src.IsIM() {
+		// A private fork takes no shared workspace or Slack binding.
+		dst.WorkspaceID = ""
 	}
 	// One transaction creates the session and copies its entries.
 	srcEntries, err := h.Sessions.OpenEntries(ctx, srcID)
@@ -616,6 +647,11 @@ type branchReq struct {
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/branch [post]
 func (h *SessionHandler) Branch(c *gin.Context) error {
+	if sess, err := gatedSession(c, h.Sessions); err != nil {
+		return err
+	} else if sess.IsIM() {
+		return conflict("fork a private conversation before changing a Slack thread's history")
+	}
 	var req branchReq
 	if err := c.ShouldBindJSON(&req); err != nil || req.EntryID == "" {
 		return badRequest("entry_id is required")

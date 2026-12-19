@@ -64,7 +64,7 @@ func TestMemoryUsesOnlyInstalledReaders(t *testing.T) {
 		put(fmt.Sprintf("docs/%03d", i), body)
 	}
 	for _, reader := range []bool{true, false} {
-		text, layers, err := memoryInstructions(ctx, r.Deps.Memories, a.ID, owner, reader)
+		text, layers, err := memoryInstructions(ctx, r.Deps.Memories, a.ID, owner, reader, nil)
 		if err != nil || layers[0].Omitted == 0 || !strings.Contains(text, "omitted") || strings.Contains(text, "memory_view") != reader || len(text) > maxBodyBytes+maxDirectoryBytes {
 			t.Fatalf("reader=%v len=%d layers=%+v err=%v", reader, len(text), layers, err)
 		}

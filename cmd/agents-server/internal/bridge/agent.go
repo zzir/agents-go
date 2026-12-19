@@ -127,6 +127,7 @@ type BuildResult struct {
 	// runner before the run starts; empty on a build that serves no run.
 	runSessionID  string
 	memoryReviews memoryReviews
+	im            *imExecution
 }
 
 // Release drops the build's hold on its sandbox instance. Every builder MUST
@@ -155,6 +156,11 @@ with the outcome, not with a question.`
 // buildFullAgent is BuildFullAgent with the run-scoped extras: the bound
 // workspace, BACKGROUND (invariant 34), and the owner whose role gates saves.
 func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string) (*BuildResult, error) {
+	return r.buildForRun(ctx, agentConfigID, workspaceID, background, ownerID, nil)
+}
+
+// buildForRun carries a Slack run's verified grants through the entire build.
+func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string, im *imExecution) (*BuildResult, error) {
 	if agentConfigID == "" {
 		return nil, fmt.Errorf("agent_config_id is required")
 	}
@@ -164,10 +170,10 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 		cache:       make(map[string]*BuildResult),
 		workspaceID: workspaceID,
 		background:  background,
-		ownerID:     ownerID,
+		ownerID:     ownerID, im: im,
 	}
 	// Only a watched run may hand a command to the background (invariant 96).
-	if !background {
+	if !background && im == nil {
 		bc.backgroundCommand = r.backgroundCommand
 	}
 	result, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
@@ -183,7 +189,7 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 			result.PrefixBoundAgents[r.Agent.Name] = r.PrefixBound
 		}
 	}
-	if err == nil && !background && result.Config.Behavior.SubagentsOn() {
+	if err == nil && !background && im == nil && result.Config.Behavior.SubagentsOn() {
 		// The model's background surface, never for a background run (invariant
 		// 34); an agent may opt out (behavior.subagents=false).
 		mark := len(result.Agent.Tools)
@@ -192,7 +198,7 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 		bucketToolsSince(result.Agent, mark, store.ToolSourceTasks, &result.Profile)
 	}
 	// Workflow authoring is opt-in per agent and chat-only — invariant 39.
-	if err == nil && !background && result.Config.Behavior.WorkflowAuthoring {
+	if err == nil && !background && im == nil && result.Config.Behavior.WorkflowAuthoring {
 		mark := len(result.Agent.Tools)
 		// Every owner may save; saveWorkflow applies the REST edit gate per call.
 		result.Agent.Tools = append(result.Agent.Tools, r.workflowTools(ctx, ownerID)...)
@@ -204,7 +210,7 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode) {
 		mark := len(result.Agent.Tools)
 		if result.Config.Memory.HistoryTools || resetMode {
-			result.Agent.Tools = append(result.Agent.Tools, r.historyTools(ctx, ownerID)...)
+			result.Agent.Tools = append(result.Agent.Tools, r.historyTools(im)...)
 		}
 		guidance := ""
 		if result.Config.Memory.Tools || resetMode {
@@ -281,6 +287,15 @@ func (r *Runner) buildFullAgent(ctx context.Context, agentConfigID, workspaceID 
 		bucketToolsSince(result.Agent, mark, store.ToolSourcePlan, &result.Profile)
 		result.Profile.PlanPreambleChars = len(strings.TrimSpace(middleware.DefaultPlanInstructions))
 	}
+	if im != nil {
+		// A role or policy can change during generation, before a tool executes.
+		for i, t := range result.Agent.Tools {
+			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
+				_, err := deps.IM.CheckAccount(ctx, im.account.ID, im.run.Version)
+				return err
+			})
+		}
+	}
 	// The entry agent's MCP tool surface, sized after every attachment so the
 	// buckets read local then remote (invariant 93).
 	if result.Agent != nil {
@@ -339,6 +354,7 @@ func (b *BuildResult) SentProfile() store.PromptProfile {
 // agentBuildCtx threads a recursive handoff build: stack is the recursion PATH
 // (cycle detection — a diamond's shared node is no back-edge), cache reuses builds.
 type agentBuildCtx struct {
+	im         *imExecution
 	background bool
 	stack      map[string]bool
 	cache      map[string]*BuildResult
@@ -370,7 +386,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	bc.stack[configID] = true
 	defer delete(bc.stack, configID)
 
-	result := &BuildResult{}
+	result := &BuildResult{im: bc.im}
 
 	ac, err := deps.AgentConfigs.Get(ctx, configID)
 	if err != nil {
@@ -381,6 +397,16 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		return nil, fmt.Errorf("agent config %q not found — create one in Settings > Agents", configID)
 	}
 
+	if bc.im != nil {
+		if ac.ID != bc.im.run.AgentConfigID || ac.UpdatedAt.After(bc.im.run.CreatedAt) || !ac.Memory.Tools && (!ac.Compaction.Enabled || !ac.Compaction.ResetMode()) {
+			return nil, store.ErrIMAccess
+		}
+		if !ac.Approval.Asks() {
+			ac.Approval.Mode = store.ApprovalModeOnChange
+		}
+		ac.Behavior.BackgroundCommands = false
+		ac.Handoffs = nil
+	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,
 		Model:                  ac.Model,
@@ -427,11 +453,11 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	// Every layer below is also MEASURED into result.Profile as it is added
 	// (see store.ContextProfile).
 	reader := !bc.background && len(bc.stack) == 1 && (ac.Memory.Tools || (ac.Compaction.Enabled && ac.Compaction.ResetMode()))
-	layerInstructions(ctx, deps, agent, ac, bc.ownerID, reader, &result.Profile)
+	layerInstructions(ctx, deps, agent, ac, bc.ownerID, reader, &result.Profile, bc.im)
 
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
-	result.PlanReadOnly = planReadOnlyNames(attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID))
+	result.PlanReadOnly = planReadOnlyNames(attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im))
 
 	mark := len(agent.Tools)
 
@@ -473,7 +499,7 @@ func splitApproveTools(names []string) (approveTools []string, approveCommands b
 // layerInstructions wraps the agent's own instructions in the global system
 // prompt (invariant 67) and the memories injected for ownerID's run, measuring
 // each into the profile.
-func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, ownerID string, reader bool, prof *store.PromptProfile) {
+func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ac *store.AgentConfig, ownerID string, reader bool, prof *store.PromptProfile, im *imExecution) {
 	prof.InstructionsChars = len(ac.Instructions)
 	if !ac.Behavior.OverrideSystemPrompt {
 		if global := deps.SettingReader.String(ctx, settings.KeySystemPrompt); global != "" {
@@ -481,7 +507,12 @@ func layerInstructions(ctx context.Context, deps *AgentDeps, agent *agents.Agent
 			prof.GlobalPromptChars = len(global)
 		}
 	}
-	block, layers, err := memoryInstructions(ctx, deps.Memories, ac.ID, ownerID, reader)
+	if im != nil {
+		text := im.instructions()
+		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", text)
+		prof.IMChars = len(text)
+	}
+	block, layers, err := memoryInstructions(ctx, deps.Memories, ac.ID, ownerID, reader, im)
 	if err != nil {
 		logging.Ctx(ctx).Warn("loading memories", "error", err)
 	} else if block != "" {
@@ -531,7 +562,7 @@ type attachedMCP struct {
 
 // attachMCPServers wires the selected MCP servers, skipping any not connected
 // or not visible to the owner (decisions §5.29); returns the servers attached.
-func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ids []string, ownerID string) []attachedMCP {
+func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent, ids []string, ownerID string, im *imExecution) []attachedMCP {
 	var attached []attachedMCP
 	for _, id := range ids {
 		row, err := deps.McpServers.Get(ctx, id)
@@ -544,7 +575,14 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			logging.Ctx(ctx).Debug("MCP server not connected, skipping", "mcp_id", id)
 			continue
 		}
-		agent.MCPServers = append(agent.MCPServers, srv)
+		var exposed agents.MCPServer = srv
+		if im != nil {
+			if !slices.Contains(im.account.MCPServers, id) || row.Scope != store.ScopeGlobal || !row.Enabled {
+				continue
+			}
+			exposed = imMCP{MCPServer: srv, deps: deps, im: im, serverID: id}
+		}
+		agent.MCPServers = append(agent.MCPServers, exposed)
 		a := attachedMCP{name: srv.Name()}
 		var hc store.HTTPMcpConfig
 		if json.Unmarshal(row.Config, &hc) == nil {
@@ -578,6 +616,9 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 	ws, err := deps.Workspaces.Get(ctx, bc.workspaceID)
 	if err != nil {
 		return fmt.Errorf("workspace %s: %w", bc.workspaceID, err)
+	}
+	if bc.im != nil && ws.OwnerID != bc.ownerID {
+		return store.ErrIMAccess
 	}
 	spec, err := workspaceSpec(ctx, deps, ws)
 	if err != nil {

@@ -148,7 +148,11 @@ func referencesExist(ctx context.Context, tx bun.IDB, t *Trigger) error {
 		id    string
 		what  string
 	}{target, {(*Session)(nil), t.SessionID, "session_id"}} {
-		ok, err := tx.NewSelect().Model(ref.model).Where("id = ?", ref.id).Exists(ctx)
+		q := tx.NewSelect().Model(ref.model).Where("id = ?", ref.id)
+		if ref.what == "session_id" {
+			q = q.Where("origin <> 'im'")
+		}
+		ok, err := q.Exists(ctx)
 		if err != nil {
 			return fmt.Errorf("checking the trigger's %s: %w", ref.what, err)
 		}

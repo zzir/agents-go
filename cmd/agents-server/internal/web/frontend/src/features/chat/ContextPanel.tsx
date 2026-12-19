@@ -23,6 +23,7 @@ interface ToolBucket {
 // What the last build put in front of the conversation, in characters.
 interface PromptProfile {
   instructions_chars?: number;
+  im_chars?: number;
   global_prompt_chars?: number;
   memory_chars?: number;
   memory_layers?: { scope: string; chars: number; omitted: number; indexed: boolean }[];
@@ -70,6 +71,7 @@ function compositionGroups(data: ContextReport): Group[] {
   const prompt = [
     ...layer('Instructions', p.instructions_chars),
     ...layer('System prompt', p.global_prompt_chars),
+    ...layer('Slack instructions', p.im_chars),
     ...(p.memory_layers?.length
       ? p.memory_layers.map(m => ({
         label: `Memory · ${m.scope}/ · ${m.indexed ? 'index + paths' : 'contents'}${m.omitted ? ' · ' + m.omitted + ' omitted' : ''}`,

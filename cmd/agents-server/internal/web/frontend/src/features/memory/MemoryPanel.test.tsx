@@ -28,6 +28,8 @@ const scopes = [
   { scope_kind: 'agent', scope_id: 'other', name: 'Reader', can_write: false, can_delete: false },
   { scope_kind: 'agent', scope_id: 'one', name: 'Twin', can_write: true, can_delete: true },
   { scope_kind: 'agent', scope_id: 'two', name: 'Twin', can_write: false, can_delete: false },
+  { scope_kind: 'chat', scope_id: 'place', name: 'team', account_id: 'a1', account_name: 'Scout', can_write: true, can_delete: true },
+  { scope_kind: 'chat', scope_id: 'dm', name: 'Alice', dm: true, account_id: 'a2', account_name: 'Ops', can_write: true, can_delete: true },
 ];
 const requests: { path: string; method: string; body?: unknown }[] = [];
 const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
@@ -44,7 +46,7 @@ const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
     const personal = kind === 'user';
     const first = personal && !searchParams.has('after');
     const files = first ? ['a', 'a/notes.md'] : personal ? ['ab/k', 'MEMORY.md'] : ['root.md'];
-    return Response.json({ files: files.map(file), can_write: personal || kind === 'agent', can_delete: personal, next: first ? 'a/notes.md' : '' });
+    return Response.json({ files: files.map(file), can_write: personal || kind === 'agent' || kind === 'chat', can_delete: personal || kind === 'chat', next: first ? 'a/notes.md' : '' });
   }
   return Response.json({ ...file('a/notes.md'), content: 'Current note', metadata: '{"tag":42}' });
 });
@@ -76,6 +78,18 @@ const input = async (index: number, text: string) => act(async () => {
 });
 
 describe('MemoryPanel', () => {
+  it('groups Slack locations by account and clears just one location by its entire versioned set', async () => {
+    expect(button('#team')?.closest('details')?.textContent).toContain('Scout');
+    expect(button('DM with Alice')?.closest('details')?.textContent).toContain('Ops');
+    await click('#team');
+    expect(requests[requests.length - 1].path).toBe('/files?scope_kind=chat&scope_id=place&limit=100');
+    await click('Clear chat memory');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(requests.find(r => r.method === 'POST')?.body).toEqual({
+      scope_kind: 'chat', scope_id: 'place', key: '/', expected: [{ key: 'root.md', version: 'v+root.md' }],
+    });
+  });
+
   it('checks scope and directory permissions, fetches only selected metadata and opens bodies by id', async () => {
     expect(button('New file')).toBeUndefined();
     expect(button('Delete memory root.md')).toBeUndefined();

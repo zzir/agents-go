@@ -1140,3 +1140,29 @@ a `run.entry` of the user's
 - `run.tool_progress` can arrive twice across a gap replay: the envelope
   carries no sequence number, so a replayed delta cannot be told from a fresh
   one until the envelope carries `seq`.
+
+## IM connections and thread delivery
+
+Under `/api/v1/im`, administrators create and edit `accounts`. The owner
+receives masked token fields. A mutation uses the returned version. A
+different administrator gets redacted status and may disable a connection.
+Generate a credential-free manifest with `POST /manifest` or
+`GET /accounts/{id}/manifest`. See the [Slack guide](../howto/workbench-im-slack.md).
+
+An IM session has `origin: "im"`, a fixed account, place and binding. Only
+the owner can load `GET /sessions/{id}` under this prefix to recover the
+thread, run history, injections and delivery states. Refresh after reconnect
+and on `im.changed`. Session deletion leaves location memory intact.
+Detached histories allow reading and deletion.
+
+Use `intent: "local"` when starting a workbench turn. To join a public run
+send `intent: "slack"` with the exact active run ID and the steer queue.
+An omitted intent, stale target or public follow-up fails. A local turn is
+part of subsequent model context. Fork first to continue privately.
+
+`GET /accounts/{id}/deliveries` returns delivery records. A completed run
+can have multiple outstanding parts. Resolve a failed or unknown part by
+posting its version and action to `/accounts/{id}/deliveries/{message_id}`.
+Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
+the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
+decision invalidates the version.

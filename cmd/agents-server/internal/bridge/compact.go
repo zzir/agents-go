@@ -22,6 +22,13 @@ func (r *Runner) CompactSession(ctx context.Context, sessionID string) (compacte
 	if err != nil {
 		return false, 0, 0, err // store.ErrNotFound flows through to a 404
 	}
+	if sess.IsIM() {
+		im, err := r.imAccess(ctx, sess)
+		if err != nil {
+			return false, 0, 0, err
+		}
+		sess.AgentConfigID = im.account.AgentConfigID
+	}
 	if sess.AgentConfigID == "" {
 		return false, 0, 0, fmt.Errorf("%w: the session has no agent bound", ErrCompactionUnavailable)
 	}

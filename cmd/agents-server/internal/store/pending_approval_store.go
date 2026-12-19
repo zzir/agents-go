@@ -106,19 +106,58 @@ func (s *PendingApprovalStore) list(ctx context.Context) ([]PendingApproval, err
 // FindByToolCall returns the pending approval whose tool_calls contains the
 // given tool call id; matching is done in Go.
 func (s *PendingApprovalStore) FindByToolCall(ctx context.Context, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
+	return s.FindCall(ctx, "", toolCallID)
+}
+
+// FindCall matches a call only inside its specified run. Without a run id a
+// legacy client may decide an unambiguous ordinary call.
+func (s *PendingApprovalStore) FindCall(ctx context.Context, runID, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
+	if runID != "" {
+		if !IsID(runID) {
+			return nil, nil, ErrNotFound
+		}
+		p, err := s.Get(ctx, runID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, tc := range p.ParsedToolCalls() {
+			if tc.ToolCallID == toolCallID {
+				return p, &tc, nil
+			}
+		}
+		return nil, nil, ErrNotFound
+	}
 	all, err := s.list(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	var row *PendingApproval
+	var call *PendingToolCall
 	for i := range all {
 		for _, tc := range all[i].ParsedToolCalls() {
 			if tc.ToolCallID == toolCallID {
-				match := tc
-				return &all[i], &match, nil
+				if row != nil {
+					return nil, nil, ErrNotFound
+				}
+				row, call = &all[i], &tc
 			}
 		}
 	}
-	return nil, nil, ErrNotFound
+	if row == nil {
+		return nil, nil, ErrNotFound
+	}
+	return row, call, nil
+}
+
+// Claim removes only the pause the caller actually inspected. A later pause
+// on the same run is another decision.
+func (s *PendingApprovalStore) Claim(ctx context.Context, p *PendingApproval) error {
+	res, err := s.db.NewDelete().Model((*PendingApproval)(nil)).
+		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	return requireRows(res)
 }
 
 // Delete removes the pending approval for runID, ErrNotFound when no row was

@@ -217,6 +217,10 @@ func (s *WorkspaceStore) DeleteIfUnreferenced(ctx context.Context, id string) (r
 			refs = n
 			return err
 		}
+		refs, err = tx.NewSelect().Model((*IMAccount)(nil)).Where("workspace_id = ?", id).Count(ctx)
+		if err != nil || refs > 0 {
+			return err
+		}
 		_, err = tx.NewDelete().Model((*Workspace)(nil)).Where("id = ?", id).Exec(ctx)
 		return err
 	})

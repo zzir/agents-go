@@ -102,10 +102,25 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 			return store.ErrMemoryForbidden
 		}
 	case store.MemoryScopeUser:
+		if sess.IsIM() {
+			return store.ErrMemoryForbidden
+		}
 		sc.ID = sess.OwnerID
+	case store.MemoryScopeChat:
+		if !sess.IsIM() || sess.Detached() {
+			return store.ErrMemoryForbidden
+		}
+		owned, err := r.Deps.Memories.OwnsChat(ctx, sess.OwnerID, sess.IMPlaceID)
+		if err != nil || !owned {
+			return store.ErrMemoryForbidden
+		}
+		sc.ID = sess.IMPlaceID
 	case store.MemoryScopeAgent:
 		a, err := r.Deps.AgentConfigs.Get(ctx, agentID)
 		if err != nil || !store.Visible(a.Scope, a.OwnerID, sess.OwnerID, false) {
+			return store.ErrMemoryForbidden
+		}
+		if sess.IsIM() && (a.OwnerID != sess.OwnerID || !a.Memory.AgentWrite) {
 			return store.ErrMemoryForbidden
 		}
 		sc.ID = agentID
