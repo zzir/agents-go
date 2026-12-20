@@ -14,7 +14,8 @@ type Account = ApiSchemas['handler.IMAccount'];
 
 function initialTiming(initial: Schedule) {
   const zone = initial.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const at = initial.run_at ? Date.parse(initial.run_at) : Math.floor(Date.now() / 60000) * 60000 + 3600000;
+  const at = initial.run_at && initial.last_run_status !== 'queued'
+    ? Date.parse(initial.run_at) : Math.floor(Date.now() / 60000) * 60000 + 3600000;
   // The server's time zone database can be newer than the browser's.
   try {
     return { zone, time: wallTime(at, zone), choice: String(at) };
@@ -39,6 +40,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   initial: Schedule; account: Account; onClose: () => void; stale?: boolean;
 }) {
   const [name, setName] = useState(initial.name || '');
+  const queued = initial.last_run_status === 'queued';
   const [brief, setBrief] = useState(initial.brief || '');
   const [silent, setSilent] = useState(!!initial.silent);
   const { data: settings } = useApi(api.settings.list, [], 'settings');
@@ -69,10 +71,12 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
       if (initial.id) await api.im.schedules.update(initial.id, data);
       else await api.im.schedules.create(data);
       invalidate('im:schedules');
+      if (initial.id) invalidate('im:schedule-runs:' + initial.id);
       toast.success(initial.id ? 'Follow-up updated.' : 'Follow-up added to Scheduled.');
       onClose();
     } catch (e) {
       const status = (e as { status?: number }).status;
+      if (initial.id && status === 409) invalidate('im:schedules');
       // An interrupted create may have committed. Only replay that exact request.
       const uncertain = !initial.id && (!status || status >= 500);
       setPending(uncertain ? data : undefined);
@@ -85,7 +89,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const thread = 'https://app.slack.com/client/' + [account.team_id, initial.channel_id, 'thread', initial.channel_id + '-' + initial.thread_ts]
     .map(v => encodeURIComponent(v!)).join('/');
   return (
-    <Dialog title={initial.id ? 'Edit follow-up' : 'Schedule follow-up'} onClose={close}
+    <Dialog title={queued ? 'Reschedule follow-up' : initial.id ? 'Edit follow-up' : 'Schedule follow-up'} onClose={close}
       width="large" position={{ narrow: 'fullscreen', regular: 'center' }}
       footerButtons={[
         { content: 'Cancel', onClick: close, disabled: saving },
@@ -104,6 +108,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
           <p className="im-caption">Workspace {account.team_id} · {initial.dm
             ? 'Replies stay in this direct message thread.' : 'Everyone in the channel can see the reply.'}</p>
         </div>
+        {queued && !stale && <Flash variant="warning">This check is queued and may start before you save. Once it starts, you can no longer reschedule it.</Flash>}
         {paused && <Flash variant="warning">Proactive messages are paused site-wide. This check will be skipped if the pause is still on when it is due.</Flash>}
         <fieldset className="im-form im-followup-fields" disabled={saving || !!pending || stale}>
           {fc('Name', <TextInput block maxLength={256} value={name} placeholder="Check CI status" onChange={e => setName(e.target.value)} />)}

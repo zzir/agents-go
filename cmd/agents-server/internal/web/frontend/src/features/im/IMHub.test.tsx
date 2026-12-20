@@ -71,6 +71,7 @@ let secondSchedule = false;
 const followup = { ...schedule, id: 'once', schedule: '', name: 'Check CI', run_at: '2027-11-07T06:15:00Z',
   time_zone: 'America/New_York', session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' };
 let onceStatus: string | undefined;
+let onceReason: string | undefined;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
 const fetchMock = async (url: string, opts: RequestInit) => {
@@ -87,7 +88,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im' && opts.method === 'POST' && lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
-    ...(onceStatus !== undefined ? [{ ...followup, last_run_status: onceStatus }] : []),
+    ...(onceStatus !== undefined ? [{ ...followup, last_run_status: onceStatus, last_run_reason: onceReason }] : []),
     ...(secondSchedule ? [{ ...schedule, id: 'weekly', name: 'Notes', schedule: '0 9 * * 1', enabled: false,
       account_id: 'second', last_run_status: 'failed', last_run_at: '2026-05-01T00:00:00Z' }] : []),
     { ...schedule, next_fire_at: '2028-04-05T02:00:00Z', deadline }, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
@@ -113,7 +114,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { account_id: 'a', schedule_id: 'elsewhere', id: 'other-run', status: 'paused', session_id: 'elsewhere', brief: 'Unrelated execution' },
   ]);
   if (path === '/im/sessions/hidden') return Response.json({ deliveries: [
-    { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', status: 'unknown', version: 2, session_id: 'hidden' },
+    { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', root: true, status: 'unknown', version: 2, session_id: 'hidden' },
     { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', version: 2, session_id: 'hidden' },
     { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
     { id: 'z', account_id: 'a', run_id: 'r', status: 'failed', version: 2, session_id: 'wrong' },
@@ -133,9 +134,13 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true },
     tools: ['team', 'personal'], behavior: { vision: acceptsImages }, model: 'team-model', provider_id: 'provider' }]);
   if (path === '/mcp-servers') return Response.json([
-    { id: 'team', scope: 'global', name: 'Shared server', enabled: true },
+    { id: 'team', scope: 'global', name: 'Shared server', enabled: true, status: 'connected' },
     { id: 'personal', scope: 'private', name: 'My documents', enabled: true },
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
+  ]);
+  if (path === '/mcp-servers/team/tools') return Response.json([
+    { name: 'shared__slack_read_thread', description: 'Read a thread', blocked_in_im: false },
+    { name: 'shared__relay', blocked_in_im: true, read_only_hint: true },
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
     ...files.map(({ status, stage, reason }, i) => ({
@@ -170,6 +175,7 @@ beforeEach(async () => {
   longHistory = false;
   secondSchedule = false;
   onceStatus = undefined;
+  onceReason = undefined;
   requests.length = 0;
   confirm.mockClear();
   openSession.mockClear();
@@ -346,6 +352,17 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
+  it('distinguishes approval expiry from cancellation in the banner and run history', async () => {
+    const history = { runs: [{ id: 'r', status: 'expired' }, { id: 's', status: 'cancelled' }] };
+    await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
+    expect(host.textContent).toContain('Approval expired.');
+    expect(host.textContent).not.toContain('Awaiting approval');
+    await click('Sources and deliveries');
+    const dialog = host.querySelector('[role=dialog]');
+    expect(dialog?.textContent).toContain('Approval expired');
+    expect(dialog?.textContent).toContain('Cancelled');
+  });
+
   it('shows the image outcome for each source without previewing attachments or exposing unknown status values', async () => {
     const history = { runs: ['pending', 'sent', 'disabled', 'unsupported', 'unavailable', 'oversized', 'multiple', 'missing_scope', 'failed',
       'model_changed', 'unexpected status value'].map((image_status, i) => ({ id: 'r' + i, status: 'completed', source: 'slack', image_status })) };
@@ -436,6 +453,24 @@ describe('IM account boundaries', () => {
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
       app_token: '********', bot_token: '********', version: 3, mcp_servers: ['team'], access: 'listed', members: [],
     });
+  });
+
+  it('previews the server IM policy separately from the MCP read-only hint', async () => {
+    await click('Edit');
+    await expand('Team MCP servers');
+    const checkbox = checkboxFor('Shared server');
+    expect(requests.some(r => r.path.endsWith('/tools'))).toBe(false);
+    await act(async () => { checkbox.click(); });
+    expect(section('Available in IM').textContent).toContain('1');
+    expect(section('Excluded from IM').textContent).toContain('1');
+    await expand('Available in IM');
+    expect(host.textContent).toContain('shared__slack_read_thread');
+    expect(host.textContent).toContain('Read a thread');
+    expect(host.textContent).not.toContain('shared__relay');
+    await expand('Excluded from IM');
+    expect(host.textContent).toContain('shared__relay');
+    await act(async () => { checkbox.click(); });
+    expect(host.textContent).not.toContain('shared__');
   });
 
   it('invalidates a generated manifest on opt-in and never sends a reported permission on save', async () => {
@@ -615,7 +650,8 @@ describe('IM account boundaries', () => {
   it('verifies file shares by Slack message timestamp and never offers a duplicate share', async () => {
     files = [{ status: 'unknown', stage: 'sharing' }, { status: 'failed', stage: 'sharing' },
       { status: 'failed', stage: 'uploading' }, { status: 'posted', stage: 'shared' },
-      { status: 'unknown', stage: 'fallback', reason: 'Missing files:write permission' }];
+      { status: 'unknown', stage: 'fallback', reason: 'Missing files:write permission' },
+      { status: 'posted', stage: 'fallback', reason: 'File replies disabled' }];
     await click('Deliveries');
     const rows = host.querySelectorAll<HTMLElement>('.im-record');
     expect(rows[0].textContent).toContain('File reply');
@@ -629,6 +665,7 @@ describe('IM account boundaries', () => {
     expect(rows[4].textContent).toContain('Text fallback · Missing files:write permission');
     expect(rows[4].textContent).toContain('Retry');
     expect(rows[4].textContent).not.toContain('File reply');
+    expect(rows[5].textContent).toContain('Text fallback · File replies disabled');
     await expandRecord(0);
     expect(buttons('Copy File ID')).toHaveLength(1);
     const ts = rows[0].querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!;
@@ -740,7 +777,14 @@ describe('Scheduled Slack messages', () => {
     });
     onceStatus = 'queued';
     await click('Refresh schedules');
-    expect(buttons('Edit follow-up')).toHaveLength(0);
+    await click('Reschedule follow-up');
+    expect(host.textContent).toContain('may start before you save');
+    await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2027-11-02T12:00');
+    await click('Save changes');
+    expect(requests.filter(r => r.method === 'PUT')[1]?.body).toEqual({
+      version: 8, name: 'Check CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
+      run_at: '2027-11-02T16:00:00.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
+    });
     await click('Cancel follow-up');
     expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/once?version=8');
     onceStatus = 'cancelled';
@@ -748,6 +792,29 @@ describe('Scheduled Slack messages', () => {
     expect(buttons('Cancel follow-up')).toHaveLength(0);
     expect(buttons('Open thread')).toHaveLength(1);
     expect(host.textContent).toContain('Cancelled');
+  });
+  it('blocks a reschedule after claim and explains why a follow-up was skipped', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-01T12:00Z'));
+    onceStatus = 'queued';
+    await act(async () => { invalidate('im:schedules'); });
+    await show();
+    await click('Reschedule follow-up');
+    onceStatus = 'running';
+    await act(async () => { invalidate('im:schedules'); });
+    expect(buttons('Save changes')[0].disabled).toBe(true);
+    await click('Close');
+    expect(buttons('Reschedule follow-up')).toHaveLength(0);
+    expect(buttons('Cancel follow-up')).toHaveLength(0);
+    onceStatus = 'skipped';
+    onceReason = 'configuration changed';
+    await click('Refresh schedules');
+    expect(host.textContent).toContain('Schedule a new follow-up');
+    await click('original thread');
+    expect(openSession).toHaveBeenCalledWith('original');
+    onceReason = 'deadline expired';
+    await click('Refresh schedules');
+    expect(host.textContent).toContain('could not start within 15 minutes');
+    expect(buttons('Edit follow-up')).toHaveLength(0);
   });
   it('shows a private destination, warns about a site pause and blocks stale thread drafts', async () => {
     paused = true;
@@ -986,6 +1053,7 @@ describe('Scheduled Slack messages', () => {
     await click('Open conversation');
     expect(openSession).toHaveBeenCalledWith('hidden');
     await click('Deliveries');
+    expect(host.textContent).toContain('Slack must confirm the delivery reference');
     expect(buttons('Retry')).toHaveLength(1);
     await click('Abandon');
     expect(requests.find(r => r.path === '/im/accounts/a/deliveries/m')?.body).toEqual({ action: 'abandon', version: 2 });

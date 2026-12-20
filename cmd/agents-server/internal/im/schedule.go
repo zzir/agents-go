@@ -37,7 +37,7 @@ func authorizedTarget(ctx context.Context, client *slack.Client, a *store.IMAcco
 func (s *Service) ValidateSchedule(ctx context.Context, a *store.IMAccount, t *store.IMSchedule) error {
 	client := s.connected(a)
 	if client == nil {
-		return store.ErrIMAccess
+		return &slack.Error{Code: "disconnected", Retryable: true}
 	}
 	if t.RunAt != nil {
 		if t.DM != (t.UserID != "") || t.AllowRelay || t.SessionID == "" || t.SessionGen == "" {
@@ -90,8 +90,8 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 	if err != nil {
 		return err
 	}
-	if len(rows) > 0 && s.OnScheduleChanged != nil {
-		defer s.OnScheduleChanged(a.OwnerID, a.ID)
+	if len(rows) > 0 && s.OnAccountChanged != nil {
+		defer s.OnAccountChanged(a.OwnerID, a.ID)
 	}
 	for i := range rows {
 		t := &rows[i]

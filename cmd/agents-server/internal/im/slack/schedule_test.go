@@ -90,12 +90,49 @@ func TestRootHistoryExposesOnlyReceiptEvidence(t *testing.T) {
     {"ts":"2.000001","bot_id":"B1","app_id":"A1","metadata":{"event_type":"workbench_delivery","event_payload":{"ref":"too-old"}}}
   ]}`)
 	})
+	c.identity.Store(&installation)
 	if _, err := c.RootHistory(t.Context(), "D1", "yesterday"); err == nil {
 		t.Error("accepted invalid lower bound")
 	}
 	h, err := c.RootHistory(t.Context(), "D1", "2.000001")
 	if err != nil || h.Truncated || len(h.Messages) != 2 || h.Messages[0].UserID != "U1" || h.Messages[0].AppID != "A1" || h.Messages[0].Ref != "old" || h.Messages[1].Ref != "new" || h.Messages[1].Text != "" || len(h.Messages[1].Files) > 0 {
 		t.Fatalf("unexpected receipts %+v, %v", h, err)
+	}
+}
+
+func TestRootReceiptVerifiesExactPost(t *testing.T) {
+	const post = `{"type":"message","channel":"C1","ts":"2.000001","team":"T1","bot_id":"B1","app_id":"A1","user":"U1","text":"Repeated report","metadata":{"event_type":"workbench_delivery","event_payload":{"ref":"post-id"}}}`
+	for _, tc := range []struct {
+		name, from, to string
+		valid          bool
+	}{
+		{"opening", "", "", true},
+		{"thread", `"user":"U1"`, `"thread_ts":"2.000001","bot_profile":{"id":"B1","user_id":"U1"}`, true},
+		{"older", "2.000001", "2.000000", false},
+		{"reply", `"user":"U1"`, `"thread_ts":"1.000001"`, false},
+		{"deleted", `"user":"U1"`, `"subtype":"tombstone"`, false},
+		{"broadcast", `"user":"U1"`, `"subtype":"thread_broadcast"`, false},
+		{"wrong channel", "C1", "C2", false}, {"wrong workspace", "T1", "T2", false},
+		{"wrong bot", "B1", "B2", false}, {"wrong app", "A1", "A2", false}, {"wrong user", "U1", "U2", false},
+		{"conflicting profile", `"user":"U1"`, `"bot_profile":{"id":"B2"}`, false},
+		{"other delivery", "post-id", "other", false},
+		{"missing metadata", "metadata", "ignored", false},
+		{"unrelated metadata", "workbench_delivery", "other_app", false},
+		{"missing post", post, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := webClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/conversations.history" || r.FormValue("channel") != "C1" || r.FormValue("latest") != "2.000001" ||
+					r.FormValue("inclusive") != "true" || r.FormValue("limit") != "1" || r.FormValue("include_all_metadata") != "true" {
+					t.Error("wrong receipt lookup", r.URL.Path, r.Form)
+				}
+				_, _ = fmt.Fprintf(w, `{"ok":true,"messages":[%s]}`, strings.Replace(post, tc.from, tc.to, 1))
+			})
+			c.identity.Store(&installation)
+			if ok, err := c.RootReceipt(t.Context(), "C1", "2.000001", "post-id"); err != nil || ok != tc.valid {
+				t.Fatal(ok, err)
+			}
+		})
 	}
 }
 

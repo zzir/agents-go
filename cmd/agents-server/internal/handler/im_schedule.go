@@ -225,16 +225,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 		if !a.Enabled || !a.Verified {
 			return conflict("connect and verify the Slack account before saving")
 		}
-		if err := h.svc.ValidateSchedule(ctx, a, t); err != nil {
-			if e, ok := errors.AsType[*slack.Error](err); ok {
-				if e.Retryable || e.Terminal {
-					return unavailable("Slack could not verify the destination. Check the connection and try again.")
-				}
-				return badRequest("Slack could not confirm the destination")
-			}
-			if errors.Is(err, store.ErrIMAccess) {
-				return forbidden("connect the account and choose an allowed Slack destination")
-			}
+		if err := h.validateDestination(ctx, a, t); err != nil {
 			return err
 		}
 	}
@@ -248,6 +239,26 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 		c.JSON(http.StatusOK, h.view(t))
 	}
 	return nil
+}
+
+func (h *IMScheduleHandler) validateDestination(ctx context.Context, a *store.IMAccount, t *store.IMSchedule) error {
+	err := h.svc.ValidateSchedule(ctx, a, t)
+	if e, ok := errors.AsType[*slack.Error](err); ok {
+		// A temporary outage can defer a check of the same thread. SaveSchedule
+		// locks its original installation revision and rejects claimed starts.
+		// The connector still validates Slack access before starting the run.
+		if t.ID != "" && t.RunAt != nil && e.Retryable && !e.Terminal {
+			return nil
+		}
+		if e.Retryable || e.Terminal {
+			return unavailable("Slack could not verify the destination. Check the connection and try again.")
+		}
+		return badRequest("Slack could not confirm the destination")
+	}
+	if errors.Is(err, store.ErrIMAccess) {
+		return forbidden("connect the account and choose an allowed Slack destination")
+	}
+	return err
 }
 
 // followup accepts only the original session reference from the owner. The
@@ -277,7 +288,7 @@ func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IM
 		}
 		t.RequestID = req.RequestID
 	} else {
-		if !prev.Enabled || !prev.LastTickAt.IsZero() || prev.SessionID != req.SessionID || prev.SessionGen != req.SessionGen ||
+		if !prev.Enabled || prev.SessionID != req.SessionID || prev.SessionGen != req.SessionGen ||
 			(req.RequestID != "" && req.RequestID != prev.RequestID) {
 			return nil, store.ErrIMConflict
 		}

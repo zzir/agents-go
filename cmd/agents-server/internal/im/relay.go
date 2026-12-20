@@ -137,6 +137,20 @@ func (s *Service) bindPeer(ctx context.Context, a *store.IMAccount, in *store.IM
 	return "", store.ErrIMRelay
 }
 
+// Only the run that stopped this generation may acknowledge it. Never
+// re-open execution, child wakes or ordinary replies after a stop.
+func relayPermits(g *store.IMRelay, r *store.IMRun, p *store.IMOutbound) bool {
+	if g.Generation == "" || g.Generation != r.Generation {
+		return false
+	}
+	if !g.Stopped {
+		return true
+	}
+	return p != nil && p.Kind == "stopped" && p.Text == "Stopped." && p.File == nil &&
+		r.Status == "cancelled" && g.StopRunID == r.ID && p.RunID == r.ID &&
+		p.ChannelID == r.ChannelID && p.ThreadTS == r.ThreadTS && p.UserID == r.Initiator
+}
+
 func (s *Service) stopRelay(ctx context.Context, runID string) {
 	r, err := s.db.GetRun(ctx, runID)
 	if err != nil || r.Destination != "thread" || r.Generation == "" || (r.Status != "running" && r.Status != "paused") {

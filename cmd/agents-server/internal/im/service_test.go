@@ -268,6 +268,61 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	}
 }
 
+func TestIMConnectionChanges(t *testing.T) {
+	c := &connection{account: store.IMAccount{ID: "bot", OwnerID: "owner"}}
+	s := &Service{accounts: map[string]*connection{"bot": c}}
+	var changes []string
+	s.OnAccountChanged = func(owner, account string) {
+		if owner != "owner" || account != "bot" {
+			t.Fatal("incorrect notification target")
+		}
+		state, reason := s.Status(account)
+		changes = append(changes, state+"/"+reason)
+	}
+	s.setStatus(c, "connected", "")
+	s.setStatus(c, "connected", "")
+	s.setStatus(c, "connecting", "ratelimited")
+	s.setStatus(c, "connecting", "connection_interrupted")
+	delete(s.accounts, "bot")
+	s.setStatus(c, "error", "expired")
+	if strings.Join(changes, ",") != "connected/,connecting/ratelimited,connecting/connection_interrupted" {
+		t.Fatal(changes)
+	}
+	limit := &slack.Error{Code: "ratelimited", RetryAfter: 90 * time.Second}
+	if reconnectDelay(time.Second, limit) != 90*time.Second || reconnectDelay(2*time.Minute, limit) != 2*time.Minute {
+		t.Fatal("retry must respect both Slack and local backoff")
+	}
+}
+
+func TestIMPeerStopAcknowledgement(t *testing.T) {
+	g := &store.IMRelay{Stopped: true, StopRunID: "r", Generation: "1"}
+	r := &store.IMRun{ID: "r", Source: "peer", Generation: "1", Status: "cancelled", ChannelID: "C", ThreadTS: "123.001", Initiator: "U"}
+	p := store.IMOutbound{RunID: r.ID, ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, UserID: r.Initiator, Kind: "stopped", Text: "Stopped."}
+	if !relayPermits(g, r, &p) || relayPermits(g, r, nil) {
+		t.Fatal("only the acknowledgement should be permitted")
+	}
+	for _, change := range []func(*store.IMOutbound){
+		func(q *store.IMOutbound) { q.Text = "private result" },
+		func(q *store.IMOutbound) { q.Kind = "reply" },
+		func(q *store.IMOutbound) { q.ThreadTS = "123.002" },
+		func(q *store.IMOutbound) { q.File = &store.IMFileDelivery{} },
+	} {
+		q := p
+		change(&q)
+		if relayPermits(g, r, &q) {
+			t.Fatal("unrelated post escaped stop")
+		}
+	}
+	g.StopRunID = "other"
+	if relayPermits(g, r, &p) {
+		t.Fatal("duplicate stop acknowledgement")
+	}
+	g.StopRunID, g.Generation = r.ID, "2"
+	if relayPermits(g, r, &p) {
+		t.Fatal("stale stop acknowledgement")
+	}
+}
+
 func TestIMDeliveryErrors(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

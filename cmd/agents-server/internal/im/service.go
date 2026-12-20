@@ -18,18 +18,18 @@ import (
 
 // Service supervises one connection and one ordered drain per enabled account.
 type Service struct {
-	OnScheduleChanged func(ownerID, accountID string)
-	runner            *bridge.Runner
-	db                *store.IMStore
-	client            func(string, string) *slack.Client
-	baseURL           string
-	ctx               context.Context
-	cancel            context.CancelFunc
-	wg                sync.WaitGroup
-	syncMu            sync.Mutex
-	mu                sync.RWMutex
-	accounts          map[string]*connection
-	imageSlots        chan struct{}
+	OnAccountChanged func(ownerID, accountID string)
+	runner           *bridge.Runner
+	db               *store.IMStore
+	client           func(string, string) *slack.Client
+	baseURL          string
+	ctx              context.Context
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	syncMu           sync.Mutex
+	mu               sync.RWMutex
+	accounts         map[string]*connection
+	imageSlots       chan struct{}
 }
 
 type connection struct {
@@ -155,8 +155,12 @@ func (s *Service) Status(id string) (string, string) {
 
 func (s *Service) setStatus(c *connection, status, problem string) {
 	s.mu.Lock()
+	changed := s.accounts[c.account.ID] == c && (c.status != status || c.problem != problem)
 	c.status, c.problem = status, problem
 	s.mu.Unlock()
+	if changed && s.OnAccountChanged != nil {
+		s.OnAccountChanged(c.account.OwnerID, c.account.ID)
+	}
 }
 
 // Sync fences old credentials and running work on every configuration change.
@@ -171,12 +175,20 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	var owner string
+	if a != nil {
+		owner = a.OwnerID
+	}
 	s.mu.Lock()
 	if old := s.accounts[id]; old != nil {
+		owner = old.account.OwnerID
 		old.cancel()
 		delete(s.accounts, id)
 	}
 	s.mu.Unlock()
+	if owner != "" && s.OnAccountChanged != nil {
+		defer s.OnAccountChanged(owner, id)
+	}
 	if a == nil {
 		return nil
 	}
@@ -263,10 +275,17 @@ func (s *Service) connect(ctx context.Context, c *connection) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(delay):
+		case <-time.After(reconnectDelay(delay, err)):
 		}
 		delay = min(delay*2, time.Minute)
 	}
+}
+
+func reconnectDelay(delay time.Duration, err error) time.Duration {
+	if e, ok := errors.AsType[*slack.Error](err); ok {
+		return max(delay, e.RetryAfter)
+	}
+	return delay
 }
 
 func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket, a *store.IMAccount) error {
@@ -323,6 +342,10 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 }
 
 func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
+	return s.checkAccess(ctx, r, nil)
+}
+
+func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.IMOutbound) error {
 	a, err := s.db.CheckAccount(ctx, r.AccountID, r.Version)
 	if err != nil {
 		return err
@@ -349,7 +372,7 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 		if err != nil {
 			return err
 		}
-		if g.Stopped || g.Generation != r.Generation {
+		if !relayPermits(g, r, post) {
 			return store.ErrIMAccess
 		}
 		parent, err := s.db.GetRun(ctx, r.ParentID)

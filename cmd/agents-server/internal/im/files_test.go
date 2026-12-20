@@ -17,7 +17,7 @@ import (
 )
 
 func TestIMFileReply(t *testing.T) {
-	for _, mode := range []string{"delivered", "lost", "rejected", "permission", "deleted", "disabled", "limit", "fits", "peer"} {
+	for _, mode := range []string{"delivered", "lost", "rejected", "permission", "deleted", "disabled", "limit", "fits", "peer", "disabled-peer"} {
 		t.Run(mode, func(t *testing.T) { testIMFileReply(t, mode) })
 	}
 }
@@ -26,7 +26,7 @@ func testIMFileReply(t *testing.T, mode string) {
 	t.Helper()
 	ctx := t.Context()
 	s, a := testDeliveryService(t, testdb.New(t))
-	if mode != "disabled" {
+	if !strings.HasPrefix(mode, "disabled") {
 		a.FileReplies = true
 		if err := s.db.SaveAccount(ctx, a, "mask"); err != nil {
 			t.Fatal(err)
@@ -54,7 +54,7 @@ func testIMFileReply(t *testing.T, mode string) {
 		text = strings.Repeat("界", 48000)
 	case "limit":
 		text = strings.Repeat("0", maxReplyBytes+1)
-	case "peer":
+	case "peer", "disabled-peer":
 		peer := &store.IMAccount{OwnerID: a.OwnerID, Name: "colleague", Enabled: true, AgentConfigID: a.AgentConfigID, BotToken: "peer", AppToken: "other", Members: store.StringList{"U1"}}
 		if err := s.db.SaveAccount(ctx, peer, "mask"); err != nil {
 			t.Fatal(err)
@@ -167,12 +167,20 @@ func testIMFileReply(t *testing.T, mode string) {
 		if len(rows) != 4 || posts.Load() != 4 {
 			t.Fatal("text parts", len(rows), posts.Load(), first.Status)
 		}
-		if mode == "rejected" || mode == "limit" || mode == "permission" {
+		switch mode {
+		case "disabled":
+			if first.File == nil || first.File.Stage != "fallback" || first.File.Reason != "File replies disabled" ||
+				gets.Load() != 0 || uploads.Load() != 0 || shares.Load() != 0 {
+				t.Fatal("missing disabled fallback or attempted upload", first.File)
+			}
+		case "rejected", "limit", "permission":
 			if first.File == nil || first.File.Stage != "fallback" || first.File.Reason == "" {
 				t.Fatal(first.File)
 			}
-		} else if first.File != nil || gets.Load() != 0 {
-			t.Fatal("unexpected file plan")
+		default:
+			if first.File != nil || gets.Load() != 0 {
+				t.Fatal("unexpected file plan")
+			}
 		}
 	}
 }

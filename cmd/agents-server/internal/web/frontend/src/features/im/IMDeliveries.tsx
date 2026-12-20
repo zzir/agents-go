@@ -60,6 +60,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
     <div className="im-resolution">
       {uncertain && <p className="im-caption">{file
         ? 'Check the original Slack thread. Enter the file share message timestamp to verify this file. It cannot be resent.'
+        : message.root ? 'Enter the opening message timestamp. Slack must confirm the delivery reference before this thread can be linked. If it is missing, check Slack before retrying or abandoning the post.'
         : 'Check Slack first. A retry could post a duplicate. To confirm delivery, enter the timestamp of this exact message.'}</p>}
       <div className="im-actions">
         {uncertain && <>

@@ -206,4 +206,13 @@ func TestIMApprovalClaimAndStaleClick(t *testing.T) {
 	if err != nil || len(updates) != 1 || updates[0].Status != "expired" || updates[0].PostedTS != third.MessageTS {
 		t.Fatal("receipt after expiry", updates, err)
 	}
+	if err := db.SweepIM(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := db.db.NewSelect().Model((*IMInbound)(nil)).Where("id=?", in.ID).Exists(ctx); err != nil || exists {
+		t.Fatal("retained expired inbound", err)
+	}
+	if history, err := db.History(ctx, run.SessionID); err != nil || len(history) != 1 || history[0].Status != "expired" {
+		t.Fatal("approval expiry missing from run history", history, err)
+	}
 }

@@ -9546,6 +9546,7 @@ export interface components {
             enabled?: boolean;
             id?: string;
             last_run_at?: string;
+            last_run_reason?: string;
             /** @description Latest execution in history, including manual runs. List only. */
             last_run_status?: string;
             last_tick_at?: string;
@@ -9853,6 +9854,11 @@ export interface components {
             scope?: string;
         };
         "handler.mcpToolInfo": {
+            /**
+             * @description BlockedInIM identifies tools excluded by the Slack tool policy even
+             *     when the team server is explicitly granted to an IM agent.
+             */
+            blocked_in_im?: boolean;
             description?: string;
             /**
              * @description Name is the tool as an agent sees it: the server's prefix and the tool's

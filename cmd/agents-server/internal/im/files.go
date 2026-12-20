@@ -51,7 +51,7 @@ func directReply(r *store.IMRun) bool {
 
 func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *store.IMFileDelivery {
 	a, err := s.db.CheckAccount(ctx, r.AccountID, r.Version)
-	if err != nil || !a.FileReplies {
+	if err != nil {
 		return nil
 	}
 	if strings.Contains(text, "@") && !strings.HasPrefix(r.ChannelID, "D") {
@@ -71,6 +71,8 @@ func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *st
 	}
 	file := &store.IMFileDelivery{Name: "reply-" + r.ID[:min(len(r.ID), 8)] + ".md", Size: len(text)}
 	switch {
+	case !a.FileReplies:
+		file.Stage, file.Reason = "fallback", "File replies disabled"
 	case file.Size > maxReplyBytes:
 		file.Stage, file.Reason = "fallback", "Reply exceeds 1 MiB"
 	default:

@@ -279,3 +279,141 @@ func TestIMFollowupBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestIMFollowupRescheduleQueued(t *testing.T) {
+	ctx := t.Context()
+	st, a, def, p := followupFixture(t, true)
+	db := st.IM
+	request := *def
+	if err := db.SaveSchedule(ctx, def, a.Version, 1); err != nil {
+		t.Fatal(err)
+	}
+	old, _, err := db.EnqueueSchedule(ctx, def, *def.RunAt, "", "im_pause_proactive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+	next := *def
+	next.RunAt, next.Brief = &later, "Updated brief"
+	bad := next
+	bad.ThreadTS = "another"
+	if err := db.SaveSchedule(ctx, &bad, a.Version, 1); !errors.Is(err, ErrIMAccess) {
+		t.Fatal("retargeted follow-up", err)
+	}
+	if err := db.SaveSchedule(ctx, &next, a.Version, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSchedule(ctx, &request, a.Version, 1); err != nil || request.ID != def.ID ||
+		request.Version != def.Version+1 || !request.LastTickAt.IsZero() || !request.RunAt.Equal(later) {
+		t.Fatal("lost request replay", request, err)
+	}
+	clock, err := db.ScheduledTicks(ctx)
+	if err != nil || len(clock) != 1 || clock[0].ID != next.ID || !clock[0].RunAt.Equal(later) {
+		t.Fatal("missed reschedule", clock, err)
+	}
+	if err := db.DeleteSchedule(ctx, def); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("cancelled with stale revision", err)
+	}
+	if _, _, err := db.EnqueueSchedule(ctx, def, *def.RunAt, "", "im_pause_proactive"); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("replayed old tick", err)
+	}
+	// Move the new due time into the current minute without waiting an hour.
+	due := later.Add(-time.Hour)
+	if _, err := db.db.NewUpdate().Model((*imFollowup)(nil)).Set("run_at=?", due).Where("schedule_id=?", def.ID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tick, fresh, err := db.EnqueueSchedule(ctx, &next, due, "", "im_pause_proactive")
+	if err != nil || !fresh || tick.ID == old.ID || tick.FireKey != "once" || tick.Brief != next.Brief {
+		t.Fatal("incorrect replacement", tick, err)
+	}
+	if err := db.ClaimFollowup(ctx, old, followupRun(a, old, p)); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("claimed withdrawn queue item", err)
+	}
+	if err := db.SkipSchedule(ctx, old.ID, "target unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ClaimFollowup(ctx, tick, followupRun(a, tick, p)); err != nil {
+		t.Fatal("failed to claim new revision", err)
+	}
+	if err := db.SaveSchedule(ctx, &next, a.Version, 1); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("rescheduled after claim", err)
+	}
+	if rows, err := db.ScheduleRuns(ctx, a.OwnerID, def.ID, "", 10); err != nil || len(rows) != 1 || rows[0].Status != "running" {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestIMFollowupClaimOrReschedule(t *testing.T) {
+	ctx := t.Context()
+	st, a, def, p := followupFixture(t, false)
+	db := st.IM
+	if err := db.SaveSchedule(ctx, def, a.Version, 1); err != nil {
+		t.Fatal(err)
+	}
+	tick, _, err := db.EnqueueSchedule(ctx, def, *def.RunAt, "", "im_pause_proactive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+	def.RunAt = &later
+	var claim, edit error
+	var wg sync.WaitGroup
+	wg.Go(func() { claim = db.ClaimFollowup(ctx, tick, followupRun(a, tick, p)) })
+	wg.Go(func() { edit = db.SaveSchedule(ctx, def, a.Version, 1) })
+	wg.Wait()
+	if (claim == nil) == (edit == nil) || !errors.Is(errors.Join(claim, edit), ErrIMConflict) {
+		t.Fatal("expected one winner", claim, edit)
+	}
+	rows, err := db.Schedules(ctx, a.OwnerID)
+	if err != nil || len(rows) != 1 || (claim == nil && rows[0].LastRunStatus != "running") ||
+		(edit == nil && (rows[0].LastRunStatus != "" || !rows[0].RunAt.Equal(later))) {
+		t.Fatal("inconsistent outcome", rows, err)
+	}
+}
+
+func TestIMFollowupConnectionRevision(t *testing.T) {
+	for _, mode := range []string{"edit", "disable", "upgrade"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			st, a, def, _ := followupFixture(t, false)
+			db := st.IM
+			at := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+			def.RunAt = &at
+			if err := db.SaveSchedule(ctx, def, a.Version, 1); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			switch mode {
+			case "edit":
+				a.Name = "Updated bot"
+				err = db.SaveAccount(ctx, a, "mask")
+			case "disable":
+				err = db.Disable(ctx, a.ID)
+			case "upgrade":
+				// Older versions only invalidated a check once it came due.
+				if _, err := db.db.NewUpdate().Model((*imFollowup)(nil)).Set("account_version=0").Where("schedule_id=?", def.ID).Exec(ctx); err != nil {
+					t.Fatal(err)
+				}
+				err = db.RecoverIM(ctx)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if clock, err := db.ScheduledTicks(ctx); err != nil || len(clock) != 0 {
+				t.Fatal("stale follow-up stayed on clock", clock, err)
+			}
+			rows, err := db.Schedules(ctx, a.OwnerID)
+			if err != nil || len(rows) != 1 || rows[0].Enabled || rows[0].LastRunStatus != "skipped" ||
+				rows[0].LastRunReason != "configuration changed" || rows[0].SessionID != def.SessionID {
+				t.Fatal("missing reason or thread", rows, err)
+			}
+			if err := db.RecoverIM(ctx); err != nil {
+				t.Fatal(err)
+			}
+			runs, err := db.ScheduleRuns(ctx, a.OwnerID, def.ID, "", 10)
+			if err != nil || len(runs) != 1 || runs[0].RunID != "" || !runs[0].DueAt.Equal(at) {
+				t.Fatal("wrong history", runs, err)
+			}
+		})
+	}
+}

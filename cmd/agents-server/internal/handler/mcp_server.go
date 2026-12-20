@@ -530,6 +530,9 @@ type mcpToolInfo struct {
 	// ReadOnlyHint is the server's own claim that the tool only observes; a
 	// hint, never trusted on its own.
 	ReadOnlyHint bool `json:"read_only_hint,omitempty"`
+	// BlockedInIM identifies tools excluded by the Slack tool policy even
+	// when the team server is explicitly granted to an IM agent.
+	BlockedInIM bool `json:"blocked_in_im"`
 }
 
 // Tools responds with the tools exposed by the connected MCP server. A
@@ -564,7 +567,10 @@ func (h *McpServerHandler) Tools(c *gin.Context) error {
 	items := make([]mcpToolInfo, len(tools))
 	prefix := mcpservers.ToolPrefix(srv.Name())
 	for i, t := range tools {
-		items[i] = mcpToolInfo{Name: t.Name, Description: t.Description, OriginalName: strings.TrimPrefix(t.Name, prefix), ReadOnlyHint: t.ReadOnly}
+		items[i] = mcpToolInfo{
+			Name: t.Name, Description: t.Description, OriginalName: strings.TrimPrefix(t.Name, prefix),
+			ReadOnlyHint: t.ReadOnly, BlockedInIM: mcpservers.BlockedInIM(srv.Name(), t.Name),
+		}
 	}
 	c.JSON(http.StatusOK, items)
 	return nil

@@ -87,7 +87,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return s.db.Receipt(ctx, p, "cancelled", "", "original thread changed", 0)
 		}
 		if r.Source == "wake" || r.Source == "peer" || r.Source == "followup" {
-			if err := s.checkRun(ctx, r); err != nil {
+			if err := s.checkAccess(ctx, r, p); err != nil {
 				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
 					return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
 				}
@@ -252,6 +252,22 @@ func matchedReceipt(a *store.IMAccount, id string, h slack.History) string {
 		}
 	}
 	return ""
+}
+
+// VerifyRootReceipt validates the destination before an owner-supplied
+// timestamp can bind a conversation and release the remaining fragments.
+func (s *Service) VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool {
+	client := s.connected(a)
+	if client == nil || !a.Enabled || !a.Verified || p.AccountID != a.ID || !p.Root ||
+		p.ScheduleRunID == "" || p.Part != 1 || p.ThreadTS != "" || p.Status != "unknown" {
+		return false
+	}
+	ch, _, err := authorizedTarget(ctx, client, a, p.ChannelID, p.UserID, true)
+	if err != nil || ch.DM != (p.UserID != "") {
+		return false
+	}
+	ok, err := client.RootReceipt(ctx, p.ChannelID, ts, p.ID)
+	return err == nil && ok
 }
 
 func deliveryResult(err error, attempts int) (string, string, time.Duration) {

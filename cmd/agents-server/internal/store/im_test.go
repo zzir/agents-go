@@ -144,6 +144,23 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 	ctx := context.Background()
 	st, a := testIMAccount(t)
 	db := st.IM
+	activity := func(busy, blocked bool) {
+		t.Helper()
+		rows, err := db.ThreadActivity(ctx, a.ID, a.Version)
+		if err != nil || busy != (len(rows) > 0) {
+			t.Fatal(rows, err)
+		}
+		waiting := false
+		for _, row := range rows {
+			if row.ChannelID != "C" || row.ThreadTS != "123.001" {
+				t.Fatal("incorrect status destination", row)
+			}
+			waiting = waiting || row.Blocked
+		}
+		if waiting != blocked {
+			t.Fatal("incorrect delivery status", rows)
+		}
+	}
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
@@ -158,11 +175,13 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 		t.Fatalf("inbound %d %v", len(rows), err)
 	}
 	in := rows[0]
+	activity(false, false)
 	place := &IMPlace{AccountID: a.ID, ChannelID: "C", Name: "test"}
 	conv, err := db.Attach(ctx, &in, place, "title", "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	activity(true, false)
 	r := IMRun{ID: NewID(), SessionID: conv.SessionID, SessionGen: conv.SessionGen, AccountID: a.ID, PlaceID: place.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, Source: "slack", Destination: "thread", ChannelID: "C", ThreadTS: in.TS, Version: a.Version}
 	var winners atomic.Int32
 	for range 4 {
@@ -180,6 +199,7 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 		t.Fatalf("claims %d open %d %v", winners.Load(), len(open), err)
 	}
 	id := open[0].ID
+	activity(false, false)
 	call := PendingToolCall{ToolCallID: "one", ApprovalID: NewID()}
 	raw, _ := json.Marshal([]PendingToolCall{call})
 	if err := st.PendingApprovals.Save(ctx, &PendingApproval{RunID: id, SessionID: conv.SessionID, State: "{}", ToolCalls: raw}); err != nil {
@@ -206,6 +226,7 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 	if err := db.Settle(ctx, id, "completed", "abc", []IMOutbound{{Kind: "reply", Text: "a", Part: 1, Parts: 3}, {Kind: "reply", Text: "b", Part: 2, Parts: 3}, {Kind: "reply", Text: "c", Part: 3, Parts: 3}}); err != nil {
 		t.Fatal(err)
 	}
+	activity(true, false)
 	for i := 1; i <= 2; i++ {
 		posts, err := db.NextPosts(ctx, a.ID)
 		if err != nil || len(posts) != 1 || posts[0].Part != i {
@@ -224,6 +245,7 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 	if err := db.RecoverIM(ctx); err != nil {
 		t.Fatal(err)
 	}
+	activity(true, true)
 	if posts, err := db.NextPosts(ctx, a.ID); err != nil || len(posts) != 0 {
 		t.Fatal("overtook uncertain fragment", posts, err)
 	}
@@ -251,6 +273,7 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 	if err := db.Receipt(ctx, &posts[0], "posted", "123.004", "", time.Second); err != nil {
 		t.Fatal(err)
 	}
+	activity(false, false)
 	if err := st.Sessions.Delete(ctx, conv.SessionID); err != nil {
 		t.Fatal(err)
 	}

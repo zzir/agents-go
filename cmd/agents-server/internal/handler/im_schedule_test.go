@@ -74,6 +74,61 @@ func scheduleAccount(t *testing.T, st *store.Stores) (*store.User, *store.IMAcco
 	return local, a
 }
 
+func TestIMScheduleManualRootRequiresReceipt(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	local, a := scheduleAccount(t, st)
+	def := &store.IMSchedule{OwnerID: local.ID, AccountID: a.ID, Name: "News", Schedule: "@hourly", Brief: "news", Enabled: true, ChannelID: "C1"}
+	if err := st.IM.SaveSchedule(ctx, def, a.Version, 50); err != nil {
+		t.Fatal(err)
+	}
+	tick, ok, err := st.IM.EnqueueSchedule(ctx, def, time.Now(), store.NewID(), "im_pause_proactive")
+	if err != nil || !ok {
+		t.Fatal(tick, err)
+	}
+	run, err := st.IM.BeginSchedule(ctx, tick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := []store.IMOutbound{{Kind: "reply", Text: "daily", Part: 1, Parts: 2}, {Kind: "reply", Text: "news", Part: 2, Parts: 2}}
+	if err := st.IM.Settle(ctx, run.ID, "completed", "daily news", parts); err != nil {
+		t.Fatal(err)
+	}
+	posts, err := st.IM.NextPosts(ctx, a.ID)
+	if err != nil || len(posts) != 1 || !posts[0].Root {
+		t.Fatal(posts, err)
+	}
+	post := &posts[0]
+	if err := st.IM.Sending(ctx, post, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.Receipt(ctx, post, "unknown", "", "no receipt", 0); err != nil {
+		t.Fatal(err)
+	}
+	const root = "123.000001"
+	checks := 0
+	svc := &imTestService{verifyRoot: func(account *store.IMAccount, p *store.IMOutbound, ts string) bool {
+		checks++
+		return account.ID == a.ID && p.ID == post.ID && p.ChannelID == def.ChannelID && ts == root
+	}}
+	owner := imEngine(st, svc, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	path := "/accounts/" + a.ID + "/deliveries/" + post.ID
+	decision := func(ts string, version int) string {
+		return fmt.Sprintf(`{"action":"posted","posted_ts":%q,"version":%d}`, ts, version)
+	}
+	current := post.Version + 1
+	imCall(t, imEngine(st, svc, adminUser), http.MethodPost, path, decision(root, current), 404)
+	imCall(t, owner, http.MethodPost, path, decision(root, post.Version), 409)
+	imCall(t, owner, http.MethodPost, path, decision("123.000002", current), 409)
+	if next, err := st.IM.NextPosts(ctx, a.ID); err != nil || len(next) != 0 || checks != 1 {
+		t.Fatal("unverified root released another fragment", next, checks, err)
+	}
+	imCall(t, owner, http.MethodPost, path, decision(root, current), 204)
+	if next, err := st.IM.NextPosts(ctx, a.ID); err != nil || len(next) != 1 || next[0].ThreadTS != root || next[0].Part != 2 || checks != 2 {
+		t.Fatal("wrong destination after confirmation", next, checks, err)
+	}
+}
+
 func TestIMScheduleRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := t.Context()
@@ -291,6 +346,38 @@ func TestIMFollowupRoutes(t *testing.T) {
 	}
 	if history := call("GET", path+"/runs", req, 200); !strings.Contains(history, `"status":"cancelled"`) {
 		t.Fatal("missing cancellation", history)
+	}
+
+	// Only the same unclaimed follow-up can be moved during an outage.
+	queued := *saved.IMSchedule
+	due := time.Now().UTC().Truncate(time.Minute)
+	queued.ID, queued.RequestID, queued.RunAt = "", store.NewID(), &due
+	if err := st.IM.SaveSchedule(ctx, &queued, a.Version, 50); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.IM.EnqueueSchedule(ctx, &queued, due, "", "im_pause_proactive"); err != nil {
+		t.Fatal(err)
+	}
+	path, req.Version = "/"+queued.ID, queued.Version
+	d.err = store.ErrIMAccess
+	call("PUT", path, req, 403)
+	d.err = &slack.Error{Code: "invalid_auth", Terminal: true}
+	call("PUT", path, req, 503)
+	d.err = &slack.Error{Code: "disconnected", Retryable: true}
+	create := req
+	create.RequestID = store.NewID()
+	call("POST", "", create, 503)
+	edited = call("PUT", path, req, 200)
+	if err := json.Unmarshal([]byte(edited), &saved); err != nil || saved.Version != queued.Version+1 ||
+		saved.RequestID != queued.RequestID || saved.NextFireAt == nil || !saved.NextFireAt.Equal(later) {
+		t.Fatal("offline reschedule", edited, err)
+	}
+	call("PUT", path, req, 409)
+	if err := st.IM.Disable(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list := call("GET", "", req, 200); !strings.Contains(list, `"last_run_reason":"configuration changed"`) {
+		t.Fatal("missing invalidation notice", list)
 	}
 }
 

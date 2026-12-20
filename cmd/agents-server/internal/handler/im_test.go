@@ -36,6 +36,7 @@ func TestSmallManifestUnderCompressionFloor(t *testing.T) {
 type imTestService struct {
 	synced, woken []string
 	verifyVision  func(ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
+	verifyRoot    func(a *store.IMAccount, p *store.IMOutbound, ts string) bool
 }
 
 func (s *imTestService) Sync(_ context.Context, id string) error {
@@ -47,6 +48,9 @@ func (s *imTestService) Wake(id string)                         { s.woken = appe
 func (*imTestService) FileScope(*store.IMAccount, string) *bool { return nil }
 func (*imTestService) VerifyFileReceipt(context.Context, *store.IMAccount, *store.IMOutbound, string) bool {
 	return false
+}
+func (s *imTestService) VerifyRootReceipt(_ context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool {
+	return s.verifyRoot != nil && s.verifyRoot(a, p, ts)
 }
 func (s *imTestService) VerifyIMVision(_ context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error) {
 	if s.verifyVision != nil {

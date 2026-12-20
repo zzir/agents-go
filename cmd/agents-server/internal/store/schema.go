@@ -135,6 +135,7 @@ func schemaIndexes(pg bool) []schemaIndex {
 		{model: (*imFollowup)(nil), name: "idx_im_followup_session", columns: []string{"session_id"}},
 		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_tick", unique: true, columns: []string{"schedule_id", "fire_key"}},
 		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_queue", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_followup_deadline", columns: []string{"deadline"}, where: "fire_key='once' AND status='queued'"},
 		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_history", columns: []string{"schedule_id", "created_at"}},
 		// Entry rows are addressed by (session, generation); both indexes are
 		// UNIQUE and load-bearing: seqs and entry ids are never issued twice

@@ -307,7 +307,23 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 	if err != nil {
 		return err
 	}
-	active := map[string]bool{}
+	work, err := s.db.ThreadActivity(ctx, a.ID, a.Version)
+	if err != nil {
+		return err
+	}
+	// A blocked delivery suspends the queue behind it. A live run or its
+	// approval takes precedence over queued work on the same thread.
+	active := make(map[string]store.IMRun)
+	for _, w := range work {
+		key := w.ChannelID + "/" + w.ThreadTS
+		if _, ok := active[key]; !ok || w.Blocked {
+			r := store.IMRun{ChannelID: w.ChannelID, ThreadTS: w.ThreadTS, Status: "queued"}
+			if w.Blocked {
+				r.Status = "blocked"
+			}
+			active[key] = r
+		}
+	}
 	for _, r := range open {
 		if r.Withheld {
 			s.runner.CancelIMRun(ctx, r.ID)
@@ -322,10 +338,11 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 				continue
 			}
 		}
-		key := r.ChannelID + "/" + r.ThreadTS
-		active[key] = true
+		active[r.ChannelID+"/"+r.ThreadTS] = r
+	}
+	for key, r := range active {
 		state := "processing"
-		if r.Status == "paused" {
+		if r.Status == "paused" || r.Status == "blocked" {
 			state = "suspended"
 		}
 		prev := c.states[key]
@@ -343,7 +360,7 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		if err != nil {
 			logging.Ctx(ctx).Debug("Slack status unavailable", "run_id", r.ID)
 		}
-		if (!native || err != nil) && state == "processing" {
+		if (!native || err != nil) && r.Status == "running" {
 			if err := s.db.Notice(ctx, &store.IMOutbound{AccountID: a.ID, SessionID: r.SessionID, UserID: r.Initiator, ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, RunID: r.ID, Pause: r.Pause, Kind: "stop", Text: "Working…", StopToken: store.NewTriggerSecret()}); err != nil {
 				return err
 			}
@@ -352,10 +369,14 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		c.states[key] = threadState{r.ChannelID, r.ThreadTS, state, r.ID, time.Now()}
 	}
 	for key, prev := range c.states {
-		if active[key] {
+		if _, ok := active[key]; ok {
 			continue
 		}
-		_, _ = c.client.SetStatus(ctx, slack.Status{ChannelID: prev.channel, ThreadTS: prev.root, State: "active"})
+		if _, err := c.client.SetStatus(ctx, slack.Status{ChannelID: prev.channel, ThreadTS: prev.root, State: "active"}); err != nil {
+			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
+				continue
+			}
+		}
 		delete(c.states, key)
 	}
 	return nil

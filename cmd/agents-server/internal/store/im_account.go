@@ -241,6 +241,9 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 }
 
 func fenceIMVersion(ctx context.Context, tx bun.Tx, id string) error {
+	if err := invalidateFollowups(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := retireImageInputs(ctx, tx, id); err != nil {
 		return err
 	}

@@ -162,9 +162,64 @@ func checkFollowupRun(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, st
 	return checkFollowupTarget(ctx, tx, a, &t, &r.PlaceID)
 }
 
-// A cancelled follow-up remains visible, including its creation idempotency key.
+// Withdraw only a start that no run has claimed. A fresh queue ID at the
+// next due time fences any connector still holding the previous snapshot.
+// Keep the schedule, its request ID and the unique "once" fire key.
+func withdrawFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule, at time.Time) error {
+	now := time.Now().UTC()
+	if !t.Enabled || !at.After(now) {
+		return ErrIMConflict
+	}
+	res, err := tx.NewDelete().Model((*IMScheduleRun)(nil)).
+		Where("schedule_id=? AND schedule_version=? AND fire_key='once'", t.ID, t.Version).
+		Where("status='queued' AND run_id IS NULL AND deadline>?", now).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrIMConflict
+	}
+	return nil
+}
+
+// A new connection revision invalidates future checks before their due time.
+// The caller holds the account lock or is recovering older data at startup.
+func invalidateFollowups(ctx context.Context, tx bun.Tx, accountID string) error {
+	var rows []IMSchedule
+	q := tx.NewSelect().Model(&rows).
+		Join("JOIN im_followups AS f ON f.schedule_id=im_schedules.id").
+		Join("JOIN im_accounts AS a ON a.id=im_schedules.account_id").
+		Where("im_schedules.enabled AND im_schedules.last_tick_at IS NULL AND f.account_version<>a.version")
+	if accountID != "" {
+		q = q.Where("im_schedules.account_id=?", accountID)
+	}
+	if err := q.Scan(ctx); err != nil {
+		return err
+	}
+	for i := range rows {
+		if err := finishFollowup(ctx, tx, &rows[i], "skipped", "configuration changed"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExpireQueuedFollowups settles missed starts even while Slack is offline.
+// Return just the affected connections for owner notifications.
+func (s *IMStore) ExpireQueuedFollowups(ctx context.Context, now time.Time) ([]IMScheduleRun, error) {
+	var rows []IMScheduleRun
+	err := s.db.NewUpdate().Model((*IMScheduleRun)(nil)).
+		Set("status='skipped'").Set("reason='deadline expired'").Set("updated_at=?", now.UTC()).
+		Where("fire_key='once' AND status='queued' AND deadline<=?", now.UTC()).
+		Returning("owner_id, account_id").Scan(ctx, &rows)
+	return rows, err
+}
+
+// A cancelled or invalidated follow-up keeps its creation idempotency key.
 // Once a run owns the execution, stopping it goes through normal run control.
-func cancelFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule) error {
+func finishFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule, status, reason string) error {
 	if !t.Enabled {
 		return ErrIMConflict
 	}
@@ -176,7 +231,7 @@ func cancelFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule) error {
 		}
 		run := IMScheduleRun{
 			ID: NewID(), OwnerID: t.OwnerID, ScheduleID: t.ID, AccountID: t.AccountID, Name: t.Name,
-			FireKey: "once", Status: "cancelled", Reason: "cancelled by owner", ChannelID: t.ChannelID, UserID: t.UserID,
+			FireKey: "once", Status: status, Reason: reason, ChannelID: t.ChannelID, UserID: t.UserID,
 			TargetName: t.TargetName, Brief: t.Brief, ScheduleVersion: t.Version, Silent: t.Silent, DM: t.DM,
 			DueAt: f.RunAt, CreatedAt: now, UpdatedAt: now,
 		}
@@ -185,7 +240,7 @@ func cancelFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule) error {
 			return err
 		}
 	} else {
-		res, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='cancelled'").Set("reason='cancelled by owner'").
+		res, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status=?", status).Set("reason=?", reason).
 			Set("updated_at=?", now).Where("schedule_id=? AND fire_key='once' AND status='queued'", t.ID).Exec(ctx)
 		if err != nil {
 			return err
@@ -211,6 +266,9 @@ func (s *IMStore) ClaimFollowup(ctx context.Context, t *IMScheduleRun, r *IMRun)
 		var def IMSchedule
 		if err := shareRow(ctx, tx, &def, "id=?", t.ScheduleID); err != nil {
 			return err
+		}
+		if def.Version != t.ScheduleVersion {
+			return ErrIMConflict
 		}
 		var tick IMScheduleRun
 		if err := tx.NewSelect().Model(&tick).Where("id=?", t.ID).Scan(ctx); err != nil {

@@ -1,16 +1,55 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
+
+func TestMcpServerToolsIMPreview(t *testing.T) {
+	ctx := t.Context()
+	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "team", Version: "1.0"}, nil)
+	for _, name := range []string{"slack_read_thread", "chat.postEphemeral"} {
+		mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: name, Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true}},
+			func(context.Context, *mcpsdk.CallToolRequest, struct{}) (*mcpsdk.CallToolResult, any, error) {
+				return &mcpsdk.CallToolResult{}, nil, nil
+			})
+	}
+	endpoint := httptest.NewServer(mcpsdk.NewStreamableHTTPHandler(
+		func(*http.Request) *mcpsdk.Server { return srv }, &mcpsdk.StreamableHTTPOptions{JSONResponse: true}))
+	t.Cleanup(endpoint.Close)
+	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(ctx), nil, "")
+	t.Cleanup(h.manager.CloseAll)
+	cfg := &store.McpServerConfig{Name: "team", OwnerID: store.LocalUserID, Enabled: true, Scope: store.ScopeGlobal,
+		Config: json.RawMessage(`{"endpoint":"` + endpoint.URL + `"}`)}
+	if err := h.store.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.Connect(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	engine := newTestEngine()
+	engine.GET("/mcp-servers/:id/tools", wrap(h.Tools))
+	w := doJSON(t, engine, http.MethodGet, "/mcp-servers/"+cfg.ID+"/tools", "")
+	var tools []mcpToolInfo
+	if err := json.Unmarshal(w.Body.Bytes(), &tools); err != nil || w.Code != http.StatusOK || len(tools) != 2 {
+		t.Fatalf("unexpected tools: %d %s", w.Code, w.Body.String())
+	}
+	for _, tool := range tools {
+		if !tool.ReadOnlyHint || tool.BlockedInIM != (tool.OriginalName == "chat.postEphemeral") {
+			t.Fatalf("IM exclusion should be independent of the server's hint: %+v", tool)
+		}
+	}
+}
 
 // The list of tools plan mode admits rides in the server's config, so it
 // crosses the sealed storage with the rest and comes back as saved.

@@ -186,7 +186,7 @@ func (s *IMStore) PendingRoot(ctx context.Context, account, channel, thread stri
 // SweepIM collects settled receipts and unpublished schedule transcripts.
 func (s *IMStore) SweepIM(ctx context.Context, cutoff time.Time) error {
 	if _, err := s.db.NewDelete().Model((*IMInbound)(nil)).
-		Where("updated_at<? AND status IN ('deleted','rejected','cancelled','interrupted','failed','completed')", cutoff).Exec(ctx); err != nil {
+		Where("updated_at<? AND status IN ('deleted','rejected','cancelled','expired','interrupted','failed','completed')", cutoff).Exec(ctx); err != nil {
 		return err
 	}
 	return s.SweepSchedules(ctx, cutoff)

@@ -714,6 +714,8 @@ components:
           type: string
         last_run_at:
           type: string
+        last_run_reason:
+          type: string
         last_run_status:
           description: Latest execution in history, including manual runs. List only.
           type: string
@@ -1194,6 +1196,11 @@ components:
       type: object
     handler.mcpToolInfo:
       properties:
+        blocked_in_im:
+          description: |-
+            BlockedInIM identifies tools excluded by the Slack tool policy even
+            when the team server is explicitly granted to an IM agent.
+          type: boolean
         description:
           type: string
         name:

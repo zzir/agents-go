@@ -46,6 +46,7 @@ type IMSchedule struct {
 
 	// Latest execution in history, including manual runs. List only.
 	LastRunStatus string     `bun:"last_run_status,scanonly" json:"last_run_status,omitempty"`
+	LastRunReason string     `bun:"last_run_reason,scanonly" json:"last_run_reason,omitempty"`
 	LastRunAt     *time.Time `bun:"last_run_at,scanonly" json:"last_run_at,omitempty"`
 }
 
@@ -119,7 +120,7 @@ func (s *IMStore) SkipSchedule(ctx context.Context, id, reason string) error {
 func (s *IMStore) Schedules(ctx context.Context, owner string) ([]IMSchedule, error) {
 	var rows []IMSchedule
 	err := selectSchedules(s.db, &rows).
-		ColumnExpr("latest.status AS last_run_status, latest.created_at AS last_run_at").
+		ColumnExpr("latest.status AS last_run_status, latest.reason AS last_run_reason, latest.created_at AS last_run_at").
 		Join(`LEFT JOIN im_schedule_runs AS latest ON latest.id = (
 			SELECT r.id FROM im_schedule_runs AS r
 			WHERE r.schedule_id = im_schedules.id AND r.owner_id = im_schedules.owner_id AND r.account_id = im_schedules.account_id
@@ -210,8 +211,14 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			if err := lockSchedule(ctx, tx, &prev, t); err != nil {
 				return err
 			}
-			if (prev.Schedule == "") != (t.RunAt != nil) || (prev.Schedule == "" && !prev.LastTickAt.IsZero()) {
+			if (prev.Schedule == "") != (t.RunAt != nil) {
 				return ErrIMConflict
+			}
+			if t.RunAt != nil && !prev.LastTickAt.IsZero() {
+				if err := withdrawFollowup(ctx, tx, &prev, *t.RunAt); err != nil {
+					return err
+				}
+				prev.LastTickAt = time.Time{}
 			}
 		}
 		if creating || t.Enabled || prev.ChannelID != t.ChannelID || prev.UserID != t.UserID || prev.DM != t.DM {
@@ -230,8 +237,10 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 				return err
 			}
 		} else {
-			if err := retireQueuedTicks(ctx, tx, t.ID); err != nil {
-				return err
+			if t.RunAt == nil {
+				if err := retireQueuedTicks(ctx, tx, t.ID); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.NewUpdate().Model(t).WherePK().Exec(ctx); err != nil {
 				return err
@@ -278,7 +287,7 @@ func (s *IMStore) DeleteSchedule(ctx context.Context, t *IMSchedule) error {
 			return err
 		}
 		if current.Schedule == "" {
-			return cancelFollowup(ctx, tx, &current)
+			return finishFollowup(ctx, tx, &current, "cancelled", "cancelled by owner")
 		}
 		uncertain := tx.NewSelect().Model((*IMOutbound)(nil)).Column("schedule_run_id").Where("account_id=? AND status IN ('pending','sending','unknown','failed')", a.ID)
 		busy, err := tx.NewSelect().Model((*IMScheduleRun)(nil)).Where("schedule_id=?", t.ID).

@@ -128,7 +128,7 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
-	svc.IM.OnScheduleChanged = ws.IMChanged
+	svc.IM.OnAccountChanged = ws.IMChanged
 	svc.Scheduler.EnableIMSchedules(ws.IMChanged, svc.IM.Wake)
 	ws.Audit = audit
 	workspaces := handler.NewWorkspaceHandler(st.Workspaces, st.Sandboxes, svc.Sandboxes, terminal, st.SettingReader)

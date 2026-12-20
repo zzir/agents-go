@@ -6,6 +6,7 @@ import { SecretInput } from '@/components/SecretInput';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { AgentPicker, ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { LoadError } from '@/components/LoadError';
+import { Loading } from '@/components/Loading';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
@@ -55,13 +56,25 @@ function FileScope({ name, installed, granted, enabled }: {
 }
 
 function ServerTools({ id }: { id: string }) {
-  const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<{ name: string; description?: string }[]>, [id]);
+  const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<ApiSchemas['handler.mcpToolInfo'][]>, [id]);
   if (error) return <LoadError what="MCP tools" error={error} onRetry={reload} />;
+  if (!data) return <Loading kind="inline" />;
+  const available = data.filter(tool => !tool.blocked_in_im);
+  const blocked = data.filter(tool => tool.blocked_in_im);
   return (
-    <details>
-      <summary>Available tools{data && ' · ' + data.length}</summary>
-      {data?.map(tool => <p className="im-caption" key={tool.name}><strong>{tool.name}</strong>{tool.description}</p>)}
-    </details>
+    <Stack gap="condensed" paddingBlock="condensed">
+      {available.length ? (
+        <Disclosure variant="plain" label={<>Available in IM <CounterLabel>{available.length}</CounterLabel></>}>
+          {available.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code>{tool.description}</p>)}
+        </Disclosure>
+      ) : <span className="im-caption">No tools available in IM.</span>}
+      {!!blocked.length && (
+        <Disclosure variant="plain" label={<>Excluded from IM <CounterLabel>{blocked.length}</CounterLabel></>}>
+          <p className="im-caption">IM filters Slack actions by name to keep replies and access changes under workbench control.</p>
+          {blocked.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code></p>)}
+        </Disclosure>
+      )}
+    </Stack>
   );
 }
 
@@ -306,7 +319,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
         {(!!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
           label={<>Team MCP servers <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>
           <Stack gap="normal">
-            <p className="im-caption">Select only globally shared servers authorized for team use. Never connect personal data or tools that can send Slack messages.</p>
+            <p className="im-caption">Select trusted team servers only. Review the available tools before saving. Avoid personal data and tools that can post to Slack.</p>
             {mcpError && <LoadError what="MCP servers" error={mcpError} onRetry={retryMCP} />}
             {servers.map(s => (
               <div key={s.id}>
@@ -397,6 +410,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
             {fc('Additional instructions', <Textarea block value={form.instructions} rows={4} onChange={e => set('instructions', e.target.value)} />, 'Optional guidance for the agent. This cannot change who has access or where replies go.')}
           </Stack>
         </Disclosure>
+        {installed && initial.enabled && dirty && <Flash variant="warning">Saving changes skips any pending follow-ups. Schedule them again from the original threads.</Flash>}
         <IMSaveBar error={error} saving={saving} saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory)
           || (form.image_reading && (!visionReady || (!verified && !verify))) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}
           onCancel={saving || stopping ? null : onClose} onSave={() => void save()} />

@@ -144,14 +144,9 @@ func (c *Client) FileReceipt(ctx context.Context, channel, root, fileID string) 
 // Reconciliation and history exclusion require the same sender and destination
 // evidence. Another member can share a copy of the bot's file in the thread.
 func (m wireMessage) matchesFileShare(id *Identity, channel, root, fileID string) bool {
-	if id == nil || (m.Type != "" && m.Type != "message") || (m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "bot_message") ||
+	if (m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "bot_message") ||
 		!timestamp.MatchString(m.TS) || compareTS(m.TS, root) <= 0 || m.ThreadTS != root ||
-		m.Channel != "" && m.Channel != channel || m.Team != "" && m.Team != id.TeamID {
-		return false
-	}
-	user, app, ok := m.sender()
-	if !ok || m.BotID != id.BotID || app != id.AppID || user != "" && user != id.BotUserID ||
-		m.BotProfile.Deleted || m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID {
+		m.Channel != "" && m.Channel != channel || !m.sentBy(id) {
 		return false
 	}
 	for _, f := range m.Files {

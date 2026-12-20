@@ -41,8 +41,13 @@ func TestIMFollowupClock(t *testing.T) {
 	later := saveIMFollowup(t, r, origin, now.Add(time.Hour))
 	s := NewTriggerScheduler(r, r.Deps.Triggers)
 	defer s.Stop()
-	wakes := 0
-	s.EnableIMSchedules(func(string, string) {}, func(string) { wakes++ })
+	wakes, changes := 0, 0
+	s.EnableIMSchedules(func(owner, account string) {
+		if owner != due.OwnerID || account != due.AccountID {
+			t.Error("wrong follow-up notification")
+		}
+		changes++
+	}, func(string) { wakes++ })
 	if err := s.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +74,24 @@ func TestIMFollowupClock(t *testing.T) {
 	}
 	if _, err := s.FireIM(ctx, later, store.NewID()); !errors.Is(err, store.ErrIMConflict) {
 		t.Fatal("manual follow-up fire", err)
+	}
+	// No connector drains either queue item. The next clock pass still
+	// closes both start windows and refreshes the affected owner once.
+	if _, err := r.db.NewUpdate().Model((*store.IMScheduleRun)(nil)).Set("deadline=?", now).Where("status='queued'").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := changes
+	for range 2 {
+		s.reconcile(ctx)
+	}
+	if changes != before+1 || wakes != 2 {
+		t.Fatal("unexpected notifications after expiration", changes, wakes)
+	}
+	for _, def := range []*store.IMSchedule{due, newlyDue} {
+		rows, err := r.Deps.IM.ScheduleRuns(ctx, def.OwnerID, def.ID, "", 10)
+		if err != nil || len(rows) != 1 || rows[0].Status != "skipped" || rows[0].Reason != "deadline expired" {
+			t.Fatal("follow-up remained queued while offline", rows, err)
+		}
 	}
 }
 

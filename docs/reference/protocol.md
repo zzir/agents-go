@@ -443,9 +443,19 @@ Connect button), which for an OAuth server may answer with an `authorize_url`
 instead of a connection. Disabling disconnects, and a disabled server cannot
 be connected (`409`) — agents pick tools by live connection, so the toggle is
 a hard off switch. `GET /mcp-servers/:id/tools` lists what a connected server
-exposes — each tool's exposed `name`, its `original_name` on the server and
-the server's `read_only_hint`; a server that exists but is not connected is
-`409`, unlike the `404` of one the caller cannot see. The config's
+exposes — each tool's exposed `name`, its `original_name` on the server,
+the server's `read_only_hint` and the workbench's `blocked_in_im` flag.
+A disconnected server returns `409` and a server the caller cannot see returns `404`.
+
+The IM preview and runtime share a name-based policy. It excludes common
+Slack dispatch and access-changing methods, including ones exposed through
+team gateways. For Slack-named tools or servers it allows only recognized
+read operations. Neither a read-only hint nor the plan-mode list overrides
+an exclusion. A false `blocked_in_im` still requires an enabled, connected
+global server selected on both the agent and the IM account. Grant only
+trusted team servers, since names alone cannot establish what a tool does.
+
+The config's
 `read_only_tools` names, by `original_name`, the tools of this server plan
 mode lets the model call while planning; nothing else admits an MCP tool
 there, the server's hint included — the UI offers the hinted ones as a list a

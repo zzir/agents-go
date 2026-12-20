@@ -53,8 +53,50 @@ func (c *Client) RootHistory(ctx context.Context, channelID, after string) (Hist
 	return c.history(ctx, HistoryQuery{ChannelID: channelID, After: after})
 }
 
+// RootReceipt looks up the exact timestamp supplied by the owner, even when
+// it has fallen outside the automatic reconciliation window. Only a matching
+// delivery reference can distinguish repeated scheduled posts with identical text.
+func (c *Client) RootReceipt(ctx context.Context, channel, ts, ref string) (bool, error) {
+	if !destinationID.MatchString(channel) || !timestamp.MatchString(ts) || ref == "" {
+		return false, &Error{Code: "invalid_arguments"}
+	}
+	id := c.identity.Load()
+	if id == nil {
+		return false, transient("identity_unverified", false)
+	}
+	var page struct{ Messages []wireMessage }
+	if err := c.api(ctx, "conversations.history", url.Values{
+		"channel": {channel}, "latest": {ts}, "inclusive": {"true"}, "limit": {"1"}, "include_all_metadata": {"true"},
+	}, &page); err != nil {
+		return false, err
+	}
+	if len(page.Messages) != 1 {
+		return false, nil
+	}
+	m := page.Messages[0]
+	return m.TS == ts && (m.Channel == "" || m.Channel == channel) && (m.ThreadTS == "" || m.ThreadTS == ts) &&
+		(m.Subtype == "" || m.Subtype == "bot_message") && m.sentBy(id) && m.deliveryRef() == ref, nil
+}
+
+func (m wireMessage) sentBy(id *Identity) bool {
+	user, app, ok := m.sender()
+	return id != nil && ok && (m.Type == "" || m.Type == "message") && (m.Team == "" || m.Team == id.TeamID) &&
+		m.BotID == id.BotID && app == id.AppID && (user == "" || user == id.BotUserID) &&
+		!m.BotProfile.Deleted && (m.BotProfile.TeamID == "" || m.BotProfile.TeamID == id.TeamID)
+}
+
+// An unrelated app may attach metadata of any shape to a message.
+func (m wireMessage) deliveryRef() string {
+	var payload struct{ Ref string }
+	if m.Metadata.Type != refType || json.Unmarshal(m.Metadata.Payload, &payload) != nil {
+		return ""
+	}
+	return payload.Ref
+}
+
 func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 	var result History
+	id := c.identity.Load()
 	seen := make(map[string]bool)
 	err := c.historyPages(ctx, q, func(messages []wireMessage, more bool) bool {
 		for _, m := range messages {
@@ -74,21 +116,19 @@ func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 				continue
 			}
 			if len(m.Files) == 1 && q.ExcludeFiles[m.Files[0].ID] &&
-				m.matchesFileShare(c.identity.Load(), q.ChannelID, q.ThreadTS, m.Files[0].ID) {
+				m.matchesFileShare(id, q.ChannelID, q.ThreadTS, m.Files[0].ID) {
 				continue
 			}
 			seen[m.TS] = true
 			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID}
-			// An unrelated app may attach metadata of any shape to a message.
-			if m.Metadata.Type == refType {
-				var payload struct{ Ref string }
-				if user, app, ok := m.sender(); ok && json.Unmarshal(m.Metadata.Payload, &payload) == nil {
-					msg.UserID, msg.AppID, msg.Ref = user, app, payload.Ref
+			if ref := m.deliveryRef(); ref != "" && (id == nil || m.sentBy(id)) {
+				if user, app, ok := m.sender(); ok {
+					msg.UserID, msg.AppID, msg.Ref = user, app, ref
 				}
 			}
 			if q.ThreadTS != "" {
 				msg.Text, msg.Files = m.Text, m.files()
-			} else if msg.Ref == "" || m.Subtype == "thread_broadcast" {
+			} else if msg.Ref == "" || (m.Subtype != "" && m.Subtype != "bot_message") {
 				continue
 			}
 			result.Messages = append(result.Messages, msg)

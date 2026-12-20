@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
@@ -85,7 +86,7 @@ func (s imMCP) ListTools(ctx context.Context, rc *agents.RunContext, agent *agen
 	out := make([]*agents.Tool, 0, len(tools))
 	for _, t := range tools {
 		// Keep Slack dispatch exclusively on the durable delivery path.
-		if imDispatchTool(t.Name) {
+		if mcpservers.BlockedInIM(s.Name(), t.Name) {
 			continue
 		}
 		out = append(out, guardIMTool(t, s.check))
@@ -105,12 +106,6 @@ func guardIMTool(t *agents.Tool, check func(context.Context) error) *agents.Tool
 		return t.OnInvoke(ctx, tc, raw)
 	}
 	return &tool
-}
-
-func imDispatchTool(name string) bool {
-	n := strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(name))
-	return strings.Contains(n, "postmessage") || strings.Contains(n, "sendmessage") || strings.Contains(n, "postreply") ||
-		strings.Contains(n, "chatupdate") || strings.Contains(n, "slack")
 }
 
 // quoteChat marks contributed data even if it contains a closing delimiter.

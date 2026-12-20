@@ -52,6 +52,17 @@ func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule,
 	// Startup and the minute reconciliation share this path. Never hold
 	// the cron lock across a delivery, audit callback or connector wake.
 	now := time.Now()
+	expired, err := s.runner.Deps.IM.ExpireQueuedFollowups(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	notified := make(map[string]bool)
+	for _, row := range expired {
+		if !notified[row.AccountID] {
+			s.im.changed(row.OwnerID, row.AccountID)
+			notified[row.AccountID] = true
+		}
+	}
 	for i := range all {
 		if at := all[i].RunAt; at != nil && !at.After(now) {
 			s.tickIM(&all[i], *at)

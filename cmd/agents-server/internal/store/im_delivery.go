@@ -118,16 +118,12 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 		if err := lockRow(ctx, tx, &r, "id=?", runID); err != nil {
 			return err
 		}
-		cardStatus := status
-		if status == "expired" {
-			status = "cancelled"
-		}
-		endPause := r.Status == "paused" && (status == "cancelled" || status == "interrupted")
+		endPause := r.Status == "paused" && (status == "cancelled" || status == "interrupted" || status == "expired")
 		if r.Status != "running" && !endPause {
 			return nil
 		}
 		if endPause {
-			if err := retireApprovals(ctx, tx, r.ID, cardStatus); err != nil {
+			if err := retireApprovals(ctx, tx, r.ID, status); err != nil {
 				return err
 			}
 		}
@@ -209,6 +205,27 @@ func (s *IMStore) OpenRuns(ctx context.Context, account string) ([]IMRun, error)
 	}
 	err := q.OrderExpr("created_at ASC").Scan(ctx)
 	return runs, err
+}
+
+// IMThreadActivity describes accepted public work outside a running segment.
+type IMThreadActivity struct {
+	ChannelID string
+	ThreadTS  string
+	Blocked   bool
+}
+
+// ThreadActivity excludes unverified events, private runs and silent checks.
+func (s *IMStore) ThreadActivity(ctx context.Context, account string, version int) ([]IMThreadActivity, error) {
+	var rows []IMThreadActivity
+	err := s.db.NewRaw(`SELECT channel_id, thread_ts, FALSE AS blocked FROM im_inbound
+		WHERE account_id=? AND version=? AND status='queued' AND session_id IS NOT NULL
+		UNION
+		SELECT p.channel_id, p.thread_ts, p.status IN ('unknown','failed') AS blocked
+		FROM im_outbound p JOIN im_runs r ON r.id=p.run_id
+		WHERE p.account_id=? AND r.version=? AND r.destination='thread' AND NOT r.withheld
+		AND r.source<>'followup' AND NOT p.root AND p.kind NOT IN ('stop','approval')
+		AND p.status IN ('pending','sending','unknown','failed')`, account, version, account, version).Scan(ctx, &rows)
+	return rows, err
 }
 
 // History returns the authoritative provenance for a session.
@@ -444,6 +461,9 @@ func (s *IMStore) Counts(ctx context.Context, id string) (queued, awaiting, unce
 // RecoverIM runs before any new socket opens.
 func (s *IMStore) RecoverIM(ctx context.Context) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := invalidateFollowups(ctx, tx, ""); err != nil {
+			return err
+		}
 		safe := tx.NewSelect().Model((*IMFileDelivery)(nil)).Column("outbound_id").Where("stage IN ('planned','uploading')")
 		if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='pending'").Set("version=version+1").Set("error='restart before sharing'").
 			Where("status='sending' AND id IN (?)", safe).Exec(ctx); err != nil {

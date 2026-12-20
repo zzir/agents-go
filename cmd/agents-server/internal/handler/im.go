@@ -20,6 +20,7 @@ type IMService interface {
 	Status(id string) (status, safeError string)
 	FileScope(a *store.IMAccount, scope string) *bool
 	VerifyFileReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
+	VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
 	VerifyIMVision(ctx context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
 	Wake(id string)
 }
@@ -501,10 +502,14 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 		if p.AccountID != a.ID {
 			return errNotFound
 		}
-		if p.File != nil && p.File.Stage != "fallback" {
-			if p.Status != "unknown" || p.Version != req.Version || !h.svc.VerifyFileReceipt(c.Request.Context(), a, p, req.PostedTS) {
-				return conflict("the file share could not be verified in the original Slack thread")
-			}
+		if p.Status != "unknown" || p.Version != req.Version {
+			return store.ErrIMConflict
+		}
+		if p.Root && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {
+			return conflict("the scheduled post could not be verified in the original Slack conversation")
+		}
+		if p.File != nil && p.File.Stage != "fallback" && !h.svc.VerifyFileReceipt(c.Request.Context(), a, p, req.PostedTS) {
+			return conflict("the file share could not be verified in the original Slack thread")
 		}
 	case "retry", "abandon":
 		if req.PostedTS != "" {

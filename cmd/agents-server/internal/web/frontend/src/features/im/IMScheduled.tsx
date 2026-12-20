@@ -26,9 +26,9 @@ type Account = ApiSchemas['handler.IMAccount'];
 type OpenSession = (id: string) => void;
 const RUNS_PER_PAGE = 50;
 
-// A consumed follow-up has no future ticks, even while delivery is pending.
+// An unclaimed check can still be moved or cancelled.
 function state(t: Schedule) {
-  return t.run_at && t.last_run_status ? 'history' : t.enabled ? 'enabled' : 'disabled';
+  return t.run_at && t.last_run_status && t.last_run_status !== 'queued' ? 'history' : t.enabled ? 'enabled' : 'disabled';
 }
 
 function destination(t: Schedule | Run, compact = false) {
@@ -190,8 +190,8 @@ function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSes
   const zone = zonePrefix(rule).split('=')[1]?.trim();
   const history = state(t) === 'history';
   const State = history ? HistoryIcon : t.enabled ? ClockIcon : CircleSlashIcon;
-  const canEdit = !t.run_at || (t.enabled && !history);
-  const canRemove = canEdit || t.last_run_status === 'queued';
+  const canManage = !t.run_at || (t.enabled && !history);
+  const skipped = t.run_at && t.last_run_status === 'skipped';
   return (
     <div className="Box-row im-account" role="group" aria-label={t.name}>
       <div className="im-schedule">
@@ -207,6 +207,13 @@ function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSes
             {t.run_at ? <time dateTime={t.run_at} title={t.run_at + ' · ' + t.time_zone}>· {formatTime(t.run_at)} local</time>
               : <span title={rule}>· {scheduleSummary(rule)}{zone && ' ' + zone}</span>}
           </div>
+          {skipped && t.last_run_reason === 'configuration changed' && <div className="im-caption">
+            Connection settings changed. {t.session_id
+              ? <span>Schedule a new follow-up from the <Link as="button" type="button" onClick={() => openSession(t.session_id!)}>original thread</Link>.</span>
+              : 'The original thread is unavailable.'}
+          </div>}
+          {skipped && (t.last_run_reason === 'deadline expired' || t.last_run_reason === 'deadline passed') &&
+            <div className="im-caption">The agent could not start within 15 minutes.</div>}
           {!t.run_at && t.enabled && (t.next_fire_at || t.deadline) && <div className="im-caption">
             {t.next_fire_at && (afterDeadline
               ? <span>No scheduled run before the deadline</span>
@@ -221,7 +228,7 @@ function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSes
           </> : 'No runs yet'}
         </div>
         <div className="im-actions">
-          {(canRemove || t.session_id) && <IMMenu name={t.name!} disabled={busy}>
+          {(canManage || t.session_id) && <IMMenu name={t.name!} disabled={busy}>
             {t.run_at && t.session_id && <ActionList.Item onSelect={() => openSession(t.session_id!)}>
               <ActionList.LeadingVisual><CommentDiscussionIcon /></ActionList.LeadingVisual>
               Open thread
@@ -230,12 +237,12 @@ function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSes
               <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
               Run now
             </ActionList.Item>}
-            {canEdit && <ActionList.Item onSelect={edit}>
+            {canManage && <ActionList.Item onSelect={edit}>
               <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
-              {t.run_at ? 'Edit follow-up' : 'Edit'}
+              {!t.run_at ? 'Edit' : t.last_run_status === 'queued' ? 'Reschedule follow-up' : 'Edit follow-up'}
             </ActionList.Item>}
-            {canRemove && <ActionList.Divider />}
-            {canRemove && <ActionList.Item variant="danger" onSelect={() => void remove()}>
+            {canManage && <ActionList.Divider />}
+            {canManage && <ActionList.Item variant="danger" onSelect={() => void remove()}>
               <ActionList.LeadingVisual>{t.run_at ? <CircleSlashIcon /> : <TrashIcon />}</ActionList.LeadingVisual>
               {t.run_at ? 'Cancel follow-up' : 'Delete'}
             </ActionList.Item>}
