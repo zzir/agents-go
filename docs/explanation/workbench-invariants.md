@@ -532,7 +532,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     reads it from there, and a reset carries it along. The write is best
     effort: a failure is logged and the call succeeds — decisions §5.82.
 92. **The theme is the browser's choice, never a server setting.** Light, dark or
-    system is one state behind the sidebar menu and General → Appearance, where the
+    system is one state behind the account menu and General → Appearance, where the
     seven themes are one row (`AppearanceSection.tsx`): a fixed mode follows the swatch
     clicked, system keeps a pick per group, high contrast is a switch over both; all in
     localStorage, outside the read-only fieldset, applied on click. `<html>` alone carries Primer's three

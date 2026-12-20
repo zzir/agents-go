@@ -1,9 +1,12 @@
-.im-entry { position: relative; flex-shrink: 0; }
-.im-entry[aria-pressed="true"] { background: var(--bgColor-accent-muted); color: var(--fgColor-accent); }
+.im-entry { position: relative; display: inline-flex; flex-shrink: 0; }
+.im-entry [aria-pressed="true"] { background: var(--bgColor-accent-muted); color: var(--fgColor-accent); }
 .im-count {
   position: absolute;
-  top: -6px;
-  right: -5px;
+  pointer-events: none;
+  top: -3px;
+  right: -4px;
+  min-width: 14px;
+  text-align: center;
   padding: 0 4px;
   font-size: 10px;
   line-height: 14px;
@@ -11,7 +14,6 @@
   background: var(--bgColor-danger-emphasis);
   border-radius: var(--borderRadius-full);
 }
-.sidebar-rail-foot { display: flex; flex-direction: column; align-items: center; gap: var(--base-size-8); }
 .im-page-header { min-width: 0; overflow-wrap: anywhere; }
 .im-form { max-width: 768px; }
 .im-form summary { font-weight: var(--base-text-weight-medium); cursor: pointer; }

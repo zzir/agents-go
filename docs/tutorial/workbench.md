@@ -130,11 +130,12 @@ service), and stops or rebuilds the container.
 
 Each panel in Settings is a thing you can add: **MCP servers** (streamable
 HTTP, with OAuth), **Skills** (`SKILL.md` documents, imported from a GitHub
-repository or written here), **Memory**, **Guardrails**, and **General** —
-this browser's appearance (light, dark or the system's, the theme each shows,
-high contrast; the sidebar's theme menu is the same choice), then
-the runtime settings (a system prompt, trace retention, the caps, the
-attachment bucket that turns on [image input](../howto/attachments.md)). Your
+repository or written here), **Memory**, **Guardrails**, and **General**.
+In the account menu, choose **Light**, **Dark** or **System** under **Theme**.
+**General → Appearance** also lets you choose the theme for each mode and
+enable high contrast in this browser. **General** holds the runtime settings
+(a system prompt, trace retention, the caps, the attachment bucket that
+turns on [image input](../howto/attachments.md)). Your
 **Account** panel holds your profile and personal access tokens.
 
 Running as a team (`--auth oauth`, [authentication](../howto/workbench-auth.md))

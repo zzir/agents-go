@@ -257,6 +257,10 @@ a:hover {
 }
 
 .sidebar-rail-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--base-size-8);
     margin-top: auto;
 }
 
@@ -301,7 +305,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Sidebar footer (account menu + theme) */
+/* Sidebar footer (account menu + IM) */
 .sidebar-footer {
     display: flex;
     align-items: center;
