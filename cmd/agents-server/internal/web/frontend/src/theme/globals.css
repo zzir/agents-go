@@ -395,7 +395,7 @@ a:hover {
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
-    z-index: 1;
+    z-index: 3; /* Keep the resize target above the full-width sticky header. */
 }
 
 .side-panel-header {
@@ -428,22 +428,24 @@ a:hover {
 }
 
 .side-panel-body {
+    --panel-inset: var(--base-size-8);
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--base-size-8);
+    padding: var(--panel-inset);
 }
 
-/* A detail lens's chrome (LensHead): one row — back, marks, id, tags,
-   activity, figures, buttons — and a tab row when the lens has views. Sticky
-   while the body scrolls: the padding keeps the band below it opaque, and the
-   negative top pulls it through the body's padding, flush with the header. */
+/* Keep the detail header and optional tabs together while scrolling.
+   Only the ID row spans the panel. Tabs and content keep the body inset. */
+.side-panel-body:has(> .lens-chrome) {
+    padding-top: 0;
+}
 .lens-chrome {
     position: sticky;
-    top: calc(-1 * var(--base-size-8));
+    top: 0;
     z-index: 2;
     background: var(--bgColor-default);
-    padding-bottom: var(--base-size-8);
+    padding-bottom: var(--panel-inset);
 }
 .lens-head {
     position: relative;
@@ -451,8 +453,10 @@ a:hover {
     align-items: center;
     gap: var(--base-size-8);
     min-width: 0;
-    padding-bottom: var(--base-size-8);
-    border-bottom: 1px solid var(--borderColor-muted);
+    margin-inline: calc(-1 * var(--panel-inset));
+    padding: var(--base-size-6) var(--panel-inset); /* Match the IM subtitle. */
+    background: var(--bgColor-muted);
+    border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
     font-size: var(--base-text-size-xs);
     color: var(--fgColor-muted);
 }
@@ -513,6 +517,9 @@ a:hover {
         inset: var(--topbar-height) 0 0;
         width: 100%;
         z-index: var(--zIndex-panel);
+    }
+    .lens-head {
+        padding-block: var(--base-size-8);
     }
 }
 
