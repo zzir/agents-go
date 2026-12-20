@@ -9471,6 +9471,7 @@ export interface components {
             /** @description BotToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
             bot_token?: string;
             bot_user_id?: string;
+            can_read_files?: boolean;
             can_upload?: boolean;
             /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
             channels?: string[];
@@ -9481,6 +9482,9 @@ export interface components {
             error?: string;
             file_replies?: boolean;
             id?: string;
+            image_model?: string;
+            image_provider?: string;
+            image_reading?: boolean;
             instructions?: string;
             mcp_servers?: string[];
             members?: string[];
@@ -9499,8 +9503,10 @@ export interface components {
             uncertain?: number;
             /** @description Verified is set only after both tokens have proved the same installation. */
             verified?: boolean;
+            verify_image_model?: boolean;
             /** @description Version is required when updating or deleting a saved account. */
             version?: number;
+            vision_verified?: boolean;
             workspace_id?: string;
         };
         "handler.IMHistory": {
@@ -9790,6 +9796,7 @@ export interface components {
         "handler.imManifestRequest": {
             description?: string;
             file_replies?: boolean;
+            image_reading?: boolean;
             name?: string;
         };
         "handler.injectReq": {
@@ -10676,6 +10683,7 @@ export interface components {
             destination?: string;
             generation?: string;
             id?: string;
+            image_status?: string;
             inbound_id?: string;
             initiator?: string;
             injections?: components["schemas"]["store.IMInjection"][];

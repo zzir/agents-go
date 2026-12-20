@@ -82,7 +82,16 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 	} else {
 		p.ChatGPTToken = ""
 	}
-	return s.updateInTx(ctx, id, p, prepare, keep...)
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := s.updateFrom(ctx, tx, id, p, prepare, keep...); err != nil {
+			return err
+		}
+		return revokeModelImages(ctx, tx, "provider_id", id)
+	})
+	if err != nil {
+		return fmt.Errorf("updating provider %s: %w", id, err)
+	}
+	return nil
 }
 
 // SaveChatGPTToken persists the serialized OAuth token, updating only that

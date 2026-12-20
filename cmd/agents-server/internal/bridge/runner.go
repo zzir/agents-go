@@ -30,6 +30,10 @@ type Runner struct {
 	// IMCheck verifies current Slack access before a public run resumes.
 	IMCheck func(context.Context, *store.IMRun) error
 	IMStop  func(context.Context, string)
+	// IMImage resolves only the current run's authorized Slack attachment.
+	// IMImageSent records the first successful model call with the image.
+	IMImage     func(context.Context, *store.IMRun) ([]byte, string, error)
+	IMImageSent func(context.Context, *store.IMRun) error
 	// IMOutcome persists segment outcomes before releasing the session.
 	IMOutcome func(*RunOutcome)
 	db        *bun.DB
@@ -291,6 +295,9 @@ type segmentSpec struct {
 	wakeParentRunID string
 	// failCode is the fallback error code for a failed stream drain.
 	failCode string
+	// A non-retryable resume failure still consumes the exact approval
+	// and publishes its terminal outcome through the normal run lifecycle.
+	resumeErr error
 	// fresh gates the fresh-run extras (session pre-check, run.agent_start,
 	// arming the plan unlock, title generation); a resume already did them.
 	fresh bool
@@ -465,6 +472,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	if lookupErr != nil {
 		return failLookup(lookupErr, "session not found: "+sessionID)
 	}
+	if spec.resumeErr != nil {
+		return failTurn("", spec.failCode, spec.resumeErr, "", "")
+	}
 
 	// A BACKGROUND run (a task's, a workflow step's) is built without what only
 	// a chat has — invariant 34.
@@ -534,6 +544,19 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	opts := runOptionsFor(built, runSession, provider, tracer, trustSessionID(sessionID, task), logging.Ctx(ctx),
 		contextBudget(ctx, built, sa))
+	if im.readsImage() {
+		// Resolve again after an approval, before the SDK may execute
+		// even the first previously approved call.
+		model, err := r.imImageModel(ctx, built, im)
+		if err != nil {
+			return failTurn(agent.Model, CodeIMImage, err, "", "")
+		}
+		// Bind only the entry agent. Nested runs inherit model overrides.
+		agent.ModelImpl = model
+		defer func() { agent.ModelImpl = nil }()
+		opts.Observe.IncludeSensitiveData = new(false)
+		opts.Log.SensitiveData = false
+	}
 
 	// The title runs beside the run; task sessions are pre-named, a resume's
 	// original run already fired it.
@@ -590,6 +613,18 @@ func (r *Runner) runStreamed(ctx context.Context, runID, sessionID, agentConfigI
 // between register and launch, an error withdrawing the run. ErrSessionBusy
 // when a run is live.
 func (r *Runner) ResumeRun(runID string, state *agents.RunState, built *BuildResult, sessionID, agentConfigID, workspaceID string, verify func() error, onDone func(*RunOutcome)) (string, error) {
+	spec := segmentSpec{
+		input:    session.UserText(state.UserInput),
+		failCode: protocol.CodeResumeError,
+		built:    built,
+		start: func(ctx context.Context, _ *agents.Agent, opts agents.RunOptions) (agents.RunStream, *agents.RunControl) {
+			return agents.ResumeRun(ctx, state, opts)
+		},
+	}
+	return r.resumeSegment(runID, sessionID, agentConfigID, workspaceID, spec, verify, onDone)
+}
+
+func (r *Runner) resumeSegment(runID, sessionID, agentConfigID, workspaceID string, spec segmentSpec, verify func() error, onDone func(*RunOutcome)) (string, error) {
 	meta, err := r.taskMeta(r.hub.rootCtx, sessionID)
 	if err != nil {
 		return "", err
@@ -615,22 +650,9 @@ func (r *Runner) ResumeRun(runID string, state *agents.RunState, built *BuildRes
 		r.OnRunAttach(runID)
 	}
 	r.launchSegment(seg, runID, sessionID, onDone, func() *RunOutcome {
-		return r.resumeStreamed(ctx, runID, state, built, sessionID, agentConfigID, workspaceID)
+		return r.execStreamed(ctx, runID, sessionID, agentConfigID, workspaceID, spec)
 	})
 	return runID, nil
-}
-
-// resumeStreamed continues an interrupted run under its original run id
-// through execStreamed, so the resumed segment's events go live too.
-func (r *Runner) resumeStreamed(ctx context.Context, runID string, state *agents.RunState, built *BuildResult, sessionID, agentConfigID, workspaceID string) *RunOutcome {
-	return r.execStreamed(ctx, runID, sessionID, agentConfigID, workspaceID, segmentSpec{
-		input:    session.UserText(state.UserInput),
-		failCode: protocol.CodeResumeError,
-		built:    built,
-		start: func(ctx context.Context, _ *agents.Agent, opts agents.RunOptions) (agents.RunStream, *agents.RunControl) {
-			return agents.ResumeRun(ctx, state, opts)
-		},
-	})
 }
 
 // finishResult turns a finished SDK result into the outcome. A pause is made

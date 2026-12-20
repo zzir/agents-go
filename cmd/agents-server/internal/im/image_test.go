@@ -1,0 +1,262 @@
+package im
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
+)
+
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	pic := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	pic.SetNRGBA(0, 0, color.NRGBA{R: 200, A: 255})
+	pic.SetNRGBA(1, 0, color.NRGBA{G: 200})
+	if err := png.Encode(&buf, pic); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestIMImageNormalize(t *testing.T) {
+	src := testPNG(t)
+	chunk := func(name string, b []byte) []byte {
+		out := binary.BigEndian.AppendUint32(nil, uint32(len(b)))
+		out = append(out, name...)
+		out = append(out, b...)
+		out = binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out[4:]))
+		return append(append(bytes.Clone(src[:33]), out...), src[33:]...)
+	}
+	exif := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0}
+	clean, mime, reason := normalizeImage(chunk("eXIf", exif), "image/png")
+	if reason != "" || mime != "image/png" || bytes.Contains(clean, exif) {
+		t.Fatal(reason, mime)
+	}
+	got, err := png.Decode(bytes.NewReader(clean))
+	if err != nil || got.Bounds().Size() != image.Pt(2, 3) || color.RGBAModel.Convert(got.At(1, 0)) != (color.RGBA{R: 200, A: 255}) || color.RGBAModel.Convert(got.At(1, 1)) != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatal("orientation or transparency", err)
+	}
+	for _, data := range [][]byte{src[:20], chunk("acTL", make([]byte, 8)), chunk("fdAT", nil), []byte("hello")} {
+		if _, _, reason := normalizeImage(data, "image/png"); reason != "unsupported" {
+			t.Fatal("bad or animated image accepted")
+		}
+	}
+	for _, size := range []image.Point{{X: 4001, Y: 3000}, {X: 8001, Y: 1}} {
+		bad := bytes.Clone(src)
+		binary.BigEndian.PutUint32(bad[16:], uint32(size.X))
+		binary.BigEndian.PutUint32(bad[20:], uint32(size.Y))
+		binary.BigEndian.PutUint32(bad[29:], crc32.ChecksumIEEE(bad[12:29]))
+		if _, _, reason := normalizeImage(bad, "image/png"); reason != "oversized" {
+			t.Fatal(reason)
+		}
+	}
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 3136, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	header := []byte{255, 216, 255, 225, 0, byte(8 + len(exif))}
+	header = append(header, "Exif\x00\x00"...)
+	header = append(header, exif...)
+	clean, mime, reason = normalizeImage(append(header, jpg.Bytes()[2:]...), "image/jpeg")
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(clean))
+	if err != nil || cfg.Width != 8 || cfg.Height != 1568 || mime != "image/jpeg" || reason != "" || bytes.Contains(clean, exif) {
+		t.Fatal("JPEG orientation, size or metadata", err)
+	}
+}
+
+func TestIMImageFromSlack(t *testing.T) {
+	for _, mode := range []string{"channel", "dm", "disabled", "multiple", "text", "removed", "invalid", "revoked", "model error"} {
+		t.Run(mode, func(t *testing.T) { testImageFromSlack(t, mode) })
+	}
+}
+
+func testImageFromSlack(t *testing.T, mode string) {
+	t.Helper()
+	ctx := t.Context()
+	s, a := testDeliveryService(t, testdb.New(t))
+	st := s.runner.Deps.Stores
+	var calls, downloads, checks atomic.Int32
+	raw := testPNG(t)
+	encoded, _, _ := normalizeImage(raw, "image/png")
+	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded)
+	dm := mode == "dm"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/api/conversations.info":
+			if dm {
+				_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"D1","is_im":true,"user":"U1"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true,"is_shared":false}}`)
+		case "/api/users.info":
+			deleted := checks.Add(1) > 1 && mode == "revoked"
+			_, _ = fmt.Fprintf(w, `{"ok":true,"user":{"id":"U1","team_id":"T","is_bot":false,"deleted":%t,"is_restricted":false,"is_ultra_restricted":false}}`, deleted)
+		case "/api/conversations.replies":
+			if mode == "removed" {
+				_, _ = io.WriteString(w, `{"ok":true,"messages":[]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"ok":true,"messages":[{"ts":"100.001","user":"U1","files":[{"id":"F1","user":"U1"}]}]}`)
+		case "/api/files.info":
+			_, _ = fmt.Fprintf(w, `{"ok":true,"file":{"id":"F1","mode":"hosted","user":"U1","mimetype":"image/png","size":%d,"url_private":"http://%s/files-pri/T-F1/private.png"}}`, len(raw), req.Host)
+		case "/files-pri/T-F1/private.png":
+			downloads.Add(1)
+			if mode == "invalid" {
+				_, _ = w.Write(make([]byte, len(raw)))
+				return
+			}
+			_, _ = w.Write(raw)
+		case "/responses", "/v1/responses":
+			calls.Add(1)
+			data, _ := io.ReadAll(req.Body)
+			body := string(data)
+			if mode == "text" {
+				if strings.Contains(body, "data:image") {
+					t.Error("text-only fallback sent image")
+				}
+			} else if strings.Count(body, url) != 1 || strings.Contains(body, "private.png") || strings.Contains(body, "files-pri") {
+				t.Error("expected a single normalized image with no private metadata")
+			}
+			if mode == "model error" {
+				http.Error(w, url, http.StatusBadRequest)
+				return
+			}
+			fakeResponse(w, "answer")
+		default:
+			t.Error(req.URL.Path)
+		}
+	}))
+	defer server.Close()
+	provider := &store.Provider{Name: "primary", OwnerID: a.OwnerID, Scope: store.ScopeGlobal, APIKey: "test", BaseURL: server.URL}
+	if err := st.Providers.Create(ctx, provider); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := st.AgentConfigs.Get(ctx, a.AgentConfigID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac.Model, ac.ProviderID, ac.Behavior.Vision = "gpt-test", provider.ID, true
+	if err := st.AgentConfigs.Update(ctx, ac.ID, ac, nil); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "disabled" && mode != "text" {
+		a.ImageReading, a.ImageModel, a.ImageProviderID, a.ImageProviderUpdatedAt = true, ac.Model, provider.ID, provider.UpdatedAt
+		if err := s.db.SaveAccount(ctx, a, "mask"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.Verify(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", server.URL), status: "connected", wake: make(chan struct{}, 1)}
+	s.accounts[a.ID] = c
+	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C1", UserID: "U1", TS: "100.001", ThreadTS: "100.001", Files: []string{"private.png"}, ImageFileID: "F1", Text: "<@U>"}
+	if dm {
+		in.DM, in.ChannelID, in.Text = true, "D1", ""
+	}
+	if mode == "text" {
+		in.Text += " answer this separately"
+	}
+	if mode == "multiple" {
+		in.Files = append(in.Files, "another.png")
+		in.ImageFileID = ""
+	}
+	for range 2 {
+		if err := s.db.Receive(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.db.Queue(ctx, a.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err, len(rows))
+	}
+	if err := s.dispatch(ctx, c, a, &rows[0]); err != nil {
+		t.Fatal(err)
+	}
+	if dm {
+		notice := nextDM(t, s, a)
+		if notice.Kind != "disclosure" || downloads.Load() != 0 || !strings.Contains(notice.Text, "primary model provider") {
+			t.Fatal("missing pre-download disclosure")
+		}
+		if err := s.db.Sending(ctx, notice, a.Version); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.Receipt(ctx, notice, "posted", "100.002", "", 0); err != nil {
+			t.Fatal(err)
+		}
+		rows, err = s.db.Queue(ctx, a.ID)
+		if err != nil || len(rows) != 1 {
+			t.Fatal(err, len(rows))
+		}
+		if err := s.dispatch(ctx, c, a, &rows[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var run store.IMRun
+	awaitIM(t, func() bool {
+		runs, err := s.db.History(ctx, rows[0].SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 1 || runs[0].Status == "running" {
+			return false
+		}
+		run = runs[0]
+		return true
+	})
+	state, want, model, fetch := "failed", "unavailable", 0, 0
+	switch mode {
+	case "dm", "channel":
+		state, want, model, fetch = "completed", "sent", 1, 1
+	case "multiple":
+		want = "multiple"
+	case "disabled":
+		want = "disabled"
+	case "text":
+		state, want, model = "completed", "disabled", 1
+	case "invalid":
+		want, fetch = "unsupported", 1
+	case "model error":
+		want, model, fetch = "failed", 1, 1
+	}
+	if run.Status != state || run.ImageStatus != want || int(calls.Load()) != model || int(downloads.Load()) != fetch {
+		t.Fatalf("got status %s image %s calls %d downloads %d", run.Status, run.ImageStatus, calls.Load(), downloads.Load())
+	}
+	if _, _, err := s.db.RunImage(ctx, &run); err == nil {
+		t.Fatal("terminal image retained")
+	}
+	if want == "sent" {
+		sess, err := st.Sessions.Get(ctx, run.SessionID)
+		if err != nil || strings.Contains(sess.Name, "private.png") || strings.Contains(sess.Name, "Unread") {
+			t.Fatal("session title disclosed or mislabeled the image", err)
+		}
+	}
+	posts, err := s.db.Deliveries(ctx, a.ID, run.SessionID)
+	if err != nil || len(posts) == 0 {
+		t.Fatal(err)
+	}
+	history, _ := json.Marshal([]any{run, posts, run.Result, posts[0].Text})
+	if bytes.Contains(history, []byte("data:image")) || bytes.Contains(history, []byte("files-pri/")) {
+		t.Fatal("leaked private payload")
+	}
+	if mode == "text" && (!bytes.Contains(history, []byte("Attachments stay unread")) || !bytes.Contains(history, []byte("answer"))) {
+		t.Fatal("missing text fallback")
+	}
+}

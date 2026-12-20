@@ -77,6 +77,9 @@ func (p *streamedPartial) Reasoning() string { return p.reasoning.String() }
 // tell (overflow, provider error), else the caller's fallback; a guardrail
 // tripwire adds its name and stage.
 func runErrorFor(runID string, err error, fallback string) protocol.RunError {
+	if errors.Is(err, ErrIMVision) {
+		return protocol.RunError{RunID: runID, Code: CodeIMImage, Message: ErrIMVision.Error()}
+	}
 	e := protocol.RunError{RunID: runID, Code: fallback, Message: err.Error()}
 	if code := agents.CodeOf(err); code != agents.CodeUnknown {
 		e.Code = string(code)

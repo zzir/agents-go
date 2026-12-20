@@ -36,28 +36,38 @@ func (in RunInput) items() []agents.InputItem {
 	if len(in.AttachmentIDs) == 0 {
 		return agents.InputItemsFromText(in.Text)
 	}
+	urls := make([]string, 0, len(in.AttachmentIDs))
+	for _, id := range in.AttachmentIDs {
+		urls = append(urls, store.AttachmentSentinelURL(id))
+	}
+	item, err := imageMessage(in.Text, urls)
+	if err != nil {
+		return agents.InputItemsFromText(in.Text)
+	}
+	return []agents.InputItem{item}
+}
+
+// imageMessage is also used at the IM model boundary, where its URL exists
+// only on the outgoing request and never in the SDK's run state.
+func imageMessage(text string, urls []string) (agents.InputItem, error) {
 	type part struct {
 		Type     string `json:"type"`
 		Text     string `json:"text,omitempty"`
 		ImageURL string `json:"image_url,omitempty"`
 		Detail   string `json:"detail,omitempty"`
 	}
-	parts := make([]part, 0, len(in.AttachmentIDs)+1)
-	if in.Text != "" {
-		parts = append(parts, part{Type: "input_text", Text: in.Text})
+	parts := make([]part, 0, len(urls)+1)
+	if text != "" {
+		parts = append(parts, part{Type: "input_text", Text: text})
 	}
-	for _, id := range in.AttachmentIDs {
-		parts = append(parts, part{Type: "input_image", ImageURL: store.AttachmentSentinelURL(id), Detail: "auto"})
+	for _, url := range urls {
+		parts = append(parts, part{Type: "input_image", ImageURL: url, Detail: "auto"})
 	}
 	raw, err := json.Marshal(map[string]any{"type": "message", "role": "user", "content": parts})
 	if err != nil {
-		return agents.InputItemsFromText(in.Text)
+		return agents.InputItem{}, err
 	}
-	item, err := session.UnmarshalInputItem(raw)
-	if err != nil {
-		return agents.InputItemsFromText(in.Text)
-	}
-	return []agents.InputItem{item}
+	return session.UnmarshalInputItem(raw)
 }
 
 // validateAttachments checks a run's attachment_ids: bounded in count, present,

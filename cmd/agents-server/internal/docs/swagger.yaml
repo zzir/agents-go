@@ -540,6 +540,8 @@ components:
           type: string
         bot_user_id:
           type: string
+        can_read_files:
+          type: boolean
         can_upload:
           type: boolean
         channels:
@@ -563,6 +565,12 @@ components:
           type: boolean
         id:
           type: string
+        image_model:
+          type: string
+        image_provider:
+          type: string
+        image_reading:
+          type: boolean
         instructions:
           type: string
         mcp_servers:
@@ -617,9 +625,13 @@ components:
           description: Verified is set only after both tokens have proved the same
             installation.
           type: boolean
+        verify_image_model:
+          type: boolean
         version:
           description: Version is required when updating or deleting a saved account.
           type: integer
+        vision_verified:
+          type: boolean
         workspace_id:
           type: string
       type: object
@@ -1091,6 +1103,8 @@ components:
         description:
           type: string
         file_replies:
+          type: boolean
+        image_reading:
           type: boolean
         name:
           type: string
@@ -2555,6 +2569,8 @@ components:
         generation:
           type: string
         id:
+          type: string
+        image_status:
           type: string
         inbound_id:
           type: string

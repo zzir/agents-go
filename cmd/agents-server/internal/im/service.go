@@ -29,6 +29,7 @@ type Service struct {
 	syncMu            sync.Mutex
 	mu                sync.RWMutex
 	accounts          map[string]*connection
+	imageSlots        chan struct{}
 }
 
 type connection struct {
@@ -48,10 +49,12 @@ func New(r *bridge.Runner, baseURL string) *Service {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		baseURL = ""
 	}
-	s := &Service{runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
+	s := &Service{imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
 	r.IMOutcome = s.outcome
 	r.IMStop = s.stopRelay
 	r.IMCheck = s.checkRun
+	r.IMImage = s.image
+	r.IMImageSent = s.imageSent
 	r.Deps.Settings.OnIMPause = s.cancelWithheld
 	return s
 }
@@ -303,6 +306,7 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 			ts = e.Type + ":" + e.EventTS
 		}
 		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, BotID: e.BotID, BotUser: e.BotUser, BotAppID: e.BotAppID, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
+		in.ImageFileID = e.ImageFileID
 		if err := s.db.Receive(ctx, in); err != nil {
 			return err
 		}

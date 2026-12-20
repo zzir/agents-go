@@ -41,6 +41,11 @@ type wireFile struct {
 	ID, Name, Title, User string
 	SourceTeam            string `json:"source_team"`
 	UserTeam              string `json:"user_team"`
+	External              bool   `json:"is_external"`
+	Mode                  string `json:"mode"`
+	MIME                  string `json:"mimetype"`
+	FileAccess            string `json:"file_access"`
+	Size                  int64  `json:"size"`
 }
 
 // sender checks that top-level IDs and the optional bot profile agree.
@@ -149,6 +154,7 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 	event.TS = m.TS
 	event.Text = m.Text
 	event.Files = m.files()
+	event.ImageFileID = m.imageCandidate(id.TeamID)
 	return event, timestamp.MatchString(m.TS) && timestamp.MatchString(event.ThreadTS)
 }
 

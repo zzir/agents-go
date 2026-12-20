@@ -40,6 +40,12 @@ type IMAccount struct {
 	BotUserID           string     `bun:"bot_user_id" json:"bot_user_id"`
 	CreatedAt           time.Time  `bun:"created_at" json:"created_at"`
 	UpdatedAt           time.Time  `bun:"updated_at" json:"updated_at"`
+
+	// Only the model that passed this installation's image check can receive a Slack image.
+	ImageReading           bool      `bun:"image_reading,scanonly" json:"image_reading"`
+	ImageModel             string    `bun:"image_model,scanonly" json:"image_model,omitempty"`
+	ImageProviderID        string    `bun:"image_provider_id,scanonly" json:"image_provider_id,omitempty"`
+	ImageProviderUpdatedAt time.Time `bun:"image_provider_updated_at,scanonly" json:"-"`
 }
 
 // IMPlace keeps chat memory addressable after the last thread is deleted.
@@ -93,6 +99,7 @@ type IMInbound struct {
 	DM          bool       `bun:"dm" json:"dm"`
 	Text        string     `bun:"text" json:"text"`
 	Files       StringList `bun:"files,type:text" json:"files"`
+	ImageFileID string     `bun:"image_file_id,scanonly" json:"-"`
 	Status      string     `bun:"status" json:"status"`
 	Reason      string     `bun:"reason" json:"reason"`
 	SessionID   string     `bun:"session_id,type:uuid,nullzero" json:"session_id"`
@@ -134,6 +141,7 @@ type IMRun struct {
 	CoveredTS     string       `json:"-"`
 	Gap           bool         `json:"-"`
 	Result        string       `bun:"result" json:"-"`
+	ImageStatus   string       `bun:"image_status,scanonly" json:"image_status,omitempty"`
 	CreatedAt     time.Time    `bun:"created_at" json:"created_at"`
 	UpdatedAt     time.Time    `bun:"updated_at" json:"updated_at"`
 }

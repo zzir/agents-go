@@ -29,7 +29,8 @@ function hasMemory(a: Agent) {
 
 function draft(a: Account) {
   return {
-    name: a.name || '', description: a.description || '', enabled: !!a.enabled, file_replies: !!a.file_replies,
+    name: a.name || '', description: a.description || '', enabled: !!a.enabled,
+    file_replies: !!a.file_replies, image_reading: !!a.image_reading,
     agent_config_id: a.agent_config_id || '', workspace_id: a.workspace_id || '',
     bot_token: a.bot_token || '', app_token: a.app_token || '',
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
@@ -38,6 +39,19 @@ function draft(a: Account) {
     mcp_servers: a.mcp_servers || [], allow_scheduled_peers: !!a.allow_scheduled_peers,
     task_agents: a.task_agents || [], task_workflows: a.task_workflows || [], task_commands: !!a.task_commands,
   };
+}
+
+function FileScope({ name, installed, granted, enabled }: {
+  name: string; installed: boolean; granted?: boolean; enabled: boolean;
+}) {
+  return (
+    <span className="im-caption im-file-scope">
+      <code>{name}</code>
+      {installed ? <IMStatusLabel status={granted ? 'enabled' : granted === false && enabled ? 'unknown' : 'disabled'}>
+        {granted ? 'Granted' : granted === false ? 'Missing' : 'Not checked'}
+      </IMStatusLabel> : enabled ? 'Included in manifest' : 'Optional'}
+    </span>
+  );
 }
 
 function ServerTools({ id }: { id: string }) {
@@ -85,16 +99,27 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
   const { data: workspaces, mutateData, error: workspaceError, reload: retryWorkspaces } = useApi(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
   const { data: mcp, error: mcpError, reload: retryMCP } = useApi(api.mcpServers.list, [], 'mcp-servers');
   const { data: workflows, error: workflowError, reload: retryWorkflows } = useApi(api.workflows.list, [], 'workflows');
+  const providers = useApi(api.providers.list, [], 'providers');
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => draft(initial));
   const set = <K extends keyof typeof form>(key: K, v: typeof form[K]) => setForm(old => ({ ...old, [key]: v }));
-  const dirty = JSON.stringify(form) !== JSON.stringify(draft(initial));
   const visible = agents.filter((a): a is Agent & { id: string } =>
     !!a.id && (a.scope === 'global' || (!!me?.id && me.id === a.owner_id)));
   const agent = visible.find(a => a.id === form.agent_config_id);
+  const sameAgent = agent && agent.id === initial.agent_config_id;
+  const model = (sameAgent && initial.image_model) || agent?.model;
+  const provider = (sameAgent && initial.image_provider) || providers.data?.find(p => p.id === agent?.provider_id)?.name;
+  const visionReady = !!(agent?.behavior?.vision && model && provider);
+  const verified = sameAgent && initial.image_reading && initial.vision_verified;
+  // Consent applies only to the model shown beside the checkbox. Selecting
+  // another agent or leaving the feature off must not start a paid probe.
+  const [confirmed, setConfirmed] = useState('');
+  const target = JSON.stringify([agent?.id, agent?.provider_id, provider, model]);
+  const verify = form.image_reading && !verified && visionReady && confirmed === target;
+  const dirty = verify || JSON.stringify(form) !== JSON.stringify(draft(initial));
   const memory = agent && hasMemory(agent);
   const taskAgents = visible.filter(hasMemory);
   const duplicates = collidingNames(taskAgents);
@@ -115,6 +140,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
     try {
       const data = {
         ...form, version: initial.version,
+        ...(verify && { verify_image_model: true, image_model: model, image_provider: provider }),
         name: form.name.trim(), description: form.description.trim(), app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
         members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers),
         concurrency: parseOptionalPositive(form.concurrency, 'Concurrency') || 4,
@@ -124,6 +150,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       invalidate('im:schedules');
       onClose();
     } catch (e) {
+      setConfirmed('');
       setError((e as Error).message);
     } finally {
       setSaving(false);
@@ -138,7 +165,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       setStopping(false);
     }
   };
-  const installed = initial.id && initial.verified;
+  const installed = !!(initial.id && initial.verified);
   const credentialsChanged = (initial.bot_token || '') !== form.bot_token || (initial.app_token || '') !== form.app_token;
   const credentials = (
     <Stack gap="normal">
@@ -147,27 +174,54 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
         'Use tokens from the same installation. To switch workspaces or bots, create another connection.')}
     </Stack>
   );
-  const manifestInput = { name: form.name, description: form.description, file_replies: form.file_replies };
+  const manifestInput = { name: form.name, description: form.description, file_replies: form.file_replies, image_reading: form.image_reading };
   const manifest = <Manifest key={JSON.stringify(manifestInput)} {...manifestInput} />;
   const canUpload = credentialsChanged ? undefined : initial.can_upload;
+  const canReadFiles = credentialsChanged ? undefined : initial.can_read_files;
   const files = (
     <div>
       <div className="im-toggle-group">
         <ToggleRow label="Send long replies as files" checked={form.file_replies} onChange={v => set('file_replies', v)}
           description={<>
             If a reply to a member would exceed four messages, share the full answer as a Markdown file (up to 1 MiB) in the original thread.
-            <span className="im-caption im-file-scope">
-              <code>files:write</code>
-              {installed ? <IMStatusLabel status={canUpload ? 'enabled' : canUpload === false ? 'unknown' : 'disabled'}>
-                {canUpload ? 'Granted' : canUpload === false ? 'Missing' : 'Not checked'}
-              </IMStatusLabel> : form.file_replies ? 'Included in manifest' : 'Optional'}
-            </span>
+            <FileScope name="files:write" installed={installed} granted={canUpload} enabled={form.file_replies} />
           </>} />
+        <ToggleRow label="Read images" checked={form.image_reading} onChange={v => {
+          setConfirmed('');
+          set('image_reading', v);
+        }} description={<>
+          Read one JPEG or PNG from a member’s current DM or channel mention. Up to 5 MiB and 12 megapixels.
+          <FileScope name="files:read" installed={installed} granted={canReadFiles} enabled={form.image_reading} />
+        </>} />
       </div>
       {installed && form.file_replies && !canUpload && <p className="im-caption"><span>
         Add <code>files:write</code> to Bot Token Scopes in Slack and reinstall the app if needed. Without this permission, long replies stay in text and may be cut off.
       </span></p>}
-      {installed && !form.file_replies && canUpload && <p className="im-caption">Turning this off leaves the Slack permission in place.</p>}
+      {installed && form.image_reading && !canReadFiles && <p className="im-caption"><span>
+        Add <code>files:read</code> to Bot Token Scopes in Slack and reinstall the app if needed. Images stay unread without this permission.
+      </span></p>}
+      {installed && ((!form.file_replies && canUpload) || (!form.image_reading && canReadFiles)) &&
+        <p className="im-caption">Turning off a feature leaves its Slack permission in place.</p>}
+      {form.image_reading && <Stack className="im-image-review" gap="condensed" padding="normal" paddingBlock="cozy">
+        <div className="im-title">
+          <strong>Primary model</strong>
+          {model && <bdi>{model}</bdi>}
+          {provider && <span>· <bdi>{provider}</bdi></span>}
+          {verified && <IMStatusLabel status="enabled">Verified</IMStatusLabel>}
+        </div>
+        <span className="im-caption">Only the primary model receives this image for the current request. The provider may retain it. Extracted text can appear in public replies, history and memory.</span>
+        {!agent ? <Flash variant="warning">Choose an agent to review its model and provider.</Flash>
+          : !agent.behavior?.vision ? <Flash variant="warning">Turn on “Accept image input” in the agent’s Behavior settings to read images.</Flash>
+          : !provider && providers.error ? <LoadError what="providers" error={providers.error} onRetry={providers.reload} />
+          : !visionReady ? <Flash variant="warning">Choose an agent with a configured primary model and provider.</Flash>
+          : !verified && <FormControl>
+            <Checkbox checked={verify} disabled={saving} onChange={e => setConfirmed(e.target.checked ? target : '')} />
+            <FormControl.Label>Verify the image model on save</FormControl.Label>
+            <FormControl.Caption>
+              {initial.image_reading && 'Verification is out of date. '}A test image with color swatches will be sent to the provider. This may incur charges. Image reading requires a successful check.
+            </FormControl.Caption>
+          </FormControl>}
+      </Stack>}
     </div>
   );
   const fieldPrefix = useId();
@@ -200,7 +254,10 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           {fc('Description', <Textarea block rows={2} value={form.description} onChange={e => set('description', e.target.value)} />, 'Up to 300 characters. Tell members you can view DMs and memory, and how to request deletion.')}
           <div className="im-field-agent">
             {fc('Agent', <AgentPicker block className="im-agent-picker" agents={visible} value={form.agent_config_id}
-              onChange={id => setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }))} />,
+              onChange={id => {
+                setConfirmed('');
+                setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }));
+              }} />,
               'Uses your credentials with restricted tools. Changes apply to the next turn in every thread.')}
           </div>
           {!agent && !!form.agent_config_id && <Flash variant="warning">The selected agent is unavailable.</Flash>}
@@ -340,7 +397,8 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
             {fc('Additional instructions', <Textarea block value={form.instructions} rows={4} onChange={e => set('instructions', e.target.value)} />, 'Optional guidance for the agent. This cannot change who has access or where replies go.')}
           </Stack>
         </Disclosure>
-        <IMSaveBar error={error} saving={saving} saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}
+        <IMSaveBar error={error} saving={saving} saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory)
+          || (form.image_reading && (!visionReady || (!verified && !verify))) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}
           onCancel={saving || stopping ? null : onClose} onSave={() => void save()} />
         {initial.id && onStop && <Stack as="section" gap="condensed">
           <Heading as="h3" variant="small">Danger zone</Heading>

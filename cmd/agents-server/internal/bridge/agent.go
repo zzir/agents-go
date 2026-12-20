@@ -417,6 +417,9 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	}
 
 	if bc.im != nil {
+		if bc.im.readsImage() && ac.UpdatedAt.After(bc.im.run.CreatedAt) {
+			return nil, ErrIMVision
+		}
 		if ac.ID != bc.im.run.AgentConfigID || ac.UpdatedAt.After(bc.im.run.CreatedAt) || !ac.Memory.Tools && (!ac.Compaction.Enabled || !ac.Compaction.ResetMode()) {
 			return nil, store.ErrIMAccess
 		}
@@ -463,8 +466,13 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	approveCommands = approveCommands || ac.Approval.Asks()
 	agent.OutputType = spec.OutputType
 
-	// Provider + retry/fallback decorators.
-	result.Provider, result.ProviderType, result.PrefixBound, err = resolveProvider(ctx, deps, ac, spec)
+	// Only the explicitly verified primary may process a Slack image.
+	if bc.im.readsImage() {
+		result.Provider, result.ProviderType, err = resolveIMImage(ctx, deps, ac, bc.im)
+		result.PrefixBound = result.ProviderType == providers.TypeAnthropic
+	} else {
+		result.Provider, result.ProviderType, result.PrefixBound, err = resolveProvider(ctx, deps, ac, spec)
+	}
 	if err != nil {
 		return nil, err
 	}

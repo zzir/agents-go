@@ -56,15 +56,23 @@ func (s *IMStore) Receive(ctx context.Context, in *IMInbound) error {
 				}
 			}
 		}
-		_, err := tx.NewInsert().Model(in).On("CONFLICT (account_id, channel_id, ts) DO NOTHING").Exec(ctx)
-		return err
+		res, err := tx.NewInsert().Model(in).On("CONFLICT (account_id, channel_id, ts) DO NOTHING").Exec(ctx)
+		if err != nil || in.ImageFileID == "" {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		return receiveImage(ctx, tx, in)
 	})
 }
 
 // Queue returns a single ordered head per thread. Control events can pass a pause.
 func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error) {
 	var rows []IMInbound
-	err := s.db.NewSelect().Model(&rows).Where("account_id=? AND status IN ('received','queued')", account).
+	err := s.db.NewSelect().Model(&rows).ColumnExpr("im_inbound.*, i.image_file_id").
+		Join("LEFT JOIN im_image_inputs AS i ON i.inbound_id=im_inbound.id").
+		Where("account_id=? AND status IN ('received','queued')", account).
 		OrderExpr("CASE WHEN event_type='message' THEN 1 ELSE 0 END, created_at, id").Scan(ctx)
 	seen := map[string]bool{}
 	out := rows[:0]
@@ -105,6 +113,9 @@ func (s *IMStore) Reject(ctx context.Context, in IMInbound, reason string, notic
 			return err
 		}
 		if err := requireRows(res); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*imImageInput)(nil)).Where("inbound_id=? AND run_id IS NULL", in.ID).Exec(ctx); err != nil {
 			return err
 		}
 		if notice == nil {
@@ -332,6 +343,9 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 		r.Status = "running"
 		r.CreatedAt = time.Now().UTC()
 		r.UpdatedAt = r.CreatedAt
+		if err := claimImage(ctx, tx, r); err != nil {
+			return err
+		}
 		_, err = tx.NewInsert().Model(r).Exec(ctx)
 		return err
 	})
@@ -345,6 +359,9 @@ func (s *IMStore) Unclaim(ctx context.Context, r *IMRun) error {
 			return err
 		}
 		if err := requireRows(res); err != nil {
+			return err
+		}
+		if _, err = tx.NewUpdate().Model((*imImageInput)(nil)).Set("run_id=NULL").Set("image_status=''").Where("run_id=?", r.ID).Exec(ctx); err != nil {
 			return err
 		}
 		_, err = tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='queued'").Set("run_id=NULL").Where("run_id=?", r.ID).Exec(ctx)

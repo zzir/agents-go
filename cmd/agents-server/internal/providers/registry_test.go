@@ -1,9 +1,14 @@
 package providers
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/zzir/agents-go/agents"
 )
 
 // The registry is the single source for provider selection; these invariants
@@ -39,6 +44,31 @@ func TestProviderDefFor(t *testing.T) {
 	_, err = DefFor("gemini")
 	if err == nil || !strings.Contains(err.Error(), "openai, anthropic") {
 		t.Fatalf("unknown selector error = %v, want the valid set named", err)
+	}
+}
+
+func TestImageProvidersNeverRedirectPosts(t *testing.T) {
+	for _, def := range providerDefs {
+		t.Run(def.Type, func(t *testing.T) {
+			var attempts, redirected atomic.Int32
+			other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				redirected.Add(1)
+			}))
+			defer other.Close()
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				attempts.Add(1)
+				http.Redirect(w, req, other.URL, http.StatusTemporaryRedirect)
+			}))
+			defer primary.Close()
+			model, err := def.BuildForImage("key", primary.URL, nil).Model("test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := agents.ModelRequest{Input: agents.InputItemsFromText("private test")}
+			if _, err := model.Respond(t.Context(), req); err == nil || attempts.Load() != 1 || redirected.Load() != 0 {
+				t.Fatal("request did not stop at the primary endpoint")
+			}
+		})
 	}
 }
 

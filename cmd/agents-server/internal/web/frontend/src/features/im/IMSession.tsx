@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ActionList, Button, Dialog, Link, Stack } from '@primer/react';
-import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, InfoIcon } from '@primer/octicons-react';
+import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, InfoIcon } from '@primer/octicons-react';
 import { api, type ApiSchemas } from '@/lib/api';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
@@ -26,6 +26,14 @@ const sources: Record<string, string> = {
   peer: 'Slack relay', slack: 'Slack', workbench: 'Workbench', schedule: 'Scheduled', followup: 'Follow-up', session: 'Session tool', task: 'Background task', wake: 'Task result',
 };
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
+
+const imageStatus: Record<string, string> = {
+  pending: 'Image pending', sent: 'Image sent to model',
+  disabled: 'Image unread · Reading disabled', unsupported: 'Image unread · Unsupported format or model',
+  unavailable: 'Image unread · Attachment unavailable', oversized: 'Image unread · Exceeds size limit',
+  multiple: 'Images unread · Only one image per message', missing_scope: 'Image unread · Missing files:read',
+  failed: 'Image processing failed', model_changed: 'Image unread · Model changed',
+};
 
 function route(r: IMRun) {
   return [sources[r.source || ''] || r.source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
@@ -62,6 +70,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                   <strong>{route(r)}</strong>
                   <span className="im-caption">
                     {r.created_at && <time dateTime={r.created_at}>{formatTime(r.created_at, 'long')}</time>}
+                    {r.image_status && <span><ImageIcon size={12} /> {imageStatus[r.image_status] || 'Image status unavailable'}</span>}
                     {unknown && <span className="im-status-attention">Verify delivery</span>}
                     {failed && <span className="im-error">Delivery failed</span>}
                   </span>

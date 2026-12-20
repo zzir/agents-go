@@ -145,6 +145,11 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 			if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status=?", status).Set("updated_at=?", now).Set("text=''").Set("files=NULL").Where("id=?", r.InboundID).Exec(ctx); err != nil {
 				return err
 			}
+			if status != "paused" {
+				if err := finishImage(ctx, tx, r.ID); err != nil {
+					return err
+				}
+			}
 		}
 		if r.CoveredTS != "" && (r.InboundID != "" || r.Source == "followup") {
 			saved, err := tx.NewSelect().Model((*entryRow)(nil)).Where("run_id=? AND session_id=? AND gen=?", r.ID, r.SessionID, r.SessionGen).Exists(ctx)
@@ -198,7 +203,7 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 // OpenRuns lists unfinished obligations, optionally for a single account.
 func (s *IMStore) OpenRuns(ctx context.Context, account string) ([]IMRun, error) {
 	var runs []IMRun
-	q := s.db.NewSelect().Model(&runs).Where("status IN ('running','paused')")
+	q := selectIMRuns(s.db, &runs).Where("status IN ('running','paused')")
 	if account != "" {
 		q = q.Where("account_id=?", account)
 	}
@@ -209,7 +214,7 @@ func (s *IMStore) OpenRuns(ctx context.Context, account string) ([]IMRun, error)
 // History returns the authoritative provenance for a session.
 func (s *IMStore) History(ctx context.Context, sid string) ([]IMRun, error) {
 	var rows []IMRun
-	err := s.db.NewSelect().Model(&rows).Where("session_id=?", sid).OrderExpr("created_at DESC").Scan(ctx)
+	err := selectIMRuns(s.db, &rows).Where("session_id=?", sid).OrderExpr("created_at DESC").Scan(ctx)
 	return rows, err
 }
 
@@ -465,6 +470,10 @@ func (s *IMStore) RecoverIM(ctx context.Context) error {
 			Where("event_type='message' AND status IN ('received','queued') AND updated_at<? AND reason=''", now.Add(-time.Hour)).Exec(ctx); err != nil {
 			return err
 		}
+		expired := tx.NewSelect().Model((*IMInbound)(nil)).Column("id").Where("reason='expired'")
+		if _, err := tx.NewDelete().Model((*imImageInput)(nil)).Where("run_id IS NULL AND inbound_id IN (?)", expired).Exec(ctx); err != nil {
+			return err
+		}
 		return markWaiting(ctx, tx, now)
 	})
 }
@@ -518,6 +527,9 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := deleteFilePlans(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
+	if err := deleteRunImages(ctx, tx, "session_id", id); err != nil {
+		return err
+	}
 	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
 		if _, err := tx.NewDelete().Model(model).Where("session_id=?", id).Exec(ctx); err != nil {
 			return err
@@ -569,7 +581,10 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := deleteFilePlans(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
-		for _, model := range []any{(*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		if err := deleteRunImages(ctx, tx, "account_id", id); err != nil {
+			return err
+		}
+		for _, model := range []any{(*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

@@ -35,6 +35,7 @@ func TestSmallManifestUnderCompressionFloor(t *testing.T) {
 
 type imTestService struct {
 	synced, woken []string
+	verifyVision  func(ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
 }
 
 func (s *imTestService) Sync(_ context.Context, id string) error {
@@ -46,6 +47,12 @@ func (s *imTestService) Wake(id string)                         { s.woken = appe
 func (*imTestService) FileScope(*store.IMAccount, string) *bool { return nil }
 func (*imTestService) VerifyFileReceipt(context.Context, *store.IMAccount, *store.IMOutbound, string) bool {
 	return false
+}
+func (s *imTestService) VerifyIMVision(_ context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error) {
+	if s.verifyVision != nil {
+		return s.verifyVision(ownerID, agentID)
+	}
+	return nil, nil, store.ErrIMAccess
 }
 
 func imEngine(st *store.Stores, svc IMService, user protocol.UserInfo) *gin.Engine {
@@ -249,5 +256,130 @@ func TestIMFileReplyOptIn(t *testing.T) {
 	imCall(t, owner, http.MethodPut, path, string(update), 200)
 	if strings.Contains(imCall(t, owner, http.MethodGet, path+"/manifest", "", 200), "files:") {
 		t.Fatal("disabled feature requested file permissions")
+	}
+}
+
+func TestIMImageReadingConsentAndBinding(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv := &store.Provider{OwnerID: local.ID, Scope: store.ScopePrivate, Name: "Vision provider", APIKey: "secret"}
+	if err := st.Providers.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	ac := &store.AgentConfig{
+		ID: store.NewID(), Name: "Scout", OwnerID: local.ID, Scope: store.ScopePrivate,
+		ProviderID: pv.ID, Model: "vision-1", Memory: store.MemoryGroup{Tools: true}, Behavior: store.BehaviorGroup{Vision: true},
+	}
+	if err := st.AgentConfigs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	probeOK := false
+	svc := &imTestService{verifyVision: func(ownerID, agentID string) (*store.AgentConfig, *store.Provider, error) {
+		calls++
+		if ownerID != local.ID || agentID != ac.ID {
+			t.Fatal("probe used a different owner or agent")
+		}
+		if !probeOK {
+			return nil, nil, store.ErrIMAccess
+		}
+		return ac, pv, nil
+	}}
+	owner := imEngine(st, svc, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	foreign := imEngine(st, svc, adminUser)
+	body := func(a IMAccount) string {
+		t.Helper()
+		data, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	account := func(data string) IMAccount {
+		t.Helper()
+		var a IMAccount
+		if err := json.Unmarshal([]byte(data), &a); err != nil || a.IMSettings == nil || a.BotToken != SecretMask || a.AppToken != SecretMask {
+			t.Fatal("expected owner settings with masked tokens", err)
+		}
+		return a
+	}
+	draft := IMAccount{Enabled: true, IMSettings: &IMSettings{
+		Name: "Scout", Description: "Check images", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret",
+		ImageReading: true, ImageModel: ac.Model, ImageProvider: pv.Name, VisionVerified: true,
+	}}
+	// Preview is independent of verification and never grants the write scope.
+	preview := imCall(t, owner, http.MethodPost, "/manifest", body(draft), 200)
+	if !strings.Contains(preview, "files:read") || strings.Contains(preview, "files:write") {
+		t.Fatal("wrong image manifest scopes", preview)
+	}
+	imCall(t, owner, http.MethodPost, "/accounts", body(draft), 400)
+	draft.ImageReading = false
+	saved := account(imCall(t, owner, http.MethodPost, "/accounts", body(draft), 201))
+	path := "/accounts/" + saved.ID
+	if saved.VisionVerified || saved.ImageModel != ac.Model || saved.ImageProvider != pv.Name {
+		t.Fatal("expected the current unverified target")
+	}
+	saved.ImageReading, saved.VisionVerified = true, true
+	imCall(t, owner, http.MethodPut, path, body(saved), 400)
+	saved.VerifyImageModel = true
+	imCall(t, foreign, http.MethodPut, path, body(saved), 404)
+	saved.ImageModel = "other model"
+	imCall(t, owner, http.MethodPut, path, body(saved), 409)
+	saved.ImageModel, saved.ImageProvider = ac.Model, "other provider"
+	imCall(t, owner, http.MethodPut, path, body(saved), 409)
+	if calls != 0 {
+		t.Fatal("a preview, missing consent or a mismatched target started a probe")
+	}
+	saved.ImageProvider = pv.Name
+	imCall(t, owner, http.MethodPut, path, body(saved), 400)
+	if unchanged := account(imCall(t, owner, http.MethodGet, path, "", 200)); unchanged.ImageReading || unchanged.Version != saved.Version || calls != 1 {
+		t.Fatal("a failed verification changed the connection")
+	}
+	probeOK = true
+	verified := account(imCall(t, owner, http.MethodPut, path, body(saved), 200))
+	if !verified.ImageReading || !verified.VisionVerified || verified.VerifyImageModel || calls != 2 {
+		t.Fatal("verification result or transient consent was not handled correctly")
+	}
+	if got := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200); got != preview {
+		t.Fatal("saved manifest differs from preview")
+	}
+	imCall(t, owner, http.MethodPut, path, body(saved), 409)
+	verified.FileReplies = true
+	verified = account(imCall(t, owner, http.MethodPut, path, body(verified), 200))
+	if both := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200); !strings.Contains(both, "files:read") || !strings.Contains(both, "files:write") {
+		t.Fatal("read and write options should compose")
+	}
+	if calls != 2 || !verified.VisionVerified {
+		t.Fatal("a stale request or unrelated edit started a probe or lost verification")
+	}
+	// Changing the underlying agent invalidates the binding. A replay of the
+	// previous check cannot silently authorize the replacement model.
+	ac.Model = "vision-2"
+	if err := st.AgentConfigs.Update(ctx, ac.ID, ac, nil); err != nil {
+		t.Fatal(err)
+	}
+	stale := account(imCall(t, owner, http.MethodGet, path, "", 200))
+	if !stale.ImageReading || stale.VisionVerified || stale.ImageModel != ac.Model {
+		t.Fatal("expected an unverified replacement model")
+	}
+	imCall(t, owner, http.MethodPut, path, body(stale), 400)
+	verified.VerifyImageModel = true
+	imCall(t, owner, http.MethodPut, path, body(verified), 409)
+	stale.VerifyImageModel = true
+	next := account(imCall(t, owner, http.MethodPut, path, body(stale), 200))
+	stored, err := st.IM.GetAccount(ctx, saved.ID)
+	if err != nil || !next.VisionVerified || calls != 3 || !stored.MatchesImageModel(ac, pv) ||
+		stored.BotToken != draft.BotToken || stored.AppToken != draft.AppToken {
+		t.Fatal("reverification did not preserve credentials and bind the replacement", err)
+	}
+	next.ImageReading = false
+	disabled := account(imCall(t, owner, http.MethodPut, path, body(next), 200))
+	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
+	if disabled.VisionVerified || disabled.ImageReading || strings.Contains(manifest, "files:read") || !strings.Contains(manifest, "files:write") || calls != 3 {
+		t.Fatal("disabling image reading should only drop the image grant")
 	}
 }

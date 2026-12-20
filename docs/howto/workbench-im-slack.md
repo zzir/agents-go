@@ -48,8 +48,8 @@ work in progress.
   message includes the notice. A silent run sends nothing.
 - Mention the bot in the test channel. Mention it again on every follow-up.
   Other messages in that thread can be included as context. Every channel
-  member can see replies and approval notices. An attachment is shown by name
-  only.
+  member can see replies and approval notices. Attachments stay unread by
+  default. Explain the image policy to members before turning on image reading.
 - Try stopping a long task. Slack shows a native stop control while processing
   when [agent sessions](https://docs.slack.dev/ai/agent-sessions/) are available
   and the app subscribes to `agent_session_stopped`. Check the thread for a
@@ -72,6 +72,37 @@ known to have failed before sharing, check **Deliveries** for the fallback
 reason. If the share is uncertain, inspect the original thread. The
 workbench can verify a matching message timestamp or abandon the delivery.
 It will not retry an uncertain share.
+
+## Read a Slack image
+
+1. Choose a primary model with image support. In the agent's **Behavior**
+   settings, enable **Accept image input**.
+2. Add `files:read` to the bot's Slack scopes and reinstall it in the
+   intended workspace. Under **Slack connection**, turn on **Read images**.
+   Check the model, provider and permission label. File uploads and image
+   reading have independent permissions and switches.
+3. Select **Verify the image model on save**. Saving sends a generated
+   color test to the primary provider, which may charge for the request.
+   The model must correctly identify the colors. After changing the
+   primary model or editing its provider, review the target and verify
+   it again before relying on image reading.
+4. From an allowed member, attach one static JPEG or PNG directly to
+   a DM or an internal channel mention. Keep it within 5 MiB, 12 megapixels
+   and 8,000 pixels per side. Check **Sources and deliveries** for the
+   image status. A successful submission does not guarantee correct
+   interpretation.
+
+The provider may retain the image. Extracted text can appear in channel
+replies, history and memory. Avoid sensitive screenshots. The workbench
+re-encodes the image in memory for this run and sends it only to the
+verified primary model. It skips links, bot uploads, files from other
+people and historical images. It never puts Slack images in the public
+attachment bucket. Attach the image again for a later question.
+
+After an approval pause the workbench checks the original message,
+file, access and model again before continuing. If a check fails, review
+any earlier side effects before retrying. If the connection lacks image
+access, send a text description instead.
 
 ## Diagnose a connection
 

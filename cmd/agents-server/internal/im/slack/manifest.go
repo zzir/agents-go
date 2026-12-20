@@ -15,6 +15,7 @@ func Manifest(name, description string) (json.RawMessage, error) {
 // FileOptions requests only the extra scopes selected by this connection's owner.
 type FileOptions struct {
 	Replies bool
+	Images  bool
 }
 
 // AppManifest includes optional file scopes in a bot-only manifest.
@@ -32,6 +33,9 @@ func AppManifest(name, description string, files FileOptions) (json.RawMessage, 
 	}
 	if files.Replies {
 		scopes = append(scopes, "files:write")
+	}
+	if files.Images {
+		scopes = append(scopes, "files:read")
 	}
 	return json.MarshalIndent(map[string]any{
 		"display_information": map[string]string{"name": name},

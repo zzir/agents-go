@@ -54,6 +54,9 @@ const foreign = {
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
 let canUpload: boolean | undefined;
+let images: { image_reading?: boolean; can_read_files?: boolean; vision_verified?: boolean; image_model?: string; image_provider?: string } = {};
+let acceptsImages = false;
+let rejectProbe = false;
 let files: { stage: string; status: string; reason?: string }[] = [];
 let others: typeof mine[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
@@ -121,9 +124,14 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { id: 'missing', scope: 'global', name: 'Not ready', steps: [{ agent_config_id: 'agent' }, { agent_config_id: 'other' }] },
     { id: 'private', owner_id: 'other', name: 'Another user workflow', steps: [{ agent_config_id: 'agent' }] },
   ]);
-  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload });
+  if (path === '/im/accounts/a' && opts.method === 'PUT' && rejectProbe) {
+    return Response.json({ error: { message: 'Image check failed' } }, { status: 400 });
+  }
+  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload, ...images });
   if (path === '/im/manifest') return Response.json({ name: 'Scout' });
-  if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] }]);
+  if (path === '/providers') return Response.json([{ id: 'provider', name: 'Team provider' }]);
+  if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true },
+    tools: ['team', 'personal'], behavior: { vision: acceptsImages }, model: 'team-model', provider_id: 'provider' }]);
   if (path === '/mcp-servers') return Response.json([
     { id: 'team', scope: 'global', name: 'Shared server', enabled: true },
     { id: 'personal', scope: 'private', name: 'My documents', enabled: true },
@@ -150,6 +158,8 @@ beforeEach(async () => {
   invalidate(/.*/);
   others = [];
   canUpload = undefined;
+  images = {};
+  acceptsImages = rejectProbe = false;
   files = [];
   approvals = [];
   deadline = undefined;
@@ -336,6 +346,20 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
+  it('shows the image outcome for each source without previewing attachments or exposing unknown status values', async () => {
+    const history = { runs: ['pending', 'sent', 'disabled', 'unsupported', 'unavailable', 'oversized', 'multiple', 'missing_scope', 'failed',
+      'model_changed', 'unexpected status value'].map((image_status, i) => ({ id: 'r' + i, status: 'completed', source: 'slack', image_status })) };
+    await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
+    await click('Sources and deliveries');
+    const dialog = host.querySelector('[role=dialog]')!;
+    for (const label of ['Image pending', 'Image sent to model', 'Reading disabled', 'Unsupported format', 'Attachment unavailable',
+      'Exceeds size limit', 'Only one image', 'Missing files:read', 'Image processing failed', 'Model changed', 'Image status unavailable']) {
+      expect(dialog.textContent).toContain(label);
+    }
+    expect(dialog.textContent).not.toContain('unexpected status value');
+    expect(dialog.querySelector('img')).toBeNull();
+  });
+
   it('separates relay origin, parent, original sender, approval expiry and actual receipt in a thread', async () => {
     const history = {
       place: { name: 'team', channel_id: 'C1' }, conversation: { thread_ts: '1.1' },
@@ -400,7 +424,7 @@ describe('IM account boundaries', () => {
     await click('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     await click('Generate manifest');
-    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false });
+    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false, image_reading: false });
     await expand('Team MCP servers');
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
@@ -426,7 +450,7 @@ describe('IM account boundaries', () => {
     expect(host.querySelector('.im-manifest')).toBeNull();
     expect(host.textContent).toContain('reinstall the app');
     await click('Generate manifest');
-    expect(requests.filter(r => r.path === '/im/manifest')[1]?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: true });
+    expect(requests.filter(r => r.path === '/im/manifest')[1]?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: true, image_reading: false });
     await click('Save');
     const saved = requests.find(r => r.method === 'PUT')?.body;
     expect(saved).toMatchObject({ file_replies: true });
@@ -441,6 +465,77 @@ describe('IM account boundaries', () => {
     await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'updated');
     expect(host.textContent).not.toContain('Granted');
     expect(host.textContent).toContain('Not checked');
+  });
+
+  it('can generate a read-only Slack file manifest before Vision is available, without saving the feature', async () => {
+    images = { can_read_files: false };
+    await click('Edit');
+    await click('Manage credentials');
+    await click('Generate manifest');
+    expect(toggleFor('Read images').getAttribute('aria-checked')).toBe('false');
+    await act(async () => { toggleFor('Read images').click(); });
+    expect(host.querySelector('.im-manifest')).toBeNull();
+    expect(host.textContent).toContain('Accept image input');
+    expect(host.textContent).toContain('Images stay unread');
+    expect(host.textContent).toContain('team-model');
+    expect(host.textContent).toContain('Team provider');
+    expect(buttons('Save')[0].disabled).toBe(true);
+    await click('Generate manifest');
+    expect(requests.filter(r => r.path === '/im/manifest')[1]?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false, image_reading: true });
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
+  });
+
+  it('binds verification consent to the displayed primary model and resets it after failure', async () => {
+    acceptsImages = true;
+    images = { can_read_files: true, image_model: 'live-model', image_provider: 'Live provider' };
+    await act(async () => { invalidate('agents'); });
+    await click('Edit');
+    await act(async () => { toggleFor('Read images').click(); });
+    for (const text of ['live-model', 'Live provider', 'public replies', 'may incur charges', '5 MiB', '12 megapixels']) {
+      expect(host.textContent).toContain(text);
+    }
+    expect(buttons('Save')[0].disabled).toBe(true);
+    const confirmCheck = () => act(async () => { checkboxFor('Verify the image model on save').click(); });
+    await confirmCheck();
+    expect(buttons('Save')[0].disabled).toBe(false);
+    rejectProbe = true;
+    await click('Save');
+    expect(host.textContent).toContain('Image check failed');
+    expect(buttons('Save')[0].disabled).toBe(true);
+    rejectProbe = false;
+    await confirmCheck();
+    await click('Save');
+    const saved = requests.filter(r => r.method === 'PUT')[1].body;
+    expect(saved).toMatchObject({ image_reading: true, file_replies: false, verify_image_model: true,
+      image_model: 'live-model', image_provider: 'Live provider' });
+    for (const field of ['can_read_files', 'vision_verified']) expect(saved).not.toHaveProperty(field);
+  });
+
+  it('allows re-verification of a stale image model without editing any other fields', async () => {
+    acceptsImages = true;
+    images = { image_reading: true, vision_verified: false };
+    await act(async () => { invalidate('agents'); });
+    await click('Edit');
+    expect(host.textContent).toContain('Verification is out of date');
+    await act(async () => { checkboxFor('Verify the image model on save').click(); });
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ image_reading: true, verify_image_model: true,
+      image_model: 'team-model', image_provider: 'Team provider' });
+  });
+
+  it('does not retest an already verified model when saving unrelated settings', async () => {
+    acceptsImages = true;
+    images = { image_reading: true, vision_verified: true };
+    await act(async () => { invalidate('agents'); });
+    await click('Edit');
+    expect(host.textContent).not.toContain('Verify the image model on save');
+    await act(async () => { toggleFor('Send long replies as files').click(); });
+    await click('Save');
+    const saved = requests.find(r => r.method === 'PUT')?.body;
+    expect(saved).toMatchObject({ image_reading: true, file_replies: true });
+    expect(saved).not.toHaveProperty('verify_image_model');
+    expect(saved).not.toHaveProperty('image_model');
+    expect(saved).not.toHaveProperty('image_provider');
   });
 
   it('retains a replacement token on collapse and saves an unblurred approver ID', async () => {
@@ -482,7 +577,7 @@ describe('IM account boundaries', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Draft');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
-      enabled: false, file_replies: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
+      enabled: false, file_replies: false, image_reading: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
       task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
     });
   });

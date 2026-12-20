@@ -36,10 +36,21 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 		if s.ctx != nil && s.ctx.Err() != nil {
 			status, kind, text = "interrupted", "error", "Interrupted during shutdown. Check for side effects before trying again. Reference "+out.RunID
 		}
+	case out.ErrCode == bridge.CodeIMImage:
+		status, kind, text = "failed", "error", imageNotice(r.ImageStatus)
+		if r.ImageStatus == "pending" {
+			_ = s.db.SetImageStatus(ctx, r, "failed")
+		}
+		if r.ImageStatus == "sent" {
+			text = "The image was sent to the primary model earlier, but I could not continue. Check for side effects before trying again."
+		}
 	case out.ErrCode != "" || out.ErrMessage != "":
 		status, kind, text = "failed", "error", "I could not complete this request. Check for side effects before retrying. Reference "+out.RunID
 	case strings.TrimSpace(text) == "":
 		text = "The run completed without a text reply. Reference " + out.RunID
+	}
+	if status == "completed" && r.ImageStatus != "" && r.ImageStatus != "sent" {
+		text = imageNotice(r.ImageStatus) + "\n\n" + text
 	}
 	var posts []store.IMOutbound
 	switch {
@@ -147,7 +158,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	case p.Root:
 		root := slack.Root{ChannelID: p.ChannelID, Markdown: p.Text, Ref: p.ID, Mentions: mentions}
 		if p.Kind == "disclosure" {
-			root.Disclosure = dmDisclosure
+			root.Disclosure = disclosure(a)
 		}
 		ts, err = c.client.PostRoot(ctx, root)
 	case !ch.DM && (p.Kind == "denied" || p.Kind == "refusal"):

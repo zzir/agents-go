@@ -20,6 +20,7 @@ type IMService interface {
 	Status(id string) (status, safeError string)
 	FileScope(a *store.IMAccount, scope string) *bool
 	VerifyFileReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
+	VerifyIMVision(ctx context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
 	Wake(id string)
 }
 
@@ -62,6 +63,12 @@ type IMSettings struct {
 	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
 	FileReplies         bool     `json:"file_replies"`
 	CanUpload           *bool    `json:"can_upload,omitempty"`
+	ImageReading        bool     `json:"image_reading"`
+	CanReadFiles        *bool    `json:"can_read_files,omitempty"`
+	VerifyImageModel    bool     `json:"verify_image_model,omitempty"`
+	VisionVerified      bool     `json:"vision_verified"`
+	ImageModel          string   `json:"image_model,omitempty"`
+	ImageProvider       string   `json:"image_provider,omitempty"`
 	Peers               []string `json:"peers"`
 	MCPServers          []string `json:"mcp_servers"`
 	// TaskAgents and TaskWorkflows are explicit allowlists, empty by default.
@@ -115,9 +122,10 @@ type IMResolution struct {
 }
 
 type imManifestRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	FileReplies bool   `json:"file_replies"`
+	ImageReading bool   `json:"image_reading"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	FileReplies  bool   `json:"file_replies"`
 }
 
 func (h *IMHandler) owned(c *gin.Context) (*store.IMAccount, error) {
@@ -144,6 +152,7 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 		return IMAccount{}, err
 	}
 	out.IMSettings = &IMSettings{
+		ImageReading: a.ImageReading, CanReadFiles: h.svc.FileScope(a, "files:read"),
 		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
 		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
 		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers),
@@ -152,7 +161,65 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 		BotToken: maskSecret(a.BotToken), AppToken: maskSecret(a.AppToken), Verified: a.Verified, TeamID: a.TeamID, AppID: a.AppID,
 		BotID: a.BotID, BotUserID: a.BotUserID, Error: reason, Queued: queued, Awaiting: awaiting, Uncertain: uncertain,
 	}
+	h.describeVision(c.Request.Context(), a, out.IMSettings)
 	return out, nil
+}
+
+func (h *IMHandler) describeVision(ctx context.Context, a *store.IMAccount, out *IMSettings) {
+	if a.AgentConfigID == "" {
+		return
+	}
+	ac, err := h.st.AgentConfigs.Get(ctx, a.AgentConfigID)
+	if err != nil || !store.Visible(ac.Scope, ac.OwnerID, a.OwnerID, false) || ac.ProviderID == "" {
+		return
+	}
+	pv, err := h.st.Providers.Get(ctx, ac.ProviderID)
+	if err != nil || !store.RefVisible(pv.Scope, pv.OwnerID, ac.Scope, ac.OwnerID) {
+		return
+	}
+	out.ImageModel, out.ImageProvider = ac.Model, pv.Name
+	out.VisionVerified = a.MatchesImageModel(ac, pv)
+}
+
+// A browser cannot attest to a model or change a verified endpoint by
+// echoing its display fields. Only the explicit test sends a synthetic image.
+func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMSettings) error {
+	if !store.IsID(a.AgentConfigID) {
+		return badRequest("choose an agent for image reading")
+	}
+	if a.ID != "" {
+		prev, err := h.st.IM.GetAccount(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if prev.OwnerID != a.OwnerID {
+			return errNotFound
+		}
+		if prev.Version != a.Version {
+			return store.ErrIMConflict
+		}
+		if !req.VerifyImageModel && prev.ImageReading && prev.AgentConfigID == a.AgentConfigID {
+			a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = prev.ImageProviderID, prev.ImageModel, prev.ImageProviderUpdatedAt
+			return nil
+		}
+	}
+	if !req.VerifyImageModel {
+		return badRequest("verify the primary image model before enabling image reading")
+	}
+	var target IMSettings
+	h.describeVision(ctx, a, &target)
+	if target.ImageModel == "" || target.ImageModel != req.ImageModel || target.ImageProvider != req.ImageProvider {
+		return conflict("review the current image model and provider before verifying")
+	}
+	ac, pv, err := h.svc.VerifyIMVision(ctx, a.OwnerID, a.AgentConfigID)
+	if err != nil || ac == nil || pv == nil || ac.ID != a.AgentConfigID || pv.ID == "" || ac.ProviderID != pv.ID {
+		return badRequest("image verification failed. Check the agent's Vision setting and the primary model's image support, then try again")
+	}
+	if ac.Model != req.ImageModel || pv.Name != req.ImageProvider {
+		return conflict("the primary image model changed during verification")
+	}
+	a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = pv.ID, ac.Model, pv.UpdatedAt
+	return nil
 }
 
 // List returns the caller's accounts and emergency stop controls.
@@ -245,8 +312,9 @@ func (h *IMHandler) save(c *gin.Context, id string) error {
 	}
 	u, _ := server.CurrentUser(c)
 	a := &store.IMAccount{
-		FileReplies: req.FileReplies,
-		ID:          id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
+		ImageReading: req.ImageReading,
+		FileReplies:  req.FileReplies,
+		ID:           id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
 		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
 		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
@@ -254,6 +322,11 @@ func (h *IMHandler) save(c *gin.Context, id string) error {
 		BotToken: strings.TrimSpace(req.BotToken), AppToken: strings.TrimSpace(req.AppToken),
 	}
 	ctx := c.Request.Context()
+	if a.ImageReading {
+		if err := h.bindVision(ctx, a, req.IMSettings); err != nil {
+			return err
+		}
+	}
 	if err := h.st.IM.SaveAccount(ctx, a, SecretMask); err != nil {
 		if errors.Is(err, store.ErrIMAccess) {
 			return badRequest(err.Error())
@@ -335,7 +408,7 @@ func (h *IMHandler) Preview(c *gin.Context) error {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest("invalid manifest settings")
 	}
-	return renderManifest(c, req.Name, req.Description, slack.FileOptions{Replies: req.FileReplies})
+	return renderManifest(c, req.Name, req.Description, slack.FileOptions{Replies: req.FileReplies, Images: req.ImageReading})
 }
 
 // Manifest builds a manifest from the owner's saved configuration.
@@ -353,7 +426,7 @@ func (h *IMHandler) Manifest(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	return renderManifest(c, a.Name, a.Description, slack.FileOptions{Replies: a.FileReplies})
+	return renderManifest(c, a.Name, a.Description, slack.FileOptions{Replies: a.FileReplies, Images: a.ImageReading})
 }
 
 func renderManifest(c *gin.Context, name, description string, files slack.FileOptions) error {

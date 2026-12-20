@@ -14,6 +14,7 @@ type Event struct {
 	BotID, BotUser, BotAppID         string
 	Text                             string
 	Files                            []string
+	ImageFileID                      string
 	DM                               bool
 	ActionID, ActionValue, MessageTS string
 }

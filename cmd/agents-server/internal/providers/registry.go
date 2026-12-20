@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -137,7 +138,10 @@ func listAnthropicModels(ctx context.Context, apiKey, baseURL string) ([]ModelIn
 }
 
 func newOpenAIModelProvider(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
-	opts := openaiOptions(apiKey, baseURL)
+	return openAIWithOptions(openaiOptions(apiKey, baseURL), creds)
+}
+
+func openAIWithOptions(opts []option.RequestOption, creds *ChatGPTCredentials) agents.ModelProvider {
 	if creds != nil {
 		opts = append(opts, option.WithMiddleware(newChatGPTMiddleware(creds.AccountID)))
 	}
@@ -151,6 +155,28 @@ func newOpenAIModelProvider(apiKey, baseURL string, creds *ChatGPTCredentials) a
 
 func newAnthropicModelProvider(apiKey, baseURL string) agents.ModelProvider {
 	return anthropicProvider.NewProvider(anthropicOptions(apiKey, baseURL)...)
+}
+
+// BuildForImage keeps private request bodies on the owner's verified
+// endpoint. The SDK's ordinary redirect policy can resend a whole POST.
+func (d Def) BuildForImage(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	switch d.Type {
+	case TypeOpenAI:
+		if baseURL == "" {
+			baseURL = "https://api.openai.com/v1"
+		}
+		opts := append(openaiOptions(apiKey, baseURL), option.WithHTTPClient(client))
+		return openAIWithOptions(opts, creds)
+	case TypeAnthropic:
+		if baseURL == "" {
+			baseURL = "https://api.anthropic.com"
+		}
+		opts := append(anthropicOptions(apiKey, baseURL), antoption.WithHTTPClient(client))
+		return anthropicProvider.NewProvider(opts...)
+	default:
+		return nil
+	}
 }
 
 // ThinkingModeBudget is the behavior.thinking_mode value that sends an

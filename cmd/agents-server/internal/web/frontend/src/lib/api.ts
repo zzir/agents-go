@@ -456,8 +456,8 @@ export const api = {
       request<S['handler.IMAccount']>(id ? `/im/accounts/${id}` : '/im/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(data) }),
     disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
     delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
-    manifest: ({ name, description, file_replies }: S['handler.imManifestRequest']) =>
-      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies }) }),
+    manifest: ({ name, description, file_replies, image_reading }: S['handler.imManifestRequest']) =>
+      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading }) }),
     deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
     resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
       request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),

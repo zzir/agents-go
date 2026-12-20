@@ -47,7 +47,15 @@ func (s *IMStore) GetPlace(ctx context.Context, id string) (*IMPlace, error) {
 
 // GetRun loads one recorded run by hub id.
 func (s *IMStore) GetRun(ctx context.Context, id string) (*IMRun, error) {
-	return getByID[IMRun](ctx, s.db, "IM run", id)
+	if !IsID(id) {
+		return nil, ErrNotFound
+	}
+	var r IMRun
+	err := selectIMRuns(s.db, &r).Where("im_runs.id=?", id).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &r, err
 }
 
 // Conversation looks up an attached thread.
@@ -233,6 +241,9 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 }
 
 func fenceIMVersion(ctx context.Context, tx bun.Tx, id string) error {
+	if err := retireImageInputs(ctx, tx, id); err != nil {
+		return err
+	}
 	sessions := tx.NewSelect().Model((*Session)(nil)).Column("id").Where("im_account_id=?", id)
 	if _, err := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state=?", WakeCancelled).
 		Where("kind=? AND state=? AND session_id IN (?)", WakeKindTask, WakePending, sessions).Exec(ctx); err != nil {

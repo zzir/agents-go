@@ -1176,6 +1176,22 @@ and `shared`. A confirmed share can have an empty `posted_ts`. A
 An unknown file share cannot be retried. A manual `posted` decision must
 match a verified share of that file by the same bot in the same thread.
 
+Set `image_reading` on the account and manifest draft for private
+Slack image input. The optional `can_read_files` reflects the connected
+bot's observed `files:read` scope. Missing scope observations are unknown.
+Both file features default to off. When enabling image reading, submit
+`verify_image_model: true`, the displayed `image_provider` name and
+`image_model`. The server compares the target with the agent configuration
+and tests the primary model using a generated image. The returned
+`vision_verified` flag is read-only. Unrelated edits can reuse the current
+binding. A changed primary model or provider revision requires verification.
+
+A direct Slack run can carry `image_status` of `pending`, `sent`,
+`disabled`, `unsupported`, `unavailable`, `oversized`, `multiple`,
+`missing_scope`, `model_changed` or `failed`. A successful model response
+records `sent`. The temporary input file ID, private URL and image bytes
+are excluded from run history. Each approval resume revalidates access.
+
 A scheduled DM can carry the privacy notice and the first fragment in
 one post (`root: true`, `kind: "disclosure"`). A standalone DM notice
 uses the same kind with no root flag. An unrecorded send moves from

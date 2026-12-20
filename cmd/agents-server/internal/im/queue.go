@@ -18,6 +18,13 @@ import (
 
 const dmDisclosure = "This app's workbench owner can read your messages and shared DM memory. Conversations stay until the owner deletes them. Ask the owner to remove files from DM memory separately. Each new top-level message starts a separate topic."
 
+func disclosure(a *store.IMAccount) string {
+	if a.ImageReading {
+		return dmDisclosure + " Images you attach may be sent to the primary model provider for this request. The provider may retain them, and extracted text can enter replies, history and memory."
+	}
+	return dmDisclosure
+}
+
 func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, channel, user string) (slack.Channel, slack.User, error) {
 	ch, err := client.Channel(ctx, channel)
 	if err != nil {
@@ -126,13 +133,17 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 		return s.db.Reject(ctx, *in, in.Reason, &store.IMOutbound{Kind: "refusal", AccountID: a.ID, UserID: in.UserID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: msg})
 	}
 	text := slack.Input(in.Text, a.BotUserID, in.Files)
+	imageStatus := imageIntent(a, c.client, in)
+	if imageStatus == "pending" {
+		text = strings.TrimSpace(slack.Input(in.Text, a.BotUserID, nil) + "\n[Image attached to this request only]")
+	}
 	name := "#" + cmp.Or(ch.Name, ch.ID)
 	if ch.DM {
 		name = u.Name
 	}
 	p := &store.IMPlace{AccountID: a.ID, ChannelID: ch.ID, DM: ch.DM, Name: name, UserID: ch.UserID}
 	first, _, _ := strings.Cut(text, "\n")
-	conv, err := s.db.Attach(ctx, in, p, fmt.Sprintf("%s · %s · %s", a.Name, name, first), dmDisclosure)
+	conv, err := s.db.Attach(ctx, in, p, fmt.Sprintf("%s · %s · %s", a.Name, name, first), disclosure(a))
 	if err != nil {
 		if errors.Is(err, store.ErrIMRelay) {
 			return s.relayDenied(ctx, in, err)
@@ -156,6 +167,19 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	input, gap := s.input(ctx, c, a, in, conv, from, text)
 	r := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, InputID: in.ID,
 		Proactive: automated, AllowRelay: automated, Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
+	r.ImageStatus = imageStatus
+	if imageStatus != "" && imageStatus != "pending" && slack.Input(in.Text, a.BotUserID, nil) == "" {
+		// There is no stand-alone question to put to the model.
+		if err := s.db.Claim(ctx, r); err != nil {
+			return err
+		}
+		notice := imageNotice(imageStatus)
+		if err := s.db.Settle(context.WithoutCancel(ctx), r.ID, "failed", notice, []store.IMOutbound{{Kind: "error", Text: notice}}); err != nil {
+			return err
+		}
+		s.changed(ctx, a.ID, sess.ID)
+		return nil
+	}
 	claimed := false
 	_, err = s.runner.StartIMRun(r.ID, sess.ID, a.AgentConfigID, sess.WorkspaceID, input, func() error {
 		if ctx.Err() != nil {

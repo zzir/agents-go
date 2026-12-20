@@ -54,6 +54,11 @@ func (s *AgentConfigStore) Update(ctx context.Context, id string, m *AgentConfig
 			if err := refProviderScope(pv, m.Scope, m.OwnerID); err != nil {
 				return err
 			}
+			if prev.Behavior.Vision && (!m.Behavior.Vision || prev.ProviderID != m.ProviderID || prev.Model != m.Model) {
+				if err := revokeModelImages(ctx, tx, "agent_config_id", id); err != nil {
+					return err
+				}
+			}
 			if prev.Session.SessionTools && !m.Session.SessionTools {
 				if err := cancelAgentOrders(ctx, tx, id); err != nil {
 					return err
