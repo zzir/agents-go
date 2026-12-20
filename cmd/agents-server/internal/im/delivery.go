@@ -82,6 +82,9 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		if err != nil {
 			return err
 		}
+		if p.Kind == "approval_dm" {
+			return s.sendApprovalDM(ctx, c.client, a, r, p)
+		}
 		if r.Source == "followup" && (p.Root || p.ChannelID != r.ChannelID || p.ThreadTS != r.ThreadTS ||
 			p.SessionID != r.SessionID || p.ScheduleRunID != r.ScheduleRunID || p.UserID != r.Initiator) {
 			return s.db.Receipt(ctx, p, "cancelled", "", "original thread changed", 0)
@@ -229,7 +232,7 @@ func (s *Service) reconcile(ctx context.Context, c *connection, a *store.IMAccou
 			continue
 		}
 		var h slack.History
-		if p.Root {
+		if p.Root || p.Kind == "approval_dm" {
 			h, err = c.client.RootHistory(ctx, p.ChannelID, "")
 		} else {
 			h, err = c.client.History(ctx, slack.HistoryQuery{ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, After: p.ThreadTS})
@@ -258,13 +261,22 @@ func matchedReceipt(a *store.IMAccount, id string, h slack.History) string {
 // timestamp can bind a conversation and release the remaining fragments.
 func (s *Service) VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool {
 	client := s.connected(a)
-	if client == nil || !a.Enabled || !a.Verified || p.AccountID != a.ID || !p.Root ||
-		p.ScheduleRunID == "" || p.Part != 1 || p.ThreadTS != "" || p.Status != "unknown" {
+	if client == nil || !a.Enabled || !a.Verified || p.AccountID != a.ID || p.ThreadTS != "" || p.Status != "unknown" {
 		return false
 	}
-	ch, _, err := authorizedTarget(ctx, client, a, p.ChannelID, p.UserID, true)
-	if err != nil || ch.DM != (p.UserID != "") {
-		return false
+	if p.Kind == "approval_dm" {
+		ch, err := client.Channel(ctx, p.ChannelID)
+		if err != nil || !ch.DM || !ch.Allowed(a.TeamID, p.UserID) {
+			return false
+		}
+	} else {
+		if !p.Root || p.ScheduleRunID == "" || p.Part != 1 {
+			return false
+		}
+		ch, _, err := authorizedTarget(ctx, client, a, p.ChannelID, p.UserID, true)
+		if err != nil || ch.DM != (p.UserID != "") {
+			return false
+		}
 	}
 	ok, err := client.RootReceipt(ctx, p.ChannelID, ts, p.ID)
 	return err == nil && ok

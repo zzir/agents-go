@@ -36,7 +36,7 @@ function draft(a: Account) {
     bot_token: a.bot_token || '', app_token: a.app_token || '',
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
     members: (a.members || []).join(', '), channels: (a.channels || []).join(', '),
-    approvers: (a.approvers || []).join(', '), peers: a.peers || [],
+    approvers: (a.approvers || []).join(', '), dm_approver: a.dm_approver || '', peers: a.peers || [],
     mcp_servers: a.mcp_servers || [], allow_scheduled_peers: !!a.allow_scheduled_peers,
     task_agents: a.task_agents || [], task_workflows: a.task_workflows || [], task_commands: !!a.task_commands,
   };
@@ -151,11 +151,13 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
     setSaving(true);
     setError('');
     try {
+      const reviewer = form.dm_approver.trim();
+      if (/[\s,]/.test(reviewer)) throw new Error('Enter one Slack member ID for DM approvals.');
       const data = {
         ...form, version: initial.version,
         ...(verify && { verify_image_model: true, image_model: model, image_provider: provider }),
         name: form.name.trim(), description: form.description.trim(), app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
-        members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers),
+        members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers), dm_approver: reviewer,
         concurrency: parseOptionalPositive(form.concurrency, 'Concurrency') || 4,
       };
       await api.im.save(initial.id, data);
@@ -314,7 +316,18 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           {form.access === 'listed' && idField('members', 'Member IDs', 'U123, U456', 'Separate IDs with spaces or commas. An empty list allows no one.')}
           {idField('channels', 'Channel IDs', 'C123, C456', 'Leave empty for all joined internal channels. Everyone in the channel can see replies and approval notices.')}
           {idField('approvers', 'Approver member IDs', 'U123, U789',
-            'Can review eligible requests in Slack threads they can access. Asking questions requires separate access. Sensitive changes stay in the workbench.')}
+            'These members can review eligible requests in the original Slack thread if they have access to it. Asking questions requires separate access.')}
+          {fc('DM approver member ID',
+            <TextInput block autoComplete="off" spellCheck={false} value={form.dm_approver} placeholder="U123"
+              onChange={e => set('dm_approver', e.target.value)}
+              onPaste={e => {
+                // A single-line input would join IDs copied from separate lines.
+                const text = e.clipboardData.getData('text/plain');
+                if (!/[\r\n]/.test(text)) return;
+                e.preventDefault();
+                set('dm_approver', text.trim().replace(/\s+/g, ' '));
+              }} />,
+            'For other members’ DMs, this person sees the requester’s ID and action type. They can approve eligible actions once without other agent access. Sensitive requests require workbench review. Leave blank to disable.')}
         </Stack>
         {(!!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
           label={<>Team MCP servers <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>

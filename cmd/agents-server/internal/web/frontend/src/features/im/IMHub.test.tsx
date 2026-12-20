@@ -12,8 +12,8 @@ const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => tr
 vi.mock('@primer/react', () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled }: ComponentProps<'button'>) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>;
-  const Input = ({ type, value, onChange, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
-    <input type={type} aria-label={label} value={value} onChange={onChange} placeholder={placeholder} />;
+  const Input = ({ type, value, onChange, onPaste, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
+    <input type={type} aria-label={label} value={value} onChange={onChange} onPaste={onPaste} placeholder={placeholder} />;
   const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
@@ -54,6 +54,7 @@ const foreign = {
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
 let canUpload: boolean | undefined;
+let dmApprover: string | undefined;
 let images: { image_reading?: boolean; can_read_files?: boolean; vision_verified?: boolean; image_model?: string; image_provider?: string } = {};
 let acceptsImages = false;
 let rejectProbe = false;
@@ -128,7 +129,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/im/accounts/a' && opts.method === 'PUT' && rejectProbe) {
     return Response.json({ error: { message: 'Image check failed' } }, { status: 400 });
   }
-  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload, ...images });
+  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload, dm_approver: dmApprover, ...images });
   if (path === '/im/manifest') return Response.json({ name: 'Scout' });
   if (path === '/providers') return Response.json([{ id: 'provider', name: 'Team provider' }]);
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true },
@@ -143,6 +144,8 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { name: 'shared__relay', blocked_in_im: true, read_only_hint: true },
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
+    ...(dmApprover ? [{ id: 'notice', account_id: 'a', target_name: dmApprover, dm: true, channel_id: 'D2',
+      session_id: 'request', kind: 'approval_dm', status: 'unknown', version: 4 }] : []),
     ...files.map(({ status, stage, reason }, i) => ({
       id: 'file-' + i, account_id: 'a', status, version: 6, channel_id: 'C1', kind: 'reply',
       file: { id: 'F' + i, name: 'reply-' + i + '.md', size: 61440, stage, reason },
@@ -162,6 +165,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock);
   invalidate(/.*/);
   others = [];
+  dmApprover = undefined;
   canUpload = undefined;
   images = {};
   acceptsImages = rejectProbe = false;
@@ -274,8 +278,34 @@ describe('IM account boundaries', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder="U123, U789"]')!, 'U1, U2 U1');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
-      approvers: ['U1', 'U2'], members: [], peers: ['same'], mcp_servers: [],
+      approvers: ['U1', 'U2'], dm_approver: '', members: [], peers: ['same'], mcp_servers: [],
     });
+  });
+
+  it('assigns a single DM approver independently of question and thread access', async () => {
+    await click('Edit');
+    const field = host.querySelector<HTMLInputElement>('input[placeholder=U123]')!;
+    expect(field.value).toBe('');
+    expect(host.textContent).toContain('Sensitive requests require workbench review');
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'U7\nU8' } });
+    await act(async () => { field.dispatchEvent(paste); });
+    await click('Save');
+    expect(host.textContent).toContain('Enter one Slack member ID');
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
+    await input(field, ' U7 ');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U7', approvers: [], members: [] });
+  });
+
+  it('loads and clears an existing DM approver', async () => {
+    dmApprover = 'U7';
+    await click('Edit');
+    const field = host.querySelector<HTMLInputElement>('input[placeholder=U123]')!;
+    expect(field.value).toBe('U7');
+    await input(field, '');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: '' });
   });
 
   it('offers only workflows with every step agent explicitly selected', async () => {
@@ -632,6 +662,28 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Delivery ID');
     expect(buttons('Mark as posted')).toHaveLength(1);
     expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('distinguishes an approval DM recipient from the original request in both delivery views', async () => {
+    dmApprover = 'U7';
+    await click('Deliveries');
+    const row = host.querySelector('.im-record')!;
+    expect(row.textContent).toContain('Approval DM');
+    expect(row.textContent).toContain('DM with U7');
+    expect(row.textContent).toContain('timestamp of the notification');
+    await expandRecord(0);
+    expect(row.textContent).not.toMatch(/Scheduled post|Slack thread/);
+    await click('Open request');
+    expect(openSession).toHaveBeenCalledWith('request');
+    const history = {
+      place: { dm: true, channel_id: 'D1', user_id: 'U1' },
+      runs: [{ id: 'r', source: 'slack', destination: 'thread', status: 'paused' }],
+      deliveries: [{ id: 'notice', run_id: 'r', kind: 'approval_dm', dm: true, target_name: 'U7', status: 'posted' }],
+    };
+    await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
+    await click('Sources and deliveries');
+    expect(host.textContent).toContain('DM with U1');
+    expect(host.querySelector('.im-source-detail')?.textContent).toContain('Approval DM to U7');
   });
 
   it('filters the current delivery page and restores focus on return', async () => {

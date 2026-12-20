@@ -1226,6 +1226,14 @@ existing REST approve and reject endpoints pass `run_id` and `approval_id`
 in the query. A new pause invalidates the previous version. IM grants
 apply once. A workbench approval version cannot activate a Slack button.
 
+The owner can set `dm_approver` to one Slack member ID on an IM account.
+An empty string (the default) disables separate notifications. This grant
+is independent of `members` and in-thread `approvers`. A human DM from another
+member can create an `approval_dm` delivery for the same interruption.
+Its `target_name` is the reviewer ID. The channel is resolved before posting,
+`thread_ts` stays empty, and `posted_ts` identifies the notice. Confirming
+an unknown delivery requires Slack evidence of the original reference.
+
 A `peer` run keeps the original initiator and carries `sender_id`,
 `parent_id` and `generation`. Specify accepted sender account IDs in
 `peers` on each receiver. The site-wide `im_relay_limit` counts accepted

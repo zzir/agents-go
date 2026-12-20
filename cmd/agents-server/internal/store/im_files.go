@@ -20,13 +20,6 @@ type imFileOption struct {
 	Feature   string `bun:"feature,pk"`
 }
 
-func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
-	return db.NewSelect().Model(rows).ColumnExpr("im_accounts.*").
-		ColumnExpr("ib.account_id IS NOT NULL AS image_reading, ib.model AS image_model, ib.provider_id AS image_provider_id, ib.provider_updated_at AS image_provider_updated_at").
-		Join("LEFT JOIN im_image_bindings AS ib ON ib.account_id=im_accounts.id AND ib.agent_config_id=im_accounts.agent_config_id").
-		ColumnExpr("EXISTS (SELECT 1 FROM im_file_options f WHERE f.account_id=im_accounts.id AND f.feature='replies') AS file_replies")
-}
-
 func saveFileOptions(ctx context.Context, tx bun.Tx, a *IMAccount) error {
 	if err := saveImageBinding(ctx, tx, a); err != nil {
 		return err

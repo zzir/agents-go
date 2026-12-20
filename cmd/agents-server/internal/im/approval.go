@@ -27,24 +27,47 @@ func (s *Service) approvalPosts(ctx context.Context, r *store.IMRun) ([]store.IM
 		summary, safe := approvalSummary(call)
 		buttons := safe && len(a.Approvers) > 0 && (!strings.HasPrefix(r.ChannelID, "D") || slices.Contains(a.Approvers, r.Initiator))
 		text := fmt.Sprintf("Approval requested (%d/%d). %s", i+1, len(calls), summary)
-		if buttons {
+		card := &store.IMApproval{CallID: call.ToolCallID, ApprovalID: call.ApprovalID, Buttons: buttons}
+		if r.CanNotifyDM(a.DMApprover) {
+			card.DMText, card.DMButtons = reviewerNotice(call, i+1, len(calls))
+			text += " A designated reviewer can see your Slack identity and the type of operation."
+		}
+		switch {
+		case buttons:
 			text += " Approve once only if you have verified the request. Details are private to the workbench owner."
-		} else {
+		case card.DMButtons:
+			text += " Waiting for approval."
+		default:
 			text += " Waiting for the workbench owner to review this request."
 		}
 		if s.baseURL != "" {
 			text += " " + s.baseURL + "/#/session/" + r.SessionID
 		}
-		card := &store.IMApproval{CallID: call.ToolCallID, ApprovalID: call.ApprovalID, Buttons: buttons}
 		posts = append(posts, store.IMOutbound{Kind: "approval", Text: text, Part: i + 1, Parts: len(calls), Approval: card})
 	}
 	return posts, nil
+}
+
+// A reviewer outside the conversation gets only the operation category.
+// Even the version and scope of a private memory change stay in the original DM.
+func reviewerNotice(call store.PendingToolCall, part, parts int) (string, bool) {
+	summary, safe := approvalSummary(call)
+	if strings.HasPrefix(call.ToolName, "memory_") && !safe {
+		summary = "Review a private memory change."
+	}
+	text := fmt.Sprintf("Approval requested (%d/%d). %s", part, parts, summary)
+	if !safe {
+		return text + " The workbench owner must review the details and decide there.", false
+	}
+	return text + " Approve once only if you have verified the request. Only the workbench owner can see the full details.", true
 }
 
 // Only fixed descriptions go to the original audience. Neither command
 // arguments nor model-supplied filenames or tool names are public metadata.
 func approvalSummary(call store.PendingToolCall) (string, bool) {
 	switch call.ToolName {
+	case "memory_view":
+		return "Read memory available to this assistant.", true
 	case "exec_command":
 		return "Run a shell command in the linked workspace.", true
 	case "write_file":
@@ -116,7 +139,7 @@ func (s *Service) decide(ctx context.Context, client *slack.Client, a *store.IMA
 	if err != nil {
 		return err
 	}
-	if !ch.Allowed(a.TeamID, in.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, in.ChannelID) {
+	if in.ThreadTS == in.MessageTS && !ch.DM || !ch.Allowed(a.TeamID, in.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, in.ChannelID) {
 		return store.ErrIMAccess
 	}
 	user, err := client.User(ctx, in.UserID)
@@ -150,7 +173,7 @@ func (s *Service) updateApprovalCards(ctx context.Context, client *slack.Client,
 			return
 		}
 		ch, err := client.Channel(ctx, u.ChannelID)
-		if err != nil || !ch.Allowed(a.TeamID, u.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, u.ChannelID) {
+		if err != nil || u.Direct && !ch.DM || !ch.Allowed(a.TeamID, u.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, u.ChannelID) {
 			continue
 		}
 		if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
@@ -171,4 +194,70 @@ func (s *Service) updateApprovalCards(ctx context.Context, client *slack.Client,
 			_ = s.db.CardUpdated(ctx, u)
 		}
 	}
+}
+
+// sendApprovalDM sends an independent notice. Neither the requester nor
+// their transcript, session binding or reply destination changes.
+func (s *Service) sendApprovalDM(ctx context.Context, client *slack.Client, a *store.IMAccount, r *store.IMRun, p *store.IMOutbound) error {
+	if !r.CanNotifyDM(a.DMApprover) || p.UserID != a.DMApprover || r.Version != a.Version ||
+		r.Status != "paused" || p.Pause != r.Pause || p.SessionID != r.SessionID {
+		return s.db.Receipt(ctx, p, "cancelled", "", "expired", 0)
+	}
+	channel, err := reviewerChannel(ctx, client, a, r, p)
+	if err != nil {
+		if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
+			return err
+		}
+		return s.db.Receipt(ctx, p, "failed", "", "reviewer DM unavailable", 0)
+	}
+	if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
+		return err
+	}
+	button, err := s.db.ApprovalToken(ctx, p)
+	if err != nil {
+		return err
+	}
+	notice := slack.Post{ChannelID: channel, Requester: r.Initiator, ApprovalToken: button, Markdown: p.Text, Ref: p.ID}
+	if s.baseURL != "" {
+		notice.WorkbenchURL = s.baseURL + "/#/session/" + r.SessionID
+	}
+	p.ChannelID = channel
+	if err := s.db.Sending(ctx, p, a.Version); err != nil {
+		return err
+	}
+	ts, err := client.PostApprovalDM(ctx, notice)
+	status, code, delay := deliveryResult(err, p.Attempts)
+	return s.recordReceipt(ctx, p, status, ts, code, delay)
+}
+
+func reviewerChannel(ctx context.Context, client *slack.Client, a *store.IMAccount, r *store.IMRun, p *store.IMOutbound) (string, error) {
+	from, _, err := authorize(ctx, client, a, r.ChannelID, r.Initiator)
+	if err != nil {
+		return "", err
+	}
+	if !from.DM {
+		return "", store.ErrIMAccess
+	}
+	user, err := client.User(ctx, p.UserID)
+	if err != nil {
+		return "", err
+	}
+	if !user.Member(a.TeamID) {
+		return "", store.ErrIMAccess
+	}
+	channel := p.ChannelID
+	if channel == "" {
+		channel, err = client.OpenDM(ctx, user.ID)
+		if err != nil {
+			return "", err
+		}
+	}
+	ch, err := client.Channel(ctx, channel)
+	if err != nil {
+		return "", err
+	}
+	if !ch.DM || !ch.Allowed(a.TeamID, user.ID) || !strings.HasPrefix(channel, "D") || channel == r.ChannelID {
+		return "", store.ErrIMAccess
+	}
+	return channel, nil
 }

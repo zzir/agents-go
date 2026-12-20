@@ -2755,6 +2755,13 @@ Model call IDs may recur across runs and across pauses. A stale button could
 otherwise approve a new operation. Keeping one copy of the pending SDK state
 also gives expiry and the two interfaces the same authority.
 
+A private request can also notify one explicitly selected reviewer. Existing
+in-thread approvers gain no visibility into other members' DMs on upgrade.
+Give the notification a separate token and delivery receipt tied to the
+same decision. Send only the requester's Slack identity and fixed summary.
+Keep private previews in the workbench. Losing the notification cannot
+block delivery to the requester or prevent an owner decision.
+
 **Cost accepted.** Older clients need a refresh before deciding an IM call.
 The thread can show a stale button until Slack acknowledges its update.
 

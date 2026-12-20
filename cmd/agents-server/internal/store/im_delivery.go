@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -76,12 +77,16 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 }
 
 func cancelNotices(ctx context.Context, tx bun.Tx, id string) error {
-	_, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='cancelled'").Set("version=version+1").Where("run_id=? AND kind IN ('approval','stop') AND status IN ('pending','failed')", id).Exec(ctx)
+	_, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='cancelled'").Set("version=version+1").Where("run_id=? AND kind IN ('approval','approval_dm','stop') AND status IN ('pending','failed')", id).Exec(ctx)
 	return err
 }
 
 func insertPost(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
-	if p.ChannelID == "" || p.Text == "" || (p.ThreadTS == "" && (p.ScheduleRunID == "" || p.Kind != "reply" || p.Root != (p.Part == 1))) || (p.Root && p.ThreadTS != "") {
+	if p.Kind == "approval_dm" {
+		if p.UserID == "" || p.Text == "" || p.ChannelID != "" || p.ThreadTS != "" || p.Root || p.ScheduleRunID != "" || p.RunID == "" {
+			return ErrIMAccess
+		}
+	} else if p.ChannelID == "" || p.Text == "" || (p.ThreadTS == "" && (p.ScheduleRunID == "" || p.Kind != "reply" || p.Root != (p.Part == 1))) || (p.Root && p.ThreadTS != "") {
 		return ErrIMAccess
 	}
 	if p.ID == "" {
@@ -223,7 +228,7 @@ func (s *IMStore) ThreadActivity(ctx context.Context, account string, version in
 		SELECT p.channel_id, p.thread_ts, p.status IN ('unknown','failed') AS blocked
 		FROM im_outbound p JOIN im_runs r ON r.id=p.run_id
 		WHERE p.account_id=? AND r.version=? AND r.destination='thread' AND NOT r.withheld
-		AND r.source<>'followup' AND NOT p.root AND p.kind NOT IN ('stop','approval')
+		AND r.source<>'followup' AND NOT p.root AND p.kind NOT IN ('stop','approval','approval_dm')
 		AND p.status IN ('pending','sending','unknown','failed')`, account, version, account, version).Scan(ctx, &rows)
 	return rows, err
 }
@@ -248,6 +253,11 @@ func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutb
 			Limit(500)
 	}
 	err := q.OrderExpr("CASE WHEN status IN ('unknown','failed') THEN 0 ELSE 1 END, created_at DESC").Scan(ctx)
+	for i := range rows {
+		if rows[i].Kind == "approval_dm" {
+			rows[i].DM, rows[i].TargetName = true, rows[i].UserID
+		}
+	}
 	return rows, err
 }
 
@@ -262,7 +272,7 @@ func (s *IMStore) StaleSends(ctx context.Context, before time.Time) ([]IMOutboun
 func (s *IMStore) ReceiptChecks(ctx context.Context, account, after string) ([]IMOutbound, error) {
 	var rows []IMOutbound
 	q := s.db.NewSelect().Model(&rows).Relation("File").Where("account_id=? AND status='unknown'", account).
-		Where("(root OR thread_ts<>'') AND kind NOT IN ('denied','refusal')")
+		Where("(root OR thread_ts<>'' OR kind='approval_dm') AND kind NOT IN ('denied','refusal')")
 	if after != "" {
 		q = q.OrderExpr("CASE WHEN id>? THEN 0 ELSE 1 END", after)
 	}
@@ -281,11 +291,15 @@ func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error
 	heads := rows[:0]
 	for _, p := range rows {
 		key := p.ChannelID + "/" + p.ThreadTS
+		if p.Kind == "approval_dm" {
+			// A lost notice cannot hold up another request or a scheduled root.
+			key = p.ID
+		}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if p.Status == "pending" && (p.ThreadTS != "" || p.Root) && !p.RetryAt.After(time.Now()) {
+		if p.Status == "pending" && (p.ThreadTS != "" || p.Root || p.Kind == "approval_dm") && !p.RetryAt.After(time.Now()) {
 			heads = append(heads, p)
 		}
 	}
@@ -308,6 +322,10 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 			}
 			if run.Withheld || run.AccountID != p.AccountID || run.SessionID != p.SessionID {
 				return ErrIMConflict
+			}
+			if p.Kind == "approval_dm" && (!run.CanNotifyDM(p.UserID) || run.Version != config ||
+				run.Status != "paused" || run.Pause != p.Pause || run.ChannelID == p.ChannelID) {
+				return ErrIMAccess
 			}
 			if run.Source == "followup" {
 				if p.Root || p.ScheduleRunID != run.ScheduleRunID || p.ChannelID != run.ChannelID || p.ThreadTS != run.ThreadTS ||
@@ -345,6 +363,14 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 		q := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version)
 		if p.File == nil || p.File.Stage == "fallback" {
 			q = q.Where("NOT EXISTS (SELECT 1 FROM im_file_deliveries WHERE outbound_id=? AND stage<>'fallback')", p.ID)
+		}
+		if p.Kind == "approval_dm" {
+			if p.RunID == "" || !strings.HasPrefix(p.ChannelID, "D") || p.Root || p.ThreadTS != "" || p.ScheduleRunID != "" {
+				return ErrIMAccess
+			}
+			q = q.Set("channel_id=?", p.ChannelID).
+				Where("kind='approval_dm' AND user_id=? AND run_id=? AND pause=? AND (channel_id='' OR channel_id=?)", p.UserID, p.RunID, p.Pause, p.ChannelID).
+				Where("EXISTS (SELECT 1 FROM im_dm_approvers WHERE account_id=? AND user_id=?)", a.ID, p.UserID)
 		}
 		if (p.Root && p.UserID != "") || p.Kind == "disclosure" {
 			if err := prepareDMNotice(ctx, tx, p); err != nil {
@@ -401,7 +427,7 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 				return err
 			}
 		}
-		if status == "cancelled" && p.RunID != "" {
+		if status == "cancelled" && p.RunID != "" && p.Kind != "approval_dm" {
 			kind := p.Kind
 			if p.Root {
 				kind = "reply"
@@ -545,6 +571,9 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := deleteRunImages(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
+	if err := deleteApprovalDMs(ctx, tx, "session_id", id); err != nil {
+		return err
+	}
 	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
 		if _, err := tx.NewDelete().Model(model).Where("session_id=?", id).Exec(ctx); err != nil {
 			return err
@@ -599,7 +628,10 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := deleteRunImages(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
-		for _, model := range []any{(*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		if err := deleteApprovalDMs(ctx, tx, "account_id", id); err != nil {
+			return err
+		}
+		for _, model := range []any{(*imDMApprover)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

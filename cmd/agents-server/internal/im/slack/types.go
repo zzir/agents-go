@@ -39,13 +39,16 @@ type Message struct {
 	Files                               []string
 }
 
-// Post targets a thread. Control tokens and peer mentions are mutually exclusive.
+// Post describes a thread reply or a direct approval notice.
+// Control tokens and peer mentions are mutually exclusive.
 type Post struct {
 	ChannelID, ThreadTS, Markdown, Ref string
 	StopToken, ApprovalToken           string
 	disclosure                         string
 	// Mentions contains approved Slack bot user IDs on the last reply only.
 	Mentions []string
+	// Only PostApprovalDM accepts a verified requester ID and optional workbench link.
+	Requester, WorkbenchURL string
 }
 
 // Root is the first fragment of a scheduled message. It must carry a delivery reference.

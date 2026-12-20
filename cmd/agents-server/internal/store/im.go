@@ -23,6 +23,7 @@ type IMAccount struct {
 	Members             StringList `bun:"members,type:text" json:"members"`
 	Channels            StringList `bun:"channels,type:text" json:"channels"`
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
+	DMApprover          string     `bun:"dm_approver,scanonly" json:"dm_approver"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
 	FileReplies         bool       `bun:"file_replies,scanonly" json:"file_replies"`
 	Peers               StringList `bun:"peers,type:text" json:"peers"`

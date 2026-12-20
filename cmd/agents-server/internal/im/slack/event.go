@@ -186,6 +186,17 @@ func (e envelope) action(id Identity) (Event, bool) {
 		return Event{}, false
 	}
 	m, a := p.Message, p.Actions[0]
+	// An approval sent directly to a reviewer is its own thread root.
+	// Slack may omit thread_ts until the first reply to that message.
+	dmRoot := (m.ThreadTS == "" || m.ThreadTS == m.TS) && isDMID(p.Channel.ID)
+	if dmRoot {
+		if (a.ID != ApproveAction && a.ID != RejectAction) || (m.Channel != "" && m.Channel != p.Channel.ID) ||
+			(m.ChannelType != "" && m.ChannelType != "im") || (m.Team != "" && m.Team != id.TeamID) ||
+			m.BotProfile.Deleted || (m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID) {
+			return Event{}, false
+		}
+		m.ThreadTS = m.TS
+	}
 	user, app, ok := m.sender()
 	if !ok || m.BotID != id.BotID || (user != "" && user != id.BotUserID) || (app != "" && app != id.AppID) ||
 		p.Container.MessageTS != m.TS || !timestamp.MatchString(m.TS) || !timestamp.MatchString(m.ThreadTS) ||
@@ -195,5 +206,5 @@ func (e envelope) action(id Identity) (Event, bool) {
 		return Event{}, false
 	}
 	return Event{Type: "action", EventID: p.Channel.ID + ":" + m.TS + ":" + p.User.ID + ":" + a.ID + ":" + a.TS, EventTS: a.TS, ChannelID: p.Channel.ID,
-		ThreadTS: m.ThreadTS, MessageTS: m.TS, UserID: p.User.ID, ActionID: a.ID, ActionValue: a.Value}, true
+		ThreadTS: m.ThreadTS, MessageTS: m.TS, UserID: p.User.ID, DM: dmRoot, ActionID: a.ID, ActionValue: a.Value}, true
 }

@@ -59,8 +59,10 @@ type IMSettings struct {
 	Access  string   `json:"access" enums:"listed,members"`
 	Members []string `json:"members"`
 	// Channels restricts the internal channels the bot has joined. Empty allows all of them.
-	Channels            []string `json:"channels"`
-	Approvers           []string `json:"approvers"`
+	Channels  []string `json:"channels"`
+	Approvers []string `json:"approvers"`
+	// DMApprover receives approval notices for other members' private requests. Empty disables them.
+	DMApprover          string   `json:"dm_approver"`
 	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
 	FileReplies         bool     `json:"file_replies"`
 	CanUpload           *bool    `json:"can_upload,omitempty"`
@@ -156,7 +158,7 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 		ImageReading: a.ImageReading, CanReadFiles: h.svc.FileScope(a, "files:read"),
 		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
 		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
-		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers),
+		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers), DMApprover: a.DMApprover,
 		TaskAgents: nonNilList(a.TaskAgents), TaskWorkflows: nonNilList(a.TaskWorkflows), TaskCommands: a.TaskCommands,
 		AllowScheduledPeers: a.AllowScheduledPeers, Peers: nonNilList(a.Peers), MCPServers: nonNilList(a.MCPServers), Concurrency: a.Concurrency, Instructions: a.Instructions,
 		BotToken: maskSecret(a.BotToken), AppToken: maskSecret(a.AppToken), Verified: a.Verified, TeamID: a.TeamID, AppID: a.AppID,
@@ -317,7 +319,7 @@ func (h *IMHandler) save(c *gin.Context, id string) error {
 		FileReplies:  req.FileReplies,
 		ID:           id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
 		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
-		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
+		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, DMApprover: req.DMApprover, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
 		TaskAgents: req.TaskAgents, TaskWorkflows: req.TaskWorkflows, TaskCommands: req.TaskCommands,
 		BotToken: strings.TrimSpace(req.BotToken), AppToken: strings.TrimSpace(req.AppToken),
@@ -505,8 +507,8 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 		if p.Status != "unknown" || p.Version != req.Version {
 			return store.ErrIMConflict
 		}
-		if p.Root && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {
-			return conflict("the scheduled post could not be verified in the original Slack conversation")
+		if (p.Root || p.Kind == "approval_dm") && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {
+			return conflict("the post could not be verified in the original Slack conversation")
 		}
 		if p.File != nil && p.File.Stage != "fallback" && !h.svc.VerifyFileReceipt(c.Request.Context(), a, p, req.PostedTS) {
 			return conflict("the file share could not be verified in the original Slack thread")

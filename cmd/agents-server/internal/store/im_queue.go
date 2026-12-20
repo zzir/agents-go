@@ -256,7 +256,7 @@ func (s *IMStore) HistoryExclusions(ctx context.Context, account, channel, root 
 	if err := s.db.NewSelect().Model((*IMOutbound)(nil)).
 		ColumnExpr("im_outbound.posted_ts, f.file_id").
 		Join("LEFT JOIN im_file_deliveries AS f ON f.outbound_id=im_outbound.id AND f.stage='shared'").
-		Where("account_id=? AND channel_id=? AND thread_ts=? AND status='posted'", account, channel, root).Scan(ctx, &posts); err != nil {
+		Where("account_id=? AND channel_id=? AND status='posted' AND (thread_ts=? OR (kind='approval_dm' AND posted_ts=?))", account, channel, root, root).Scan(ctx, &posts); err != nil {
 		return nil, nil, err
 	}
 	timestamps = make(map[string]bool, len(inputs)+len(posts))

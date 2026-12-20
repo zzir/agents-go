@@ -27,13 +27,16 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
   const [postedTS, setPostedTS] = useState('');
   const [busy, setBusy] = useState(false);
   const uncertain = message.status === 'unknown';
+  const approvalDM = message.kind === 'approval_dm';
   if (!uncertain && message.status !== 'failed') return null;
   const file = fileDelivery(message);
   const retry = !file || (!uncertain && (file.stage === 'planned' || file.stage === 'uploading'));
   const valid = /^\d{1,12}\.\d{1,6}$/.test(postedTS.trim());
   const resolve = async (action: 'posted' | 'retry' | 'abandon') => {
     if (action === 'abandon' && !await confirm({
-      title: 'Abandon this delivery?', content: 'This stops delivery of this part and the remaining parts of this message. Messages already in Slack stay there.',
+      title: 'Abandon this delivery?', content: approvalDM
+        ? 'This stops delivery of the notification. You can still review a pending request in the workbench.'
+        : 'This stops delivery of this part and the remaining parts of this message. Messages already in Slack stay there.',
       confirmButtonContent: 'Abandon', confirmButtonType: 'danger',
     })) return;
     if (action === 'retry' && uncertain && !await confirm({
@@ -60,6 +63,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
     <div className="im-resolution">
       {uncertain && <p className="im-caption">{file
         ? 'Check the original Slack thread. Enter the file share message timestamp to verify this file. It cannot be resent.'
+        : approvalDM ? 'Enter the timestamp of the notification in the approver’s DM to verify delivery. Check Slack before retrying to avoid a duplicate.'
         : message.root ? 'Enter the opening message timestamp. Slack must confirm the delivery reference before this thread can be linked. If it is missing, check Slack before retrying or abandoning the post.'
         : 'Check Slack first. A retry could post a duplicate. To confirm delivery, enter the timestamp of this exact message.'}</p>}
       <div className="im-actions">
@@ -75,7 +79,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
 }
 
 const kinds: Record<string, string> = {
-  approval: 'Approval request', disclosure: 'Privacy notice', reply: 'Reply', stop: 'Stop control',
+  approval: 'Approval request', approval_dm: 'Approval DM', disclosure: 'Privacy notice', reply: 'Reply', stop: 'Stop control',
   denied: 'Access denied', refusal: 'Request declined',
 };
 
@@ -103,7 +107,7 @@ export function IMReceipt({ message: m }: { message: Delivery }) {
   return (
     <div className="im-caption">
       <IMRunStatus status={m.status} />
-      {kind(m)}
+      <span>{kind(m)}{m.kind === 'approval_dm' && m.target_name && <> to <bdi>{m.target_name}</bdi></>}</span>
       <FileSummary message={m} />
       {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
       {m.posted_ts && <code>{m.posted_ts}</code>}
@@ -141,7 +145,9 @@ export function IMDeliveries({ account, openSession, onBack }: {
               <FileSummary message={m} />
               {!!m.attempts && m.attempts > 1 && <span>· {m.attempts} attempts</span>}
             </>}
-            onOpen={m.session_id ? () => openSession(m.session_id!) : undefined}
+            onOpen={m.session_id && m.kind !== 'approval_dm' ? () => openSession(m.session_id!) : undefined}
+            actions={m.kind === 'approval_dm' && m.session_id &&
+              <Button size="small" onClick={() => openSession(m.session_id!)}>Open request</Button>}
             notice={<>
               {m.error && (m.status === 'failed' || m.status === 'unknown') && <p className="im-error">{m.error}</p>}
               <DeliveryActions key={m.version} accountId={id} mayRetry={mayRetry} message={m} />

@@ -9478,6 +9478,8 @@ export interface components {
             /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
             concurrency?: number;
             description?: string;
+            /** @description DMApprover receives approval notices for other members' private requests. Empty disables them. */
+            dm_approver?: string;
             enabled?: boolean;
             error?: string;
             file_replies?: boolean;

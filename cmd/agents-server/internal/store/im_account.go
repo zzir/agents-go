@@ -20,6 +20,21 @@ var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
 // ErrIMAccess is a missing or revoked installation grant.
 var ErrIMAccess = errors.New("IM access unavailable")
 
+func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
+	return db.NewSelect().Model(rows).ColumnExpr("im_accounts.*").
+		ColumnExpr("(SELECT d.user_id FROM im_dm_approvers d WHERE d.account_id=im_accounts.id) AS dm_approver").
+		ColumnExpr("ib.account_id IS NOT NULL AS image_reading, ib.model AS image_model, ib.provider_id AS image_provider_id, ib.provider_updated_at AS image_provider_updated_at").
+		Join("LEFT JOIN im_image_bindings AS ib ON ib.account_id=im_accounts.id AND ib.agent_config_id=im_accounts.agent_config_id").
+		ColumnExpr("EXISTS (SELECT 1 FROM im_file_options f WHERE f.account_id=im_accounts.id AND f.feature='replies') AS file_replies")
+}
+
+func saveAccountOptions(ctx context.Context, tx bun.Tx, a *IMAccount) error {
+	if err := saveDMApprover(ctx, tx, a); err != nil {
+		return err
+	}
+	return saveFileOptions(ctx, tx, a)
+}
+
 // IMAccounts lists accounts for the supervisor and the admin overview. Tokens stay sealed.
 func (s *IMStore) IMAccounts(ctx context.Context) ([]IMAccount, error) {
 	var rows []IMAccount
@@ -154,6 +169,10 @@ func (a *IMAccount) checkReferences(ctx context.Context, tx bun.Tx) error {
 // SaveAccount resolves masked values under the same lock that advances the version.
 func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) error {
 	a.Name = strings.TrimSpace(a.Name)
+	a.DMApprover = strings.TrimSpace(a.DMApprover)
+	if a.DMApprover != "" && !dmApproverID.MatchString(a.DMApprover) {
+		return fmt.Errorf("%w: enter one Slack member ID for DM approvals", ErrIMAccess)
+	}
 	if a.Access == "" {
 		a.Access = "listed"
 	}
@@ -208,13 +227,13 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 			if _, err := tx.NewInsert().Model(a).Exec(ctx); err != nil {
 				return err
 			}
-			return saveFileOptions(ctx, tx, a)
+			return saveAccountOptions(ctx, tx, a)
 		}
 		a.CreatedAt = prev.CreatedAt
 		if _, err := tx.NewUpdate().Model(a).WherePK().Exec(ctx); err != nil {
 			return err
 		}
-		if err := saveFileOptions(ctx, tx, a); err != nil {
+		if err := saveAccountOptions(ctx, tx, a); err != nil {
 			return err
 		}
 		if a.AgentConfigID != "" {

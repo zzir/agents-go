@@ -697,6 +697,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      session generation, run, approval version and call. A Slack action also
      proves membership and matches the posted card. Retirement removes
      authority immediately, independently of the remote edit (§5.128).
+     A designated DM reviewer gets a separate receipt and button reference
+     for the same interruption. Verify both DM participants independently.
+     Keep the result and the original request in the requester's thread.
      Keep approval expiry distinct from a user cancellation.
 120. **A recurring schedule opens a thread at the first receipt.** Each tick
      or manual request has one execution. Only its first part may open a

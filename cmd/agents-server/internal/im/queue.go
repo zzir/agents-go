@@ -19,10 +19,14 @@ import (
 const dmDisclosure = "This app's workbench owner can read your messages and shared DM memory. Conversations stay until the owner deletes them. Ask the owner to remove files from DM memory separately. Each new top-level message starts a separate topic."
 
 func disclosure(a *store.IMAccount) string {
-	if a.ImageReading {
-		return dmDisclosure + " Images you attach may be sent to the primary model provider for this request. The provider may retain them, and extracted text can enter replies, history and memory."
+	text := dmDisclosure
+	if a.DMApprover != "" {
+		text += " If approval is needed, a designated reviewer may see your Slack identity and the type of operation."
 	}
-	return dmDisclosure
+	if a.ImageReading {
+		text += " Images you attach may be sent to the primary model provider for this request. The provider may retain them, and extracted text can enter replies, history and memory."
+	}
+	return text
 }
 
 func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, channel, user string) (slack.Channel, slack.User, error) {

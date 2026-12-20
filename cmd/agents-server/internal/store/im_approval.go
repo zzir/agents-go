@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -33,6 +34,10 @@ type IMApproval struct {
 	DecidedBy  string
 	DecidedAt  time.Time `bun:"decided_at,nullzero"`
 	Updated    bool
+
+	// Only the IM service supplies a fixed summary for a second audience.
+	DMText    string `bun:"-" json:"-"`
+	DMButtons bool   `bun:"-" json:"-"`
 }
 
 // IMDecision binds the exact proposal shown to the decision maker. Click
@@ -63,12 +68,17 @@ func insertApproval(ctx context.Context, tx bun.Tx, r *IMRun, p *IMOutbound) err
 	card.AccountID, card.TeamID, card.AppID, card.Version = r.AccountID, a.TeamID, a.AppID, r.Version
 	card.SessionID, card.SessionGen, card.RunID, card.Pause = r.SessionID, r.SessionGen, r.ID, r.Pause
 	card.OutboundID, card.Token, card.Status = p.ID, NewTriggerSecret(), "pending"
-	_, err := tx.NewInsert().Model(card).Exec(ctx)
-	return err
+	if _, err := tx.NewInsert().Model(card).Exec(ctx); err != nil {
+		return err
+	}
+	return insertApprovalDM(ctx, tx, r, p)
 }
 
 // ApprovalToken returns a one-time button value only for a live, public proposal.
 func (s *IMStore) ApprovalToken(ctx context.Context, p *IMOutbound) (string, error) {
+	if p.Kind == "approval_dm" {
+		return s.dmApprovalToken(ctx, p)
+	}
 	var card IMApproval
 	err := s.db.NewSelect().Model(&card).Where("outbound_id=? AND account_id=? AND run_id=? AND pause=? AND status='pending'", p.ID, p.AccountID, p.RunID, p.Pause).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !card.Buttons {
@@ -84,7 +94,13 @@ func (s *IMStore) ApprovalForClick(ctx context.Context, a *IMAccount, in *IMInbo
 }
 
 func approvalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInbound) (*IMApproval, error) {
-	if in.EventType != "action" || in.ActionValue == "" || in.MessageTS == "" || in.AccountID != a.ID || in.Version != a.Version || !slices.Contains(a.Approvers, in.UserID) {
+	if in.EventType != "action" || in.ActionValue == "" || in.MessageTS == "" || in.AccountID != a.ID || in.Version != a.Version {
+		return nil, ErrIMAccess
+	}
+	if isDMApproval(in) {
+		return dmApprovalForClick(ctx, db, a, in)
+	}
+	if !slices.Contains(a.Approvers, in.UserID) {
 		return nil, ErrIMAccess
 	}
 	var card IMApproval
@@ -116,6 +132,10 @@ func approvalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInbou
 	return &card, nil
 }
 
+func isDMApproval(in *IMInbound) bool {
+	return strings.HasPrefix(in.ChannelID, "D") && in.ThreadTS == in.MessageTS
+}
+
 func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMDecision) error {
 	if d.Pending == nil || d.Pending.SessionID != r.SessionID || d.Pending.RunID != r.ID || d.Call.ApprovalID == "" || d.Call.ToolCallID == "" {
 		return ErrIMAccess
@@ -137,7 +157,11 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 		if err != nil {
 			return err
 		}
-		if r.Destination != "thread" || r.ChannelID != in.ChannelID || r.ThreadTS != in.ThreadTS ||
+		validAudience := r.ChannelID == in.ChannelID && r.ThreadTS == in.ThreadTS
+		if isDMApproval(in) {
+			validAudience = r.CanNotifyDM(in.UserID) && r.ChannelID != in.ChannelID
+		}
+		if r.Destination != "thread" || !validAudience ||
 			card.SessionID != r.SessionID || card.SessionGen != r.SessionGen || card.RunID != r.ID ||
 			card.Pause != r.Pause || card.ApprovalID != d.Call.ApprovalID || card.CallID != d.Call.ToolCallID {
 			return ErrIMAccess
@@ -150,8 +174,8 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).
 			Set("status='completed'").Set("updated_at=?", time.Now().UTC()).Set("action_value=''").
 			Set("session_id=?", r.SessionID).Set("run_id=?", r.ID).
-			Where("id=? AND status='received' AND event_type='action' AND action_id=? AND action_value=?", in.ID, action, card.Token).
-			Where("account_id=? AND version=? AND user_id=? AND channel_id=? AND thread_ts=? AND message_ts=?", a.ID, a.Version, actor, r.ChannelID, r.ThreadTS, in.MessageTS).Exec(ctx)
+			Where("id=? AND status='received' AND event_type='action' AND action_id=? AND action_value=?", in.ID, action, in.ActionValue).
+			Where("account_id=? AND version=? AND user_id=? AND channel_id=? AND thread_ts=? AND message_ts=?", a.ID, a.Version, actor, in.ChannelID, in.ThreadTS, in.MessageTS).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -194,6 +218,7 @@ type IMCardUpdate struct {
 	ChannelID  string
 	UserID     string
 	PostedTS   string
+	Direct     bool
 }
 
 // CardUpdates leaves unresolved receipts alone until reconciliation. A manual
@@ -206,11 +231,27 @@ func (s *IMStore) CardUpdates(ctx context.Context, a *IMAccount) ([]IMCardUpdate
 		Where("ia.account_id=? AND ia.team_id=? AND ia.app_id=?", a.ID, a.TeamID, a.AppID).
 		Where("ia.status<>'pending' AND ia.updated=? AND p.kind='approval' AND p.status='posted' AND p.error<>'confirmed'", false).
 		OrderExpr("ia.decided_at").Scan(ctx, &rows)
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	var direct []IMCardUpdate
+	err = s.db.NewSelect().Model((*IMApproval)(nil)).
+		ColumnExpr("ad.outbound_id, ia.status, p.channel_id, p.user_id, p.posted_ts, TRUE AS direct").
+		Join("JOIN im_approval_dms ad ON ad.original_id=ia.outbound_id").
+		Join("JOIN im_outbound p ON p.id=ad.outbound_id AND p.account_id=ia.account_id").
+		Where("ia.account_id=? AND ia.team_id=? AND ia.app_id=?", a.ID, a.TeamID, a.AppID).
+		Where("ia.status<>'pending' AND NOT ad.updated AND p.kind='approval_dm' AND p.status='posted'").
+		OrderExpr("ia.decided_at").Scan(ctx, &direct)
+	return append(rows, direct...), err
 }
 
 // CardUpdated acknowledges an idempotent edit.
 func (s *IMStore) CardUpdated(ctx context.Context, u IMCardUpdate) error {
+	if u.Direct {
+		_, err := s.db.NewUpdate().Model((*imApprovalDM)(nil)).Set("updated=?", true).
+			Where("outbound_id=?", u.OutboundID).Exec(ctx)
+		return err
+	}
 	_, err := s.db.NewUpdate().Model((*IMApproval)(nil)).Set("updated=?", true).
 		Where("outbound_id=? AND status=?", u.OutboundID, u.Status).Exec(ctx)
 	return err

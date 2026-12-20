@@ -131,8 +131,8 @@ access, send a text description instead.
 
 In **IM → Agents**, select the agent name. Under **Approver member IDs**, enter the Slack IDs of the people
 who can review requests in this app's conversations. They need access to the
-original conversation. An approver can review a DM only when they are its
-participant. Manage permission to ask questions separately under **Who can ask**.
+original conversation. In a DM this list allows only the participant
+to decide in their own thread. Manage permission to ask questions separately under **Who can ask**.
 Paste one or more IDs separated by spaces, commas or newlines. Remove any
 unwanted IDs and select **Save** to apply your changes.
 
@@ -144,6 +144,26 @@ the session. Sensitive proposals can require workbench review. Once the
 decision is recorded or expires, the old buttons lose their authority.
 Look for **Approval expired** in **Sources and deliveries** if the review
 window closed before anyone acted.
+
+### Send private requests to a designated reviewer
+
+Under **Permissions → DM approver member ID**, enter one full member's
+Slack ID and save. Leave it blank to disable notifications. This setting
+is independent of both lists above. The app needs `im:write` to open the
+reviewer's DM. Tell members who will review private requests.
+
+When another member asks in a DM and a tool pauses for approval, the
+reviewer receives a separate card showing the requester and a fixed
+description of the operation. The original question, arguments, attachments
+and results stay out of the notification. For a sensitive proposal the
+card directs the owner to the workbench. Configure `--base-url` to include
+a session link. Opening it still requires the owner's workbench access.
+
+For eligible actions, choose **Approve** or **Reject** in the reviewer's
+DM or review the same request in the workbench. The first decision wins.
+Both Slack cards update, and the answer stays in the requester's thread.
+If the notification fails, review the session in the workbench. Check
+**Deliveries → Approval DM** before retrying an uncertain notification.
 
 ## Let one app ask another
 

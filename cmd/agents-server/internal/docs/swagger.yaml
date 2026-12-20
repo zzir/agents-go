@@ -557,6 +557,10 @@ components:
           type: integer
         description:
           type: string
+        dm_approver:
+          description: DMApprover receives approval notices for other members' private
+            requests. Empty disables them.
+          type: string
         enabled:
           type: boolean
         error:

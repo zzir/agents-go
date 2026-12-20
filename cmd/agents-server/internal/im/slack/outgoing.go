@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"errors"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,7 +19,7 @@ type metadata struct {
 
 // Post requires a thread root even for errors and control messages.
 func (c *Client) Post(ctx context.Context, p Post) (string, error) {
-	if !timestamp.MatchString(p.ThreadTS) {
+	if !timestamp.MatchString(p.ThreadTS) || p.Requester != "" || p.WorkbenchURL != "" {
 		return "", &Error{Code: "invalid_arguments"}
 	}
 	return c.post(ctx, p)
@@ -33,6 +34,27 @@ func (c *Client) PostRoot(ctx context.Context, root Root) (string, error) {
 }
 
 var destinationID = regexp.MustCompile(`^[CDG][A-Za-z0-9_-]+$`)
+
+func isDMID(id string) bool {
+	return strings.HasPrefix(id, "D") && destinationID.MatchString(id)
+}
+
+// PostApprovalDM opens a separate notice in a verified reviewer's DM.
+// A missing approval token leaves the decision in the workbench.
+func (c *Client) PostApprovalDM(ctx context.Context, p Post) (string, error) {
+	if !isDMID(p.ChannelID) || p.ThreadTS != "" || strings.TrimSpace(p.Ref) == "" || !mentionID.MatchString(p.Requester) ||
+		p.StopToken != "" || p.disclosure != "" || len(p.Mentions) != 0 {
+		return "", &Error{Code: "invalid_arguments"}
+	}
+	if raw := p.WorkbenchURL; raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+			u.RawQuery != "" || strings.ContainsAny(raw, " <>|&@") {
+			return "", &Error{Code: "invalid_arguments"}
+		}
+	}
+	return c.post(ctx, p)
+}
 
 func (c *Client) post(ctx context.Context, p Post) (string, error) {
 	if p.ChannelID == "" || strings.TrimSpace(p.Markdown) == "" {
@@ -94,22 +116,38 @@ func (p Post) format(args map[string]any, text string) error {
 		}
 		fallback := []rune(notice + "\n\n" + text)
 		args["text"] = string(fallback[:min(len(fallback), 4000)])
-	case control:
+	case control || p.Requester != "":
 		if utf8.RuneCountInString(text) > 3000 || len(p.StopToken) > 2000 || len(p.ApprovalToken) > 2000 {
 			return &Error{Code: "invalid_blocks"}
 		}
-		var buttons []any
-		if p.ApprovalToken != "" {
-			buttons = []any{button("Approve", ApproveAction, p.ApprovalToken), button("Reject", RejectAction, p.ApprovalToken)}
-		} else {
-			buttons = []any{button("Stop", StopAction, p.StopToken)}
+		var blocks []any
+		fallback := text
+		if p.Requester != "" {
+			// Only a verified user ID and workbench link can enter Slack markup.
+			header := "Requested by <@" + p.Requester + ">"
+			fallback = "Requested by " + p.Requester + "\n" + text
+			if p.WorkbenchURL != "" {
+				header += " · <" + p.WorkbenchURL + "|Open in workbench>"
+				fallback += "\n" + p.WorkbenchURL
+			}
+			if utf8.RuneCountInString(header) > 3000 {
+				return &Error{Code: "invalid_blocks"}
+			}
+			blocks = append(blocks, map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": header, "verbatim": true}})
 		}
-		args["text"] = text
+		blocks = append(blocks, map[string]any{"type": "section", "text": map[string]string{"type": "plain_text", "text": text}})
+		if control {
+			var buttons []any
+			if p.ApprovalToken != "" {
+				buttons = []any{button("Approve", ApproveAction, p.ApprovalToken), button("Reject", RejectAction, p.ApprovalToken)}
+			} else {
+				buttons = []any{button("Stop", StopAction, p.StopToken)}
+			}
+			blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
+		}
+		args["text"] = fallback
 		args["mrkdwn"] = false
-		args["blocks"] = []any{
-			map[string]any{"type": "section", "text": map[string]string{"type": "plain_text", "text": text}},
-			map[string]any{"type": "actions", "elements": buttons},
-		}
+		args["blocks"] = blocks
 	case len(p.Mentions) > 0:
 		mentions, err := peerTags(p.Mentions)
 		if err != nil {
