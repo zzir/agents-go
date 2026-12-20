@@ -663,38 +663,58 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      location, session generation, run initiator and destination come from
      server records. A private fork drops the mapping and workspace. The
      first DM includes the disclosure, even for a scheduled post. Only a
-     confirmed delivery satisfies that obligation (§5.125).
+     confirmed delivery satisfies that obligation (§5.125). Before sending a
+     DM image to a model, require a posted disclosure covering the current
+     provider revision. Recheck the original upload and verified primary
+     model on each segment. Clear the file reference when the run ends.
 115. **IM restrictions follow the session.** Include local runs, explicit
      steering and approval resumes. No personal memory, standing grants or
-     unlisted MCP servers. Workspace mutations require review. A location's
+     unlisted MCP servers. Use the same Slack tool filter for the MCP
+     preview and discovery. Workspace mutations require review. A location's
      chat files survive the deletion of its last conversation.
 116. **One receipt precedes one independent request.** Commit the installation,
      channel and message timestamp before acknowledging the envelope. Claim
      after reservation. Only a persisted input advances history. A paused
      request keeps its thread position while releasing compute (§5.126).
+     A retryable access lookup keeps that position. Retire a permanently
+     unreachable request so it cannot block later work.
 117. **Execution and delivery settle separately.** Commit the checked result
      and ordered fragments together. A lost receipt suspends later replies
      there until verified or explicitly resolved. Retry the local write
      under the same version. Move stalled sends to unknown during normal
      operation. Delivery never reruns a tool. Local output has no Slack outbox.
+     Recover a lost opening receipt only with the sending app's delivery
+     reference in the original conversation. Verify an uncertain share by
+     bot and file ID in the original thread. Never resend an uncertain share
+     or replace it with text. Exclude verified shares from history replay.
 118. **A relay preserves its originator.** Only the verified final fragment
      can address peers, only in its channel thread. Recheck the independent
      user grant per recipient. A human timestamp opens a generation once.
      A peer receipt and its shared hop consume one transaction (§5.127).
+     Only the run recorded as stopping the generation may acknowledge that
+     stop on behalf of a peer.
 119. **Each pause has its own decision version.** An IM decision pins the
      session generation, run, approval version and call. A Slack action also
      proves membership and matches the posted card. Retirement removes
      authority immediately, independently of the remote edit (§5.128).
-120. **A schedule opens a thread exactly at the first receipt.** Each tick
+     Keep approval expiry distinct from a user cancellation.
+120. **A recurring schedule opens a thread at the first receipt.** Each tick
      or manual request has one execution. Only its first part may open a
      thread. Commit the receipt, mapping and visibility together. The owner
      can review pending approvals before publication. A site pause retires
      those approvals and withholds outstanding proactive work across resume.
-     In-flight requests still need reconciliation (§5.129).
+     In-flight requests still need reconciliation (§5.129). A one-time
+     follow-up stays in its original thread generation. Rescheduling can
+     withdraw only an unclaimed start and preserves the creation request ID.
+     A connection revision invalidates pending checks. The clock expires
+     queued checks 15 minutes after the due time, even offline. This limit
+     applies only to starting the run.
 121. **IM tasks answer to the original run.** Check the installation's task
      grants, parent generation and destination again on execution, retry,
      approval and wake. Group results by parent run. Only that parent's
-     wake can post, and only to a verified thread (§5.130).
+     wake can post, and only to a verified thread (§5.130). Keep a scheduled
+     result pending through recoverable delivery failures. Release it after
+     all fragments have receipts. Abandonment or revoked access cancels it.
 122. **Session tools direct only visible, local children.** Reads stay with
      the same owner and mode, and for IM the same installation and place.
      Send and stop require a direct creation edge, matching generation,

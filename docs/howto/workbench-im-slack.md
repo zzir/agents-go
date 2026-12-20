@@ -9,7 +9,8 @@ request deletion.
 ## Install the Slack app
 
 1. Open **IM → Agents → New agent**. Enter a name (up to 35 characters) and a
-   description (up to 300). Select **Generate manifest → Copy JSON**.
+   description (up to 300). Select any required file options before choosing
+   **Generate manifest → Copy JSON**. Both options start off.
 2. Open [Your Apps](https://api.slack.com/apps), choose **Create New App →
    From a manifest**, select the intended workspace, paste the JSON and review
    the requested permissions. If Slack rejects the generated username, adjust
@@ -40,7 +41,8 @@ check or copy the workspace, app and bot user IDs. To rotate a token, open
 Use a new connection for a different Slack workspace or bot. Saving an
 existing connection invalidates the previous configuration version. Finish
 or resolve outstanding work first. Even a description edit can interrupt
-work in progress.
+work in progress. Saving changes skips pending one-time follow-ups. Create
+them again from their original threads after the connection is ready.
 
 - Send a DM from an allowed member. To continue, reply in the same thread.
   Each new top-level message starts another topic. Look for the privacy
@@ -53,7 +55,9 @@ work in progress.
 - Try stopping a long task. Slack shows a native stop control while processing
   when [agent sessions](https://docs.slack.dev/ai/agent-sessions/) are available
   and the app subscribes to `agent_session_stopped`. Check the thread for a
-  fallback button if native status is unavailable.
+  fallback button if native status is unavailable. Queued public work and
+  outgoing replies can keep a thread processing. A suspended thread may
+  need an approval or a delivery check in the workbench.
 
 ## Send a long answer as a file
 
@@ -67,11 +71,15 @@ An ordinary DM or channel mention still receives up to four messages.
 If splitting would cut off the answer, the bot can share the **entire**
 answer as a Markdown file up to 1 MiB with a short preview. Everyone in
 the conversation can read it. Scheduled results, relay requests, approvals
-and errors continue to use text. Without permission, or after an upload
-known to have failed before sharing, check **Deliveries** for the fallback
-reason. If the share is uncertain, inspect the original thread. The
-workbench can verify a matching message timestamp or abandon the delivery.
-It will not retry an uncertain share.
+and errors continue to use text. In **Deliveries**, look for **Text fallback**
+and its reason if file replies are off, the reply exceeds the limit, the
+grant is missing or an upload fails before sharing.
+
+If the share is uncertain, inspect the original thread. Enter the Slack
+timestamp of the file share and select **Mark as posted**. The workbench
+checks the sending bot, file ID and thread against Slack history. A matching
+filename or another member sharing the file is insufficient. An uncertain
+share cannot be resent. Use **Abandon** to close it without confirmation.
 
 ## Read a Slack image
 
@@ -91,6 +99,11 @@ It will not retry an uncertain share.
    and 8,000 pixels per side. Check **Sources and deliveries** for the
    image status. A successful submission does not guarantee correct
    interpretation.
+
+In a DM, the workbench waits for a confirmed privacy notice covering the
+current provider before sending the image. If you enabled images in an
+existing DM or changed the provider, the next image can trigger a fresh
+notice. Check **IM → Agents → Verify** if the notice is still unconfirmed.
 
 The provider may retain the image. Extracted text can appear in channel
 replies, history and memory. Avoid sensitive screenshots. The workbench
@@ -129,6 +142,8 @@ request that needs approval. The card in the thread offers **Approve** and
 summary gives too little detail, ask the workbench owner to review it in
 the session. Sensitive proposals can require workbench review. Once the
 decision is recorded or expires, the old buttons lose their authority.
+Look for **Approval expired** in **Sources and deliveries** if the review
+window closed before anyone acted.
 
 ## Let one app ask another
 
@@ -146,6 +161,8 @@ Relays require Slack to send an [app mention](https://docs.slack.dev/concepts/ag
 Plain references, quoted requests, code and DMs do not start a relay.
 The default limit is six handoffs per thread after a human mention.
 Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to turn off relays.
+Stopping a relay closes the current chain. Only the app handling the stop
+can acknowledge it. A new member mention can start another chain.
 
 ## Schedule a Slack message
 
@@ -176,16 +193,19 @@ Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to
 In **Scheduled**, search or filter by agent and enabled state. The last run
 shows what happened even if the schedule is now disabled. Select a schedule
 name to open **Run history**. Its status filter applies to the current page.
-Use **Back to schedules** to return to your place in the list. Before the first post, the connection
-owner can open **Scheduled approvals → Review** from either IM tab.
-The first confirmed fragment starts a Slack thread and
+Use **Back to schedules** to return to your place in the list. Before the
+first post, the connection owner can open **Scheduled approvals → Review**
+from either IM tab. The first confirmed fragment starts a Slack thread and
 makes the conversation visible. Further fragments go to that thread.
 **Posted** means all fragments have receipts. If the local receipt write
 fails, the workbench retries that write. A send still unresolved after a
-minute moves to **Unknown** on the next queue heartbeat. If the first receipt is
-missing, the connector checks [channel or DM history](https://docs.slack.dev/reference/methods/conversations.history/)
-for the app's delivery reference. Open **Verify** on the connection to resolve any
-remaining uncertainty. Otherwise, use **Deliveries** to review recent posts. A matching message body alone cannot prove delivery.
+minute shows **Verify delivery** on the next queue heartbeat. If the first
+receipt is missing, the connector checks [channel or DM history](https://docs.slack.dev/reference/methods/conversations.history/)
+for the app's delivery reference. Open **Verify** on the connection to resolve
+any remaining uncertainty. For a missing opening receipt, enter the exact
+Slack timestamp and select **Mark as posted**. The workbench links the thread
+only if Slack confirms the app, destination and delivery reference. Identical
+message text alone cannot prove delivery.
 Unpublished conversations expire seven days after resolution.
 
 Editing or disabling a schedule cancels queued starts. Work already running
@@ -206,19 +226,28 @@ Schedule a future minute within 30 days. If daylight saving time repeats
 that minute, choose the UTC offset. The agent checks the conversation again
 at run time. Only the original thread can receive the result.
 
-Find **Once** entries under **Scheduled** to edit, cancel or review them.
-After launch, open the thread to stop the run or handle a tool approval
-in the workbench. Follow-ups cannot start a relay. The clock checks each
-minute and on restart. A busy thread or a temporary outage can delay the
-start by up to 15 minutes. Check **Run history** if the window expires,
-access changes, the parent disappears or proactive messages are paused.
+Find **Once** entries under **Scheduled**. Until the agent starts, you can
+edit or cancel a check. For a queued check, choose **… → Reschedule follow-up**.
+You can move it to a future minute during a temporary disconnect if the
+connection and thread are unchanged. If the agent starts before you save,
+open the original thread to stop it or review a tool call in the workbench.
+Follow-ups cannot start a relay.
+
+The clock checks on restart and every minute, even while Slack is offline.
+It skips a check that could not start within 15 minutes of its due time.
+The window does not interrupt a running check or its approval. Check
+**Run history** for skipped checks after a connection edit, a loss of
+access, deletion of the original thread or a site-wide pause.
 
 ## Manage conversations and delivery
 
 Choose an agent with memory tools enabled. Start without a workspace. If
 you need files, bind a dedicated workspace and review each proposed change
-or command. Existing threads retain their workspace. Share only team MCP
-servers whose tools and data are appropriate for every allowed member.
+or command. Existing threads retain their workspace. Under **Team MCP
+servers**, select a connected server and review **Available in IM** and
+**Excluded from IM**. The workbench filters Slack actions by tool name.
+Share only servers whose tools and data are appropriate for every allowed
+member.
 
 In an IM conversation a new workbench turn replies locally. Its contents
 can still inform a later Slack response. To affect a live Slack answer,
@@ -263,8 +292,10 @@ another run.
 Review child tool calls and paused workflow steps in the workbench.
 Background agents cannot hand work off again or use the owner's personal
 memory. A result returns to its original request. Workbench requests stay
-local, and Slack replies stay in the original thread. Scheduled results
-wait for confirmed delivery of the opening message and all its parts.
+local, and Slack replies stay in the original thread. For schedules and
+one-time follow-ups, background results wait for receipts for every part
+of the parent reply. A failed delivery keeps the result pending while you
+retry. Abandoning the delivery or revoking access cancels the waiting result.
 A silent or stopped request cannot start a new thread.
 
 ## Let an agent manage local sessions

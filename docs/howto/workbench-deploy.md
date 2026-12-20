@@ -178,7 +178,10 @@ Tables are created automatically on startup:
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
 | `im_approvals`, `im_relays` | One-use card references and shared per-thread relay limits |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
-| `im_schedules`, `im_schedule_runs` | Scheduled destinations, brief snapshots and execution outcomes |
+| `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and the original thread and due time for each follow-up |
+| `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply digests, Slack file IDs, sharing stages and text fallback reasons |
+| `im_image_bindings`, `im_image_disclosures` | Verified primary model and provider revision, and the DM notices that cover that revision |
+| `im_image_inputs` | Temporary Slack file references and image processing status. The workbench keeps the image bytes in memory. |
 | `session_orders` | Pending local instructions and the source session and generation |
 | `memories` | Global, personal, agent, session and IM location memory files |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
@@ -200,14 +203,22 @@ Tables are created automatically on startup:
 | `auth_tokens`       | Session tokens and personal access tokens (hashes only)                             |
 | `triggers`          | Cron and webhook starts filed on a session (see [Workflows](../reference/protocol.md#workflows--apiv1workflows)) |
 
-The Slack schema needs a fresh database when coming from a pre-IM build.
-Keep your previous database and its encryption key available for rollback.
+Upgrading from v0.6.0 requires a fresh database on both SQLite and
+PostgreSQL. Its `sessions` table lacks the IM origin and binding fields.
+Back up the old database and keep the matching application version and
+encryption key for rollback. Stop the old server before starting the new
+one with a different database path or DSN. To roll back, stop the new
+server before reopening the old database with the original version.
+Startup creates missing tables and indexes, including the file and image
+tables. Connections that predate these features have both options off.
+After a restart, review **IM → Agents → Verify** before retrying interrupted sends.
 Run one server per database. A second instance can mistake live sends for
 interrupted deliveries.
 
 There is no migration mechanism yet
 ([decisions §5.59](../explanation/decisions.md#559-a-schema-change-recreates-the-database)):
-a release that changes the schema refuses an older database at startup
+a release that requires a different shape for an existing table or index
+refuses an incompatible database at startup
 ([invariant 25](../explanation/workbench-invariants.md)) and the database must
 be recreated. Before upgrading across one, export what you need — workspace
 files with `GET /api/v1/workspaces/:id/export`, memories with

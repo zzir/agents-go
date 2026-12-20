@@ -2796,3 +2796,49 @@ receive an earlier task's result.
 **Cost accepted.** Local instructions wait behind active turns and approvals.
 A derived session cannot delegate to another session through these tools.
 Use a background task when the caller needs a result automatically.
+
+### 5.131 Pin one-time checks to the original thread
+
+**Decision.** Keep the trigger clock and execution history. Store the
+original thread, session generation and installation revision alongside the
+schedule. A check has one fire key and a 15-minute window to start. Once
+claimed, it follows the same approval and cancellation rules as a live turn.
+
+**Rejected.** Starting a new conversation on each tick loses the original
+audience. Reusing an execution ID after rescheduling lets a connector start
+an obsolete snapshot.
+
+The clock can fire while a previous answer is awaiting delivery. Editing
+an unclaimed check replaces its queued snapshot under the schedule lock. A
+connector holding the old execution ID cannot start the new check early.
+The clock expires waiting checks even while the Slack socket is offline.
+
+**Cost accepted.** An installation edit can change the agent, audience or
+tools. The owner must schedule a fresh check after that change. There is
+no automatic retargeting and no fallback to a new top-level message.
+
+See [workbench invariants 117 and 120](workbench-invariants.md).
+
+### 5.132 Verify each direction of a Slack file transfer
+
+**Decision.** A direct image input belongs to one request. Keep a temporary
+file reference across approval pauses and fetch it again under the original
+authority. Confirm a DM disclosure for the selected provider revision before
+releasing any image to the model. A previous plain-text notice cannot
+establish which provider the disclosure covered.
+
+A long reply can travel as a Markdown file. Slack can confirm a
+share without returning a message timestamp. Keep the file ID and delivery
+stage to verify an uncertain share in the same thread and to exclude its
+preview from future context. Fall back to text only while it is certain that
+the file was never shared.
+
+**Rejected.** Archiving the image with other attachments would make it
+available beyond the original request. Retrying an ambiguous share as a
+text reply could publish the same answer twice.
+
+**Cost accepted.** A person may see another disclosure after an upgrade.
+An uncertain share can hold later replies for review. This avoids sending
+both the file and a second copy of its contents.
+
+See [workbench invariants 114 and 117](workbench-invariants.md).

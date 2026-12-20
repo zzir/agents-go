@@ -1160,8 +1160,10 @@ Generate a credential-free manifest with `POST /manifest` or
 An IM session has `origin: "im"`, a fixed account, place and binding. Only
 the owner can load `GET /sessions/{id}` under this prefix to recover the
 thread, run history, injections and delivery states. Refresh after reconnect
-and on `im.changed`. Session deletion leaves location memory intact.
-Detached histories allow reading and deletion.
+and on `im.changed`. An account-level event can arrive without a session
+ID, including when the Slack connection changes state. Refresh the
+installation and its schedules in that case. Session deletion leaves
+location memory intact. Detached histories allow reading and deletion.
 
 Use `intent: "local"` when starting a workbench turn. To join a public run
 send `intent: "slack"` with the exact active run ID and the steer queue.
@@ -1173,7 +1175,11 @@ can have multiple outstanding parts. Resolve a failed or unknown part by
 posting its version and action to `/accounts/{id}/deliveries/{message_id}`.
 Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
 the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
-decision invalidates the version.
+decision invalidates the version. For an unknown opening post the server
+checks the exact timestamp in the original conversation, the installation's
+identity and the delivery reference. A timestamp alone cannot bind a new
+thread. If Slack omits the reference, leave the post open for review,
+abandon it or explicitly accept the risk of a duplicate on retry.
 
 Set `file_replies` on an IM account and its manifest draft to opt into
 Markdown delivery for answers that would otherwise be truncated. The
@@ -1195,6 +1201,9 @@ Both file features default to off. When enabling image reading, submit
 and tests the primary model using a generated image. The returned
 `vision_verified` flag is read-only. Unrelated edits can reuse the current
 binding. A changed primary model or provider revision requires verification.
+Before sending a DM image, the connector requires a confirmed privacy
+notice covering that provider revision. An older notice that lacks this
+record can prompt one more disclosure on the next eligible image.
 
 A direct Slack run can carry `image_status` of `pending`, `sent`,
 `disabled`, `unsupported`, `unavailable`, `oversized`, `multiple`,
@@ -1236,11 +1245,20 @@ For a one-time thread check, send `account_id`, `session_id`, `session_gen`,
 `time_zone` and a fresh UUID `request_id`. Reuse the request ID after an
 uncertain create. The owner may also set `silent`. Omit cron, deadline,
 relay and destination fields. The original thread is fixed by the server.
-Only an unclaimed check can be rescheduled. DELETE cancels a pending check
-and preserves its history. Manual fire is unavailable. A claimed check has
+Only an unclaimed check can be rescheduled. A successful edit of a queued
+check withdraws its snapshot. The next due time gets a fresh execution ID.
+If a claim wins the race, refresh the history before taking further action.
+DELETE cancels a pending check and preserves its history. Manual fire
+is unavailable. A claimed check has
 `fire_key: "once"` and its run uses `source: "followup"` with
 `destination: "thread"`. It uses the existing conversation and never
 injects the request into another run.
+
+The schedule list includes `last_run_status`, `last_run_at` and, when
+available, `last_run_reason`. A connection revision can invalidate a future
+check (`configuration changed`). A queued check that misses its 15-minute
+start window becomes `skipped` even when the bot is disconnected. Create
+a new check from the original thread to try again.
 
 `POST /{id}/fire` takes `version` and a caller-generated UUID in
 `request_id`. Reuse the ID when retrying the same request. The response
