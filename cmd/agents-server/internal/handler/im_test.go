@@ -195,7 +195,17 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 		len(h.Runs) != 1 || h.Runs[0].Original != run.Original || len(h.Deliveries) != 1 || h.Deliveries[0].Status != "unknown" {
 		t.Fatal("history", body)
 	}
-	path := "/accounts/" + a.ID + "/deliveries/" + post.ID
+	if h.Deliveries[0].DM || h.Deliveries[0].TargetName != "" {
+		t.Fatal("session history already includes the place", body)
+	}
+	deliveries := "/accounts/" + a.ID + "/deliveries"
+	imCall(t, foreign, http.MethodGet, deliveries, "", 404)
+	list := imCall(t, owner, http.MethodGet, deliveries, "", 200)
+	var rows []store.IMOutbound
+	if err := json.Unmarshal([]byte(list), &rows); err != nil || len(rows) != 1 || !rows[0].DM || rows[0].TargetName != place.Name || rows[0].ChannelID != place.ChannelID {
+		t.Fatal("missing delivery destination", list, err)
+	}
+	path := deliveries + "/" + post.ID
 	decision := fmt.Sprintf(`{"action":"posted","posted_ts":"2.000001","version":%d}`, h.Deliveries[0].Version)
 	imCall(t, foreign, http.MethodPost, path, decision, 404)
 	imCall(t, owner, http.MethodPost, path, strings.Replace(decision, "2.000001", "abc", 1), 400)

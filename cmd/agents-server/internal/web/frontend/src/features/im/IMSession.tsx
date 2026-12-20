@@ -1,14 +1,17 @@
-import { useId, useMemo, useState } from 'react';
-import { Button, Link } from '@primer/react';
-import { ChevronDownIcon, ChevronUpIcon, InfoIcon } from '@primer/octicons-react';
+import { useMemo, useState } from 'react';
+import { Button, Dialog, Link, Stack } from '@primer/react';
+import { ChevronRightIcon, HistoryIcon, InfoIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
-import { slackPlace, type IMHistory } from '@/lib/im';
+import { slackPlace, type IMHistory, type IMRun } from '@/lib/im';
 import { formatTime } from '@/lib/time';
 import { IMStatusLabel } from './IMControls';
+import { IMMetadata } from './IMMetadata';
 import { IMReceipt } from './IMDeliveries';
+import { IMRunStatus } from './IMRunStatus';
 import './im.css';
+import './imSession.css';
 
 export function useIMHistory(id: string | null) {
   const { data, error, reload } = useApi(async () => id ? { id, history: await api.im.history(id) } : null,
@@ -23,6 +26,10 @@ const sources: Record<string, string> = {
 };
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
 
+function route(r: IMRun) {
+  return [sources[r.source || ''] || r.source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
+}
+
 function RunHistory({ history }: { history: IMHistory }) {
   const byRun = useMemo(() => {
     const groups = new Map<string, NonNullable<IMHistory['deliveries']>>();
@@ -35,29 +42,61 @@ function RunHistory({ history }: { history: IMHistory }) {
     return groups;
   }, [history]);
   return (
-    <div className="im-runs">
-      {history.conversation?.thread_ts && <span>Slack thread · {history.conversation.thread_ts}</span>}
-      {history.runs?.map(r => (
-        <details key={r.id}>
-          <summary>
-            <strong>{sources[r.source || ''] || r.source}</strong>{r.initiator && ' · ' + r.initiator} → {targets[r.destination || ''] || r.destination} · {r.status}
-            {r.created_at && <time dateTime={r.created_at}> · {formatTime(r.created_at, 'long')}</time>}
-          </summary>
-          <div>Run <code>{r.id}</code>{r.pause ? ' · pauses ' + r.pause : ''}</div>
-          {r.sender_id && <div>Sending connection <code>{r.sender_id}</code></div>}
-          {r.parent_id && <div>Parent run <code>{r.parent_id}</code></div>}
-          {r.generation && <div>Relay request <code>{r.generation}</code></div>}
-          {r.schedule_run_id && <div>Scheduled execution <code>{r.schedule_run_id}</code></div>}
-          <div className="im-original">{r.original}</div>
-          {r.injections?.map(i => (
-            <div key={i.id}>Workbench · {i.initiator} · {i.queue} requested<div className="im-original">{i.original}</div></div>
-          ))}
-          {byRun.get(r.id!)?.map(m => <IMReceipt key={m.id} message={m} />)}
-          {(r.destination === 'thread' || r.destination === 'root') && !byRun.has(r.id!) && <span>No delivery recorded.</span>}
-        </details>
-      ))}
+    <Stack gap="normal">
+      <IMMetadata fields={[
+        ['Channel ID', history.place?.channel_id, 'id'],
+        ['Member ID', history.place?.user_id, 'id'],
+        ['Slack thread', history.conversation?.thread_ts, 'code'],
+      ]} />
+      {!!history.runs?.length && <div className="Box im-runs">
+        {history.runs.map(r => {
+          const posts = byRun.get(r.id!);
+          const unknown = posts?.some(p => p.status === 'unknown');
+          const failed = posts?.some(p => p.status === 'failed');
+          return (
+            <details key={r.id}>
+              <summary>
+                <ChevronRightIcon />
+                <span className="im-main">
+                  <strong>{route(r)}</strong>
+                  <span className="im-caption">
+                    {r.created_at && <time dateTime={r.created_at}>{formatTime(r.created_at, 'long')}</time>}
+                    {unknown && <span className="im-status-attention">Verify delivery</span>}
+                    {failed && <span className="im-error">Delivery failed</span>}
+                  </span>
+                </span>
+                <IMRunStatus status={r.status} />
+              </summary>
+              <div className="im-source-detail">
+                {posts?.map(m => <IMReceipt key={m.id} message={m} />)}
+                {(r.destination === 'thread' || r.destination === 'root') && !posts && <span className="im-caption">No delivery recorded.</span>}
+                <IMMetadata fields={[
+                  ['Run', r.id, 'id'],
+                  [r.source === 'schedule' ? 'Recipient' : 'Initiator', r.initiator, 'id'],
+                  ['Sending connection', r.sender_id, 'id'],
+                  ['Parent run', r.parent_id, 'id'],
+                  [r.source === 'peer' ? 'Relay request' : 'Request timestamp', r.generation, 'code'],
+                  ['Scheduled execution', r.schedule_run_id, 'id'],
+                  ['Pauses', r.pause || undefined],
+                ]} />
+                {r.original && <details>
+                  <summary>{r.source === 'schedule' ? 'Original brief' : 'Original message'}</summary>
+                  <div className="im-original">{r.original}</div>
+                </details>}
+                {r.injections?.map(i => (
+                  <details key={i.id}>
+                    <summary>Workbench · {i.initiator} · {i.queue} requested</summary>
+                    <div className="im-original">{i.original}</div>
+                  </details>
+                ))}
+              </div>
+            </details>
+          );
+        })}
+      </div>}
       {byRun.get('')?.map(m => <IMReceipt key={m.id} message={m} />)}
-    </div>
+      {!history.runs?.length && !history.deliveries?.length && <p className="im-caption">No runs or deliveries yet.</p>}
+    </Stack>
   );
 }
 
@@ -71,7 +110,7 @@ export function IMReplyNotice({ derived, joining }: { derived: boolean; joining:
       <InfoIcon size={14} />
       {joining ? 'Join Slack reply sends guidance to the agent answering in Slack.'
         : derived ? 'Replies stay in this workbench conversation.'
-          : 'New workbench replies stay here. Future Slack replies may use this conversation.'}
+          : 'New replies stay here. Future Slack replies may use this history and shared chat memory.'}
     </div>
   );
 }
@@ -80,38 +119,53 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const historyId = useId();
   const { data } = useApi(api.im.overview, [], 'im:accounts');
   if (detached) return <div className="im-banner im-banner-attention">Slack · Read-only history. This connection has been deleted.</div>;
   const account = data?.accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
+  const place = slackPlace(history?.place) || 'Shared conversation';
   const gap = history?.conversation?.gap;
   const unknown = history?.deliveries?.some(d => d.status === 'unknown');
-  const attention = error || pending || approvalExpires || gap || unknown || account?.status === 'error' || account?.status === 'disabled';
+  const failed = history?.deliveries?.some(d => d.status === 'failed');
+  // History is newest first. An old failed run stays in the timeline, while
+  // unresolved deliveries need attention regardless of the age of the run.
+  const latest = history?.runs?.[0];
+  const awaiting = pending || latest?.status === 'paused';
+  const interrupted = latest?.status === 'interrupted' || latest?.status === 'failed';
+  const expired = latest?.status === 'expired';
+  const attention = error || awaiting || approvalExpires || gap || unknown || failed || interrupted || expired
+    || account?.status === 'error' || account?.status === 'disabled';
   return (
     <div className={attention ? 'im-banner im-banner-attention' : 'im-banner'}>
       <div className="im-line">
-        <div className="im-title">
-          <strong>Slack · <bdi>{slackPlace(history?.place) || 'Shared conversation'}</bdi></strong>
-          {account?.name && <bdi>{account.name}</bdi>}
-          {account?.status !== 'connected' && <IMStatusLabel status={account?.status} />}
-        </div>
+        <strong className="im-place">Slack · <bdi>{place}</bdi></strong>
+        {account?.status !== 'connected' && <IMStatusLabel status={account?.status} />}
         <div className="im-actions">
           {onStop && <Button size="small" variant="danger" onClick={onStop}>Stop run</Button>}
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
-            : history && <Button size="small" variant="invisible" aria-controls={historyId} aria-expanded={expanded}
-              trailingVisual={expanded ? ChevronUpIcon : ChevronDownIcon} onClick={() => setExpanded(!expanded)}>Sources and deliveries</Button>}
+            : history && <Button size="small" variant="invisible" aria-haspopup="dialog"
+              leadingVisual={HistoryIcon} onClick={() => setExpanded(true)}>Sources and deliveries</Button>}
         </div>
       </div>
       {scheduled ? <div>Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>
         : task ? <div>Background task. Results go back to the conversation that started it.</div>
         : derived && <div>Workbench only. This conversation keeps the same Slack permissions and chat memory. {derivedFrom && <DerivedSource id={derivedFrom} />}</div>}
-      {approvalExpires ? <div>Approval expires <time dateTime={approvalExpires}>{new Date(approvalExpires).toLocaleString()}</time>.</div>
-        : pending && <div>Awaiting approval.</div>}
-      {gap && <div>Some earlier Slack messages could not be read.</div>}
-      {unknown && <div>Slack delivery unconfirmed. <Link href={viewHash(null, null, 'im')}>Verify in IM</Link></div>}
-      <div id={historyId} hidden={!expanded}>
-        {expanded && history && !error && <RunHistory history={history} />}
+      <div role="status">
+        {latest && (latest.status === 'running' || latest.status === 'paused') && <div>{route(latest)}</div>}
+        {approvalExpires ? <div>Approval expires <time dateTime={approvalExpires}>{formatTime(approvalExpires, 'long')}</time>.</div>
+          : awaiting ? <div>Awaiting approval.</div> : expired && <div>Approval expired.</div>}
+        {gap && <div>Some earlier Slack messages could not be read.</div>}
+        {interrupted && <div>Last run {latest.status}. Check for side effects before retrying.</div>}
+        {(unknown || failed) && <div>
+          {unknown && 'Slack delivery unconfirmed. '}{failed && 'Slack delivery failed. '}
+          <Link href={viewHash(null, null, 'im')}>{unknown ? 'Verify in IM' : 'Review in IM'}</Link>
+        </div>}
       </div>
+      {expanded && history && !error && (
+        <Dialog title="Sources and deliveries" subtitle={[account?.name, place].filter(Boolean).join(' · ')}
+          width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>
+          <RunHistory history={history} />
+        </Dialog>
+      )}
     </div>
   );
 }

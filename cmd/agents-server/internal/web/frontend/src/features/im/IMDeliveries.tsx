@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { Button, Link, RelativeTime, TextInput, useConfirm } from '@primer/react';
+import { Button, TextInput, useConfirm } from '@primer/react';
 import { MailIcon } from '@primer/octicons-react';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { LoadError } from '@/components/LoadError';
-import { IMEmpty, IMRecordHeader, IMStatusLabel } from './IMControls';
+import { slackPlace } from '@/lib/im';
+import { formatTime } from '@/lib/time';
+import { IMEmpty, IMRecordHeader } from './IMControls';
+import { IMMetadata } from './IMMetadata';
+import { IMRecord } from './IMRecord';
+import { IMRunStatus } from './IMRunStatus';
 import { Loading } from '@/components/Loading';
 
 type Delivery = ApiSchemas['store.IMOutbound'];
@@ -42,22 +47,35 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
     }
   };
   return (
-    <div className="im-actions">
-      {uncertain && <>
-        <TextInput size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
-        <Button size="small" disabled={busy || !postedTS.trim()} onClick={() => void resolve('posted')}>Mark as posted</Button>
-      </>}
-      <Button size="small" disabled={busy || !mayRetry} title={mayRetry ? undefined : 'Enable and verify the connection to retry'} onClick={() => void resolve('retry')}>Retry</Button>
-      <Button size="small" variant="danger" disabled={busy} onClick={() => void resolve('abandon')}>Abandon</Button>
+    <div className="im-resolution">
+      {uncertain && <p className="im-caption">Check Slack first. A retry could post a duplicate. To confirm delivery, enter the timestamp of this exact message.</p>}
+      <div className="im-actions">
+        {uncertain && <>
+          <TextInput size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
+          <Button size="small" disabled={busy || !postedTS.trim()} onClick={() => void resolve('posted')}>Mark as posted</Button>
+        </>}
+        <Button size="small" disabled={busy || !mayRetry} title={mayRetry ? undefined : 'Enable and verify the connection to retry'} onClick={() => void resolve('retry')}>Retry</Button>
+        <Button size="small" variant="danger" disabled={busy} onClick={() => void resolve('abandon')}>Abandon</Button>
+      </div>
     </div>
   );
+}
+
+const kinds: Record<string, string> = {
+  approval: 'Approval request', disclosure: 'Privacy notice', reply: 'Reply', stop: 'Stop control',
+  denied: 'Access denied', refusal: 'Request declined',
+};
+
+function kind(m: Delivery) {
+  const name = m.root ? 'Scheduled post' : kinds[m.kind || ''] || m.kind || 'Message';
+  return name + (m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : '');
 }
 
 export function IMReceipt({ message: m }: { message: Delivery }) {
   return (
     <div className="im-caption">
-      <IMStatusLabel status={m.status} />
-      {m.kind} {m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : ''}
+      <IMRunStatus status={m.status} />
+      {kind(m)}
       {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
       {m.posted_ts && <code>{m.posted_ts}</code>}
       {m.error && <span className={m.status === 'unknown' || m.status === 'failed' ? 'im-error' : undefined}>{m.error}</span>}
@@ -72,7 +90,7 @@ export function IMDeliveries({ account, openSession, onBack }: {
   const mayRetry = !!account.enabled && !!account.verified;
   const { data, error, loading, reload } = useApi(() => api.im.deliveries(id), [id], 'im:deliveries:' + id);
   const [filter, setFilter] = useState('');
-  const records = data || [];
+  const records = (data || []).filter(m => m.account_id === id);
   const messages = records.filter(m => !filter || m.status === filter);
   return (
     <>
@@ -88,31 +106,25 @@ export function IMDeliveries({ account, openSession, onBack }: {
       )}
       {!!messages.length && <div className="Box">
         {messages.map(m => (
-          <div key={m.id} className="Box-row im-account">
-            <div className="im-line im-record">
-              <div className="im-main">
-                <div className="im-title">
-                  <IMStatusLabel status={m.status} />
-                  <strong>{m.kind}{m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : ''}</strong>
-                </div>
-                <div className="im-caption">
-                  {m.channel_id}
-                  {m.created_at && <RelativeTime datetime={m.created_at} />}
-                  {!!m.attempts && m.attempts > 1 && <span>· {m.attempts} attempts</span>}
-                </div>
-              </div>
-              {m.session_id && <Link as="button" type="button" onClick={() => openSession(m.session_id!)}>Open conversation</Link>}
-            </div>
-            {m.error && <p className="im-error">{m.error}</p>}
-            <details className="im-run-detail">
-              <summary>Delivery details</summary>
-              <div>Delivery <code>{m.id}</code> · Attempts {m.attempts || 0}</div>
-              {m.thread_ts && <div>Slack thread <code>{m.thread_ts}</code></div>}
-              {m.posted_ts && <div>Slack timestamp <code>{m.posted_ts}</code></div>}
-              {m.generation && <div>Relay request <code>{m.generation}</code></div>}
-            </details>
-            <DeliveryActions key={m.version} accountId={id} mayRetry={mayRetry} message={m} />
-          </div>
+          <IMRecord key={m.id} title={kind(m)} status={m.status} timestamp={m.created_at}
+            caption={<>
+              <bdi title={m.channel_id}>{slackPlace({ name: m.target_name, channel_id: m.channel_id, dm: m.dm })}</bdi>
+              {!!m.attempts && m.attempts > 1 && <span>· {m.attempts} attempts</span>}
+            </>}
+            onOpen={m.session_id ? () => openSession(m.session_id!) : undefined}
+            notice={<>
+              {m.error && (m.status === 'failed' || m.status === 'unknown') && <p className="im-error">{m.error}</p>}
+              <DeliveryActions key={m.version} accountId={id} mayRetry={mayRetry} message={m} />
+            </>}>
+            <IMMetadata fields={[
+              ['Delivery ID', m.id, 'id'], ['Run ID', m.run_id, 'id'], ['Execution ID', m.schedule_run_id, 'id'],
+              ['Channel ID', m.channel_id, 'id'], ['Slack thread', m.thread_ts, 'code'], ['Slack timestamp', m.posted_ts, 'code'],
+              ['Request timestamp', m.generation, 'code'], ['Attempts', m.attempts || 0],
+              ['Note', m.status !== 'failed' && m.status !== 'unknown' ? m.error : undefined],
+              ['Created', m.created_at && formatTime(m.created_at, 'long')],
+              ['Updated', m.updated_at && formatTime(m.updated_at, 'long')],
+            ]} />
+          </IMRecord>
         ))}
       </div>}
     </>

@@ -10617,6 +10617,7 @@ export interface components {
             attempts?: number;
             channel_id?: string;
             created_at?: string;
+            dm?: boolean;
             error?: string;
             generation?: string;
             id?: string;
@@ -10633,6 +10634,8 @@ export interface components {
             schedule_run_id?: string;
             session_id?: string;
             status?: string;
+            /** @description Cached place name for account deliveries. Fall back to channel_id when absent. */
+            target_name?: string;
             thread_ts?: string;
             updated_at?: string;
             version?: number;

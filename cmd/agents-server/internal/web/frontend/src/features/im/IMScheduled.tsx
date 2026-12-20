@@ -11,6 +11,8 @@ import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import { IMEmpty, IMMenu, IMPages, IMRecordHeader, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
+import { IMMetadata } from './IMMetadata';
+import { IMRecord } from './IMRecord';
 import { IMRunStatus } from './IMRunStatus';
 import { IMScheduleForm } from './IMScheduleForm';
 import { useIMHistory } from './IMSession';
@@ -94,37 +96,28 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
         )}
         {!!visible.length && <div className="Box">
           {visible.map(r => (
-            <div key={r.id} className="Box-row im-account">
-              <div className="im-line im-record">
-                <div className="im-main">
-                  <div className="im-title">
-                    <IMStatusLabel status={r.status}>{r.status === 'unknown' ? 'Verify delivery' : null}</IMStatusLabel>
-                    <strong>{r.manual ? 'Manual' : 'Scheduled'}</strong>
-                  </div>
-                  <div className="im-caption">
-                    <bdi title={destination(r)}>{destination(r, true)}</bdi>
-                    {r.due_at && <RelativeTime datetime={r.due_at} />}
-                  </div>
-                </div>
-                <div className="im-actions">
-                  {r.session_id && <Link as="button" type="button" onClick={() => openSession(r.session_id!)}>
-                    {r.status === 'paused' ? 'Review approval' : 'Open conversation'}
-                  </Link>}
-                  {r.run_id && r.session_id && r.status !== 'silent' && <Button size="small" aria-expanded={reviewing === r.id}
-                    onClick={() => setReviewing(reviewing === r.id ? '' : r.id!)}>Deliveries</Button>}
-                </div>
-              </div>
-              {r.reason && <p className="im-caption">{r.reason}</p>}
-              <details className="im-run-detail">
-                <summary>Execution details</summary>
-                <div>Execution {r.id}{r.run_id && ' · Run ' + r.run_id}</div>
-                <div>{destination(r)}{r.thread_ts && ' · Slack thread ' + r.thread_ts}</div>
-                <div>Schedule v{r.schedule_version} · Connection v{r.version}{r.silent && ' · Skip empty reports'}{r.allow_relay && ' · Relays allowed'}</div>
-                {r.deadline && <div>Deadline {formatTime(r.deadline)}</div>}
-                <div className="im-original">{r.brief}</div>
-              </details>
-              {reviewing === r.id && <div className="im-run-deliveries"><RunDeliveries run={r} account={account} /></div>}
-            </div>
+            <IMRecord key={r.id} title={r.manual ? 'Manual run' : 'Scheduled run'} status={r.status}
+              timestamp={r.due_at || r.created_at} caption={<bdi title={destination(r)}>{destination(r, true)}</bdi>}
+              onOpen={r.session_id ? () => openSession(r.session_id!) : undefined} review={r.status === 'paused'}
+              actions={r.run_id && r.session_id && r.status !== 'silent' && <Button size="small"
+                variant={r.status === 'unknown' || r.status === 'failed' ? 'default' : 'invisible'}
+                aria-expanded={reviewing === r.id} onClick={() => setReviewing(reviewing === r.id ? '' : r.id!)}>
+                Deliveries
+              </Button>}
+              notice={<>
+                {r.reason && <p className={r.status === 'failed' ? 'im-error' : 'im-caption'}>{r.reason}</p>}
+                {reviewing === r.id && <div className="im-run-deliveries"><RunDeliveries run={r} account={account} /></div>}
+              </>}>
+              <IMMetadata fields={[
+                ['Execution ID', r.id, 'id'], ['Run ID', r.run_id, 'id'],
+                [r.dm ? 'Member ID' : 'Channel ID', r.dm ? r.user_id : r.channel_id, 'id'],
+                ['Slack thread', r.thread_ts, 'code'], ['Schedule version', r.schedule_version], ['Connection version', r.version],
+                ['Due', r.due_at && formatTime(r.due_at, 'long')], ['Created', r.created_at && formatTime(r.created_at, 'long')],
+                ['Deadline', r.deadline && formatTime(r.deadline, 'long')],
+                ['Skip empty reports', r.silent ? 'Yes' : 'No'], ['Scheduled relays', r.allow_relay ? 'Allowed' : 'Off'],
+              ]} />
+              {r.brief && <div className="im-original">{r.brief}</div>}
+            </IMRecord>
           ))}
         </div>}
         {next && <div className="im-line"><Button size="small" disabled={loading} onClick={() => onPage(next)}>Older runs</Button></div>}

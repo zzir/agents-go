@@ -161,6 +161,11 @@ explicitly join that run. To work privately, fork the session first. The
 copy uses ordinary permissions and starts without the Slack workspace.
 Review pending tool calls in the original session.
 
+Open **Sources and deliveries** to see where each run started and where its
+reply went. Expand a run for its original request, workbench guidance and
+Slack receipts. In **IM → Agents → Deliveries**, select a row to see its
+timestamps and copy full IDs. The conversation icon opens the matching chat.
+
 If a reply is missing, inspect **IM** for the affected installation. Match
 the account, channel, root and message before confirming the posted timestamp.
 A matching remote reference can clear an unknown send automatically. When

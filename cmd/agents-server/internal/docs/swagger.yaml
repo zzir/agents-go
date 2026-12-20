@@ -2443,6 +2443,8 @@ components:
           type: string
         created_at:
           type: string
+        dm:
+          type: boolean
         error:
           type: string
         generation:
@@ -2474,6 +2476,10 @@ components:
         session_id:
           type: string
         status:
+          type: string
+        target_name:
+          description: Cached place name for account deliveries. Fall back to channel_id
+            when absent.
           type: string
         thread_ts:
           type: string

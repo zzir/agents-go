@@ -203,11 +203,14 @@ func (s *IMStore) History(ctx context.Context, sid string) ([]IMRun, error) {
 // Deliveries keeps actionable items ahead of recent history.
 func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutbound, error) {
 	var rows []IMOutbound
-	q := s.db.NewSelect().Model(&rows).Where("account_id=?", account)
+	q := s.db.NewSelect().Model(&rows).Where("im_outbound.account_id=?", account)
 	if sid != "" {
 		q = q.Where("session_id=?", sid)
 	} else {
-		q = q.Limit(500)
+		// The pair is unique. Notices sent before a place exists still belong in the list.
+		q = q.ColumnExpr("im_outbound.*, p.name AS target_name, p.dm").
+			Join("LEFT JOIN im_places AS p ON p.account_id = im_outbound.account_id AND p.channel_id = im_outbound.channel_id").
+			Limit(500)
 	}
 	err := q.OrderExpr("CASE WHEN status IN ('unknown','failed') THEN 0 ELSE 1 END, created_at DESC").Scan(ctx)
 	return rows, err

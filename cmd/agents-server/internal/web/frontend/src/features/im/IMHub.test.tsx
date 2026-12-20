@@ -17,6 +17,8 @@ vi.mock('@primer/react', () => {
   const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
+    Dialog: ({ children, onClose }: { children: ReactNode; onClose: () => void }) =>
+      <div role="dialog">{children}<button onClick={onClose}>Close</button></div>,
     IconButton: ({ 'aria-label': label, ...props }: ComponentProps<'button'>) => <Button {...props}>{label}</Button>,
     UnderlineNav: Object.assign(({ children }: ComponentProps<'nav'>) => <nav>{children}</nav>, { Item: ({ children, href, counter, 'aria-current': current }: ComponentProps<'a'> & { counter?: number }) =>
       <a href={href} aria-current={current}>{children} {counter}</a> }),
@@ -119,8 +121,9 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
-    { id: 'm', status: 'unknown', version: 4, session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
-    { id: 'f', status: 'failed', version: 2, channel_id: 'C2' },
+    { id: 'm', account_id: 'a', target_name: '#defects', status: 'unknown', version: 4, session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
+    { id: 'f', account_id: 'a', status: 'failed', version: 2, channel_id: 'C2' },
+    { id: 'foreign', account_id: 'b', target_name: 'Private DM', status: 'unknown', version: 5, channel_id: 'C1' },
   ]);
   return opts.method ? new Response(null, { status: 204 }) : Response.json([]);
 };
@@ -159,6 +162,9 @@ const click = (text: string, index = 0) => act(async () => { buttons(text)[index
 const section = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form .disclosure-header')]
   .find(el => el.textContent?.startsWith(text))!;
 const expand = (text: string) => act(async () => { section(text).click(); });
+const expandRecord = (index: number) => act(async () => {
+  host.querySelectorAll<HTMLButtonElement>('.hub-view:not([hidden]) .im-record-summary .disclosure-header')[index].click();
+});
 const checkboxFor = (text: string) => [...host.querySelectorAll<HTMLInputElement>('.im-form input[type=checkbox]')]
   .find(el => el.parentElement?.textContent?.includes(text))!;
 const toggleFor = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form [role=switch]')]
@@ -293,6 +299,26 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Future Slack replies');
   });
 
+  it('keeps delivery and interruption warnings visible with the sources dialog closed', async () => {
+    const history = {
+      conversation: { gap: true }, runs: [{ id: 'r', status: 'interrupted' }],
+      deliveries: [{ id: 'o', run_id: 'r', status: 'unknown' }, { id: 'p', run_id: 'r', status: 'failed' }],
+    };
+    await act(async () => {
+      root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />);
+    });
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    for (const message of ['could not be read', 'Last run interrupted', 'delivery unconfirmed', 'delivery failed']) {
+      expect(host.textContent).toContain(message);
+    }
+    await click('Sources and deliveries');
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('Verify delivery');
+    await click('Close');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    expect(host.textContent).toContain('Verify in IM');
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
   it('separates relay origin, parent, original sender, approval expiry and actual receipt in a thread', async () => {
     const history = {
       place: { name: 'team', channel_id: 'C1' }, conversation: { thread_ts: '1.1' },
@@ -304,7 +330,7 @@ describe('IM account boundaries', () => {
       root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} approvalExpires="2026-01-01T00:00:00Z" />);
     });
     await click('Sources and deliveries');
-    for (const word of ['#team', 'Slack relay', 'U7', 'app-sender', 'prior-run', '2.2', 'Please check', 'completed', 'Posted', '3.3', 'Approval expires']) {
+    for (const word of ['#team', 'Slack relay', 'U7', 'app-sender', 'prior-run', '2.2', 'Please check', 'Completed', 'Posted', '3.3', 'Approval expires']) {
       expect(host.textContent).toContain(word);
     }
     await act(async () => { root.render(<IMSession detached history={history} error={null} reload={async () => {}} />); });
@@ -413,6 +439,23 @@ describe('IM account boundaries', () => {
       enabled: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
       task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
     });
+  });
+
+  it('opens a delivery inline, scopes the display name and keeps unresolved actions in view', async () => {
+    await click('Deliveries');
+    expect(host.textContent).toContain('#defects');
+    expect(host.textContent).toContain('C2');
+    expect(host.textContent).not.toContain('Private DM');
+    expect(host.textContent).not.toContain('Delivery ID');
+    expect(buttons('Retry')).toHaveLength(2);
+    await expandRecord(0);
+    expect(host.textContent).toContain('Delivery ID');
+    expect(buttons('Copy Channel ID')).toHaveLength(1);
+    expect(host.textContent).toContain('C1');
+    await expandRecord(0);
+    expect(host.textContent).not.toContain('Delivery ID');
+    expect(buttons('Mark as posted')).toHaveLength(1);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
   it('filters the current delivery page and restores focus on return', async () => {
@@ -619,22 +662,26 @@ describe('Scheduled Slack messages', () => {
     await show();
     await click('Daily digest');
     expect(buttons('Open conversation')).toHaveLength(50);
+    await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
     expect(host.textContent).not.toContain('Report number 51');
     await click('Older runs');
     expect(document.activeElement).toBe(host.querySelector('.hub-view:not([hidden])'));
     expect(requests.some(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(50))).toBe(true);
     expect(buttons('Open conversation')).toHaveLength(50);
+    await expandRecord(0);
     expect(host.textContent).toContain('Report number 51');
     expect(host.textContent).not.toContain('Report number 50');
     expect(buttons('Older runs')).toHaveLength(0);
     await click('Open conversation');
     expect(openSession).toHaveBeenCalledWith('session-51');
     await click('Newest');
+    await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
     await click('Older runs');
     await click('Back to schedules');
     await click('Run now');
+    await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
     expect(buttons('Newest')).toHaveLength(0);
   });

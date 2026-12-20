@@ -169,4 +169,8 @@ type IMOutbound struct {
 	RetryAt       time.Time   `bun:"retry_at" json:"retry_at"`
 	CreatedAt     time.Time   `bun:"created_at" json:"created_at"`
 	UpdatedAt     time.Time   `bun:"updated_at" json:"updated_at"`
+
+	// Cached place name for account deliveries. Fall back to channel_id when absent.
+	TargetName string `bun:"target_name,scanonly" json:"target_name,omitempty"`
+	DM         bool   `bun:"dm,scanonly" json:"dm,omitempty"`
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, Flash, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
+import { ActionList, ActionMenu, Button, CounterLabel, Flash, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon, type Icon } from '@primer/octicons-react';
 import { FormActions } from '@/components/FormActions';
@@ -40,7 +40,7 @@ export function IMEmpty({ icon: Icon, title, children }: { icon: Icon; title: st
 }
 
 function statusText(status: string) {
-  return status === 'paused' ? 'Awaiting approval' : status[0].toUpperCase() + status.slice(1);
+  return status === 'unknown' ? 'Verify delivery' : status === 'paused' ? 'Awaiting approval' : status[0].toUpperCase() + status.slice(1);
 }
 
 export function IMStatusLabel({ status, children }: { status?: string; children?: ReactNode }) {
@@ -94,7 +94,7 @@ export function IMRecordHeader({ parent, onBack, title, description, reload, loa
     <>
       <div><Button size="small" variant="invisible" leadingVisual={ArrowLeftIcon} onClick={onBack}>{parent}</Button></div>
       <PageHeader className="im-page-header">
-        <PageHeader.TitleArea variant="medium"><PageHeader.Title as="h2">{title}</PageHeader.Title></PageHeader.TitleArea>
+        <PageHeader.TitleArea variant="medium"><PageHeader.Title as="h2">{title} <CounterLabel>{records.length}</CounterLabel></PageHeader.Title></PageHeader.TitleArea>
         <PageHeader.Actions>
           {children}
           <IconButton icon={SyncIcon} variant="invisible" size="small" disabled={loading} aria-label="Refresh records" onClick={reload} />

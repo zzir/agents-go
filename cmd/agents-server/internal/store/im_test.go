@@ -33,6 +33,39 @@ func testIMAccount(t *testing.T) (*Stores, *IMAccount) {
 	return st, a
 }
 
+func TestIMDeliveryPlacesAreAccountScoped(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	other := NewID()
+	places := []IMPlace{
+		{ID: NewID(), AccountID: a.ID, ChannelID: "C1", Name: "#project"},
+		{ID: NewID(), AccountID: other, ChannelID: "C1", Name: "#foreign"},
+		{ID: NewID(), AccountID: other, ChannelID: "D2", DM: true, Name: "Private"},
+	}
+	if _, err := st.IM.db.NewInsert().Model(&places).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	posts := []IMOutbound{
+		{ID: NewID(), AccountID: a.ID, ChannelID: "C1", Status: "posted", CreatedAt: now},
+		{ID: NewID(), AccountID: a.ID, ChannelID: "D2", Status: "unknown", CreatedAt: now.Add(-time.Hour)},
+		{ID: NewID(), AccountID: other, ChannelID: "C1", Status: "failed", CreatedAt: now},
+	}
+	if _, err := st.IM.db.NewInsert().Model(&posts).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.IM.Deliveries(ctx, a.ID, "")
+	if err != nil || len(rows) != 2 {
+		t.Fatal("expected exactly one row per owned delivery", rows, err)
+	}
+	if rows[0].ID != posts[1].ID || rows[0].ChannelID != "D2" || rows[0].TargetName != "" || rows[0].DM {
+		t.Fatal("missing local place should keep its priority and raw ID only", rows[0])
+	}
+	if rows[1].ID != posts[0].ID || rows[1].TargetName != "#project" || rows[1].DM {
+		t.Fatal("wrong channel", rows[1])
+	}
+}
+
 func TestIMReceiptChecksRotate(t *testing.T) {
 	ctx := t.Context()
 	st, a := testIMAccount(t)
