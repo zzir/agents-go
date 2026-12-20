@@ -41,8 +41,12 @@ func (s *imTestService) Sync(_ context.Context, id string) error {
 	s.synced = append(s.synced, id)
 	return nil
 }
-func (*imTestService) Status(string) (string, string) { return "disabled", "safe_test_code" }
-func (s *imTestService) Wake(id string)               { s.woken = append(s.woken, id) }
+func (*imTestService) Status(string) (string, string)           { return "disabled", "safe_test_code" }
+func (s *imTestService) Wake(id string)                         { s.woken = append(s.woken, id) }
+func (*imTestService) FileScope(*store.IMAccount, string) *bool { return nil }
+func (*imTestService) VerifyFileReceipt(context.Context, *store.IMAccount, *store.IMOutbound, string) bool {
+	return false
+}
 
 func imEngine(st *store.Stores, svc IMService, user protocol.UserInfo) *gin.Engine {
 	gin.SetMode(gin.TestMode)
@@ -220,4 +224,30 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 	imCall(t, owner, http.MethodPost, "/accounts/"+a.ID+"/disable", "", 204)
 	imCall(t, owner, http.MethodDelete, "/accounts/"+a.ID+"?version=2", "", 204)
 	imCall(t, owner, http.MethodGet, history, "", 404)
+}
+
+func TestIMFileReplyOptIn(t *testing.T) {
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	const draft = `{"name":"Reports","description":"Markdown reports","file_replies":true,"can_upload":true}`
+	body := imCall(t, owner, http.MethodPost, "/accounts", draft, 201)
+	var saved IMAccount
+	if err := json.Unmarshal([]byte(body), &saved); err != nil || !saved.FileReplies || saved.CanUpload != nil {
+		t.Fatal(err, body)
+	}
+	path := "/accounts/" + saved.ID
+	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
+	if preview := imCall(t, owner, http.MethodPost, "/manifest", draft, 200); preview != manifest || !strings.Contains(preview, "files:write") || strings.Contains(preview, "files:read") {
+		t.Fatal(preview)
+	}
+	saved.FileReplies = false
+	update, _ := json.Marshal(saved)
+	imCall(t, owner, http.MethodPut, path, string(update), 200)
+	if strings.Contains(imCall(t, owner, http.MethodGet, path+"/manifest", "", 200), "files:") {
+		t.Fatal("disabled feature requested file permissions")
+	}
 }

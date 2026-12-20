@@ -9471,6 +9471,7 @@ export interface components {
             /** @description BotToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
             bot_token?: string;
             bot_user_id?: string;
+            can_upload?: boolean;
             /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
             channels?: string[];
             /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
@@ -9478,6 +9479,7 @@ export interface components {
             description?: string;
             enabled?: boolean;
             error?: string;
+            file_replies?: boolean;
             id?: string;
             instructions?: string;
             mcp_servers?: string[];
@@ -9787,6 +9789,7 @@ export interface components {
         };
         "handler.imManifestRequest": {
             description?: string;
+            file_replies?: boolean;
             name?: string;
         };
         "handler.injectReq": {
@@ -10611,6 +10614,14 @@ export interface components {
             session_id?: string;
             thread_ts?: string;
         };
+        /** @description Only the first fragment carries the file transfer or fallback record. */
+        "store.IMFileDelivery": {
+            id?: string;
+            name?: string;
+            reason?: string;
+            size?: number;
+            stage?: string;
+        };
         "store.IMInjection": {
             id?: string;
             initiator?: string;
@@ -10626,6 +10637,7 @@ export interface components {
             created_at?: string;
             dm?: boolean;
             error?: string;
+            file?: components["schemas"]["store.IMFileDelivery"];
             generation?: string;
             id?: string;
             inbound_id?: string;

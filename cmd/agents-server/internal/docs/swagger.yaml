@@ -540,6 +540,8 @@ components:
           type: string
         bot_user_id:
           type: string
+        can_upload:
+          type: boolean
         channels:
           description: Channels restricts the internal channels the bot has joined.
             Empty allows all of them.
@@ -557,6 +559,8 @@ components:
           type: boolean
         error:
           type: string
+        file_replies:
+          type: boolean
         id:
           type: string
         instructions:
@@ -1086,6 +1090,8 @@ components:
       properties:
         description:
           type: string
+        file_replies:
+          type: boolean
         name:
           type: string
       type: object
@@ -2431,6 +2437,20 @@ components:
         thread_ts:
           type: string
       type: object
+    store.IMFileDelivery:
+      description: Only the first fragment carries the file transfer or fallback record.
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        reason:
+          type: string
+        size:
+          type: integer
+        stage:
+          type: string
+      type: object
     store.IMInjection:
       properties:
         id:
@@ -2460,6 +2480,8 @@ components:
           type: boolean
         error:
           type: string
+        file:
+          $ref: '#/components/schemas/store.IMFileDelivery'
         generation:
           type: string
         id:

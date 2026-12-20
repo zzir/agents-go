@@ -23,13 +23,21 @@ var ErrIMAccess = errors.New("IM access unavailable")
 // IMAccounts lists accounts for the supervisor and the admin overview. Tokens stay sealed.
 func (s *IMStore) IMAccounts(ctx context.Context) ([]IMAccount, error) {
 	var rows []IMAccount
-	err := s.db.NewSelect().Model(&rows).OrderExpr("name ASC").Scan(ctx)
+	err := selectAccounts(s.db, &rows).OrderExpr("name ASC").Scan(ctx)
 	return rows, err
 }
 
 // GetAccount loads policy only. Credentials are available to the connector separately.
 func (s *IMStore) GetAccount(ctx context.Context, id string) (*IMAccount, error) {
-	return getByID[IMAccount](ctx, s.db, "IM account", id)
+	if !IsID(id) {
+		return nil, ErrNotFound
+	}
+	var a IMAccount
+	err := selectAccounts(s.db, &a).Where("id=?", id).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &a, err
 }
 
 // GetPlace loads the stable memory and audience binding.
@@ -189,11 +197,16 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		a.AppToken = sealSecret("im_accounts.app_token/"+a.ID, a.AppToken)
 		if creating {
 			a.CreatedAt = a.UpdatedAt
-			_, err := tx.NewInsert().Model(a).Exec(ctx)
-			return err
+			if _, err := tx.NewInsert().Model(a).Exec(ctx); err != nil {
+				return err
+			}
+			return saveFileOptions(ctx, tx, a)
 		}
 		a.CreatedAt = prev.CreatedAt
 		if _, err := tx.NewUpdate().Model(a).WherePK().Exec(ctx); err != nil {
+			return err
+		}
+		if err := saveFileOptions(ctx, tx, a); err != nil {
 			return err
 		}
 		if a.AgentConfigID != "" {

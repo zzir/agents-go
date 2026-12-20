@@ -18,6 +18,8 @@ import (
 type IMService interface {
 	Sync(ctx context.Context, id string) error
 	Status(id string) (status, safeError string)
+	FileScope(a *store.IMAccount, scope string) *bool
+	VerifyFileReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
 	Wake(id string)
 }
 
@@ -58,6 +60,8 @@ type IMSettings struct {
 	Channels            []string `json:"channels"`
 	Approvers           []string `json:"approvers"`
 	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
+	FileReplies         bool     `json:"file_replies"`
+	CanUpload           *bool    `json:"can_upload,omitempty"`
 	Peers               []string `json:"peers"`
 	MCPServers          []string `json:"mcp_servers"`
 	// TaskAgents and TaskWorkflows are explicit allowlists, empty by default.
@@ -113,6 +117,7 @@ type IMResolution struct {
 type imManifestRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	FileReplies bool   `json:"file_replies"`
 }
 
 func (h *IMHandler) owned(c *gin.Context) (*store.IMAccount, error) {
@@ -139,6 +144,7 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 		return IMAccount{}, err
 	}
 	out.IMSettings = &IMSettings{
+		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
 		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
 		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers),
 		TaskAgents: nonNilList(a.TaskAgents), TaskWorkflows: nonNilList(a.TaskWorkflows), TaskCommands: a.TaskCommands,
@@ -239,7 +245,8 @@ func (h *IMHandler) save(c *gin.Context, id string) error {
 	}
 	u, _ := server.CurrentUser(c)
 	a := &store.IMAccount{
-		ID: id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
+		FileReplies: req.FileReplies,
+		ID:          id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
 		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
 		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
@@ -328,7 +335,7 @@ func (h *IMHandler) Preview(c *gin.Context) error {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest("invalid manifest settings")
 	}
-	return renderManifest(c, req.Name, req.Description)
+	return renderManifest(c, req.Name, req.Description, slack.FileOptions{Replies: req.FileReplies})
 }
 
 // Manifest builds a manifest from the owner's saved configuration.
@@ -346,11 +353,11 @@ func (h *IMHandler) Manifest(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	return renderManifest(c, a.Name, a.Description)
+	return renderManifest(c, a.Name, a.Description, slack.FileOptions{Replies: a.FileReplies})
 }
 
-func renderManifest(c *gin.Context, name, description string) error {
-	data, err := slack.Manifest(name, description)
+func renderManifest(c *gin.Context, name, description string, files slack.FileOptions) error {
+	data, err := slack.AppManifest(name, description, files)
 	if err != nil {
 		return badRequest(err.Error())
 	}
@@ -413,6 +420,18 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 	case "posted":
 		if !slackMessageTS.MatchString(req.PostedTS) {
 			return badRequest("posted_ts must be a Slack message timestamp")
+		}
+		p, err := h.st.IM.GetPost(c.Request.Context(), msg)
+		if err != nil {
+			return err
+		}
+		if p.AccountID != a.ID {
+			return errNotFound
+		}
+		if p.File != nil && p.File.Stage != "fallback" {
+			if p.Status != "unknown" || p.Version != req.Version || !h.svc.VerifyFileReceipt(c.Request.Context(), a, p, req.PostedTS) {
+				return conflict("the file share could not be verified in the original Slack thread")
+			}
 		}
 	case "retry", "abandon":
 		if req.PostedTS != "" {

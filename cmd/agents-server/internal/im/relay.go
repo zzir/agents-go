@@ -39,6 +39,11 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 	if p.Kind != "reply" || p.Part != p.Parts || (!p.Root && r.Generation == "") || (r.Destination != "thread" && r.Destination != "root") || (r.Proactive && !r.AllowRelay) || !strings.Contains(r.Result, "@") {
 		return nil
 	}
+	if p.Part > 1 {
+		if file, err := s.db.HasFilePlan(ctx, r.ID); err != nil || file {
+			return nil
+		}
+	}
 	rows, err := s.db.IMAccounts(ctx)
 	if err != nil {
 		return nil

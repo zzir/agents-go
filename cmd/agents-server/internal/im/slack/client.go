@@ -23,6 +23,7 @@ type Client struct {
 	http               *http.Client
 	dialer             websocket.Dialer
 	identity           atomic.Pointer[Identity]
+	scopes             atomic.Pointer[map[string]bool]
 }
 
 // New creates a Slack client using the system HTTP proxy settings.
@@ -49,6 +50,29 @@ func (*Client) String() string { return "Slack client" }
 
 // GoString keeps credentials out of diagnostic formatting.
 func (*Client) GoString() string { return "Slack client" }
+
+// HasScope distinguishes a missing grant from an absent auth.test header.
+func (c *Client) HasScope(scope string) (granted, known bool) {
+	scopes := c.scopes.Load()
+	if scopes == nil {
+		return false, false
+	}
+	return (*scopes)[scope], true
+}
+
+func (c *Client) setScopes(header string) {
+	grants := make(map[string]bool)
+	for scope := range strings.SplitSeq(header, ",") {
+		if s := strings.TrimSpace(scope); s != "" {
+			grants[s] = true
+		}
+	}
+	if len(grants) == 0 {
+		c.scopes.Store(nil)
+		return
+	}
+	c.scopes.Store(&grants)
+}
 
 // Error only carries safe local codes. Unknown writes need reconciliation before retry.
 type Error struct {
@@ -112,7 +136,7 @@ func (c *Client) api(ctx context.Context, method string, args, result any) error
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", "Bearer "+token)
-	posting := method == "chat.postMessage" || method == "chat.postEphemeral"
+	posting := method == "chat.postMessage" || method == "chat.postEphemeral" || method == "files.completeUploadExternal"
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return transient("connection_error", posting)
@@ -134,10 +158,21 @@ func (c *Client) api(ctx context.Context, method string, args, result any) error
 		return transient("invalid_response", posting)
 	}
 	if !info.OK {
+		if strings.HasPrefix(method, "files.") {
+			switch info.Error {
+			// Missing optional file permissions must not disable the bot.
+			case "missing_scope", "access_denied", "blocked_file_type", "file_not_found", "file_type_not_allowed",
+				"file_upload_quota_exceeded", "file_upload_size_restricted", "file_uploads_disabled", "file_uploads_except_images_disabled":
+				return &Error{Code: info.Error}
+			}
+		}
 		return apiError(info.Error, posting)
 	}
 	if resp.StatusCode != http.StatusOK || (result != nil && json.Unmarshal(data, result) != nil) {
 		return transient("invalid_response", posting)
+	}
+	if method == "auth.test" {
+		c.setScopes(resp.Header.Get("X-OAuth-Scopes"))
 	}
 	return nil
 }

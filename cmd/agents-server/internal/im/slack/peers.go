@@ -19,13 +19,23 @@ func RequestedPeers(text string, names []string) []string {
 		return nil
 	}
 	if utf8.RuneCountInString(text) > maxChars {
-		if _, omitted := split(text); omitted > 0 {
+		if _, omitted := SplitWithOmission(text); omitted > 0 {
 			// A partially visible line is not a complete request.
 			body := []rune(strings.TrimRightFunc(text, unicode.IsSpace))
 			text = string(body[:len(body)-omitted])
 			text = text[:strings.LastIndexByte(text, '\n')+1]
 		}
 	}
+	return requestedPeers(text, names)
+}
+
+// ContainsPeerRequest checks the entire reply, including lines that would
+// be truncated in Slack. It must not grant delivery to a hidden mention.
+func ContainsPeerRequest(text string, names []string) bool {
+	return len(names) > 0 && strings.Contains(text, "@") && len(requestedPeers(text, names)) > 0
+}
+
+func requestedPeers(text string, names []string) []string {
 	var peers []string
 	seen := make(map[string]bool)
 	fence := ""

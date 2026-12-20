@@ -1165,6 +1165,17 @@ Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
 the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
 decision invalidates the version.
 
+Set `file_replies` on an IM account and its manifest draft to opt into
+Markdown delivery for answers that would otherwise be truncated. The
+optional owner-only `can_upload` reports the connected bot's observed
+`files:write` permission. A file reply carries a `file` object with
+`name`, byte `size`, Slack file `id` when assigned, `stage` and a safe
+`reason`. Its initial stage is `planned`, then `uploading`, `sharing`
+and `shared`. A confirmed share can have an empty `posted_ts`. A
+`fallback` entry identifies the first of the replacement text parts.
+An unknown file share cannot be retried. A manual `posted` decision must
+match a verified share of that file by the same bot in the same thread.
+
 A scheduled DM can carry the privacy notice and the first fragment in
 one post (`root: true`, `kind: "disclosure"`). A standalone DM notice
 uses the same kind with no root flag. An unrecorded send moves from

@@ -55,6 +55,24 @@ work in progress.
   and the app subscribes to `agent_session_stopped`. Check the thread for a
   fallback button if native status is unavailable.
 
+## Send a long answer as a file
+
+Under **Slack connection**, turn on **Send long replies as files** for
+the intended bot. Include `files:write` in its Bot Token Scopes and
+[reinstall the app](https://docs.slack.dev/app-management/distribution/)
+to grant the new scope. Reconnect and check the permission label. A local
+toggle does not revoke an installed Slack grant.
+
+An ordinary DM or channel mention still receives up to four messages.
+If splitting would cut off the answer, the bot can share the **entire**
+answer as a Markdown file up to 1 MiB with a short preview. Everyone in
+the conversation can read it. Scheduled results, relay requests, approvals
+and errors continue to use text. Without permission, or after an upload
+known to have failed before sharing, check **Deliveries** for the fallback
+reason. If the share is uncertain, inspect the original thread. The
+workbench can verify a matching message timestamp or abandon the delivery.
+It will not retry an uncertain share.
+
 ## Diagnose a connection
 
 | Symptom | What to check |

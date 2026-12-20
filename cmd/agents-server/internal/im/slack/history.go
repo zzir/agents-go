@@ -54,33 +54,10 @@ func (c *Client) RootHistory(ctx context.Context, channelID, after string) (Hist
 }
 
 func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
-	params := url.Values{
-		"channel": {q.ChannelID}, "limit": {"200"},
-		"inclusive": {"false"}, "include_all_metadata": {"true"},
-	}
-	method := "conversations.history"
-	if q.ThreadTS != "" {
-		method = "conversations.replies"
-		params.Set("ts", q.ThreadTS)
-	}
-	if q.After != "" {
-		params.Set("oldest", q.After)
-	}
-	if q.Before != "" {
-		params.Set("latest", q.Before)
-	}
 	var result History
 	seen := make(map[string]bool)
-	for range 20 {
-		var page struct {
-			Messages []wireMessage
-			HasMore  bool     `json:"has_more"`
-			Meta     metadata `json:"response_metadata"`
-		}
-		if err := c.api(ctx, method, params, &page); err != nil {
-			return History{}, err
-		}
-		for _, m := range page.Messages {
+	err := c.historyPages(ctx, q, func(messages []wireMessage, more bool) bool {
+		for _, m := range messages {
 			thread := q.ThreadTS
 			if thread == "" {
 				thread = m.TS
@@ -113,20 +90,56 @@ func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 			result.Messages = append(result.Messages, msg)
 		}
 		result.trim()
-		if page.Meta.NextCursor == "" && !page.HasMore {
-			return result, nil
-		}
 		// conversations.history pages newest first, unlike replies.
-		if q.ThreadTS == "" && len(result.Messages) == 50 {
+		if more && q.ThreadTS == "" && len(result.Messages) == 50 {
 			result.Truncated = true
-			return result, nil
+			return true
+		}
+		return false
+	})
+	if err != nil {
+		return History{}, err
+	}
+	return result, nil
+}
+
+// historyPages shares bounded pagination with file receipt checks. A receipt
+// may be beyond the small context window exposed to the model.
+func (c *Client) historyPages(ctx context.Context, q HistoryQuery, done func([]wireMessage, bool) bool) error {
+	params := url.Values{
+		"channel": {q.ChannelID}, "limit": {"200"},
+		"inclusive": {"false"}, "include_all_metadata": {"true"},
+	}
+	method := "conversations.history"
+	if q.ThreadTS != "" {
+		method = "conversations.replies"
+		params.Set("ts", q.ThreadTS)
+	}
+	if q.After != "" {
+		params.Set("oldest", q.After)
+	}
+	if q.Before != "" {
+		params.Set("latest", q.Before)
+	}
+	for range 20 {
+		var page struct {
+			Messages []wireMessage
+			HasMore  bool     `json:"has_more"`
+			Meta     metadata `json:"response_metadata"`
+		}
+		if err := c.api(ctx, method, params, &page); err != nil {
+			return err
+		}
+		more := page.Meta.NextCursor != "" || page.HasMore
+		if done(page.Messages, more) || !more {
+			return nil
 		}
 		if page.Meta.NextCursor == "" || params.Get("cursor") == page.Meta.NextCursor {
-			return History{}, transient("history_incomplete", false)
+			return transient("history_incomplete", false)
 		}
 		params.Set("cursor", page.Meta.NextCursor)
 	}
-	return History{}, &Error{Code: "history_page_limit"}
+	return &Error{Code: "history_page_limit"}
 }
 
 func (h *History) trim() {

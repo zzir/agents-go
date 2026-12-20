@@ -43,17 +43,46 @@ var notifications = strings.NewReplacer("<@", "＜＠", "<!", "＜！", "@here",
 
 func inert(text string) string { return notifications.Replace(text) }
 
+var (
+	previewLink    = regexp.MustCompile(`(?i)<(?:[a-z][a-z0-9+.-]*:|www\.)[^<>\r\n]*>?|(?:\b[a-z][a-z0-9+.-]*://|\bmailto:|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b)[^\s<>]*`)
+	previewSymbols = strings.NewReplacer("@", "＠", "#", "＃", "<", "＜", ">", "＞", "&", "＆",
+		"*", "＊", "_", "＿", "~", "～", "`", "｀")
+)
+
+// FilePreview builds a short, inert initial_comment without expanding
+// links or pinging anyone. The Markdown attachment retains the original.
+func FilePreview(text string) string {
+	const limit = 300
+	text = strings.TrimSpace(text)
+	n := 0
+	truncated := false
+	for i := range text {
+		if n == limit {
+			text, truncated = text[:i], true
+			break
+		}
+		n++
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	text = previewLink.ReplaceAllString(text, "[link]")
+	runes := []rune(previewSymbols.Replace(text))
+	if len(runes) > limit || truncated {
+		return string(runes[:min(len(runes), limit-1)]) + "…"
+	}
+	return string(runes)
+}
+
 const maxChars = 12_000
 
 // Split prepares at most four Slack markdown_text messages. Reopen a split
 // code fence with its language on the next message.
 func Split(text string) []string {
-	parts, _ := split(text)
+	parts, _ := SplitWithOmission(text)
 	return parts
 }
 
-// split also reports how many source runes were hidden by the four-post cap.
-func split(text string) ([]string, int) {
+// SplitWithOmission also reports how many source runes the four-post cap hid.
+func SplitWithOmission(text string) ([]string, int) {
 	const truncated = "\n\n[Reply truncated]"
 	rest := []rune(inert(strings.TrimSpace(text)))
 	var parts []string

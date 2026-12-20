@@ -17,6 +17,7 @@ var timestamp = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,6}$`)
 
 type wireMessage struct {
 	Type, Subtype, Channel, User, Text, TS string
+	Team                                   string
 	BotID                                  string `json:"bot_id"`
 	AppID                                  string `json:"app_id"`
 	BotProfile                             struct {
@@ -29,11 +30,17 @@ type wireMessage struct {
 	ChannelType string `json:"channel_type"`
 	ThreadTS    string `json:"thread_ts"`
 	EventTS     string `json:"event_ts"`
-	Files       []struct{ Name, Title string }
+	Files       []wireFile
 	Metadata    struct {
 		Type    string          `json:"event_type"`
 		Payload json.RawMessage `json:"event_payload"`
 	}
+}
+
+type wireFile struct {
+	ID, Name, Title, User string
+	SourceTeam            string `json:"source_team"`
+	UserTeam              string `json:"user_team"`
 }
 
 // sender checks that top-level IDs and the optional bot profile agree.

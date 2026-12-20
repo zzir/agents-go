@@ -29,7 +29,7 @@ function hasMemory(a: Agent) {
 
 function draft(a: Account) {
   return {
-    name: a.name || '', description: a.description || '', enabled: !!a.enabled,
+    name: a.name || '', description: a.description || '', enabled: !!a.enabled, file_replies: !!a.file_replies,
     agent_config_id: a.agent_config_id || '', workspace_id: a.workspace_id || '',
     bot_token: a.bot_token || '', app_token: a.app_token || '',
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
@@ -51,14 +51,14 @@ function ServerTools({ id }: { id: string }) {
   );
 }
 
-function Manifest({ name, description }: { name: string; description: string }) {
+function Manifest(props: Required<ApiSchemas['handler.imManifestRequest']>) {
   const [value, setValue] = useState('');
   const [loading, setLoading] = useState(false);
   const { copy, copied } = useCopy();
   const generate = async () => {
     setLoading(true);
     try {
-      setValue(JSON.stringify(await api.im.manifest(name, description), null, 2));
+      setValue(JSON.stringify(await api.im.manifest(props), null, 2));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -68,7 +68,7 @@ function Manifest({ name, description }: { name: string; description: string }) 
   return (
     <div>
       <div className="im-line">
-        <Button size="small" disabled={!name.trim() || !description.trim() || loading} onClick={() => void generate()}>Generate manifest</Button>
+        <Button size="small" disabled={!props.name.trim() || !props.description.trim() || loading} onClick={() => void generate()}>Generate manifest</Button>
         {value && <Button size="small" leadingVisual={copied ? CheckIcon : CopyIcon} onClick={() => void copy(value)}>{copied ? 'Copied' : 'Copy JSON'}</Button>}
       </div>
       {value && <pre className="im-manifest" tabIndex={0} aria-label="Slack app manifest">{value}</pre>}
@@ -147,7 +147,29 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
         'Use tokens from the same installation. To switch workspaces or bots, create another connection.')}
     </Stack>
   );
-  const manifest = <Manifest key={JSON.stringify([form.name, form.description])} name={form.name} description={form.description} />;
+  const manifestInput = { name: form.name, description: form.description, file_replies: form.file_replies };
+  const manifest = <Manifest key={JSON.stringify(manifestInput)} {...manifestInput} />;
+  const canUpload = credentialsChanged ? undefined : initial.can_upload;
+  const files = (
+    <div>
+      <div className="im-toggle-group">
+        <ToggleRow label="Send long replies as files" checked={form.file_replies} onChange={v => set('file_replies', v)}
+          description={<>
+            If a reply to a member would exceed four messages, share the full answer as a Markdown file (up to 1 MiB) in the original thread.
+            <span className="im-caption im-file-scope">
+              <code>files:write</code>
+              {installed ? <IMStatusLabel status={canUpload ? 'enabled' : canUpload === false ? 'unknown' : 'disabled'}>
+                {canUpload ? 'Granted' : canUpload === false ? 'Missing' : 'Not checked'}
+              </IMStatusLabel> : form.file_replies ? 'Included in manifest' : 'Optional'}
+            </span>
+          </>} />
+      </div>
+      {installed && form.file_replies && !canUpload && <p className="im-caption"><span>
+        Add <code>files:write</code> to Bot Token Scopes in Slack and reinstall the app if needed. Without this permission, long replies stay in text and may be cut off.
+      </span></p>}
+      {installed && !form.file_replies && canUpload && <p className="im-caption">Turning this off leaves the Slack permission in place.</p>}
+    </div>
+  );
   const fieldPrefix = useId();
   const idField = (key: 'members' | 'channels' | 'approvers', label: string, placeholder: string, hint: string) => {
     const id = fieldPrefix + '-' + key;
@@ -198,6 +220,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
                 ['Bot ID', initial.bot_id, 'id'], ['Bot user ID', initial.bot_user_id, 'id'],
               ]} />
             </Disclosure>
+            {files}
             <Disclosure variant="plain" label="Manage credentials">
               <Stack gap="normal">
                 <p className="im-caption">Keep the masked values to retain stored tokens. Clearing a field removes that token on save.</p>
@@ -206,6 +229,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
               </Stack>
             </Disclosure>
           </> : <>
+            {files}
             {manifest}
             <Heading as="h3" variant="small">{initial.id ? 'Install and connect' : '3. Install and connect'}</Heading>
             {credentials}

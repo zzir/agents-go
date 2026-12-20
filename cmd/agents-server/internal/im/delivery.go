@@ -53,10 +53,7 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 			posts = []store.IMOutbound{{Kind: kind, Text: "Waiting for workbench approval."}}
 		}
 	case r.Destination != "local":
-		parts := slack.Split(text)
-		for i, part := range parts {
-			posts = append(posts, store.IMOutbound{Kind: kind, Text: part, Part: i + 1, Parts: len(parts)})
-		}
+		posts = s.replyPosts(ctx, r, kind, text)
 	}
 	if err := s.db.Settle(ctx, r.ID, status, text, posts); err != nil {
 		logging.Ctx(ctx).Error("IM outcome not persisted", "run_id", out.RunID, "error", err)
@@ -112,7 +109,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 				return s.db.Receipt(ctx, p, "cancelled", "", "stop already acknowledged", 0)
 			}
 		}
-		if !ch.DM {
+		if !ch.DM && p.File == nil {
 			mentions = s.postMentions(ctx, a, r, p)
 		}
 		if r.Version != a.Version && p.Error != "manual" {
@@ -141,6 +138,9 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return s.db.Receipt(ctx, p, "cancelled", "", "already disclosed", 0)
 		}
 		return err
+	}
+	if p.File != nil && p.File.Stage != "fallback" {
+		return s.sendFile(ctx, c.client, a, r, p)
 	}
 	var ts string
 	switch {
@@ -207,6 +207,12 @@ func (s *Service) reconcile(ctx context.Context, c *connection, a *store.IMAccou
 	}
 	for _, p := range rows {
 		c.reconcileAfter = p.ID
+		if p.File != nil && p.File.Stage != "fallback" {
+			if ts, err := s.fileReceipt(ctx, a, &p); err == nil && ts != "" {
+				_ = s.recordReceipt(ctx, &p, "posted", ts, "verified", 0)
+			}
+			continue
+		}
 		var h slack.History
 		if p.Root {
 			h, err = c.client.RootHistory(ctx, p.ChannelID, "")

@@ -24,6 +24,7 @@ type IMAccount struct {
 	Channels            StringList `bun:"channels,type:text" json:"channels"`
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
+	FileReplies         bool       `bun:"file_replies,scanonly" json:"file_replies"`
 	Peers               StringList `bun:"peers,type:text" json:"peers"`
 	MCPServers          StringList `bun:"mcp_servers,type:text" json:"mcp_servers"`
 	TaskAgents          StringList `bun:"task_agents,type:text" json:"task_agents"`
@@ -169,6 +170,9 @@ type IMOutbound struct {
 	RetryAt       time.Time   `bun:"retry_at" json:"retry_at"`
 	CreatedAt     time.Time   `bun:"created_at" json:"created_at"`
 	UpdatedAt     time.Time   `bun:"updated_at" json:"updated_at"`
+
+	// Only the first fragment carries the file transfer or fallback record.
+	File *IMFileDelivery `bun:"rel:has-one,join:id=outbound_id" json:"file,omitempty"`
 
 	// Cached place name for account deliveries. Fall back to channel_id when absent.
 	TargetName string `bun:"target_name,scanonly" json:"target_name,omitempty"`

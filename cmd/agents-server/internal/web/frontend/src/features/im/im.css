@@ -156,6 +156,7 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
 .im-more .disclosure-label { flex-wrap: wrap; }
 .im-toggle-group .toggle-row:not(:first-child) { border-top: none; border-top-left-radius: 0; border-top-right-radius: 0; }
 .im-toggle-group .toggle-row:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.im-file-scope { margin-top: var(--base-size-6); }
 .im-save-bar {
   display: flex;
   flex-wrap: wrap;

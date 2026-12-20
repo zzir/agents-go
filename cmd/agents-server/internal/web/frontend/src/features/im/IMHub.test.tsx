@@ -53,6 +53,8 @@ const mine = {
 const foreign = {
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
 };
+let canUpload: boolean | undefined;
+let files: { stage: string; status: string; reason?: string }[] = [];
 let others: typeof mine[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
 const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
@@ -119,7 +121,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { id: 'missing', scope: 'global', name: 'Not ready', steps: [{ agent_config_id: 'agent' }, { agent_config_id: 'other' }] },
     { id: 'private', owner_id: 'other', name: 'Another user workflow', steps: [{ agent_config_id: 'agent' }] },
   ]);
-  if (path === '/im/accounts/a') return Response.json(mine);
+  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload });
   if (path === '/im/manifest') return Response.json({ name: 'Scout' });
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] }]);
   if (path === '/mcp-servers') return Response.json([
@@ -128,6 +130,10 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
+    ...files.map(({ status, stage, reason }, i) => ({
+      id: 'file-' + i, account_id: 'a', status, version: 6, channel_id: 'C1', kind: 'reply',
+      file: { id: 'F' + i, name: 'reply-' + i + '.md', size: 61440, stage, reason },
+    })),
     { id: 'm', account_id: 'a', target_name: '#defects', status: 'unknown', version: 4, session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
     { id: 'f', account_id: 'a', status: 'failed', version: 2, channel_id: 'C2' },
     { id: 'foreign', account_id: 'b', target_name: 'Private DM', status: 'unknown', version: 5, channel_id: 'C1' },
@@ -143,6 +149,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock);
   invalidate(/.*/);
   others = [];
+  canUpload = undefined;
+  files = [];
   approvals = [];
   deadline = undefined;
   paused = false;
@@ -383,7 +391,7 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.path === '/im/accounts/b/disable' && r.method === 'POST')).toBe(true);
   });
 
-  it('only sends the name and description for a manifest, preserves secret masks and grants MCP explicitly', async () => {
+  it('only sends app details and optional scopes for a manifest, preserves secret masks and grants MCP explicitly', async () => {
     await click('Edit');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(0);
     await click('Installation details');
@@ -392,7 +400,7 @@ describe('IM account boundaries', () => {
     await click('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     await click('Generate manifest');
-    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher' });
+    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false });
     await expand('Team MCP servers');
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
@@ -404,6 +412,35 @@ describe('IM account boundaries', () => {
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
       app_token: '********', bot_token: '********', version: 3, mcp_servers: ['team'], access: 'listed', members: [],
     });
+  });
+
+  it('invalidates a generated manifest on opt-in and never sends a reported permission on save', async () => {
+    canUpload = false;
+    await click('Edit');
+    expect(toggleFor('Send long replies as files').getAttribute('aria-checked')).toBe('false');
+    expect(host.textContent).toContain('Missing');
+    await click('Manage credentials');
+    await click('Generate manifest');
+    expect(host.querySelector('.im-manifest')).not.toBeNull();
+    await act(async () => { toggleFor('Send long replies as files').click(); });
+    expect(host.querySelector('.im-manifest')).toBeNull();
+    expect(host.textContent).toContain('reinstall the app');
+    await click('Generate manifest');
+    expect(requests.filter(r => r.path === '/im/manifest')[1]?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: true });
+    await click('Save');
+    const saved = requests.find(r => r.method === 'PUT')?.body;
+    expect(saved).toMatchObject({ file_replies: true });
+    expect(saved).not.toHaveProperty('can_upload');
+  });
+
+  it('only displays a granted file scope for the same credentials', async () => {
+    canUpload = true;
+    await click('Edit');
+    expect(host.textContent).toContain('Granted');
+    await click('Manage credentials');
+    await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'updated');
+    expect(host.textContent).not.toContain('Granted');
+    expect(host.textContent).toContain('Not checked');
   });
 
   it('retains a replacement token on collapse and saves an unblurred approver ID', async () => {
@@ -445,7 +482,7 @@ describe('IM account boundaries', () => {
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Draft');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
-      enabled: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
+      enabled: false, file_replies: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
       task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
     });
   });
@@ -478,6 +515,35 @@ describe('IM account boundaries', () => {
     await click('Back to agents');
     expect(document.activeElement).toBe(opener);
     expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('verifies file shares by Slack message timestamp and never offers a duplicate share', async () => {
+    files = [{ status: 'unknown', stage: 'sharing' }, { status: 'failed', stage: 'sharing' },
+      { status: 'failed', stage: 'uploading' }, { status: 'posted', stage: 'shared' },
+      { status: 'unknown', stage: 'fallback', reason: 'Missing files:write permission' }];
+    await click('Deliveries');
+    const rows = host.querySelectorAll<HTMLElement>('.im-record');
+    expect(rows[0].textContent).toContain('File reply');
+    expect(rows[0].textContent).toContain('reply-0.md');
+    expect(rows[0].textContent).toContain('60.0 KiB');
+    expect(rows[0].textContent).not.toContain('Retry');
+    expect(rows[0].textContent).toContain('Abandon');
+    expect(rows[1].textContent).not.toContain('Retry');
+    expect(rows[2].textContent).toContain('Retry');
+    expect(rows[3].textContent).toContain('Posted');
+    expect(rows[4].textContent).toContain('Text fallback · Missing files:write permission');
+    expect(rows[4].textContent).toContain('Retry');
+    expect(rows[4].textContent).not.toContain('File reply');
+    await expandRecord(0);
+    expect(buttons('Copy File ID')).toHaveLength(1);
+    const ts = rows[0].querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!;
+    await input(ts, 'F0');
+    expect(buttons('Mark as posted')[0].disabled).toBe(true);
+    await input(ts, '123.456');
+    await click('Mark as posted');
+    expect(requests.find(r => r.method === 'POST')).toMatchObject({
+      path: '/im/accounts/a/deliveries/file-0', body: { action: 'posted', posted_ts: '123.456', version: 6 },
+    });
   });
 
   it('confirms duplicate risk for an unknown delivery and posts a versioned decision for just that part', async () => {

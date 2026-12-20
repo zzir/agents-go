@@ -182,6 +182,11 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 			if err := insertPost(ctx, tx, p); err != nil {
 				return err
 			}
+			if p.File != nil {
+				if err := saveFilePlan(ctx, tx, p, &r, status, result); err != nil {
+					return err
+				}
+			}
 			if err := insertApproval(ctx, tx, &r, p); err != nil {
 				return err
 			}
@@ -211,7 +216,7 @@ func (s *IMStore) History(ctx context.Context, sid string) ([]IMRun, error) {
 // Deliveries keeps actionable items ahead of recent history.
 func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutbound, error) {
 	var rows []IMOutbound
-	q := s.db.NewSelect().Model(&rows).Where("im_outbound.account_id=?", account)
+	q := s.db.NewSelect().Model(&rows).Relation("File").Where("im_outbound.account_id=?", account)
 	if sid != "" {
 		q = q.Where("session_id=?", sid)
 	} else {
@@ -227,14 +232,14 @@ func (s *IMStore) Deliveries(ctx context.Context, account, sid string) ([]IMOutb
 // StaleSends includes disabled installations so their owners can resolve lost receipts.
 func (s *IMStore) StaleSends(ctx context.Context, before time.Time) ([]IMOutbound, error) {
 	var rows []IMOutbound
-	err := s.db.NewSelect().Model(&rows).Where("status='sending' AND updated_at<?", before.UTC()).Scan(ctx)
+	err := s.db.NewSelect().Model(&rows).Relation("File").Where("status='sending' AND updated_at<?", before.UTC()).Scan(ctx)
 	return rows, err
 }
 
 // ReceiptChecks rotates through unresolved posts independently of the history page.
 func (s *IMStore) ReceiptChecks(ctx context.Context, account, after string) ([]IMOutbound, error) {
 	var rows []IMOutbound
-	q := s.db.NewSelect().Model(&rows).Where("account_id=? AND status='unknown'", account).
+	q := s.db.NewSelect().Model(&rows).Relation("File").Where("account_id=? AND status='unknown'", account).
 		Where("(root OR thread_ts<>'') AND kind NOT IN ('denied','refusal')")
 	if after != "" {
 		q = q.OrderExpr("CASE WHEN id>? THEN 0 ELSE 1 END", after)
@@ -246,7 +251,7 @@ func (s *IMStore) ReceiptChecks(ctx context.Context, account, after string) ([]I
 // NextPosts returns at most one unsettled fragment per audience in send order.
 func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error) {
 	var rows []IMOutbound
-	err := s.db.NewSelect().Model(&rows).Where("account_id=? AND status IN ('pending','sending','unknown','failed')", id).OrderExpr("created_at, part, id").Scan(ctx)
+	err := s.db.NewSelect().Model(&rows).Relation("File").Where("account_id=? AND status IN ('pending','sending','unknown','failed')", id).OrderExpr("created_at, part, id").Scan(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +306,24 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 				return ErrIMConflict
 			}
 		}
+		if p.File != nil {
+			p.Targets = nil
+			if p.File.Stage != "fallback" {
+				if _, err := fileStep(ctx, tx, a, p, "pending"); err != nil {
+					return err
+				}
+			}
+		} else if p.RunID != "" && len(p.Targets) > 0 {
+			if has, err := hasFilePlan(ctx, tx, p.RunID); err != nil {
+				return err
+			} else if has {
+				p.Targets = nil
+			}
+		}
 		q := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("targets=?", p.Targets).Set("status='sending'").Set("version=version+1").Set("attempts=attempts+1").Set("updated_at=?", time.Now().UTC()).Where("id=? AND status='pending' AND version=?", p.ID, p.Version)
+		if p.File == nil || p.File.Stage == "fallback" {
+			q = q.Where("NOT EXISTS (SELECT 1 FROM im_file_deliveries WHERE outbound_id=? AND stage<>'fallback')", p.ID)
+		}
 		if (p.Root && p.UserID != "") || p.Kind == "disclosure" {
 			posted, err := dmDisclosed(ctx, tx, p.AccountID, p.ChannelID, p.Root)
 			if err != nil {
@@ -334,10 +356,19 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 // Receipt records a transport result or a versioned operator resolution.
 func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code string, delay time.Duration) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if status == "posted" && ts == "" {
+		if p.File != nil && p.File.Stage != "fallback" {
+			var err error
+			status, err = fileReceipt(ctx, tx, p, status, ts)
+			if err != nil {
+				return err
+			}
+		} else if status == "posted" && ts == "" {
 			return ErrIMConflict
 		}
 		q := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status=?", status).Set("posted_ts=?", ts).Set("error=?", code).Set("updated_at=?", time.Now().UTC()).Set("retry_at=?", time.Now().UTC().Add(delay)).Set("version=version+1").Where("id=? AND status=? AND version=?", p.ID, p.Status, p.Version)
+		if p.File == nil || p.File.Stage == "fallback" {
+			q = q.Where("NOT EXISTS (SELECT 1 FROM im_file_deliveries WHERE outbound_id=? AND stage<>'fallback')", p.ID)
+		}
 		if status == "pending" && p.Status != "sending" {
 			q = q.Set("attempts=0")
 		}
@@ -366,7 +397,7 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 
 // ResolvePost leaves unknown sends alone until the owner makes a decision.
 func (s *IMStore) ResolvePost(ctx context.Context, a *IMAccount, id string, version int, action, ts string) error {
-	p, err := getByID[IMOutbound](ctx, s.db, "IM post", id)
+	p, err := s.GetPost(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -383,6 +414,9 @@ func (s *IMStore) ResolvePost(ctx context.Context, a *IMAccount, id string, vers
 		}
 		return s.Receipt(ctx, p, "posted", ts, "confirmed", 0)
 	case "retry":
+		if p.File != nil && p.File.Stage != "fallback" && (p.Status == "unknown" || p.File.Stage == "sharing" || p.File.AccountVersion != a.Version) {
+			return ErrIMConflict
+		}
 		if !a.Enabled || !a.Verified {
 			return ErrIMAccess
 		}
@@ -410,6 +444,16 @@ func (s *IMStore) Counts(ctx context.Context, id string) (queued, awaiting, unce
 // RecoverIM runs before any new socket opens.
 func (s *IMStore) RecoverIM(ctx context.Context) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		safe := tx.NewSelect().Model((*IMFileDelivery)(nil)).Column("outbound_id").Where("stage IN ('planned','uploading')")
+		if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='pending'").Set("version=version+1").Set("error='restart before sharing'").
+			Where("status='sending' AND id IN (?)", safe).Exec(ctx); err != nil {
+			return err
+		}
+		pending := tx.NewSelect().Model((*IMOutbound)(nil)).Column("id").Where("status='pending'")
+		if _, err := tx.NewUpdate().Model((*IMFileDelivery)(nil)).Set("stage='planned'").Set("file_id=''").
+			Where("stage='uploading' AND outbound_id IN (?)", pending).Exec(ctx); err != nil {
+			return err
+		}
 		if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='unknown'").Set("reason='restart during send'").Where("id IN (?)", tx.NewSelect().Model((*IMOutbound)(nil)).Column("schedule_run_id").Where("status='sending' AND schedule_run_id IS NOT NULL")).Exec(ctx); err != nil {
 			return err
 		}
@@ -471,6 +515,9 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := checkIMIdle(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
+	if err := deleteFilePlans(ctx, tx, "session_id", id); err != nil {
+		return err
+	}
 	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
 		if _, err := tx.NewDelete().Model(model).Where("session_id=?", id).Exec(ctx); err != nil {
 			return err
@@ -519,7 +566,10 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if _, err := tx.NewDelete().Model((*imFollowup)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
 			return err
 		}
-		for _, model := range []any{(*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		if err := deleteFilePlans(ctx, tx, "account_id", id); err != nil {
+			return err
+		}
+		for _, model := range []any{(*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}
