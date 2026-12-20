@@ -10,7 +10,7 @@ import { AppShell } from '@/layout/AppShell';
 import { GlobalToast } from '@/layout/GlobalToast';
 import { LoginPage, exchangeErrorTag } from '@/layout/LoginPage';
 import { PanelDialog, type DialogTab } from '@/layout/PanelDialog';
-import { SessionList as SessionListImpl } from '@/features/sessions/SessionList';
+import { SessionList as SessionListImpl, type SessionListActions } from '@/features/sessions/SessionList';
 import { AttentionSignals } from '@/features/sessions/AttentionSignals';
 import { ChatView, type ChatViewActions, type InspectorPanel } from '@/features/chat/ChatView';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -134,6 +134,7 @@ function App() {
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sessionList = useRef<SessionListActions>(null);
   const narrow = useNarrow();
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
@@ -466,6 +467,7 @@ function App() {
     try {
       const sess = await api.sessions.create(agentConfigId ? { agent_config_id: agentConfigId } : {}) as { id: string };
       adoptNewSessionPrefs(sess.id);
+      sessionList.current?.reveal('chat');
       setActiveSession(sess.id);
       setActivePanel(null);
       invalidate(SESSION_LISTS);
@@ -732,6 +734,7 @@ function App() {
     try {
       const forked = await api.sessions.fork(activeSession, String(messageId));
       invalidate(SESSION_LISTS);
+      sessionList.current?.reveal('chat');
       setActiveSession(forked.id || null);
       setActivePanel(null);
     } catch (e) {
@@ -856,12 +859,14 @@ function App() {
     }, 0);
   }, []);
 
-  const handleSelectSession = useCallback((id: string | null) => void leaveIM(() => {
+  const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im') => void leaveIM(() => {
+    if (reveal) sessionList.current?.reveal(reveal);
     setActiveSession(id);
     setActivePanel(null);
     setHubTab(null);
     if (narrow) setSidebarOpen(false);
-  }), [narrow, leaveIM]);
+    if (!id && reveal === 'chat') focusComposer();
+  }), [narrow, leaveIM, focusComposer]);
 
   const handleOpenHub = useCallback(() => void leaveIM(() => {
     setHubTab(tab => tab && !isIMTab(tab) ? tab : 'definitions');
@@ -871,9 +876,8 @@ function App() {
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
   const handleNewSession = useCallback(() => {
-    handleSelectSession(null);
-    focusComposer();
-  }, [handleSelectSession, focusComposer]);
+    handleSelectSession(null, 'chat');
+  }, [handleSelectSession]);
 
   // A run in the hub opens its session with the execution's detail in the Inspector.
   const handleOpenRun = useCallback((sessionId: string, taskId: string) => {
@@ -896,9 +900,14 @@ function App() {
   if (!authed) return <ThemeProvider>{null}</ThemeProvider>;
 
   const currentSS = ss[activeSession!] || DEFAULT_SS;
+  const sessionName = sessionMeta?.id === activeSession ? sessionMeta.name : '';
+  const mobileTitle = hubTab ? (isIMTab(hubTab) ? 'IM' : 'Workflows') : (activeSession ? sessionName : 'New session');
 
   const sidebarPane = (
-    <MemoizedSessionList
+    !meState.loading && <MemoizedSessionList
+      key={me?.id}
+      userId={me?.id}
+      ref={sessionList}
       activeId={hubTab ? null : activeSession}
       onSelect={handleSelectSession}
       onDelete={handleDeleteSession}
@@ -917,18 +926,18 @@ function App() {
 
   const main = isIMTab(hubTab) ? (
     isAdmin ? <UnsavedContext value={imEdits}>
-      <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={handleSelectSession} /></React.Suspense>
+      <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
     </UnsavedContext> : isAdmin === false ? <Flash variant="warning">Only admins can manage Slack connections.</Flash> : null
   ) : hubTab ? (
     <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
   ) : (
     <MemoizedChatView
       sessionId={activeSession}
-      imSource={sessionMeta?.id === activeSession ? sessionMeta.imSource : undefined}
       imKind={imKind}
+      imSource={sessionMeta?.id === activeSession ? sessionMeta.imSource : undefined}
       derivedFrom={sessionMeta?.id === activeSession ? sessionMeta.derivedFrom : undefined}
       approvalExpires={ownPending?.id === activeSession ? ownPending?.expiresAt : undefined}
-      sessionName={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.name : ''}
+      sessionName={narrow ? '' : sessionName}
       sessionAgentId={sessionMeta && sessionMeta.id === activeSession ? sessionMeta.agentConfigId : undefined}
       sessionBinding={sessionBinding}
       ownPending={!!ownPending && ownPending.id === activeSession && ownPending.pending}
@@ -942,8 +951,10 @@ function App() {
     <ThemeProvider>
       <MeContext value={meState}>
         <AttentionSignals announced={sessionStatuses} />
-        <AppShell imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
-          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
+        <AppShell mobileTitle={mobileTitle}
+          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
+          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions}
+          onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
           {/* A bad turn payload must not take the sidebar, composer and socket
               down with it; switching session or hub tab retries. */}
           <ErrorBoundary resetKey={hubTab ?? activeSession}>{main}</ErrorBoundary>

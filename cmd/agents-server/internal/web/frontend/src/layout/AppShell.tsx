@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useRef } from 'react';
 import { IconButton, useOnEscapePress } from '@primer/react';
-import { SidebarExpandIcon, ThreeBarsIcon } from '@primer/octicons-react';
+import { SearchIcon, SidebarExpandIcon, ThreeBarsIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -13,9 +13,10 @@ const PANE_DEFAULT = 300;
 const RAIL_WIDTH = 48;
 
 interface AppShellProps {
+  mobileTitle: string;
   onSettingsOpen: () => void;
   sidebarPane: ReactNode;
-  // The sidebar actions the rail keeps: Workflows and New (invariant 68).
+  onSidebarSearch: () => void;
   railActions: ReactNode;
   imEntry?: ReactNode;
   sidebarOpen: boolean;
@@ -23,7 +24,7 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-export function AppShell({ onSettingsOpen, sidebarPane, railActions, imEntry, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
+export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSearch, railActions, imEntry, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
   const narrow = useNarrow();
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   // The drawer is a CSS shift with no dialog behind it, so Escape is wired here
@@ -47,6 +48,7 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, imEntry, si
       {narrow && (
         <header className="mobile-header">
           <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar" onClick={() => onSidebarToggle(true)} />
+          <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
             {imEntry}
             <UserMenu onSettingsOpen={onSettingsOpen} compact align="end" />
@@ -57,7 +59,8 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, imEntry, si
       {narrow && <div className="sidebar-backdrop" role="presentation" onClick={closeSidebar} />}
 
       <div className="app-body">
-        <div className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')} style={narrow ? undefined : { width: paneWidth }}>
+        <div className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')}
+          inert={narrow && !sidebarOpen} style={narrow ? undefined : { width: paneWidth }}>
           <div className="sidebar-clip">
             {/* Stays mounted under the rail, so expanding shows the list and
                 its search as they were. */}
@@ -75,6 +78,10 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, imEntry, si
             {rail && (
               <div className="sidebar-rail">
                 <IconButton icon={SidebarExpandIcon} variant="invisible" aria-label="Expand sidebar" onClick={expand} />
+                <IconButton icon={SearchIcon} variant="invisible" aria-label="Search" onClick={() => {
+                  expand();
+                  requestAnimationFrame(onSidebarSearch);
+                }} />
                 {railActions}
                 <div className="sidebar-rail-foot">
                   {imEntry}

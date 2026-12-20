@@ -24,6 +24,7 @@
 }
 .sidebar-scroll .session-row:hover .session-kebab,
 .sidebar-scroll .session-row:focus-within .session-kebab,
+.sidebar-scroll .session-row .session-kebab:has([aria-expanded="true"]),
 .sidebar-scroll .session-row:has(.session-selected) .session-kebab {
   width: auto;
   opacity: 1;
@@ -85,6 +86,7 @@
 
 /* When kebab is visible the grid cell is already narrower — drop the fade */
 .sidebar-scroll .session-row:hover [data-component="ActionList.Item.Label"],
+.sidebar-scroll .session-row:has(.session-kebab [aria-expanded="true"]) [data-component="ActionList.Item.Label"],
 .sidebar-scroll .session-row:has(.session-selected) [data-component="ActionList.Item.Label"],
 .sidebar-scroll .session-row:focus-within [data-component="ActionList.Item.Label"] {
   mask-image: none;
@@ -108,8 +110,26 @@
 
 /* The kebab keeps its accessible name but shows no tooltip: the bubble sat
    over the session title. */
-.sidebar-scroll .session-row [data-component="Tooltip"] {
+.sidebar-scroll .session-row .session-kebab [data-component="Tooltip"] {
   display: none !important;
+}
+
+/* Preserve the break between the full title and the IM source. */
+.sidebar-scroll .session-source-tip[popover] {
+  max-width: min(360px, calc(100vw - var(--base-size-32)));
+  text-align: start;
+  white-space: pre-line;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+/* The tooltip is anchored to the topic button. Clear the adjacent 32px
+   actions button without hiding the next row. Primer handles narrow edges. */
+@media (min-width: 768px) {
+  .sidebar-scroll .session-source-tip[data-direction="e"] {
+    margin-inline-start: var(--base-size-40);
+    max-width: min(360px, calc(100vw - 448px));
+  }
 }
 
 /* The end of a paged list: scrolled into view it loads more; the button is

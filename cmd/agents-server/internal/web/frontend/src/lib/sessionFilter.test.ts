@@ -25,6 +25,18 @@ describe('filterSessionsByName', () => {
     expect(filterSessionsByName(sessions, 'nonexistent')).toEqual([]);
   });
 
+  it('matches the agent, channel and DM name only on IM rows', () => {
+    const channel = { name: 'Review', origin: 'im', im_source: { agent: 'Scout', place: '#release' } };
+    const dm = { name: 'Review', origin: 'im', im_source: { agent: 'Scout', dm: true, place: 'Taylor' } };
+    const chat = { ...channel, origin: 'chat' };
+    const rows = [channel, dm, chat];
+    expect(filterSessionsByName(rows, ' SCOUT ')).toEqual([channel, dm]);
+    expect(filterSessionsByName(rows, '#rel')).toEqual([channel]);
+    expect(filterSessionsByName(rows, 'tay')).toEqual([dm]);
+    expect(filterSessionsByName(rows, 'Slack')).toEqual([]);
+    expect(filterSessionsByName(rows, 'review')).toEqual(rows);
+  });
+
   it('tolerates a missing name', () => {
     expect(filterSessionsByName([{ name: undefined as unknown as string }], 'x')).toEqual([]);
   });

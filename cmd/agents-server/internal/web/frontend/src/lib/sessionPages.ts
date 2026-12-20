@@ -4,13 +4,30 @@
 
 export const SESSION_PAGE = 100;
 
+export type SessionOrigin = 'all' | 'chat' | 'im';
+
+export function readSessionOrigin(userId?: string): SessionOrigin {
+  try {
+    const value = userId && localStorage.getItem(`sessionOrigin.${userId}`);
+    if (value === 'chat' || value === 'im') return value;
+  } catch { /* Storage unavailable. */ }
+  return 'all';
+}
+
+export function saveSessionOrigin(userId: string | undefined, origin: SessionOrigin) {
+  if (!userId) return;
+  try {
+    localStorage.setItem(`sessionOrigin.${userId}`, origin);
+  } catch { /* Keep the choice for this page. */ }
+}
+
 // SESSION_LISTS matches every cached session listing — the sidebar's pages
 // and the whole list other panels read — for one invalidation.
 export const SESSION_LISTS = /^sessions(:|$)/;
 
 // sessionListKey names the cache entry of one page request.
-export function sessionListKey(limit: number, q: string): string {
-  return `sessions:list:${limit}:${q}`;
+export function sessionListKey(limit: number, q: string, origin: SessionOrigin, userId?: string): string {
+  return `sessions:list:${userId || ''}:${origin}:${limit}:${q}`;
 }
 
 // hasMoreSessions: a page whose unpinned rows fill the limit may have more

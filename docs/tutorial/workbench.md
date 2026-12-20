@@ -59,11 +59,21 @@ menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 That is enough to talk. **New** (the sidebar's + button) opens an empty
 composer; pick the agent, type, and your first message makes the session
 as the reply streams in. It appears in the sidebar, and its `…` menu pins,
-renames, forks or deletes it. In the transcript, a reply's **Regenerate**
+renames, forks or deletes it.
+
+Open **All sessions** above the list to show only **Chat sessions** or
+**IM sessions**. Search matches titles and first messages within that choice,
+including pinned conversations. For IM you can also search by assistant,
+channel or DM partner. Switching lists leaves the open conversation
+and any running work alone. This browser remembers each user's choice.
+**New** switches an IM-only list to Chat. Opening a thread from IM management
+switches a Chat-only list to IM.
+
+In the transcript, a reply's **Regenerate**
 answers the same message again as a new branch, and a ◀ 1 / 2 ▶ switcher on
 the reply moves between the attempts. Drag the sidebar's edge inward past its minimum
-and it folds into an icon rail that keeps Workflows and New; drag it back out,
-or click the rail's expand icon, to restore the list. The top
+and it folds into an icon rail that keeps Search, Workflows and New. Drag it
+back out or click the rail's expand icon to restore the list. The top
 bar's three icons open the Inspector beside the session: **Traces**
 (one row per run; open one for every model call, tool call and handoff with
 tokens and latency — expand a generation span to see exactly what the model

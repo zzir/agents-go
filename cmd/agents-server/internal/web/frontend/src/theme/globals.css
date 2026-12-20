@@ -133,8 +133,17 @@ a:hover {
     z-index: var(--zIndex-topbar);
 }
 
+.mobile-header-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--base-text-size-sm);
+    font-weight: var(--base-text-weight-semibold);
+}
+
 .mobile-header-actions {
     margin-left: auto;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: var(--base-size-8);
@@ -242,7 +251,7 @@ a:hover {
 }
 
 /* One column of icon buttons as wide as the top bars are tall, so the first
-   sits on their line: Expand, Workflows, New; the account menu at the foot. */
+   sits on their line. */
 .sidebar-rail {
     position: absolute;
     top: 0;
@@ -273,9 +282,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Fixed action row at the top of the sidebar: a search button on the left
-   that expands into the box, Workflows + New on the right. Height is explicit
-   so the row sits on the shared 48px line. */
+/* The scope and actions stay aligned with the chat header while search is open. */
 .sidebar-actions {
     display: flex;
     align-items: center;
@@ -286,15 +293,16 @@ a:hover {
     border-bottom: 1px solid var(--borderColor-muted);
 }
 
-.sidebar-actions .sidebar-search {
-    flex: 1;
+.sidebar-actions .sidebar-origin {
+    margin-right: auto;
     min-width: 0;
+    padding-inline: var(--base-size-8);
+    font-weight: var(--base-text-weight-semibold);
+    color: var(--fgColor-default);
 }
 
-/* The gap between the two sides: free space when the search is a button,
-   nothing once the box takes it. */
-.sidebar-actions .sidebar-hub {
-    margin-left: auto;
+.sidebar-search {
+    padding: var(--base-size-8) var(--base-size-8) 0;
 }
 
 /* Session/file list scrollable area inside the body */

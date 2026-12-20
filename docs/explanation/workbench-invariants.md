@@ -396,8 +396,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     sandbox prompt, the skills index, the plan preamble while planning and a
     background run's suffix are other layers, unaffected and listed by the panel — decisions §5.65.
 68. **The sidebar has two shapes and one divider.** Dragged well inside its
-    260px minimum it snaps to a 48px rail (Expand, Workflows, New; the account
-    menu at the foot) and snaps back only past a wider point, so the edge never
+    260px minimum it snaps to a 48px rail (Expand, Search, Workflows, New,
+    IM for admins and the account menu) and snaps back only past a wider point, so the edge never
     jitters. The list stays mounted under the rail; only the snap animates, a
     pointer-tracking resize never. `useResizablePane` (`lib/hooks.ts`) and
     `AppShell.tsx`; the narrow layout's drawer has no rail.

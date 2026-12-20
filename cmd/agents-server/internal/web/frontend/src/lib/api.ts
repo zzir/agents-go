@@ -1,5 +1,6 @@
 import type { components } from '@/lib/apiTypes.gen';
 import type { InjectQueue } from '@/lib/protocol';
+import type { SessionOrigin } from '@/lib/sessionPages';
 
 // The generated OpenAPI schemas — swagger.yaml is CI-checked fresh, and
 // `npm run gen:api` keeps apiTypes.gen.ts matching it (CI checks that too).
@@ -206,14 +207,15 @@ export const api = {
     ...crud<S['store.Session']>('/sessions'),
     get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
-    // rows after `before`, matching q; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string } = {}) => {
+    // rows after `before`, matching q and origin; no options is the whole list.
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin } = {}) => {
       const p = new URLSearchParams();
       if (opts.limit) p.set('limit', String(opts.limit));
       if (opts.before) p.set('before', opts.before);
       if (opts.q) p.set('q', opts.q);
+      if (opts.origin && opts.origin !== 'all') p.set('origin', opts.origin);
       const qs = p.toString();
-      return request<S['store.Session'][]>('/sessions' + (qs ? '?' + qs : ''));
+      return request<S['handler.sessionView'][]>('/sessions' + (qs ? '?' + qs : ''));
     },
     // Admin: every owner's sessions — existence and recency, never content —
     // and reassigning one (its task sessions follow) to another account.
