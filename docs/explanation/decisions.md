@@ -2828,9 +2828,12 @@ See [workbench invariants 117 and 120](workbench-invariants.md).
 
 ### 5.132 Verify each direction of a Slack file transfer
 
-**Decision.** A direct image input belongs to one request. Keep a temporary
-file reference across approval pauses and fetch it again under the original
-authority. Confirm a DM disclosure for the selected provider revision before
+**Decision.** Images from one message belong to one request. Keep their
+ordered references across approval pauses and fetch every file again under
+the original authority. Skipping a file could change the meaning of a
+positional comparison. Check the whole set before model submission and
+bound both the input and re-encoded sizes. Decode one image at a time.
+Confirm a DM disclosure for the selected provider revision before
 releasing any image to the model. A previous plain-text notice cannot
 establish which provider the disclosure covered.
 

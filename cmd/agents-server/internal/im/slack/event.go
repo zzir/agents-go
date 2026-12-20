@@ -154,7 +154,7 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 	event.TS = m.TS
 	event.Text = m.Text
 	event.Files = m.files()
-	event.ImageFileID = m.imageCandidate(id.TeamID)
+	event.ImageFileIDs = m.imageCandidates(id.TeamID)
 	return event, timestamp.MatchString(m.TS) && timestamp.MatchString(event.ThreadTS)
 }
 

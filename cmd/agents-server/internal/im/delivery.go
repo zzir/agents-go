@@ -42,7 +42,7 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 			_ = s.db.SetImageStatus(ctx, r, "failed")
 		}
 		if r.ImageStatus == "sent" {
-			text = "The image was sent to the primary model earlier, but I could not continue. Check for side effects before trying again."
+			text = "The primary model received the image input earlier, but I could not continue. Check for side effects before trying again."
 		}
 	case out.ErrCode != "" || out.ErrMessage != "":
 		status, kind, text = "failed", "error", "I could not complete this request. Check for side effects before retrying. Reference "+out.RunID

@@ -100,13 +100,15 @@ type IMInbound struct {
 	DM          bool       `bun:"dm" json:"dm"`
 	Text        string     `bun:"text" json:"text"`
 	Files       StringList `bun:"files,type:text" json:"files"`
-	ImageFileID string     `bun:"image_file_id,scanonly" json:"-"`
 	Status      string     `bun:"status" json:"status"`
 	Reason      string     `bun:"reason" json:"reason"`
 	SessionID   string     `bun:"session_id,type:uuid,nullzero" json:"session_id"`
 	RunID       string     `bun:"run_id,type:uuid,nullzero" json:"run_id"`
 	CreatedAt   time.Time  `bun:"created_at" json:"created_at"`
 	UpdatedAt   time.Time  `bun:"updated_at" json:"updated_at"`
+
+	// Private attachment references in Slack message order.
+	ImageFileIDs imImageIDs `bun:"image_file_id,scanonly" json:"-"`
 }
 
 // IMRun keeps the original author, input and reply destination across pauses.

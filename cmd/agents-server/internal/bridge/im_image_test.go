@@ -6,10 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,7 +116,7 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 		t.Fatal(err)
 	}
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "D123", TS: "42.0", ThreadTS: "42.0", UserID: "U123", DM: true,
-		Text: "describe", Files: store.StringList{"screenshot.png"}, ImageFileID: "FPRIVATE"}
+		Text: "describe", Files: store.StringList{"first.png", "second.jpg"}, ImageFileIDs: []string{"FPRIVATE1", "FPRIVATE2"}}
 	sess, row := attachIMThread(t, r, a, in, "image notice")
 	posts, err := db.NextPosts(ctx, a.ID)
 	if err != nil || len(posts) != 1 || posts[0].Kind != "disclosure" {
@@ -130,13 +133,17 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.IMImage = func(ctx context.Context, run *store.IMRun) ([]byte, string, error) {
-		id, _, err := db.RunImage(ctx, run)
-		if err != nil || id != in.ImageFileID {
+	var second bytes.Buffer
+	if err := jpeg.Encode(&second, image.NewGray(image.Rect(0, 0, 2, 3)), nil); err != nil {
+		t.Fatal(err)
+	}
+	r.IMImages = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
+		ids, _, err := db.RunImages(ctx, run)
+		if err != nil || !slices.Equal(ids, in.ImageFileIDs) {
 			t.Error("cannot load the pending image", err)
-			return nil, "", ErrIMVision
+			return nil, ErrIMVision
 		}
-		return picture, "image/png", nil
+		return []IMImage{{Data: picture, MIME: "image/png"}, {Data: second.Bytes(), MIME: "image/jpeg"}}, nil
 	}
 	r.IMImageSent = func(ctx context.Context, run *store.IMRun) error { return db.SetImageStatus(ctx, run, "sent") }
 	settled := r.IMOutcome
@@ -202,10 +209,18 @@ func assertNoImage(t *testing.T, r *Runner, sessionID string, finishedRunIDs ...
 	for _, p := range pending {
 		data = append(data, p.State...)
 	}
-	for _, s := range []string{"data:image/", "iVBORw0KGgo", "FPRIVATE", "private-url"} {
+	for _, s := range []string{"data:image/", "iVBORw0KGgo", "/9j/", "FPRIVATE", "private-url"} {
 		if bytes.Contains(data, []byte(s)) {
 			t.Fatal("private image leaked to history, approval, traces or websocket")
 		}
+	}
+}
+
+func assertImagePair(t *testing.T, body string) {
+	t.Helper()
+	first, last := strings.Index(body, "data:image/png;base64,"), strings.Index(body, "data:image/jpeg;base64,")
+	if first < 0 || last <= first || strings.Count(body, "data:image/") != 2 {
+		t.Fatal("expected one PNG followed by one JPEG")
 	}
 }
 
@@ -215,7 +230,8 @@ func TestIMVisionOnlyCurrentRun(t *testing.T) {
 	r, _, ac := trustFixture(t, srv.URL)
 	row, out := startIMImage(t, r, ac, "")
 	body := m.bodyOfCall(1)
-	if out.ErrCode != "" || out.FinalText != "done" || strings.Count(body, "data:image/png;base64,") != 1 || !strings.Contains(body, `"store":false`) || strings.Contains(body, "FPRIVATE") {
+	assertImagePair(t, body)
+	if out.ErrCode != "" || out.FinalText != "done" || !strings.Contains(body, `"store":false`) || strings.Contains(body, "FPRIVATE") {
 		t.Fatalf("failed private request: %s %s", out.ErrCode, out.ErrMessage)
 	}
 	stored, err := r.Deps.IM.GetRun(ctx, row.ID)
@@ -291,6 +307,7 @@ func TestIMVisionApprovalRequiresFreshAccess(t *testing.T) {
 			if !out.Interrupted {
 				t.Fatalf("expected approval: %s %s", out.ErrCode, out.ErrMessage)
 			}
+			assertImagePair(t, m.bodyOfCall(1))
 			call := pausedCommand(t, r, row.SessionID, row.ID)
 			assertNoImage(t, r, row.SessionID)
 			switch change {
@@ -316,19 +333,20 @@ func TestIMVisionApprovalRequiresFreshAccess(t *testing.T) {
 			fresh.IMOutcome, fresh.IMImageSent = r.IMOutcome, r.IMImageSent
 			fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
 			var checked atomic.Bool
-			fresh.IMImage = func(ctx context.Context, run *store.IMRun) ([]byte, string, error) {
+			fresh.IMImages = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
 				checked.Store(true)
 				if change != "none" {
-					return nil, "", errors.New("private-url")
+					return nil, errors.New("private-url")
 				}
-				return r.IMImage(ctx, run)
+				return r.IMImages(ctx, run)
 			}
 			out = decide(t, fresh, row.ID, call, ApprovalOnce)
 			fresh.hub.waitDone(row.ID, time.Now().Add(5*time.Second))
 			if change == "none" {
 				body := m.bodyOfCall(2)
-				if !checked.Load() || out.ErrCode != "" || out.FinalText != "done" || strings.Count(body, "data:image/png;base64,") != 1 ||
-					strings.Index(body, "data:image/png;base64,") > strings.Index(body, "function_call_output") {
+				assertImagePair(t, body)
+				if !checked.Load() || out.ErrCode != "" || out.FinalText != "done" ||
+					strings.Index(body, "data:image/jpeg;base64,") > strings.Index(body, "function_call_output") {
 					t.Fatalf("did not re-attach image after approval: %q %s", out.ErrCode, out.ErrMessage)
 				}
 			} else {

@@ -205,7 +205,8 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           setConfirmed('');
           set('image_reading', v);
         }} description={<>
-          Read one JPEG or PNG from a member’s current DM or channel mention. Up to 5 MiB and 12 megapixels.
+          Read up to 4 static JPEG or PNG images in one DM or channel mention, in Slack order.
+          Each image can be up to 5 MiB and 12 megapixels, with a 12 MiB total limit.
           <FileScope name="files:read" installed={installed} granted={canReadFiles} enabled={form.image_reading} />
         </>} />
       </div>
@@ -224,7 +225,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           {provider && <span>· <bdi>{provider}</bdi></span>}
           {verified && <IMStatusLabel status="enabled">Verified</IMStatusLabel>}
         </div>
-        <span className="im-caption">Only the primary model receives this image for the current request. The provider may retain it. Extracted text can appear in public replies, history and memory.</span>
+        <span className="im-caption">Only the primary model receives images from the current request. If any attachment is ineligible, no images are sent. The provider may retain images. Extracted text can appear in public replies, history and memory.</span>
         {!agent ? <Flash variant="warning">Choose an agent to review its model and provider.</Flash>
           : !agent.behavior?.vision ? <Flash variant="warning">Turn on “Accept image input” in the agent’s Behavior settings to read images.</Flash>
           : !provider && providers.error ? <LoadError what="providers" error={providers.error} onRetry={providers.reload} />

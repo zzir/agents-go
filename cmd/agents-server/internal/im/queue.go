@@ -154,7 +154,11 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	text := slack.Input(in.Text, a.BotUserID, in.Files)
 	imageStatus := imageIntent(a, c.client, in)
 	if imageStatus == "pending" {
-		text = strings.TrimSpace(slack.Input(in.Text, a.BotUserID, nil) + "\n[Image attached to this request only]")
+		label := "[Image attached to this request only]"
+		if len(in.Files) > 1 {
+			label = fmt.Sprintf("[%d images attached to this request only]", len(in.Files))
+		}
+		text = strings.TrimSpace(slack.Input(in.Text, a.BotUserID, nil) + "\n" + label)
 	}
 	name := "#" + cmp.Or(ch.Name, ch.ID)
 	if ch.DM {

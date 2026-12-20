@@ -1207,9 +1207,11 @@ record can prompt one more disclosure on the next eligible image.
 
 A direct Slack run can carry `image_status` of `pending`, `sent`,
 `disabled`, `unsupported`, `unavailable`, `oversized`, `multiple`,
-`missing_scope`, `model_changed` or `failed`. A successful model response
-records `sent`. The temporary input file ID, private URL and image bytes
-are excluded from run history. Each approval resume revalidates access.
+`missing_scope`, `model_changed` or `failed`. One status covers the whole
+message. `multiple` means the attachment count exceeded the limit in
+effect for that request. A successful model response records `sent`.
+Run history excludes the temporary file IDs, private URLs and image bytes.
+Each approval resume revalidates access and the ordered set of files.
 
 A scheduled DM can carry the privacy notice and the first fragment in
 one post (`root: true`, `kind: "disclosure"`). A standalone DM notice

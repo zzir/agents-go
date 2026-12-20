@@ -3,10 +3,12 @@ package im
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/imlimits"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -21,9 +23,9 @@ func imageIntent(a *store.IMAccount, client *slack.Client, in *store.IMInbound) 
 		return ""
 	case !a.ImageReading:
 		return "disabled"
-	case len(in.Files) != 1:
+	case len(in.Files) > imlimits.MaxImages:
 		return "multiple"
-	case in.ImageFileID == "":
+	case len(in.ImageFileIDs) != len(in.Files):
 		return "unsupported"
 	}
 	if allowed, known := client.HasScope("files:read"); known && !allowed {
@@ -37,36 +39,36 @@ func imageNotice(status string) string {
 	case "disabled":
 		return "Attachments stay unread on this connection. Please send the relevant details as text."
 	case "multiple":
-		return "I couldn’t read these attachments. Please upload one JPEG or PNG at a time."
+		return "No images were read. Please attach up to 4 JPEG or PNG images per message."
 	case "unsupported":
-		return "I couldn’t read this attachment. Please upload a static JPEG or PNG directly in your message."
+		return "No images were read. Attach only your own static JPEG or PNG images directly to this message."
 	case "oversized":
-		return "This image is too large. Please send a smaller image (5 MiB, 12 megapixels and 8,000 pixels per side at most)."
+		return "No images were read. Use up to 12 MiB total and 5 MiB, 12 megapixels and 8,000 pixels per side per image."
 	case "missing_scope":
-		return "I couldn’t read the image. Ask the app owner to grant files:read or send the details as text."
+		return "I couldn’t read the images. Ask the app owner to grant files:read or send the details as text."
 	case "unavailable":
-		return "I couldn’t access the image. Please attach it again or send the details as text."
+		return "I couldn’t access all the images. Please attach them again or send the details as text."
 	}
-	return "I couldn’t process the image with the verified primary model. Please send the details as text."
+	return "I couldn’t process the images with the verified primary model. Please send the details as text."
 }
 
 func (s *Service) imageSent(ctx context.Context, r *store.IMRun) error {
 	return s.db.SetImageStatus(ctx, r, "sent")
 }
 
-// Resolve the current member's original upload afresh on every segment,
+// Resolve the current member's original uploads afresh on every segment,
 // including approval resume. Only a bounded reason may leave this path.
-func (s *Service) image(parent context.Context, r *store.IMRun) ([]byte, string, error) {
+func (s *Service) images(parent context.Context, r *store.IMRun) ([]bridge.IMImage, error) {
 	if !directReply(r) {
-		return nil, "", bridge.ErrIMVision
+		return nil, bridge.ErrIMVision
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	fail := func(status string) ([]byte, string, error) {
+	fail := func(status string) ([]bridge.IMImage, error) {
 		if r.ImageStatus == "pending" {
 			_ = s.db.SetImageStatus(parent, r, status)
 		}
-		return nil, "", bridge.ErrIMVision
+		return nil, bridge.ErrIMVision
 	}
 	select {
 	case s.imageSlots <- struct{}{}:
@@ -74,7 +76,7 @@ func (s *Service) image(parent context.Context, r *store.IMRun) ([]byte, string,
 	case <-ctx.Done():
 		return fail("unavailable")
 	}
-	id, ts, err := s.db.RunImage(ctx, r)
+	ids, ts, err := s.db.RunImages(ctx, r)
 	if errors.Is(err, store.ErrIMImageNotice) {
 		return fail("unavailable")
 	}
@@ -92,8 +94,22 @@ func (s *Service) image(parent context.Context, r *store.IMRun) ([]byte, string,
 	if _, _, err := authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil {
 		return fail("unavailable")
 	}
-	data, mime, err := client.ReadImage(ctx, slack.ImageRequest{
-		Team: a.TeamID, User: r.Initiator, Channel: r.ChannelID, Thread: r.ThreadTS, TS: ts, FileID: id,
+	// Decode one at a time. Never expose an incomplete comparison to the model.
+	images := make([]bridge.IMImage, 0, len(ids))
+	total := 0
+	err = client.ReadImages(ctx, slack.ImageRequest{
+		Team: a.TeamID, User: r.Initiator, Channel: r.ChannelID, Thread: r.ThreadTS, TS: ts, FileIDs: ids,
+	}, func(data []byte, mime string) error {
+		out, kind, reason := normalizeImage(data, mime)
+		total += len(out)
+		if reason == "oversized" || total > imlimits.MaxBatchBytes {
+			return &slack.Error{Code: "image_too_large"}
+		}
+		if reason != "" {
+			return &slack.Error{Code: "invalid_image"}
+		}
+		images = append(images, bridge.IMImage{Data: out, MIME: kind})
+		return nil
 	})
 	if err != nil {
 		if e, ok := errors.AsType[*slack.Error](err); ok {
@@ -108,16 +124,15 @@ func (s *Service) image(parent context.Context, r *store.IMRun) ([]byte, string,
 		}
 		return fail("unavailable")
 	}
-	out, mime, reason := normalizeImage(data, mime)
-	if reason != "" {
-		return fail(reason)
+	if len(images) != len(ids) || len(images) == 0 {
+		return fail("unavailable")
 	}
 	// Download and decode can outlive a policy edit or cancellation.
 	if _, _, err := authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil || client != s.connected(a) {
 		return fail("unavailable")
 	}
-	if current, stamp, err := s.db.RunImage(ctx, r); err != nil || current != id || stamp != ts {
+	if current, stamp, err := s.db.RunImages(ctx, r); err != nil || !slices.Equal(current, ids) || stamp != ts {
 		return fail("unavailable")
 	}
-	return out, mime, nil
+	return images, nil
 }

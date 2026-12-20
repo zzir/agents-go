@@ -19,7 +19,7 @@ import (
 )
 
 // The thread starts with another member's attachment. Only the first mention
-// has a readable image. The second asks a separate question with two files,
+// has a readable image. The second asks a separate question with two files of mixed types,
 // and Slack revokes write permission after receiving the long answer's bytes.
 func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 	ctx := t.Context()
@@ -31,7 +31,7 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 	}
 	const root = "100.001"
 	long := strings.Repeat("report ", 8000) + "end"
-	full := imageNotice("multiple") + "\n\n" + long
+	full := imageNotice("unsupported") + "\n\n" + long
 	wantPosts := append([]string{"first answer"}, slack.Split(full)...)
 	var models, lookups, downloads, uploads, completions, posts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -167,8 +167,8 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 		}
 		return p
 	}
-	turn(store.IMInbound{TS: "100.002", Text: "<@U> describe this", Files: []string{"private.jpg"}, ImageFileID: "FCURRENT"}, "sent")
-	post := turn(store.IMInbound{TS: "100.004", Text: "<@U> separate question", Files: []string{"one.png", "two.jpg"}}, "multiple")
+	turn(store.IMInbound{TS: "100.002", Text: "<@U> describe this", Files: []string{"private.jpg"}, ImageFileIDs: []string{"FCURRENT"}}, "sent")
+	post := turn(store.IMInbound{TS: "100.004", Text: "<@U> separate question", Files: []string{"one.png", "two.pdf"}}, "unsupported")
 	if post.File == nil || post.File.Stage != "fallback" || post.File.Reason != missingUpload {
 		t.Fatal("missing permission fallback", post.File)
 	}

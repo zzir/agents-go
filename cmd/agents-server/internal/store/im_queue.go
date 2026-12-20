@@ -57,7 +57,7 @@ func (s *IMStore) Receive(ctx context.Context, in *IMInbound) error {
 			}
 		}
 		res, err := tx.NewInsert().Model(in).On("CONFLICT (account_id, channel_id, ts) DO NOTHING").Exec(ctx)
-		if err != nil || in.ImageFileID == "" {
+		if err != nil || len(in.ImageFileIDs) == 0 {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
@@ -77,6 +77,9 @@ func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error
 	seen := map[string]bool{}
 	out := rows[:0]
 	for _, row := range rows {
+		if len(row.ImageFileIDs) != len(row.Files) {
+			row.ImageFileIDs = nil
+		}
 		key := row.ChannelID + "/" + row.ThreadTS
 		if row.EventType == "message" {
 			if seen[key] {
@@ -208,7 +211,7 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 		}
 		notify := p.DM && in.Status == "received" && disclosure != ""
 		if notify {
-			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true, in.ImageFileID != "")
+			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true, len(in.ImageFileIDs) != 0)
 			if err != nil {
 				return err
 			}

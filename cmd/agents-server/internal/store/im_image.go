@@ -3,11 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/uptrace/bun"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/imlimits"
 )
 
 // imImageBinding pins the exact primary model checked by the owner. Editing
@@ -70,15 +74,15 @@ func prepareDMNotice(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
 	return err
 }
 
-// imImageInput keeps the transient Slack file ID out of transcripts and
+// imImageInput keeps the transient Slack file IDs out of transcripts and
 // traces. At the end of the run only its reading status survives.
 type imImageInput struct {
 	bun.BaseModel `bun:"table:im_image_inputs,alias:im_image_inputs"`
 
-	InboundID   string `bun:"inbound_id,pk,type:uuid"`
-	RunID       string `bun:"run_id,type:uuid,nullzero"`
-	ImageFileID string `bun:"image_file_id" json:"-"`
-	ImageStatus string
+	InboundID    string     `bun:"inbound_id,pk,type:uuid"`
+	RunID        string     `bun:"run_id,type:uuid,nullzero"`
+	ImageFileIDs imImageIDs `bun:"image_file_id,type:text" json:"-"`
+	ImageStatus  string
 }
 
 func selectIMRuns(db bun.IDB, rows any) *bun.SelectQuery {
@@ -132,16 +136,63 @@ func saveImageBinding(ctx context.Context, tx bun.Tx, a *IMAccount) error {
 
 var slackImageID = regexp.MustCompile(`^F[A-Za-z0-9]{1,63}$`)
 
+// Keep the original single-ID representation for in-flight requests. A batch
+// uses one ordered JSON array so revocation and cleanup remain atomic.
+type imImageIDs []string
+
+func (ids imImageIDs) valid() bool {
+	if len(ids) == 0 || len(ids) > imlimits.MaxImages {
+		return false
+	}
+	for i, id := range ids {
+		if !slackImageID.MatchString(id) || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return true
+}
+
+func (ids imImageIDs) Value() (driver.Value, error) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	if !ids.valid() {
+		return nil, ErrIMAccess
+	}
+	if len(ids) == 1 {
+		return ids[0], nil
+	}
+	return jsonColumnValue(ids)
+}
+
+func (ids *imImageIDs) Scan(src any) error {
+	*ids = nil
+	var raw sql.NullString
+	if err := raw.Scan(src); err != nil {
+		return err
+	}
+	if slackImageID.MatchString(raw.String) {
+		*ids = imImageIDs{raw.String}
+		return nil
+	}
+	// A malformed batch must not expose a prefix or block unrelated threads.
+	var batch imImageIDs
+	if jsonColumnScan(&batch, raw.String) == nil && batch.valid() {
+		*ids = batch
+	}
+	return nil
+}
+
 func receiveImage(ctx context.Context, tx bun.Tx, in *IMInbound) error {
 	if in.EventType != "message" || in.BotID != "" || in.SenderID != "" || in.UserID == "" || in.Reason != "" ||
-		len(in.Files) != 1 || !slackImageID.MatchString(in.ImageFileID) {
+		len(in.Files) != len(in.ImageFileIDs) || !in.ImageFileIDs.valid() {
 		return nil
 	}
 	enabled, err := tx.NewSelect().Model((*imImageBinding)(nil)).Where("account_id=?", in.AccountID).Exists(ctx)
 	if err != nil || !enabled {
 		return err
 	}
-	_, err = tx.NewInsert().Model(&imImageInput{InboundID: in.ID, ImageFileID: in.ImageFileID}).Exec(ctx)
+	_, err = tx.NewInsert().Model(&imImageInput{InboundID: in.ID, ImageFileIDs: in.ImageFileIDs}).Exec(ctx)
 	return err
 }
 
@@ -176,8 +227,8 @@ func claimImage(ctx context.Context, tx bun.Tx, r *IMRun) error {
 	}
 	switch {
 	case imageFailure(r.ImageStatus):
-		i.ImageFileID = ""
-	case i.ImageFileID == "":
+		i.ImageFileIDs = nil
+	case len(i.ImageFileIDs) == 0:
 		r.ImageStatus = "unavailable"
 	default:
 		r.ImageStatus = "pending"
@@ -191,96 +242,101 @@ func claimImage(ctx context.Context, tx bun.Tx, r *IMRun) error {
 	return err
 }
 
-// RunImage returns a private reference only while this exact Slack request
+// RunImages returns the ordered private references only while this exact Slack request
 // is active. An approval resume must pass the same check as the first call.
-func (s *IMStore) RunImage(ctx context.Context, r *IMRun) (fileID, messageTS string, err error) {
+func (s *IMStore) RunImages(ctx context.Context, r *IMRun) (fileIDs []string, messageTS string, err error) {
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		fileID, messageTS, err = runImage(ctx, tx, r)
+		fileIDs, messageTS, err = runImages(ctx, tx, r)
 		return err
 	})
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
-	return fileID, messageTS, nil
+	return fileIDs, messageTS, nil
 }
 
-func runImage(ctx context.Context, tx bun.Tx, r *IMRun) (string, string, error) {
+func runImages(ctx context.Context, tx bun.Tx, r *IMRun) ([]string, string, error) {
 	if r == nil || r.Source != "slack" || r.Proactive || r.InboundID == "" || r.Destination != "thread" || r.Initiator == "" {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	var a IMAccount
 	if err := shareRow(ctx, tx, &a, "id=?", r.AccountID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if !a.Enabled || !a.Verified || a.Version != r.Version || a.AgentConfigID != r.AgentConfigID {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	if err := a.checkReferences(ctx, tx); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	var binding imImageBinding
 	if err := shareRow(ctx, tx, &binding, "account_id=?", a.ID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if binding.AgentConfigID != a.AgentConfigID {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	a.ImageReading, a.ImageModel, a.ImageProviderID, a.ImageProviderUpdatedAt = true, binding.Model, binding.ProviderID, binding.ProviderUpdatedAt
 	if err := checkImageModel(ctx, tx, &a); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	var stored IMRun
 	if err := shareRow(ctx, tx, &stored, "id=?", r.ID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if stored.Source != "slack" || stored.Destination != "thread" || stored.Proactive || stored.Withheld || stored.ParentID != "" ||
 		(stored.Status != "running" && stored.Status != "paused") || stored.Version != r.Version || stored.AgentConfigID != r.AgentConfigID ||
 		stored.AccountID != a.ID || stored.InboundID != r.InboundID || stored.Initiator != r.Initiator || stored.SessionID != r.SessionID ||
 		stored.SessionGen != r.SessionGen || stored.ChannelID != r.ChannelID || stored.ThreadTS != r.ThreadTS || stored.PlaceID != r.PlaceID {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	var in IMInbound
 	if err := shareRow(ctx, tx, &in, "id=?", r.InboundID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if in.EventType != "message" || in.BotID != "" || in.SenderID != "" || in.UserID != r.Initiator || in.AccountID != a.ID ||
 		in.SessionID != r.SessionID || in.ThreadTS != r.ThreadTS || in.ChannelID != r.ChannelID || in.RunID != r.ID || in.Version != r.Version {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	if in.DM {
 		// Abandoning a failed notice can unblock the queue, but must never
 		// make an undisclosed image available to the connector.
 		posted, err := dmDisclosed(ctx, tx, a.ID, in.ChannelID, false, true)
 		if err != nil {
-			return "", "", err
+			return nil, "", err
 		}
 		if !posted {
-			return "", "", ErrIMImageNotice
+			return nil, "", ErrIMImageNotice
 		}
 	}
 	var conv IMConversation
 	if err := shareRow(ctx, tx, &conv, "session_id=?", r.SessionID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if conv.PlaceID != r.PlaceID || conv.SessionGen != r.SessionGen || conv.ThreadTS != r.ThreadTS {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	var sess Session
 	if err := shareRow(ctx, tx, &sess, "id=?", r.SessionID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if !sess.IsIM() || sess.Hidden || sess.IMKind != "thread" || sess.OwnerID != a.OwnerID || sess.IMAccountID != a.ID ||
 		sess.Gen != r.SessionGen || sess.AgentConfigID != r.AgentConfigID || sess.IMPlaceID != r.PlaceID {
-		return "", "", ErrIMAccess
+		return nil, "", ErrIMAccess
 	}
 	var img imImageInput
 	if err := shareRow(ctx, tx, &img, "run_id=?", r.ID); err != nil {
-		return "", "", err
+		return nil, "", err
 	}
-	if img.InboundID != r.InboundID || img.ImageFileID == "" || (img.ImageStatus != "pending" && img.ImageStatus != "sent") {
-		return "", "", ErrIMAccess
+	if img.InboundID != r.InboundID || len(img.ImageFileIDs) == 0 || (img.ImageStatus != "pending" && img.ImageStatus != "sent") {
+		return nil, "", ErrIMAccess
 	}
-	return img.ImageFileID, in.TS, nil
+	// The first pause erases the inbound filenames. Later segments must
+	// recheck the complete ordered list against the original Slack message.
+	if stored.Pause == 0 && len(img.ImageFileIDs) != len(in.Files) {
+		return nil, "", ErrIMAccess
+	}
+	return img.ImageFileIDs, in.TS, nil
 }
 
 // SetImageStatus records only a bounded result code. A failure forgets the
@@ -291,7 +347,7 @@ func (s *IMStore) SetImageStatus(ctx context.Context, r *IMRun, status string) e
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if status == "sent" {
-			if _, _, err := runImage(ctx, tx, r); err != nil {
+			if _, _, err := runImages(ctx, tx, r); err != nil {
 				return err
 			}
 		}

@@ -399,8 +399,8 @@ describe('IM account boundaries', () => {
     await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
     await click('Sources and deliveries');
     const dialog = host.querySelector('[role=dialog]')!;
-    for (const label of ['Image pending', 'Image sent to model', 'Reading disabled', 'Unsupported format', 'Attachment unavailable',
-      'Exceeds size limit', 'Only one image', 'Missing files:read', 'Image processing failed', 'Model changed', 'Image status unavailable']) {
+    for (const label of ['Image input pending', 'Image input sent to model', 'Reading disabled', 'Unsupported attachment', 'Attachment unavailable',
+      'Exceeds size limit', 'Too many attachments', 'Missing files:read', 'Image processing failed', 'Model changed', 'Image status unavailable']) {
       expect(dialog.textContent).toContain(label);
     }
     expect(dialog.textContent).not.toContain('unexpected status value');
@@ -556,7 +556,8 @@ describe('IM account boundaries', () => {
     await act(async () => { invalidate('agents'); });
     await click('Edit');
     await act(async () => { toggleFor('Read images').click(); });
-    for (const text of ['live-model', 'Live provider', 'public replies', 'may incur charges', '5 MiB', '12 megapixels']) {
+    for (const text of ['live-model', 'Live provider', 'public replies', 'may incur charges', 'up to 4 static JPEG or PNG',
+      '5 MiB', '12 megapixels', '12 MiB total', 'no images are sent']) {
       expect(host.textContent).toContain(text);
     }
     expect(buttons('Save')[0].disabled).toBe(true);

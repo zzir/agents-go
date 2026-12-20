@@ -9,6 +9,7 @@ import (
 	"image/png"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/attachments"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/imlimits"
 )
 
 // Decode only the formats we explicitly support. Never pass through the
@@ -48,12 +49,12 @@ func normalizeImage(data []byte, mime string) ([]byte, string, string) {
 		if err := png.Encode(&buf, pic); err != nil {
 			return nil, "", "unsupported"
 		}
-		if buf.Len() <= 5<<20 {
+		if buf.Len() <= imlimits.MaxImageBytes {
 			return buf.Bytes(), mime, ""
 		}
 		buf.Reset()
 	}
-	if err := jpeg.Encode(&buf, pic, &jpeg.Options{Quality: 90}); err != nil || buf.Len() > 5<<20 {
+	if err := jpeg.Encode(&buf, pic, &jpeg.Options{Quality: 90}); err != nil || buf.Len() > imlimits.MaxImageBytes {
 		return nil, "", "oversized"
 	}
 	return buf.Bytes(), "image/jpeg", ""

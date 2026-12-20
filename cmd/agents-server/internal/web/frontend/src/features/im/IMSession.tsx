@@ -28,11 +28,11 @@ const sources: Record<string, string> = {
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
 
 const imageStatus: Record<string, string> = {
-  pending: 'Image pending', sent: 'Image sent to model',
-  disabled: 'Image unread · Reading disabled', unsupported: 'Image unread · Unsupported format or model',
-  unavailable: 'Image unread · Attachment unavailable', oversized: 'Image unread · Exceeds size limit',
-  multiple: 'Images unread · Only one image per message', missing_scope: 'Image unread · Missing files:read',
-  failed: 'Image processing failed', model_changed: 'Image unread · Model changed',
+  pending: 'Image input pending', sent: 'Image input sent to model',
+  disabled: 'Images unread · Reading disabled', unsupported: 'Images unread · Unsupported attachment',
+  unavailable: 'Images unread · Attachment unavailable', oversized: 'Images unread · Exceeds size limit',
+  multiple: 'Images unread · Too many attachments', missing_scope: 'Images unread · Missing files:read',
+  failed: 'Image processing failed', model_changed: 'Images unread · Model changed',
 };
 
 function route(r: IMRun) {

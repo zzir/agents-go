@@ -7,10 +7,11 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
-)
 
-const maxImageBytes = 5 << 20
+	"github.com/zzir/agents-go/cmd/agents-server/internal/imlimits"
+)
 
 var imageFileID = regexp.MustCompile(`^F[A-Za-z0-9]{1,63}$`)
 
@@ -21,20 +22,28 @@ func (f *wireFile) nativeImage(team, user string) bool {
 		(f.MIME == "" || f.MIME == "image/jpeg" || f.MIME == "image/png")
 }
 
-// imageCandidate runs on the socket path. Never retain a private URL from
-// the event or trust a filename, a bot message or a shared external file.
-func (m *wireMessage) imageCandidate(team string) string {
-	if len(m.Files) != 1 || m.BotID != "" || m.AppID != "" || m.BotProfile.ID != "" || m.User == "" ||
+// Keep the complete, ordered list or nothing. Picking a subset could change
+// the meaning of an instruction referring to the position of an attachment.
+func (m *wireMessage) imageCandidates(team string) []string {
+	if len(m.Files) == 0 || len(m.Files) > imlimits.MaxImages || m.BotID != "" || m.AppID != "" || m.BotProfile.ID != "" || m.User == "" ||
 		m.BotProfile.AppID != "" || m.BotProfile.UserID != "" || m.BotProfile.Deleted ||
-		(m.Team != "" && m.Team != team) || !m.Files[0].nativeImage(team, m.User) {
-		return ""
+		(m.Team != "" && m.Team != team) {
+		return nil
 	}
-	return m.Files[0].ID
+	ids := make([]string, 0, len(m.Files))
+	for _, f := range m.Files {
+		if !f.nativeImage(team, m.User) || slices.Contains(ids, f.ID) {
+			return nil
+		}
+		ids = append(ids, f.ID)
+	}
+	return ids
 }
 
-// ImageRequest binds the private file to one member's original message.
+// ImageRequest binds private files to one member's original message.
 type ImageRequest struct {
-	Team, Channel, Thread, TS, User, FileID string
+	Team, Channel, Thread, TS, User string
+	FileIDs                         []string
 }
 
 func (c *Client) checkImageMessage(ctx context.Context, q ImageRequest) error {
@@ -51,7 +60,7 @@ func (c *Client) checkImageMessage(ctx context.Context, q ImageRequest) error {
 			(m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "thread_broadcast") {
 			continue
 		}
-		if m.imageCandidate(q.Team) == q.FileID {
+		if slices.Equal(m.imageCandidates(q.Team), q.FileIDs) {
 			return nil
 		}
 	}
@@ -71,23 +80,59 @@ func (c *Client) validDownload(raw, team, file string) bool {
 	return u.Scheme == "https" && u.Host == "files.slack.com"
 }
 
-// ReadImage rechecks the exact share on every segment. The client's
-// redirect policy also applies on the file host. HTTP errors can contain
-// the original URL, so only fixed local codes leave this method.
-func (c *Client) ReadImage(ctx context.Context, q ImageRequest) ([]byte, string, error) {
-	if !imageFileID.MatchString(q.FileID) || !destinationID.MatchString(q.Channel) ||
+// ReadImages checks the exact share and all file metadata before downloading
+// any bytes. It calls consume in message order, one image at a time. The caller
+// must discard all results if a download or consume fails.
+func (c *Client) ReadImages(ctx context.Context, q ImageRequest, consume func([]byte, string) error) error {
+	if consume == nil || len(q.FileIDs) == 0 || len(q.FileIDs) > imlimits.MaxImages || !destinationID.MatchString(q.Channel) ||
 		!timestamp.MatchString(q.Thread) || !timestamp.MatchString(q.TS) || compareTS(q.TS, q.Thread) < 0 || q.Team == "" || q.User == "" {
-		return nil, "", &Error{Code: "invalid_arguments"}
+		return &Error{Code: "invalid_arguments"}
+	}
+	for i, id := range q.FileIDs {
+		if !imageFileID.MatchString(id) || slices.Contains(q.FileIDs[:i], id) {
+			return &Error{Code: "invalid_arguments"}
+		}
 	}
 	if id := c.identity.Load(); (id == nil && !strings.HasPrefix(c.baseURL, "http://")) || (id != nil && id.TeamID != q.Team) {
-		return nil, "", &Error{Code: "identity_unverified"}
+		return &Error{Code: "identity_unverified"}
 	}
 	if allowed, known := c.HasScope("files:read"); known && !allowed {
-		return nil, "", &Error{Code: "missing_scope"}
+		return &Error{Code: "missing_scope"}
 	}
 	if err := c.checkImageMessage(ctx, q); err != nil {
-		return nil, "", err
+		return err
 	}
+	files := make([]imageDownload, len(q.FileIDs))
+	var total int64
+	for i, id := range q.FileIDs {
+		f, err := c.imageInfo(ctx, q.Team, q.User, id)
+		if err != nil {
+			return err
+		}
+		total += f.size
+		if total > imlimits.MaxBatchBytes {
+			return &Error{Code: "image_too_large"}
+		}
+		files[i] = f
+	}
+	for _, f := range files {
+		data, err := c.downloadImage(ctx, f)
+		if err != nil {
+			return err
+		}
+		if err := consume(data, f.mime); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type imageDownload struct {
+	endpoint, mime string
+	size           int64
+}
+
+func (c *Client) imageInfo(ctx context.Context, team, user, id string) (imageDownload, error) {
 	var result struct {
 		File struct {
 			wireFile
@@ -95,39 +140,44 @@ func (c *Client) ReadImage(ctx context.Context, q ImageRequest) ([]byte, string,
 			Download string `json:"url_private_download"`
 		}
 	}
-	if err := c.api(ctx, "files.info", url.Values{"file": {q.FileID}}, &result); err != nil {
-		return nil, "", err
+	if err := c.api(ctx, "files.info", url.Values{"file": {id}}, &result); err != nil {
+		return imageDownload{}, err
 	}
 	f := result.File
-	if f.ID != q.FileID || !f.nativeImage(q.Team, q.User) || f.Mode != "hosted" || f.MIME == "" || f.Size <= 0 {
-		return nil, "", &Error{Code: "image_unavailable"}
+	if f.ID != id || !f.nativeImage(team, user) || f.Mode != "hosted" || f.MIME == "" || f.Size <= 0 {
+		return imageDownload{}, &Error{Code: "image_unavailable"}
 	}
-	if f.Size > maxImageBytes {
-		return nil, "", &Error{Code: "image_too_large"}
+	if f.Size > imlimits.MaxImageBytes {
+		return imageDownload{}, &Error{Code: "image_too_large"}
 	}
 	endpoint := f.Download
 	if endpoint == "" {
 		endpoint = f.URL
 	}
-	if !c.validDownload(endpoint, q.Team, q.FileID) {
-		return nil, "", &Error{Code: "image_unavailable"}
+	if !c.validDownload(endpoint, team, id) {
+		return imageDownload{}, &Error{Code: "image_unavailable"}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	return imageDownload{endpoint: endpoint, mime: f.MIME, size: f.Size}, nil
+}
+
+// The client refuses redirects. HTTP errors may include the private URL.
+func (c *Client) downloadImage(ctx context.Context, f imageDownload) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.endpoint, nil)
 	if err != nil {
-		return nil, "", &Error{Code: "image_unavailable"}
+		return nil, &Error{Code: "image_unavailable"}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.botToken)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, "", &Error{Code: "image_unavailable"}
+		return nil, &Error{Code: "image_unavailable"}
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || res.ContentLength > maxImageBytes {
-		return nil, "", &Error{Code: "image_unavailable"}
+	if res.StatusCode != http.StatusOK || res.ContentLength > imlimits.MaxImageBytes {
+		return nil, &Error{Code: "image_unavailable"}
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxImageBytes+1))
-	if err != nil || int64(len(b)) != f.Size || len(b) > maxImageBytes || http.DetectContentType(b) != f.MIME {
-		return nil, "", &Error{Code: "invalid_image"}
+	b, err := io.ReadAll(io.LimitReader(res.Body, f.size+1))
+	if err != nil || int64(len(b)) != f.size || http.DetectContentType(b) != f.mime {
+		return nil, &Error{Code: "invalid_image"}
 	}
-	return b, f.MIME, nil
+	return b, nil
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,19 +47,20 @@ func imageInstallation(t *testing.T) (*Stores, *IMAccount, *Provider) {
 func receiveTestImage(t *testing.T, db *IMStore, a *IMAccount) *IMInbound {
 	t.Helper()
 	ctx := t.Context()
+	want := []string{"FPRIVATE3", "FPRIVATE2", "FPRIVATE4", "FPRIVATE1"}
 	in := IMInbound{
 		AccountID: a.ID, Version: a.Version, EventType: "message", TS: "100.001", ThreadTS: "100.001",
-		ChannelID: "C1", UserID: "U1", Files: []string{"screenshot.png"}, ImageFileID: "FPRIVATE",
+		ChannelID: "C1", UserID: "U1", Files: []string{"a.png", "a.png", "c.jpg", "d.jpg"}, ImageFileIDs: want,
 	}
 	if err := db.Receive(ctx, &in); err != nil {
 		t.Fatal(err)
 	}
-	in.ImageFileID = "FREPLAY"
+	in.ImageFileIDs = []string{"FREPLAY1", "FREPLAY2", "FREPLAY3", "FREPLAY4"}
 	if err := db.Receive(ctx, &in); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.Queue(ctx, a.ID)
-	if err != nil || len(rows) != 1 || rows[0].ImageFileID != "FPRIVATE" {
+	if err != nil || len(rows) != 1 || !slices.Equal(rows[0].ImageFileIDs, want) {
 		t.Fatal("replayed upload replaced original", err)
 	}
 	raw, err := json.Marshal(rows[0])
@@ -111,11 +113,11 @@ func TestIMImageLifecycle(t *testing.T) {
 	} {
 		wrong := *r
 		change(&wrong)
-		if id, _, err := db.RunImage(ctx, &wrong); err == nil || id != "" {
+		if ids, _, err := db.RunImages(ctx, &wrong); err == nil || len(ids) != 0 {
 			t.Fatal("escaped original image audience")
 		}
 	}
-	if id, ts, err := db.RunImage(ctx, r); err != nil || id != in.ImageFileID || ts != in.TS {
+	if ids, ts, err := db.RunImages(ctx, r); err != nil || !slices.Equal(ids, in.ImageFileIDs) || ts != in.TS {
 		t.Fatal("unavailable to original request", err)
 	}
 	if err := db.SetImageStatus(ctx, r, "https://private.example"); !errors.Is(err, ErrIMAccess) {
@@ -134,13 +136,13 @@ func TestIMImageLifecycle(t *testing.T) {
 	if err != nil || paused.ImageStatus != "sent" {
 		t.Fatal("lost image status", err)
 	}
-	if id, ts, err := db.RunImage(ctx, paused); err != nil || id != in.ImageFileID || ts != in.TS {
+	if ids, ts, err := db.RunImages(ctx, paused); err != nil || !slices.Equal(ids, in.ImageFileIDs) || ts != in.TS {
 		t.Fatal("lost pending approval reference", err)
 	}
 	if err := db.Settle(ctx, r.ID, "cancelled", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := db.RunImage(ctx, paused); err == nil {
+	if _, _, err := db.RunImages(ctx, paused); err == nil {
 		t.Fatal("terminal image resolved")
 	}
 	history, err := db.History(ctx, r.SessionID)
@@ -157,6 +159,39 @@ func TestIMImageLifecycle(t *testing.T) {
 	}
 	if n, err := db.db.NewSelect().Model((*imImageInput)(nil)).Count(ctx); err != nil || n != 0 {
 		t.Fatal("session left image history behind", err)
+	}
+}
+
+func TestIMImageReferenceCompatibility(t *testing.T) {
+	ctx := t.Context()
+	st, a, _ := imageInstallation(t)
+	db := st.IM
+	in := IMInbound{
+		AccountID: a.ID, Version: a.Version, EventType: "message", TS: "100.001", ThreadTS: "100.001",
+		ChannelID: "C1", UserID: "U1", Files: []string{"image.png"}, ImageFileIDs: []string{"FPRIVATE"},
+	}
+	if err := db.Receive(ctx, &in); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := db.db.NewSelect().Model((*imImageInput)(nil)).Column("image_file_id").Where("inbound_id=?", in.ID).Scan(ctx, &raw); err != nil || raw != "FPRIVATE" {
+		t.Fatal("changed legacy encoding", err)
+	}
+	rows, err := db.Queue(ctx, a.ID)
+	if err != nil || len(rows) != 1 || !slices.Equal(rows[0].ImageFileIDs, in.ImageFileIDs) {
+		t.Fatal("lost legacy queue entry", err)
+	}
+	r := claimTestImage(t, db, a, &rows[0])
+	if ids, _, err := db.RunImages(ctx, r); err != nil || !slices.Equal(ids, in.ImageFileIDs) {
+		t.Fatal("lost legacy reference", err)
+	}
+	for _, value := range []string{`["F1","F2"]`, `["F1","F1"]`, `["F1",`, `["F1","https://files.example"]`} {
+		if _, err := db.db.NewUpdate().Model((*imImageInput)(nil)).Set("image_file_id=?", value).Where("inbound_id=?", in.ID).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if ids, _, err := db.RunImages(ctx, r); err == nil || len(ids) != 0 {
+			t.Fatal("accepted inconsistent or malformed batch")
+		}
 	}
 }
 
@@ -219,7 +254,7 @@ func TestIMImageRevocation(t *testing.T) {
 				}
 			}
 			assertNoIMImageIDs(t, db)
-			if id, _, err := db.RunImage(ctx, r); err == nil || id != "" {
+			if ids, _, err := db.RunImages(ctx, r); err == nil || len(ids) != 0 {
 				t.Fatal("image available after change")
 			}
 			if err := db.SetImageStatus(ctx, r, "sent"); err == nil {
@@ -233,21 +268,34 @@ func TestIMImageRevocation(t *testing.T) {
 	}
 }
 
-func TestIMImageOnlyCurrentSingleHumanFile(t *testing.T) {
+func TestIMImageOnlyCompleteHumanBatch(t *testing.T) {
 	ctx := t.Context()
 	st, a, _ := imageInstallation(t)
 	db := st.IM
-	for n, mutate := range []func(*IMInbound){
+	invalid := []func(*IMInbound){
 		func(in *IMInbound) { in.BotID = "B1" },
 		func(in *IMInbound) { in.Files = []string{"one.png", "two.png"} },
-		func(in *IMInbound) { in.ImageFileID = "https://files.example/one.png" },
+		func(in *IMInbound) { in.ImageFileIDs = []string{"https://files.example/one.png"} },
 		func(in *IMInbound) { in.Files = nil },
-		func(in *IMInbound) { in.ImageFileID = "" },
-	} {
+		func(in *IMInbound) { in.ImageFileIDs = nil },
+		func(in *IMInbound) {
+			in.Files = []string{"one.png", "two.png"}
+			in.ImageFileIDs = []string{"F1", "F1"}
+		},
+		func(in *IMInbound) {
+			in.Files = []string{"one.png", "two.png"}
+			in.ImageFileIDs = []string{"F1", "https://files.example/two.png"}
+		},
+		func(in *IMInbound) {
+			in.Files = []string{"a", "b", "c", "d", "e"}
+			in.ImageFileIDs = []string{"F1", "F2", "F3", "F4", "F5"}
+		},
+	}
+	for n, mutate := range invalid {
 		ts := time.Unix(10+int64(n), 0).UTC().Format("150405.000")
 		in := &IMInbound{
 			AccountID: a.ID, Version: a.Version, EventType: "message", TS: ts, ThreadTS: ts,
-			ChannelID: "C1", UserID: "U1", Files: []string{"image.png"}, ImageFileID: "FPRIVATE",
+			ChannelID: "C1", UserID: "U1", Files: []string{"image.png"}, ImageFileIDs: []string{"FPRIVATE"},
 		}
 		mutate(in)
 		if err := db.Receive(ctx, in); err != nil {
@@ -256,11 +304,11 @@ func TestIMImageOnlyCurrentSingleHumanFile(t *testing.T) {
 	}
 	assertNoIMImageIDs(t, db)
 	rows, err := db.Queue(ctx, a.ID)
-	if err != nil || len(rows) != 5 {
+	if err != nil || len(rows) != len(invalid) {
 		t.Fatal("ordinary messages lost", err)
 	}
 	for _, row := range rows {
-		if row.ImageFileID != "" {
+		if len(row.ImageFileIDs) != 0 {
 			t.Fatal("unexpected private reference")
 		}
 	}
@@ -272,7 +320,7 @@ func TestIMImageDisclosureReceipt(t *testing.T) {
 	db := st.IM
 	receive := func(ts string) *IMInbound {
 		t.Helper()
-		in := &IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", DM: true, ChannelID: "D1", UserID: "U1", TS: ts, ThreadTS: ts, ImageFileID: "F1", Files: []string{"image.png"}}
+		in := &IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", DM: true, ChannelID: "D1", UserID: "U1", TS: ts, ThreadTS: ts, ImageFileIDs: []string{"F1", "F2"}, Files: []string{"image.png", "sample.png"}}
 		if err := db.Receive(ctx, in); err != nil {
 			t.Fatal(err)
 		}

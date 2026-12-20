@@ -30,9 +30,9 @@ type Runner struct {
 	// IMCheck verifies current Slack access before a public run resumes.
 	IMCheck func(context.Context, *store.IMRun) error
 	IMStop  func(context.Context, string)
-	// IMImage resolves only the current run's authorized Slack attachment.
-	// IMImageSent records the first successful model call with the image.
-	IMImage     func(context.Context, *store.IMRun) ([]byte, string, error)
+	// IMImages resolves this request's complete, ordered Slack image batch.
+	// IMImageSent records the first successful model call with that batch.
+	IMImages    func(context.Context, *store.IMRun) ([]IMImage, error)
 	IMImageSent func(context.Context, *store.IMRun) error
 	// IMOutcome persists segment outcomes before releasing the session.
 	IMOutcome func(*RunOutcome)

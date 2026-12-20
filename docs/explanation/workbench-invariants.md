@@ -665,8 +665,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      first DM includes the disclosure, even for a scheduled post. Only a
      confirmed delivery satisfies that obligation (§5.125). Before sending a
      DM image to a model, require a posted disclosure covering the current
-     provider revision. Recheck the original upload and verified primary
-     model on each segment. Clear the file reference when the run ends.
+     provider revision. Recheck the complete ordered upload list and the
+     verified primary model on each segment. Never submit a partial set.
+     Clear all file references when the run ends.
 115. **IM restrictions follow the session.** Include local runs, explicit
      steering and approval resumes. No personal memory, standing grants or
      unlisted MCP servers. Use the same Slack tool filter for the MCP

@@ -94,26 +94,33 @@ share cannot be resent. Use **Abandon** to close it without confirmation.
    The model must correctly identify the colors. After changing the
    primary model or editing its provider, review the target and verify
    it again before relying on image reading.
-4. From an allowed member, attach one static JPEG or PNG directly to
-   a DM or an internal channel mention. Keep it within 5 MiB, 12 megapixels
-   and 8,000 pixels per side. Check **Sources and deliveries** for the
-   image status. A successful submission does not guarantee correct
-   interpretation.
+4. As an allowed member, attach **1–4 static JPEG or PNG images** to
+   one DM or internal channel mention. Ask the agent to compare the first
+   and second images, for example. The model receives them in the order
+   Slack lists them in that message. Check **Sources and deliveries** for
+   the result. Verification checks a single image. Try a pair of distinct
+   images to confirm that your model can compare them.
+
+Each image can be up to 5 MiB, 12 megapixels and 8,000 pixels per side.
+The group must fit within 12 MiB both before and after re-encoding. If any
+file fails validation, the workbench sends no images from that message.
+Remove other file types or split a large group into smaller messages.
+Each message is a separate request.
 
 In a DM, the workbench waits for a confirmed privacy notice covering the
 current provider before sending the image. If you enabled images in an
 existing DM or changed the provider, the next image can trigger a fresh
 notice. Check **IM → Agents → Verify** if the notice is still unconfirmed.
 
-The provider may retain the image. Extracted text can appear in channel
+The provider may retain the images. Extracted text can appear in channel
 replies, history and memory. Avoid sensitive screenshots. The workbench
-re-encodes the image in memory for this run and sends it only to the
+re-encodes the images in memory for this run and sends them only to the
 verified primary model. It skips links, bot uploads, files from other
 people and historical images. It never puts Slack images in the public
-attachment bucket. Attach the image again for a later question.
+attachment bucket. Attach the images again for a later question.
 
 After an approval pause the workbench checks the original message,
-file, access and model again before continuing. If a check fails, review
+file order, each upload, access and model again. If a check fails, review
 any earlier side effects before retrying. If the connection lacks image
 access, send a text description instead.
 

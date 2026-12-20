@@ -83,7 +83,10 @@ func TestIMImageNormalize(t *testing.T) {
 }
 
 func TestIMImageFromSlack(t *testing.T) {
-	for _, mode := range []string{"channel", "dm", "dm upgrade", "dm abandoned", "dm scheduled", "disabled", "multiple", "text", "removed", "invalid", "revoked", "model error"} {
+	for _, mode := range []string{
+		"channel", "dm", "dm upgrade", "dm abandoned", "dm scheduled", "disabled", "multiple", "three with text",
+		"dm four", "too many", "too many with text", "second invalid", "text", "removed", "invalid", "revoked", "model error",
+	} {
 		t.Run(mode, func(t *testing.T) { testImageFromSlack(t, mode) })
 	}
 }
@@ -94,9 +97,43 @@ func testImageFromSlack(t *testing.T, mode string) {
 	s, a := testDeliveryService(t, testdb.New(t))
 	st := s.runner.Deps.Stores
 	var calls, downloads, checks atomic.Int32
-	raw := testPNG(t)
-	encoded, _, _ := normalizeImage(raw, "image/png")
-	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded)
+	n := 1
+	switch mode {
+	case "multiple", "second invalid":
+		n = 2
+	case "three with text":
+		n = 3
+	case "dm four":
+		n = 4
+	case "too many", "too many with text":
+		n = 5
+	}
+	files, ids := make([]string, n), make([]string, n)
+	payloads, urls := make(map[string][]byte), make([]string, n)
+	var metadata []string
+	for i := range n {
+		ids[i] = fmt.Sprintf("F%d", i+1)
+		var raw bytes.Buffer
+		pic := image.NewGray(image.Rect(0, 0, 3+i, 2))
+		if i%2 == 1 {
+			files[i] = "private.jpg"
+			if err := jpeg.Encode(&raw, pic, nil); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			files[i] = "private.png"
+			if err := png.Encode(&raw, pic); err != nil {
+				t.Fatal(err)
+			}
+		}
+		payloads[ids[i]] = raw.Bytes()
+		encoded, mime, reason := normalizeImage(raw.Bytes(), http.DetectContentType(raw.Bytes()))
+		if reason != "" {
+			t.Fatal(reason)
+		}
+		urls[i] = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(encoded)
+		metadata = append(metadata, fmt.Sprintf(`{"id":%q,"user":"U1"}`, ids[i]))
+	}
 	dm := strings.HasPrefix(mode, "dm")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
@@ -114,12 +151,16 @@ func testImageFromSlack(t *testing.T, mode string) {
 				_, _ = io.WriteString(w, `{"ok":true,"messages":[]}`)
 				return
 			}
-			_, _ = io.WriteString(w, `{"ok":true,"messages":[{"ts":"100.001","user":"U1","files":[{"id":"F1","user":"U1"}]}]}`)
+			_, _ = fmt.Fprintf(w, `{"ok":true,"messages":[{"ts":"100.001","user":"U1","files":[%s]}]}`, strings.Join(metadata, ","))
 		case "/api/files.info":
-			_, _ = fmt.Fprintf(w, `{"ok":true,"file":{"id":"F1","mode":"hosted","user":"U1","mimetype":"image/png","size":%d,"url_private":"http://%s/files-pri/T-F1/private.png"}}`, len(raw), req.Host)
-		case "/files-pri/T-F1/private.png":
+			file := req.FormValue("file")
+			raw := payloads[file]
+			_, _ = fmt.Fprintf(w, `{"ok":true,"file":{"id":%q,"mode":"hosted","user":"U1","mimetype":%q,"size":%d,"url_private":"http://%s/files-pri/T-%s/private"}}`, file, http.DetectContentType(raw), len(raw), req.Host, file)
+		case "/files-pri/T-F1/private", "/files-pri/T-F2/private", "/files-pri/T-F3/private", "/files-pri/T-F4/private":
 			downloads.Add(1)
-			if mode == "invalid" {
+			file := strings.TrimSuffix(strings.TrimPrefix(req.URL.Path, "/files-pri/T-"), "/private")
+			raw := payloads[file]
+			if mode == "invalid" || (mode == "second invalid" && file == "F2") {
 				_, _ = w.Write(make([]byte, len(raw)))
 				return
 			}
@@ -128,15 +169,27 @@ func testImageFromSlack(t *testing.T, mode string) {
 			calls.Add(1)
 			data, _ := io.ReadAll(req.Body)
 			body := string(data)
-			if mode == "text" {
+			if strings.HasSuffix(mode, "text") && !strings.Contains(body, "answer this separately") {
+				t.Error("lost the member's question")
+			}
+			if mode == "text" || mode == "too many with text" {
 				if strings.Contains(body, "data:image") {
 					t.Error("text-only fallback sent image")
 				}
-			} else if strings.Count(body, url) != 1 || strings.Contains(body, "private.png") || strings.Contains(body, "files-pri") {
-				t.Error("expected a single normalized image with no private metadata")
+			} else {
+				if strings.Count(body, "data:image/") != n || strings.Contains(body, "private.") || strings.Contains(body, "files-pri") {
+					t.Error("expected one complete batch with no private metadata")
+				}
+				rest := body
+				for i, want := range urls {
+					var ok bool
+					if _, rest, ok = strings.Cut(rest, want); !ok {
+						t.Errorf("missing normalized image %d in upload order", i+1)
+					}
+				}
 			}
 			if mode == "model error" {
-				http.Error(w, url, http.StatusBadRequest)
+				http.Error(w, urls[0], http.StatusBadRequest)
 				return
 			}
 			fakeResponse(w, "answer")
@@ -185,16 +238,15 @@ func testImageFromSlack(t *testing.T, mode string) {
 	}
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", server.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
-	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C1", UserID: "U1", TS: "100.001", ThreadTS: "100.001", Files: []string{"private.png"}, ImageFileID: "F1", Text: "<@U>"}
+	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C1", UserID: "U1", TS: "100.001", ThreadTS: "100.001", Files: files, ImageFileIDs: ids, Text: "<@U>"}
 	if dm {
 		in.DM, in.ChannelID, in.Text = true, "D1", ""
 	}
-	if mode == "text" {
+	if strings.HasSuffix(mode, "text") {
 		in.Text += " answer this separately"
 	}
-	if mode == "multiple" {
-		in.Files = append(in.Files, "another.png")
-		in.ImageFileID = ""
+	if strings.HasPrefix(mode, "too many") {
+		in.ImageFileIDs = nil
 	}
 	for range 2 {
 		if err := s.db.Receive(ctx, in); err != nil {
@@ -250,26 +302,31 @@ func testImageFromSlack(t *testing.T, mode string) {
 	})
 	state, want, model, fetch := "failed", "unavailable", 0, 0
 	switch mode {
-	case "dm", "dm upgrade", "dm scheduled", "channel":
-		state, want, model, fetch = "completed", "sent", 1, 1
-	case "multiple":
+	case "dm", "dm upgrade", "dm scheduled", "channel", "multiple", "three with text", "dm four":
+		state, want, model, fetch = "completed", "sent", 1, n
+	case "too many":
 		want = "multiple"
+	case "too many with text":
+		state, want, model = "completed", "multiple", 1
 	case "disabled":
 		want = "disabled"
 	case "text":
 		state, want, model = "completed", "disabled", 1
-	case "invalid":
-		want, fetch = "unsupported", 1
+	case "invalid", "second invalid":
+		want, fetch = "unsupported", n
 	case "model error":
 		want, model, fetch = "failed", 1, 1
 	}
 	if run.Status != state || run.ImageStatus != want || int(calls.Load()) != model || int(downloads.Load()) != fetch {
 		t.Fatalf("got status %s image %s calls %d downloads %d", run.Status, run.ImageStatus, calls.Load(), downloads.Load())
 	}
-	if _, _, err := s.db.RunImage(ctx, &run); err == nil {
+	if _, _, err := s.db.RunImages(ctx, &run); err == nil {
 		t.Fatal("terminal image retained")
 	}
 	if want == "sent" {
+		if n > 1 && !strings.Contains(run.Input, fmt.Sprintf("[%d images attached to this request only]", n)) {
+			t.Fatal("expected the attachment count in the current request")
+		}
 		sess, err := st.Sessions.Get(ctx, run.SessionID)
 		if err != nil || strings.Contains(sess.Name, "private.png") || strings.Contains(sess.Name, "Unread") {
 			t.Fatal("session title disclosed or mislabeled the image", err)
@@ -283,7 +340,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if bytes.Contains(history, []byte("data:image")) || bytes.Contains(history, []byte("files-pri/")) {
 		t.Fatal("leaked private payload")
 	}
-	if mode == "text" && (!bytes.Contains(history, []byte("Attachments stay unread")) || !bytes.Contains(history, []byte("answer"))) {
+	if (mode == "text" || mode == "too many with text") && !strings.Contains(run.Result, imageNotice(want)+"\n\nanswer") {
 		t.Fatal("missing text fallback")
 	}
 }
