@@ -83,6 +83,11 @@ dialog on the turn's last model call, and a failed turn's card names what
 failed with Retry and the failing span one click away), **Context** (what the
 context window holds and what each part costs) and **Tasks** (background work).
 
+In a long chat, start a multiline draft and scroll up to reread an earlier
+reply. The composer keeps its height, and the toolbar and any checklist
+button stay in view. Click **Jump to latest** to return to the bottom. It shows
+dots while the agent is responding.
+
 Two commands live in the composer, listed when you type `/`: `/plan <message>`
 runs that message in plan mode — the agent reads and proposes, and its
 `submit_plan` waits for your approval before anything changes. **Keep

@@ -860,7 +860,8 @@ export function ChatView({
             transcriptRef={chatElRef}
             responding={running}
             onJump={scrollToBottom}
-            rows={<>
+          >
+            <div className="composer-dock-extras">
               <WorkflowStrip />
               {/* Mounted empty: a live region announces what is added to it,
                   not what it arrives holding. */}
@@ -873,29 +874,26 @@ export function ChatView({
                 ))}
               </div>
               {im && <IMReplyNotice derived={imKind === 'derived'} joining={target?.intent === 'slack'} />}
-            </>}
-            composer={compact => (
-              <MessageInput
-                key={`input-${sessionId}`}
-                sessionId={sessionId}
-                onSend={handleSend}
-                onCancel={handleCancel}
-                disabled={running || (!im && !agentConfigId)}
-                blocked={im ? undefined : gate.blocked}
-                hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
-                running={running}
-                onLocalSend={im ? handleLocalSend : undefined}
-                onQueue={liveRunId && (!im || target?.intent === 'local') ? handleQueue : undefined}
-                joinSlack={target?.intent === 'slack' ? {
-                  runId: target.runId, place: slackPlace(imData.history?.place), send: text => handleQueue(text, 'steer'),
-                } : undefined}
-                allowAttachments={!im && allowAttachments}
-                toolbar={inputToolbar}
-                plusItems={im ? undefined : plusItems}
-                compact={compact}
-              />
-            )}
-          />}
+            </div>
+            <MessageInput
+              key={`input-${sessionId}`}
+              sessionId={sessionId}
+              onSend={handleSend}
+              onCancel={handleCancel}
+              disabled={running || (!im && !agentConfigId)}
+              blocked={im ? undefined : gate.blocked}
+              hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
+              running={running}
+              onLocalSend={im ? handleLocalSend : undefined}
+              onQueue={liveRunId && (!im || target?.intent === 'local') ? handleQueue : undefined}
+              joinSlack={target?.intent === 'slack' ? {
+                runId: target.runId, place: slackPlace(imData.history?.place), send: text => handleQueue(text, 'steer'),
+              } : undefined}
+              allowAttachments={!im && allowAttachments}
+              toolbar={inputToolbar}
+              plusItems={im ? undefined : plusItems}
+            />
+          </ComposerDock>}
         </div>
       </div>
 

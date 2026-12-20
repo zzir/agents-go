@@ -190,20 +190,34 @@ describe('MessageInput keys', () => {
   });
 });
 
-describe('MessageInput folded', () => {
-  // Folded is a look, not another box: the draft's textarea stays, so a
-  // keystroke while reading back lands in it.
-  it('keeps the textarea and its keys', () => {
-    const m = mount({ compact: true });
-    expect(m.host.querySelector('.chat-input-container.is-compact')).not.toBeNull();
-    m.type('from history');
-    m.key('Enter');
-    expect(m.onSend).toHaveBeenCalledWith('from history', undefined);
+describe('MessageInput layout', () => {
+  it('keeps the full height of a long draft for CSS to fit to the available space', () => {
+    const m = mount();
+    const draft = m.textarea();
+    // A real textarea's scrollHeight never falls below its current height.
+    // The previous measurement must be released before measuring fewer lines.
+    Object.defineProperty(draft, 'scrollHeight', { get: () =>
+      Math.max(60, parseFloat(draft.style.getPropertyValue('--draft-height')) || 0, draft.value.split('\n').length * 21 + 16) });
+    m.type(Array(22).fill('line').join('\n'));
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('478px');
+    expect(draft.style.height).toBe('');
+    m.type('one\ntwo\nthree');
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('79px');
+    m.type('');
+    expect(draft.style.getPropertyValue('--draft-height')).toBe('60px');
     m.unmount();
   });
 
-  // The send cell is the box's own grid cell, not part of the tools a fold
-  // hides, so folding leaves it where it is.
+  it('starts with two rows and sends a multiline draft with Enter', () => {
+    const m = mount();
+    expect(m.textarea().rows).toBe(2);
+    expect(m.host.querySelector('.chat-input-toolbar')).not.toBeNull();
+    m.type('first\nsecond\nthird');
+    m.key('Enter');
+    expect(m.onSend).toHaveBeenCalledWith('first\nsecond\nthird', undefined);
+    m.unmount();
+  });
+
   it('keeps the send cell out of the tools', () => {
     const m = mount();
     expect(m.host.querySelector('.chat-input-box > .chat-input-toolbar-send')).not.toBeNull();
@@ -217,6 +231,26 @@ describe('MessageInput while a run is live', () => {
     const onQueue = vi.fn(() => true);
     return { onQueue, ...mount({ running: true, disabled: true, onQueue, ...extra }) };
   };
+
+  it('clears the running hint on the same composer after a local Slack turn', async () => {
+    const onLocalSend = vi.fn().mockResolvedValue(true);
+    const m = live({ onLocalSend });
+    const box = m.textarea();
+    expect(box.getAttribute('aria-label')).toBe('Message');
+    expect(box.getAttribute('aria-description')).toBe('Running — Enter queues your message');
+
+    m.render({ onLocalSend });
+    expect(m.textarea()).toBe(box);
+    expect(box.getAttribute('aria-label')).toBe('Message');
+    expect(box.hasAttribute('aria-description')).toBe(false);
+    expect(box.placeholder).toBe('type something here…');
+    m.type('next local turn');
+    m.key('Enter');
+    await act(async () => {});
+    expect(onLocalSend).toHaveBeenCalledWith('next local turn');
+    expect(m.onQueue).not.toHaveBeenCalled();
+    m.unmount();
+  });
 
   // Enter used to do nothing while a run was going, without a word.
   it('queues what is typed as a steer on Enter, and does not send', () => {

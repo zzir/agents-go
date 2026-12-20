@@ -33,8 +33,6 @@ interface MessageInputProps {
   // plusItems is what the "+" menu offers after Image — the Workspace submenu while
   // unbound, null once bound; the button renders only when the menu has something.
   plusItems?: ReactNode;
-  // compact folds the box to one line (ComposerDock, while the person reads back).
-  compact?: boolean;
 }
 
 // One image in the composer strip: uploading (localUrl preview), ready
@@ -53,7 +51,7 @@ let draftKey = 0;
 // cannot ride on one that is already going.
 const NEW_RUN_COMMAND = /^\/(plan|workflow)\b/;
 
-export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems, compact }: MessageInputProps) {
+export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const [sending, setSending] = useState(false);
   const [text, setText] = useState(() => loadDraft(sessionId));
   const [atts, setAtts] = useState<AttachmentDraft[]>([]);
@@ -83,11 +81,6 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
     el.scrollTop = el.scrollHeight;
   }, []);
 
-  // Folded, the one visible line is the draft's first.
-  useEffect(() => {
-    if (compact && textareaRef.current) textareaRef.current.scrollTop = 0;
-  }, [compact]);
-
   const syncAttDraft = useCallback((list: AttachmentDraft[]) => {
     saveAttachmentDraft(sessionId, list.filter(a => a.status === 'ready' && a.meta).map(a => a.meta!));
   }, [sessionId]);
@@ -104,6 +97,9 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
   // While a run is live the box queues text on it; everything a new run
   // would carry waits for one.
   const queueing = running && !!onQueue && !joinSlack;
+  // Chrome can keep the old accessible name when only the placeholder
+  // changes. Give the field a stable name and update the hint separately.
+  const inputHint = blocked || (queueing ? 'Running — Enter queues your message' : hint);
 
   const addFiles = useCallback((files: File[]) => {
     const cfg = attCfg;
@@ -162,8 +158,10 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
   const autoResize = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = el.scrollHeight + 'px';
+    // Keep the full draft height even if the current dock only fits a few
+    // lines. CSS can then grow it again without waiting for the next edit.
+    el.style.removeProperty('--draft-height');
+    el.style.setProperty('--draft-height', el.scrollHeight + 'px');
   }, []);
 
   useEffect(() => { autoResize(); }, [text, autoResize]);
@@ -276,7 +274,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
   };
 
   return (
-    <div className={'chat-input-container' + (compact ? ' is-compact' : '')}>
+    <div className="chat-input-container">
       <form onSubmit={handleSubmit} className="chat-input-box">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
         {atts.length > 0 && (
@@ -304,7 +302,9 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
           onBlur={() => { if (popupOpen) setDismissedFor(text); }}
           readOnly={sending}
           disabled={!!blocked}
-          placeholder={blocked || (queueing ? 'Running — Enter queues your message' : hint) || 'type something here…'}
+          aria-label="Message"
+          aria-description={inputHint}
+          placeholder={inputHint || 'type something here…'}
           rows={2}
           aria-autocomplete="list"
           aria-controls={popupOpen ? 'slash-commands' : undefined}
@@ -349,7 +349,6 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
               }}>Join Slack reply</Button>
           ) : toolbar}
         </div>
-        {/* A grid cell of its own, so a fold never moves it (chat.css). */}
         <div className="chat-input-toolbar-send">
           <span className="chat-input-divider" />
           {running ? (

@@ -549,12 +549,13 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     figures and the item's buttons on the right; a tab row comes second. The
     item's label is the list row's and the transcript's, never the head's. A
     live mark is the 8px status dot, leading, everywhere — see decisions §5.92.
-95. **The composer dock floats over the transcript; a fold is a look, never
-    layout.** Bars, queued messages and the composer sit in `ComposerDock` over
-    the scroller, which keeps room for them at their unfolded height
-    (`--dock-h`). Reading back — a third of the view below, held until
-    following — shows Jump and folds the composer unless the person works in it;
-    the checklist shows only unfolded; the send cell never moves — see decisions §5.94.
+95. **Scrolling through the transcript leaves the composer's height unchanged.**
+    The draft grows within the available height. On short screens the draft
+    and queued items scroll independently, leaving the toolbar and any
+    checklist chip visible. The transcript reserves the current height (`--dock-h`) of the
+    floating `ComposerDock` (decisions §5.94). More than a third of a view
+    from the bottom, Jump to latest appears and stays until following resumes.
+    Its arrow turns to dots while a run is active.
 96. **A background command is a task of kind `command` on the exec_command
     call's card.** `exec_command` with `background: true` spawns the row
     (`Kind` command, `ToolCallID` the call's); the launcher runs it on the
