@@ -242,6 +242,34 @@ func TestFileReceiptRequiresPinnedSenderAndThread(t *testing.T) {
 	}
 }
 
+func TestHistoryExcludesOnlyOwnFileReply(t *testing.T) {
+	c := webClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"ok":true,"messages":[
+			{"ts":"1.1","thread_ts":"1.0","bot_id":"B1","app_id":"A1","user":"U1","subtype":"file_share","files":[{"id":"F1","name":"reply-123.md"}],"text":"our preview"},
+			{"ts":"1.2","thread_ts":"1.0","user":"U2","files":[{"id":"F1","user":"U1"}],"text":"member reshare"},
+			{"ts":"1.3","thread_ts":"1.0","bot_id":"B1","app_id":"A1","files":[{"id":"F2","name":"reply-123.md"}],"text":"same name"},
+			{"ts":"1.4","thread_ts":"1.0","bot_id":"B2","app_id":"A2","files":[{"id":"F1"}],"text":"peer reshare"},
+			{"ts":"1.5","thread_ts":"1.0","user":"U2","text":"supplement"}
+		]}`)
+	})
+	q := HistoryQuery{ChannelID: "C1", ThreadTS: "1.0", After: "1.0", ExcludeFiles: map[string]bool{"F1": true}}
+	if h, err := c.History(t.Context(), q); err != nil || len(h.Messages) != 5 {
+		t.Fatal("unverified sender excluded", h, err)
+	}
+	c.identity.Store(&installation)
+	for _, before := range []string{"1.6", ""} { // Member mention and scheduled follow-up.
+		q.Before = before
+		h, err := c.History(t.Context(), q)
+		var texts []string
+		for _, m := range h.Messages {
+			texts = append(texts, m.Text)
+		}
+		if err != nil || !slices.Equal(texts, []string{"member reshare", "same name", "peer reshare", "supplement"}) {
+			t.Fatal("unexpected history", h, err)
+		}
+	}
+}
+
 func TestScopeRefresh(t *testing.T) {
 	var tests atomic.Int32
 	c := webClient(t, func(w http.ResponseWriter, r *http.Request) {

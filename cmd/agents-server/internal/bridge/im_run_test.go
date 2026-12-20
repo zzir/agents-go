@@ -21,17 +21,17 @@ func setupIMThread(t *testing.T, r *Runner, agentID, workspaceID string) (*store
 		t.Fatal(err)
 	}
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", TS: "42.0", ThreadTS: "42.0", ChannelID: "D123", UserID: "U123", DM: true, Text: "hello"}
-	return attachIMThread(t, r, a, in)
+	return attachIMThread(t, r, a, in, "")
 }
 
-func attachIMThread(t *testing.T, r *Runner, a *store.IMAccount, in *store.IMInbound) (*store.Session, *store.IMRun) {
+func attachIMThread(t *testing.T, r *Runner, a *store.IMAccount, in *store.IMInbound, notice string) (*store.Session, *store.IMRun) {
 	t.Helper()
 	ctx := t.Context()
 	if err := r.Deps.IM.Receive(ctx, in); err != nil {
 		t.Fatal(err)
 	}
 	place := &store.IMPlace{AccountID: a.ID, ChannelID: in.ChannelID, DM: true, UserID: in.UserID, Name: "Alice"}
-	thread, err := r.Deps.IM.Attach(ctx, in, place, "research · Alice", "")
+	thread, err := r.Deps.IM.Attach(ctx, in, place, "research · Alice", notice)
 	if err != nil {
 		t.Fatal(err)
 	}

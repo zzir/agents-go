@@ -131,25 +131,34 @@ func (c *Client) FileReceipt(ctx context.Context, channel, root, fileID string) 
 	q := HistoryQuery{ChannelID: channel, ThreadTS: root, After: root}
 	err := c.historyPages(ctx, q, func(page []wireMessage, _ bool) bool {
 		for _, m := range page {
-			if (m.Type != "" && m.Type != "message") || (m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "bot_message") ||
-				!timestamp.MatchString(m.TS) || compareTS(m.TS, root) <= 0 || m.ThreadTS != root ||
-				m.Channel != "" && m.Channel != channel || m.Team != "" && m.Team != id.TeamID {
-				continue
-			}
-			user, app, ok := m.sender()
-			if !ok || m.BotID != id.BotID || app != id.AppID || user != "" && user != id.BotUserID ||
-				m.BotProfile.Deleted || m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID {
-				continue
-			}
-			for _, f := range m.Files {
-				if f.ID == fileID && (f.User == "" || f.User == id.BotUserID) &&
-					(f.SourceTeam == "" || f.SourceTeam == id.TeamID) && (f.UserTeam == "" || f.UserTeam == id.TeamID) {
-					ts = m.TS
-					return true
-				}
+			if m.matchesFileShare(id, channel, root, fileID) {
+				ts = m.TS
+				return true
 			}
 		}
 		return false
 	})
 	return ts, err
+}
+
+// Reconciliation and history exclusion require the same sender and destination
+// evidence. Another member can share a copy of the bot's file in the thread.
+func (m wireMessage) matchesFileShare(id *Identity, channel, root, fileID string) bool {
+	if id == nil || (m.Type != "" && m.Type != "message") || (m.Subtype != "" && m.Subtype != "file_share" && m.Subtype != "bot_message") ||
+		!timestamp.MatchString(m.TS) || compareTS(m.TS, root) <= 0 || m.ThreadTS != root ||
+		m.Channel != "" && m.Channel != channel || m.Team != "" && m.Team != id.TeamID {
+		return false
+	}
+	user, app, ok := m.sender()
+	if !ok || m.BotID != id.BotID || app != id.AppID || user != "" && user != id.BotUserID ||
+		m.BotProfile.Deleted || m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID {
+		return false
+	}
+	for _, f := range m.Files {
+		if f.ID == fileID && (f.User == "" || f.User == id.BotUserID) &&
+			(f.SourceTeam == "" || f.SourceTeam == id.TeamID) && (f.UserTeam == "" || f.UserTeam == id.TeamID) {
+			return true
+		}
+	}
+	return false
 }

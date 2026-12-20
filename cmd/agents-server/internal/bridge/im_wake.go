@@ -22,8 +22,13 @@ func (r *Runner) DrainIMWakeups(ctx context.Context, accountID string) {
 	}
 }
 
-// Permanent changes to a grant retire the debt. A disconnected socket or a
-// failed lookup may be temporary, so keep the original request in that case.
+// A missing binding or revoked grant retires the debt. A disconnected socket
+// or a failed lookup may be temporary, so keep the original request then.
+func wakeRevoked(err error) bool {
+	return errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrIMRelay) || errors.Is(err, ErrIMBinding) ||
+		errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows)
+}
+
 func (r *Runner) checkWakeParent(ctx context.Context, root *store.IMRun) error {
 	a, err := r.Deps.IM.CheckAccount(ctx, root.AccountID, root.Version)
 	if err != nil {
@@ -84,7 +89,7 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 		return
 	}
 	if err := r.checkWakeParent(ctx, root); err != nil {
-		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) || errors.Is(err, sql.ErrNoRows) {
+		if wakeRevoked(err) {
 			cancel()
 		}
 		return
@@ -108,7 +113,14 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 			return
 		}
 		switch scheduled.Status {
-		case "silent", "failed", "abandoned", "skipped", "cancelled":
+		case "failed":
+			// An owner can retry a failed opening post or later fragment.
+			// A failed execution with no delivery plan can never publish.
+			if scheduled.FirstPostID == "" {
+				cancel()
+			}
+			return
+		case "silent", "abandoned", "skipped", "cancelled":
 			cancel()
 			return
 		case "posted":
@@ -117,10 +129,15 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 			return
 		}
 	}
-	if _, err := r.imParent(ctx, sess, root.ID); err != nil {
-		// A Slack outage cannot change the audience or discard the debt.
+	im, err := r.imParent(ctx, sess, root.ID)
+	if err != nil {
+		if wakeRevoked(err) {
+			cancel()
+		}
 		return
 	}
+	// The first receipt may have bound the generation since the initial read.
+	root = im.run
 	row := &store.IMRun{ID: store.NewID(), SessionID: sid, SessionGen: sess.Gen, PlaceID: root.PlaceID, AccountID: root.AccountID,
 		AgentConfigID: root.AgentConfigID, Source: "wake", ParentID: root.ID, Initiator: root.Initiator, Version: root.Version,
 		ChannelID: root.ChannelID, ThreadTS: thread, Generation: root.Generation, Destination: dest, InputID: batch[0].ID,
@@ -133,7 +150,7 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 		}
 		return r.Deps.IM.ClaimWake(ctx, row, batch)
 	})
-	if errors.Is(err, store.ErrIMRelay) || errors.Is(err, store.ErrIMAccess) {
+	if wakeRevoked(err) {
 		cancel()
 	}
 }

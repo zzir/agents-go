@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -82,7 +83,7 @@ func TestIMImageNormalize(t *testing.T) {
 }
 
 func TestIMImageFromSlack(t *testing.T) {
-	for _, mode := range []string{"channel", "dm", "disabled", "multiple", "text", "removed", "invalid", "revoked", "model error"} {
+	for _, mode := range []string{"channel", "dm", "dm upgrade", "dm abandoned", "dm scheduled", "disabled", "multiple", "text", "removed", "invalid", "revoked", "model error"} {
 		t.Run(mode, func(t *testing.T) { testImageFromSlack(t, mode) })
 	}
 }
@@ -96,7 +97,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	raw := testPNG(t)
 	encoded, _, _ := normalizeImage(raw, "image/png")
 	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded)
-	dm := mode == "dm"
+	dm := strings.HasPrefix(mode, "dm")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
 		case "/api/conversations.info":
@@ -156,6 +157,20 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if err := st.AgentConfigs.Update(ctx, ac.ID, ac, nil); err != nil {
 		t.Fatal(err)
 	}
+	openDM := func() {
+		t.Helper()
+		s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "news"})
+		post := nextDM(t, s, a)
+		if err := s.db.Sending(ctx, post, a.Version); err != nil || post.Kind != "disclosure" {
+			t.Fatal("missing scheduled notice", err)
+		}
+		if err := s.db.Receipt(ctx, post, "posted", "99.001", "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "dm upgrade" || mode == "dm abandoned" {
+		openDM()
+	}
 	if mode != "disabled" && mode != "text" {
 		a.ImageReading, a.ImageModel, a.ImageProviderID, a.ImageProviderUpdatedAt = true, ac.Model, provider.ID, provider.UpdatedAt
 		if err := s.db.SaveAccount(ctx, a, "mask"); err != nil {
@@ -164,6 +179,9 @@ func testImageFromSlack(t *testing.T, mode string) {
 		if err := s.db.Verify(ctx, a); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "dm scheduled" {
+		openDM()
 	}
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", server.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
@@ -190,7 +208,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if err := s.dispatch(ctx, c, a, &rows[0]); err != nil {
 		t.Fatal(err)
 	}
-	if dm {
+	if dm && mode != "dm scheduled" {
 		notice := nextDM(t, s, a)
 		if notice.Kind != "disclosure" || downloads.Load() != 0 || !strings.Contains(notice.Text, "primary model provider") {
 			t.Fatal("missing pre-download disclosure")
@@ -198,8 +216,17 @@ func testImageFromSlack(t *testing.T, mode string) {
 		if err := s.db.Sending(ctx, notice, a.Version); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.db.Receipt(ctx, notice, "posted", "100.002", "", 0); err != nil {
+		status, ts := "posted", "100.002"
+		if mode == "dm abandoned" {
+			status, ts = "unknown", ""
+		}
+		if err := s.db.Receipt(ctx, notice, status, ts, "", 0); err != nil {
 			t.Fatal(err)
+		}
+		if mode == "dm abandoned" {
+			if err := s.db.ResolvePost(ctx, a, notice.ID, notice.Version+1, "abandon", ""); err != nil {
+				t.Fatal(err)
+			}
 		}
 		rows, err = s.db.Queue(ctx, a.ID)
 		if err != nil || len(rows) != 1 {
@@ -223,7 +250,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	})
 	state, want, model, fetch := "failed", "unavailable", 0, 0
 	switch mode {
-	case "dm", "channel":
+	case "dm", "dm upgrade", "dm scheduled", "channel":
 		state, want, model, fetch = "completed", "sent", 1, 1
 	case "multiple":
 		want = "multiple"

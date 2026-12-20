@@ -144,6 +144,10 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		(p.Kind != "reply" && (!ch.DM || p.Kind != "disclosure"))) {
 		return store.ErrIMAccess
 	}
+	if !p.Root && p.Kind == "disclosure" {
+		// An owner may retry an earlier notice after enabling image reading.
+		p.Text = disclosure(a)
+	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		if errors.Is(err, store.ErrIMDisclosed) {
 			return s.db.Receipt(ctx, p, "cancelled", "", "already disclosed", 0)

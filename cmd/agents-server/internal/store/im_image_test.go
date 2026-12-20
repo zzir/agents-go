@@ -265,3 +265,75 @@ func TestIMImageOnlyCurrentSingleHumanFile(t *testing.T) {
 		}
 	}
 }
+
+func TestIMImageDisclosureReceipt(t *testing.T) {
+	ctx := t.Context()
+	st, a, provider := imageInstallation(t)
+	db := st.IM
+	receive := func(ts string) *IMInbound {
+		t.Helper()
+		in := &IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", DM: true, ChannelID: "D1", UserID: "U1", TS: ts, ThreadTS: ts, ImageFileID: "F1", Files: []string{"image.png"}}
+		if err := db.Receive(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	attach := func(in *IMInbound) error {
+		p := &IMPlace{AccountID: a.ID, ChannelID: "D1", UserID: "U1", DM: true}
+		_, err := db.Attach(ctx, in, p, "thread", "image notice")
+		return err
+	}
+	first, second := receive("101.001"), receive("102.001")
+	if err := attach(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := attach(second); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("raced a pending image notice", err)
+	}
+	rows, err := db.NextPosts(ctx, a.ID)
+	if err != nil || len(rows) != 1 || rows[0].Kind != "disclosure" {
+		t.Fatal(rows, err)
+	}
+	p := &rows[0]
+	if err := db.Sending(ctx, p, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RecoverIM(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := attach(second); !errors.Is(err, ErrIMConflict) {
+		t.Fatal("raced an unconfirmed image notice", err)
+	}
+	if err := db.ResolvePost(ctx, a, p.ID, p.Version+1, "posted", "102.002"); err != nil {
+		t.Fatal(err)
+	}
+	if err := attach(second); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.NextPosts(ctx, a.ID); err != nil || len(rows) != 0 {
+		t.Fatal("repeated a confirmed notice", rows, err)
+	}
+	provider.BaseURL = "https://other.example"
+	if err := st.Providers.Update(ctx, provider.ID, provider, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.ImageProviderUpdatedAt = provider.UpdatedAt
+	if err := db.SaveAccount(ctx, a, "mask"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Verify(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := attach(receive("103.001")); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.NextPosts(ctx, a.ID); err != nil || len(rows) != 1 || rows[0].Kind != "disclosure" {
+		t.Fatal("provider change did not renew the notice", rows, err)
+	}
+	if err := st.Sessions.Delete(ctx, first.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.db.NewSelect().Model((*imImageDisclosure)(nil)).Count(ctx); err != nil || n != 0 {
+		t.Fatal("deleted notice left provider evidence", err)
+	}
+}

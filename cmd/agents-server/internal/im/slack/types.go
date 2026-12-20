@@ -19,10 +19,12 @@ type Event struct {
 	ActionID, ActionValue, MessageTS string
 }
 
-// HistoryQuery uses exclusive time bounds. Exclude contains known message timestamps.
+// HistoryQuery uses exclusive time bounds. Exclude contains known message
+// timestamps. ExcludeFiles applies only to shares by this installation.
 type HistoryQuery struct {
 	ChannelID, ThreadTS, After, Before string
 	Exclude                            map[string]bool
+	ExcludeFiles                       map[string]bool
 }
 
 // History contains the newest messages in chronological order.

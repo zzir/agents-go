@@ -177,11 +177,13 @@ func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccoun
 	input := "[Scheduled follow-up · workbench owner]\n" + t.Brief
 	covered := ""
 	if !t.DM {
-		exclude, err := s.db.HistoryExclusions(ctx, a.ID, t.ChannelID, t.ThreadTS)
+		exclude, files, err := s.db.HistoryExclusions(ctx, a.ID, t.ChannelID, t.ThreadTS)
 		if err != nil {
 			return err
 		}
-		h, err := c.client.History(ctx, slack.HistoryQuery{ChannelID: t.ChannelID, ThreadTS: t.ThreadTS, After: conv.SeenTS, Exclude: exclude})
+		h, err := c.client.History(ctx, slack.HistoryQuery{
+			ChannelID: t.ChannelID, ThreadTS: t.ThreadTS, After: conv.SeenTS, Exclude: exclude, ExcludeFiles: files,
+		})
 		if err != nil {
 			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
 				return err

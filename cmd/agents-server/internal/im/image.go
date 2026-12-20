@@ -75,6 +75,9 @@ func (s *Service) image(parent context.Context, r *store.IMRun) ([]byte, string,
 		return fail("unavailable")
 	}
 	id, ts, err := s.db.RunImage(ctx, r)
+	if errors.Is(err, store.ErrIMImageNotice) {
+		return fail("unavailable")
+	}
 	if err != nil {
 		return fail("model_changed")
 	}

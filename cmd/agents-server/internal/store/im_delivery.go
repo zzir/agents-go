@@ -330,18 +330,13 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 			q = q.Where("NOT EXISTS (SELECT 1 FROM im_file_deliveries WHERE outbound_id=? AND stage<>'fallback')", p.ID)
 		}
 		if (p.Root && p.UserID != "") || p.Kind == "disclosure" {
-			posted, err := dmDisclosed(ctx, tx, p.AccountID, p.ChannelID, p.Root)
-			if err != nil {
+			if err := prepareDMNotice(ctx, tx, p); err != nil {
 				return err
 			}
 			if p.Root {
-				p.Kind = "reply"
-				if !posted {
-					p.Kind = "disclosure"
-				}
 				q = q.Set("kind=?", p.Kind)
-			} else if posted {
-				return ErrIMDisclosed
+			} else {
+				q = q.Set("text=?", p.Text)
 			}
 		}
 		res, err := q.Exec(ctx)

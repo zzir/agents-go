@@ -114,7 +114,17 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 	}
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "D123", TS: "42.0", ThreadTS: "42.0", UserID: "U123", DM: true,
 		Text: "describe", Files: store.StringList{"screenshot.png"}, ImageFileID: "FPRIVATE"}
-	sess, row := attachIMThread(t, r, a, in)
+	sess, row := attachIMThread(t, r, a, in, "image notice")
+	posts, err := db.NextPosts(ctx, a.ID)
+	if err != nil || len(posts) != 1 || posts[0].Kind != "disclosure" {
+		t.Fatal("missing DM disclosure", err)
+	}
+	if err := db.Sending(ctx, &posts[0], a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Receipt(ctx, &posts[0], "posted", "42.1", "", 0); err != nil {
+		t.Fatal(err)
+	}
 	row.InputID, row.ImageStatus = in.ID, "pending"
 	picture, _, err := visionChallenge()
 	if err != nil {

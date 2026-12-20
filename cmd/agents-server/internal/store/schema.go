@@ -20,6 +20,7 @@ var schemaModels = []any{
 	(*IMAccount)(nil),
 	(*imFileOption)(nil),
 	(*imImageBinding)(nil),
+	(*imImageDisclosure)(nil),
 	(*imImageInput)(nil),
 	(*IMPlace)(nil),
 	(*IMConversation)(nil),

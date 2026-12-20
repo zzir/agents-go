@@ -73,6 +73,10 @@ func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 			default:
 				continue
 			}
+			if len(m.Files) == 1 && q.ExcludeFiles[m.Files[0].ID] &&
+				m.matchesFileShare(c.identity.Load(), q.ChannelID, q.ThreadTS, m.Files[0].ID) {
+				continue
+			}
 			seen[m.TS] = true
 			msg := Message{TS: m.TS, UserID: m.User, BotID: m.BotID, AppID: m.AppID}
 			// An unrelated app may attach metadata of any shape to a message.

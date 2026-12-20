@@ -270,8 +270,8 @@ func (s *Service) connect(ctx context.Context, c *connection) {
 }
 
 func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket, a *store.IMAccount) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -279,13 +279,17 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 		defer ticker.Stop()
 		for ctx.Err() == nil {
 			if err := s.drain(ctx, c, a); err != nil {
+				if e, ok := errors.AsType[*slack.Error](err); ok && e.Terminal {
+					cancel(e)
+					return
+				}
 				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
 					s.setStatus(c, "error", "access_revoked")
 					// The role or agent may have changed outside the IM editor.
 					if latest, e := s.db.GetAccount(ctx, a.ID); e == nil && (!latest.Enabled || latest.Version != a.Version) {
 						_ = s.Sync(ctx, a.ID)
 					}
-					cancel()
+					cancel(err)
 					return
 				}
 				logging.Ctx(ctx).Warn("IM drain deferred", "account_id", a.ID)
@@ -313,9 +317,9 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 		s.Wake(a.ID)
 		return nil
 	})
-	cancel()
+	cancel(err)
 	<-done
-	return err
+	return context.Cause(ctx)
 }
 
 func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
@@ -323,12 +327,9 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 	if err != nil {
 		return err
 	}
-	s.mu.RLock()
-	c := s.accounts[a.ID]
-	connected := c != nil && c.status == "connected" && c.account.Version == a.Version
-	s.mu.RUnlock()
-	if !connected {
-		return store.ErrIMAccess
+	client := s.connected(a)
+	if client == nil {
+		return &slack.Error{Code: "disconnected", Retryable: true}
 	}
 	if r.Withheld || (r.Proactive && s.proactivePaused(ctx)) {
 		return store.ErrIMAccess
@@ -359,15 +360,18 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 		if err != nil {
 			return err
 		}
-		if !permitsPeer(b, a, r.ChannelID, r.Initiator) || s.connected(b) == nil || parent.Initiator != r.Initiator || parent.Generation != r.Generation || parent.AccountID != b.ID {
+		if !permitsPeer(b, a, r.ChannelID, r.Initiator) || parent.Initiator != r.Initiator || parent.Generation != r.Generation || parent.AccountID != b.ID {
 			return store.ErrIMAccess
+		}
+		if s.connected(b) == nil {
+			return &slack.Error{Code: "disconnected", Retryable: true}
 		}
 	}
-	_, _, err = authorizedTarget(ctx, c.client, a, r.ChannelID, r.Initiator, r.Proactive)
+	_, _, err = authorizedTarget(ctx, client, a, r.ChannelID, r.Initiator, r.Proactive)
+	if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
+		return store.ErrIMAccess
+	}
 	if r.Source == "followup" {
-		if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
-			return store.ErrIMAccess
-		}
 		if err != nil {
 			return err
 		}
@@ -379,7 +383,7 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 			thread.SessionGen != r.SessionGen || thread.ThreadTS != r.ThreadTS || thread.PlaceID != r.PlaceID {
 			return store.ErrIMAccess
 		}
-		return checkParent(ctx, c.client, r.ChannelID, r.ThreadTS)
+		return checkParent(ctx, client, r.ChannelID, r.ThreadTS)
 	}
 	return err
 }

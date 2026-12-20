@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"regexp"
 	"time"
@@ -19,6 +20,54 @@ type imImageBinding struct {
 	ProviderID        string `bun:"provider_id,type:uuid"`
 	ProviderUpdatedAt time.Time
 	Model             string
+}
+
+// imImageDisclosure records which provider was covered when a DM notice
+// was sent. Its outbound receipt determines whether the notice was delivered.
+// Older receipts still cover ordinary DMs, but cannot prove the provider.
+type imImageDisclosure struct {
+	bun.BaseModel `bun:"table:im_image_disclosures,alias:im_image_disclosures"`
+
+	OutboundID        string `bun:"outbound_id,pk,type:uuid"`
+	ProviderID        string `bun:"provider_id,type:uuid"`
+	ProviderUpdatedAt time.Time
+}
+
+// ErrIMImageNotice means the provider notice has no confirmed receipt.
+var ErrIMImageNotice = errors.New("image disclosure not confirmed")
+
+// prepareDMNotice runs under the installation lock. A new DM (including a
+// scheduled opening) covers all enabled capabilities in one message. Existing
+// DMs wait until their next image before requesting a new provider notice.
+func prepareDMNotice(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
+	var binding imImageBinding
+	err := tx.NewSelect().Model(&binding).Where("account_id=?", p.AccountID).Scan(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	images := err == nil
+	posted, err := dmDisclosed(ctx, tx, p.AccountID, p.ChannelID, p.Root, !p.Root && images)
+	if err != nil {
+		return err
+	}
+	if posted && !p.Root {
+		return ErrIMDisclosed
+	}
+	// A manual retry can cross a change to the installation's image policy.
+	if _, err := tx.NewDelete().Model((*imImageDisclosure)(nil)).Where("outbound_id=?", p.ID).Exec(ctx); err != nil {
+		return err
+	}
+	if posted {
+		p.Kind = "reply"
+		return nil
+	}
+	p.Kind = "disclosure"
+	if images {
+		_, err = tx.NewInsert().Model(&imImageDisclosure{
+			OutboundID: p.ID, ProviderID: binding.ProviderID, ProviderUpdatedAt: binding.ProviderUpdatedAt,
+		}).Exec(ctx)
+	}
+	return err
 }
 
 // imImageInput keeps the transient Slack file ID out of transcripts and
@@ -198,6 +247,17 @@ func runImage(ctx context.Context, tx bun.Tx, r *IMRun) (string, string, error) 
 		in.SessionID != r.SessionID || in.ThreadTS != r.ThreadTS || in.ChannelID != r.ChannelID || in.RunID != r.ID || in.Version != r.Version {
 		return "", "", ErrIMAccess
 	}
+	if in.DM {
+		// Abandoning a failed notice can unblock the queue, but must never
+		// make an undisclosed image available to the connector.
+		posted, err := dmDisclosed(ctx, tx, a.ID, in.ChannelID, false, true)
+		if err != nil {
+			return "", "", err
+		}
+		if !posted {
+			return "", "", ErrIMImageNotice
+		}
+	}
 	var conv IMConversation
 	if err := shareRow(ctx, tx, &conv, "session_id=?", r.SessionID); err != nil {
 		return "", "", err
@@ -282,6 +342,10 @@ func retireImageInputs(ctx context.Context, tx bun.Tx, accountID string) error {
 }
 
 func deleteRunImages(ctx context.Context, tx bun.Tx, field, id string) error {
+	posts := tx.NewSelect().Model((*IMOutbound)(nil)).Column("id").Where("?=?", bun.Ident(field), id)
+	if _, err := tx.NewDelete().Model((*imImageDisclosure)(nil)).Where("outbound_id IN (?)", posts).Exec(ctx); err != nil {
+		return err
+	}
 	runs := tx.NewSelect().Model((*IMRun)(nil)).Column("id").Where("?=?", bun.Ident(field), id)
 	_, err := tx.NewDelete().Model((*imImageInput)(nil)).Where("run_id IN (?)", runs).Exec(ctx)
 	return err

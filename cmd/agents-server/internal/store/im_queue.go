@@ -155,12 +155,18 @@ var ErrIMDisclosed = errors.New("DM disclosure already posted")
 
 // Hold the installation lock. A queued standalone notice has priority over
 // scheduled roots. An uncertain send must be resolved before either can proceed.
-func dmDisclosed(ctx context.Context, tx bun.Tx, account, channel string, waitForNotice bool) (bool, error) {
+// A basic notice alone never covers sending an image to a provider.
+func dmDisclosed(ctx context.Context, tx bun.Tx, account, channel string, waitForNotice, image bool) (bool, error) {
 	var status string
-	err := tx.NewSelect().Model((*IMOutbound)(nil)).Column("status").
+	q := tx.NewSelect().Model((*IMOutbound)(nil)).Column("status").
 		Where("account_id=? AND channel_id=? AND kind='disclosure'", account, channel).
-		Where("status IN ('posted','sending','unknown') OR (? AND NOT root AND status='pending')", waitForNotice).
-		OrderExpr("CASE WHEN status='posted' THEN 0 ELSE 1 END").Limit(1).Scan(ctx, &status)
+		Where("status IN ('posted','sending','unknown') OR (? AND NOT root AND status='pending')", waitForNotice)
+	if image {
+		q = q.Where("status<>'posted' OR EXISTS (?)", tx.NewSelect().TableExpr("im_image_disclosures AS d").ColumnExpr("1").
+			Join("JOIN im_image_bindings AS b ON b.provider_id=d.provider_id AND b.provider_updated_at=d.provider_updated_at").
+			Where("d.outbound_id=im_outbound.id AND b.account_id=im_outbound.account_id"))
+	}
+	err := q.OrderExpr("CASE WHEN status='posted' THEN 0 ELSE 1 END").Limit(1).Scan(ctx, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -202,7 +208,7 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 		}
 		notify := p.DM && in.Status == "received" && disclosure != ""
 		if notify {
-			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true)
+			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true, in.ImageFileID != "")
 			if err != nil {
 				return err
 			}
@@ -239,20 +245,34 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 	return &conv, err
 }
 
-// HistoryExclusions omits original requests and our own posted messages.
-func (s *IMStore) HistoryExclusions(ctx context.Context, account, channel, root string) (map[string]bool, error) {
-	var inputs, posts []string
+// HistoryExclusions returns the thread's known message timestamps and shared
+// file IDs separately. A successful file upload often has no message timestamp.
+func (s *IMStore) HistoryExclusions(ctx context.Context, account, channel, root string) (timestamps, files map[string]bool, err error) {
+	var inputs []string
 	if err := s.db.NewSelect().Model((*IMInbound)(nil)).Column("ts").Where("account_id=? AND channel_id=? AND thread_ts=? AND status NOT IN ('rejected','deleted')", account, channel, root).Scan(ctx, &inputs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := s.db.NewSelect().Model((*IMOutbound)(nil)).Column("posted_ts").Where("account_id=? AND channel_id=? AND thread_ts=? AND status='posted'", account, channel, root).Scan(ctx, &posts); err != nil {
-		return nil, err
+	var posts []struct{ PostedTS, FileID string }
+	if err := s.db.NewSelect().Model((*IMOutbound)(nil)).
+		ColumnExpr("im_outbound.posted_ts, f.file_id").
+		Join("LEFT JOIN im_file_deliveries AS f ON f.outbound_id=im_outbound.id AND f.stage='shared'").
+		Where("account_id=? AND channel_id=? AND thread_ts=? AND status='posted'", account, channel, root).Scan(ctx, &posts); err != nil {
+		return nil, nil, err
 	}
-	excluded := make(map[string]bool, len(inputs)+len(posts))
-	for _, ts := range append(inputs, posts...) {
-		excluded[ts] = true
+	timestamps = make(map[string]bool, len(inputs)+len(posts))
+	files = make(map[string]bool)
+	for _, ts := range inputs {
+		timestamps[ts] = true
 	}
-	return excluded, nil
+	for _, p := range posts {
+		if p.PostedTS != "" {
+			timestamps[p.PostedTS] = true
+		}
+		if p.FileID != "" {
+			files[p.FileID] = true
+		}
+	}
+	return timestamps, files, nil
 }
 
 // ThreadBusy keeps the public queue behind undecided calls and missing receipts.

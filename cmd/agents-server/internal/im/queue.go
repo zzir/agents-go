@@ -71,6 +71,9 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 			return ctx.Err()
 		}
 		if err := s.dispatch(ctx, c, a, &queue[i]); err != nil && !errors.Is(err, store.ErrIMConflict) {
+			if e, ok := errors.AsType[*slack.Error](err); ok && e.Terminal {
+				return err
+			}
 			logging.Ctx(ctx).Debug("IM request deferred", "inbound_id", queue[i].ID)
 		}
 	}
@@ -110,6 +113,18 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	automated := peer != "" && in.UserID == "" && a.AllowScheduledPeers
 	ch, u, err := authorizedTarget(ctx, c.client, a, in.ChannelID, in.UserID, automated)
 	if err != nil {
+		// A permanently unavailable destination cannot receive a refusal.
+		// Retire its head before stopping an invalid installation. A temporary
+		// lookup failure must keep the request and its place in the thread.
+		if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
+			if reject := s.db.Reject(ctx, *in, e.Code, nil); reject != nil {
+				return reject
+			}
+			if e.Terminal {
+				return e
+			}
+			return nil
+		}
 		if !errors.Is(err, store.ErrIMAccess) {
 			return err
 		}
@@ -213,11 +228,13 @@ func (s *Service) input(ctx context.Context, c *connection, a *store.IMAccount, 
 		return body, false
 	}
 	missing := "[Earlier Slack messages could not be retrieved.]\n" + body
-	exclude, err := s.db.HistoryExclusions(ctx, a.ID, in.ChannelID, in.ThreadTS)
+	exclude, files, err := s.db.HistoryExclusions(ctx, a.ID, in.ChannelID, in.ThreadTS)
 	if err != nil {
 		return missing, true
 	}
-	history, err := c.client.History(ctx, slack.HistoryQuery{ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, After: conv.SeenTS, Before: in.TS, Exclude: exclude})
+	history, err := c.client.History(ctx, slack.HistoryQuery{
+		ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, After: conv.SeenTS, Before: in.TS, Exclude: exclude, ExcludeFiles: files,
+	})
 	if err != nil {
 		return missing, true
 	}

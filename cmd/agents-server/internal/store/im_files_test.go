@@ -103,6 +103,10 @@ func TestIMFileRecovery(t *testing.T) {
 			if err != nil || got.File == nil {
 				t.Fatal(err)
 			}
+			seen, files, err := db.HistoryExclusions(ctx, a.ID, p.ChannelID, p.ThreadTS)
+			if err != nil || len(seen) != 1 || !seen[p.ThreadTS] || files["F1"] != (stage == "shared") {
+				t.Fatal("wrong history exclusions", seen, files, err)
+			}
 			switch stage {
 			case "planned", "uploading":
 				if got.Status != "pending" || got.File.Stage != "planned" || got.File.ID != "" {
@@ -133,6 +137,12 @@ func TestIMFileRecovery(t *testing.T) {
 			case "shared":
 				if got.Status != "posted" || got.File.Stage != "shared" || got.PostedTS != "" {
 					t.Fatal("wrong file receipt", got)
+				}
+				for _, other := range [][3]string{{NewID(), "C1", p.ThreadTS}, {a.ID, "C2", p.ThreadTS}, {a.ID, "C1", "456.001"}} {
+					_, files, err := db.HistoryExclusions(ctx, other[0], other[1], other[2])
+					if err != nil || len(files) != 0 {
+						t.Fatal("file excluded outside the original thread", other, files, err)
+					}
 				}
 				if err := st.Sessions.Delete(ctx, p.SessionID); err != nil {
 					t.Fatal(err)
@@ -186,6 +196,10 @@ func TestIMFileFallback(t *testing.T) {
 		if err := db.Receipt(ctx, row, "posted", "123.002", "", 0); err != nil {
 			t.Fatal(err)
 		}
+	}
+	seen, files, err := db.HistoryExclusions(ctx, a.ID, p.ChannelID, p.ThreadTS)
+	if err != nil || !seen["123.002"] || len(files) != 0 {
+		t.Fatal("wrong fallback exclusions", seen, files, err)
 	}
 }
 
