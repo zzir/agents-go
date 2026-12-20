@@ -42,13 +42,17 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 		text = "The run completed without a text reply. Reference " + out.RunID
 	}
 	var posts []store.IMOutbound
-	if r.Destination == "thread" && status == "paused" {
+	switch {
+	case r.Source == "followup" && status != "completed":
+		// Scheduled checks, including their approvals, stay private until a result is ready.
+		posts = nil
+	case r.Destination == "thread" && status == "paused":
 		posts, err = s.approvalPosts(ctx, r)
 		if err != nil {
 			logging.Ctx(ctx).Warn("IM approval notice unavailable", "run_id", r.ID)
 			posts = []store.IMOutbound{{Kind: kind, Text: "Waiting for workbench approval."}}
 		}
-	} else if r.Destination != "local" {
+	case r.Destination != "local":
 		parts := slack.Split(text)
 		for i, part := range parts {
 			posts = append(posts, store.IMOutbound{Kind: kind, Text: part, Part: i + 1, Parts: len(parts)})
@@ -70,7 +74,11 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		if err != nil {
 			return err
 		}
-		if r.Source == "wake" || r.Source == "peer" {
+		if r.Source == "followup" && (p.Root || p.ChannelID != r.ChannelID || p.ThreadTS != r.ThreadTS ||
+			p.SessionID != r.SessionID || p.ScheduleRunID != r.ScheduleRunID || p.UserID != r.Initiator) {
+			return s.db.Receipt(ctx, p, "cancelled", "", "original thread changed", 0)
+		}
+		if r.Source == "wake" || r.Source == "peer" || r.Source == "followup" {
 			if err := s.checkRun(ctx, r); err != nil {
 				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
 					return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)

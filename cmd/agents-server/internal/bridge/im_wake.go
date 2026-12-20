@@ -98,7 +98,7 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 		return
 	}
 	dest, thread := root.Destination, root.ThreadTS
-	if root.Source == "schedule" {
+	if root.Source == "schedule" || root.Source == "followup" {
 		scheduled, err := r.Deps.IM.GetScheduleRun(ctx, root.ScheduleRunID)
 		if errors.Is(err, store.ErrNotFound) {
 			cancel()
@@ -108,7 +108,7 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 			return
 		}
 		switch scheduled.Status {
-		case "silent", "failed", "abandoned", "skipped":
+		case "silent", "failed", "abandoned", "skipped", "cancelled":
 			cancel()
 			return
 		case "posted":

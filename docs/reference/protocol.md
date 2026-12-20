@@ -1194,6 +1194,17 @@ list (`GET`) and create (`POST`) rules, fetch or replace `/{id}` (`GET`,
 `dm: true`, a member ID. The server resolves the DM. The optional
 `deadline` is an absolute RFC 3339 timestamp.
 
+For a one-time thread check, send `account_id`, `session_id`, `session_gen`,
+`name`, `brief`, `enabled: true`, a whole-minute RFC 3339 `run_at`, an IANA
+`time_zone` and a fresh UUID `request_id`. Reuse the request ID after an
+uncertain create. The owner may also set `silent`. Omit cron, deadline,
+relay and destination fields. The original thread is fixed by the server.
+Only an unclaimed check can be rescheduled. DELETE cancels a pending check
+and preserves its history. Manual fire is unavailable. A claimed check has
+`fire_key: "once"` and its run uses `source: "followup"` with
+`destination: "thread"`. It uses the existing conversation and never
+injects the request into another run.
+
 `POST /{id}/fire` takes `version` and a caller-generated UUID in
 `request_id`. Reuse the ID when retrying the same request. The response
 identifies the execution. Manual runs leave the cron baseline unchanged.

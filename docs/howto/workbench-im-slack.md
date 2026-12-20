@@ -148,6 +148,22 @@ proactive runs and their tasks, closing associated approvals. New ticks
 are skipped and unsent work stays withheld after the pause ends. Check **Run history** for
 messages that were already in flight. Members can still ask questions.
 
+## Follow up once in an existing thread
+
+As the connection owner, open a Slack conversation in the workbench and
+choose **… → Schedule follow-up** beside **Sources and deliveries**. Review
+the destination, choose a time and time zone, and describe what to check.
+Schedule a future minute within 30 days. If daylight saving time repeats
+that minute, choose the UTC offset. The agent checks the conversation again
+at run time. Only the original thread can receive the result.
+
+Find **Once** entries under **Scheduled** to edit, cancel or review them.
+After launch, open the thread to stop the run or handle a tool approval
+in the workbench. Follow-ups cannot start a relay. The clock checks each
+minute and on restart. A busy thread or a temporary outage can delay the
+start by up to 15 minutes. Check **Run history** if the window expires,
+access changes, the parent disappears or proactive messages are paused.
+
 ## Manage conversations and delivery
 
 Choose an agent with memory tools enabled. Start without a workspace. If

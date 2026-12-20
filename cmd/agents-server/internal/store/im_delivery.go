@@ -28,6 +28,14 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 		if err := checkRelay(ctx, tx, a, &current); err != nil {
 			return err
 		}
+		if current.Source == "followup" {
+			if decision.Click != nil {
+				return ErrIMAccess
+			}
+			if err := checkFollowupRun(ctx, tx, a, &current, "paused"); err != nil {
+				return err
+			}
+		}
 		var sess Session
 		if err := shareRow(ctx, tx, &sess, "id=?", current.SessionID); err != nil {
 			return err
@@ -54,7 +62,7 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 		if err := cancelNotices(ctx, tx, r.ID); err != nil {
 			return err
 		}
-		if current.Source == "schedule" {
+		if current.Source == "schedule" || current.Source == "followup" {
 			if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='running'").Set("updated_at=?", time.Now().UTC()).Where("id=?", current.ScheduleRunID).Exec(ctx); err != nil {
 				return err
 			}
@@ -137,26 +145,26 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 			if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status=?", status).Set("updated_at=?", now).Set("text=''").Set("files=NULL").Where("id=?", r.InboundID).Exec(ctx); err != nil {
 				return err
 			}
-			if r.CoveredTS != "" {
-				saved, err := tx.NewSelect().Model((*entryRow)(nil)).Where("run_id=? AND session_id=? AND gen=?", r.ID, r.SessionID, r.SessionGen).Exists(ctx)
-				if err != nil {
-					return err
+		}
+		if r.CoveredTS != "" && (r.InboundID != "" || r.Source == "followup") {
+			saved, err := tx.NewSelect().Model((*entryRow)(nil)).Where("run_id=? AND session_id=? AND gen=?", r.ID, r.SessionID, r.SessionGen).Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if saved {
+				q := tx.NewUpdate().Model((*IMConversation)(nil)).Set("gap=?", r.Gap).Where("session_id=? AND session_gen=?", r.SessionID, r.SessionGen)
+				if !r.Gap {
+					q = q.Set("seen_ts=?", r.CoveredTS).Where("seen_ts < ?", r.CoveredTS)
 				}
-				if saved {
-					q := tx.NewUpdate().Model((*IMConversation)(nil)).Set("gap=?", r.Gap).Where("session_id=? AND session_gen=?", r.SessionID, r.SessionGen)
-					if !r.Gap {
-						q = q.Set("seen_ts=?", r.CoveredTS).Where("seen_ts < ?", r.CoveredTS)
-					}
-					if _, err := q.Exec(ctx); err != nil {
-						return err
-					}
+				if _, err := q.Exec(ctx); err != nil {
+					return err
 				}
 			}
 		}
 		if r.Withheld {
 			posts = nil
 		}
-		if r.ScheduleRunID != "" && r.Source == "schedule" {
+		if r.ScheduleRunID != "" && (r.Source == "schedule" || r.Source == "followup") {
 			var err error
 			posts, err = scheduleOutcome(ctx, tx, &r, status, result, posts)
 			if err != nil {
@@ -260,7 +268,8 @@ func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error
 // Sending is the last durable step before crossing the network.
 func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := lockInstallation(ctx, tx, p.AccountID, config); err != nil {
+		a, err := lockInstallation(ctx, tx, p.AccountID, config)
+		if err != nil {
 			return err
 		}
 		// Serialize the transition to sending with a site pause, including
@@ -272,6 +281,15 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 			}
 			if run.Withheld || run.AccountID != p.AccountID || run.SessionID != p.SessionID {
 				return ErrIMConflict
+			}
+			if run.Source == "followup" {
+				if p.Root || p.ScheduleRunID != run.ScheduleRunID || p.ChannelID != run.ChannelID || p.ThreadTS != run.ThreadTS ||
+					p.UserID != run.Initiator || p.Kind != "reply" || len(p.Targets) > 0 {
+					return ErrIMAccess
+				}
+				if err := checkFollowupRun(ctx, tx, a, &run, "delivering"); err != nil {
+					return err
+				}
 			}
 		}
 		if p.ScheduleRunID != "" && p.Root {
@@ -443,6 +461,10 @@ func checkIMIdle(ctx context.Context, tx bun.Tx, field, id string) error {
 }
 
 func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
+	if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='skipped'").Set("reason='original thread deleted'").Set("updated_at=?", time.Now().UTC()).
+		Where("session_id=? AND fire_key='once' AND status='queued'", id).Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("session_id=NULL").Set("session_gen=''").Where("session_id=?", id).Exec(ctx); err != nil {
 		return err
 	}
@@ -491,6 +513,10 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 			return err
 		}
 		if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL").Where("im_account_id=?", id).Exec(ctx); err != nil {
+			return err
+		}
+		schedules := tx.NewSelect().Model((*IMSchedule)(nil)).Column("id").Where("account_id=?", id)
+		if _, err := tx.NewDelete().Model((*imFollowup)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
 			return err
 		}
 		for _, model := range []any{(*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {

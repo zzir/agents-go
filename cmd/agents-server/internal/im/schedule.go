@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -37,6 +38,19 @@ func (s *Service) ValidateSchedule(ctx context.Context, a *store.IMAccount, t *s
 	client := s.connected(a)
 	if client == nil {
 		return store.ErrIMAccess
+	}
+	if t.RunAt != nil {
+		if t.DM != (t.UserID != "") || t.AllowRelay || t.SessionID == "" || t.SessionGen == "" {
+			return store.ErrIMAccess
+		}
+		ch, _, err := authorizedTarget(ctx, client, a, t.ChannelID, t.UserID, true)
+		if err != nil {
+			return err
+		}
+		if ch.DM != t.DM {
+			return store.ErrIMAccess
+		}
+		return client.CheckThread(ctx, t.ChannelID, t.ThreadTS)
 	}
 	if t.DM {
 		if t.UserID == "" || (a.Access != "members" && !slices.Contains(a.Members, t.UserID)) {
@@ -104,6 +118,22 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 			}
 			continue
 		}
+		if t.FireKey == "once" {
+			err := s.followup(ctx, c, a, t)
+			if _, busy := errors.AsType[bridge.ErrSessionBusy](err); busy || errors.Is(err, bridge.ErrSessionAwaitingApproval) || errors.Is(err, store.ErrIMConflict) {
+				continue
+			}
+			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
+				continue
+			}
+			if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, bridge.ErrIMBinding) {
+				err = s.db.SkipSchedule(ctx, t.ID, "original thread unavailable")
+			}
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		r, err := s.db.BeginSchedule(ctx, t)
 		if errors.Is(err, store.ErrIMConflict) {
 			return nil
@@ -126,4 +156,74 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 		s.changed(ctx, a.ID, r.SessionID)
 	}
 	return nil
+}
+
+// A follow-up reserves an existing thread, so it must claim inside the hub
+// reservation like an inbound request. A busy thread keeps its pending tick.
+func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccount, t *store.IMScheduleRun) error {
+	if busy, err := s.db.ThreadBusy(ctx, a.ID, t.ChannelID, t.ThreadTS); err != nil || busy {
+		return err
+	}
+	conv, err := s.db.Conversation(ctx, t.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.SessionGen != t.SessionGen || conv.ThreadTS != t.ThreadTS || t.DM != (t.UserID != "") {
+		return store.ErrIMAccess
+	}
+	if err := checkParent(ctx, c.client, t.ChannelID, t.ThreadTS); err != nil {
+		return err
+	}
+	input := "[Scheduled follow-up · workbench owner]\n" + t.Brief
+	covered := ""
+	if !t.DM {
+		exclude, err := s.db.HistoryExclusions(ctx, a.ID, t.ChannelID, t.ThreadTS)
+		if err != nil {
+			return err
+		}
+		h, err := c.client.History(ctx, slack.HistoryQuery{ChannelID: t.ChannelID, ThreadTS: t.ThreadTS, After: conv.SeenTS, Exclude: exclude})
+		if err != nil {
+			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
+				return err
+			}
+			return store.ErrIMAccess
+		}
+		if len(h.Messages) > 0 {
+			covered = h.Messages[len(h.Messages)-1].TS
+		}
+		input = historyPrefix(h) + input
+	}
+	if t.Silent {
+		input += "\n\nIf the check succeeded and there is nothing to report, return exactly NOTHING_TO_REPORT."
+	}
+	now := time.Now().UTC()
+	r := &store.IMRun{
+		ID: store.NewID(), SessionID: t.SessionID, SessionGen: t.SessionGen, AccountID: a.ID, PlaceID: conv.PlaceID,
+		AgentConfigID: a.AgentConfigID, InputID: t.ID, ScheduleRunID: t.ID, Source: "followup", Proactive: true,
+		Destination: "thread", ChannelID: t.ChannelID, ThreadTS: t.ThreadTS, Initiator: t.UserID,
+		Status: "running", Original: t.Brief, Input: input, CoveredTS: covered, Version: a.Version, CreatedAt: now, UpdatedAt: now,
+	}
+	claimed := false
+	_, err = s.runner.StartIMRun(r.ID, r.SessionID, a.AgentConfigID, a.WorkspaceID, input, func() error {
+		if err := s.db.ClaimFollowup(ctx, t, r); err != nil {
+			return err
+		}
+		claimed = true
+		return nil
+	})
+	if claimed {
+		if err != nil {
+			err = s.db.Settle(context.WithoutCancel(ctx), r.ID, "failed", "launch unavailable", nil)
+		}
+		s.changed(ctx, a.ID, r.SessionID)
+	}
+	return err
+}
+
+func checkParent(ctx context.Context, client *slack.Client, channel, thread string) error {
+	err := client.CheckThread(ctx, channel, thread)
+	if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
+		return store.ErrIMAccess
+	}
+	return err
 }

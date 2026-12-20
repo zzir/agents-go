@@ -360,5 +360,22 @@ func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
 		}
 	}
 	_, _, err = authorizedTarget(ctx, c.client, a, r.ChannelID, r.Initiator, r.Proactive)
+	if r.Source == "followup" {
+		if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
+			return store.ErrIMAccess
+		}
+		if err != nil {
+			return err
+		}
+		thread, err := s.db.Conversation(ctx, r.SessionID)
+		if err != nil {
+			return err
+		}
+		if !r.Proactive || r.Destination != "thread" || r.AllowRelay || r.ScheduleRunID == "" ||
+			thread.SessionGen != r.SessionGen || thread.ThreadTS != r.ThreadTS || thread.PlaceID != r.PlaceID {
+			return store.ErrIMAccess
+		}
+		return checkParent(ctx, c.client, r.ChannelID, r.ThreadTS)
+	}
 	return err
 }

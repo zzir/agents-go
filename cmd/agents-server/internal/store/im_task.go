@@ -215,7 +215,7 @@ func checkWakeThread(ctx context.Context, tx bun.Tx, a *IMAccount, root, run *IM
 	if run.Destination != "thread" || run.ThreadTS == "" || root.ChannelID != run.ChannelID {
 		return ErrIMAccess
 	}
-	if root.Source == "schedule" {
+	if root.Source == "schedule" || root.Source == "followup" {
 		var schedule IMScheduleRun
 		if err := shareRow(ctx, tx, &schedule, "id=?", root.ScheduleRunID); err != nil {
 			return err

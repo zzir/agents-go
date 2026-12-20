@@ -355,6 +355,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if err != nil {
 			return "", err
 		}
+		if im.run.Source == "followup" && d.im.Click != nil {
+			return "", store.ErrIMAccess
+		}
 		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
 			d.im.ExpiresAt = pending.CreatedAt.Add(time.Duration(ttl) * time.Minute)
 			if !time.Now().Before(d.im.ExpiresAt) {

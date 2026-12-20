@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Button, Dialog, Link, Stack } from '@primer/react';
-import { ChevronRightIcon, HistoryIcon, InfoIcon } from '@primer/octicons-react';
-import { api } from '@/lib/api';
+import { ActionList, Button, Dialog, Link, Stack } from '@primer/react';
+import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, InfoIcon } from '@primer/octicons-react';
+import { api, type ApiSchemas } from '@/lib/api';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
 import { slackPlace, type IMHistory, type IMRun } from '@/lib/im';
 import { formatTime } from '@/lib/time';
-import { IMStatusLabel } from './IMControls';
+import { IMMenu, IMStatusLabel } from './IMControls';
+import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
 import { IMReceipt } from './IMDeliveries';
 import { IMRunStatus } from './IMRunStatus';
@@ -22,7 +23,7 @@ export function useIMHistory(id: string | null) {
 }
 
 const sources: Record<string, string> = {
-  peer: 'Slack relay', slack: 'Slack', workbench: 'Workbench', schedule: 'Scheduled', session: 'Session tool', task: 'Background task', wake: 'Task result',
+  peer: 'Slack relay', slack: 'Slack', workbench: 'Workbench', schedule: 'Scheduled', followup: 'Follow-up', session: 'Session tool', task: 'Background task', wake: 'Task result',
 };
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
 
@@ -72,7 +73,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                 {(r.destination === 'thread' || r.destination === 'root') && !posts && <span className="im-caption">No delivery recorded.</span>}
                 <IMMetadata fields={[
                   ['Run', r.id, 'id'],
-                  [r.source === 'schedule' ? 'Recipient' : 'Initiator', r.initiator, 'id'],
+                  [r.source === 'schedule' || r.source === 'followup' ? 'Recipient' : 'Initiator', r.initiator, 'id'],
                   ['Sending connection', r.sender_id, 'id'],
                   ['Parent run', r.parent_id, 'id'],
                   [r.source === 'peer' ? 'Relay request' : 'Request timestamp', r.generation, 'code'],
@@ -80,7 +81,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                   ['Pauses', r.pause || undefined],
                 ]} />
                 {r.original && <details>
-                  <summary>{r.source === 'schedule' ? 'Original brief' : 'Original message'}</summary>
+                  <summary>{r.source === 'schedule' || r.source === 'followup' ? 'Original brief' : 'Original message'}</summary>
                   <div className="im-original">{r.original}</div>
                 </details>}
                 {r.injections?.map(i => (
@@ -119,9 +120,14 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [followup, setFollowup] = useState<ApiSchemas['handler.IMScheduleView']>();
   const { data } = useApi(api.im.overview, [], 'im:accounts');
   if (detached) return <div className="im-banner im-banner-attention">Slack · Read-only history. This connection has been deleted.</div>;
   const account = data?.accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
+  const thread = history?.conversation;
+  const destination = history?.place;
+  const canSchedule = !scheduled && !task && !derived && !error && account?.verified && account.enabled
+    && destination?.channel_id && thread?.session_id && thread.session_gen && thread.thread_ts;
   const place = slackPlace(history?.place) || 'Shared conversation';
   const gap = history?.conversation?.gap;
   const unknown = history?.deliveries?.some(d => d.status === 'unknown');
@@ -144,6 +150,19 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
             : history && <Button size="small" variant="invisible" aria-haspopup="dialog"
               leadingVisual={HistoryIcon} onClick={() => setExpanded(true)}>Sources and deliveries</Button>}
+          {canSchedule && <IMMenu name="Slack thread">
+            <ActionList.Item onSelect={() => setFollowup({
+              account_id: account.id, session_id: thread.session_id, session_gen: thread.session_gen, thread_ts: thread.thread_ts,
+              channel_id: destination.channel_id, user_id: destination.user_id, dm: destination.dm, target_name: destination.name,
+            })}>
+              <ActionList.LeadingVisual><ClockIcon /></ActionList.LeadingVisual>
+              Schedule follow-up
+            </ActionList.Item>
+            <ActionList.LinkItem href={viewHash(null, null, 'im/scheduled')}>
+              <ActionList.LeadingVisual><CalendarIcon /></ActionList.LeadingVisual>
+              View schedules
+            </ActionList.LinkItem>
+          </IMMenu>}
         </div>
       </div>
       {scheduled ? <div>Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>
@@ -160,6 +179,8 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
           <Link href={viewHash(null, null, 'im')}>{unknown ? 'Verify in IM' : 'Review in IM'}</Link>
         </div>}
       </div>
+      {followup && account && <IMFollowUp initial={followup} account={account} onClose={() => setFollowup(undefined)}
+        stale={!canSchedule || account.id !== followup.account_id || thread?.session_gen !== followup.session_gen || thread?.session_id !== followup.session_id} />}
       {expanded && history && !error && (
         <Dialog title="Sources and deliveries" subtitle={[account?.name, place].filter(Boolean).join(' · ')}
           width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>

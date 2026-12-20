@@ -32,6 +32,12 @@ func (d *scheduleDestination) ValidateSchedule(_ context.Context, a *store.IMAcc
 	if d.err != nil {
 		return d.err
 	}
+	if t.RunAt != nil {
+		if t.ChannelID != "D1" || t.ThreadTS != "1.000001" || !t.DM || t.UserID != "U2" {
+			return errors.New("follow-up destination was not resolved")
+		}
+		return nil
+	}
 	if a.ID != t.AccountID || a.OwnerID != t.OwnerID || t.TargetName != "" {
 		return errors.New("untrusted owner or target")
 	}
@@ -46,11 +52,9 @@ func (d *scheduleDestination) ValidateSchedule(_ context.Context, a *store.IMAcc
 	return nil
 }
 
-func TestIMScheduleRoutes(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func scheduleAccount(t *testing.T, st *store.Stores) (*store.User, *store.IMAccount) {
+	t.Helper()
 	ctx := t.Context()
-	r := bridgetest.NewRunner(t, testdb.New(t))
-	st := r.Deps.Stores
 	local, err := st.Users.EnsureLocalUser(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +71,15 @@ func TestIMScheduleRoutes(t *testing.T) {
 	if err := st.IM.Verify(ctx, a); err != nil {
 		t.Fatal(err)
 	}
+	return local, a
+}
+
+func TestIMScheduleRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := t.Context()
+	r := bridgetest.NewRunner(t, testdb.New(t))
+	st := r.Deps.Stores
+	local, a := scheduleAccount(t, st)
 	d := &scheduleDestination{}
 	clock := bridge.NewTriggerScheduler(r, st.Triggers)
 	defer clock.Stop()
@@ -183,6 +196,132 @@ func TestIMScheduleRoutes(t *testing.T) {
 	call(owner, "GET", path+"/runs", "", 404)
 	if _, err := st.IM.GetScheduleRun(ctx, run.ID); err != nil || changed != 4 {
 		t.Fatal("lost history or notifications", err, changed)
+	}
+}
+
+func TestIMFollowupRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := t.Context()
+	r := bridgetest.NewRunner(t, testdb.New(t))
+	st := r.Deps.Stores
+	local, a := scheduleAccount(t, st)
+	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventID: "Ev1", EventType: "message", UserID: "U2", ChannelID: "D1", TS: "1.000001", ThreadTS: "1.000001", DM: true}
+	if err := st.IM.Receive(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	place := &store.IMPlace{AccountID: a.ID, ChannelID: in.ChannelID, UserID: in.UserID, DM: true, Name: "Alice"}
+	conv, err := st.IM.Attach(ctx, in, place, "DM topic", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &scheduleDestination{}
+	clock := bridge.NewTriggerScheduler(r, st.Triggers)
+	defer clock.Stop()
+	clock.EnableIMSchedules(func(string, string) {}, func(string) { t.Error("unexpected wake") })
+	api := Handlers{IMSchedules: NewIMScheduleHandler(st.IM, d, clock)}
+	engine := gin.New()
+	user := protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin}
+	engine.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
+	api.Register(engine.Group(server.APIPrefix))
+	call := func(method, path string, body store.IMSchedule, status int) string {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := doJSON(t, engine, method, server.APIPrefix+"/triggers/im"+path, string(data))
+		if w.Code != status {
+			t.Fatalf("%s %s got %d, want %d (%s)", method, path, w.Code, status, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	at := time.Now().UTC().Add(time.Hour).Truncate(time.Minute)
+	req := store.IMSchedule{AccountID: a.ID, Name: "CI", Brief: "check status", RunAt: &at, TimeZone: "Asia/Shanghai",
+		SessionID: conv.SessionID, SessionGen: conv.SessionGen, Enabled: true, Silent: true, RequestID: store.NewID()}
+	user.ID = adminUser.ID
+	call("POST", "", req, 404)
+	user.ID = local.ID
+	for _, change := range []func(*store.IMSchedule){
+		func(r *store.IMSchedule) { r.Schedule = "@hourly" },
+		func(r *store.IMSchedule) { r.Deadline = &at },
+		func(r *store.IMSchedule) { r.ThreadTS = in.ThreadTS },
+		func(r *store.IMSchedule) { r.ChannelID = in.ChannelID },
+		func(r *store.IMSchedule) { r.UserID = "U2" },
+		func(r *store.IMSchedule) { r.AllowRelay = true },
+		func(r *store.IMSchedule) { r.RequestID = "" },
+		func(r *store.IMSchedule) { r.SessionGen = "" },
+		func(r *store.IMSchedule) { r.RunAt = nil },
+		func(r *store.IMSchedule) { r.Enabled = false },
+	} {
+		bad := req
+		change(&bad)
+		call("POST", "", bad, 400)
+	}
+	bad := req
+	bad.SessionGen = "stale"
+	call("POST", "", bad, 409)
+	if d.checks != 0 {
+		t.Fatal("contacted Slack for an invalid follow-up")
+	}
+	var saved IMScheduleView
+	first := call("POST", "", req, 201)
+	if err := json.Unmarshal([]byte(first), &saved); err != nil || saved.IMSchedule == nil || saved.ThreadTS != in.TS ||
+		saved.UserID != in.UserID || saved.NextFireAt == nil || !saved.NextFireAt.Equal(at) || saved.TimeZone != req.TimeZone || !saved.Silent {
+		t.Fatal("invalid follow-up response", first, err)
+	}
+	d.err = store.ErrIMAccess
+	if replay := call("POST", "", req, 201); replay != first || d.checks != 1 {
+		t.Fatal("duplicate create was not idempotent", replay)
+	}
+	d.err = nil
+	path := "/" + saved.ID
+	call("POST", path+"/fire", req, 409)
+	req.RequestID, req.Version = "", saved.Version
+	later := at.Add(time.Hour)
+	req.RunAt = &later
+	edited := call("PUT", path, req, 200)
+	if err := json.Unmarshal([]byte(edited), &saved); err != nil || saved.Version != 2 || !saved.RunAt.Equal(later) {
+		t.Fatal("invalid reschedule", edited, err)
+	}
+	call("PUT", path, req, 409)
+	call("DELETE", path+"?version=1", req, 409)
+	call("DELETE", path+"?version=2", req, 204)
+	if row := call("GET", path, req, 200); strings.Contains(row, "next_fire_at") {
+		t.Fatal("cancelled follow-up is still active", row)
+	}
+	if history := call("GET", path+"/runs", req, 200); !strings.Contains(history, `"status":"cancelled"`) {
+		t.Fatal("missing cancellation", history)
+	}
+}
+
+func TestIMFollowupTime(t *testing.T) {
+	for _, tc := range []struct {
+		when string
+		ok   bool
+	}{
+		{"2026-03-08T02:30:00-05:00", false}, // skipped wall time
+		{"2026-03-08T07:30:00Z", true},
+		{"2026-11-01T01:30:00-04:00", true}, // both occurrences are valid
+		{"2026-11-01T01:30:00-05:00", true},
+		{"2026-11-01T01:30:01-05:00", false},
+	} {
+		at, err := time.Parse(time.RFC3339, tc.when)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = validateFollowupTime(at, "America/New_York", at.Add(-time.Hour))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.when, err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	for _, zone := range []string{"", "Local", "Not/A_Zone"} {
+		if err := validateFollowupTime(now.Add(time.Hour), zone, now); err == nil {
+			t.Error("accepted zone", zone)
+		}
+	}
+	if validateFollowupTime(now, "UTC", now) == nil || validateFollowupTime(now.Add(31*24*time.Hour), "UTC", now) == nil {
+		t.Fatal("accepted a time outside the scheduling window")
 	}
 }
 

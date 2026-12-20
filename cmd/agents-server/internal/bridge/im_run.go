@@ -90,7 +90,16 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	}
 	switch row.Destination {
 	case "thread":
-		if sess.IMKind != "thread" || (row.Source != "slack" && row.Source != "peer" && row.Source != "wake") || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
+		if sess.IMKind != "thread" || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
+			return nil, store.ErrIMAccess
+		}
+		switch row.Source {
+		case "slack", "peer", "wake":
+		case "followup":
+			if err := r.checkFollowup(ctx, im, row); err != nil {
+				return nil, err
+			}
+		default:
 			return nil, store.ErrIMAccess
 		}
 	case "root":
@@ -107,6 +116,26 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	}
 	im.run = row
 	return im, nil
+}
+
+// A follow-up is proactive even though it uses an existing thread. Bind
+// each segment, including a resumed approval, to the single claimed fire.
+func (r *Runner) checkFollowup(ctx context.Context, im *imExecution, row *store.IMRun) error {
+	if !row.Proactive || row.AllowRelay || row.ScheduleRunID == "" || row.InputID != row.ScheduleRunID ||
+		row.Generation != "" || (im.place.DM && row.Initiator != im.place.UserID) || (!im.place.DM && row.Initiator != "") {
+		return store.ErrIMAccess
+	}
+	fire, err := r.Deps.IM.GetScheduleRun(ctx, row.ScheduleRunID)
+	if err != nil {
+		return err
+	}
+	if fire.FireKey != "once" || fire.RunID != row.ID || fire.OwnerID != im.account.OwnerID || fire.AccountID != row.AccountID ||
+		fire.SessionID != row.SessionID || fire.SessionGen != row.SessionGen || fire.ChannelID != row.ChannelID ||
+		fire.ThreadTS != row.ThreadTS || fire.UserID != row.Initiator || fire.DM != im.place.DM || fire.Version != row.Version ||
+		fire.AllowRelay || fire.Manual || fire.Status != row.Status {
+		return store.ErrIMAccess
+	}
+	return nil
 }
 
 // StartIMRun reserves the hub slot before claiming a durable Slack receipt.

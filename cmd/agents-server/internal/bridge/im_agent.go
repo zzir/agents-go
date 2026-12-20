@@ -21,6 +21,8 @@ func (im *imExecution) instructions() string {
 	switch {
 	case im.run.Source == "task":
 		target = "Your result returns to the requesting conversation. Only the parent can reply to Slack."
+	case im.run.Source == "followup":
+		target = "This is a one-time follow-up scheduled by the workbench owner. Check the current situation using the latest available context and reply only in the original Slack thread. Report missing evidence or a failed check explicitly. Do not promise future checks or request another bot."
 	case im.run.Destination == "root":
 		target = "This is a scheduled Slack message. Only the final answer can start a new thread at this location."
 	case im.thread.ThreadTS == "":
@@ -32,7 +34,9 @@ func (im *imExecution) instructions() string {
 		audience = "This is a direct message. Each top-level message starts a new topic. Use chat/ for facts shared between topics."
 	}
 	initiator := im.run.Initiator
-	if initiator == "" {
+	if im.run.Source == "followup" {
+		initiator = "the workbench owner"
+	} else if initiator == "" {
 		initiator = "a schedule"
 	}
 	return fmt.Sprintf(`## Slack

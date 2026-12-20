@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,135 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
+
+func saveIMFollowup(t *testing.T, r *Runner, origin *store.IMRun, at time.Time) *store.IMSchedule {
+	t.Helper()
+	ctx := t.Context()
+	def, err := r.Deps.IM.FollowupTarget(ctx, store.LocalUserID, origin.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def.Name, def.Brief, def.RequestID = "Recheck", "check again", store.NewID()
+	def.Enabled, def.RunAt, def.TimeZone = true, &at, "UTC"
+	if err := r.Deps.IM.SaveSchedule(ctx, def, origin.Version, 50); err != nil {
+		t.Fatal(err)
+	}
+	return def
+}
+
+func TestIMFollowupClock(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, cfgs := newTaskTestRunner(t)
+	agent := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "Agent", Memory: store.MemoryGroup{Tools: true}}
+	if err := cfgs.Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	_, origin := setupIMThread(t, r, agent.ID, "")
+	now := time.Now().UTC().Truncate(time.Minute)
+	due := saveIMFollowup(t, r, origin, now.Add(-10*time.Minute))
+	expired := saveIMFollowup(t, r, origin, now.Add(-16*time.Minute))
+	later := saveIMFollowup(t, r, origin, now.Add(time.Hour))
+	s := NewTriggerScheduler(r, r.Deps.Triggers)
+	defer s.Stop()
+	wakes := 0
+	s.EnableIMSchedules(func(string, string) {}, func(string) { wakes++ })
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A missed sync must be recovered by the next minute scan.
+	newlyDue := saveIMFollowup(t, r, origin, now)
+	for range 2 {
+		s.reconcile(ctx)
+	}
+	if len(s.im.entries) != 0 || wakes != 2 {
+		t.Fatal("wrong clock or repeated wake", s.im.entries, wakes)
+	}
+	for def, want := range map[*store.IMSchedule]string{due: "queued", expired: "skipped", newlyDue: "queued"} {
+		rows, err := r.Deps.IM.ScheduleRuns(ctx, def.OwnerID, def.ID, "", 10)
+		if err != nil || len(rows) != 1 || rows[0].Status != want || !rows[0].DueAt.Equal(*def.RunAt) || rows[0].SessionID != origin.SessionID {
+			t.Fatal("wrong follow-up execution", rows, err)
+		}
+		consumed, err := r.Deps.IM.GetSchedule(ctx, def.ID)
+		if err != nil || s.NextIMFire(consumed) != nil {
+			t.Fatal("consumed follow-up still scheduled", consumed, err)
+		}
+	}
+	if next := s.NextIMFire(later); next == nil || !next.Equal(*later.RunAt) {
+		t.Fatal("missing next follow-up", next)
+	}
+	if _, err := s.FireIM(ctx, later, store.NewID()); !errors.Is(err, store.ErrIMConflict) {
+		t.Fatal("manual follow-up fire", err)
+	}
+}
+
+func TestIMFollowupApprovalAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	model := execSeriesModel(t, "echo first", "echo second")
+	defer model.Close()
+	r, ordinary, ac := trustFixture(t, model.URL)
+	ac.Memory.Tools = true
+	ac.Approval = store.ApprovalGroup{}
+	if _, err := r.db.NewUpdate().Model(ac).Column("memory", "approval").WherePK().Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sess, origin := setupIMThread(t, r, ac.ID, ordinary.WorkspaceID)
+	db := r.Deps.IM
+	if err := db.Claim(ctx, origin); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Settle(ctx, origin.ID, "completed", "done", nil); err != nil {
+		t.Fatal(err)
+	}
+	def := saveIMFollowup(t, r, origin, time.Now().UTC().Truncate(time.Minute))
+	fire, _, err := db.EnqueueSchedule(ctx, def, *def.RunAt, "", settings.KeyIMPauseProactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: def.AccountID, PlaceID: origin.PlaceID,
+		AgentConfigID: ac.ID, Source: "followup", Destination: "thread", Proactive: true, InputID: fire.ID, ScheduleRunID: fire.ID,
+		Initiator: def.UserID, ChannelID: def.ChannelID, ThreadTS: def.ThreadTS, Version: fire.Version, Input: def.Brief}
+	if _, err := r.StartIMRun(row.ID, sess.ID, ac.ID, sess.WorkspaceID, row.Input, func() error { return db.ClaimFollowup(ctx, fire, row) }); err != nil {
+		t.Fatal(err)
+	}
+	call := pausedCommand(t, r, sess.ID, row.ID)
+	r.hub.waitDone(row.ID, time.Now().Add(5*time.Second))
+	fresh, err := NewRunner(context.Background(), r.db, r.Deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.IMOutcome = r.IMOutcome
+	im, err := fresh.execution(ctx, sess, row.ID, ac.ID, sess.WorkspaceID)
+	if err != nil || !strings.Contains(im.instructions(), "one-time follow-up") {
+		t.Fatal("missing follow-up context", err)
+	}
+	altered := *im.run
+	altered.AllowRelay = true
+	if err := fresh.checkFollowup(ctx, im, &altered); !errors.Is(err, store.ErrIMAccess) {
+		t.Fatal("accepted additional permissions", err)
+	}
+	pending, err := fresh.Deps.PendingApprovals.Get(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	if err := fresh.ResolveSlackCall(ctx, pending, &call, &store.IMInbound{}, true); !errors.Is(err, store.ErrIMAccess) {
+		t.Fatal("accepted Slack approval", err)
+	}
+	fresh.IMCheck = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
+	if _, _, err := fresh.ResolveApproval(ctx, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
+		t.Fatal("ignored revoked access", err)
+	}
+	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	if out := decide(t, fresh, row.ID, call, ApprovalOnce); !out.Interrupted {
+		t.Fatalf("next command should pause: %+v", out)
+	}
+	fresh.hub.waitDone(row.ID, time.Now().Add(5*time.Second))
+	fresh.CancelIMRun(ctx, row.ID)
+	end, err := db.GetScheduleRun(ctx, fire.ID)
+	if err != nil || end.Status != "cancelled" || end.RunID != row.ID || end.ThreadTS != origin.ThreadTS {
+		t.Fatal("unexpected final state", end, err)
+	}
+}
 
 func imClockFixture(t *testing.T, expr string, enabled bool) (*TriggerScheduler, *store.IMSchedule) {
 	t.Helper()

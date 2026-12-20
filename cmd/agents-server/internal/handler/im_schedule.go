@@ -47,7 +47,7 @@ func (h *WSHandler) IMChanged(ownerID, accountID string) {
 	}
 }
 
-// IMScheduleView adds the next enabled cron tick to a rule. The server
+// IMScheduleView adds the next scheduled time to a rule. The server
 // resolves the destination name, DM channel, owner, IDs and timestamps.
 type IMScheduleView struct {
 	*store.IMSchedule
@@ -127,7 +127,7 @@ func (h *IMScheduleHandler) Get(c *gin.Context) error {
 //	@Tags		im
 //	@Accept		json
 //	@Produce	json
-//	@Param		schedule			body		IMScheduleView	true	"Slack schedule and channel ID or DM member ID"
+//	@Param		schedule			body		IMScheduleView	true	"Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up"
 //	@Success	201					{object}	IMScheduleView
 //	@Failure	400,403,404,409,503	{object}	ErrorResponse
 //	@Security	BearerAuth
@@ -157,9 +157,12 @@ func (h *IMScheduleHandler) Update(c *gin.Context) error {
 func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	var req store.IMSchedule
 	if err := c.ShouldBindJSON(&req); err != nil {
-		return badRequest("invalid schedule or deadline")
+		return badRequest("invalid schedule, run time or deadline")
 	}
-	u, _ := server.CurrentUser(c)
+	u, ok := server.CurrentUser(c)
+	if !ok || u.ID == "" {
+		return errNotFound
+	}
 	t := &store.IMSchedule{
 		OwnerID: u.ID, AccountID: req.AccountID, Name: strings.TrimSpace(req.Name),
 		Schedule: strings.TrimSpace(req.Schedule), Brief: strings.TrimSpace(req.Brief),
@@ -177,6 +180,9 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 		if req.Version != prev.Version {
 			return store.ErrIMConflict
 		}
+		if (req.RunAt == nil) != (prev.RunAt == nil) {
+			return badRequest("schedule type cannot change")
+		}
 		t.ID, t.Version = prev.ID, prev.Version
 	}
 	if !store.IsID(t.AccountID) || t.Name == "" || t.Brief == "" || len(t.Brief) > bridge.FirePayloadLimit {
@@ -185,13 +191,27 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	if err := nameFits(t.Name); err != nil {
 		return err
 	}
-	if err := bridge.ValidateCronSchedule(t.Schedule); err != nil {
-		return badRequest(err.Error())
-	}
-	if t.DM && t.UserID == "" || !t.DM && (t.ChannelID == "" || req.UserID != "") {
-		return badRequest("provide a member ID for a DM or a channel ID for a channel")
-	}
 	ctx := c.Request.Context()
+	if req.RunAt != nil {
+		replay, err := h.followup(ctx, t, &req, prev)
+		if err != nil {
+			return err
+		}
+		if replay != nil {
+			created(c, replay.ID, h.view(replay))
+			return nil
+		}
+	} else {
+		if req.SessionID != "" || req.SessionGen != "" || req.ThreadTS != "" || req.TimeZone != "" || req.RequestID != "" {
+			return badRequest("a thread follow-up requires run_at")
+		}
+		if err := bridge.ValidateCronSchedule(t.Schedule); err != nil {
+			return badRequest(err.Error())
+		}
+		if t.DM && t.UserID == "" || !t.DM && (t.ChannelID == "" || req.UserID != "") {
+			return badRequest("provide a member ID for a DM or a channel ID for a channel")
+		}
+	}
 	a, err := h.st.GetAccount(ctx, t.AccountID)
 	if err != nil {
 		return err
@@ -230,9 +250,80 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	return nil
 }
 
-// Delete removes an owned schedule after all outstanding decisions are settled.
+// followup accepts only the original session reference from the owner. The
+// destination is resolved here and checked again under lock by SaveSchedule.
+func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IMSchedule) (*store.IMSchedule, error) {
+	if t.Schedule != "" || t.Deadline != nil || req.AllowRelay || !t.Enabled {
+		return nil, badRequest("a one-time follow-up must be enabled and cannot use cron, a deadline or relays")
+	}
+	if !store.IsID(req.SessionID) || req.SessionGen == "" || req.ChannelID != "" || req.UserID != "" || req.ThreadTS != "" || req.DM {
+		return nil, badRequest("provide the original session_id and session_gen without a Slack destination")
+	}
+	if prev == nil {
+		if !store.IsID(req.RequestID) {
+			return nil, badRequest("provide a request_id UUID for this follow-up")
+		}
+		// A retry after the due time or a disconnect must still resolve to
+		// the original schedule without performing another live Slack check.
+		existing, err := h.st.FollowupByRequest(ctx, t.OwnerID, req.RequestID)
+		if err == nil {
+			if existing.AccountID != t.AccountID || existing.SessionID != req.SessionID || existing.SessionGen != req.SessionGen {
+				return nil, store.ErrIMConflict
+			}
+			return existing, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		t.RequestID = req.RequestID
+	} else {
+		if !prev.Enabled || !prev.LastTickAt.IsZero() || prev.SessionID != req.SessionID || prev.SessionGen != req.SessionGen ||
+			(req.RequestID != "" && req.RequestID != prev.RequestID) {
+			return nil, store.ErrIMConflict
+		}
+		t.RequestID = prev.RequestID
+	}
+	if err := validateFollowupTime(*req.RunAt, req.TimeZone, time.Now()); err != nil {
+		return nil, err
+	}
+	dst, err := h.st.FollowupTarget(ctx, t.OwnerID, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if t.AccountID != dst.AccountID || req.SessionGen != dst.SessionGen ||
+		(prev != nil && (prev.ThreadTS != dst.ThreadTS || prev.ChannelID != dst.ChannelID || prev.UserID != dst.UserID)) {
+		return nil, store.ErrIMConflict
+	}
+	at := req.RunAt.UTC()
+	t.RunAt, t.TimeZone = &at, req.TimeZone
+	t.SessionID, t.SessionGen, t.ThreadTS = dst.SessionID, dst.SessionGen, dst.ThreadTS
+	t.ChannelID, t.UserID, t.DM, t.TargetName = dst.ChannelID, dst.UserID, dst.DM, dst.TargetName
+	return nil, nil
+}
+
+func validateFollowupTime(at time.Time, zone string, now time.Time) error {
+	if at.Second() != 0 || at.Nanosecond() != 0 || !at.After(now) || at.After(now.Add(30*24*time.Hour)) {
+		return badRequest("choose a whole minute from the next minute through the next 30 days")
+	}
+	if zone == "" || zone == "Local" || len(zone) > 128 {
+		return badRequest("provide an IANA time zone")
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return badRequest("unknown time zone")
+	}
+	// UTC instants are unambiguous. A wall time carrying a nonzero offset
+	// must actually occur with that offset, including across DST changes.
+	_, actual := at.In(loc).Zone()
+	if _, supplied := at.Zone(); supplied != 0 && supplied != actual {
+		return badRequest("run_at offset does not match time_zone")
+	}
+	return nil
+}
+
+// Delete cancels a pending follow-up or removes a recurring schedule.
 //
-//	@Summary	Remove a Slack schedule
+//	@Summary	Cancel a pending follow-up or remove a recurring Slack schedule
 //	@Tags		im
 //	@Param		id		path	string	true	"Schedule ID"
 //	@Param		version	query	int		true	"Current version"
@@ -277,6 +368,9 @@ func (h *IMScheduleHandler) Fire(c *gin.Context) error {
 	t, err := h.owned(c)
 	if err != nil {
 		return err
+	}
+	if t.RunAt != nil {
+		return conflict("a one-time follow-up cannot be run manually")
 	}
 	var req IMScheduleFire
 	if err := c.ShouldBindJSON(&req); err != nil || !store.IsID(req.RequestID) {

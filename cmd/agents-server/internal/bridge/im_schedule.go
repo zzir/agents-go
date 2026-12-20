@@ -12,8 +12,8 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// IM uses the trigger clock and parser. Its durable queue stays independent
-// of ordinary triggers because every execution needs a fresh destination.
+// IM shares the trigger clock. Its durable queue and delivery receipts
+// stay independent of ordinary triggers.
 type imSchedules struct {
 	entries map[string]heldEntry
 	changed func(ownerID, accountID string)
@@ -30,13 +30,16 @@ func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule,
 		return nil, nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	all, err := s.runner.Deps.IM.ScheduledTicks(ctx)
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	keep := map[string]bool{}
 	for i := range all {
+		if all[i].RunAt != nil {
+			continue
+		}
 		keep[all[i].ID] = true
 		s.holdIM(ctx, all[i].ID, all[i].Schedule)
 	}
@@ -45,12 +48,24 @@ func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule,
 			s.holdIM(ctx, id, "")
 		}
 	}
+	s.mu.Unlock()
+	// Startup and the minute reconciliation share this path. Never hold
+	// the cron lock across a delivery, audit callback or connector wake.
+	now := time.Now()
+	for i := range all {
+		if at := all[i].RunAt; at != nil && !at.After(now) {
+			s.tickIM(&all[i], *at)
+		}
+	}
 	return all, nil
 }
 
 func (s *TriggerScheduler) catchUpIM(all []store.IMSchedule, now time.Time) {
 	for i := range all {
 		t := &all[i]
+		if t.RunAt != nil {
+			continue
+		}
 		baseline := t.UpdatedAt
 		if t.LastTickAt.After(baseline) {
 			baseline = t.LastTickAt
@@ -69,7 +84,7 @@ func (s *TriggerScheduler) SyncIM(ctx context.Context, t *store.IMSchedule) {
 	s.mu.Lock()
 	row, err := s.runner.Deps.IM.GetSchedule(ctx, t.ID)
 	switch {
-	case errors.Is(err, store.ErrNotFound), err == nil && !row.Enabled:
+	case errors.Is(err, store.ErrNotFound), err == nil && (!row.Enabled || row.RunAt != nil):
 		s.holdIM(ctx, t.ID, "")
 	case err != nil:
 		logging.Ctx(ctx).Warn("syncing IM schedule", "error", err, "schedule_id", t.ID)
@@ -130,7 +145,7 @@ func (s *TriggerScheduler) tickIM(t *store.IMSchedule, due time.Time) {
 
 // FireIM enqueues a manual fire without moving the automatic baseline.
 func (s *TriggerScheduler) FireIM(ctx context.Context, t *store.IMSchedule, requestID string) (*store.IMScheduleRun, error) {
-	if !store.IsID(requestID) {
+	if t.RunAt != nil || !store.IsID(requestID) {
 		return nil, store.ErrIMConflict
 	}
 	return s.enqueueIM(ctx, t, time.Now(), requestID)
@@ -155,6 +170,12 @@ func (s *TriggerScheduler) enqueueIM(ctx context.Context, t *store.IMSchedule, d
 func (s *TriggerScheduler) NextIMFire(t *store.IMSchedule) *time.Time {
 	if !t.Enabled {
 		return nil
+	}
+	if t.RunAt != nil {
+		if !t.LastTickAt.IsZero() {
+			return nil
+		}
+		return t.RunAt
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

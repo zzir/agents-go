@@ -7693,7 +7693,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Slack schedule and channel ID or DM member ID */
+            /** @description Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up */
             requestBody: {
                 content: {
                     "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleView"];
@@ -7886,7 +7886,7 @@ export interface paths {
             };
         };
         post?: never;
-        /** Remove a Slack schedule */
+        /** Cancel a pending follow-up or remove a recurring Slack schedule */
         delete: {
             parameters: {
                 query: {
@@ -9544,9 +9544,16 @@ export interface components {
             name?: string;
             next_fire_at?: string;
             owner_id?: string;
+            request_id?: string;
+            /** @description Only follow-ups have an absolute time and an existing thread. */
+            run_at?: string;
             schedule?: string;
+            session_gen?: string;
+            session_id?: string;
             silent?: boolean;
             target_name?: string;
+            thread_ts?: string;
+            time_zone?: string;
             updated_at?: string;
             user_id?: string;
             version?: number;

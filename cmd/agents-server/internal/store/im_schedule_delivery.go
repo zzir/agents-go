@@ -29,7 +29,7 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if err := lockRow(ctx, tx, t, "id=?", t.ID); err != nil {
 			return err
 		}
-		if t.AccountID != a.ID || t.Version != a.Version || t.Status != "queued" || t.ChannelID == "" || a.OwnerID != t.OwnerID {
+		if t.FireKey == "once" || def.Schedule == "" || t.AccountID != a.ID || t.Version != a.Version || t.Status != "queued" || t.ChannelID == "" || a.OwnerID != t.OwnerID {
 			return ErrIMAccess
 		}
 		now := time.Now().UTC()
@@ -74,6 +74,10 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, status, result st
 	if err := lockRow(ctx, tx, &t, "id=?", r.ScheduleRunID); err != nil {
 		return nil, err
 	}
+	if t.RunID != r.ID || (t.FireKey == "once") != (r.Source == "followup") ||
+		(t.FireKey == "once" && (r.ThreadTS == "" || r.ThreadTS != t.ThreadTS || r.SessionGen != t.SessionGen || r.SessionID != t.SessionID)) {
+		return nil, ErrIMConflict
+	}
 	t.Status = "failed"
 	switch {
 	case r.Withheld && status != "paused":
@@ -82,6 +86,9 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, status, result st
 		posts = nil
 	case status == "paused":
 		t.Status = "paused"
+		posts = nil
+	case status == "cancelled" && t.FireKey == "once":
+		t.Status = "cancelled"
 		posts = nil
 	case status != "completed" || len(posts) == 0 || posts[0].Kind != "reply":
 		t.Reason = status
@@ -93,7 +100,7 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, status, result st
 		t.Status = "delivering"
 		for i := range posts {
 			posts[i].ScheduleRunID = t.ID
-			posts[i].Root = i == 0
+			posts[i].Root = i == 0 && t.FireKey != "once"
 		}
 		posts[0].ID = NewID()
 		t.FirstPostID = posts[0].ID
@@ -111,6 +118,9 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 		return err
 	}
 	if t.RunID != p.RunID || p.SessionID != t.SessionID || p.AccountID != t.AccountID || p.ChannelID != t.ChannelID {
+		return ErrIMConflict
+	}
+	if t.FireKey == "once" && (p.Root || t.ThreadTS == "" || t.ThreadTS != p.ThreadTS) {
 		return ErrIMConflict
 	}
 	t.Status, t.Reason = "delivering", reason

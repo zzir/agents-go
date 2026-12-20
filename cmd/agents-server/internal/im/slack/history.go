@@ -8,6 +8,30 @@ import (
 	"strings"
 )
 
+// CheckThread verifies the parent itself, even when there are no new replies.
+// A reply or a tombstone must never become a new scheduled destination.
+func (c *Client) CheckThread(ctx context.Context, channel, root string) error {
+	if !destinationID.MatchString(channel) || !timestamp.MatchString(root) {
+		return &Error{Code: "invalid_arguments"}
+	}
+	var page struct{ Messages []wireMessage }
+	if err := c.api(ctx, "conversations.replies", url.Values{
+		"channel": {channel}, "ts": {root}, "limit": {"1"},
+	}, &page); err != nil {
+		return err
+	}
+	if len(page.Messages) > 0 {
+		m := page.Messages[0]
+		if m.TS == root && (m.ThreadTS == "" || m.ThreadTS == root) && (m.Channel == "" || m.Channel == channel) {
+			switch m.Subtype {
+			case "", "file_share", "bot_message":
+				return nil
+			}
+		}
+	}
+	return &Error{Code: "thread_not_found"}
+}
+
 // History pages forward over the open interval, retaining the newest unseen messages.
 func (c *Client) History(ctx context.Context, q HistoryQuery) (History, error) {
 	if q.ChannelID == "" || !timestamp.MatchString(q.ThreadTS) ||

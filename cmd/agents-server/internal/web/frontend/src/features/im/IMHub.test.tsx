@@ -17,12 +17,14 @@ vi.mock('@primer/react', () => {
   const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
-    Dialog: ({ children, onClose }: { children: ReactNode; onClose: () => void }) =>
-      <div role="dialog">{children}<button onClick={onClose}>Close</button></div>,
+    Dialog: ({ children, onClose, footerButtons }: { children: ReactNode; onClose: () => void;
+      footerButtons?: { content: string; disabled?: boolean; onClick: () => void }[] }) =>
+      <div role="dialog">{children}<button onClick={onClose}>Close</button>{footerButtons?.map(b =>
+        <Button key={b.content} onClick={b.onClick} disabled={b.disabled}>{b.content}</Button>)}</div>,
     IconButton: ({ 'aria-label': label, ...props }: ComponentProps<'button'>) => <Button {...props}>{label}</Button>,
     UnderlineNav: Object.assign(({ children }: ComponentProps<'nav'>) => <nav>{children}</nav>, { Item: ({ children, href, counter, 'aria-current': current }: ComponentProps<'a'> & { counter?: number }) =>
       <a href={href} aria-current={current}>{children} {counter}</a> }),
-    ActionList: Object.assign(Box, { Item, LeadingVisual: Box, Divider: Box }),
+    ActionList: Object.assign(Box, { Item, LinkItem: 'a', LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
@@ -61,6 +63,9 @@ let fireDelay: Promise<void> | undefined;
 let lostReply = false;
 let longHistory = false;
 let secondSchedule = false;
+const followup = { ...schedule, id: 'once', schedule: '', name: 'Check CI', run_at: '2027-11-07T06:15:00Z',
+  time_zone: 'America/New_York', session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' };
+let onceStatus: string | undefined;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
 const fetchMock = async (url: string, opts: RequestInit) => {
@@ -75,7 +80,9 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   ]);
   if (path === '/settings' && settingsFailed) return Response.json({ error: { message: 'Offline' } }, { status: 503 });
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
+  if (path === '/triggers/im' && opts.method === 'POST' && lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
+    ...(onceStatus !== undefined ? [{ ...followup, last_run_status: onceStatus }] : []),
     ...(secondSchedule ? [{ ...schedule, id: 'weekly', name: 'Notes', schedule: '0 9 * * 1', enabled: false,
       account_id: 'second', last_run_status: 'failed', last_run_at: '2026-05-01T00:00:00Z' }] : []),
     { ...schedule, next_fire_at: '2028-04-05T02:00:00Z', deadline }, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
@@ -144,6 +151,7 @@ beforeEach(async () => {
   lostReply = false;
   longHistory = false;
   secondSchedule = false;
+  onceStatus = undefined;
   requests.length = 0;
   confirm.mockClear();
   openSession.mockClear();
@@ -155,6 +163,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 const buttons = (text: string) => [...host.querySelectorAll('button')].filter(el => !el.closest('[hidden]') && el.textContent === text);
@@ -508,6 +517,99 @@ describe('Scheduled Slack messages', () => {
   });
   const time = () => host.querySelector<HTMLInputElement>('input[type=time]')!;
   const custom = () => host.querySelector<HTMLInputElement>('input[placeholder="0 9 * * 1-5"]')!;
+  it('schedules only from an owned live thread and replays an uncertain create without changing its target', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-01T12:00Z'));
+    const history = {
+      place: { account_id: 'a', channel_id: 'C1', name: 'team' },
+      conversation: { session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' },
+    };
+    const render = (account: string, derived = false) => act(async () => {
+      root.render(<IMSession detached={false} history={{ ...history, place: { ...history.place, account_id: account } }}
+        error={null} reload={async () => {}} derived={derived} />);
+    });
+    await render('b');
+    expect(buttons('Schedule follow-up')).toHaveLength(0);
+    await render('a', true);
+    expect(buttons('Schedule follow-up')).toHaveLength(0);
+    await render('a');
+    await click('Schedule follow-up');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Workspace T1');
+    expect(dialog.textContent).toContain('Everyone in the channel');
+    await input(dialog.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Check CI');
+    await input(dialog.querySelector<HTMLInputElement>('input[placeholder^="What should"]')!, 'Check the build');
+    await select('Time zone', 'America/New_York');
+    const when = dialog.querySelector<HTMLInputElement>('input[type=datetime-local]')!;
+    await input(when, '2027-12-07T01:15');
+    expect(buttons('Schedule')[0].disabled).toBe(true);
+    await input(when, '2027-11-07T01:15');
+    expect(buttons('Schedule')[0].disabled).toBe(true);
+    await select('UTC offset', String(Date.parse('2027-11-07T06:15Z')));
+    await act(async () => { toggleFor('Skip empty reports').click(); });
+    lostReply = true;
+    await click('Schedule');
+    await click('Retry request');
+    const posts = requests.filter(r => r.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0].body).toEqual({
+      account_id: 'a', session_id: 'original', session_gen: 'gen1', name: 'Check CI', brief: 'Check the build',
+      run_at: '2027-11-07T06:15:00.000Z', time_zone: 'America/New_York', enabled: true, silent: true,
+      request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
+  it('edits and cancels a pending follow-up without offering manual execution or retargeting', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-01T12:00Z'));
+    onceStatus = '';
+    await act(async () => { invalidate('im:schedules'); });
+    await show();
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Search schedules"]')!, 'Once');
+    expect(buttons('Run now')).toHaveLength(0);
+    expect(buttons('Delete')).toHaveLength(0);
+    await click('Open thread');
+    expect(openSession).toHaveBeenCalledWith('original');
+    await click('Edit follow-up');
+    expect(field('UTC offset').value).toBe(String(Date.parse('2027-11-07T06:15Z')));
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Updated CI');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toEqual({
+      version: 8, name: 'Updated CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
+      run_at: '2027-11-07T06:15:00.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
+    });
+    onceStatus = 'queued';
+    await click('Refresh schedules');
+    expect(buttons('Edit follow-up')).toHaveLength(0);
+    await click('Cancel follow-up');
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/once?version=8');
+    onceStatus = 'cancelled';
+    await click('Refresh schedules');
+    expect(buttons('Cancel follow-up')).toHaveLength(0);
+    expect(buttons('Open thread')).toHaveLength(1);
+    expect(host.textContent).toContain('Cancelled');
+  });
+  it('shows a private destination, warns about a site pause and blocks stale thread drafts', async () => {
+    paused = true;
+    await act(async () => { invalidate('settings'); });
+    const render = (gen: string) => act(async () => {
+      root.render(<IMSession detached={false} history={{
+        place: { account_id: 'a', dm: true, user_id: 'U1', channel_id: 'D1', name: 'Taylor' },
+        conversation: { session_id: 'original', session_gen: gen, thread_ts: '1.100' },
+      }} error={null} reload={async () => {}} />);
+    });
+    await render('original');
+    await click('Schedule follow-up');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('DM with Taylor');
+    expect(dialog.textContent).toContain('Replies stay in this direct message thread');
+    expect(dialog.textContent).toContain('paused site-wide');
+    await input(dialog.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Check CI');
+    await input(dialog.querySelector<HTMLInputElement>('input[placeholder^="What should"]')!, 'Check the build');
+    expect(buttons('Schedule')[0].disabled).toBe(false);
+    await render('new');
+    expect(buttons('Schedule')[0].disabled).toBe(true);
+    expect(dialog.textContent).toContain('conversation has changed');
+  });
   it('sorts enabled rules first and filters local rows without fetching history', async () => {
     others = [{ ...mine, id: 'second', name: 'Peer' }];
     secondSchedule = true;

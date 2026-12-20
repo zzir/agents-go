@@ -709,11 +709,24 @@ components:
           type: string
         owner_id:
           type: string
+        request_id:
+          type: string
+        run_at:
+          description: Only follow-ups have an absolute time and an existing thread.
+          type: string
         schedule:
+          type: string
+        session_gen:
+          type: string
+        session_id:
           type: string
         silent:
           type: boolean
         target_name:
+          type: string
+        thread_ts:
+          type: string
+        time_zone:
           type: string
         updated_at:
           type: string
@@ -8324,9 +8337,11 @@ paths:
               oneOf:
               - type: object
               - $ref: '#/components/schemas/handler.IMScheduleView'
-                description: Slack schedule and channel ID or DM member ID
+                description: Cron and channel or member ID, or run_at, time_zone,
+                  session_id, session_gen and request_id for a one-time follow-up
                 summary: schedule
-        description: Slack schedule and channel ID or DM member ID
+        description: Cron and channel or member ID, or run_at, time_zone, session_id,
+          session_gen and request_id for a one-time follow-up
         required: true
       responses:
         "201":
@@ -8414,7 +8429,7 @@ paths:
           description: Bad Request
       security:
       - BearerAuth: []
-      summary: Remove a Slack schedule
+      summary: Cancel a pending follow-up or remove a recurring Slack schedule
       tags:
       - im
     get:

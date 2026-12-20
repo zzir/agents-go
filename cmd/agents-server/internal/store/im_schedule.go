@@ -12,7 +12,7 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// IMSchedule is an owner's cron rule for a fixed Slack destination.
+// IMSchedule is an owner's cron rule or one-time check of an existing thread.
 // LastTickAt advances only on automatic ticks, independently of delivery.
 type IMSchedule struct {
 	bun.BaseModel `bun:"table:im_schedules,alias:im_schedules"`
@@ -35,6 +35,14 @@ type IMSchedule struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
+
+	// Only follow-ups have an absolute time and an existing thread.
+	RunAt      *time.Time `bun:"run_at,scanonly" json:"run_at,omitempty"`
+	TimeZone   string     `bun:"time_zone,scanonly" json:"time_zone,omitempty"`
+	SessionID  string     `bun:"session_id,scanonly" json:"session_id,omitempty"`
+	SessionGen string     `bun:"session_gen,scanonly" json:"session_gen,omitempty"`
+	ThreadTS   string     `bun:"thread_ts,scanonly" json:"thread_ts,omitempty"`
+	RequestID  string     `bun:"request_id,scanonly" json:"request_id,omitempty"`
 
 	// Latest execution in history, including manual runs. List only.
 	LastRunStatus string     `bun:"last_run_status,scanonly" json:"last_run_status,omitempty"`
@@ -77,7 +85,15 @@ type IMScheduleRun struct {
 
 // GetSchedule loads one rule. The caller checks ownership.
 func (s *IMStore) GetSchedule(ctx context.Context, id string) (*IMSchedule, error) {
-	return getByID[IMSchedule](ctx, s.db, "IM schedule", id)
+	if !IsID(id) {
+		return nil, ErrNotFound
+	}
+	var t IMSchedule
+	err := selectSchedules(s.db, &t).Where("im_schedules.id=?", id).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &t, err
 }
 
 // GetScheduleRun loads one execution, including the destination as fired.
@@ -102,8 +118,8 @@ func (s *IMStore) SkipSchedule(ctx context.Context, id, reason string) error {
 // Use the schedule history index to find one ID per rule in the same query.
 func (s *IMStore) Schedules(ctx context.Context, owner string) ([]IMSchedule, error) {
 	var rows []IMSchedule
-	err := s.db.NewSelect().Model(&rows).
-		ColumnExpr("im_schedules.*, latest.status AS last_run_status, latest.created_at AS last_run_at").
+	err := selectSchedules(s.db, &rows).
+		ColumnExpr("latest.status AS last_run_status, latest.created_at AS last_run_at").
 		Join(`LEFT JOIN im_schedule_runs AS latest ON latest.id = (
 			SELECT r.id FROM im_schedule_runs AS r
 			WHERE r.schedule_id = im_schedules.id AND r.owner_id = im_schedules.owner_id AND r.account_id = im_schedules.account_id
@@ -117,7 +133,10 @@ func (s *IMStore) Schedules(ctx context.Context, owner string) ([]IMSchedule, er
 // ScheduledTicks loads just the columns needed by the shared cron clock.
 func (s *IMStore) ScheduledTicks(ctx context.Context) ([]IMSchedule, error) {
 	var rows []IMSchedule
-	err := s.db.NewSelect().Model(&rows).Column("id", "owner_id", "account_id", "schedule", "version", "last_tick_at", "updated_at").Where("enabled = TRUE").Scan(ctx)
+	err := s.db.NewSelect().Model(&rows).
+		ColumnExpr("im_schedules.id, im_schedules.owner_id, account_id, schedule, version, last_tick_at, updated_at, f.run_at").
+		Join("LEFT JOIN im_followups AS f ON f.schedule_id=im_schedules.id").
+		Where("enabled AND (schedule<>'' OR last_tick_at IS NULL)").Scan(ctx)
 	return rows, err
 }
 
@@ -144,6 +163,9 @@ func (s *IMStore) ScheduleRuns(ctx context.Context, owner, id, before string, li
 // SaveSchedule pins the account version used to check the destination in
 // Slack. An offline installation never prevents disabling an existing rule.
 func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersion, limit int) error {
+	if (t.RunAt != nil) == (t.Schedule != "") {
+		return ErrIMAccess
+	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var a IMAccount
 		if err := lockRow(ctx, tx, &a, "id=?", t.AccountID); err != nil {
@@ -163,7 +185,21 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			if err := lockRow(ctx, tx, &owner, "id=?", a.OwnerID); err != nil {
 				return err
 			}
-			n, err := tx.NewSelect().Model((*IMSchedule)(nil)).Where("owner_id=?", t.OwnerID).Count(ctx)
+			if t.RunAt != nil {
+				existing, err := followupByRequest(ctx, tx, t.OwnerID, t.RequestID)
+				if err == nil {
+					if existing.AccountID != t.AccountID || existing.SessionID != t.SessionID || existing.SessionGen != t.SessionGen {
+						return ErrIMConflict
+					}
+					*t = *existing
+					return nil
+				}
+				if !errors.Is(err, ErrNotFound) {
+					return err
+				}
+			}
+			n, err := tx.NewSelect().Model((*IMSchedule)(nil)).Where("owner_id=?", t.OwnerID).
+				Where("schedule<>'' OR last_tick_at IS NULL OR EXISTS (SELECT 1 FROM im_schedule_runs r WHERE r.schedule_id=im_schedules.id AND r.status IN ('queued','running','paused','delivering','unknown'))").Count(ctx)
 			if err != nil {
 				return err
 			}
@@ -173,6 +209,9 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		} else {
 			if err := lockSchedule(ctx, tx, &prev, t); err != nil {
 				return err
+			}
+			if (prev.Schedule == "") != (t.RunAt != nil) || (prev.Schedule == "" && !prev.LastTickAt.IsZero()) {
+				return ErrIMConflict
 			}
 		}
 		if creating || t.Enabled || prev.ChannelID != t.ChannelID || prev.UserID != t.UserID || prev.DM != t.DM {
@@ -187,14 +226,21 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		t.CreatedAt, t.LastTickAt = prev.CreatedAt, prev.LastTickAt
 		if creating {
 			t.ID, t.CreatedAt = NewID(), t.UpdatedAt
-			_, err := tx.NewInsert().Model(t).Exec(ctx)
-			return err
+			if _, err := tx.NewInsert().Model(t).Exec(ctx); err != nil {
+				return err
+			}
+		} else {
+			if err := retireQueuedTicks(ctx, tx, t.ID); err != nil {
+				return err
+			}
+			if _, err := tx.NewUpdate().Model(t).WherePK().Exec(ctx); err != nil {
+				return err
+			}
 		}
-		if err := retireQueuedTicks(ctx, tx, t.ID); err != nil {
-			return err
+		if t.RunAt != nil {
+			return saveFollowup(ctx, tx, t, &a, creating)
 		}
-		_, err := tx.NewUpdate().Model(t).WherePK().Exec(ctx)
-		return err
+		return nil
 	})
 }
 
@@ -230,6 +276,9 @@ func (s *IMStore) DeleteSchedule(ctx context.Context, t *IMSchedule) error {
 		var current IMSchedule
 		if err := lockSchedule(ctx, tx, &current, t); err != nil {
 			return err
+		}
+		if current.Schedule == "" {
+			return cancelFollowup(ctx, tx, &current)
 		}
 		uncertain := tx.NewSelect().Model((*IMOutbound)(nil)).Column("schedule_run_id").Where("account_id=? AND status IN ('pending','sending','unknown','failed')", a.ID)
 		busy, err := tx.NewSelect().Model((*IMScheduleRun)(nil)).Where("schedule_id=?", t.ID).
@@ -271,6 +320,19 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 		if state != nil && !errors.Is(state, ErrIMConflict) {
 			return state
 		}
+		var f imFollowup
+		if t.Schedule == "" {
+			if requestID != "" {
+				return ErrIMConflict
+			}
+			if err := shareRow(ctx, tx, &f, "schedule_id=?", t.ID); err != nil {
+				return err
+			}
+			if !f.RunAt.Equal(due) || due.After(time.Now()) {
+				return ErrIMConflict
+			}
+			key = "once"
+		}
 		err := tx.NewSelect().Model(&run).Where("schedule_id=? AND fire_key=?", t.ID, key).Scan(ctx)
 		// A committed manual request can still be acknowledged after an
 		// edit. It must refer to the revision the caller originally saw.
@@ -285,7 +347,7 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 		}
 		now := time.Now().UTC()
 		if requestID == "" {
-			if !due.After(t.LastTickAt) || !due.After(t.UpdatedAt) {
+			if !due.After(t.LastTickAt) || (key != "once" && !due.After(t.UpdatedAt)) {
 				return ErrIMConflict
 			}
 			if _, err := tx.NewUpdate().Model(&t).Set("last_tick_at=?", now).WherePK().Exec(ctx); err != nil {
@@ -299,12 +361,22 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 			Manual: requestID != "", DM: t.DM, Silent: t.Silent, AllowRelay: t.AllowRelay, Deadline: t.Deadline,
 			DueAt: due.UTC(), CreatedAt: now, UpdatedAt: now,
 		}
+		if key == "once" {
+			f.bind(&run)
+		}
 		reason, err := scheduleSkipReason(ctx, tx, &a, &run, pauseKey)
 		if err != nil {
 			return err
 		}
 		if reason != "" {
 			run.Status, run.Reason = "skipped", reason
+		} else if key == "once" {
+			if err := checkFollowupTarget(ctx, tx, &a, &run, &f.PlaceID); err != nil {
+				if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrIMAccess) {
+					return err
+				}
+				run.Status, run.Reason = "skipped", "original thread unavailable"
+			}
 		}
 		_, err = tx.NewInsert().Model(&run).Exec(ctx)
 		created = err == nil

@@ -5,6 +5,32 @@ export type Timing = { frequency: Frequency; time: string; weekday: number; day:
 export const pad = (n: number) => String(n).padStart(2, '0');
 export const zonePrefix = (value: string) => /^(?:CRON_)?TZ=\S+ +/.exec(value)?.[0] ?? '';
 
+// Format the chosen zone's clock for a datetime-local input. The browser's
+// own zone may differ, including at a daylight saving transition.
+export function wallTime(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant);
+  const part = (key: string) => parts.find(p => p.type === key)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+}
+
+// Try the offsets on both sides of a possible transition. Round-tripping
+// rejects skipped times and gives both instants for a repeated minute.
+export function wallTimeChoices(value: string, timeZone: string) {
+  if (value.length !== 16) return [];
+  const nominal = Date.parse(value + 'Z');
+  if (!Number.isFinite(nominal)) return [];
+  const day = 86400000;
+  const offsets = new Set([nominal - day, nominal + day].map(t => Date.parse(wallTime(t, timeZone) + 'Z') - t));
+  return [...offsets].flatMap(offset => {
+    const at = nominal - offset;
+    if (wallTime(at, timeZone) !== value) return [];
+    const minutes = Math.abs(offset) / 60000;
+    return [{ at, label: 'UTC' + (offset < 0 ? '−' : '+') + pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60) }];
+  });
+}
+
 export function cron(t: Timing) {
   const [h, m] = t.time.split(':').map(Number);
   if (t.frequency === 'hourly') return t.prefix + (m || 0) + ' * * * *';
@@ -65,4 +91,13 @@ export function scheduleSummary(value: string) {
     return interval[1] === '1' ? 'Every ' + unit : 'Every ' + interval[1] + ' ' + unit + 's';
   }
   return 'Custom cron';
+}
+
+export function requestId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  // randomUUID is unavailable when the workbench is served over plain HTTP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join('');
 }

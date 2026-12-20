@@ -197,6 +197,10 @@ func (s *Service) input(ctx context.Context, c *connection, a *store.IMAccount, 
 	if err != nil {
 		return missing, true
 	}
+	return historyPrefix(history) + body, false
+}
+
+func historyPrefix(history slack.History) string {
 	var lines []string
 	budget := 64 << 10
 	for i := len(history.Messages) - 1; i >= 0; i-- {
@@ -213,7 +217,7 @@ func (s *Service) input(ctx context.Context, c *connection, a *store.IMAccount, 
 		lines = append(lines, "[Older Slack messages omitted.]\n")
 	}
 	slices.Reverse(lines)
-	return strings.Join(lines, "") + body, false
+	return strings.Join(lines, "")
 }
 
 func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMInbound) error {
@@ -268,7 +272,7 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 			s.runner.CancelIMRun(ctx, r.ID)
 			continue
 		}
-		if r.Destination != "thread" {
+		if r.Destination != "thread" || r.Source == "followup" {
 			continue
 		}
 		if r.Source == "peer" && r.Status == "paused" {

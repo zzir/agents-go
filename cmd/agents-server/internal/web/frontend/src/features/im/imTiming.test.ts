@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { scheduleSummary } from './imTiming';
+import { scheduleSummary, wallTime, wallTimeChoices } from './imTiming';
+
+describe('One-time Slack follow-ups', () => {
+  it('retains the chosen zone and handles a fractional UTC offset', () => {
+    const at = Date.parse('2027-05-13T21:50Z');
+    const zone = 'Asia/Kathmandu';
+    expect(wallTime(at, zone)).toBe('2027-05-14T03:35');
+    expect(wallTimeChoices('2027-05-14T03:35', zone)).toEqual([{ at, label: 'UTC+05:45' }]);
+  });
+
+  it('rejects a skipped wall time and offers both offsets when clocks go back', () => {
+    const zone = 'America/New_York';
+    expect(wallTimeChoices('', zone)).toEqual([]);
+    expect(wallTimeChoices('2027-03-14T02:15', zone)).toEqual([]);
+    expect(wallTimeChoices('2027-11-07T01:15', zone)).toEqual([
+      { at: Date.parse('2027-11-07T05:15Z'), label: 'UTC−04:00' },
+      { at: Date.parse('2027-11-07T06:15Z'), label: 'UTC−05:00' },
+    ]);
+  });
+});
 
 describe('Slack schedule summaries', () => {
   it.each([
