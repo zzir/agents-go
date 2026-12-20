@@ -24,6 +24,39 @@
   white-space: nowrap;
 }
 
+.trace-row-im {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--base-size-4);
+}
+.trace-row-question,
+.trace-row-meta,
+.trace-row-figures {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-6);
+}
+.trace-row-question {
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-medium);
+}
+.trace-row-question .task-status-dot-working {
+  background: var(--fgColor-severe);
+}
+.trace-row-meta {
+  color: var(--fgColor-muted);
+  flex-wrap: wrap;
+}
+.trace-row-source {
+  flex: 1 1 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-row-figures {
+  margin-left: auto;
+}
+
 /* One detail can hold a chain of runs (the user's run + the wake-up runs its
    tasks triggered); each segment keeps its own waterfall timeline, with a
    small gap between them. */

@@ -4,7 +4,8 @@ import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, Info
 import { api, type ApiSchemas } from '@/lib/api';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
-import { slackPlace, type IMHistory, type IMRun } from '@/lib/im';
+import { slackPlace, type IMHistory, type IMRun, type IMSessionSource } from '@/lib/im';
+import { imageStatus } from '@/lib/imMessages';
 import { formatTime } from '@/lib/time';
 import { IMMenu, IMStatusLabel } from './IMControls';
 import { IMFollowUp } from './IMFollowUp';
@@ -17,23 +18,19 @@ import './imSession.css';
 export function useIMHistory(id: string | null) {
   const { data, error, reload } = useApi(async () => id ? { id, history: await api.im.history(id) } : null,
     [id], id ? 'im:history:' + id : undefined);
+  const enabled = !!id;
+  const { data: overview } = useApi(async () => enabled ? api.im.overview() : null, [enabled], enabled ? 'im:accounts' : undefined);
+  const { data: emoji } = useApi(async () => enabled ? api.im.emoji() : null, [enabled], enabled ? 'im:emoji' : undefined);
   // useApi keeps its last result during a refresh. Never label a different
   // conversation with the previous place or expose its receipt controls.
-  return { history: id && data?.id === id ? data.history : undefined, error, reload };
+  return { ...(enabled && { accounts: overview?.accounts, emoji: emoji ?? undefined }),
+    history: id && data?.id === id ? data.history : undefined, error, reload };
 }
 
 const sources: Record<string, string> = {
   peer: 'Slack relay', slack: 'Slack', workbench: 'Workbench', schedule: 'Scheduled', followup: 'Follow-up', session: 'Session tool', task: 'Background task', wake: 'Task result',
 };
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
-
-const imageStatus: Record<string, string> = {
-  pending: 'Image input pending', sent: 'Image input sent to model',
-  disabled: 'Images unread · Reading disabled', unsupported: 'Images unread · Unsupported attachment',
-  unavailable: 'Images unread · Attachment unavailable', oversized: 'Images unread · Exceeds size limit',
-  multiple: 'Images unread · Too many attachments', missing_scope: 'Images unread · Missing files:read',
-  failed: 'Image processing failed', model_changed: 'Images unread · Model changed',
-};
 
 function route(r: IMRun) {
   return [sources[r.source || ''] || r.source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
@@ -70,7 +67,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                   <strong>{route(r)}</strong>
                   <span className="im-caption">
                     {r.created_at && <time dateTime={r.created_at}>{formatTime(r.created_at, 'long')}</time>}
-                    {r.image_status && <span><ImageIcon size={12} /> {imageStatus[r.image_status] || 'Image status unavailable'}</span>}
+                    {r.image_status && <span><ImageIcon size={12} /> {imageStatus(r.image_status, true)}</span>}
                     {unknown && <span className="im-status-attention">Verify delivery</span>}
                     {failed && <span className="im-error">Delivery failed</span>}
                   </span>
@@ -125,19 +122,24 @@ export function IMReplyNotice({ derived, joining }: { derived: boolean; joining:
   );
 }
 
-export function IMSession({ detached, scheduled, task, derived, derivedFrom, onStop, pending, approvalExpires, history, error, reload }: ReturnType<typeof useIMHistory> & {
+export function IMSession({ detached, source, scheduled, task, derived, derivedFrom, onStop, pending, approvalExpires, history, accounts, error, reload }: ReturnType<typeof useIMHistory> & {
+  source?: IMSessionSource;
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [followup, setFollowup] = useState<ApiSchemas['handler.IMScheduleView']>();
-  const { data } = useApi(api.im.overview, [], 'im:accounts');
   if (detached) return <div className="im-banner im-banner-attention">Slack · Read-only history. This connection has been deleted.</div>;
-  const account = data?.accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
+  const account = accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
   const thread = history?.conversation;
   const destination = history?.place;
   const canSchedule = !scheduled && !task && !derived && !error && account?.verified && account.enabled
     && destination?.channel_id && thread?.session_id && thread.session_gen && thread.thread_ts;
-  const place = slackPlace(history?.place) || 'Shared conversation';
+  // Session metadata can label the thread before history arrives. Only the
+  // verified account and the thread above can enable its actions.
+  const agent = account?.name || source?.agent;
+  const place = slackPlace(destination || (source?.place ? { name: source.place, dm: source.dm } : undefined)) || 'Shared conversation';
+  const scheduledOrigin = scheduled || source?.scheduled || history?.runs?.[history.runs.length - 1]?.source === 'schedule';
+  const subtitle = [agent, 'Slack', place, scheduledOrigin && 'Scheduled'].filter(Boolean).join(' · ');
   const gap = history?.conversation?.gap;
   const unknown = history?.deliveries?.some(d => d.status === 'unknown');
   const failed = history?.deliveries?.some(d => d.status === 'failed');
@@ -152,12 +154,17 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
   return (
     <div className={attention ? 'im-banner im-banner-attention' : 'im-banner'}>
       <div className="im-line">
-        <strong className="im-place">Slack · <bdi>{place}</bdi></strong>
+        <span className="im-place" title={subtitle}>
+          {agent && <><bdi className="im-place-agent">{agent}</bdi> · </>}
+          <span className="im-place-platform">Slack · </span>
+          <bdi>{place}</bdi>
+          {scheduledOrigin && ' · Scheduled'}
+        </span>
         {account?.status !== 'connected' && <IMStatusLabel status={account?.status} />}
         <div className="im-actions">
           {onStop && <Button size="small" variant="danger" onClick={onStop}>Stop run</Button>}
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
-            : history && <Button size="small" variant="invisible" aria-haspopup="dialog"
+            : history && <Button className="im-history-button" size="small" variant="invisible" aria-haspopup="dialog" aria-label="Sources and deliveries"
               leadingVisual={HistoryIcon} onClick={() => setExpanded(true)}>Sources and deliveries</Button>}
           {canSchedule && <IMMenu name="Slack thread">
             <ActionList.Item onSelect={() => setFollowup({
@@ -191,7 +198,7 @@ export function IMSession({ detached, scheduled, task, derived, derivedFrom, onS
       {followup && account && <IMFollowUp initial={followup} account={account} onClose={() => setFollowup(undefined)}
         stale={!canSchedule || account.id !== followup.account_id || thread?.session_gen !== followup.session_gen || thread?.session_id !== followup.session_id} />}
       {expanded && history && !error && (
-        <Dialog title="Sources and deliveries" subtitle={[account?.name, place].filter(Boolean).join(' · ')}
+        <Dialog title="Sources and deliveries" subtitle={subtitle}
           width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>
           <RunHistory history={history} />
         </Dialog>

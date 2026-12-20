@@ -282,6 +282,32 @@ explicitly join that run. To work privately, fork the session first. The
 copy uses ordinary permissions and starts without the Slack workspace.
 Review pending tool calls in the original session.
 
+The sidebar shows the first request's topic or the name of the schedule
+that started the thread. Generated topics skip the opening Slack mentions
+even when a second assistant is addressed later. The workbench converts
+common Slack shortcodes to emoji, for example `:crescent_moon:` to 🌙.
+It preserves unrecognized shortcodes, Unicode emoji, code, links and
+locations such as `src/main.go:100:4`.
+Hover over the title or focus it with the keyboard
+to see the assistant and the channel or DM partner. You can search for
+these names too. **Rename** changes the workbench title and leaves the
+Slack thread unchanged. Your choice survives follow-ups and changes to the
+channel or assistant name. A private fork starts with the displayed title
+and a `(fork)` suffix.
+
+The message header shows the sender, source and your local time. Hover over
+the time for the full date and UTC. Expand **earlier messages** to read the
+Slack context included with that request. Image counts and delivery to the
+model appear below the text.
+
+Slack questions and their **Traces** titles show the same emoji and
+recognizable mentions such as `@Analyst`. Names come from this conversation
+and your connected agents in the same workspace. A name in the middle of a
+question stays visible even when that agent received the message. **Copy**
+copies the displayed question without earlier messages. Select the question
+in **Traces** and expand a model call to see the original **Request**,
+including any Slack context.
+
 Open **Sources and deliveries** to see where each run started and where its
 reply went. Expand a run for its original request, workbench guidance and
 Slack receipts. In **IM → Agents → Deliveries**, select a row to see its

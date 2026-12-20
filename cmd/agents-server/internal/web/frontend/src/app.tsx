@@ -23,7 +23,7 @@ const TerminalPanel = React.lazy(() =>
 );
 import { checkAuth, getToken, api, exchangeCode, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
-import { IM_FORK, mayInject, newInputId, type IMDecision, type IMTarget } from '@/lib/im';
+import { IM_FORK, mayInject, newInputId, type IMDecision, type IMSessionSource, type IMTarget } from '@/lib/im';
 import { IMEntry } from '@/features/im/IMEntry';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { UnsavedContext } from '@/lib/unsaved';
@@ -140,7 +140,7 @@ function App() {
   // The active session's name and binding, from the existence-check fetch below
   // and the title_updated / workspace_bound events; the id rejects a response that
   // lands after a session switch.
-  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string; derivedFrom?: string } | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string; imSource?: IMSessionSource; derivedFrom?: string } | null>(null);
   const [imRevision, setIMRevision] = useState(0);
   // Bindings announced over the socket, per session: the broadcast can land while
   // the session GET is in flight (meta is null then), and an announced binding
@@ -412,17 +412,16 @@ function App() {
     });
     const pendingGen = ++ownPendingGen.current;
     api.sessions.get(activeSession)
-      .then((sess) => {
+      .then(s => {
         if (cancelled) return;
-        const s = sess as { name?: string; workspace_id?: string; agent_config_id?: string; origin?: string; im_kind?: string; derived_from?: string };
         // A re-read a status announcement started since is the newer answer.
-        if (pendingGen === ownPendingGen.current) readOwnPending(activeSession, sess);
+        if (pendingGen === ownPendingGen.current) readOwnPending(activeSession, s);
         // A binding announced while this fetch was in flight wins — invariant 27.
         const announced = announcedBindings.current[activeSession];
         setSessionMeta({
           id: activeSession,
           name: s?.name || '',
-          origin: s?.origin, imKind: s?.im_kind, derivedFrom: s?.derived_from,
+          origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
           workspaceId: announced || s?.workspace_id || '',
           // The session's server-side agent: the composer's fallback when this
           // browser holds no draft (a fork, another device).
@@ -925,6 +924,7 @@ function App() {
   ) : (
     <MemoizedChatView
       sessionId={activeSession}
+      imSource={sessionMeta?.id === activeSession ? sessionMeta.imSource : undefined}
       imKind={imKind}
       derivedFrom={sessionMeta?.id === activeSession ? sessionMeta.derivedFrom : undefined}
       approvalExpires={ownPending?.id === activeSession ? ownPending?.expiresAt : undefined}

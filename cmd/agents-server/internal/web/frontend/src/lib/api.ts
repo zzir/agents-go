@@ -204,6 +204,7 @@ export const api = {
   approvals: () => request<S['bridge.PendingCall'][]>('/approvals'),
   sessions: {
     ...crud<S['store.Session']>('/sessions'),
+    get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
     // rows after `before`, matching q; no options is the whole list.
     list: (opts: { limit?: number; before?: string; q?: string } = {}) => {

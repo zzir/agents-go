@@ -14,6 +14,12 @@ export interface IMDecision { run_id: string; approval_id: string }
 export type IMTarget = { runId: string; intent: 'local' | 'slack' };
 export type IMRun = ApiSchemas['store.IMRun'];
 export type IMHistory = ApiSchemas['handler.IMHistory'];
+export type IMSessionSource = ApiSchemas['handler.imSessionSource'];
+
+export function imSessionSource(source: IMSessionSource): string {
+  const place = source.place && slackPlace({ name: source.place, dm: source.dm });
+  return [source.agent, 'Slack', place, source.scheduled && 'Scheduled'].filter(Boolean).join(' · ');
+}
 
 // Client input IDs must survive wrapping by the server and distinguish the
 // same message sent by different tabs. randomUUID requires a secure context.

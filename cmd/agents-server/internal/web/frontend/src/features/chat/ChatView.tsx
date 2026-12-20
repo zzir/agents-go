@@ -27,7 +27,8 @@ import { Greeting } from '@/features/chat/Greeting';
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 import { ChatToc } from '@/features/chat/ChatToc';
 import { DerivedSource, IMReplyNotice, IMSession, useIMHistory } from '@/features/im/IMSession';
-import { imTarget, slackPlace, type IMTarget } from '@/lib/im';
+import { imMessages } from '@/lib/imMessages';
+import { imTarget, slackPlace, type IMSessionSource, type IMTarget } from '@/lib/im';
 import { MessageInput } from '@/features/chat/MessageInput';
 import type { AttachmentMeta } from '@/lib/attachments';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
@@ -128,6 +129,7 @@ interface ChatViewProps {
   // '' when none bound.
   sessionAgentId?: string;
   imKind?: string;
+  imSource?: IMSessionSource;
   derivedFrom?: string;
   approvalExpires?: string;
   // The session's workspace binding, or null while unbound — invariant 27.
@@ -143,7 +145,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  sessionId, sessionName, sessionAgentId, imKind, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
+  sessionId, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -161,6 +163,9 @@ export function ChatView({
   const scheduled = imKind === 'schedule';
   const restricted = im && imKind !== 'thread' && imKind !== 'derived';
   const imData = useIMHistory(im && !detached ? sessionId : null);
+  const live = running && liveRunId === state.liveIM?.id ? state.liveIM : undefined;
+  const imView = useMemo(() => im ? imMessages(imData.history, live, imData.accounts, imData.emoji) : undefined,
+    [im, imData.history, live, imData.accounts, imData.emoji]);
   const target = useMemo(() => im && running ? imTarget(liveRunId, state.liveIM, imData.history) : undefined,
     [im, running, liveRunId, state.liveIM, imData.history]);
   const [draftAgentId, setAgentConfigIdState] = useState(() => loadSessionAgent(sessionId || ''));
@@ -321,13 +326,13 @@ export function ChatView({
   // Inspector); the task kind picks the word.
   const runLabelFor = useCallback((content: string) => {
     const notif = parseTaskNotification(content);
-    if (!notif) return content;
+    if (!notif) return im && !imData.history && !imData.error && !detached ? 'IM message' : content;
     const labels = notif.items.map(it => it.label).filter(Boolean);
     const which = labels.length > 1 ? labels.join(', ') : (labels[0] || notif.taskId || '');
     if (!which) return notif.text.split('\n')[0];
     const workflow = notif.items.length > 0 && notif.items.every(it => it.taskId && tasks?.[it.taskId]?.kind === TASK_KIND_WORKFLOW);
     return (workflow ? 'workflow result: ' : 'task result: ') + which;
-  }, [tasks]);
+  }, [tasks, im, imData.history, imData.error, detached]);
 
   const { turnRunMap, userRunMap, runLabels, staleRuns } = useMemo(
     () => labelRuns(state.messages, entries, traceRuns, runLabelFor),
@@ -478,9 +483,9 @@ export function ChatView({
   // smooth scroll reads as moved-up intent to the scroll hook, so following pauses.
   const tocItems = useMemo(() =>
     messages.flatMap((m, i) => m.role === 'user' && m.content && !parseTaskNotification(m.content)
-      ? [{ idx: i, preview: m.content.replace(/\s+/g, ' ').trim().slice(0, 60) }]
+      ? [{ idx: i, preview: (imView?.preview(m.runId, m.content) ?? m.content).replace(/\s+/g, ' ').trim().slice(0, 60) }]
       : []),
-    [messages]);
+    [messages, imView]);
 
   const jumpToMsg = useCallback((idx: number) => {
     const el = chatElRef.current?.querySelector(`[data-msg-idx="${idx}"]`);
@@ -510,7 +515,7 @@ export function ChatView({
   }, [agentConfigs]);
   const workspaceBound = !!sessionBinding?.workspaceId;
   const checklist = useMemo(() => latestChecklist(messages), [messages]);
-  const traceMarkers = useMemo(() => queuedInputMarkers(messages), [messages]);
+  const traceMarkers = useMemo(() => queuedInputMarkers(messages, imView?.preview), [messages, imView]);
   const session = useMemo<ChatSessionState>(
     () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
     [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
@@ -664,6 +669,7 @@ export function ChatView({
           <TurnBlock
             key={keys[i]}
             parts={m.parts}
+            displayText={imView?.reply(m.runId || (isLive ? live?.id : undefined))}
             streaming={isLive ? streaming : null}
             reasoning={isLive ? reasoning : null}
             isLive={isLive}
@@ -684,6 +690,8 @@ export function ChatView({
           <UserMessage
             key={keys[i]}
             content={m.content}
+            imMessage={imView?.find(m.runId, m.content)}
+            imNames={imView?.names}
             attachments={m.attachments}
             traceRunId={rid || null}
             msgIdx={i}
@@ -715,6 +723,8 @@ export function ChatView({
           groups={traceGroups}
           liveRunId={liveRunId}
           runLabels={runLabels}
+          imLabels={imView?.labels}
+          imRuns={imView?.runs}
           staleRuns={staleRuns}
           markers={traceMarkers}
           // Opened from the list, a run has no span to land on.
@@ -727,6 +737,7 @@ export function ChatView({
           group={inspectedGroup}
           total={traceGroups.length}
           liveRunId={liveRunId}
+          imRuns={imView?.runs}
           staleRuns={staleRuns}
           markers={traceMarkers}
           focusSpanId={inspectedGroup.segments.some(s => s.runId === traceActiveRun) ? traceFocusSpan : undefined}
@@ -835,7 +846,7 @@ export function ChatView({
     <div className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
-        {im ? <IMSession key={sessionId} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
+        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
           onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
           : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">

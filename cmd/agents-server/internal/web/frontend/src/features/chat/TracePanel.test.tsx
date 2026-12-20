@@ -15,6 +15,7 @@ vi.mock('@primer/react', () => {
   const names = ['Button', 'Checkbox', 'CounterLabel', 'Dialog', 'Flash', 'Link', 'SegmentedControl', 'Select', 'SelectPanel', 'Spinner', 'Textarea', 'TextInput'];
   return {
     ...Object.fromEntries(names.map(n => [n, stub()])),
+    Label: ({ children, variant }: { children: ReactNode; variant: string }) => <span data-label={variant}>{children}</span>,
     IconButton: ({ 'aria-label': label, onClick }: { 'aria-label'?: string; onClick?: () => void }) => <button type="button" aria-label={label} onClick={onClick} />,
   };
 });
@@ -80,6 +81,49 @@ describe('TraceDrawer', () => {
     expect(opened).toEqual(['r1']);
     m.unmount();
   });
+
+  it('uses the IM question and source while preserving the exchange, queue, and branch markers', () => {
+    const onOpen = vi.fn();
+    const imLabels = { r1: { title: 'Check the release', meta: 'zzir · Slack · 12:58' } };
+    const m = mount(<TraceDrawer groups={GROUPS} liveRunId={null} runLabels={{ r1: '<external source="slack">history', r2: 'ordinary' }}
+      imLabels={imLabels} imRuns={{ r1: { status: 'completed' }, w1: { status: 'running' } }}
+      staleRuns={new Set(['r1'])} markers={{ w1: [{ label: 'more', text: 'more' }] }} onOpen={onOpen} onClose={noop} />);
+    const row = m.container.querySelector<HTMLElement>('.trace-row-im')!;
+    expect(row.querySelector('.trace-row-label')?.textContent).toBe(imLabels.r1.title);
+    expect(row.querySelector('.trace-row-label')?.getAttribute('title')).toBe(imLabels.r1.title);
+    expect(row.querySelector('.trace-row-source')?.textContent).toBe(imLabels.r1.meta);
+    expect(row.querySelector('.trace-row-tokens')?.textContent).toBe('32 tok');
+    expect(row.querySelector('.task-status-dot-working')).not.toBeNull();
+    expect(row.textContent).not.toContain('<external');
+    expect(row.textContent).toContain('1 queued');
+    expect(row.textContent).toContain('replaced');
+    expect(m.container.querySelector('.trace-row:not(.trace-row-im) .trace-row-label')?.textContent).toBe('ordinary');
+    act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(onOpen).toHaveBeenCalledWith('r1');
+    m.unmount();
+  });
+
+  it.each([
+    ['paused', 'Awaiting approval', 'attention'],
+    ['cancelled', 'Cancelled', 'secondary'],
+    ['expired', 'Approval expired', 'attention'],
+    ['interrupted', 'Interrupted', 'danger'],
+    ['completed', undefined, undefined],
+  ])('uses the %s IM outcome even with an agent error span', (status, label, variant) => {
+    const m = mount(<TraceDrawer groups={[GROUPS[1]]} liveRunId={null} runLabels={LABELS}
+      imRuns={{ r2: { status } }} onOpen={noop} onClose={noop} />);
+    expect(m.container.querySelector('.trace-ev-tag-error')).toBeNull();
+    expect(m.container.querySelector('[data-label]')?.textContent).toBe(label);
+    expect(m.container.querySelector('[data-label]')?.getAttribute('data-label')).toBe(variant);
+    m.unmount();
+  });
+
+  it('flags a failed wake-up even if all recorded spans succeeded', () => {
+    const m = mount(<TraceDrawer groups={[GROUPS[0]]} liveRunId={null} runLabels={LABELS}
+      imRuns={{ r1: { status: 'completed' }, w1: { status: 'failed' } }} onOpen={noop} onClose={noop} />);
+    expect(m.container.querySelector('[data-label="danger"]')?.textContent).toBe('Error');
+    m.unmount();
+  });
 });
 
 describe('TraceRunPanel', () => {
@@ -106,6 +150,17 @@ describe('TraceRunPanel', () => {
     const m = mount(<TraceRunPanel group={GROUPS[1]} total={2} liveRunId={null} onBack={noop} onClose={noop} />);
     expect(m.container.querySelector('[aria-label="Jump to message"]')).toBeNull();
     expect(m.container.querySelector('.lens-head .trace-ev-tag-error')).not.toBeNull();
+    m.unmount();
+  });
+
+  it('keeps an IM cancellation in the head and its error detail on the span', () => {
+    const m = mount(<TraceRunPanel group={GROUPS[1]} total={2} liveRunId={null}
+      imRuns={{ r2: { status: 'cancelled' } }} onBack={noop} onClose={noop} />);
+    expect(m.container.querySelector('.lens-head [data-label="secondary"]')?.textContent).toBe('Cancelled');
+    expect(m.container.querySelector('.lens-head .trace-ev-tag-error')).toBeNull();
+    expect(m.container.querySelector('.trace-span .trace-ev-tag-error')).not.toBeNull();
+    act(() => { m.container.querySelector<HTMLElement>('.trace-span')!.click(); });
+    expect(m.container.querySelector('.trace-span-error')?.textContent).toBe('boom');
     m.unmount();
   });
 });

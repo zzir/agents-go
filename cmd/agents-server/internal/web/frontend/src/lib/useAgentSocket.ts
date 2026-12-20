@@ -537,7 +537,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
         const appended = ensureLiveTurn(s.messages, p.run_id, p.input, p.attachments) || s.messages;
         return {
           ...s, running: true, compacting: false, diagnostics: [], liveRunId: p.run_id,
-          liveIM: p.origin === 'im' ? { id: p.run_id, source: p.source, destination: p.destination,
+          liveIM: p.origin === 'im' ? { id: p.run_id, input: p.input, source: p.source, destination: p.destination,
             channel_id: p.channel_id, initiator: p.initiator, status: 'running' } : undefined,
           loaded: true,
           messages: supersedePendingApprovals(appended, p.run_id) || appended,
@@ -633,6 +633,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
       if (seen.has('inj:' + p.index)) return;
       seen.add('inj:' + p.index);
+      if (p.input_id) invalidate('im:history:' + sid);
       streamBufsRef.current[p.run_id] = '';
       reasoningBufsRef.current[p.run_id] = '';
       const all = queuedRef.current[sid] || [];

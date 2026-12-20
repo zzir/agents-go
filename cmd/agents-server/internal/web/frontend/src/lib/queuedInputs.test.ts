@@ -30,6 +30,13 @@ describe('queuedInputMarkers', () => {
     expect(got.r1[0].text).toBe(long);
   });
 
+  it('uses the matched display text for injected IM messages', () => {
+    const messages = [user('r', 'go'), user('r', '[owner] review'), user('s', 'go'), user('s', 'continue')];
+    const markers = queuedInputMarkers(messages, (id, text) => id === 'r' && text === '[owner] review' ? 'review' : undefined);
+    expect(markers.r[0]).toMatchObject({ label: 'review', text: 'review' });
+    expect(markers.s[0]).toMatchObject({ label: 'continue', text: 'continue' });
+  });
+
   it('ignores messages with no run', () => {
     expect(queuedInputMarkers([user('', 'draft'), { role: 'user', content: 'x' } as TimelineEntry])).toEqual({});
   });

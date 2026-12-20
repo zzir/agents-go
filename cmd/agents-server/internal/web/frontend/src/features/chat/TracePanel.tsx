@@ -1,6 +1,6 @@
 import './trace.css';
 import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { CounterLabel, IconButton, Link } from '@primer/react';
+import { CounterLabel, IconButton, Label, Link } from '@primer/react';
 import {
   PulseIcon, ToolsIcon, ArrowSwitchIcon, DiamondIcon,
   DependabotIcon, CpuIcon, ShieldCheckIcon,
@@ -17,6 +17,8 @@ import { ReplayDialog } from '@/features/chat/ReplayDialog';
 import { PayloadItem, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
 import { fmtDuration } from '@/lib/background';
 import type { AttachmentMeta } from '@/lib/attachments';
+import type { IMRun } from '@/lib/im';
+import type { IMTraceLabel } from '@/lib/imMessages';
 import type { TraceMarker } from '@/lib/queuedInputs';
 
 export interface TraceEventData {
@@ -475,29 +477,44 @@ function MarkerRow({ marker, range, depth = 0 }: { marker: TraceMarker; range: T
   );
 }
 
-// TraceSummary is what a run's spans add up to: the figures on its list row
-// and its detail's meta line.
+type IMRuns = Record<string, IMRun>;
+
+const imTags = [
+  { status: 'paused', text: 'Awaiting approval', variant: 'attention' },
+  { status: 'failed', text: 'Error', variant: 'danger' },
+  { status: 'interrupted', text: 'Interrupted', variant: 'danger' },
+  { status: 'expired', text: 'Approval expired', variant: 'attention' },
+  { status: 'cancelled', text: 'Cancelled', variant: 'secondary' },
+] as const;
+
 export interface TraceSummary {
   tokens: { input: number; output: number } | null;
   spanCount: number;
   failed: boolean;
+  imTag?: typeof imTags[number];
 }
 
-export function traceSummary(segments: TraceRunSegment[]): TraceSummary {
+export function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummary {
   let inp = 0, out = 0, count = 0, failed = false;
+  const outcomes = imRuns && new Set<string>();
   for (const seg of segments) {
+    const status = imRuns?.[seg.runId]?.status;
+    if (status === 'failed') failed = true;
+    if (status) outcomes?.add(status);
     for (const ev of seg.events) {
       count++;
       if (ev.type === 'generation' && ev.data) {
         inp += Number(ev.data.input_tokens) || 0;
         out += Number(ev.data.output_tokens) || 0;
       }
-      // The run failed when its loop did: an agent span carries that error;
-      // a tool's own failure, recovered, stays on the tool's row.
-      if (ev.type === 'agent' && ev.error) failed = true;
+      // A cancelled IM run can leave an agent error span. Use the recorded
+      // outcome per segment, so a failed wake-up still marks the exchange.
+      if (!status && ev.type === 'agent' && ev.error) failed = true;
     }
   }
-  return { tokens: inp > 0 ? { input: inp, output: out } : null, spanCount: count, failed };
+  if (failed) outcomes?.add('failed');
+  const imTag = outcomes && imTags.find(tag => outcomes.has(tag.status));
+  return { tokens: inp > 0 ? { input: inp, output: out } : null, spanCount: count, failed, imTag };
 }
 
 function tokenText(tokens: { input: number; output: number }): string {
@@ -513,7 +530,9 @@ function spanText(n: number): string {
 function TraceTags({ summary, markers, stale }: { summary: TraceSummary; markers?: TraceMarker[]; stale?: boolean }) {
   return (
     <>
-      {summary.failed && <span className="trace-ev-tag trace-ev-tag-error">error</span>}
+      {summary.imTag
+        ? <Label variant={summary.imTag.variant}>{summary.imTag.text}</Label>
+        : summary.failed && <span className="trace-ev-tag trace-ev-tag-error">error</span>}
       {!!markers?.length && <span className="trace-ev-tag" title="Inputs the run read from its queue">{markers.length + ' queued'}</span>}
       {stale && <span className="trace-run-stale" title="This answer was regenerated; the session is on another attempt">replaced</span>}
     </>
@@ -595,35 +614,71 @@ function groupMarkers(markers: Record<string, TraceMarker[]> | undefined, group:
 // the branched-away runs, and per run the inputs it read from its queue.
 interface TraceLensContext {
   liveRunId: string | null;
+  imRuns?: IMRuns;
   runLabels: Record<string, string>;
   staleRuns?: Set<string>;
   markers?: Record<string, TraceMarker[]>;
 }
 
-function TraceRow({ group, label, stale, isLive, markers, onOpen }: { group: TraceGroupView; label: string; stale?: boolean; isLive: boolean; markers?: TraceMarker[]; onOpen: (rootId: string) => void }) {
-  const summary = useMemo(() => traceSummary(group.segments), [group.segments]);
+function groupLive(group: TraceGroupView, liveRunId: string | null, imRuns?: IMRuns) {
+  return group.segments.some(s => {
+    const status = imRuns?.[s.runId]?.status;
+    return status ? status === 'running' : s.runId === liveRunId;
+  });
+}
+
+interface TraceRowProps {
+  group: TraceGroupView;
+  label: string;
+  imLabel?: IMTraceLabel;
+  imRuns?: IMRuns;
+  stale?: boolean;
+  isLive: boolean;
+  markers?: TraceMarker[];
+  onOpen: (rootId: string) => void;
+}
+
+function TraceRow({ group, label, imLabel, imRuns, stale, isLive, markers, onOpen }: TraceRowProps) {
+  const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
   const spanCountText = spanText(summary.spanCount);
-  return (
-    <div className="lens-row trace-row" role="button" tabIndex={0} onClick={() => onOpen(group.rootId)}
-      onKeyDown={e => { if (activates(e)) { e.preventDefault(); onOpen(group.rootId); } }}>
+  const question = (
+    <>
       {isLive && statusDot('working')}
-      <span className="trace-row-label">{label}</span>
-      <TraceTags summary={summary} markers={markers} stale={stale} />
+      <span className="trace-row-label" title={imLabel?.title}>{imLabel?.title || label}</span>
+    </>
+  );
+  const tags = <TraceTags summary={summary} markers={markers} stale={stale} />;
+  const figures = (
+    <>
       {summary.tokens && <span className="trace-row-tokens">{tokenText(summary.tokens)}</span>}
       <CounterLabel title={spanCountText} aria-label={spanCountText}>{summary.spanCount}</CounterLabel>
+    </>
+  );
+  return (
+    <div className={'lens-row trace-row' + (imLabel ? ' trace-row-im' : '')} role="button" tabIndex={0} onClick={() => onOpen(group.rootId)}
+      onKeyDown={e => { if (activates(e)) { e.preventDefault(); onOpen(group.rootId); } }}>
+      {imLabel ? <>
+        <div className="trace-row-question">{question}</div>
+        <div className="trace-row-meta">
+          <span className="trace-row-source" title={imLabel.meta}>{imLabel.meta}</span>
+          {tags}
+          <span className="trace-row-figures">{figures}</span>
+        </div>
+      </> : <>{question}{tags}{figures}</>}
     </div>
   );
 }
 
 interface TraceDrawerProps extends TraceLensContext {
   groups: TraceGroupView[];
+  imLabels?: Record<string, IMTraceLabel>;
   onOpen: (rootId: string) => void;
   onClose: () => void;
 }
 
 // TraceDrawer is the Inspector's "trace" lens: one row per exchange, oldest
 // first, with what it cost and how many spans it left; a row opens the run lens.
-export function TraceDrawer({ groups, liveRunId, runLabels, staleRuns, markers, onOpen, onClose }: TraceDrawerProps) {
+export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, staleRuns, markers, onOpen, onClose }: TraceDrawerProps) {
   return (
     <SidePanel icon={PulseIcon} title="Traces" count={groups.length} onClose={onClose}>
       {groups.length === 0 && <div className="trace-empty">No traces yet.</div>}
@@ -632,8 +687,10 @@ export function TraceDrawer({ groups, liveRunId, runLabels, staleRuns, markers, 
           key={group.rootId}
           group={group}
           label={runLabel(runLabels, group.rootId)}
+          imLabel={imLabels?.[group.rootId]}
+          imRuns={imRuns}
           stale={staleRuns?.has(group.rootId)}
-          isLive={group.segments.some(s => s.runId === liveRunId)}
+          isLive={groupLive(group, liveRunId, imRuns)}
           markers={groupMarkers(markers, group)}
           onOpen={onOpen}
         />
@@ -660,9 +717,9 @@ interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
 // one-row head — back, the run id, its tags, the jump to its message. The
 // panel header stays the list's; the run's label (its message) is the
 // transcript's to show, and what it cost is the Traces row's.
-export function TraceRunPanel({ group, total, liveRunId, staleRuns, markers, focusSpanId, onJump, onBack, onClose }: TraceRunPanelProps) {
-  const isLive = group.segments.some(s => s.runId === liveRunId);
-  const summary = useMemo(() => traceSummary(group.segments), [group.segments]);
+export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, onJump, onBack, onClose }: TraceRunPanelProps) {
+  const isLive = groupLive(group, liveRunId, imRuns);
+  const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
   const stale = staleRuns?.has(group.rootId);
   const runMarkers = groupMarkers(markers, group);
   return (

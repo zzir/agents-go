@@ -130,6 +130,7 @@ function buildSegments(parts: TurnPart[]): { segments: TurnSegment[]; notices: (
 
 interface TurnBlockProps {
   parts: TurnPart[];
+  displayText?: (text: string) => string;
   // Per-delta live text, set on the ONE live turn only (null elsewhere), so a
   // delta re-renders that turn and no other — the memo boundary below.
   streaming: string | null;
@@ -152,7 +153,7 @@ interface TurnBlockProps {
   runId?: string;
 }
 
-export const TurnBlock = memo(function TurnBlock({ parts, streaming, reasoning, isLive, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
+export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming, reasoning, isLive, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { running, compacting, workspaceBound, im } = useChatSession();
@@ -195,7 +196,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, streaming, reasoning, 
     <div className="message message-turn">
       {segments.map((seg, i) =>
         seg.kind === 'text'
-          ? <TextContent key={'seg-' + i} content={seg.content} />
+          ? <TextContent key={'seg-' + i} content={seg.content} displayText={displayText} />
           : <ProcessTimeline
               key={'seg-' + i}
               parts={seg.parts}
@@ -207,7 +208,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, streaming, reasoning, 
       {liveTail && (
         <ProcessTimeline parts={[]} live reasoning={reasoning} textStreaming={!!streaming} />
       )}
-      {streaming && <StreamingMarkdown text={streaming} />}
+      {streaming && <StreamingMarkdown text={streaming} displayText={displayText} />}
       {notices.map((part, i) => (
         part.type === 'cancelled'
           ? <CancelledCard key={'notice-' + i} />

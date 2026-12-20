@@ -494,7 +494,7 @@ describe('IM socket', () => {
     t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', channel_id: 'C', input_id: 'inbound', input: '[someone] question' });
     t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'tab-1', code: ERR.sessionBusy, message: 'busy' });
     expect(await sent).toBe(false);
-    expect(t.store[S1].liveIM).toMatchObject({ id: RUN, source: 'slack', destination: 'thread', channel_id: 'C' });
+    expect(t.store[S1].liveIM).toMatchObject({ id: RUN, input: '[someone] question', source: 'slack', destination: 'thread', channel_id: 'C' });
     expect(t.store[S1].running).toBe(true);
     expect(t.store[S1].messages).toHaveLength(2);
     await t.unmount();
@@ -508,6 +508,7 @@ describe('IM socket', () => {
     expect(await sent).toBe(true);
     t.hook().queueInput(S1, { clientMsgId: 'queue-1', runId: RUN, queue: 'steer', text: 'same' });
     t.sock().receive(EV.runInjected, { run_id: RUN, input_id: 'other-tab', input: 'same', index: 1 });
+    expect(invalidate).toHaveBeenCalledWith('im:history:s1');
     expect(t.store[S1].queued).toHaveLength(1);
     t.sock().receive(EV.runInjected, { run_id: RUN, input_id: 'queue-1', input: '[me] same', index: 2 });
     expect(t.store[S1].queued).toEqual([]);

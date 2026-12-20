@@ -51,7 +51,7 @@ const mine = {
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
 const foreign = {
-  id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error', name: 'Private name', error: 'Foreign detail',
+  id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
 };
 let canUpload: boolean | undefined;
 let dmApprover: string | undefined;
@@ -333,6 +333,39 @@ describe('IM account boundaries', () => {
     await act(async () => { root.render(<IMReplyNotice joining derived={false} />); });
     expect(host.textContent).toContain('Join Slack reply');
     expect(host.textContent).not.toContain('stay here');
+  });
+
+  it('shows the session source before history arrives without enabling actions and prefers the current owned account and place', async () => {
+    const props = { detached: false, accounts: [mine, foreign], error: null, reload: async () => {} };
+    const source = { agent: 'Scout', place: 'Taylor', dm: true };
+    await act(async () => { root.render(<IMSession {...props} source={source} history={undefined} />); });
+    expect(host.querySelector('.im-place')?.textContent).toBe('Scout · Slack · DM with Taylor');
+    expect(buttons('Sources and deliveries')).toHaveLength(0);
+    expect(buttons('Schedule follow-up')).toHaveLength(0);
+
+    const history = { place: { account_id: 'a', name: '#dev' }, runs: [{ source: 'followup' }, { source: 'peer' }] };
+    await act(async () => {
+      root.render(<IMSession {...props} source={{ agent: 'Old name', place: '#old' }} history={history} />);
+    });
+    const subtitle = host.querySelector('.im-place')!;
+    expect(subtitle.textContent).toBe('Scout · Slack · #dev');
+    expect(subtitle.getAttribute('title')).toBe(subtitle.textContent);
+    await act(async () => { root.render(<IMSession {...props} history={{ place: { account_id: 'b', name: 'dev' } }} />); });
+    expect(host.querySelector('.im-place')?.textContent).toBe('Slack · #dev');
+    expect(host.textContent).not.toContain('Private name');
+  });
+
+  it('keeps a published scheduled thread labeled after a follow-up without showing the pending-post warning', async () => {
+    const props = { detached: false, accounts: [mine], error: null, reload: async () => {} };
+    const history = { place: { account_id: 'a', name: 'dev' }, runs: [{ source: 'followup' }, { source: 'schedule' }] };
+    await act(async () => { root.render(<IMSession {...props} history={history} />); });
+    expect(host.querySelector('.im-place')?.textContent).toBe('Scout · Slack · #dev · Scheduled');
+    expect(host.textContent).not.toContain('No confirmed Slack thread');
+    await act(async () => { root.render(<IMSession {...props} history={undefined} source={{ place: '#dev', scheduled: true }} />); });
+    expect(host.querySelector('.im-place')?.textContent).toBe('Slack · #dev · Scheduled');
+    await act(async () => { root.render(<IMSession {...props} history={history} detached />); });
+    expect(host.querySelector('.im-place')).toBeNull();
+    expect(host.textContent).not.toContain('Scout');
   });
 
   it('distinguishes background work, unpublished posts and local conversations from connected threads', async () => {
@@ -775,7 +808,7 @@ describe('Scheduled Slack messages', () => {
       conversation: { session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' },
     };
     const render = (account: string, derived = false) => act(async () => {
-      root.render(<IMSession detached={false} history={{ ...history, place: { ...history.place, account_id: account } }}
+      root.render(<IMSession detached={false} accounts={[mine, foreign]} history={{ ...history, place: { ...history.place, account_id: account } }}
         error={null} reload={async () => {}} derived={derived} />);
     });
     await render('b');
@@ -873,7 +906,7 @@ describe('Scheduled Slack messages', () => {
     paused = true;
     await act(async () => { invalidate('settings'); });
     const render = (gen: string) => act(async () => {
-      root.render(<IMSession detached={false} history={{
+      root.render(<IMSession detached={false} accounts={[mine, foreign]} history={{
         place: { account_id: 'a', dm: true, user_id: 'U1', channel_id: 'D1', name: 'Taylor' },
         conversation: { session_id: 'original', session_gen: gen, thread_ts: '1.100' },
       }} error={null} reload={async () => {}} />);
