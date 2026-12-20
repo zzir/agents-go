@@ -574,7 +574,7 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := deleteApprovalDMs(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
-	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil)} {
+	for _, model := range []any{(*IMApproval)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMConversation)(nil), (*imSessionTitle)(nil)} {
 		if _, err := tx.NewDelete().Model(model).Where("session_id=?", id).Exec(ctx); err != nil {
 			return err
 		}
@@ -631,7 +631,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := deleteApprovalDMs(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
-		for _, model := range []any{(*imDMApprover)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*IMPlace)(nil)} {
+		for _, model := range []any{(*imDMApprover)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*imSessionTitle)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

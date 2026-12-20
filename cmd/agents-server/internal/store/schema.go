@@ -25,6 +25,7 @@ var schemaModels = []any{
 	(*imImageDisclosure)(nil),
 	(*imImageInput)(nil),
 	(*IMPlace)(nil),
+	(*imSessionTitle)(nil),
 	(*IMConversation)(nil),
 	(*IMRun)(nil),
 	(*IMInbound)(nil),
@@ -129,6 +130,7 @@ func schemaIndexes(pg bool) []schemaIndex {
 		{model: (*IMInbound)(nil), name: "idx_im_waiting", columns: []string{"status", "updated_at"}},
 		{model: (*IMInbound)(nil), name: "idx_im_queue", columns: []string{"account_id", "status", "created_at"}},
 		{model: (*IMRun)(nil), name: "idx_im_run_session", columns: []string{"session_id", "status"}},
+		{model: (*IMRun)(nil), name: "idx_im_run_first", columns: []string{"session_id", "session_gen", "created_at", "id"}},
 		{model: (*imImageInput)(nil), name: "idx_im_image_run", unique: true, columns: []string{"run_id"}},
 		{model: (*IMOutbound)(nil), name: "idx_im_part", unique: true, columns: []string{"run_id", "kind", "pause", "part"}},
 		{model: (*IMOutbound)(nil), name: "idx_im_delivery", columns: []string{"account_id", "status", "created_at"}},
@@ -162,6 +164,7 @@ func schemaIndexes(pg bool) []schemaIndex {
 		// owner in the sidebar; a workspace's sessions are counted before its delete.
 		{model: (*Session)(nil), name: "idx_sessions_updated_at", columns: []string{"updated_at"}},
 		{model: (*Session)(nil), name: "idx_sessions_owner_updated_at", columns: []string{"owner_id", "updated_at"}},
+		{model: (*Session)(nil), name: "idx_sessions_sidebar", columns: []string{"owner_id", "hidden", "pinned", "updated_at", "id"}},
 		{model: (*Session)(nil), name: "idx_sessions_workspace_id", columns: []string{"workspace_id"}},
 		// Scoped-entity names: unique per visibility context, two partial
 		// indexes per table (decisions §5.29). HITL run state names agents by name.

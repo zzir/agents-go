@@ -5148,18 +5148,20 @@ export interface paths {
         };
         /**
          * List sessions
-         * @description Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name or the first user message, case-insensitively. Without limit the whole list is returned.
+         * @description Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description Every owner's sessions (admin only) */
+                    /** @description Every owner's non-IM sessions (admin only) */
                     all?: boolean;
+                    /** @description Session origin, including pinned sessions (default all) */
+                    origin?: "all" | "chat" | "im";
                     /** @description Unpinned sessions per page (0 = all) */
                     limit?: number;
                     /** @description Continue after this session id (the last of the previous page) */
                     before?: string;
-                    /** @description Match the name or the first user message */
+                    /** @description Match the name, first user message, IM agent or place */
                     q?: string;
                 };
                 header?: never;
@@ -5177,7 +5179,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.sessionView"][];
                     };
                 };
-                /** @description limit is not a non-negative integer */
+                /** @description Invalid limit or origin */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5195,7 +5197,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
-                /** @description before names no session of the caller */
+                /** @description before names no visible session in this origin */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -9849,6 +9851,12 @@ export interface components {
             image_reading?: boolean;
             name?: string;
         };
+        "handler.imSessionSource": {
+            agent?: string;
+            dm?: boolean;
+            place?: string;
+            scheduled?: boolean;
+        };
         "handler.injectReq": {
             input?: string;
             input_id?: string;
@@ -10098,6 +10106,7 @@ export interface components {
             im_account_id?: string;
             im_kind?: string;
             im_place_id?: string;
+            im_source?: components["schemas"]["handler.imSessionSource"];
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.
@@ -10146,6 +10155,7 @@ export interface components {
             im_account_id?: string;
             im_kind?: string;
             im_place_id?: string;
+            im_source?: components["schemas"]["handler.imSessionSource"];
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.

@@ -104,12 +104,16 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 		case t.Deadline != nil && !time.Now().Before(*t.Deadline):
 			reason = "deadline passed"
 		default:
-			ch, _, err := authorizedTarget(ctx, c.client, a, t.ChannelID, t.UserID, true)
+			ch, u, err := authorizedTarget(ctx, c.client, a, t.ChannelID, t.UserID, true)
 			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
 				continue
 			}
 			if err != nil || ch.DM != t.DM {
 				reason = "target unavailable"
+			} else if t.DM {
+				t.TargetName = u.Name
+			} else if ch.Name != "" {
+				t.TargetName = "#" + ch.Name
 			}
 		}
 		if reason != "" {

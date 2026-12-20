@@ -13,10 +13,17 @@ var (
 
 // Input decodes only Slack's three entities, after handling actual references.
 func Input(text, botUserID string, files []string) string {
+	return input(text, botUserID, files, nil)
+}
+
+func input(text, botUserID string, files []string, names map[string]string) string {
 	text = reference.ReplaceAllStringFunc(text, func(token string) string {
 		id, label, _ := strings.Cut(token[1:len(token)-1], "|")
 		if botUserID != "" && id == "@"+botUserID {
 			return ""
+		}
+		if id[0] == '@' && label == "" && names[id[1:]] != "" {
+			return "@" + names[id[1:]]
 		}
 		if id[0] == '!' {
 			id = "@" + id[1:]

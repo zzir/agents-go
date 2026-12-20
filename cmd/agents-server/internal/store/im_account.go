@@ -230,6 +230,11 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 			return saveAccountOptions(ctx, tx, a)
 		}
 		a.CreatedAt = prev.CreatedAt
+		if a.Name != prev.Name {
+			if err := rememberIMLabels(ctx, tx, a.ID, ""); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.NewUpdate().Model(a).WherePK().Exec(ctx); err != nil {
 			return err
 		}

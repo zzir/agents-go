@@ -1115,6 +1115,17 @@ components:
         name:
           type: string
       type: object
+    handler.imSessionSource:
+      properties:
+        agent:
+          type: string
+        dm:
+          type: boolean
+        place:
+          type: string
+        scheduled:
+          type: boolean
+      type: object
     handler.injectReq:
       properties:
         input:
@@ -1506,6 +1517,8 @@ components:
           type: string
         im_place_id:
           type: string
+        im_source:
+          $ref: '#/components/schemas/handler.imSessionSource'
         live_run_id:
           description: |-
             LiveRunID is the session's own executing run; a run paused for approval
@@ -1581,6 +1594,8 @@ components:
           type: string
         im_place_id:
           type: string
+        im_source:
+          $ref: '#/components/schemas/handler.imSessionSource'
         live_run_id:
           description: |-
             LiveRunID is the session's own executing run; a run paused for approval
@@ -6621,14 +6636,23 @@ paths:
     get:
       description: Newest first by updated_at. Pinned sessions come whole with the
         first page; limit counts the unpinned ones and before (a session id from the
-        previous page) continues after it. q matches the name or the first user message,
-        case-insensitively. Without limit the whole list is returned.
+        previous page) continues after it. q matches the name, first user message,
+        IM agent or place, case-insensitively. Without limit the whole list is returned.
       parameters:
-      - description: Every owner's sessions (admin only)
+      - description: Every owner's non-IM sessions (admin only)
         in: query
         name: all
         schema:
           type: boolean
+      - description: Session origin, including pinned sessions (default all)
+        in: query
+        name: origin
+        schema:
+          enum:
+          - all
+          - chat
+          - im
+          type: string
       - description: Unpinned sessions per page (0 = all)
         in: query
         name: limit
@@ -6639,7 +6663,7 @@ paths:
         name: before
         schema:
           type: string
-      - description: Match the name or the first user message
+      - description: Match the name, first user message, IM agent or place
         in: query
         name: q
         schema:
@@ -6658,7 +6682,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: limit is not a non-negative integer
+          description: Invalid limit or origin
         "403":
           content:
             application/json:
@@ -6670,7 +6694,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: before names no session of the caller
+          description: before names no visible session in this origin
         "500":
           content:
             application/json:

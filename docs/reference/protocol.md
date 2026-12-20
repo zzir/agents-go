@@ -129,7 +129,7 @@ answers to `sessions.owner_id`, the one ownership column, and is the owner's
 alone: a foreign id is `404`, listings are the caller's, a
 workflow or trigger starts only into a session the caller owns, and run events
 reach the owner's connections only. An admin manages, never reads:
-`GET /sessions?all=true` lists every owner's sessions, `DELETE /sessions/:id`
+`GET /sessions?all=true` lists every owner's non-IM sessions, `DELETE /sessions/:id`
 and `PUT /sessions/:id/owner` work on any (the transfer is `409` while any
 run in the session's tree — a background task's included — is live); opening,
 reading or running one does not.
@@ -159,10 +159,31 @@ means starting (or forking into) another session.
 `GET /sessions` lists newest first by `updated_at` (id the tiebreaker) and
 pages by keyset: `limit` counts unpinned sessions, `before` (a session id from
 the previous page) continues after it, and the pinned sessions come whole with
-the first page; without `limit` the whole list is returned. `q` matches the
-name or the first user message, case-insensitively; whole transcripts are not
-searched here. A `before` that names no listable session of the caller is
-`404`, the client's cue to start over.
+the first page. Without `limit` the whole list is returned. `q` matches the
+name or readable text of the first user message case-insensitively. It treats
+`%` and `_` literally and ignores JSON field names, attachment URLs and
+later messages. For IM sessions it also matches the assistant, channel, DM
+partner and original schedule name.
+
+`origin=chat` includes ordinary sessions and private forks.
+`origin=im` includes detached IM transcripts. Both filters apply to pinned
+sessions, search and pagination. Omitting `origin` or passing `origin=all`
+keeps both sources within the caller's existing access. A `before` outside
+the selected source or the caller's access returns `404`, the client's cue
+to start over.
+
+For an owned Slack connection, the list and detail return the topic as
+`name` and the optional `im_source` object with `agent`, `place`, `dm` and
+`scheduled` (true for a thread started by a scheduled post). This metadata
+describes the conversation. Only the server's binding authorizes actions.
+Older generated names are projected from the original request when the saved
+name still matches the old template or the earlier topic. Search includes
+the displayed title before pagination. Mention labels come only from the
+owner's installations in the same Slack workspace. An explicit rename takes
+precedence even if it matches a generated name. A verified change to a
+channel or DM label updates the source and preserves the old label for
+recognizing historical titles. Reading a page never rewrites a name or
+changes the order of recent sessions.
 
 `GET /sessions` and `GET /sessions/:id` carry each session's **derived
 status**, computed server-side from the durable rows and the live runs

@@ -142,6 +142,15 @@ func ensurePlace(ctx context.Context, tx bun.Tx, p *IMPlace) error {
 		if old.DM != p.DM || (p.DM && old.UserID != p.UserID) {
 			return ErrIMAccess
 		}
+		if p.Name != "" && p.Name != old.Name && p.Name != "#"+p.ChannelID && p.Name != p.UserID {
+			if err := rememberIMLabels(ctx, tx, old.AccountID, old.ID); err != nil {
+				return err
+			}
+			old.Name = p.Name
+			if _, err := tx.NewUpdate().Model(&old).Column("name").WherePK().Exec(ctx); err != nil {
+				return err
+			}
+		}
 		*p = old
 		return nil
 	}

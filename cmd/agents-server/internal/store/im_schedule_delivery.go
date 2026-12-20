@@ -26,8 +26,14 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if err := shareRow(ctx, tx, &def, "id=?", t.ScheduleID); err != nil {
 			return err
 		}
+		// Re-read the binding under lock. Only the label comes from the
+		// supervisor's fresh Slack lookup for this exact destination.
+		target, channel, user := t.TargetName, t.ChannelID, t.UserID
 		if err := lockRow(ctx, tx, t, "id=?", t.ID); err != nil {
 			return err
+		}
+		if target != "" && channel == t.ChannelID && user == t.UserID {
+			t.TargetName = target
 		}
 		if t.FireKey == "once" || def.Schedule == "" || t.AccountID != a.ID || t.Version != a.Version || t.Status != "queued" || t.ChannelID == "" || a.OwnerID != t.OwnerID {
 			return ErrIMAccess
@@ -47,7 +53,7 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if err := ensurePlace(ctx, tx, p); err != nil {
 			return err
 		}
-		sess, err := createIMSession(ctx, tx, a, p, ClipName(a.Name+" · "+t.TargetName+" · "+t.Name), true)
+		sess, err := createIMSession(ctx, tx, a, p, t.Name, true)
 		if err != nil {
 			return err
 		}

@@ -165,8 +165,11 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 		name = u.Name
 	}
 	p := &store.IMPlace{AccountID: a.ID, ChannelID: ch.ID, DM: ch.DM, Name: name, UserID: ch.UserID}
-	first, _, _ := strings.Cut(text, "\n")
-	conv, err := s.db.Attach(ctx, in, p, fmt.Sprintf("%s · %s · %s", a.Name, name, first), disclosure(a))
+	topic := slack.Topic(in.Text, a.BotUserID, a.Name)
+	if topic == "" {
+		topic = slack.FileTopic(in.Files, imageStatus == "pending")
+	}
+	conv, err := s.db.Attach(ctx, in, p, topic, disclosure(a))
 	if err != nil {
 		if errors.Is(err, store.ErrIMRelay) {
 			return s.relayDenied(ctx, in, err)

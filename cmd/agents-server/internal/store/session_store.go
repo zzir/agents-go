@@ -92,14 +92,18 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 
 // SessionPage selects one page of a listing: Limit unpinned sessions (0 = all)
 // before the one Before names ("" = the newest), matching Query on the name
-// or the first user message (case-insensitive; "" = every session). Pinned
+// or the first user message, plus IM sources in workbench listings. Pinned
 // sessions come whole with the first page.
 type SessionPage struct {
 	// Within limits model access before applying search and pagination.
 	Within *Session
+	// Origin selects "chat" or "im". Empty and "all" include both.
+	Origin string
 	Limit  int
 	Before string
 	Query  string
+	// Workbench-only projection. Model searches stay inside Within.
+	IMHeads func(context.Context, string, []string) ([]IMSessionHead, error)
 }
 
 // ListPage returns one owner's chat sessions newest first by (updated_at, id):
@@ -109,7 +113,7 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 	if ownerID == "" {
 		return nil, errListNoOwner
 	}
-	base := func() *bun.SelectQuery {
+	visible := func() *bun.SelectQuery {
 		q := s.db.NewSelect().Where("s.hidden = ?", false)
 		if ownerID != EveryOwner {
 			q = q.Where("s.owner_id = ?", ownerID)
@@ -123,53 +127,76 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 				q = q.Where("s.origin<>'im'")
 			}
 		}
-		if page.Query != "" {
-			like := "%" + escapeLike(strings.ToLower(page.Query)) + "%"
-			// The first user message is the oldest item entry carrying the user
-			// role, in the session's own generation.
-			first := s.db.NewSelect().TableExpr("entries AS e").ColumnExpr("1").
-				Where("e.session_id = s.id").Where("e.gen = s.gen").Where("e.kind = ?", string(session.EntryKindItem)).
-				Where("e.seq = (?)", s.db.NewSelect().TableExpr("entries AS e2").ColumnExpr("min(e2.seq)").
-					Where("e2.session_id = s.id").Where("e2.gen = s.gen").Where("e2.kind = ?", string(session.EntryKindItem)).
-					Where(`e2.entry LIKE ?`, `%"role":"user"%`)).
-				Where("lower(e.entry) LIKE ? ESCAPE '\\'", like)
-			q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Where("lower(s.name) LIKE ? ESCAPE '\\'", like).WhereOr("EXISTS (?)", first)
-			})
+		switch page.Origin {
+		case "chat":
+			q = q.Where("s.origin <> 'im'")
+		case "im":
+			q = q.Where("s.origin = 'im'")
 		}
-		return q.OrderExpr("s.updated_at DESC, s.id DESC")
+		return q
 	}
-	var out []Session
-	if page.Before == "" {
-		var pinned []Session
-		if err := base().Model(&pinned).Where("s.pinned = ?", true).Scan(ctx); err != nil {
-			return nil, fmt.Errorf("listing pinned sessions: %w", err)
-		}
-		out = append(out, pinned...)
-	}
-	q := base().Where("s.pinned = ?", false)
+	var cursor *Session
 	if page.Before != "" {
-		cursor := new(Session)
-		err := s.db.NewSelect().Model(cursor).Where("id = ?", page.Before).Where("hidden = ?", false).Scan(ctx)
-		if err == nil && ((ownerID != EveryOwner && cursor.OwnerID != ownerID) || (ownerID == EveryOwner && cursor.IsIM())) {
-			err = sql.ErrNoRows
-		}
-		if err != nil {
+		cursor = new(Session)
+		if err := visible().Model(cursor).Where("s.id = ?", page.Before).Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, fmt.Errorf("session cursor %s: %w", page.Before, ErrNotFound)
 			}
-			return nil, fmt.Errorf("resolving session cursor %s: %w", page.Before, err)
+			return nil, fmt.Errorf("resolving session cursor: %w", err)
 		}
-		q = q.Where("(s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))", cursor.UpdatedAt, cursor.UpdatedAt, cursor.ID)
 	}
-	if page.Limit > 0 {
-		q = q.Limit(page.Limit)
+
+	var out []Session
+	list := func(pinned bool, limit int) error {
+		after := cursor
+		for {
+			var batch []Session
+			q := visible().Model(&batch).Where("s.pinned = ?", pinned).OrderExpr("s.updated_at DESC, s.id DESC")
+			if after != nil {
+				q = q.Where("(s.updated_at, s.id) < (?, ?)", after.UpdatedAt, after.ID)
+			}
+			if page.Query != "" {
+				q = q.Limit(historyPage)
+			} else if limit > 0 {
+				q = q.Limit(limit)
+			}
+			if err := q.Scan(ctx); err != nil {
+				return fmt.Errorf("listing sessions: %w", err)
+			}
+			if page.Query == "" || len(batch) == 0 {
+				out = append(out, batch...)
+				return nil
+			}
+			after = &batch[len(batch)-1]
+			matches, err := s.searchSessions(ctx, ownerID, page, batch)
+			if err != nil {
+				return err
+			}
+			for _, row := range batch {
+				if matches[row.ID] {
+					out = append(out, row)
+					if limit > 0 {
+						limit--
+						if limit == 0 {
+							return nil
+						}
+					}
+				}
+			}
+			if len(batch) < historyPage {
+				return nil
+			}
+		}
 	}
-	var unpinned []Session
-	if err := q.Model(&unpinned).Scan(ctx); err != nil {
-		return nil, fmt.Errorf("listing sessions: %w", err)
+	if cursor == nil {
+		if err := list(true, 0); err != nil {
+			return nil, err
+		}
 	}
-	return append(out, unpinned...), nil
+	if err := list(false, page.Limit); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Get returns the session with the given id, or an ErrNotFound-wrapping error
@@ -220,22 +247,37 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 // Name and pin are metadata: updated_at, which orders the listing, stays
 // (invariant 76). ErrNotFound-wrapping error when absent.
 func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string, pinned *bool) error {
-	q := s.db.NewUpdate().Model((*Session)(nil)).
-		Where("id = ?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
-	if name != nil {
-		q = q.Set("name = ?", *name)
+	update := func(db bun.IDB) error {
+		q := db.NewUpdate().Model((*Session)(nil)).
+			Where("id = ?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
+		if name != nil {
+			q = q.Set("name = ?", *name)
+		}
+		if pinned != nil {
+			q = q.Set("pinned = ?", *pinned)
+		}
+		res, err := q.Exec(ctx)
+		if err == nil {
+			err = requireRows(res)
+		}
+		if err != nil {
+			return fmt.Errorf("updating session %s: %w", id, err)
+		}
+		return nil
 	}
-	if pinned != nil {
-		q = q.Set("pinned = ?", *pinned)
+	if name == nil {
+		return update(s.db)
 	}
-	res, err := q.Exec(ctx)
-	if err == nil {
-		err = requireRows(res)
-	}
-	if err != nil {
-		return fmt.Errorf("updating session %s: %w", id, err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := update(tx); err != nil {
+			return err
+		}
+		// A user may deliberately pick exactly the generated title.
+		_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual)
+			SELECT id, gen, im_account_id, TRUE FROM sessions WHERE id=? AND origin='im'
+			ON CONFLICT (session_id, session_gen) DO UPDATE SET manual=TRUE`, id)
+		return err
+	})
 }
 
 // BindAgentIfEmpty records which agent config a session ran with, unless it

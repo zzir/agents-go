@@ -10,6 +10,42 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
+func TestSessionListOrigin(t *testing.T) {
+	r := statusRig(t)
+	chat := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID}
+	im := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Origin: "im", IMKind: "thread"}
+	foreign := &store.Session{ID: store.NewID(), OwnerID: adminUser.ID, Origin: "im", IMKind: "thread"}
+	for _, s := range []*store.Session{chat, im, foreign} {
+		if err := r.sessions.Create(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		query    string
+		chat, im bool
+	}{
+		{"", true, true},
+		{"origin=all", true, true},
+		{"origin=chat", true, false},
+		{"origin=im", false, true},
+	} {
+		w := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions?"+tc.query, ""))
+		body := w.Body.String()
+		if w.Code != 200 || strings.Contains(body, foreign.ID) || strings.Contains(body, chat.ID) != tc.chat || strings.Contains(body, im.ID) != tc.im {
+			t.Errorf("list %q = %d %s", tc.query, w.Code, body)
+		}
+	}
+	for _, origin := range []string{"", "slack"} {
+		w := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions?origin="+origin, ""))
+		if w.Code != 400 {
+			t.Errorf("origin %q = %d, want 400", origin, w.Code)
+		}
+	}
+	if w := serve(r.engine, as(adminUser, http.MethodGet, "/api/v1/sessions?all=true&origin=im", "")); w.Code != 200 || w.Body.String() != "[]" {
+		t.Errorf("admin view included IM sessions: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestIMSessionBoundaries(t *testing.T) {
 	ctx := t.Context()
 	r := statusRig(t)

@@ -28,7 +28,7 @@ func TestIMScheduleReceiptBeforeMapping(t *testing.T) {
 			t.Fatal("repeated start", err)
 		}
 		sess, err := st.Sessions.Get(ctx, r.SessionID)
-		if err != nil || !sess.Hidden || sess.IMKind != "schedule" {
+		if err != nil || !sess.Hidden || sess.IMKind != "schedule" || sess.Name != def.Name {
 			t.Fatal(sess, err)
 		}
 		return tick, r

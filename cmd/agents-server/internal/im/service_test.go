@@ -155,7 +155,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 				return
 			}
 			for i, ts := range []string{"100.001", "100.001", "100.003"} {
-				event := map[string]string{"type": "app_mention", "channel": "C01", "thread_ts": "100.001", "ts": ts, "text": "<@UB" + id + "> help", "user": "U1"}
+				event := map[string]string{"type": "app_mention", "channel": "C01", "thread_ts": "100.001", "ts": ts, "text": "<@UB1> :crescent_moon: help? Ask <@UB2> too", "user": "U1"}
 				payload := map[string]any{"type": "event_callback", "team_id": "T", "api_app_id": "A" + id, "event_id": fmt.Sprint(i), "event": event, "authorizations": []any{map[string]any{"team_id": "T", "user_id": "UB" + id, "is_bot": true}}}
 				if err := ws.WriteJSON(map[string]any{"type": "events_api", "envelope_id": fmt.Sprint(i), "payload": payload}); err != nil {
 					return
@@ -200,8 +200,12 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			t.Fatal("thread mapping", p)
 		}
 		seen[p[0].SessionID] = true
+		if sess, err := st.Sessions.Get(ctx, p[0].SessionID); err != nil || sess.Name != "🌙 help" {
+			t.Fatal("expected the first question without an agent or channel prefix", sess, err)
+		}
 		runs, err := st.IM.History(ctx, p[0].SessionID)
-		if err != nil || len(runs) != 2 || !strings.Contains(runs[0].Input, "&lt;/external&gt;") || runs[1].Input == runs[0].Input {
+		if err != nil || len(runs) != 2 || !strings.Contains(runs[0].Input, "&lt;/external&gt;") || runs[1].Input == runs[0].Input ||
+			!strings.Contains(runs[1].Input, ":crescent_moon: help") || !strings.HasPrefix(runs[1].Original, "<@UB1>") {
 			t.Fatal(runs, err)
 		}
 	}
