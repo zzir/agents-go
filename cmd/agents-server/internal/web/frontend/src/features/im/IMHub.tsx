@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, PageHeader, RelativeTime, SegmentedControl, useConfirm } from '@primer/react';
-import { ClockIcon, DependabotIcon, GearIcon, PencilIcon, PlusIcon, StopIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { useEffect, useState, type MouseEvent, type KeyboardEvent } from 'react';
+import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, Link, PageHeader, RelativeTime, TextInput, UnderlineNav, useConfirm } from '@primer/react';
+import { ClockIcon, DependabotIcon, GearIcon, PencilIcon, PlusIcon, SearchIcon, StopIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
@@ -12,7 +12,7 @@ import { IMEmpty, IMMenu, IMPages, IMStatusLabel } from './IMControls';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import type { IMTab } from '@/lib/route';
-import { IMScheduled } from './IMScheduled';
+import { IMScheduled, useIMSchedules } from './IMScheduled';
 import './im.css';
 
 type Account = ApiSchemas['handler.IMAccount'];
@@ -59,6 +59,20 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   const [busy, setBusy] = useState('');
   const confirm = useConfirm();
   const owned = (data?.accounts || []).filter(a => a.owned);
+  const scheduleQuery = useIMSchedules();
+  const ownedIds = new Set(owned.map(a => a.id));
+  const scheduleCount = data && !scheduleQuery.error ? scheduleQuery.data?.filter(t => ownedIds.has(t.account_id)).length : undefined;
+  const navigate = (next: IMTab) => (e: MouseEvent | KeyboardEvent) => {
+    if (!onTabChange || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onTabChange(next);
+  };
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const accounts = data?.accounts || [];
+  const visible = accounts.filter(a => !query || (a.owned
+    ? [a.name, a.description].some(value => value?.toLowerCase().includes(query))
+    : a.id?.slice(0, 8).toLowerCase().includes(query)));
   const selected = owned.find(a => a.id === deliveries);
   const approvals = !!owned.length && <ScheduledApprovals accounts={owned} openSession={openSession} />;
   const act = async (account: Account, action: 'disable' | 'delete' | 'edit') => {
@@ -96,25 +110,27 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
     const agent = a.owned ? agents?.find(c => c.id === a.agent_config_id) : null;
     const id = a.id!;
     const name = a.owned ? a.name! : 'Another admin’s connection · ' + id.slice(0, 8);
+    const description = a.owned && a.description?.trim().split(/(?<=[。！？])|(?<=[.!?])\s|\n/)[0];
     const details = [agent && agent.name !== name && agent.name, a.queued && `${a.queued} queued`, a.awaiting && `${a.awaiting} awaiting approval`].filter(Boolean);
     return (
-      <div key={id} className="Box-row im-account" role="group" aria-label={name}>
+      <div key={id} className="Box-row im-account im-connection" role="group" aria-label={name}>
         <div className="im-line">
           {a.owned && <AgentAvatar avatar={agent?.avatar} name={agent?.name || name} size={32} />}
           <div className="im-main">
             <div className="im-title">
-              <strong>{name}</strong>
+              {a.owned
+                ? <Link as="button" type="button" className="im-title-link" disabled={!!busy} onClick={() => void act(a, 'edit')}>{name}</Link>
+                : <strong>{name}</strong>}
               <IMStatusLabel status={a.status} />
             </div>
+            {description && <p className="im-caption im-description" title={a.description}>{description}</p>}
             {a.owned && !!details.length && <div className="im-caption">{details.join(' · ')}</div>}
             {a.owned && a.error && <span className="im-error">{a.error}</span>}
           </div>
           <div className="im-actions">
-            {a.owned && (
-              <Button size="small" disabled={!!busy} onClick={() => setDeliveries(id)}>
-                {a.uncertain ? `Verify (${a.uncertain})` : 'Deliveries'}
-              </Button>
-            )}
+            {a.owned && (a.uncertain
+              ? <Button size="small" disabled={!!busy} onClick={() => setDeliveries(id)}>Verify ({a.uncertain})</Button>
+              : <Link as="button" type="button" muted disabled={!!busy} onClick={() => setDeliveries(id)}>Deliveries</Link>)}
             {(a.owned || a.enabled) && <IMMenu name={name} disabled={!!busy}>
               {a.owned && <ActionList.Item onSelect={() => void act(a, 'edit')}>
                 <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
@@ -139,13 +155,15 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   };
   return (
     <div className="hub im-hub">
-      <div className="chat-topbar hub-topbar">
-        <div className="chat-topbar-info"><div className="chat-topbar-title">IM</div></div>
-        <SegmentedControl aria-label="IM view" size="small" onChange={i => onTabChange?.(i === 1 ? 'im/scheduled' : 'im')}>
-          <SegmentedControl.Button selected={tab === 'im'} leadingIcon={DependabotIcon}>Agents</SegmentedControl.Button>
-          <SegmentedControl.Button selected={tab === 'im/scheduled'} leadingIcon={ClockIcon}>Scheduled</SegmentedControl.Button>
-        </SegmentedControl>
-        <div className="chat-topbar-info" aria-hidden="true" />
+      <div className="chat-topbar hub-topbar im-nav">
+        <div className="hub-content">
+          <UnderlineNav aria-label="IM" variant="flush">
+            <UnderlineNav.Item href="#/im" aria-current={tab === 'im' ? 'page' : undefined}
+              onSelect={navigate('im')} leadingVisual={<DependabotIcon />} counter={data && !error ? accounts.length : undefined}>Agents</UnderlineNav.Item>
+            <UnderlineNav.Item href="#/im/scheduled" aria-current={tab === 'im/scheduled' ? 'page' : undefined}
+              onSelect={navigate('im/scheduled')} leadingVisual={<ClockIcon />} counter={scheduleCount}>Scheduled</UnderlineNav.Item>
+          </UnderlineNav>
+        </div>
       </div>
       <div className="hub-body">
         <IMPages hidden={tab !== 'im'} notice={<>
@@ -165,7 +183,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
           {data && <>
             <PageHeader className="im-page-header">
               <PageHeader.TitleArea variant="medium">
-                <PageHeader.Title as="h2">IM agents</PageHeader.Title>
+                <PageHeader.Title as="h2">Slack agents</PageHeader.Title>
               </PageHeader.TitleArea>
               <PageHeader.Actions>
                 <IconButton icon={SyncIcon} variant="invisible" aria-label="Refresh" disabled={loading}
@@ -173,11 +191,17 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
                 <Button leadingVisual={PlusIcon} variant="primary" disabled={!!busy} onClick={() => setEditing({})}>New agent</Button>
               </PageHeader.Actions>
               <PageHeader.Description>
-                Connection owners manage credentials and memory and can read Slack conversations, including DMs.
+                Owners manage credentials and memory and can read all conversations with their agent, including DMs.
               </PageHeader.Description>
             </PageHeader>
             {tab === 'im' && !editing && !selected && approvals}
-            {!!data.accounts?.length ? <div className="Box">{data.accounts.map(row)}</div> : (
+            {(accounts.length > 5 || search) && <TextInput block leadingVisual={SearchIcon} aria-label="Search agents"
+              placeholder="Search agents" value={search} onChange={e => setSearch(e.target.value)} />}
+            {visible.length ? <div className="Box">{visible.map(row)}</div> : query ? (
+              <IMEmpty icon={SearchIcon} title="No matching agents">
+                <Button size="small" onClick={() => setSearch('')}>Clear search</Button>
+              </IMEmpty>
+            ) : (
               <IMEmpty icon={DependabotIcon} title="No Slack apps connected">
                 Create an IM agent to generate a Slack app manifest.
               </IMEmpty>
@@ -189,7 +213,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             <SettingsPanel imOnly="agents" />
           </details>
         </IMPages>
-        {scheduledMounted && data && <IMScheduled hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
+        {scheduledMounted && data && <IMScheduled scheduleQuery={scheduleQuery} hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
           approvals={tab === 'im/scheduled' && approvals} notice={<>
             {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
             {loading && !data && <Loading kind="list" />}

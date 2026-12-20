@@ -1,0 +1,24 @@
+.im-schedule-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(30%, 144px) min(30%, 180px);
+  gap: var(--base-size-8);
+}
+.im-schedule-filters > *, .im-schedule-filters select { min-width: 0; }
+.im-schedule {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 160px var(--base-size-32);
+  gap: var(--base-size-12);
+  align-items: center;
+  color: var(--fgColor-muted);
+}
+.im-schedule > svg { align-self: start; margin-top: var(--base-size-2); }
+.im-schedule .im-enabled { color: var(--fgColor-success); }
+.im-schedule.Box-header > .im-title { grid-column: span 2; color: var(--fgColor-default); }
+.im-schedule .im-last-run { flex-direction: column; align-items: start; gap: var(--base-size-2); }
+@media (max-width: 767px) {
+  .im-schedule-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .im-schedule-filters > :first-child { grid-column: span 2; }
+  .im-schedule { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--base-size-8); }
+  .im-schedule .im-last-run { grid-column: 2 / -1; flex-direction: row; gap: var(--base-size-8); align-items: center; }
+  .im-schedule .im-actions { grid-area: 1 / 3; align-self: start; margin: var(--base-size-negative-8) var(--base-size-negative-8) 0 0; }
+}

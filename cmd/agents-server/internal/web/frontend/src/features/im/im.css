@@ -46,7 +46,6 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   .im-wide { display: none; }
   .im-form :is(input, textarea, select), .im-form [role="group"] { min-width: 0; max-width: 100%; }
   .im-record .im-actions { width: 100%; justify-content: space-between; }
-  .im-hub .im-account .im-actions > button { min-height: var(--base-size-32); }
   .im-hub .hub-view { padding: var(--base-size-16); }
   .im-hub .im-account, .im-hub .Box-header { padding-inline: var(--base-size-12); }
   .im-hub .im-line { gap: var(--base-size-8); }
@@ -110,3 +109,35 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   border: var(--borderWidth-thin) solid var(--borderColor-danger-muted);
   border-radius: var(--borderRadius-medium);
 }
+
+.im-hub .im-nav {
+  align-items: end;
+  padding: 0 var(--base-size-24);
+  border-bottom-color: var(--borderColor-default);
+}
+.im-nav .hub-content { min-width: 0; width: 100%; margin-bottom: -1px; }
+.im-hub .im-title-link {
+  min-width: 0;
+  max-width: 100%;
+  font-weight: var(--base-text-weight-semibold);
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--fgColor-default);
+  text-decoration: none;
+}
+.im-hub .im-title-link:hover { color: var(--fgColor-accent); text-decoration: underline; }
+.im-description { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.im-connection .im-actions { font-size: var(--base-text-size-sm); }
+@media (max-width: 767px) {
+  .im-hub .im-nav { padding-inline: var(--base-size-16); }
+  .im-hub .im-account .im-actions > button { min-height: 44px; }
+  .im-hub .im-account .im-actions > button[aria-haspopup] { min-width: 44px; }
+  .im-connection .im-actions { gap: 0; margin-right: var(--base-size-negative-8); }
+}
+
+.im-run-status { display: inline-flex; gap: var(--base-size-6); align-items: center; color: var(--fgColor-default); }
+.im-run-status svg { flex-shrink: 0; }
+.im-status-success { color: var(--fgColor-success); }
+.im-status-danger { color: var(--fgColor-danger); }
+.im-status-attention { color: var(--fgColor-attention); }
+.im-status-accent { color: var(--fgColor-accent); }

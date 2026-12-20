@@ -32,6 +32,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
       });
       invalidate('im:deliveries:' + accountId);
       invalidate('im:accounts');
+      invalidate('im:schedules');
       invalidate(/^im:schedule-runs:/);
       if (message.session_id) invalidate('im:history:' + message.session_id);
     } catch (e) {

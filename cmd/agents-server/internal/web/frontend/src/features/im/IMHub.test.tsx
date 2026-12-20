@@ -6,7 +6,6 @@ import { invalidate } from '@/lib/apiCache';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMReplyNotice, IMSession } from './IMSession';
 import { IMHub } from './IMHub';
-import { IMScheduled } from './IMScheduled';
 import { IMScheduleForm } from './IMScheduleForm';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => true));
@@ -19,6 +18,8 @@ vi.mock('@primer/react', () => {
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
     IconButton: ({ 'aria-label': label, ...props }: ComponentProps<'button'>) => <Button {...props}>{label}</Button>,
+    UnderlineNav: Object.assign(({ children }: ComponentProps<'nav'>) => <nav>{children}</nav>, { Item: ({ children, href, counter, 'aria-current': current }: ComponentProps<'a'> & { counter?: number }) =>
+      <a href={href} aria-current={current}>{children} {counter}</a> }),
     ActionList: Object.assign(Box, { Item, LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
@@ -57,6 +58,7 @@ let settingsFailed = false;
 let fireDelay: Promise<void> | undefined;
 let lostReply = false;
 let longHistory = false;
+let secondSchedule = false;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
 const fetchMock = async (url: string, opts: RequestInit) => {
@@ -72,6 +74,8 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/settings' && settingsFailed) return Response.json({ error: { message: 'Offline' } }, { status: 503 });
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
+    ...(secondSchedule ? [{ ...schedule, id: 'weekly', name: 'Notes', schedule: '0 9 * * 1', enabled: false,
+      account_id: 'second', last_run_status: 'failed', last_run_at: '2026-05-01T00:00:00Z' }] : []),
     { ...schedule, next_fire_at: '2028-04-05T02:00:00Z', deadline }, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
   ]);
   if (path === '/triggers/im/sch/fire') {
@@ -136,6 +140,7 @@ beforeEach(async () => {
   fireDelay = undefined;
   lostReply = false;
   longHistory = false;
+  secondSchedule = false;
   requests.length = 0;
   confirm.mockClear();
   openSession.mockClear();
@@ -161,6 +166,15 @@ const input = (el: HTMLInputElement, text: string) => act(async () => {
 });
 
 describe('IM account boundaries', () => {
+  it('counts only visible resources and opens an owned connection by name', async () => {
+    expect(host.querySelector('a[aria-current=page]')?.textContent).toBe('Agents 2');
+    expect(host.querySelector('a[href="#/im/scheduled"]')?.textContent).toBe('Scheduled 1');
+    expect(requests.filter(r => r.path === '/triggers/im')).toHaveLength(1);
+    expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
+    await click('Scout');
+    expect(host.querySelector<HTMLInputElement>('.im-form input[placeholder=Researcher]')?.value).toBe('Scout');
+  });
+
   it('reviews unpublished schedules from either tab without opening history or exposing other requests', async () => {
     approvals = [
       { session_id: 'hidden', im_schedule_account_id: 'a', tool_name: 'memory_write', run_id: 'r' },
@@ -416,7 +430,7 @@ describe('IM account boundaries', () => {
 });
 
 describe('Scheduled Slack messages', () => {
-  const show = () => act(async () => { root.render(<IMScheduled accounts={[mine]} openSession={openSession} />); });
+  const show = () => act(async () => { root.render(<IMHub tab="im/scheduled" openSession={openSession} />); });
   const field = (label: string) => [...host.querySelectorAll<HTMLSelectElement>('.im-form select')]
     .find(el => el.parentElement?.firstElementChild?.textContent === label)!;
   const select = (label: string, value: string) => act(async () => {
@@ -426,8 +440,33 @@ describe('Scheduled Slack messages', () => {
   });
   const time = () => host.querySelector<HTMLInputElement>('input[type=time]')!;
   const custom = () => host.querySelector<HTMLInputElement>('input[placeholder="0 9 * * 1-5"]')!;
+  it('sorts enabled rules first and filters local rows without fetching history', async () => {
+    others = [{ ...mine, id: 'second', name: 'Peer' }];
+    secondSchedule = true;
+    await click('Refresh');
+    await act(async () => { invalidate('im:schedules'); });
+    await show();
+    const filter = (label: string, value: string) => act(async () => {
+      const el = host.querySelector<HTMLSelectElement>('select[aria-label="Filter schedules by ' + label + '"]')!;
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const rows = () => [...host.querySelectorAll('.hub-view:not([hidden]) .im-account')].map(el => el.getAttribute('aria-label'));
+    expect(rows()).toEqual(['Daily digest', 'Notes']);
+    expect(host.textContent).toContain('Mondays at 09:00');
+    expect(host.textContent).toContain('Failed');
+    await filter('agent', 'second');
+    expect(rows()).toEqual(['Notes']);
+    await filter('status', 'enabled');
+    expect(rows()).toEqual([]);
+    await filter('agent', '');
+    expect(rows()).toEqual(['Daily digest']);
+    expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
+  });
+
   it('does not promise a scheduled run at or beyond the deadline', async () => {
     deadline = '2028-04-05T10:00:00+08:00';
+    await act(async () => { invalidate('im:schedules'); });
     await show();
     expect(host.textContent).toContain('No scheduled run before the deadline');
     expect(host.textContent).not.toContain('Next run');
@@ -551,7 +590,7 @@ describe('Scheduled Slack messages', () => {
   it('pages by the last displayed execution UUID, excludes the lookahead and resets on a manual run', async () => {
     longHistory = true;
     await show();
-    await click('History');
+    await click('Daily digest');
     expect(buttons('Open conversation')).toHaveLength(50);
     expect(host.textContent).toContain('Report number 50');
     expect(host.textContent).not.toContain('Report number 51');
@@ -582,7 +621,7 @@ describe('Scheduled Slack messages', () => {
     await act(async () => { finish(); });
     expect(host.querySelector('.im-form')).not.toBeNull();
     await click('Cancel');
-    expect(buttons('History')).toHaveLength(1);
+    expect(buttons('Daily digest')).toHaveLength(1);
     expect(buttons('Back to schedules')).toHaveLength(0);
     expect(requests.filter(r => r.path.endsWith('/fire'))).toHaveLength(1);
   });
@@ -591,6 +630,10 @@ describe('Scheduled Slack messages', () => {
     await show();
     lostReply = true;
     await click('Run now');
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search schedules"]')!;
+    await input(search, 'missing');
+    expect(buttons('Retry request')).toHaveLength(0);
+    await input(search, '#team');
     await click('Retry request');
     const fires = requests.filter(r => r.path === '/triggers/im/sch/fire');
     expect(fires).toHaveLength(2);

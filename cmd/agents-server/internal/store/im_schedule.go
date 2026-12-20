@@ -35,6 +35,10 @@ type IMSchedule struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
+
+	// Latest execution in history, including manual runs. List only.
+	LastRunStatus string     `bun:"last_run_status,scanonly" json:"last_run_status,omitempty"`
+	LastRunAt     *time.Time `bun:"last_run_at,scanonly" json:"last_run_at,omitempty"`
 }
 
 // IMScheduleRun snapshots the target and policy at fire time. Only delivery
@@ -94,10 +98,19 @@ func (s *IMStore) SkipSchedule(ctx context.Context, id, reason string) error {
 	return err
 }
 
-// Schedules returns only the caller's configuration.
+// Schedules returns the caller's rules with the first row of each history.
+// Use the schedule history index to find one ID per rule in the same query.
 func (s *IMStore) Schedules(ctx context.Context, owner string) ([]IMSchedule, error) {
 	var rows []IMSchedule
-	err := s.db.NewSelect().Model(&rows).Where("owner_id=?", owner).OrderExpr("name, id").Scan(ctx)
+	err := s.db.NewSelect().Model(&rows).
+		ColumnExpr("im_schedules.*, latest.status AS last_run_status, latest.created_at AS last_run_at").
+		Join(`LEFT JOIN im_schedule_runs AS latest ON latest.id = (
+			SELECT r.id FROM im_schedule_runs AS r
+			WHERE r.schedule_id = im_schedules.id AND r.owner_id = im_schedules.owner_id AND r.account_id = im_schedules.account_id
+			ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+		)`).
+		Where("im_schedules.owner_id = ?", owner).
+		OrderExpr("im_schedules.name, im_schedules.id").Scan(ctx)
 	return rows, err
 }
 

@@ -66,7 +66,7 @@ work in progress.
 
 ## Add Slack approvers
 
-In **IM → Edit → Approver member IDs**, enter the Slack IDs of the people
+In **IM → Agents**, select the agent name. Under **Approver member IDs**, enter the Slack IDs of the people
 who can review requests in this app's conversations. They need access to the
 original conversation. An approver can review a DM only when they are its
 participant. Manage permission to ask questions separately under **Who can ask**.
@@ -121,7 +121,9 @@ Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to
    request** to check the same execution. A fresh **Run now** starts another
    execution. Manual runs leave the cron clock unchanged.
 
-Check **History** for the result. Status filters apply to the current page.
+In **Scheduled**, search or filter by agent and enabled state. The last run
+shows what happened even if the schedule is now disabled. Select a schedule
+name to open **Run history**. Its status filter applies to the current page.
 Use **Back to schedules** to return to your place in the list. Before the first post, the connection
 owner can open **Scheduled approvals → Review** from either IM tab.
 The first confirmed fragment starts a Slack thread and
@@ -140,7 +142,7 @@ one missed tick per enabled schedule. To stop proactive posting site-wide,
 open **Scheduled → Site-wide pause settings** (the gear) and turn on
 **Pause proactive Slack messages**. This requests a stop for active
 proactive runs and their tasks, closing associated approvals. New ticks
-are skipped and unsent work stays withheld after the pause ends. Check **History** for
+are skipped and unsent work stays withheld after the pause ends. Check **Run history** for
 messages that were already in flight. Members can still ask questions.
 
 ## Manage conversations and delivery

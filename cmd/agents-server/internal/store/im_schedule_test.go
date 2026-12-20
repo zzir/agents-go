@@ -163,6 +163,46 @@ func TestIMScheduleDecisionsAndDeletion(t *testing.T) {
 	}
 }
 
+func TestIMScheduleListLatestRun(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	rule := &IMSchedule{OwnerID: a.OwnerID, AccountID: a.ID, Name: "Daily", Schedule: "@daily", ChannelID: "C1", Brief: "Check"}
+	if err := st.IM.SaveSchedule(ctx, rule, a.Version, 2); err != nil {
+		t.Fatal(err)
+	}
+	empty := *rule
+	empty.ID, empty.Name = "", "Weekly"
+	if err := st.IM.SaveSchedule(ctx, &empty, a.Version, 2); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	run := func(status string, created time.Time) IMScheduleRun {
+		return IMScheduleRun{
+			ID: NewID(), ScheduleID: rule.ID, OwnerID: a.OwnerID, AccountID: a.ID, FireKey: NewID(),
+			Status: status, CreatedAt: created, UpdatedAt: created, DueAt: created,
+		}
+	}
+	// A late update to an older run must not displace the latest fire.
+	runs := []IMScheduleRun{run("failed", now.Add(-time.Hour)), run("posted", now), run("skipped", now),
+		run("running", now.Add(time.Minute)), run("queued", now.Add(time.Minute))}
+	runs[0].UpdatedAt = now.Add(time.Hour)
+	runs[3].OwnerID, runs[4].AccountID = NewID(), NewID()
+	if _, err := st.IM.db.NewInsert().Model(&runs).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := runs[1]
+	if runs[2].ID > want.ID {
+		want = runs[2]
+	}
+	rows, err := st.IM.Schedules(ctx, a.OwnerID)
+	if err != nil || len(rows) != 2 || rows[0].ID != rule.ID || rows[0].LastRunStatus != want.Status || rows[0].LastRunAt == nil || !rows[0].LastRunAt.Equal(now) {
+		t.Fatal("incorrect latest run", rows, err)
+	}
+	if rows[1].ID != empty.ID || rows[1].LastRunStatus != "" || rows[1].LastRunAt != nil {
+		t.Fatal("unexpected run", rows[1])
+	}
+}
+
 func TestIMScheduleHistoryCursor(t *testing.T) {
 	ctx := t.Context()
 	st, a := testIMAccount(t)

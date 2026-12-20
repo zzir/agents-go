@@ -9537,6 +9537,9 @@ export interface components {
             dm?: boolean;
             enabled?: boolean;
             id?: string;
+            last_run_at?: string;
+            /** @description Latest execution in history, including manual runs. List only. */
+            last_run_status?: string;
             last_tick_at?: string;
             name?: string;
             next_fire_at?: string;

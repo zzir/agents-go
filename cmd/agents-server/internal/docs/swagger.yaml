@@ -696,6 +696,11 @@ components:
           type: boolean
         id:
           type: string
+        last_run_at:
+          type: string
+        last_run_status:
+          description: Latest execution in history, including manual runs. List only.
+          type: string
         last_tick_at:
           type: string
         name:

@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ActionList, Button, CounterLabel, Flash, IconButton, Link, PageHeader, RelativeTime, Stack, useConfirm } from '@primer/react';
-import { ClockIcon, GearIcon, PencilIcon, PlayIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
-import { AgentAvatar } from '@/components/AgentAvatar';
+import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, TextInput, useConfirm } from '@primer/react';
+import { CircleSlashIcon, ClockIcon, GearIcon, PencilIcon, PlayIcon, PlusIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
@@ -12,8 +11,11 @@ import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import { IMEmpty, IMMenu, IMPages, IMRecordHeader, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
+import { IMRunStatus } from './IMRunStatus';
 import { IMScheduleForm } from './IMScheduleForm';
 import { useIMHistory } from './IMSession';
+import { scheduleSummary, zonePrefix } from './imTiming';
+import './imSchedules.css';
 
 type Schedule = ApiSchemas['handler.IMScheduleView'];
 type Run = ApiSchemas['store.IMScheduleRun'];
@@ -131,11 +133,10 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
   );
 }
 
-function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
-  schedule: Schedule; account: Account; timezone?: string; edit: () => void; showHistory: () => void;
+function ScheduleRow({ schedule: t, account, visible, edit, showHistory }: {
+  schedule: Schedule; account: Account; visible: boolean; edit: () => void; showHistory: () => void;
 }) {
   const confirm = useConfirm();
-  const zone = /^(?:CRON_)?TZ=(\S+)/.exec(t.schedule || '')?.[1] || timezone;
   // The API reports the next cron tick even if the deadline will skip it.
   const afterDeadline = t.next_fire_at && t.deadline && Date.parse(t.next_fire_at) >= Date.parse(t.deadline);
   const [busy, setBusy] = useState(false);
@@ -157,6 +158,7 @@ function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
       setPending(undefined);
       showHistory();
       invalidate('im:schedule-runs:' + t.id);
+      invalidate('im:schedules');
       if (run.status === 'skipped') toast.warn(run.reason || 'Run skipped');
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -183,22 +185,39 @@ function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
       setBusy(false);
     }
   };
+  // Keep the component mounted while filtered so an uncertain request keeps
+  // its original idempotency key, even if the search temporarily matches none.
+  if (!visible) return null;
+  const rule = t.schedule || '';
+  const zone = zonePrefix(rule).split('=')[1]?.trim();
+  const State = t.enabled ? ClockIcon : CircleSlashIcon;
   return (
     <div className="Box-row im-account" role="group" aria-label={t.name}>
-      <div className="im-line">
+      <div className="im-schedule">
+        <State className={t.enabled ? 'im-enabled' : ''} aria-label={t.enabled ? 'Enabled' : 'Disabled'} />
         <div className="im-main">
-          <div className="im-title"><strong>{t.name}</strong><IMStatusLabel status={t.enabled ? 'enabled' : 'disabled'} /></div>
-          <div className="im-caption">
-            <bdi title={destination(t)}>{destination(t, true)}</bdi>
-            {t.enabled && t.next_fire_at && (afterDeadline
-              ? <span>· No scheduled run before the deadline</span>
-              : <time dateTime={t.next_fire_at}>· Next run {formatTime(t.next_fire_at)} local</time>)}
-            {t.enabled && t.deadline && <time dateTime={t.deadline}>· Deadline {formatTime(t.deadline)} local</time>}
-            {t.enabled && zone && <span>· Schedule zone {zone}</span>}
+          <div className="im-title">
+            <Link as="button" type="button" className="im-title-link" onClick={showHistory} title="View run history">{t.name}</Link>
+            {account.status !== 'connected' && <IMStatusLabel status={account.status}>Agent {account.status}</IMStatusLabel>}
           </div>
+          <div className="im-caption">
+            <span><bdi>{account.name}</bdi> · <bdi title={destination(t)}>{destination(t, true)}</bdi></span>
+            <span title={rule}>· {scheduleSummary(rule)}{zone && ' ' + zone}</span>
+          </div>
+          {t.enabled && (t.next_fire_at || t.deadline) && <div className="im-caption">
+            {t.next_fire_at && (afterDeadline
+              ? <span>No scheduled run before the deadline</span>
+              : <time dateTime={t.next_fire_at}>Next run {formatTime(t.next_fire_at)} local</time>)}
+            {t.deadline && <time dateTime={t.deadline}>Deadline {formatTime(t.deadline)} local</time>}
+          </div>}
+        </div>
+        <div className="im-last-run im-caption">
+          {t.last_run_status ? <>
+            <IMRunStatus status={t.last_run_status} />
+            {t.last_run_at && <RelativeTime datetime={t.last_run_at} />}
+          </> : 'No runs yet'}
         </div>
         <div className="im-actions">
-          <Button size="small" onClick={showHistory}>History</Button>
           <IMMenu name={t.name!} disabled={busy}>
             {!pending && <ActionList.Item disabled={!t.enabled} onSelect={() => void fire()}>
               <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
@@ -226,11 +245,16 @@ function ScheduleRow({ schedule: t, account, timezone, edit, showHistory }: {
   );
 }
 
-export function IMScheduled({ accounts, openSession, approvals, hidden, notice }: {
+export function useIMSchedules() {
+  return useApi(api.im.schedules.list, [], 'im:schedules');
+}
+
+export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, hidden, notice }: {
+  scheduleQuery: ReturnType<typeof useIMSchedules>;
   accounts: Account[]; openSession: OpenSession; approvals?: ReactNode; hidden?: boolean; notice?: ReactNode;
 }) {
   const { data: server } = useServerInfo();
-  const { data, loading, error, reload } = useApi(api.im.schedules.list, [], 'im:schedules');
+  const { data, loading, error, reload } = scheduleQuery;
   const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; before: string }>();
   const editing = detail && 'editing' in detail ? detail.editing : undefined;
   const history = detail && 'id' in detail ? detail : undefined;
@@ -239,13 +263,20 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsId = useId();
   const ready = accounts.filter(a => a.verified);
-  const grouped = new Map<string, Schedule[]>();
-  for (const t of data || []) {
-    if (!t.account_id) continue;
-    const list = grouped.get(t.account_id) || [];
-    list.push(t);
-    grouped.set(t.account_id, list);
-  }
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [agentId, setAgentId] = useState('');
+  const byId = new Map(accounts.map(a => [a.id, a]));
+  const agent = byId.has(agentId) ? agentId : '';
+  const query = search.trim().toLowerCase();
+  // Preserve the server's stable order within each group.
+  const schedules = (data || []).filter(t => t.account_id && byId.has(t.account_id))
+    .sort((a, b) => Number(!!b.enabled) - Number(!!a.enabled));
+  const visible = new Set(schedules.filter(t =>
+    (!agent || agent === t.account_id) && (!status || status === (t.enabled ? 'enabled' : 'disabled')) &&
+    (!query || [t.name, byId.get(t.account_id)?.name, destination(t), t.schedule, scheduleSummary(t.schedule || '')]
+      .some(value => value?.toLowerCase().includes(query)))));
+  const enabled = [...visible].filter(t => t.enabled).length;
   return (
     <IMPages hidden={hidden} notice={notice} detail={editing ? (
       <IMScheduleForm initial={editing} accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
@@ -265,27 +296,45 @@ export function IMScheduled({ accounts, openSession, approvals, hidden, notice }
           <Button leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
             onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
         </PageHeader.Actions>
-        <PageHeader.Description>Send recurring Slack messages to channels or individual members.</PageHeader.Description>
+        <PageHeader.Description>
+          Select a schedule to view run history.{server?.timezone && ' Default time zone · ' + server.timezone}
+        </PageHeader.Description>
       </PageHeader>
       <div id={settingsId} hidden={!settingsOpen}><SettingsPanel imOnly="scheduled" /></div>
       {!editing && !selected && approvals}
       {error && <LoadError what="schedules" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
-      {accounts.map(account => {
-        const list = grouped.get(account.id!);
-        return list && <section key={account.id} className="Box">
-          <h3 className="Box-header im-title">
-            <AgentAvatar name={account.name} />
-            {account.name}
-            <CounterLabel>{list.length}</CounterLabel>
-            {account.status !== 'connected' && <IMStatusLabel status={account.status} />}
-          </h3>
+      {!!schedules.length && <>
+        <div className="im-schedule-filters">
+          <TextInput leadingVisual={SearchIcon} type="search" block aria-label="Search schedules" placeholder="Search schedules"
+            value={search} onChange={e => setSearch(e.target.value)} />
+          <Select block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
+            <Select.Option value="">All statuses</Select.Option>
+            <Select.Option value="enabled">Enabled</Select.Option>
+            <Select.Option value="disabled">Disabled</Select.Option>
+          </Select>
+          <Select block aria-label="Filter schedules by agent" value={agent} onChange={e => setAgentId(e.target.value)}>
+            <Select.Option value="">All agents</Select.Option>
+            {accounts.map(a => <Select.Option key={a.id} value={a.id!}>{a.name}</Select.Option>)}
+          </Select>
+        </div>
+        <section className="Box" hidden={!visible.size}>
+          <div className="Box-header im-schedule">
+            <div className="im-title" role="status">
+              <ClockIcon className="im-enabled" />{enabled} enabled
+              <CircleSlashIcon />{visible.size - enabled} disabled
+            </div>
+            <div className="im-wide">Last run</div>
+          </div>
           {/* A slow Run now must not replace a different detail opened while it was in flight. */}
-          {list.map(t => <ScheduleRow key={t.id} schedule={t} account={account} timezone={server?.timezone} edit={() => setDetail({ editing: t })}
-            showHistory={() => setDetail(current => current ?? { id: t.id!, before: '' })} />)}
-        </section>;
-      })}
-      {data && !error && !accounts.some(a => grouped.has(a.id!)) && (
+          {schedules.map(t => <ScheduleRow key={t.id} schedule={t} account={byId.get(t.account_id)!} visible={visible.has(t)}
+            edit={() => setDetail({ editing: t })} showHistory={() => setDetail(current => current ?? { id: t.id!, before: '' })} />)}
+        </section>
+        {!visible.size && !error && <IMEmpty icon={SearchIcon} title="No matching schedules">
+          <Button size="small" onClick={() => { setSearch(''); setStatus(''); setAgentId(''); }}>Clear filters</Button>
+        </IMEmpty>}
+      </>}
+      {data && !error && !schedules.length && (
         <IMEmpty icon={ClockIcon} title="No scheduled messages yet">
           {ready.length ? 'Create a schedule to send a recurring Slack message.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}
         </IMEmpty>

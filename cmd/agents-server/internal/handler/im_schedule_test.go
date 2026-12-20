@@ -128,8 +128,8 @@ func TestIMScheduleRoutes(t *testing.T) {
 	if list := call(foreign, "GET", "", "", 200); list != "[]" {
 		t.Fatal("foreign list", list)
 	}
-	if list := call(owner, "GET", "", "", 200); !strings.Contains(list, out.ID) {
-		t.Fatal("missing owned rule", list)
+	if list := call(owner, "GET", "", "", 200); !strings.Contains(list, out.ID) || strings.Contains(list, "last_run_") {
+		t.Fatal("expected an owned rule without runs", list)
 	}
 	path := "/" + out.ID
 	for _, q := range []struct{ method, suffix string }{{"GET", ""}, {"PUT", ""}, {"DELETE", "?version=1"}, {"GET", "/runs"}, {"POST", "/fire"}} {
@@ -173,6 +173,11 @@ func TestIMScheduleRoutes(t *testing.T) {
 	call(owner, "POST", path+"/fire", fmt.Sprintf(`{"version":2,"request_id":%q}`, store.NewID()), 409)
 	if history := call(owner, "GET", path+"/runs", "", 200); !strings.Contains(history, run.ID) || !strings.Contains(history, `"status":"skipped"`) {
 		t.Fatal("missing history", history)
+	}
+	list := call(owner, "GET", "", "", 200)
+	var rules []IMScheduleView
+	if err := json.Unmarshal([]byte(list), &rules); err != nil || len(rules) != 1 || rules[0].IMSchedule == nil || rules[0].LastRunStatus != "skipped" || rules[0].LastRunAt == nil || strings.Contains(list, run.ID) {
+		t.Fatal("expected just the latest manual run status and time on the disabled rule", list, err)
 	}
 	call(owner, "DELETE", path+"?version=2", "", 204)
 	call(owner, "GET", path+"/runs", "", 404)
