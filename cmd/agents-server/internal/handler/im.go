@@ -529,6 +529,22 @@ func (h *IMHandler) Resolve(c *gin.Context) error {
 	return nil
 }
 
+// Emoji serves the local dictionary independently of message history, so
+// streaming replies can use it before any delivery has been recorded.
+//
+//	@Summary	Get common emoji for Slack conversations
+//	@Tags		im
+//	@Produce	json
+//	@Success	200	{object}	map[string]string
+//	@Failure	403	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/emoji [get]
+func (h *IMHandler) Emoji(c *gin.Context) error {
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.JSON(http.StatusOK, slack.Emoji())
+	return nil
+}
+
 // History returns the run provenance and deliveries for an owned Slack session.
 //
 //	@Summary	Get the Slack thread and delivery history for a session

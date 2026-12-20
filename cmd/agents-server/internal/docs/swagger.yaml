@@ -4840,6 +4840,28 @@ paths:
       summary: Get the Slack app manifest for this account
       tags:
       - im
+  /im/emoji:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Get common emoji for Slack conversations
+      tags:
+      - im
   /im/manifest:
     post:
       requestBody:

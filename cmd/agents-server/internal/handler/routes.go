@@ -88,6 +88,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		accounts.GET("/:id/deliveries", wrap(h.IM.Deliveries))
 		accounts.POST("/:id/deliveries/:message_id", wrap(h.IM.Resolve))
 		api.POST("/im/manifest", admin, wrap(h.IM.Preview))
+		api.GET("/im/emoji", admin, wrap(h.IM.Emoji))
 		api.GET("/im/sessions/:id", h.Authz.sessionGate(), wrap(h.IM.History))
 	}
 	{

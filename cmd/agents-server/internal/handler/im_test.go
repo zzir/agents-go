@@ -79,6 +79,19 @@ func imCall(t *testing.T, e *gin.Engine, method, path, body string, want int) st
 	return w.Body.String()
 }
 
+func TestIMEmoji(t *testing.T) {
+	st := store.NewStores(testdb.New(t))
+	svc := &imTestService{}
+	imCall(t, imEngine(st, svc, memberUser), http.MethodGet, "/emoji", "", http.StatusForbidden)
+	res := doJSON(t, imEngine(st, svc, adminUser), http.MethodGet, server.APIPrefix+"/im/emoji", "")
+	var codes map[string]string
+	if res.Code != http.StatusOK || res.Header().Get("Cache-Control") == "" || json.Unmarshal(res.Body.Bytes(), &codes) != nil ||
+		codes[":crescent_moon:"] != "🌙" || codes[":+1:"]+codes[":skin-tone-3:"] != "👍🏼" ||
+		codes[":thumbsup:"] != "👍" || codes[":zzz_custom:"] != "" {
+		t.Fatal("expected a cacheable dictionary of common emoji", res.Code)
+	}
+}
+
 func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	ctx := t.Context()
 	st := store.NewStores(testdb.New(t))

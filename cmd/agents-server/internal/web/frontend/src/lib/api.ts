@@ -461,6 +461,8 @@ export const api = {
     deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
     resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
       request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
+    // The dictionary is cached for a day. Keep the previous full table out of new sessions.
+    emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
     history: (id: string) => request<S['handler.IMHistory']>(`/im/sessions/${id}`),
   },
   runs: {

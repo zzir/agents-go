@@ -1165,6 +1165,11 @@ ID, including when the Slack connection changes state. Refresh the
 installation and its schedules in that case. Session deletion leaves
 location memory intact. Detached histories allow reading and deletion.
 
+`GET /emoji` returns a cacheable map of common Slack shortcodes to Unicode
+symbols for administrators. It uses the same built-in dictionary as session
+topics and contains no workspace data. Unlisted shortcodes stay literal.
+Display names and emoji leave `input`, `original` and delivery text unchanged.
+
 Use `intent: "local"` when starting a workbench turn. To join a public run
 send `intent: "slack"` with the exact active run ID and the steer queue.
 An omitted intent, stale target or public follow-up fails. A local turn is
