@@ -1,7 +1,18 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
+import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { ActionList, ActionMenu, Button, Flash, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon, type Icon } from '@primer/octicons-react';
+import { FormActions } from '@/components/FormActions';
+
+export function IMSaveBar({ error, ...actions }: ComponentProps<typeof FormActions> & { error: string }) {
+  return (
+    <div className="im-save-bar">
+      {error && <Flash variant="danger" role="alert">{error}</Flash>}
+      <FormActions {...actions} />
+      <span className="im-caption">Changes apply on save.</span>
+    </div>
+  );
+}
 
 export function IMMenu({ name, disabled, children }: { name: string; disabled?: boolean; children: ReactNode }) {
   return (

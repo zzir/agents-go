@@ -1,15 +1,27 @@
 import { useState } from 'react';
 import { Select, Stack, TextInput } from '@primer/react';
+import { ClockIcon } from '@primer/octicons-react';
 import { CronField } from '@/features/workflows/CronField';
 import { fc } from '@/lib/form';
-import { choices, cron, pad, readTiming, weekdays, zonePrefix, type Frequency, type Timing } from './imTiming';
+import { useNowTicker } from '@/lib/hooks';
+import { formatTime } from '@/lib/time';
+import { choices, cron, pad, readTiming, scheduleSummary, weekdays, zonePrefix, type Frequency, type Timing } from './imTiming';
 
-export function IMFrequency({ value, timezone, onChange }: {
-  value: string; timezone?: string; onChange: (value: string) => void;
+function NextRun({ when, deadline }: { when: string; deadline?: string }) {
+  const now = useNowTicker(true);
+  const tick = Date.parse(when);
+  if (!(tick > now)) return null;
+  if (deadline && tick >= Date.parse(deadline)) return <span>No scheduled run before the deadline</span>;
+  return <time dateTime={when}>Next run {formatTime(when, 'long')} local</time>;
+}
+
+export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange }: {
+  value: string; timezone?: string; nextFireAt?: string; deadline?: string; onChange: (value: string) => void;
 }) {
   const [timing, setTiming] = useState(() => readTiming(value));
   const { frequency, time, weekday, day, prefix } = timing;
   const zone = prefix.split('=')[1]?.trim() || timezone || 'Server time';
+  const summary = scheduleSummary(value);
   const change = (patch: Partial<Timing>) => {
     const next = { ...timing, ...patch };
     setTiming(next);
@@ -22,7 +34,7 @@ export function IMFrequency({ value, timezone, onChange }: {
       <Stack className="im-frequency" direction={{ narrow: 'vertical', regular: 'horizontal' }} gap="normal" wrap="wrap">
         {fc('Frequency', <Select block value={frequency} onChange={e => change({ frequency: e.target.value as Frequency })}>
           {Object.entries(choices).map(([key, label]) => <Select.Option key={key} value={key}>{label}</Select.Option>)}
-        </Select>, 'Schedule zone · ' + zone)}
+        </Select>)}
         {frequency === 'weekly' && fc('Day of week', <Select block value={weekday} onChange={e => change({ weekday: Number(e.target.value) })}>
           {weekdays.map((label, i) => <Select.Option key={label} value={String(i)}>{label}</Select.Option>)}
         </Select>)}
@@ -36,8 +48,15 @@ export function IMFrequency({ value, timezone, onChange }: {
         {frequency !== 'hourly' && frequency !== 'custom' &&
           fc('Time', <TextInput type="time" block value={time} onChange={e => change({ time: e.target.value })} />)}
       </Stack>
-      {frequency === 'custom' && <CronField value={value} timezone={timezone}
-        onChange={custom => change({ custom, prefix: zonePrefix(custom) })} />}
+      {frequency === 'custom' && <div className="im-field-name im-cron">
+        <CronField value={value} onChange={custom => change({ custom, prefix: zonePrefix(custom) })} />
+      </div>}
+      <div className="im-caption im-timing-summary" role="status">
+        <ClockIcon />
+        {summary !== 'Custom cron' && <strong>{summary}</strong>}
+        <span>Schedule zone · {zone}</span>
+        {nextFireAt && <NextRun when={nextFireAt} deadline={deadline} />}
+      </div>
     </>
   );
 }

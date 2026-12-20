@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { Button, Checkbox, Flash, FormControl, Heading, Label, PageHeader, Select, Stack, Textarea, TextInput } from '@primer/react';
+import { useId, useState } from 'react';
+import { Button, Checkbox, CounterLabel, Flash, FormControl, Heading, PageHeader, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { CheckIcon, CopyIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { SecretInput } from '@/components/SecretInput';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { AgentPicker, ScopeHint, collidingNames } from '@/components/AgentPicker';
-import { FormActions } from '@/components/FormActions';
 import { LoadError } from '@/components/LoadError';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -17,6 +16,9 @@ import { invalidate, useApi, useCopy } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { parseOptionalPositive } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
+import { IMSaveBar, IMStatusLabel } from './IMControls';
+import { IMIDs, slackIDs } from './IMIDs';
+import { IMMetadata } from './IMMetadata';
 
 type Agent = ApiSchemas['store.AgentConfig'];
 type Account = ApiSchemas['handler.IMAccount'];
@@ -37,8 +39,6 @@ function draft(a: Account) {
     task_agents: a.task_agents || [], task_workflows: a.task_workflows || [], task_commands: !!a.task_commands,
   };
 }
-
-const ids = (text: string) => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
 
 function ServerTools({ id }: { id: string }) {
   const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<{ name: string; description?: string }[]>, [id]);
@@ -116,7 +116,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       const data = {
         ...form, version: initial.version,
         name: form.name.trim(), description: form.description.trim(), app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
-        members: ids(form.members), channels: ids(form.channels), approvers: ids(form.approvers),
+        members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers),
         concurrency: parseOptionalPositive(form.concurrency, 'Concurrency') || 4,
       };
       await api.im.save(initial.id, data);
@@ -138,35 +138,78 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       setStopping(false);
     }
   };
+  const installed = initial.id && initial.verified;
+  const credentialsChanged = (initial.bot_token || '') !== form.bot_token || (initial.app_token || '') !== form.app_token;
+  const credentials = (
+    <Stack gap="normal">
+      {fc('Bot token', <SecretInput block autoComplete="new-password" value={form.bot_token} onChange={e => set('bot_token', e.target.value)} placeholder="xoxb-…" />)}
+      {fc('App-level token', <SecretInput block autoComplete="new-password" value={form.app_token} onChange={e => set('app_token', e.target.value)} placeholder="xapp-…" />,
+        'Use tokens from the same installation. To switch workspaces or bots, create another connection.')}
+    </Stack>
+  );
+  const manifest = <Manifest key={JSON.stringify([form.name, form.description])} name={form.name} description={form.description} />;
+  const fieldPrefix = useId();
+  const idField = (key: 'members' | 'channels' | 'approvers', label: string, placeholder: string, hint: string) => {
+    const id = fieldPrefix + '-' + key;
+    return (
+      <FormControl id={id}>
+        <FormControl.Label>{label}</FormControl.Label>
+        <IMIDs id={id} label={label} value={form[key]} onChange={v => set(key, v)} placeholder={placeholder} />
+        <FormControl.Caption>{hint}</FormControl.Caption>
+      </FormControl>
+    );
+  };
   return (
     <UnsavedForm dirty={dirty} className="im-form">
       <Stack gap="normal">
-        <PageHeader>
+        <PageHeader className="im-page-header">
           <PageHeader.TitleArea variant="medium">
-            <PageHeader.Title as="h2">{initial.id ? 'Edit IM agent' : 'New IM agent'}</PageHeader.Title>
+            <PageHeader.Title as="h2">{initial.id
+              ? <><span className="im-parent">Agents / </span>{initial.name}</>
+              : 'New IM agent'}</PageHeader.Title>
           </PageHeader.TitleArea>
+          {initial.id && <PageHeader.Actions><IMStatusLabel status={initial.status} /></PageHeader.Actions>}
         </PageHeader>
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">{initial.id ? 'General' : '1. Configure agent'}</Heading>
-          {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="Researcher" />, 'Up to 35 characters. Use one Slack app per IM agent.')}
+          <div className="im-field-name">
+            {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="Researcher" />, 'Up to 35 characters. Use one Slack app per agent.')}
+          </div>
           {fc('Description', <Textarea block rows={2} value={form.description} onChange={e => set('description', e.target.value)} />, 'Up to 300 characters. Tell members you can view DMs and memory, and how to request deletion.')}
-          {fc('Agent', <AgentPicker block agents={visible} value={form.agent_config_id}
-            onChange={id => setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }))} />,
-            'Changes apply to the next turn in every thread. The agent uses your credentials with restricted tools.')}
+          <div className="im-field-agent">
+            {fc('Agent', <AgentPicker block className="im-agent-picker" agents={visible} value={form.agent_config_id}
+              onChange={id => setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }))} />,
+              'Uses your credentials with restricted tools. Changes apply to the next turn in every thread.')}
+          </div>
           {!agent && !!form.agent_config_id && <Flash variant="warning">The selected agent is unavailable.</Flash>}
           {!!agent && !memory && <Flash variant="warning">Turn on Memory tools for this agent in Settings, or use reset or hybrid compaction.</Flash>}
         </Stack>
         <Stack as="section" className="im-form-section" gap="normal">
-          <Heading as="h3" variant="small">{initial.id ? 'Slack connection' : '2. Create Slack app'}</Heading>
-          <Manifest key={JSON.stringify([form.name, form.description])} name={form.name} description={form.description} />
-          {!initial.id && <Heading as="h3" variant="small">3. Install and connect</Heading>}
-          {initial.id && <div className="im-caption">
-            {initial.verified && <Label variant="success">Verified installation</Label>}
-            Connection {initial.id} · version {initial.version}
-            {initial.verified && <span>{initial.team_id} · {initial.app_id} · {initial.bot_id} · {initial.bot_user_id}</span>}
-          </div>}
-          {fc('Bot token', <SecretInput block autoComplete="new-password" value={form.bot_token} onChange={e => set('bot_token', e.target.value)} placeholder="xoxb-…" />)}
-          {fc('App-level token', <SecretInput block autoComplete="new-password" value={form.app_token} onChange={e => set('app_token', e.target.value)} placeholder="xapp-…" />, 'Both tokens must belong to the same installation. To change the workspace or bot, create a new connection.')}
+          <Heading as="h3" variant="small">{installed ? 'Slack connection' : initial.id ? 'Create Slack app' : '2. Create Slack app'}</Heading>
+          {installed ? <>
+            <div className="im-caption">
+              <strong>Verified installation</strong> · Version {initial.version}
+              {credentialsChanged && <span>· Credentials changed, pending verification on save</span>}
+            </div>
+            {initial.error && <Flash variant="danger">{initial.error}</Flash>}
+            <Disclosure variant="plain" label="Installation details">
+              <IMMetadata fields={[
+                ['Connection ID', initial.id, 'id'], ['Workspace ID', initial.team_id, 'id'], ['App ID', initial.app_id, 'id'],
+                ['Bot ID', initial.bot_id, 'id'], ['Bot user ID', initial.bot_user_id, 'id'],
+              ]} />
+            </Disclosure>
+            <Disclosure variant="plain" label="Manage credentials">
+              <Stack gap="normal">
+                <p className="im-caption">Keep the masked values to retain stored tokens. Clearing a field removes that token on save.</p>
+                {credentials}
+                {manifest}
+              </Stack>
+            </Disclosure>
+          </> : <>
+            {manifest}
+            <Heading as="h3" variant="small">{initial.id ? 'Install and connect' : '3. Install and connect'}</Heading>
+            {credentials}
+          </>}
           {initial.enabled && onStop ? (
             <p className="im-caption">Connection enabled. Use the danger zone below to disable it.</p>
           ) : <ToggleRow label="Enable connection" description="Save a draft with this switch off. Connecting requires an agent and both tokens verified by Slack." checked={form.enabled} onChange={v => set('enabled', v)} />}
@@ -174,52 +217,60 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">Permissions</Heading>
           {seg('Who can ask', form.access, [['listed', 'Listed members'], ['members', 'All members']], v => set('access', v === 'members' ? 'members' : 'listed'), 'Guests, external users and other bots cannot start a conversation.')}
-          {form.access === 'listed' && fc('Member IDs', <TextInput block value={form.members} onChange={e => set('members', e.target.value)} placeholder="U123, U456" />, 'Separate IDs with commas. An empty list allows no one.')}
-          {fc('Channel IDs', <TextInput block value={form.channels} onChange={e => set('channels', e.target.value)} placeholder="C123, C456" />, 'Leave empty for all internal channels the bot has joined. All channel members can see replies and approval notices.')}
-          {fc('Approver member IDs', <TextInput block value={form.approvers} onChange={e => set('approvers', e.target.value)} placeholder="U123, U789" />,
-            'These members can approve or reject eligible tool calls in Slack threads they can access. This does not grant permission to ask questions. Sensitive changes stay in the workbench.')}
-          <h4 className="im-title">Team MCP servers</h4>
-          <p className="im-caption">Select only globally shared servers authorized for team use. Never connect personal data or tools that can send Slack messages.</p>
-          {mcpError && <LoadError what="MCP servers" error={mcpError} onRetry={retryMCP} />}
-          {servers.map(s => (
-            <div key={s.id}>
-              <FormControl>
-                <Checkbox checked={form.mcp_servers.includes(s.id!)} disabled={!s.enabled && !form.mcp_servers.includes(s.id!)}
-                  onChange={e => set('mcp_servers', e.target.checked ? [...form.mcp_servers, s.id!] : form.mcp_servers.filter(id => id !== s.id))} />
-                <FormControl.Label>{s.name}</FormControl.Label>
-                <FormControl.Caption>{s.has_oauth_token ? 'Stored OAuth authorization' : 'Server configuration'} · {s.status}</FormControl.Caption>
-              </FormControl>
-              {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} />}
-            </div>
-          ))}
-          {!servers.length && !mcpError && <span className="im-caption">No global MCP servers on this agent.</span>}
-          {mcp && agent && unavailable.length > 0 && <Button size="small" onClick={() => set('mcp_servers', form.mcp_servers.filter(id => !unavailable.includes(id)))}>Remove unavailable servers ({unavailable.length})</Button>}
-          <h4 className="im-title">Background tasks</h4>
-          <p className="im-caption">Allow individual agents, including this one, to work in the background. Only agents with memory tools are eligible. Review each tool request in the workbench. Results follow the original conversation’s destination.</p>
-          {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents on the selected agent to run background agents.</Flash>}
-          {taskAgents.map(a => (
-            <FormControl key={a.id}>
-              <Checkbox checked={form.task_agents.includes(a.id)}
-                onChange={e => set('task_agents', e.target.checked ? [...form.task_agents, a.id] : form.task_agents.filter(id => id !== a.id))} />
-              <FormControl.Label><AgentAvatar avatar={a.avatar} name={a.name} /> {a.name} <ScopeHint agent={a} colliding={duplicates} /></FormControl.Label>
-            </FormControl>
-          ))}
-          {!taskAgents.length && <span className="im-caption">No eligible background agents.</span>}
-          {!!missingAgents.length && !!agents.length && <Button size="small" onClick={() => set('task_agents', form.task_agents.filter(id => !missingAgents.includes(id)))}>Remove unavailable agents ({missingAgents.length})</Button>}
-          <h4 className="im-title">Allowed workflows</h4>
-          <p className="im-caption">Select every step’s agent above to make a workflow available here.</p>
-          {workflowError && <LoadError what="workflows" error={workflowError} onRetry={retryWorkflows} />}
-          {availableWorkflows.map(w => (
-            <FormControl key={w.id}>
-              <Checkbox checked={form.task_workflows.includes(w.id!)}
-                onChange={e => set('task_workflows', e.target.checked ? [...form.task_workflows, w.id!] : form.task_workflows.filter(id => id !== w.id))} />
-              <FormControl.Label>{w.name} · {w.scope === 'global' ? 'Global' : 'Private'}</FormControl.Label>
-              {w.description && <FormControl.Caption>{w.description}</FormControl.Caption>}
-            </FormControl>
-          ))}
-          {workflows && !!agents.length && !!missingWorkflows.length && <Button size="small" onClick={() => set('task_workflows', form.task_workflows.filter(id => !missingWorkflows.includes(id)))}>Remove unavailable workflows ({missingWorkflows.length})</Button>}
+          {form.access === 'listed' && idField('members', 'Member IDs', 'U123, U456', 'Separate IDs with spaces or commas. An empty list allows no one.')}
+          {idField('channels', 'Channel IDs', 'C123, C456', 'Leave empty for all joined internal channels. Everyone in the channel can see replies and approval notices.')}
+          {idField('approvers', 'Approver member IDs', 'U123, U789',
+            'Can review eligible requests in Slack threads they can access. Asking questions requires separate access. Sensitive changes stay in the workbench.')}
         </Stack>
-        <Disclosure variant="plain" className="im-more" label="Collaboration">
+        {(!!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
+          label={<>Team MCP servers <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>
+          <Stack gap="normal">
+            <p className="im-caption">Select only globally shared servers authorized for team use. Never connect personal data or tools that can send Slack messages.</p>
+            {mcpError && <LoadError what="MCP servers" error={mcpError} onRetry={retryMCP} />}
+            {servers.map(s => (
+              <div key={s.id}>
+                <FormControl>
+                  <Checkbox checked={form.mcp_servers.includes(s.id!)} disabled={!s.enabled && !form.mcp_servers.includes(s.id!)}
+                    onChange={e => set('mcp_servers', e.target.checked ? [...form.mcp_servers, s.id!] : form.mcp_servers.filter(id => id !== s.id))} />
+                  <FormControl.Label>{s.name}</FormControl.Label>
+                  <FormControl.Caption>{s.has_oauth_token ? 'Stored OAuth authorization' : 'Server configuration'} · {s.status}</FormControl.Caption>
+                </FormControl>
+                {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} />}
+              </div>
+            ))}
+            {!servers.length && !mcpError && <span className="im-caption">No global MCP servers on this agent.</span>}
+            {mcp && agent && unavailable.length > 0 && <Button size="small" onClick={() => set('mcp_servers', form.mcp_servers.filter(id => !unavailable.includes(id)))}>Remove unavailable servers ({unavailable.length})</Button>}
+          </Stack>
+        </Disclosure>}
+        <Disclosure variant="plain" className="im-more"
+          label={<>Background tasks <CounterLabel>{form.task_agents.length}</CounterLabel> <span className="im-caption">{form.task_workflows.length} workflows</span></>}>
+          <Stack gap="normal">
+            <p className="im-caption">Only agents with memory tools are eligible. Review each tool request here. Results go to the original destination.</p>
+            {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents on the selected agent to run background agents.</Flash>}
+            {taskAgents.map(a => (
+              <FormControl key={a.id}>
+                <Checkbox checked={form.task_agents.includes(a.id)}
+                  onChange={e => set('task_agents', e.target.checked ? [...form.task_agents, a.id] : form.task_agents.filter(id => id !== a.id))} />
+                <FormControl.Label><AgentAvatar avatar={a.avatar} name={a.name} /> {a.name} <ScopeHint agent={a} colliding={duplicates} /></FormControl.Label>
+              </FormControl>
+            ))}
+            {!taskAgents.length && <span className="im-caption">No eligible background agents.</span>}
+            {!!missingAgents.length && !!agents.length && <Button size="small" onClick={() => set('task_agents', form.task_agents.filter(id => !missingAgents.includes(id)))}>Remove unavailable agents ({missingAgents.length})</Button>}
+            <h4 className="im-title">Allowed workflows</h4>
+            <p className="im-caption">Select every step’s agent above to make a workflow available here.</p>
+            {workflowError && <LoadError what="workflows" error={workflowError} onRetry={retryWorkflows} />}
+            {availableWorkflows.map(w => (
+              <FormControl key={w.id}>
+                <Checkbox checked={form.task_workflows.includes(w.id!)}
+                  onChange={e => set('task_workflows', e.target.checked ? [...form.task_workflows, w.id!] : form.task_workflows.filter(id => id !== w.id))} />
+                <FormControl.Label>{w.name} · {w.scope === 'global' ? 'Global' : 'Private'}</FormControl.Label>
+                {w.description && <FormControl.Caption>{w.description}</FormControl.Caption>}
+              </FormControl>
+            ))}
+            {workflows && !!agents.length && !!missingWorkflows.length && <Button size="small" onClick={() => set('task_workflows', form.task_workflows.filter(id => !missingWorkflows.includes(id)))}>Remove unavailable workflows ({missingWorkflows.length})</Button>}
+          </Stack>
+        </Disclosure>
+        <Disclosure variant="plain" className="im-more" label={<>Collaboration <CounterLabel>{form.peers.length}</CounterLabel></>}>
           <Stack gap="normal">
             <p className="im-caption">Choose which of your other apps may ask this agent for help in a shared channel. Both apps must be present and the original sender must have access. DMs never relay.</p>
             {peers.map(p => (
@@ -238,7 +289,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
             {!!missingPeers.length && <Button size="small" onClick={() => set('peers', form.peers.filter(id => !missingPeers.includes(id)))}>Remove unavailable peers ({missingPeers.length})</Button>}
           </Stack>
         </Disclosure>
-        <Disclosure variant="plain" className="im-more" label="Workspace">
+        <Disclosure variant="plain" className="im-more" label={<>Workspace{form.workspace_id && <span className="im-caption">{workspaces?.find(w => w.id === form.workspace_id)?.name || 'Configured'}</span>}</>}>
           <Stack gap="normal">
             {machineError && <LoadError what="sandboxes" error={machineError} onRetry={retryMachines} />}
             {workspaceError && <LoadError what="workspaces" error={workspaceError} onRetry={retryWorkspaces} />}
@@ -265,8 +316,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
             {fc('Additional instructions', <Textarea block value={form.instructions} rows={4} onChange={e => set('instructions', e.target.value)} />, 'Optional guidance for the agent. This cannot change who has access or where replies go.')}
           </Stack>
         </Disclosure>
-        {error && <Flash variant="danger">{error}</Flash>}
-        <FormActions saving={saving} saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}
+        <IMSaveBar error={error} saving={saving} saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}
           onCancel={saving || stopping ? null : onClose} onSave={() => void save()} />
         {initial.id && onStop && <Stack as="section" gap="condensed">
           <Heading as="h3" variant="small">Danger zone</Heading>

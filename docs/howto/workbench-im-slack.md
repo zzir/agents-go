@@ -34,8 +34,9 @@ text. The workbench masks configured tokens in either mode.
 ## Check the installation
 
 After you select an agent and enable the connection, refresh **IM**. Wait for
-**Connected**. Open **… → Edit** and verify the workspace, app and bot user IDs.
-To rotate tokens, edit the same connection and replace the relevant value.
+**Connected**. Select the agent name, then **Installation details** to
+check or copy the workspace, app and bot user IDs. To rotate a token, open
+**Manage credentials**. Replace only the token you want to rotate and save.
 Use a new connection for a different Slack workspace or bot. Saving an
 existing connection invalidates the previous configuration version. Finish
 or resolve outstanding work first. Even a description edit can interrupt
@@ -70,6 +71,8 @@ In **IM → Agents**, select the agent name. Under **Approver member IDs**, ente
 who can review requests in this app's conversations. They need access to the
 original conversation. An approver can review a DM only when they are its
 participant. Manage permission to ask questions separately under **Who can ask**.
+Paste one or more IDs separated by spaces, commas or newlines. Remove any
+unwanted IDs and select **Save** to apply your changes.
 
 Keep **Interactivity** enabled in the Slack app. Test with a harmless tool
 request that needs approval. The card in the thread offers **Approve** and
@@ -82,7 +85,7 @@ decision is recorded or expires, the old buttons lose their authority.
 
 1. Connect two internal apps to the same Slack workspace. Invite both bots
    to the same test channel. Allow the original member and channel on both.
-2. To let Researcher ask Analyst, edit **Analyst → Incoming Slack relays**
+2. To let Researcher ask Analyst, edit **Analyst → Collaboration**
    and select **Researcher**. Grant the reverse direction separately if needed.
 3. In that channel, ask Researcher to request a check from Analyst. Use the
    exact, unique workbench name in a direct request on a separate line,

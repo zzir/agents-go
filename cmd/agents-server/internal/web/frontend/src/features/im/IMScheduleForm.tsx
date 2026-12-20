@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Flash, Heading, PageHeader, Select, Stack, Textarea, TextInput, useConfirm } from '@primer/react';
-import { FormActions } from '@/components/FormActions';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { api, type ApiSchemas } from '@/lib/api';
 import { fc, seg } from '@/lib/form';
 import { invalidate } from '@/lib/hooks';
+import { IMSaveBar, IMStatusLabel } from './IMControls';
 import { IMFrequency } from './IMFrequency';
 
 type Schedule = ApiSchemas['handler.IMScheduleView'];
@@ -24,8 +24,8 @@ function draft(t: Schedule) {
   };
 }
 
-export function IMScheduleForm({ accounts, initial, timezone, onClose }: {
-  accounts: ApiSchemas['handler.IMAccount'][]; initial: Schedule; timezone?: string; onClose: () => void;
+export function IMScheduleForm({ accounts, initial, current = initial, timezone, onClose }: {
+  accounts: ApiSchemas['handler.IMAccount'][]; initial: Schedule; current?: Schedule | null; timezone?: string; onClose: () => void;
 }) {
   const [form, setForm] = useState(() => draft(initial));
   const [error, setError] = useState('');
@@ -34,6 +34,10 @@ export function IMScheduleForm({ accounts, initial, timezone, onClose }: {
   const dirty = JSON.stringify(draft(initial)) !== JSON.stringify(form);
   const set = (patch: Partial<typeof form>) => setForm(old => ({ ...old, ...patch }));
   const selected = accounts.find(a => a.id === form.account_id);
+  // The draft is a snapshot. Only show live clock data for this same saved
+  // version, while the user hasn't changed any timing fields.
+  const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.version === initial.version
+    && current.schedule === form.schedule && localTime(current.deadline) === form.deadline ? current.next_fire_at : undefined;
   const save = async () => {
     if (initial.enabled && !form.enabled && !await confirm({
       title: 'Disable this schedule?', content: 'Queued runs will be cancelled. Runs already in progress may still post to Slack.',
@@ -63,46 +67,58 @@ export function IMScheduleForm({ accounts, initial, timezone, onClose }: {
   return (
     <UnsavedForm dirty={dirty} className="im-form">
       <Stack gap="normal">
-        <PageHeader>
+        <PageHeader className="im-page-header">
           <PageHeader.TitleArea variant="medium">
-            <PageHeader.Title as="h2">{initial.id ? 'Edit schedule' : 'New schedule'}</PageHeader.Title>
+            <PageHeader.Title as="h2">{initial.id
+              ? <><span className="im-parent">Scheduled / </span><bdi>{initial.name}</bdi></>
+              : 'New schedule'}</PageHeader.Title>
           </PageHeader.TitleArea>
+          {initial.id && current && <PageHeader.Actions><IMStatusLabel status={current.enabled ? 'enabled' : 'disabled'} /></PageHeader.Actions>}
         </PageHeader>
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">General</Heading>
-          {fc('Name', <TextInput block maxLength={256} value={form.name} placeholder="Morning update" onChange={e => set({ name: e.target.value })} />)}
-          {fc('IM agent', <Select block value={form.account_id} disabled={!!initial.id}
-            onChange={e => set({ account_id: e.target.value, target: '', allow_relay: false })}>
-            <Select.Option value="">Choose an IM agent…</Select.Option>
-            {accounts.map(a => <Select.Option key={a.id} value={a.id!} disabled={!a.verified}>{a.name} · {a.status}</Select.Option>)}
-          </Select>, 'Each run starts a new conversation with the agent bound to this connection.')}
+          <div className="im-field-name">
+            {fc('Name', <TextInput block maxLength={256} value={form.name} placeholder="Morning update" onChange={e => set({ name: e.target.value })} />)}
+          </div>
+          <div className="im-field-agent">
+            {fc('IM agent', <Select block value={form.account_id} disabled={!!initial.id}
+              onChange={e => set({ account_id: e.target.value, target: '', allow_relay: false })}>
+              <Select.Option value="">Choose an IM agent…</Select.Option>
+              {accounts.map(a => <Select.Option key={a.id} value={a.id!} disabled={!a.verified}>{a.name} · {a.status}</Select.Option>)}
+            </Select>, 'Each run starts a new conversation.')}
+          </div>
           {selected && !selected.enabled && <Flash variant="warning">This connection is disabled. Scheduled runs will be skipped.</Flash>}
           {seg('Destination', form.dm ? 'dm' : 'channel', [['channel', 'Channel'], ['dm', 'Direct message']], v => {
             if (form.dm !== (v === 'dm')) set({ dm: v === 'dm', target: '', allow_relay: false });
           })}
-          {fc(form.dm ? 'Slack member ID' : 'Slack channel ID',
-            <TextInput block value={form.target} placeholder={form.dm ? 'U123' : 'C123'} onChange={e => set({ target: e.target.value })} />,
-            form.dm ? 'The member must have access to this agent. Saving opens the DM in Slack.' : 'Choose an allowed internal channel the bot has joined. Anyone in that channel can see the message.')}
+          <div className="im-field-id">
+            {fc(form.dm ? 'Slack member ID' : 'Slack channel ID',
+              <TextInput block value={form.target} placeholder={form.dm ? 'U123' : 'C123'} onChange={e => set({ target: e.target.value })} />,
+              form.dm ? 'The member needs agent access. Saving opens the DM in Slack.' : 'Use an allowed internal channel the bot has joined. Everyone in it can see the post.')}
+          </div>
         </Stack>
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">Timing</Heading>
-          <IMFrequency timezone={timezone} value={form.schedule} onChange={schedule => set({ schedule })} />
-          {fc('Deadline (optional)', <TextInput block type="datetime-local" value={form.deadline} onChange={e => set({ deadline: e.target.value })} />,
-            'In your local time (' + Intl.DateTimeFormat().resolvedOptions().timeZone + '). Runs after the deadline are skipped.')}
+          <IMFrequency timezone={timezone} value={form.schedule} nextFireAt={nextFireAt} deadline={current?.deadline} onChange={schedule => set({ schedule })} />
+          <div className="im-field-date">
+            {fc('Deadline (optional)', <TextInput block type="datetime-local" value={form.deadline} onChange={e => set({ deadline: e.target.value })} />,
+              'Your local time (' + Intl.DateTimeFormat().resolvedOptions().timeZone + '). Runs at or after this time are skipped.')}
+          </div>
         </Stack>
         <Stack as="section" className="im-form-section" gap="normal">
           <Heading as="h3" variant="small">Instructions</Heading>
           {fc('Brief', <Textarea block rows={6} value={form.brief} placeholder="What should the agent check and report?" onChange={e => set({ brief: e.target.value })} />,
-            'The final reply starts a new Slack thread. Review any approval requests here in the workbench.')}
-          <ToggleRow label="Skip empty reports" description="The agent can return exactly NOTHING_TO_REPORT to skip posting. Any other final reply goes to Slack."
-            checked={form.silent} onChange={silent => set({ silent })} />
-          {!form.dm && <ToggleRow label="Allow scheduled relays" description="This run may ask other apps for help without a member starting the conversation. Each receiving app must allow this."
-            checked={form.allow_relay} onChange={allow_relay => set({ allow_relay })} />}
-          <ToggleRow label="Enable schedule" description="Scheduled and manual runs can post to Slack. Existing runs keep their original destination."
-            checked={form.enabled} onChange={enabled => set({ enabled })} />
+            'The reply starts a Slack thread. Review approval requests in the workbench.')}
+          <div className="im-toggle-group">
+            <ToggleRow label="Skip empty reports" description={<>Only an exact <code>NOTHING_TO_REPORT</code> reply skips posting.</>}
+              checked={form.silent} onChange={silent => set({ silent })} />
+            {!form.dm && <ToggleRow label="Allow scheduled relays" description="Runs can ask other apps for help without a member present. Each recipient must allow this."
+              checked={form.allow_relay} onChange={allow_relay => set({ allow_relay })} />}
+            <ToggleRow label="Enable schedule" description="Manual and scheduled runs can post to Slack. Existing runs keep their original destination."
+              checked={form.enabled} onChange={enabled => set({ enabled })} />
+          </div>
         </Stack>
-        {error && <Flash variant="danger">{error}</Flash>}
-        <FormActions saving={saving} onCancel={saving ? null : onClose} onSave={() => void save()}
+        <IMSaveBar error={error} saving={saving} onCancel={saving ? null : onClose} onSave={() => void save()}
           saveDisabled={!dirty || !selected || !form.name.trim() || !form.target.trim() || !form.schedule.trim() || !form.brief.trim()} />
       </Stack>
     </UnsavedForm>

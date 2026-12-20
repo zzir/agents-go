@@ -22,3 +22,12 @@
   .im-schedule .im-last-run { grid-column: 2 / -1; flex-direction: row; gap: var(--base-size-8); align-items: center; }
   .im-schedule .im-actions { grid-area: 1 / 3; align-self: start; margin: var(--base-size-negative-8) var(--base-size-negative-8) 0 0; }
 }
+
+.im-frequency > * { min-width: 0; width: 100%; }
+.im-cron input { font-family: var(--fontStack-monospace); }
+.im-timing-summary strong { color: var(--fgColor-default); }
+.im-timing-summary > span, .im-timing-summary time { margin-right: var(--base-size-6); }
+@media (min-width: 768px) {
+  .im-frequency > * { width: 180px; }
+  .im-frequency > :last-child:not(:only-child) { width: 140px; }
+}

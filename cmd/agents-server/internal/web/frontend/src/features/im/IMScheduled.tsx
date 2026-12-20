@@ -279,7 +279,8 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
   const enabled = [...visible].filter(t => t.enabled).length;
   return (
     <IMPages hidden={hidden} notice={notice} detail={editing ? (
-      <IMScheduleForm initial={editing} accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
+      <IMScheduleForm initial={editing} current={error ? null : data?.find(t => t.id === editing.id) ?? null}
+        accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
     ) : history && selected && owner && (
       <ScheduleHistory key={history.id + history.before} schedule={selected} account={owner} before={history.before}
         onPage={before => setDetail({ id: history.id, before })} onBack={() => setDetail(undefined)} openSession={openSession} />

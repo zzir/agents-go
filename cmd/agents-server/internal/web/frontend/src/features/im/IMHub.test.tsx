@@ -25,7 +25,7 @@ vi.mock('@primer/react', () => {
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
-    TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
+    TextInputWithTokens: Input, TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(({ children, value, onChange, 'aria-label': label }: ComponentProps<'select'>) =>
       <select aria-label={label} value={value} onChange={onChange}>{children}</select>,
     { Option: (props: ComponentProps<'option'>) => <option {...props} /> }), SegmentedControl: Object.assign(Box, { Button }),
@@ -156,6 +156,9 @@ afterEach(() => {
 });
 const buttons = (text: string) => [...host.querySelectorAll('button')].filter(el => !el.closest('[hidden]') && el.textContent === text);
 const click = (text: string, index = 0) => act(async () => { buttons(text)[index].click(); });
+const section = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form .disclosure-header')]
+  .find(el => el.textContent?.startsWith(text))!;
+const expand = (text: string) => act(async () => { section(text).click(); });
 const checkboxFor = (text: string) => [...host.querySelectorAll<HTMLInputElement>('.im-form input[type=checkbox]')]
   .find(el => el.parentElement?.textContent?.includes(text))!;
 const toggleFor = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form [role=switch]')]
@@ -220,15 +223,15 @@ describe('IM account boundaries', () => {
     ];
     await click('Refresh');
     await click('Edit');
-    expect(buttons('Collaboration')[0].getAttribute('aria-expanded')).toBe('false');
-    await click('Collaboration');
+    expect(section('Collaboration').getAttribute('aria-expanded')).toBe('false');
+    await expand('Collaboration');
     const form = host.querySelector('.im-form')!;
     expect(form.textContent).toContain('Peer');
     expect(form.textContent).not.toContain('Other workspace');
     expect(form.textContent).not.toContain('Private name');
-    expect(form.querySelectorAll('input[type=checkbox]')).toHaveLength(3);
+    expect(form.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
     await act(async () => { checkboxFor('Peer').click(); });
-    await click('Collaboration');
+    await expand('Collaboration');
     await input(host.querySelector<HTMLInputElement>('input[placeholder="U123, U789"]')!, 'U1, U2 U1');
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
@@ -238,6 +241,7 @@ describe('IM account boundaries', () => {
 
   it('offers only workflows with every step agent explicitly selected', async () => {
     await click('Edit');
+    await expand('Background tasks');
     expect(host.textContent).not.toContain('Execute plan');
     await act(async () => { checkboxFor('Writer').click(); });
     expect(host.textContent).toContain('Execute plan');
@@ -246,7 +250,7 @@ describe('IM account boundaries', () => {
     await act(async () => { checkboxFor('Execute plan').click(); });
     await click('Workspace');
     expect(toggleFor('Background commands').disabled).toBe(true);
-    await click('Collaboration');
+    await expand('Collaboration');
     await act(async () => { toggleFor('Accept scheduled relays').click(); });
     await click('Save');
     expect(requests.find(r => r.path === '/im/accounts/a' && r.method === 'PUT')?.body).toMatchObject({
@@ -346,9 +350,15 @@ describe('IM account boundaries', () => {
 
   it('only sends the name and description for a manifest, preserves secret masks and grants MCP explicitly', async () => {
     await click('Edit');
+    expect(host.querySelectorAll('input[type=password]')).toHaveLength(0);
+    await click('Installation details');
+    expect(host.textContent).toContain('Workspace ID');
+    expect(host.textContent).not.toContain('********');
+    await click('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     await click('Generate manifest');
     expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher' });
+    await expand('Team MCP servers');
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
     expect(host.textContent).not.toContain('Unused server');
@@ -358,6 +368,21 @@ describe('IM account boundaries', () => {
     await click('Save');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
       app_token: '********', bot_token: '********', version: 3, mcp_servers: ['team'], access: 'listed', members: [],
+    });
+  });
+
+  it('retains a replacement token on collapse and saves an unblurred approver ID', async () => {
+    await click('Edit');
+    await click('Manage credentials');
+    await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'replacement');
+    await click('Manage credentials');
+    expect(host.textContent).toContain('Credentials changed');
+    expect(host.textContent).not.toContain('replacement');
+    expect(buttons('Disable')[0].disabled).toBe(true);
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Approver member IDs"]')!, 'U2');
+    await click('Save');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
+      bot_token: 'replacement', app_token: '********', approvers: ['U2'],
     });
   });
 
@@ -539,11 +564,13 @@ describe('Scheduled Slack messages', () => {
 
   it('preserves a preset time and zone through hourly and monthly edits', async () => {
     await act(async () => { root.render(<IMScheduleForm accounts={[mine]} timezone="Local (CST UTC+08:00)"
-      initial={{ ...schedule, schedule: 'TZ=UTC 15 7 * * 6' }} onClose={vi.fn()} />); });
+      initial={{ ...schedule, schedule: 'TZ=UTC 15 7 * * 6', next_fire_at: '2099-01-03T07:15:00Z' }} onClose={vi.fn()} />); });
     expect(host.textContent).toContain('Schedule zone · UTC');
     expect(field('Day of week').value).toBe('6');
     expect(time().value).toBe('07:15');
+    expect(host.querySelector('.im-form time[datetime]')).not.toBeNull();
     await select('Frequency', 'hourly');
+    expect(host.querySelector('.im-form time[datetime]')).toBeNull();
     expect(field('Minute').value).toBe('15');
     await select('Minute', '5');
     await select('Frequency', 'custom');
