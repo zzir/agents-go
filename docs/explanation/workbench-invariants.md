@@ -293,7 +293,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `lib/avatars.ts`); the server rejects anything else. No avatar renders as
     the name's initial, never an icon; where only a name crosses the wire the
     protocol carries the config id beside it, and pickers use `AgentPicker`.
-    Sizes: 20px inline, 32px on a two-line row, 56px on the agent form.
+    Avatars are 20px inline, 32px on a two-line row and 80px on the agent form.
+    In the picker, each picture fills its tile with the name overlaid near the bottom.
 51. **Tabbed dialogs (Settings, Admin) and the Workflows and IM hubs keep each
     panel mounted once visited and switch by visibility — never by remount.** A
     remount re-runs `useApi` from empty and flashes a skeleton. Inactive
