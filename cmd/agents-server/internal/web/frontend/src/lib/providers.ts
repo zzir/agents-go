@@ -29,8 +29,10 @@ export interface ProviderMeta {
   effortOptions: ReadonlyArray<readonly [string, string]>;
 }
 
-const EFFORT_BASE = [
-  ['', 'Not set'], ['minimal', 'Minimal'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'],
+const EFFORT_UNSET = ['', 'Not set'] as const;
+const EFFORT_LEVELS = [
+  ['minimal', 'Minimal'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'],
+  ['xhigh', 'Extra High'], ['max', 'Max'],
 ] as const;
 
 export const PROVIDERS: ProviderMeta[] = [
@@ -44,7 +46,7 @@ export const PROVIDERS: ProviderMeta[] = [
     modelPlaceholder: 'gpt-5.5',
     keyPlaceholder: 'sk-…',
     defaultBaseURL: 'https://api.openai.com/v1',
-    effortOptions: [...EFFORT_BASE, ['xhigh', 'Extra High']],
+    effortOptions: [EFFORT_UNSET, ['none', 'None'], ...EFFORT_LEVELS],
   },
   {
     value: 'anthropic',
@@ -57,7 +59,7 @@ export const PROVIDERS: ProviderMeta[] = [
     keyPlaceholder: 'sk-ant-…',
     defaultBaseURL: 'https://api.anthropic.com',
     effortHint: 'Sent as adaptive thinking with this effort; Thinking mode below switches to a token budget for models that need one',
-    effortOptions: [...EFFORT_BASE, ['xhigh', 'Extra High'], ['max', 'Max']],
+    effortOptions: [EFFORT_UNSET, ...EFFORT_LEVELS],
   },
 ];
 

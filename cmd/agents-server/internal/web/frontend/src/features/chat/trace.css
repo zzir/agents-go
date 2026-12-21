@@ -397,7 +397,7 @@
 .trace-replay-knob input {
   font-size: var(--base-text-size-xs);
 }
-.trace-replay-knob > span {
+.trace-replay-knob > span:has(input) {
   width: 76px;
   min-width: 76px;
 }

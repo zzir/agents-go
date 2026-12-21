@@ -18,7 +18,7 @@ interface AgentOption {
   scope?: string;
   model?: string;
   model_settings?: string;
-  provider?: { provider_type?: string };
+  provider_id?: string;
 }
 
 // One completed replay run: the response plus the request knobs that
@@ -67,6 +67,7 @@ function comparableText(items: PayloadRecord[]): string {
 // no session, no run, tools schema-only.
 export function ReplayDialog({ data, attachments, onClose }: { data: PayloadRecord; attachments?: AttachmentMeta[]; onClose: () => void }) {
   const { data: agentList } = useApi<AgentOption[]>(() => api.agents.list() as Promise<AgentOption[]>, [], 'agents');
+  const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
   const [agentId, setAgentId] = useState('');
   const [model, setModel] = useState(typeof data.model === 'string' ? data.model : '');
@@ -210,6 +211,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   }, [agentList, data.name]);
 
   const selectedAgent = useMemo(() => agents.find(a => String(a.id) === agentId), [agents, agentId]);
+  const provider = providers?.find(p => p.id === selectedAgent?.provider_id);
   // Switching agents reseeds model + settings from that agent's config, so
   // the knobs and JSON reflect what would actually run.
   const applyAgent = (id: string) => {
@@ -309,8 +311,10 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
           <div className={'trace-replay-secondary' + (optsOpen ? ' open' : '')}>
             <SettingsKnobs
               parsed={settingsParsed.error ? null : (settingsParsed.value || {})}
-              onChange={s => setSettingsText(Object.keys(s).length > 0 ? JSON.stringify(s, null, 2) : '')}
-              effortOptions={providerMeta(selectedAgent?.provider?.provider_type).effortOptions}
+              // Keep an explicit {} when the last override is cleared. A blank
+              // editor inherits agent settings, which can reapply the old effort.
+              onChange={s => setSettingsText(JSON.stringify(s, null, 2))}
+              effortOptions={providerMeta(provider?.type).effortOptions}
             />
             <ToolPicker label="Built-in" items={pickerData.builtin} enabled={enabledTools} onSelect={applyPanelSelection} />
             <ToolPicker label="MCP" items={pickerData.mcp} groupMetadata={pickerData.mcpGroups} enabled={enabledTools} onSelect={applyPanelSelection} />
@@ -556,7 +560,7 @@ function SettingsKnobs({ parsed, onChange, effortOptions }: {
         effort
         <Select value={effort} onChange={setEffort} disabled={disabled} aria-label="reasoning effort">
           {(effortOptions.some(([v]) => v === effort) ? effortOptions : [...effortOptions, [effort, effort] as const])
-            .map(([v, label]) => <Select.Option key={v || 'unset'} value={v}>{v === '' ? '' : label}</Select.Option>)}
+            .map(([v, label]) => <Select.Option key={v} value={v}>{label}</Select.Option>)}
         </Select>
       </label>
     </>
