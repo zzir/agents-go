@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Button, TextInput, Label, Link, SegmentedControl, Stack } from '@primer/react';
+import { ActionList, Button, TextInput, Label, Link, Stack } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
 import { FormActions } from '@/components/FormActions';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
 import { filterRows } from '@/lib/listFilter';
-import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
+import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
@@ -15,6 +15,9 @@ import { useApi, useCrud } from '@/lib/hooks';
 import { fc, seg } from '@/lib/form';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
+import { useAgentSetup } from '@/features/settings/AgentSetup';
+import { openSettingsTab } from '@/features/settings/settingsLink';
+import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // A configured endpoint and its credential. Agents and provider routes point
@@ -69,7 +72,10 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
     setTested(null);
     try {
       const r = await api.providers.test(providerId);
-      setTested({ ok: !!r.ok, text: r.ok ? `Connected — ${r.model_count ?? 0} models listed` : (r.detail || 'Not connected') });
+      const text = initial?.auth_mode === 'chatgpt_login'
+        ? (r.ok ? 'Signed in to ChatGPT' : 'Sign in to ChatGPT from the provider list.')
+        : (r.ok ? `Connected — ${r.model_count ?? 0} models listed` : (r.detail || 'Not connected'));
+      setTested({ ok: !!r.ok, text });
     } catch (e) {
       setTested({ ok: false, text: (e as Error).message || 'Not connected' });
     } finally {
@@ -81,6 +87,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   const authModesFor = (value: string) =>
     providerFacts(providerTypes, value)?.auth_modes ?? (providerMeta(value).type === 'openai' ? ['chatgpt_login'] : []);
   const supportsChatGPT = authModesFor(form.type).includes('chatgpt_login');
+  const chatgpt = supportsChatGPT && form.auth_mode === 'chatgpt_login';
 
   // A stored key belongs to the destination it was stored for; the server refuses
   // the mask across a change of backend or endpoint, so say so before the save fails.
@@ -88,62 +95,67 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   const initialBaseURL = initial?.base_url ?? '';
   const destinationChanged = initial !== undefined && initial !== null &&
     (providerMeta(form.type).type !== providerMeta(initialType).type ||
-      form.base_url.replace(/\/+$/, '') !== initialBaseURL.replace(/\/+$/, ''));
+      form.base_url.trim().replace(/\/+$/, '') !== initialBaseURL.trim().replace(/\/+$/, ''));
   const staleKeyHint = destinationChanged && form.api_key === SECRET_MASK
     ? 'The stored key belongs to the previous destination — enter a new one or clear it'
     : undefined;
 
+  // Keep an explicit destination in view throughout an edit. For the default
+  // endpoint, leave the stored URL empty even after opening the disclosure.
+  const baseURL = fc('Base URL', <TextInput block value={form.base_url}
+    onChange={e => set('base_url', e.target.value)} placeholder={meta.defaultBaseURL} />,
+    `Leave blank to use ${meta.defaultBaseURL}.`);
+
   return (
-    <Stack gap="normal">
-      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. DeepSeek" />,
-        'How agents pick this endpoint')}
-
-      {seg('Backend', meta.value, PROVIDERS.map(p => [p.value, p.label] as const), v => {
-        // An auth mode the new backend does not offer is cleared, so the save
-        // is not rejected for a control that is no longer shown.
-        setForm(prev => {
-          const next = { ...prev, type: v };
-          if (prev.auth_mode && !authModesFor(v).includes(prev.auth_mode)) next.auth_mode = '';
-          return next;
-        });
-      }, 'Which API protocol this endpoint speaks')}
-
-      {supportsChatGPT && fc('Auth mode', <SegmentedControl aria-label="Auth mode" size="small">
-        <SegmentedControl.Button selected={form.auth_mode !== 'chatgpt_login'} onClick={() => set('auth_mode', '')}>
-          API Key
-        </SegmentedControl.Button>
-        <SegmentedControl.Button selected={form.auth_mode === 'chatgpt_login'}
-          // Switching to the OAuth token drops the API-key mode's base_url AND
-          // api_key: the server refuses either, and no control below could clear them.
-          onClick={() => setForm(prev => ({ ...prev, auth_mode: 'chatgpt_login', api_key: '', base_url: '' }))}>
-          ChatGPT sign-in
-        </SegmentedControl.Button>
-      </SegmentedControl>, 'Choose authentication method')}
-
-      {/* No Base URL for chatgpt_login: the account token is sent only to
-          ChatGPT, never to an operator-typed host. */}
-      {(!supportsChatGPT || form.auth_mode !== 'chatgpt_login') && <>
-        {fc('API key', <SecretInput block value={form.api_key}
-          onChange={e => set('api_key', e.target.value)} placeholder={meta.keyPlaceholder} />, staleKeyHint)}
-        {fc('Base URL', <TextInput block value={form.base_url}
-          onChange={e => set('base_url', e.target.value)} placeholder={meta.defaultBaseURL + ' (leave empty for default)'} />)}
-      </>}
-
-      {providerId && (
-        <div className="provider-test">
-          <Button size="small" onClick={runTest} disabled={testing || dirty}>{testing ? 'Testing…' : 'Test connection'}</Button>
-          {dirty
-            ? <span className="FormControl-caption">Save first — the test uses the stored key and endpoint</span>
-            : tested && <span className={'FormControl-caption provider-test-result ' + (tested.ok ? 'provider-test-ok' : 'provider-test-bad')}>{tested.text}</span>}
-        </div>
-      )}
-      <FormActions saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
-    </Stack>
+    <>
+      <Stack gap="normal" className="settings-editor-fields">
+        {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)}
+          placeholder={`e.g. My ${meta.badge} account`} />)}
+        {seg('Backend', meta.value, PROVIDERS.map(p => [p.value, p.label] as const), v => {
+          // An auth mode the new backend does not offer must not survive the switch.
+          setForm(prev => ({
+            ...prev, type: v, auth_mode: authModesFor(v).includes(prev.auth_mode) ? prev.auth_mode : '',
+          }));
+        }, null, { narrow: 'dropdown' })}
+        {supportsChatGPT && seg('Authentication', form.auth_mode,
+          [['', 'API key'], ['chatgpt_login', 'ChatGPT sign-in']], mode => {
+            // ChatGPT tokens are only sent to ChatGPT. Drop both API-key fields.
+            if (mode === 'chatgpt_login') setForm(prev => ({ ...prev, auth_mode: mode, api_key: '', base_url: '' }));
+            else set('auth_mode', mode);
+          }, chatgpt && initial?.auth_mode !== 'chatgpt_login' ? 'Save this provider, then choose Sign in from the list.' : null)}
+        {!chatgpt && <>
+          {fc('API key', <SecretInput block value={form.api_key}
+            onChange={e => set('api_key', e.target.value)} placeholder={meta.keyPlaceholder} />, staleKeyHint)}
+          {initialBaseURL ? baseURL : (
+            <div className="settings-groups">
+              <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || `${meta.badge} default`}>
+                {baseURL}
+              </SettingsGroup>
+            </div>
+          )}
+        </>}
+        {providerId && (
+          <div className="provider-test">
+            <Button size="small" onClick={runTest} disabled={testing || dirty}>{testing ? 'Testing…' : 'Test connection'}</Button>
+            {dirty
+              ? <span className="FormControl-caption">Save first — the test uses the stored key and endpoint</span>
+              : tested && <span className={'FormControl-caption provider-test-result ' + (tested.ok ? 'provider-test-ok' : 'provider-test-bad')}>{tested.text}</span>}
+          </div>
+        )}
+      </Stack>
+      <FormActions layout="editor" saveLabel={providerId ? 'Save changes' : 'Create provider'}
+        saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
+    </>
   );
 }
 
 export function ProviderPanel() {
   const { me } = useMe();
+  const [, requestAgent] = useAgentSetup();
+  const createAgent = (id: string) => {
+    requestAgent(id);
+    openSettingsTab('agents');
+  };
   const isAdmin = me?.role === 'admin';
   const rowEditable = (p: Provider) => canEditRow(isAdmin, me?.id, p);
   const { items: providers, loading, error, adding, editing, startAdd, startEdit, cancel, save, saving, remove, reload } =
@@ -207,10 +219,14 @@ export function ProviderPanel() {
     api_key: p.api_key || '', base_url: p.base_url || '',
   });
 
-  // A saved provider has one natural next step; said once, as a toast.
   const saveAndHint = async (f: ProviderFormData) => {
     const ok = await save(f);
-    if (ok && adding) toast.info(`Saved. Next: create an agent with ${f.name || 'this provider'} under Agents`);
+    if (ok && adding) {
+      setQuery('');
+      if (f.auth_mode === 'chatgpt_login') toast.info('Sign in to ChatGPT to use this provider.');
+      else if (!f.api_key || f.api_key === SECRET_MASK) toast.info('Add an API key to use this provider.');
+      else toast.success('Provider saved. Choose Create agent to use it.');
+    }
     return ok;
   };
   const form = adding ? <ProviderForm saving={saving} onSave={saveAndHint} onCancel={cancel} providerTypes={providerTypes} />
@@ -225,18 +241,25 @@ export function ProviderPanel() {
       />
     ) : null;
 
+  const readOnly = !!editing && !rowEditable(editing);
+  const title = adding ? 'New provider' : readOnly ? 'Provider details' : editing ? 'Edit provider' : 'Providers';
   return (
     // Scoped rows: the form is a disabled view exactly when the opened row is
     // not the caller's to edit (canEditRow), not for every member.
-    <ReadOnlyContext value={!!editing && !rowEditable(editing)}>
-      <CrudPanel title="Providers" onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
+    <ReadOnlyContext value={readOnly}>
+      <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search providers' }}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
-        {...listEmpty({ noun: 'providers', total: providers.length, query, mine: !!scopeFilter?.mine, hint: 'A provider holds an endpoint and its API key; an agent that names none fails pre-flight.' })}>
+        {...listEmpty({ noun: 'providers', total: providers.length, query, mine: !!scopeFilter?.mine,
+          hint: 'A provider gives agents access to models.', addHint: 'Choose + Add to use an API key or sign in to ChatGPT.' })}>
         {rows.map(p => {
           const meta = providerMeta(p.type || '');
           const chatgpt = p.auth_mode === 'chatgpt_login';
+          // A new agent is private. An admin browsing All can see endpoints
+          // belonging to other users that their own agents cannot reference.
+          const canUse = canReference({ scope: 'private', owner_id: me?.id }, p) &&
+            (chatgpt ? p.chatgpt_logged_in : !!p.api_key);
           return (
             <ResourceRow key={p.id}
               /* Login state is STATUS, so it is the dot the MCP list uses, not
@@ -248,11 +271,11 @@ export function ProviderPanel() {
               />}
               title={p.name}
               badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={meta.badgeVariant}>{meta.badge}</Label></>}
-              sub={p.base_url || meta.defaultBaseURL}
+              sub={chatgpt ? 'ChatGPT sign-in' : p.base_url || meta.defaultBaseURL}
               actions={<>
-                {chatgpt && rowEditable(p) && (p.chatgpt_logged_in
-                  ? <Button onClick={() => handleLogout(p.id)} size="small" variant="invisible">Sign out</Button>
-                  : awaiting[p.id]
+                {canUse && <Button size="small" variant="invisible" aria-label={`Create agent with ${p.name}`}
+                  onClick={() => createAgent(p.id)}>Create agent</Button>}
+                {chatgpt && rowEditable(p) && !p.chatgpt_logged_in && (awaiting[p.id]
                     ? <Stack direction="horizontal" gap="condensed" align="center">
                         <TextInput size="small" className="provider-paste-input"
                           aria-label="Paste the ChatGPT callback URL"
@@ -271,7 +294,10 @@ export function ProviderPanel() {
                     : <Button onClick={() => handleLogin(p.id)} size="small" variant="invisible">Sign in</Button>)}
                 <RowActionsMenu name={p.name} editReadOnly={!rowEditable(p)} onEdit={() => startEdit(p)}
                   onTransfer={isAdmin ? () => transfer.start(p) : undefined}
-                  scope={{ row: p, setScope: api.providers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, p), onDone: reload }} />
+                  scope={{ row: p, setScope: api.providers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, p), onDone: reload }}>
+                  {chatgpt && rowEditable(p) && p.chatgpt_logged_in &&
+                    <ActionList.Item onSelect={() => void handleLogout(p.id)}>Sign out</ActionList.Item>}
+                </RowActionsMenu>
               </>}
             />
           );

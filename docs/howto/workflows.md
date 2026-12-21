@@ -171,8 +171,9 @@ trigger with it.
 
 ## Let an agent write workflows
 
-Off by default. On the agent (Settings → Agents → Behavior), turn on
-**workflow authoring**; its runs in a session then carry two tools:
+Workflow authoring is off by default. Open the agent in **Settings → Agents**.
+Under **Tools & access**, turn on **Author workflows from a session**.
+The agent can then use two tools in a session.
 
 - `get_workflow(name)` reads a definition.
 - `save_workflow({name, description, steps: [{name, agent, prompt, gate,

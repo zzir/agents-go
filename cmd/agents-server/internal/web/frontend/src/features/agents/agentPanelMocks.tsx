@@ -1,0 +1,40 @@
+import { vi } from 'vitest';
+import type { ComponentProps, ReactNode } from 'react';
+
+// Primer imports CSS that the node loader cannot consume. Keep native field,
+// selection and menu events for tests that exercise the real settings panels.
+vi.mock('@primer/react', () => {
+  const Box = ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>;
+  const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>;
+  const Input = ({ ref, name, type, value, onChange, onBlur, onFocus, onClick, onKeyDown, list, placeholder,
+    role, 'aria-label': label, 'aria-expanded': expanded, 'aria-activedescendant': active, trailingAction,
+  }: ComponentProps<'input'> & { trailingAction?: ReactNode }) =>
+    <><input ref={ref} name={name} type={type} value={value} onChange={onChange} onBlur={onBlur} list={list}
+      onFocus={onFocus} onClick={onClick} onKeyDown={onKeyDown} placeholder={placeholder}
+      role={role} aria-label={label} aria-expanded={expanded} aria-activedescendant={active} />{trailingAction}</>;
+  const List = ({ id, role, children }: ComponentProps<'div'>) => <div id={id} role={role}>{children}</div>;
+  const Item = ({ id, role, children, onSelect }: { id?: string; role?: string; children: ReactNode; onSelect: () => void }) =>
+    <button type="button" id={id} role={role} onClick={onSelect}>{children}</button>;
+  return {
+    Stack: Box, Link: Button, Button, IconButton: Button, Label: Box, Flash: Box, Tooltip: Box,
+    useConfirm: () => async () => true,
+    ActionList: Object.assign(List, { Item, Description: Box }), ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
+    PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
+    FormControl: Object.assign(Box, { Label: Box, Caption: Box, Validation: Box }),
+    TextInput: Object.assign(Input, { Action: Button }), TextInputWithTokens: Input,
+    Textarea: ({ value, onChange, placeholder }: ComponentProps<'textarea'>) =>
+      <textarea value={value} onChange={onChange} placeholder={placeholder} />,
+    Select: Object.assign(({ name, children, value, onChange, 'aria-label': label }: ComponentProps<'select'>) =>
+      <select name={name} aria-label={label} value={value} onChange={onChange}>{children}</select>, { Option: 'option' }),
+    SegmentedControl: Object.assign(Box, { Button }),
+    Checkbox: ({ checked, disabled, onChange }: ComponentProps<'input'>) =>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />,
+    ToggleSwitch: ({ checked, onClick, disabled }: ComponentProps<'button'> & { checked: boolean }) =>
+      <button type="button" role="switch" aria-checked={checked} onClick={onClick} disabled={disabled} />,
+  };
+});
+vi.mock('@primer/react/experimental', () => ({ Blankslate: Object.assign(() => null, { Description: () => null }) }));
+vi.mock('@/features/agents/AvatarPicker', () => ({ AvatarPicker: () => null }));
+vi.mock('@/components/Loading', () => ({ Loading: () => null }));
+vi.mock('@/components/TransferDialog', () => ({ useTransfer: () => ({ dialog: null }) }));

@@ -22,14 +22,14 @@ export function seg(
   options: readonly (readonly [value: string, text: string])[],
   onChange: (v: string) => void,
   hint?: string | null,
+  layout?: { narrow: 'dropdown' },
 ) {
-  // Past four options the row overflows a phone, so Primer collapses it to a
-  // dropdown there (its onSelect still fires each Button's onClick).
-  const variant = options.length > 4 ? ({ narrow: 'dropdown' } as const) : undefined;
+  // Long labels need the same narrow dropdown as a row of five options.
+  const variant = layout ?? (options.length > 4 ? ({ narrow: 'dropdown' } as const) : undefined);
   return fc(label, (
     <SegmentedControl aria-label={label} size="small" variant={variant}>
       {options.map(([v, text]) => (
-        <SegmentedControl.Button key={v || 'default'} selected={value === v} onClick={() => onChange(v)}>
+        <SegmentedControl.Button key={v} selected={value === v} onClick={() => onChange(v)}>
           {text}
         </SegmentedControl.Button>
       ))}

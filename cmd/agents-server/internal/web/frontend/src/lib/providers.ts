@@ -58,7 +58,7 @@ export const PROVIDERS: ProviderMeta[] = [
     modelPlaceholder: 'claude-opus-5',
     keyPlaceholder: 'sk-ant-…',
     defaultBaseURL: 'https://api.anthropic.com',
-    effortHint: 'Sent as adaptive thinking with this effort; Thinking mode below switches to a token budget for models that need one',
+    effortHint: 'Change thinking mode in Advanced → Model parameters.',
     effortOptions: [EFFORT_UNSET, ...EFFORT_LEVELS],
   },
 ];

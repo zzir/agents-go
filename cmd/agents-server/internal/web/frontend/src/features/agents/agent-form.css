@@ -1,0 +1,53 @@
+.agent-form .form-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--base-size-16);
+}
+
+.agent-model-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--base-size-16);
+}
+
+.agent-model-row > *,
+.agent-form .form-identity > :first-child {
+  min-width: 0;
+}
+
+.agent-setting-warning {
+  color: var(--fgColor-attention);
+}
+
+/* Content-sized textareas ignore rows until there is content. */
+.agent-form textarea.textarea-grow,
+.agent-form .textarea-grow textarea {
+  min-height: calc(3lh + var(--base-size-16));
+}
+
+@media (max-width: 479px) {
+  .agent-form .form-identity {
+    gap: var(--base-size-12);
+  }
+
+  .agent-form .settings-group-body {
+    overflow-wrap: anywhere;
+  }
+
+  .agent-form .toggle-row {
+    padding-inline: var(--base-size-12);
+    gap: var(--base-size-8);
+  }
+
+  /* Stack model parameters and keep the remove action beside its fallback. */
+  .agent-form .form-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-form .form-row-action {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}

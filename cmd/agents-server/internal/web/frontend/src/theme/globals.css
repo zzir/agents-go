@@ -981,16 +981,6 @@ a:hover {
     align-self: center;
 }
 
-/* The Name block with the avatar picker riding its right edge. */
-.form-identity {
-    display: flex;
-    align-items: center;
-    gap: var(--base-size-16);
-}
-.form-identity > :first-child {
-    flex: 1;
-}
-
 /* An avatar beside a name, inside a label or a checkbox label. */
 .agent-inline {
     display: inline-flex;

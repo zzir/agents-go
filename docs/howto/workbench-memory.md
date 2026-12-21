@@ -7,7 +7,8 @@ guidance. Your permissions determine which files you can change.
 1. Create `MEMORY.md` at the root with stable facts and references to topics.
 2. Add details under a path such as `topics/releases.md`. Folders appear
    with the first file inside them. Edit a path to move a file.
-3. Enable memory tools for the agent. Ask it to read a topic and check
+3. In the agent editor, enable **Tools & access → Memory & sessions → Memory tools**.
+   Ask it to read a topic and check
    **Context** to see what the run received. Use the session tree there
    for working notes that belong to one conversation.
 

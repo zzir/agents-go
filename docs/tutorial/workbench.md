@@ -47,14 +47,24 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Everything you configure lives in one place: **Settings**, in the account
 menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
-1. **Providers** → **+ Add**: an OpenAI or Anthropic API key, a ChatGPT
-   sign-in, or any Responses-compatible endpoint by base URL. Save, then open
-   it again and **Test connection**: it lists the provider's models with the
-   stored key, so a wrong key fails here, not in your first chat.
-2. **Agents** → **+ Add**: a name, the provider you just made, a model picked
-   from the list the provider answers (or typed — the box takes any name; an
-   Anthropic model fills in its context window), and instructions. Leave the
-   rest at its defaults. Save.
+1. Open **Providers → + Add**. Enter an OpenAI or Anthropic API key, choose
+   a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
+   a Responses-compatible service. Choose **Create provider** and finish
+   signing in if prompted. Reopen the provider and choose
+   **Test connection** to check that it can list models.
+2. In the provider list, choose **Create agent** to start with that provider
+   selected. You can also start from **Agents → + Add** or use **Make a copy**
+   on a shared agent to create your own private version.
+3. Give the agent a name. Select the avatar beside it to choose a picture.
+   Search the provider's models or enter a model ID. You can set
+   **Reasoning effort** and, where supported, **Service tier** here.
+   Add instructions if needed, check the approval mode and choose **Create agent**.
+
+**Tools & access** controls what the agent can use. **Advanced** includes
+model parameters, history, limits, retries and guardrails. Both sections
+can stay closed. Workbench runs have no turn limit by default. To set one,
+enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
+Leave it blank or enter `0` to remove the limit.
 
 That is enough to talk. **New** (the sidebar's + button) opens an empty
 composer; pick the agent, type, and your first message makes the session
@@ -130,7 +140,7 @@ every write pauses for you (reads run freely; **Always ask** pauses those
 too). A command's card offers more: approve this call, trust this exact
 command for the session, or trust every command. **Reject** can carry a
 reason, which the model reads as that call's result. Under **Never ask**,
-only the tools named under **Advanced → Also ask for these tools** pause. With the card focused (Tab reaches it),
+only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
 `y` approves this call and `n` opens the reason box; a turn waiting on a
 decision offers no fork or regenerate until it is made. A session waiting on you is marked in the
 sidebar of every tab and counted in the page title; the account menu's
