@@ -1,14 +1,17 @@
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ActionList, Button, Dialog, Flash, FormControl, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
 import { Blankslate, type Column } from '@primer/react/experimental';
-import { KeyIcon, PersonIcon, XIcon } from '@primer/octicons-react';
+import { KeyIcon, XIcon } from '@primer/octicons-react';
 
+import { AppearanceSection } from '@/features/settings/AppearanceSection';
+import { ToggleRow } from '@/components/ToggleRow';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { ListTable, RowMenu, actionsColumn } from '@/components/ListTable';
 import { LoadError } from '@/components/LoadError';
 import { api, authConfig, type ApiSchemas, type AuthConfig } from '@/lib/api';
 import { useApi, useCopy } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
+import { useDesktopNotifications } from '@/lib/useDesktopNotifications';
 import { formatTime } from '@/lib/time';
 import { parseOptionalPositive } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
@@ -16,21 +19,19 @@ import { toast } from '@/lib/toast';
 type PatView = ApiSchemas['protocol.PatView'];
 type PatRow = Omit<PatView, 'id'> & { id: string };
 
-// AccountPanel: who is signed in and, in OAuth mode, personal access tokens;
-// token mode has no PAT section (the server refuses it there). Signing out
-// lives in the sidebar's account menu.
+// Personal preferences belong to the browser. Only OAuth accounts have PATs.
 export function AccountPanel() {
   const { data: cfg, error, reload } = useApi<AuthConfig>(authConfig, [], 'auth:config');
   const { me, error: meError } = useMe();
+  const notifications = useDesktopNotifications();
 
   return (
-    <Stack gap="spacious">
+    <Stack gap="spacious" className="settings-form">
       <Stack gap="normal">
         <PageHeader>
           <PageHeader.TitleArea>
-            <PageHeader.Title>Account</PageHeader.Title>
+            <PageHeader.Title>Preferences</PageHeader.Title>
           </PageHeader.TitleArea>
-          <PageHeader.Description>The account this browser is signed in as.</PageHeader.Description>
         </PageHeader>
         {error ? <LoadError what="account details" error={error} onRetry={reload} /> : null}
         {meError ? <Flash variant="danger">Failed to load who is signed in.</Flash> : null}
@@ -39,23 +40,28 @@ export function AccountPanel() {
             <UserAvatar user={me} size={40} />
             <div className="account-profile-text">
               <span className="account-name">{displayName(me)}</span>
-              <span className="account-muted">{me.email}</span>
+              <span className="account-muted">
+                {me.email}{cfg?.mode === 'token' && (me.email ? ' · Token mode' : 'Token mode')}
+              </span>
             </div>
             <Label variant={me.role === 'admin' ? 'accent' : 'secondary'}>{me.role}</Label>
           </div>
         ) : null}
       </Stack>
-      {cfg?.mode === 'oauth' ? <PatSection /> : cfg ? (
-        <Blankslate border>
-          <Blankslate.Visual><PersonIcon size={24} /></Blankslate.Visual>
-          <Blankslate.Heading>Token mode</Blankslate.Heading>
-          <Blankslate.Description>
-            This server authenticates with its single static token. Per-user
-            accounts and personal access tokens come with OAuth mode
-            (<code>--auth oauth</code>).
-          </Blankslate.Description>
-        </Blankslate>
-      ) : null}
+      <Stack gap="normal">
+        <PageHeader>
+          <PageHeader.TitleArea variant="medium">
+            <PageHeader.Title as="h3">This browser</PageHeader.Title>
+          </PageHeader.TitleArea>
+        </PageHeader>
+        <div className="browser-preferences">
+          <AppearanceSection />
+          <ToggleRow label="Desktop notifications" checked={notifications.enabled}
+            description={notifications.blocked || 'Notify me when a session fails or needs approval while this tab is in the background.'}
+            disabled={!!notifications.blocked} onChange={notifications.setEnabled} />
+        </div>
+      </Stack>
+      {cfg?.mode === 'oauth' && <PatSection />}
     </Stack>
   );
 }

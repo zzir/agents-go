@@ -44,18 +44,17 @@ import { type Hub, isIMTab, readHash, writeHash, consumeAuthFragment, restoreRet
 import { frameTooLarge } from '@/lib/messageSize';
 import { installExternalLinkOpener } from '@/lib/externalLinks';
 
-// The settings hub's tabs: the person's own, then what a run is built from,
-// the admin entries last — invariant 61. Workflows are authored in the sidebar's hub.
+// Keep the URL keys stable for saved links and the composer's shortcuts.
 const SETTINGS_TABS: DialogTab[] = [
-  { key: 'account',    label: 'Account',     icon: PersonIcon,      load: () => import('@/features/account/AccountPanel') },
-  { key: 'general',    label: 'General',     icon: GearIcon,        load: () => import('@/features/settings/SettingsPanel') },
-  { key: 'providers',  label: 'Providers',   icon: CpuIcon,         load: () => import('@/features/providers/ProviderPanel'), scoped: true, dividerBefore: true },
+  { key: 'account',    label: 'Preferences', icon: PersonIcon,      load: () => import('@/features/account/AccountPanel') },
   { key: 'agents',     label: 'Agents',      icon: DependabotIcon,  load: () => import('@/features/agents/AgentConfigPanel'), scoped: true },
-  { key: 'mcp',        label: 'MCP servers', icon: McpIcon,         load: () => import('@/features/mcp/McpServerPanel'), scoped: true },
-  { key: 'skills',     label: 'Skills',      icon: SparkleIcon,     load: () => import('@/features/skills/SkillsPanel'), scoped: true },
-  { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel') },
-  { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel'), scoped: true },
-  { key: 'guardrails', label: 'Guardrails',  icon: ShieldCheckIcon, load: () => import('@/features/guardrails/GuardrailPanel') },
+  { key: 'providers',  label: 'Providers',   icon: CpuIcon,         load: () => import('@/features/providers/ProviderPanel'), scoped: true },
+  { key: 'mcp',        label: 'MCP servers', icon: McpIcon,         load: () => import('@/features/mcp/McpServerPanel'), scoped: true, group: 'resources' },
+  { key: 'skills',     label: 'Skills',      icon: SparkleIcon,     load: () => import('@/features/skills/SkillsPanel'), scoped: true, group: 'resources' },
+  { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel'), group: 'resources' },
+  { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel'), scoped: true, group: 'resources' },
+  { key: 'guardrails', label: 'Guardrails',  icon: ShieldCheckIcon, load: () => import('@/features/guardrails/GuardrailPanel'), group: 'resources' },
+  { key: 'general',    label: 'Site settings', icon: GearIcon,      load: () => import('@/features/settings/SettingsPanel'), group: 'site' },
 ];
 
 // Administration: people, then what members own, then the record of it all.

@@ -8,8 +8,8 @@ boundary ([workbench invariants 56–58](../explanation/workbench-invariants.md)
 
 Two switches gate it, both off by default:
 
-1. **Attachment storage** (Settings → General → Attachment storage): an
-   S3-compatible bucket the image bytes live in. Without it the upload
+1. Under **Settings → Administration → Site settings → Image uploads**,
+   configure an S3-compatible bucket for image storage. Without it the upload
    endpoint answers 503 and the composer shows no image affordances.
 2. **Vision** per agent (agent editor → Behavior): the claim that this
    agent's model accepts image input. A run carrying images on an agent

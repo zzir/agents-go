@@ -106,8 +106,8 @@ owns from outside the server:
   server can reach an internal network.
 - **Credentials are plaintext at rest without a key.** Set `AGENTS_SECRET_KEY`
   (or `--secret-key-file`) to seal provider keys and OAuth tokens; without it
-  they are stored in the clear and the server warns once at startup. Settings →
-  General shows whether they are sealed.
+  they are stored in the clear and the server warns once at startup.
+  **Settings → Administration → Site settings** shows whether they are sealed.
 - **Image attachments are world-readable by URL** — the bucket is public-read
   by design (decisions §5.42), the only protection an unguessable key.
 - **A shared sandbox is a shared shell.** Every member who can pick one

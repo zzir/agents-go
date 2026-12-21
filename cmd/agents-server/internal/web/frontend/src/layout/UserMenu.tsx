@@ -3,9 +3,8 @@ import { ActionList, AnchoredOverlay, FocusKeys, SegmentedControl } from '@prime
 import { BellIcon, BellSlashIcon, DeviceDesktopIcon, GearIcon, MoonIcon, SignOutIcon, SunIcon, SyncIcon } from '@primer/octicons-react';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { logout } from '@/lib/api';
-import { loadNotifyPref, notifyUnavailable, saveNotifyPref } from '@/lib/attention';
+import { useDesktopNotifications } from '@/lib/useDesktopNotifications';
 import { useMe } from '@/lib/me';
-import { toast } from '@/lib/toast';
 import { useTheme } from '@/theme/ThemeProvider';
 import './user-menu.css';
 
@@ -30,24 +29,7 @@ export function UserMenu({ onSettingsOpen, compact, align = 'start' }: UserMenuP
   const { me: user, loading, error, reload } = useMe();
   const { preference, setPreference } = useTheme();
   const [open, setOpen] = useState(false);
-  // Desktop notifications are this browser's preference, asked for here: the
-  // browser's own permission prompt opens only on the person's click.
-  const [notify, setNotify] = useState(loadNotifyPref);
-  const notifyBlocked = notifyUnavailable();
-  const toggleNotify = async () => {
-    if (notify) {
-      saveNotifyPref(false);
-      setNotify(false);
-      return;
-    }
-    const granted = Notification.permission === 'granted' || await Notification.requestPermission() === 'granted';
-    if (!granted) {
-      toast.info('Notifications are blocked for this site — allow them in the browser to turn this on');
-      return;
-    }
-    saveNotifyPref(true);
-    setNotify(true);
-  };
+  const { enabled: notify, blocked: notifyBlocked, setEnabled: setNotify } = useDesktopNotifications();
   return (
     <AnchoredOverlay
       open={open}
@@ -83,7 +65,7 @@ export function UserMenu({ onSettingsOpen, compact, align = 'start' }: UserMenuP
           <ActionList.LeadingVisual><GearIcon /></ActionList.LeadingVisual>
           Settings
         </ActionList.Item>
-        <ActionList.Item disabled={!!notifyBlocked} onSelect={() => { setOpen(false); void toggleNotify(); }}>
+        <ActionList.Item disabled={!!notifyBlocked} onSelect={() => { setOpen(false); void setNotify(!notify); }}>
           <ActionList.LeadingVisual>{notify ? <BellIcon /> : <BellSlashIcon />}</ActionList.LeadingVisual>
           {notify ? 'Notifications on' : 'Desktop notifications'}
           {notifyBlocked && <ActionList.Description variant="block">{notifyBlocked}</ActionList.Description>}

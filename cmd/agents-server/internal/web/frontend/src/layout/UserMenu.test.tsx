@@ -2,6 +2,7 @@
 import { act, Children, isValidElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadNotifyPref, saveNotifyPref } from '@/lib/attention';
 import { MeContext } from '@/lib/me';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { UserMenu } from './UserMenu';
@@ -80,5 +81,33 @@ describe('UserMenu', () => {
     act(() => anchor.click());
     expect(action('Notifications on')).toBeDefined();
     expect(action('Sign out')).toBeDefined();
+  });
+
+  it('asks only on demand and stays off when the browser denies permission', async () => {
+    const requestPermission = vi.fn(async () => 'denied');
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+    const anchor = mount();
+    act(() => anchor.click());
+    expect(requestPermission).not.toHaveBeenCalled();
+    await act(async () => action('Desktop notifications').click());
+    expect(requestPermission).toHaveBeenCalledOnce();
+    expect(loadNotifyPref()).toBe(false);
+    act(() => anchor.click());
+    expect(action('Desktop notifications')).toBeDefined();
+  });
+
+  it('tracks changes made in Preferences and in another tab while the menu is open', () => {
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    const anchor = mount();
+    act(() => anchor.click());
+    act(() => saveNotifyPref(true));
+    expect(action('Notifications on')).toBeDefined();
+    act(() => {
+      localStorage.removeItem('attention.notify');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'attention.notify' }));
+    });
+    expect(action('Desktop notifications')).toBeDefined();
   });
 });

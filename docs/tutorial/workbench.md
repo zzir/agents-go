@@ -113,7 +113,7 @@ talks, calls MCP servers and hands off. What it cannot do is touch files or
 run commands: that needs a working tree, and a working tree lives on a
 sandbox. This chapter and the ones after it are optional.
 
-1. **Settings → Sandboxes** → **+ Add**: type `docker` with this machine's daemon
+1. **Settings → Resources → Sandboxes** → **+ Add**: type `docker` with this machine's daemon
    (leave the host empty) or a remote one over SSH, an image, and — if you
    like — a **prompt** describing the machine. It starts empty; **Insert
    working agreement** drops in a starting point (read `AGENTS.md` first,
@@ -143,21 +143,23 @@ service), and stops or rebuilds the container.
 
 ## The rest of the hub
 
-Each panel in Settings is a thing you can add: **MCP servers** (streamable
-HTTP, with OAuth), **Skills** (`SKILL.md` documents, imported from a GitHub
-repository or written here), **Memory**, **Guardrails**, and **General**.
-In the account menu, choose **Light**, **Dark** or **System** under **Theme**.
-**General → Appearance** also lets you choose the theme for each mode and
-enable high contrast in this browser. **General** holds the runtime settings
-(a system prompt, trace retention, the caps, the attachment bucket that
-turns on [image input](../howto/attachments.md)). Your
-**Account** panel holds your profile and personal access tokens.
+On narrow screens, use **All settings** to return to the directory.
 
-Running as a team (`--auth oauth`, [authentication](../howto/workbench-auth.md))
-adds two things an admin sees in the same hub: a **Mine | All** filter on the
-shared panels — Providers, Agents, MCP servers, Skills — that lists every
-member's rows for publishing and transfer, and, after a divider, the admin
-panels: Members, Sessions, Workspaces, Workflows and Audit logs.
+- **Preferences** shows your profile and, in OAuth mode, personal access tokens.
+  Pick a theme for each mode, enable high contrast or switch on desktop
+  notifications for this browser. The account menu also has quick controls
+  for theme and notifications.
+- **Resources** holds **MCP servers**, **Skills**, **Sandboxes**, **Memory**
+  and **Guardrails**. You can import skills from a GitHub repository or write
+  a `SKILL.md` document here.
+- **Administration → Site settings** groups shared instructions, privacy and
+  tracing, run limits and [image uploads](../howto/attachments.md). Members can
+  review the active policies directly under **Site settings**.
+
+In [team mode](../howto/workbench-auth.md), admins can switch between
+**Mine** and **All** on shared resource lists to manage other members' rows.
+**Administration** also contains Members, Sessions, Workspaces, Workflows
+and Audit logs.
 
 ## Automate it
 

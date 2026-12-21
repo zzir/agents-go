@@ -28,9 +28,12 @@ export function attentionMessage(name: string, prev: SessionStatus | undefined, 
 }
 
 const NOTIFY_KEY = 'attention.notify';
+const notifyListeners = new Set<() => void>();
+let inMemoryPref: boolean | undefined;
 
 /** Whether the person asked for desktop notifications in this browser. */
 export function loadNotifyPref(): boolean {
+  if (inMemoryPref !== undefined) return inMemoryPref;
   try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch { return false; }
 }
 
@@ -38,7 +41,23 @@ export function saveNotifyPref(on: boolean): void {
   try {
     if (on) localStorage.setItem(NOTIFY_KEY, '1');
     else localStorage.removeItem(NOTIFY_KEY);
-  } catch { /* a browser that refuses storage keeps the preference for the page */ }
+    inMemoryPref = undefined;
+  } catch { inMemoryPref = on; }
+  for (const listener of notifyListeners) listener();
+}
+
+// A storage event reaches other tabs. The menu and Preferences can also be
+// mounted together in the same tab, where a write needs its own notification.
+export function subscribeNotifyPref(listener: () => void): () => void {
+  notifyListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === NOTIFY_KEY || event.key === null) listener();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    notifyListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 /** Why notifications cannot be offered here, or '' when they can: browsers

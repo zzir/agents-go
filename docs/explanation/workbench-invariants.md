@@ -359,8 +359,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `tx.RunInTx`, so a refused row is that row's skip; on PostgreSQL a failed
     statement otherwise aborts the whole transaction (`25P02`).
 61. **Settings is one hub; an admin's views are a toggle inside the same
-    panel, never a second dialog.** One `PanelDialog`: the person's own
-    sections, then an admin's entries after a divider. A scoped entity's tab
+    panel, never a second dialog.** One `PanelDialog` groups the person's own
+    sections, Resources and Administration. Members see Site settings directly.
+    On narrow screens the same dialog opens a directory. A scoped entity's tab
     is one list — every member's rows for an admin, "Mine | All" only narrowing,
     opening on Mine and hidden in token mode with Members (`layout/PanelDialog.tsx`);
     `?settings=<tab>` on the view's own URL opens it: pushed on open, so Back closes it and a reload reopens it over the same view.
@@ -536,7 +537,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     reads it from there, and a reset carries it along. The write is best
     effort: a failure is logged and the call succeeds — decisions §5.82.
 92. **The theme is the browser's choice, never a server setting.** Light, dark or
-    system is one state behind the account menu and General → Appearance, where the
+    system is one state behind the account menu and Preferences → This browser, where the
     seven themes are one row (`AppearanceSection.tsx`): a fixed mode follows the swatch
     clicked, system keeps a pick per group, high contrast is a switch over both; all in
     localStorage, outside the read-only fieldset, applied on click. `<html>` alone carries Primer's three

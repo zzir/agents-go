@@ -1,17 +1,19 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
-import { Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, useConfirm } from '@primer/react';
+import { Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
 import { SecretInput } from '@/components/SecretInput';
 import { ToggleRow } from '@/components/ToggleRow';
-import { AppearanceSection } from '@/features/settings/AppearanceSection';
+import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
 import { api } from '@/lib/api';
+import type { AttachmentConfig } from '@/lib/attachments';
 import { SECRET_MASK } from '@/lib/binding';
 import { useApi } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { UNSEALED_TEXT, useServerInfo } from '@/features/settings/serverInfo';
 import './settings.css';
+import './site-settings.css';
 
 // A stored row. `unknown` marks a key the server's registry no longer defines
 // — listed so it can be deleted, since nothing else would ever show it.
@@ -32,13 +34,76 @@ interface SettingDef {
 }
 
 const GROUP_TITLES: Record<string, string> = {
-  im: 'Site-wide IM settings',
-  prompt: 'Prompt',
-  tracing: 'Tracing',
-  logging: 'Logging',
-  limits: 'Limits',
-  storage: 'Attachment storage',
+  prompt: 'Shared instructions',
+  tracing: 'Privacy and tracing',
+  limits: 'Run limits',
 };
+
+// The summary and a member's policy list both describe saved values. Keep an
+// empty field distinct from zero, which explicitly disables several timers.
+function effectiveValue(def: SettingDef, stored: string): string {
+  const value = stored.trim() || def.default || '';
+  if (def.kind === 'bool') return boolOf(def, stored) ? 'On' : 'Off';
+  if (def.kind === 'int') return String(Number(/^[+-]?\d+$/.test(value) ? value : def.default || 0));
+  if (def.kind === 'secret') return value ? 'Configured' : 'Not configured';
+  return value;
+}
+
+function duration(minutes: number): string {
+  return minutes % 60 === 0 ? `${minutes / 60} hr` : `${minutes} min`;
+}
+
+function groupSummary(group: string, values: Record<string, string>): ReactNode {
+  switch (group) {
+    case 'prompt':
+      return values.system_prompt ? 'Applied unless an agent opts out' : 'No shared instructions';
+    case 'tracing': {
+      const days = Number(values.trace_retention_days);
+      const payload = Number(values.trace_payload_retention_days);
+      return <>
+        {values.trace_include_sensitive_data === 'On' ? 'New traces include prompts, replies and tool arguments' : 'New traces show timing and usage only'}
+        {' · '}{days ? `${days} day${days === 1 ? '' : 's'}` : 'Kept indefinitely'}
+        {payload > 0 && ` · Payloads cleared after ${payload} idle day${payload === 1 ? '' : 's'}`}
+        {values.log_sensitive_data === 'On' && <> <Label variant="attention">Sensitive debug logs on</Label></>}
+      </>;
+    }
+    case 'limits': {
+      const timeout = Number(values.approval_ttl_minutes);
+      const idle = Number(values.sandbox_idle_minutes);
+      return [
+        timeout ? `Approval timeout ${duration(timeout)}` : 'No approval timeout',
+        `${values.max_tasks_per_session} task${values.max_tasks_per_session === '1' ? '' : 's'} per session`,
+        idle ? `Idle stop after ${duration(idle)}` : 'Idle stop off',
+      ].join(' · ');
+    }
+    default:
+      return null;
+  }
+}
+
+const ZERO_LABELS: Record<string, string> = {
+  trace_retention_days: 'Kept indefinitely',
+  trace_payload_retention_days: 'Same as traces',
+  approval_ttl_minutes: 'No timeout',
+  task_session_retention_days: 'Kept indefinitely',
+  sandbox_idle_minutes: 'Off',
+};
+
+function PolicyList({ defs, values }: { defs: SettingDef[]; values: Record<string, string> }) {
+  return (
+    <dl className="site-policies">
+      {defs.map(def => {
+        const value = values[def.key];
+        return (
+          <div key={def.key} className={def.kind === 'text' ? 'site-policy-text' : undefined}>
+            <dt>{def.label}</dt>
+            <dd>{value === '0' ? ZERO_LABELS[def.key] ?? value : value || 'Not set'}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
 
 export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = {}) {
   const readOnly = useReadOnly();
@@ -87,65 +152,68 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
     }
   };
 
-  const unknown = (settings || []).filter(s => s.unknown);
-  // Group headers come from the def order the server serves, not a table here.
-  const groups: { name: string; defs: SettingDef[] }[] = [];
-  for (const def of defs || []) {
-    if ((def.group === 'im') !== !!imOnly) continue;
-    if (imOnly && (def.key === 'im_pause_proactive') !== (imOnly === 'scheduled')) continue;
-    const last = groups[groups.length - 1];
-    if (last && last.name === def.group) last.defs.push(def);
-    else groups.push({ name: def.group, defs: [def] });
+  const errors = <>
+    {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
+    {settingsError && <LoadError what="settings" error={settingsError} onRetry={reload} />}
+  </>;
+  const rows = (definitions: SettingDef[]) => (
+    <Stack gap={imOnly ? 'spacious' : 'normal'}>
+      {definitions.map(def => (
+        <SettingRow key={def.key} def={def} value={getValue(def.key)}
+          saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
+      ))}
+    </Stack>
+  );
+  if (imOnly) {
+    const im = (defs || []).filter(d => d.group === 'im' && (d.key === 'im_pause_proactive') === (imOnly === 'scheduled'));
+    return (
+      <Stack gap="spacious">
+        {errors}
+        <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form settings-form">
+          <div className="form-group">{rows(im)}</div>
+        </fieldset>
+      </Stack>
+    );
   }
 
+  // Preserve registry order and newly registered fields, bringing debug
+  // logging together with the separate trace capture policy.
+  const groups = new Map<string, SettingDef[]>();
+  for (const def of defs || []) {
+    if (def.group === 'im') continue;
+    const name = def.group === 'logging' ? 'tracing' : def.group;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name)!.push(def);
+  }
+  const unknown = (settings || []).filter(s => s.unknown);
   return (
-    <Stack gap="spacious">
-      {!imOnly && <>
-        <PageHeader>
-          <PageHeader.TitleArea>
-            <PageHeader.Title>General</PageHeader.Title>
-          </PageHeader.TitleArea>
-          <PageHeader.Description>This browser&apos;s appearance, then settings that apply to all agents.</PageHeader.Description>
-        </PageHeader>
-        <AppearanceSection />
-      </>}
-      {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
-      {settingsError && <LoadError what="settings" error={settingsError} onRetry={reload} />}
-      {/* A member sees the values and can change none: one fieldset over
-          the rows disables every input and the Save each would show. */}
-      <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form settings-form">
-      {groups.map(g => (
-        <div key={g.name} className="form-group">
-          {!imOnly && <PageHeader>
-            <PageHeader.TitleArea>
-              <PageHeader.Title as="h3">{GROUP_TITLES[g.name] || g.name}</PageHeader.Title>
-            </PageHeader.TitleArea>
-            {g.name === 'storage' && (
-              <PageHeader.Description>Saved as one group — the fields below store together on Save, not one at a time.</PageHeader.Description>
-            )}
-          </PageHeader>}
-          {g.name === 'storage' ? (
-            <div className="settings-card">
-              <StorageForm defs={g.defs} getValue={getValue} onSaved={reload} />
-            </div>
-          ) : (
-            <Stack gap="spacious">
-              {g.defs.map(def => (
-                <SettingRow
-                  key={def.key}
-                  def={def}
-                  value={getValue(def.key)}
-                  saving={saving[def.key]}
-                  onSave={v => handleSave(def.key, v)}
-                />
-              ))}
-            </Stack>
-          )}
-        </div>
-      ))}
-      </fieldset>
-      {!imOnly && unknown.length > 0 && <UnknownSection rows={unknown} onDelete={readOnly ? null : handleDelete} />}
-      {!imOnly && <ServerSection />}
+    <Stack gap="normal" className="settings-form">
+      <PageHeader>
+        <PageHeader.TitleArea>
+          <PageHeader.Title>Site settings</PageHeader.Title>
+        </PageHeader.TitleArea>
+        <PageHeader.Description>
+          {readOnly ? 'Admins manage these policies for everyone on this server.' : 'Changes apply to everyone on this server.'}
+        </PageHeader.Description>
+      </PageHeader>
+      {errors}
+      {settings && <div className="settings-groups">
+        {[...groups].map(([name, fields]) => {
+          if (name === 'storage') {
+            return <StorageGroup key={name} defs={fields} getValue={getValue} onSaved={reload} disabled={!!settingsError} />;
+          }
+          const values = Object.fromEntries(fields.map(d => [d.key, effectiveValue(d, getValue(d.key))]));
+          return (
+            <SettingsGroup key={name} title={GROUP_TITLES[name] || name} summary={groupSummary(name, values)}>
+              {readOnly ? <PolicyList defs={fields} values={values} /> : (
+                <fieldset className="readonly-form" disabled={!!settingsError}>{rows(fields)}</fieldset>
+              )}
+            </SettingsGroup>
+          );
+        })}
+      </div>}
+      <ServerSection />
+      {unknown.length > 0 && <UnknownSection rows={unknown} onDelete={readOnly ? null : handleDelete} />}
     </Stack>
   );
 }
@@ -193,7 +261,12 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
 
 // Unset reads as the registered default (Reader.Bool): the switch shows the
 // default side until a value is stored.
-const boolOf = (def: SettingDef, draft: string) => (draft || def.default) === 'true';
+function boolOf(def: SettingDef, draft: string) {
+  const value = draft.trim();
+  if (/^(1|t|true)$/i.test(value)) return true;
+  if (/^(0|f|false)$/i.test(value)) return false;
+  return def.default === 'true';
+}
 
 // The default goes in the caption, not a placeholder: it is what the server
 // applies when the box is empty. A switch needs none; it shows the default side.
@@ -264,7 +337,38 @@ const STORAGE_FIELDS: Record<string, string> = {
   s3_path_style: 'path_style',
 };
 
-function StorageForm({ defs, getValue, onSaved }: { defs: SettingDef[]; getValue: (key: string) => string; onSaved: () => void }) {
+interface StorageProps {
+  defs: SettingDef[];
+  getValue: (key: string) => string;
+  onSaved: () => void;
+}
+
+// The server withholds the storage keys from members. Ask for the capability
+// itself, including after a save, instead of inferring it from the fields.
+function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps & { disabled: boolean }) {
+  const readOnly = useReadOnly();
+  const { data, error, reload } = useApi(() => api.attachments.config() as Promise<AttachmentConfig>);
+  const status = error ? 'Status unavailable' : !data ? 'Checking…' :
+    data.enabled ? 'Available to agents that accept images' : 'Not configured';
+  return (
+    <SettingsGroup title="Image uploads" summary={status}>
+      {error && <LoadError what="image upload status" error={error} onRetry={reload} />}
+      {readOnly ? (
+        <div className="settings-card-note">
+          {data?.enabled
+            ? 'Anyone with a link to an uploaded image can view it.'
+            : 'Image uploads require storage configured by an admin and an agent that accepts images.'}
+        </div>
+      ) : (
+        <fieldset className="readonly-form" disabled={disabled}>
+          <StorageForm defs={defs} getValue={getValue} onSaved={() => { onSaved(); void reload(); }} />
+        </fieldset>
+      )}
+    </SettingsGroup>
+  );
+}
+
+function StorageForm({ defs, getValue, onSaved }: StorageProps) {
   const confirm = useConfirm();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
@@ -322,7 +426,8 @@ function StorageForm({ defs, getValue, onSaved }: { defs: SettingDef[]; getValue
 
   return (
     <UnsavedForm dirty={changed}>
-    <Stack gap="spacious">
+    <Stack gap="normal">
+      <div className="settings-card-note">Anyone with an image link can view it. Test checks bucket access. Save verifies the bucket and saves all attachment storage fields together.</div>
       {defs.map(def => def.kind === 'bool' ? (
         <ToggleRow key={def.key} label={def.label} description={def.description}
           checked={boolOf(def, draft[def.key] ?? '')} onChange={on => setDraft(prev => ({ ...prev, [def.key]: String(on) }))} />
@@ -343,7 +448,6 @@ function StorageForm({ defs, getValue, onSaved }: { defs: SettingDef[]; getValue
         <Button variant="danger" size="small" onClick={clear} disabled={busy !== null}>
           {busy === 'clear' ? 'Clearing…' : 'Clear'}
         </Button>
-        <span className="settings-card-note">Save writes every field above at once; Test probes the bucket without saving.</span>
       </Stack>
     </Stack>
     </UnsavedForm>
@@ -371,11 +475,9 @@ function UnknownSection({ rows, onDelete }: { rows: Setting[]; onDelete: ((key: 
               </div>
               <div className="resource-row-sub">{r.value}</div>
             </div>
-            {onDelete && (
-              <div className="resource-row-actions">
-                <Button onClick={() => onDelete(r.key)} size="small" variant="danger">Delete</Button>
-              </div>
-            )}
+            {onDelete && <div className="resource-row-actions">
+              <Button onClick={() => onDelete(r.key)} size="small" variant="danger">Delete</Button>
+            </div>}
           </div>
         ))}
       </div>
@@ -383,45 +485,22 @@ function UnknownSection({ rows, onDelete }: { rows: Setting[]; onDelete: ((key: 
   );
 }
 
-function ServerRow({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
-  return (
-    <div className="Box-row">
-      <div className="resource-row-main">
-        <div className="resource-row-head">
-          <span className="resource-row-title">{label}</span>
-        </div>
-        <div className="resource-row-sub" style={mono ? { fontFamily: 'var(--fontStack-monospace)' } : undefined}>{children}</div>
-      </div>
-    </div>
-  );
-}
-
-// The facts in force at start-up. Not editable — but a rule you cannot see is
-// one you can only meet as an unexplained refusal.
+// Keep server facts and the credential warning visible with all groups closed.
 function ServerSection() {
-  const { data: info } = useServerInfo();
+  const { data: info, error, reload } = useServerInfo();
+  if (error) return <LoadError what="server information" error={error} onRetry={reload} />;
   if (!info) return null;
   const sealed = info.credentials_sealed;
   return (
-    <div className="form-group">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h3">Server</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>Set on the command line at start-up. Restart to change.</PageHeader.Description>
-      </PageHeader>
-      <div className="Box">
-        <ServerRow label="Version" mono>{info.version}</ServerRow>
-        <ServerRow label="Timezone" mono>{info.timezone || '—'}</ServerRow>
-        <ServerRow label="Credentials at rest">
-          {sealed === false
-            ? <><Label variant="attention">unsealed</Label> {UNSEALED_TEXT.replace(/^Credentials at rest: unsealed — /, '')}</>
-            : sealed
-              ? <><Label variant="success">sealed</Label> Stored credentials are encrypted with the server&apos;s secret key.</>
-              : '—'}
-        </ServerRow>
+    <Stack gap="condensed">
+      {sealed === false && <Flash variant="warning">{UNSEALED_TEXT}</Flash>}
+      <div className="settings-card-note site-server">
+        <strong>Server</strong>
+        <span>Version {info.version}</span>
+        <span>Timezone {info.timezone || '—'}</span>
+        {sealed && <Label variant="success">Credentials encrypted at rest</Label>}
       </div>
-    </div>
+    </Stack>
   );
 }
 

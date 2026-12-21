@@ -38,7 +38,6 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/react/experimental', () => ({ Blankslate: () => null }));
-vi.mock('@/features/settings/AppearanceSection', () => ({ AppearanceSection: () => null }));
 vi.mock('@/features/settings/serverInfo', () => ({ useServerInfo: () => ({ data: null }) }));
 vi.mock('@/components/AgentAvatar', () => ({ AgentAvatar: () => null }));
 vi.mock('@/components/AgentPicker', () => ({ AgentPicker: () => null, ScopeHint: () => null, collidingNames: () => new Set() }));
@@ -243,7 +242,7 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Scheduled approvals');
   });
 
-  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from General', async () => {
+  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from Site settings', async () => {
     expect(host.textContent).toContain('Slack relay limit');
     expect(host.textContent).not.toContain('Ordinary setting');
     const relay = host.querySelector<HTMLInputElement>('input[type=number]')!;

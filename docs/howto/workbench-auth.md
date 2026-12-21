@@ -139,10 +139,10 @@ enforced at `handler/authz.go` ([invariant 42](../explanation/workbench-invarian
 
 The operator's side of it — one team, one trust boundary, a shared sandbox
 being a shared shell — is [deploying: trust boundary](workbench-deploy.md#trust-boundary).
-The UI hides nothing the server would allow: Settings is one hub, an admin's
-views a **Mine | All** filter inside the same panels plus the admin panels
-after a divider ([invariant 61](../explanation/workbench-invariants.md); the
-walk-through is [the tutorial](../tutorial/workbench.md#the-rest-of-the-hub)).
+In Settings, admins can switch between **Mine** and **All** in the shared
+panels and open team controls under **Administration**. See
+[invariant 61](../explanation/workbench-invariants.md) and
+[the tutorial](../tutorial/workbench.md#the-rest-of-the-hub).
 
 **Switching auth modes keeps the data and changes who can reach it.** Every
 session made in token mode belongs to the local account, which OAuth mode

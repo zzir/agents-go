@@ -1,6 +1,6 @@
 # Organizing memory files
 
-Open **Settings → Memory**. Choose Personal for facts specific to you,
+Open **Settings → Resources → Memory**. Choose Personal for facts specific to you,
 an agent for facts shared by everyone using it, or Global for site-wide
 guidance. Your permissions determine which files you can change.
 

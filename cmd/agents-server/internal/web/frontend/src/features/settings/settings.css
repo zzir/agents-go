@@ -1,12 +1,3 @@
-/* Attachment storage is one form with its own Save — a bordered card sets it
-   apart from the click-to-store rows above it. */
-.settings-card {
-  padding: var(--base-size-16);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-default);
-}
-
 .settings-card-note {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
@@ -17,9 +8,22 @@
   margin-top: var(--base-size-8);
 }
 
-/* Appearance: bordered rows like the switch rows. The mode's control sits on
-   the right; the seven swatches are one line (light, a divider, dark), each
-   painted by its own theme's tokens, the one on screen named under them. */
+.browser-preferences {
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+
+.browser-preferences > .toggle-row {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.browser-preferences > * + :is(.theme-row, .toggle-row) {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+/* A swatch is painted by its own theme's tokens. */
 .theme-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -27,13 +31,6 @@
   column-gap: var(--base-size-16);
   row-gap: var(--base-size-4);
   padding: var(--base-size-12) var(--base-size-16);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-default);
-}
-
-.theme-row-main {
-  min-width: 0;
 }
 
 .theme-row-title {
@@ -81,7 +78,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .theme-swatches {
-    gap: var(--base-size-8);
+    gap: clamp(5px, 2vw, var(--base-size-8));
+  }
+}
+
+@media (max-width: 380px) {
+  .theme-swatches .theme-swatch {
+    width: 26px;
+    height: 26px;
   }
 }
 

@@ -554,17 +554,19 @@ a:hover {
     overflow: hidden;
 }
 
-/* The nav holds one word per row: a share of the dialog, between a width
-   that fits the longest label and GitHub's settings sidebar. */
+/* Leave room for indented labels inside Primer's sub-navigation. */
 .settings-nav {
-    width: clamp(200px, 18%, 272px);
+    width: clamp(216px, 18%, 272px);
     flex-shrink: 0;
     border-right: 1px solid var(--borderColor-muted);
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
-.settings-nav a[aria-current="page"] [data-component="ActionList.Item.Label"] {
-    font-weight: var(--base-text-weight-normal);
+.settings-nav-group {
+    font-size: var(--base-text-size-xs);
+    font-weight: var(--base-text-weight-semibold);
+    color: var(--fgColor-muted);
 }
 
 /* Hosts the kept-alive panels: the active one fills it, the rest are
@@ -584,11 +586,14 @@ a:hover {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     padding: var(--base-size-24) 0;
 }
 
-.settings-panel[hidden] {
+.settings-panel[hidden],
+.settings-nav[hidden],
+.settings-content[hidden] {
     display: none;
 }
 
@@ -630,36 +635,34 @@ a:hover {
     overflow: hidden;
 }
 
-/* Narrow (the dialog is fullscreen): the nav is a scrollable strip of tabs
-   above the content, one row, instead of a column beside it. */
+/* A phone shows either the directory or one panel, preserving both scroll positions. */
 @media (max-width: 767px) {
     .settings-layout {
         flex-direction: column;
     }
 
     .settings-nav {
-        width: auto;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
         border-right: none;
+    }
+
+    .settings-back {
+        padding: var(--base-size-4) var(--base-size-8);
         border-bottom: 1px solid var(--borderColor-muted);
-        overflow-x: auto;
-        overflow-y: hidden;
     }
 
-    .settings-nav ul {
-        display: flex;
-        flex-wrap: nowrap;
-        width: max-content;
+    .settings-panel {
+        padding-block: var(--base-size-16);
     }
 
-    .settings-nav li {
-        flex-shrink: 0;
+    .settings-panel > *,
+    .settings-panel:has(.settings-form) > * {
+        margin-inline: var(--base-size-16);
     }
-
-    /* The divider between shared and personal sections, turned on its side. */
-    .settings-nav li[data-component="ActionList.Divider"] {
-        width: 1px;
-        height: auto;
-        margin: var(--base-size-4) var(--base-size-4);
+    .settings-panel:has(.settings-form) > .settings-editor {
+        --editor-gutter: var(--base-size-16);
     }
 }
 
@@ -1173,6 +1176,7 @@ textarea.textarea-grow.textarea-rows-4 {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .user-avatar {
   display: inline-flex;
