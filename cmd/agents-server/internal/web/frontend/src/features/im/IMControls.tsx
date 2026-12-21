@@ -1,12 +1,11 @@
-import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, CounterLabel, Flash, IconButton, Label, PageHeader, Select, Stack } from '@primer/react';
-import { Blankslate } from '@primer/react/experimental';
-import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon, type Icon } from '@primer/octicons-react';
+import type { ComponentProps, ReactNode } from 'react';
+import { ActionList, ActionMenu, Button, CounterLabel, Flash, IconButton, Label, PageHeader, Select } from '@primer/react';
+import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon } from '@primer/octicons-react';
 import { FormActions } from '@/components/FormActions';
 
 export function IMSaveBar({ error, ...actions }: ComponentProps<typeof FormActions> & { error: string }) {
   return (
-    <div className="im-save-bar">
+    <div className="hub-save-bar">
       {error && <Flash variant="danger" role="alert">{error}</Flash>}
       <FormActions {...actions} />
       <span className="im-caption">Changes apply on save.</span>
@@ -27,18 +26,6 @@ export function IMMenu({ name, disabled, children }: { name: string; disabled?: 
   );
 }
 
-export function IMEmpty({ icon: Icon, title, children }: { icon: Icon; title: string; children: ReactNode }) {
-  return (
-    <div className="Box">
-      <Blankslate>
-        <Blankslate.Visual><Icon size={24} /></Blankslate.Visual>
-        <Blankslate.Heading>{title}</Blankslate.Heading>
-        <Blankslate.Description>{children}</Blankslate.Description>
-      </Blankslate>
-    </div>
-  );
-}
-
 function statusText(status: string) {
   return status === 'unknown' ? 'Verify delivery' : status === 'paused' ? 'Awaiting approval' : status[0].toUpperCase() + status.slice(1);
 }
@@ -50,36 +37,6 @@ export function IMStatusLabel({ status, children }: { status?: string; children?
     : ['unknown', 'paused'].includes(status) ? 'attention'
     : ['connecting', 'queued', 'running', 'sending'].includes(status) ? 'accent' : 'secondary';
   return <Label variant={variant}>{children || statusText(status)}</Label>;
-}
-
-// Each view owns its scroller. Keep the list mounted, including site-setting
-// drafts and any manual run request waiting for an acknowledgement.
-export function IMPages({ hidden, notice, detail, children }: {
-  hidden?: boolean; notice?: ReactNode; detail?: ReactNode; children: ReactNode;
-}) {
-  const backTo = useRef<HTMLElement | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const open = !!detail;
-  useLayoutEffect(() => {
-    if (open) panel.current?.focus();
-    else backTo.current?.focus({ preventScroll: true });
-  }, [open]);
-  return (
-    <>
-      <div className="hub-view" hidden={hidden || open} onFocus={e => {
-        if (e.currentTarget.contains(e.target)) backTo.current = e.target;
-      }}>
-        <div className="hub-content">
-          <Stack gap="normal">{!open && notice}{children}</Stack>
-        </div>
-      </div>
-      {open && <div className="hub-view" hidden={hidden} tabIndex={-1} ref={panel}>
-        <div className="hub-content">
-          <Stack gap="normal">{notice}{detail}</Stack>
-        </div>
-      </div>}
-    </>
-  );
 }
 
 // The server returns recent deliveries or one page of runs, never an

@@ -1,23 +1,19 @@
 import { useEffect, useState } from 'react';
-import { SegmentedControl } from '@primer/react';
+import { HubNav } from '@/components/HubNav';
 import { HistoryIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
 import { WorkflowPanel } from '@/features/workflows/WorkflowPanel';
 import { TriggersView } from '@/features/workflows/TriggersView';
 import { RunsView } from '@/features/workflows/RunsView';
-import { UnsavedContext } from '@/lib/unsaved';
-import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import './hub.css';
 
 // The hub's three views: what a workflow IS, what fires it on its own, and every
 // execution across sessions — authored once, then watched, which a dialog cannot host.
 export type HubTab = 'definitions' | 'triggers' | 'runs';
 
-export const HUB_TABS: HubTab[] = ['definitions', 'triggers', 'runs'];
-
 interface WorkflowsHubProps {
   tab: HubTab;
   onTabChange: (tab: HubTab) => void;
-  // The conversation the person was in: the default target of a Run… and a
+  // The conversation the person was in: the default target of a Run and a
   // new trigger.
   sessionId: string | null;
   // Moves whenever any execution does, so the Runs view follows live work.
@@ -34,43 +30,25 @@ export function WorkflowsHub({ tab, onTabChange, sessionId, tasksSig, onOpenRun 
   useEffect(() => {
     setVisited(prev => (prev.has(tab) ? prev : new Set(prev).add(tab)));
   }, [tab]);
-  // A page has no close of its own; its forms' edits guard leaving the page.
-  const { registry } = useUnsavedRegistry();
 
   return (
-    <UnsavedContext value={registry}>
-    <div className="hub">
-      <div className="chat-topbar hub-topbar">
-        <div className="chat-topbar-info">
-          <div className="chat-topbar-title" id="hub-runs-title">Workflows</div>
-        </div>
-        {/* Primer's own sizing: each segment as wide as its label. Stretching
-            them equal makes the hover fill of a short label read as a block. */}
-        <SegmentedControl aria-label="Workflows view" size="small" onChange={i => onTabChange(HUB_TABS[i] || 'definitions')}>
-          <SegmentedControl.Button selected={tab === 'definitions'} leadingIcon={WorkflowIcon}>Definitions</SegmentedControl.Button>
-          <SegmentedControl.Button selected={tab === 'triggers'} leadingIcon={ZapIcon}>Triggers</SegmentedControl.Button>
-          <SegmentedControl.Button selected={tab === 'runs'} leadingIcon={HistoryIcon}>Runs</SegmentedControl.Button>
-        </SegmentedControl>
-        <div className="chat-topbar-info" aria-hidden="true" />
-      </div>
+    <div className="hub workflow-hub">
+      <HubNav label="Workflows" active={tab} onChange={onTabChange} items={[
+        { tab: 'definitions', label: 'Definitions', icon: WorkflowIcon },
+        { tab: 'triggers', label: 'Triggers', icon: ZapIcon },
+        { tab: 'runs', label: 'Runs', icon: HistoryIcon },
+      ]} />
       <div className="hub-body">
-        {visited.has('definitions') && (
-          <div className="hub-view" hidden={tab !== 'definitions'}>
-            <div className="hub-content"><WorkflowPanel sessionId={sessionId} /></div>
-          </div>
-        )}
-        {visited.has('triggers') && (
-          <div className="hub-view" hidden={tab !== 'triggers'}>
-            <div className="hub-content"><TriggersView sessionId={sessionId} /></div>
-          </div>
-        )}
+        {visited.has('definitions') && <WorkflowPanel sessionId={sessionId} hidden={tab !== 'definitions'} />}
+        {visited.has('triggers') && <TriggersView sessionId={sessionId} hidden={tab !== 'triggers'} />}
         {visited.has('runs') && (
           <div className="hub-view" hidden={tab !== 'runs'}>
-            <div className="hub-content"><RunsView version={tasksSig} onOpenRun={onOpenRun} active={tab === 'runs'} /></div>
+            <div className="hub-content">
+              <RunsView version={tasksSig} onOpenRun={onOpenRun} active={tab === 'runs'} onViewDefinitions={() => onTabChange('definitions')} />
+            </div>
           </div>
         )}
       </div>
     </div>
-    </UnsavedContext>
   );
 }

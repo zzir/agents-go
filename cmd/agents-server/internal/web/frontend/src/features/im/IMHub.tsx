@@ -1,5 +1,5 @@
-import { useEffect, useState, type MouseEvent, type KeyboardEvent } from 'react';
-import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, Link, PageHeader, RelativeTime, TextInput, UnderlineNav, useConfirm } from '@primer/react';
+import { useEffect, useState } from 'react';
+import { ActionList, Banner, Button, CounterLabel, Flash, IconButton, Link, PageHeader, RelativeTime, TextInput, useConfirm } from '@primer/react';
 import { ClockIcon, DependabotIcon, GearIcon, PencilIcon, PlusIcon, SearchIcon, StopIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { LoadError } from '@/components/LoadError';
@@ -8,7 +8,10 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
-import { IMEmpty, IMMenu, IMPages, IMStatusLabel } from './IMControls';
+import { HubNav } from '@/components/HubNav';
+import { HubEmpty } from '@/components/HubEmpty';
+import { HubPages } from '@/components/HubPages';
+import { IMMenu, IMStatusLabel } from './IMControls';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import type { IMTab } from '@/lib/route';
@@ -62,11 +65,6 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   const scheduleQuery = useIMSchedules();
   const ownedIds = new Set(owned.map(a => a.id));
   const scheduleCount = data && !scheduleQuery.error ? scheduleQuery.data?.filter(t => ownedIds.has(t.account_id)).length : undefined;
-  const navigate = (next: IMTab) => (e: MouseEvent | KeyboardEvent) => {
-    if (!onTabChange || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    onTabChange(next);
-  };
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const accounts = data?.accounts || [];
@@ -155,18 +153,12 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
   };
   return (
     <div className="hub im-hub">
-      <div className="chat-topbar hub-topbar im-nav">
-        <div className="hub-content">
-          <UnderlineNav aria-label="IM" variant="flush">
-            <UnderlineNav.Item href="#/im" aria-current={tab === 'im' ? 'page' : undefined}
-              onSelect={navigate('im')} leadingVisual={<DependabotIcon />} counter={data && !error ? accounts.length : undefined}>Agents</UnderlineNav.Item>
-            <UnderlineNav.Item href="#/im/scheduled" aria-current={tab === 'im/scheduled' ? 'page' : undefined}
-              onSelect={navigate('im/scheduled')} leadingVisual={<ClockIcon />} counter={scheduleCount}>Scheduled</UnderlineNav.Item>
-          </UnderlineNav>
-        </div>
-      </div>
+      <HubNav label="IM" active={tab} onChange={onTabChange} items={[
+        { tab: 'im', label: 'Agents', icon: DependabotIcon, count: data && !error ? accounts.length : undefined },
+        { tab: 'im/scheduled', label: 'Scheduled', icon: ClockIcon, count: scheduleCount },
+      ]} />
       <div className="hub-body">
-        <IMPages hidden={tab !== 'im'} notice={<>
+        <HubPages hidden={tab !== 'im'} notice={<>
           {error && <LoadError what="IM connections" error={error} onRetry={reload} />}
           {agentError && <LoadError what="agents" error={agentError} onRetry={reloadAgents} />}
           {loading && !data && <Loading kind="list" />}
@@ -198,13 +190,13 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             {(accounts.length > 5 || search) && <TextInput block leadingVisual={SearchIcon} aria-label="Search agents"
               placeholder="Search agents" value={search} onChange={e => setSearch(e.target.value)} />}
             {visible.length ? <div className="Box">{visible.map(row)}</div> : query ? (
-              <IMEmpty icon={SearchIcon} title="No matching agents">
+              <HubEmpty icon={SearchIcon} title="No matching agents">
                 <Button size="small" onClick={() => setSearch('')}>Clear search</Button>
-              </IMEmpty>
+              </HubEmpty>
             ) : (
-              <IMEmpty icon={DependabotIcon} title="No Slack apps connected">
+              <HubEmpty icon={DependabotIcon} title="No Slack apps connected">
                 Create an IM agent to generate a Slack app manifest.
-              </IMEmpty>
+              </HubEmpty>
             )}
           </>}
           {/* Native disclosure keeps an unsaved site setting mounted when collapsed. */}
@@ -212,7 +204,7 @@ export function IMHub({ tab = 'im', onTabChange, openSession }: {
             <summary><GearIcon /> Site-wide IM settings</summary>
             <SettingsPanel imOnly="agents" />
           </details>
-        </IMPages>
+        </HubPages>
         {scheduledMounted && data && <IMScheduled scheduleQuery={scheduleQuery} hidden={tab !== 'im/scheduled'} accounts={owned} openSession={openSession}
           approvals={tab === 'im/scheduled' && approvals} notice={<>
             {error && <LoadError what="IM connections" error={error} onRetry={reload} />}

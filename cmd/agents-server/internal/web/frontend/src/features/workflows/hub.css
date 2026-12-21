@@ -1,6 +1,4 @@
-/* The Workflows hub: the middle column when the sidebar's entry is selected.
-   Its header reuses .chat-topbar so it sits on the same 48px line; the body
-   scrolls, at the settings pages' width and padding. */
+/* Workflows and IM share the 48px chat header and one content column. */
 .hub {
   display: flex;
   flex-direction: column;
@@ -8,17 +6,21 @@
   min-height: 0;
 }
 
-.hub-topbar .chat-topbar-info:last-child {
-  justify-content: flex-end;
+.hub .hub-topbar {
+  align-items: end;
+  padding: 0 var(--base-size-24);
+  border-bottom-color: var(--borderColor-default);
 }
 
-/* On a phone the Definitions/Triggers/Runs control eats the row; the redundant
-   "Workflows" heading would clip to a lone "W", so drop it and let the tabs
-   name the hub. */
-@media (max-width: 767px) {
-  .hub-topbar .chat-topbar-title {
-    display: none;
-  }
+.hub-topbar .hub-content {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: -1px;
+}
+
+.hub-page-header {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Hosts the kept-alive views: the active one fills it, the rest are
@@ -54,23 +56,97 @@
   margin: 0 auto;
 }
 
-/* A hint on the left, the one action on the right. */
-.hub-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--base-size-16);
+@media (max-width: 767px) {
+  .hub .hub-topbar { padding-inline: var(--base-size-16); }
+  .hub-view { padding: var(--base-size-16); }
 }
 
-/* A hub list row (a disclosure-row) opens on click with no chevron: the hover
-   is the affordance, and the title sits where every other panel's does. Its
-   detail block keeps the row's own left edge. */
+/* Keep the editor lined up with the list but limit line lengths in forms. */
+.hub-editor { max-width: 768px; min-width: 0; }
+.hub-editor-section > h3, .hub-editor .wf-budget > .disclosure-header {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  padding-top: var(--base-size-16);
+}
+.hub-editor-section > h3 { font-size: var(--base-text-size-md); }
+.hub-editor :is(input, select, textarea, [role="group"]) { min-width: 0; max-width: 100%; }
+
+.hub-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-16);
+  padding-top: var(--base-size-12);
+  background: var(--bgColor-default);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  bottom: 0;
+  z-index: 1;
+  padding-bottom: max(var(--base-size-12), env(safe-area-inset-bottom));
+}
+.hub-save-bar [role="alert"] { flex-basis: 100%; max-height: 25vh; overflow: auto; overflow-wrap: anywhere; }
+.hub-save-bar .form-actions { margin-top: 0; padding-top: 0; border-top: none; flex-wrap: wrap; min-width: 0; }
+.hub-editor .form-actions { flex: 1; }
+.hub-editor .hub-save-bar { position: sticky; }
+.hub-view:has(.hub-editor .hub-save-bar) { padding-bottom: 0; scroll-padding-bottom: 80px; }
+@media (max-width: 767px) {
+  .hub-editor .disclosure-header, .hub-save-bar button { min-height: 44px; }
+  .hub-save-bar { position: sticky; }
+}
+
+/* The sidebar is resizable. Fit the row to its actual content width,
+   including in a workflow's Triggers dialog. */
+.workflow-hub .hub-view > .hub-content,
+.Box:has(> .hub-row) {
+  container-type: inline-size;
+}
+
+.hub-row > .disclosure-header {
+  gap: var(--base-size-8);
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+.hub-row > .disclosure-header .resource-row-title {
+  font-weight: var(--base-text-weight-semibold);
+}
+
 .hub-row > .disclosure-header > .disclosure-chevron {
-  display: none;
+  color: var(--fgColor-muted);
+}
+
+/* Let the summary use the full row underneath the title and actions. */
+@container (max-width: 540px) {
+  .hub-row > .disclosure-header {
+    padding: var(--base-size-8) var(--base-size-12) var(--base-size-12);
+    align-items: start;
+  }
+  .hub-row > .disclosure-header > .disclosure-chevron { margin-top: var(--base-size-16); }
+  .hub-row > .disclosure-header > .disclosure-label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+  .hub-row .resource-row-main { display: contents; }
+  .hub-row .resource-row-sub { grid-column: 1 / -1; margin-top: 0; }
+  .hub-row .resource-row-actions { grid-column: 2; grid-row: 1; gap: 0; }
+  .hub-row .resource-row-actions button { min-width: 44px; min-height: 44px; }
+}
+
+/* At phone widths, let an expanded title wrap across the whole row. */
+@container (max-width: 400px) {
+  .hub-row.expanded .resource-row-head {
+    grid-column: 1 / -1;
+    padding-block: var(--base-size-8) var(--base-size-4);
+  }
+  .hub-row.expanded .resource-row-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+  }
+  .hub-row.expanded > .disclosure-header { padding-bottom: 0; }
 }
 
 .hub-row-detail {
   padding: var(--base-size-8) var(--base-size-16) var(--base-size-12);
+  overflow-wrap: anywhere;
 }
 
 /* A Box list with a Table.Pagination under it: the pagination is drawn as a
@@ -90,14 +166,6 @@
   white-space: nowrap;
 }
 
-/* Six columns collapse onto each other below this width (the grid squeezes
-   tracks until nowrap cells overlap); a min-width floors it so Primer's
-   ScrollableRegion scrolls instead — the hub is narrow on a phone or beside
-   the sidebar on a tablet. */
-.hub-runs table {
-  min-width: 620px;
-}
-
 .hub-clip {
   display: block;
   min-width: 0;
@@ -107,16 +175,28 @@
   white-space: nowrap;
 }
 
-.hub-clip-name { max-width: 200px; }
-.hub-clip-session { max-width: 220px; }
-
 .hub-run-name,
-.hub-run-status {
-  display: inline-flex;
+.hub-run-status,
+.hub-run-meta {
+  display: flex;
   align-items: center;
   gap: var(--base-size-8);
   min-width: 0;
   max-width: 100%;
+}
+
+.hub-run-name {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.hub-run-name a {
+  color: var(--fgColor-default);
+  text-decoration: none;
+}
+
+.hub-run-name a:hover {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
 }
 
 .hub-run-badge {
@@ -132,6 +212,32 @@
   color: var(--fgColor-danger);
 }
 
-.hub-nowrap {
-  white-space: nowrap;
+/* Use the same table slot and pager on narrow panes. */
+.hub-run-list {
+  grid-area: table;
+  list-style: none;
+  min-width: 0;
+}
+
+.hub-run-list .Box-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--base-size-6) var(--base-size-12);
+  align-items: center;
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+.hub-run-list .Box-row > :is(.hub-run-meta, .hub-clip) {
+  grid-column: 1 / -1;
+  font-size: var(--text-caption-size);
+}
+
+.hub-run-meta,
+.hub-run-duration {
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+}
+
+.hub-run-meta relative-time {
+  flex-shrink: 0;
 }

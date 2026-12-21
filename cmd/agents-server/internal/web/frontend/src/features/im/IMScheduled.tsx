@@ -9,7 +9,9 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
-import { IMEmpty, IMMenu, IMPages, IMRecordHeader, IMStatusLabel } from './IMControls';
+import { HubEmpty } from '@/components/HubEmpty';
+import { HubPages } from '@/components/HubPages';
+import { IMMenu, IMRecordHeader, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
 import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
@@ -90,10 +92,10 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
         {error && <LoadError what="run history" error={error} onRetry={reload} />}
         {loading && !data && <Loading kind="inline" />}
         {!error && !loading && !visible.length && (
-          <IMEmpty icon={ClockIcon} title={filter ? 'No matching runs' : before ? 'No older runs' : 'No runs yet'}>
+          <HubEmpty icon={ClockIcon} title={filter ? 'No matching runs' : before ? 'No older runs' : 'No runs yet'}>
             {filter ? 'Choose a different status to see other runs on this page.' : before ? 'Return to the newest runs.'
               : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at) + ' local.' : 'Manual and scheduled runs will appear here.'}
-          </IMEmpty>
+          </HubEmpty>
         )}
         {!!visible.length && <div className="Box">
           {visible.map(r => (
@@ -296,7 +298,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
   const enabled = [...visible].filter(t => state(t) === 'enabled').length;
   const records = [...visible].filter(t => state(t) === 'history').length;
   return (
-    <IMPages hidden={hidden} notice={notice} detail={editing && !editing.run_at ? (
+    <HubPages hidden={hidden} notice={notice} detail={editing && !editing.run_at ? (
       <IMScheduleForm initial={editing} current={current ?? null}
         accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
     ) : history && selected && owner && (
@@ -353,15 +355,15 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
           {schedules.map(t => <ScheduleRow key={t.id} schedule={t} account={byId.get(t.account_id)!} visible={visible.has(t)} openSession={openSession}
             edit={() => setDetail({ editing: t })} showHistory={() => setDetail(current => current ?? { id: t.id!, before: '' })} />)}
         </section>
-        {!visible.size && !error && <IMEmpty icon={SearchIcon} title="No matching schedules">
+        {!visible.size && !error && <HubEmpty icon={SearchIcon} title="No matching schedules">
           <Button size="small" onClick={() => { setSearch(''); setStatus(''); setAgentId(''); }}>Clear filters</Button>
-        </IMEmpty>}
+        </HubEmpty>}
       </>}
       {data && !error && !schedules.length && (
-        <IMEmpty icon={ClockIcon} title="No scheduled messages yet">
+        <HubEmpty icon={ClockIcon} title="No scheduled messages yet">
           {ready.length ? 'Create a recurring schedule here or schedule a follow-up from a Slack conversation.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}
-        </IMEmpty>
+        </HubEmpty>
       )}
-    </IMPages>
+    </HubPages>
   );
 }

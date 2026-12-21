@@ -161,7 +161,12 @@ panels: Members, Sessions, Workspaces, Workflows and Audit logs.
 
 ## Automate it
 
-Sidebar → **Workflows** opens the hub for work that outlives a turn: fixed
-step sequences you define once and start with `/workflow <name> <brief>` in a
-session, run on a schedule or from a signed webhook with a trigger, and
-watch under Runs. [Workflows](../howto/workflows.md) walks it end to end.
+Open **Workflows** in the sidebar. In **Definitions**, choose **New workflow**
+to put together a sequence of steps. Start it with **Run** or type
+`/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
+schedule or from a signed webhook. In **Runs**, click the workflow name to
+follow its steps in the session.
+
+Switching between these tabs keeps your draft. If you open a session or
+switch to **IM**, the workbench asks before discarding unsaved changes.
+[Workflows](../howto/workflows.md) walks it end to end.

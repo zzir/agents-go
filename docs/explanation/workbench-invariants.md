@@ -294,12 +294,16 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     the name's initial, never an icon; where only a name crosses the wire the
     protocol carries the config id beside it, and pickers use `AgentPicker`.
     Sizes: 20px inline, 32px on a two-line row, 56px on the agent form.
-51. **A tabbed dialog (Settings, Admin) and the Workflows hub keep each panel
-    mounted once visited and switch by visibility — never by remount.** A
+51. **Tabbed dialogs (Settings, Admin) and the Workflows and IM hubs keep each
+    panel mounted once visited and switch by visibility — never by remount.** A
     remount re-runs `useApi` from empty and flashes a skeleton. Inactive
     panels are `hidden`, the `:has(.settings-form)` narrowing is scoped per
     panel, each panel scrolls itself with `scrollbar-gutter: stable`, and a
     hidden view stands its live work down (`RunsView`'s ticker; `PanelDialog`).
+    Switching tabs within a hub keeps drafts. Leaving for another hub or
+    a session checks for edits even in hidden tabs and asks once before
+    discarding them (invariant 41). Cancelling browser Back or Forward
+    restores the current URL (`lib/useHubNavigation.ts`).
 52. **A workspace-bound session transfers only to the workspace's owner.**
     `PUT /sessions/{id}/owner` refuses any other target with 409: the
     session's runs execute in the bound workspace's container, working tree

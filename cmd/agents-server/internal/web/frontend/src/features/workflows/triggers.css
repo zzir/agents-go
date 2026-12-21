@@ -1,0 +1,22 @@
+.wf-trigger-pick { max-width: 32rem; }
+
+.wf-trigger-row .resource-row-head { flex-wrap: nowrap; }
+.wf-trigger-row .wf-trigger-title { min-width: 0; }
+.wf-trigger-title > :first-child { flex-shrink: 0; }
+.wf-trigger-row.expanded .wf-trigger-title .hub-clip,
+.wf-trigger-row .wf-trigger-summary,
+.wf-trigger-detail .resource-row-meta > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wf-trigger-detail .resource-row-meta { flex-wrap: wrap; }
+.wf-trigger-webhook { display: none; }
+
+@container (max-width: 540px) {
+  /* Leave the top line to the name and any Disabled badge. Cron entries
+     already have their schedule in the summary. */
+  .wf-trigger-row .wf-trigger-kind,
+  .wf-trigger-row .wf-trigger-off { display: none; }
+  .wf-trigger-webhook { display: inline; }
+  .wf-trigger-row .resource-row-head { gap: var(--base-size-4); }
+}

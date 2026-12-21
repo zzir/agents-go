@@ -25,7 +25,7 @@ import { checkAuth, getToken, api, exchangeCode, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
 import { IM_FORK, mayInject, newInputId, type IMDecision, type IMSessionSource, type IMTarget } from '@/lib/im';
 import { IMEntry } from '@/features/im/IMEntry';
-import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
+import { useHubNavigation } from '@/lib/useHubNavigation';
 import { UnsavedContext } from '@/lib/unsaved';
 import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
 import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
@@ -126,11 +126,11 @@ function App() {
   activeSessionRef.current = activeSession;
   const [activePanel, setActivePanel] = useState<InspectorPanel>(() => readHash().panel);
   const confirm = useConfirm();
-  const { registry: imEdits, guardedClose: leaveIM } = useUnsavedRegistry();
   // IM or Workflows, when open (null = a conversation).
   const [hubTab, setHubTab] = useState<Hub | null>(() => readHash().hub);
   const [settingsOpen, setSettingsOpen] = useState(() => readHash().settings != null);
   const [settingsTab, setSettingsTab] = useState<string | undefined>(() => readHash().settings || undefined);
+  const { registry: hubEdits, navigate } = useHubNavigation(hubTab, settingsOpen ? (settingsTab ?? '') : null);
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -272,20 +272,9 @@ function App() {
       setActiveSession(prev => prev === sessionId ? prev : sessionId);
       setActivePanel(prev => panelKey(prev) === panelKey(panel) ? prev : panel);
     };
-    let confirming = false;
     const onHash = () => {
-      // popstate and hashchange describe one move. Defer changing the URL
-      // until the decision so a confirmed Back keeps its Forward entry.
-      if (confirming) return;
-      const next = readHash();
-      if (!isIMTab(next.hub) && imEdits.any()) {
-        confirming = true;
-        let left = false;
-        void leaveIM(() => { left = true; apply(readHash()); }).finally(() => {
-          confirming = false;
-          if (!left) writeHash(null, null, hubTab, null, true);
-        });
-      } else apply(next);
+      // Read the current destination again after any pending confirmation.
+      navigate(readHash().hub, () => apply(readHash()));
     };
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onHash);
@@ -293,7 +282,7 @@ function App() {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, [imEdits, leaveIM, hubTab]);
+  }, [navigate]);
 
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
@@ -859,19 +848,24 @@ function App() {
     }, 0);
   }, []);
 
-  const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im') => void leaveIM(() => {
+  const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im') => navigate(null, () => {
     if (reveal) sessionList.current?.reveal(reveal);
     setActiveSession(id);
     setActivePanel(null);
     setHubTab(null);
     if (narrow) setSidebarOpen(false);
     if (!id && reveal === 'chat') focusComposer();
-  }), [narrow, leaveIM, focusComposer]);
+  }), [narrow, navigate, focusComposer]);
 
-  const handleOpenHub = useCallback(() => void leaveIM(() => {
+  const handleOpenHub = useCallback(() => navigate('definitions', () => {
     setHubTab(tab => tab && !isIMTab(tab) ? tab : 'definitions');
     if (narrow) setSidebarOpen(false);
-  }), [narrow, leaveIM]);
+  }), [narrow, navigate]);
+
+  const handleOpenIM = useCallback(() => navigate('im', () => {
+    setHubTab('im');
+    setSidebarOpen(false);
+  }), [navigate]);
 
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
@@ -880,11 +874,11 @@ function App() {
   }, [handleSelectSession]);
 
   // A run in the hub opens its session with the execution's detail in the Inspector.
-  const handleOpenRun = useCallback((sessionId: string, taskId: string) => {
+  const handleOpenRun = useCallback((sessionId: string, taskId: string) => navigate(null, () => {
     setActiveSession(sessionId);
     setActivePanel({ kind: 'task', taskId });
     setHubTab(null);
-  }, []);
+  }), [navigate]);
 
   if (!authed && checkError) return (
     <ThemeProvider>
@@ -925,11 +919,13 @@ function App() {
   );
 
   const main = isIMTab(hubTab) ? (
-    isAdmin ? <UnsavedContext value={imEdits}>
+    isAdmin ? <UnsavedContext value={hubEdits}>
       <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
     </UnsavedContext> : isAdmin === false ? <Flash variant="warning">Only admins can manage Slack connections.</Flash> : null
   ) : hubTab ? (
-    <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+    <UnsavedContext value={hubEdits}>
+      <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+    </UnsavedContext>
   ) : (
     <MemoizedChatView
       sessionId={activeSession}
@@ -952,7 +948,7 @@ function App() {
       <MeContext value={meState}>
         <AttentionSignals announced={sessionStatuses} />
         <AppShell mobileTitle={mobileTitle}
-          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={() => { setHubTab('im'); setSidebarOpen(false); }} />}
+          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={handleOpenIM} />}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions}
           onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
           {/* A bad turn payload must not take the sidebar, composer and socket

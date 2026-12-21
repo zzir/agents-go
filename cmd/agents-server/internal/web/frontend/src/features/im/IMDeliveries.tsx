@@ -8,7 +8,8 @@ import { toast } from '@/lib/toast';
 import { LoadError } from '@/components/LoadError';
 import { slackPlace } from '@/lib/im';
 import { formatTime } from '@/lib/time';
-import { IMEmpty, IMRecordHeader } from './IMControls';
+import { HubEmpty } from '@/components/HubEmpty';
+import { IMRecordHeader } from './IMControls';
 import { IMMetadata } from './IMMetadata';
 import { IMRecord } from './IMRecord';
 import { IMRunStatus } from './IMRunStatus';
@@ -133,9 +134,9 @@ export function IMDeliveries({ account, openSession, onBack }: {
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
       {!loading && !error && !messages.length && (
-        <IMEmpty icon={MailIcon} title={filter ? 'No matching deliveries' : 'No deliveries yet'}>
+        <HubEmpty icon={MailIcon} title={filter ? 'No matching deliveries' : 'No deliveries yet'}>
           {filter ? 'Choose a different status to see other deliveries on this page.' : 'Slack delivery attempts for this connection will appear here.'}
-        </IMEmpty>
+        </HubEmpty>
       )}
       {!!messages.length && <div className="Box">
         {messages.map(m => (

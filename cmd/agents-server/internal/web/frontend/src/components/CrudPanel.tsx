@@ -104,8 +104,10 @@ export function CrudPanel({ title, as, description, actions, search, filter, onA
 /** A row's "…" overflow: Edit ("View" when the form opens disabled), Duplicate,
  * Fork (the create form seeded from this row), the admin's scope flip, Transfer
  * and Delete. Renders nothing when the caller can do none of it. */
-export function RowActionsMenu({ name, onEdit, editReadOnly, onDuplicate, onFork, scope, onTransfer, onDelete }: {
+export function RowActionsMenu({ name, onEdit, editReadOnly, onDuplicate, onFork, scope, onTransfer, onDelete, children }: {
   name: string;
+  // Resource-specific actions belong before scope and ownership changes.
+  children?: ReactNode;
   onEdit?: () => void;
   editReadOnly?: boolean;
   // A new row seeded from this one — where duplicating is cheaper than
@@ -134,7 +136,7 @@ export function RowActionsMenu({ name, onEdit, editReadOnly, onDuplicate, onFork
   const { me } = useMe();
   const global = scope?.row.scope === 'global';
   const showScope = !!scope && (global ? scope.canDemote : scope.canPromote);
-  if (!onEdit && !onDuplicate && !onFork && !showScope && !onTransfer && !onDelete) return null;
+  if (!children && !onEdit && !onDuplicate && !onFork && !showScope && !onTransfer && !onDelete) return null;
   const flip = async () => {
     if (!scope) return;
     const target = global ? 'private' : 'global';
@@ -152,6 +154,7 @@ export function RowActionsMenu({ name, onEdit, editReadOnly, onDuplicate, onFork
       {onEdit && <ActionList.Item onSelect={onEdit}>{(editReadOnly ?? ctx) ? 'View' : 'Edit'}</ActionList.Item>}
       {onDuplicate && <ActionList.Item onSelect={onDuplicate}>Duplicate</ActionList.Item>}
       {onFork && <ActionList.Item onSelect={onFork}>Fork</ActionList.Item>}
+      {children}
       {showScope && <ActionList.Item onSelect={() => void flip()}>{global ? 'Make private' : 'Make global'}</ActionList.Item>}
       {onTransfer && <ActionList.Item onSelect={onTransfer}>Transfer…</ActionList.Item>}
       {onDelete && <ActionList.Item variant="danger" onSelect={onDelete}>Delete</ActionList.Item>}
