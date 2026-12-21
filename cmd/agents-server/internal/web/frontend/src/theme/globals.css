@@ -623,6 +623,77 @@ a:hover {
     max-width: 768px;
 }
 
+/* A list scrolls as a whole. In an editor the title, fields and actions
+   occupy separate rows. Nothing scrolls behind the buttons. */
+.settings-panel:not([hidden]):has(> .settings-editor) {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: clip;
+    scrollbar-gutter: auto;
+}
+
+/* Keep the shared configuration notice above the editor, in the same column. */
+.settings-panel:has(> .settings-editor) > .settings-readonly-note {
+    margin-block: var(--base-size-16) 0;
+}
+
+.settings-panel:has(.settings-form) > .settings-editor {
+    --editor-gutter: max(var(--base-size-24), calc((100% - 768px) / 2));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    margin-inline: 0;
+}
+
+.settings-editor > :first-child {
+    padding: var(--base-size-16) var(--editor-gutter) var(--base-size-12);
+}
+
+.settings-editor > .settings-form {
+    max-width: none;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    padding-inline: var(--editor-gutter);
+}
+
+.settings-editor > .settings-form:has(> .settings-editor-fields) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 0;
+    overflow: clip;
+}
+
+.settings-editor .settings-editor-fields {
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--base-size-4) var(--editor-gutter) var(--base-size-20);
+    scroll-padding-block: var(--base-size-12);
+}
+
+.settings-editor-fields > * {
+    flex-shrink: 0;
+}
+
+.settings-editor .settings-editor-actions {
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--base-size-12) var(--editor-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
+    margin: 0;
+}
+
+.settings-editor-actions .form-actions-delete:first-child {
+    margin-inline: 0 auto;
+}
+
 .settings-body[data-component="Dialog.Body"] {
     display: flex;
     flex-direction: column;

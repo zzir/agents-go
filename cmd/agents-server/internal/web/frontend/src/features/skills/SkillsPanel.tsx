@@ -49,15 +49,15 @@ function importSummary(r: ImportResult): string {
 // The editor is one Textarea: the document is the skill, its frontmatter is
 // the metadata — no separate name/description fields to drift.
 function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
-  initial: string;
+  initial?: string;
   onSave: (content: string) => void;
   onCancel: () => void;
   onDelete?: () => void;
   saving: boolean;
 }) {
-  const [content, setContent] = useState(initial);
-  return (
-    <Stack gap="condensed">
+  const [content, setContent] = useState(initial ?? NEW_SKILL_TEMPLATE);
+  const fields = (
+    <Stack gap="condensed" className="settings-editor-fields">
       <Textarea
         value={content}
         onChange={e => setContent(e.target.value)}
@@ -66,8 +66,14 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
         resize="vertical"
         className="skill-editor"
       />
-      <FormActions saving={saving} onSave={() => onSave(content)} onCancel={onCancel} onDelete={onDelete} />
     </Stack>
+  );
+  return (
+    <>
+      {fields}
+      <FormActions layout="editor" saveLabel={initial === undefined ? 'Create skill' : 'Save changes'}
+        saving={saving} onSave={() => onSave(content)} onCancel={onCancel} onDelete={onDelete} />
+    </>
   );
 }
 
@@ -189,7 +195,7 @@ export function SkillsPanel() {
       <Button size="small" onClick={closeImport}>Cancel</Button>
     </Stack>
   ) : adding ? (
-    <SkillEditor initial={NEW_SKILL_TEMPLATE} saving={saving} onSave={content => save({ content })} onCancel={cancel} />
+    <SkillEditor saving={saving} onSave={content => save({ content })} onCancel={cancel} />
   ) : editing ? (
     <SkillEditor initial={editing.content || ''} saving={saving}
       onSave={content => save({ content })}

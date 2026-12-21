@@ -79,8 +79,8 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
     onSave({ ...form, config });
   };
 
-  return (
-    <Stack gap="normal">
+  const fields = (
+    <Stack gap="normal" className="settings-editor-fields">
       {fc('Name',
         <TextInput
           value={form.name}
@@ -143,8 +143,13 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
         <ToggleRow label="Blocking" checked={!!form.blocking} onChange={v => set('blocking', v)}
           description="At the input stage, gate the model call instead of racing it; a tripwire then prevents the call." />
       )}
-      <FormActions saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </Stack>
+  );
+  return (
+    <>
+      {fields}
+      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
+    </>
   );
 }
 

@@ -98,7 +98,8 @@ export function CrudPanel({ title, as, description, actions, search, filter, onA
       )}
     </>
   );
-  return as === 'section' ? <div className="form-group">{body}</div> : <Stack gap="normal">{body}</Stack>;
+  if (as === 'section') return <div className="form-group">{body}</div>;
+  return form ? <div className="settings-editor">{body}</div> : <Stack gap="normal">{body}</Stack>;
 }
 
 /** A row's "…" overflow: Edit ("View" when the form opens disabled), Duplicate,

@@ -224,8 +224,8 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(next.caret, next.caret); });
   };
 
-  return (
-    <Stack gap="normal">
+  const fields = (
+    <Stack gap="normal" className="settings-editor-fields">
       {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. laptop · python-3.12" />)}
       {fc('Type', (
         <Select block value={form.type} disabled={frozen} onChange={e => set('type', e.target.value as SandboxType)}>
@@ -325,7 +325,12 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
         <TextInput block type="text" inputMode="numeric" value={form.max_read_file_bytes} onChange={e => set('max_read_file_bytes', e.target.value)} placeholder="8388608" />,
         'Cap on bytes a single read_file returns; larger files fail instead of loading into memory. Empty = 8 MiB default.',
       )}
-      <FormActions
+    </Stack>
+  );
+  return (
+    <>
+      {fields}
+      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create sandbox'}
         saving={saving}
         onSave={() => {
           let packed: PackedForm;
@@ -336,7 +341,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
         onCancel={onCancel}
         onDelete={onDelete}
       />
-    </Stack>
+    </>
   );
 }
 
