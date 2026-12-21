@@ -133,8 +133,17 @@ a:hover {
     z-index: var(--zIndex-topbar);
 }
 
+.mobile-header-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--base-text-size-sm);
+    font-weight: var(--base-text-weight-semibold);
+}
+
 .mobile-header-actions {
     margin-left: auto;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: var(--base-size-8);
@@ -242,7 +251,7 @@ a:hover {
 }
 
 /* One column of icon buttons as wide as the top bars are tall, so the first
-   sits on their line: Expand, Workflows, New; the account menu at the foot. */
+   sits on their line. */
 .sidebar-rail {
     position: absolute;
     top: 0;
@@ -257,6 +266,10 @@ a:hover {
 }
 
 .sidebar-rail-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--base-size-8);
     margin-top: auto;
 }
 
@@ -269,9 +282,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Fixed action row at the top of the sidebar: a search button on the left
-   that expands into the box, Workflows + New on the right. Height is explicit
-   so the row sits on the shared 48px line. */
+/* The scope and actions stay aligned with the chat header while search is open. */
 .sidebar-actions {
     display: flex;
     align-items: center;
@@ -282,15 +293,16 @@ a:hover {
     border-bottom: 1px solid var(--borderColor-muted);
 }
 
-.sidebar-actions .sidebar-search {
-    flex: 1;
+.sidebar-actions .sidebar-origin {
+    margin-right: auto;
     min-width: 0;
+    padding-inline: var(--base-size-8);
+    font-weight: var(--base-text-weight-semibold);
+    color: var(--fgColor-default);
 }
 
-/* The gap between the two sides: free space when the search is a button,
-   nothing once the box takes it. */
-.sidebar-actions .sidebar-hub {
-    margin-left: auto;
+.sidebar-search {
+    padding: var(--base-size-8) var(--base-size-8) 0;
 }
 
 /* Session/file list scrollable area inside the body */
@@ -301,7 +313,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Sidebar footer (account menu + theme) */
+/* Sidebar footer (account menu + IM) */
 .sidebar-footer {
     display: flex;
     align-items: center;
@@ -383,7 +395,7 @@ a:hover {
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
-    z-index: 1;
+    z-index: 3; /* Keep the resize target above the full-width sticky header. */
 }
 
 .side-panel-header {
@@ -416,22 +428,24 @@ a:hover {
 }
 
 .side-panel-body {
+    --panel-inset: var(--base-size-8);
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--base-size-8);
+    padding: var(--panel-inset);
 }
 
-/* A detail lens's chrome (LensHead): one row — back, marks, id, tags,
-   activity, figures, buttons — and a tab row when the lens has views. Sticky
-   while the body scrolls: the padding keeps the band below it opaque, and the
-   negative top pulls it through the body's padding, flush with the header. */
+/* Keep the detail header and optional tabs together while scrolling.
+   Only the ID row spans the panel. Tabs and content keep the body inset. */
+.side-panel-body:has(> .lens-chrome) {
+    padding-top: 0;
+}
 .lens-chrome {
     position: sticky;
-    top: calc(-1 * var(--base-size-8));
+    top: 0;
     z-index: 2;
     background: var(--bgColor-default);
-    padding-bottom: var(--base-size-8);
+    padding-bottom: var(--panel-inset);
 }
 .lens-head {
     position: relative;
@@ -439,8 +453,10 @@ a:hover {
     align-items: center;
     gap: var(--base-size-8);
     min-width: 0;
-    padding-bottom: var(--base-size-8);
-    border-bottom: 1px solid var(--borderColor-muted);
+    margin-inline: calc(-1 * var(--panel-inset));
+    padding: var(--base-size-6) var(--panel-inset); /* Match the IM subtitle. */
+    background: var(--bgColor-muted);
+    border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
     font-size: var(--base-text-size-xs);
     color: var(--fgColor-muted);
 }
@@ -502,6 +518,9 @@ a:hover {
         width: 100%;
         z-index: var(--zIndex-panel);
     }
+    .lens-head {
+        padding-block: var(--base-size-8);
+    }
 }
 
 @media (max-width: 767px) {
@@ -535,17 +554,19 @@ a:hover {
     overflow: hidden;
 }
 
-/* The nav holds one word per row: a share of the dialog, between a width
-   that fits the longest label and GitHub's settings sidebar. */
+/* Leave room for indented labels inside Primer's sub-navigation. */
 .settings-nav {
-    width: clamp(200px, 18%, 272px);
+    width: clamp(216px, 18%, 272px);
     flex-shrink: 0;
     border-right: 1px solid var(--borderColor-muted);
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
-.settings-nav a[aria-current="page"] [data-component="ActionList.Item.Label"] {
-    font-weight: var(--base-text-weight-normal);
+.settings-nav-group {
+    font-size: var(--base-text-size-xs);
+    font-weight: var(--base-text-weight-semibold);
+    color: var(--fgColor-muted);
 }
 
 /* Hosts the kept-alive panels: the active one fills it, the rest are
@@ -565,11 +586,14 @@ a:hover {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     padding: var(--base-size-24) 0;
 }
 
-.settings-panel[hidden] {
+.settings-panel[hidden],
+.settings-nav[hidden],
+.settings-content[hidden] {
     display: none;
 }
 
@@ -599,6 +623,77 @@ a:hover {
     max-width: 768px;
 }
 
+/* A list scrolls as a whole. In an editor the title, fields and actions
+   occupy separate rows. Nothing scrolls behind the buttons. */
+.settings-panel:not([hidden]):has(> .settings-editor) {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: clip;
+    scrollbar-gutter: auto;
+}
+
+/* Keep the shared configuration notice above the editor, in the same column. */
+.settings-panel:has(> .settings-editor) > .settings-readonly-note {
+    margin-block: var(--base-size-16) 0;
+}
+
+.settings-panel:has(.settings-form) > .settings-editor {
+    --editor-gutter: max(var(--base-size-24), calc((100% - 768px) / 2));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    margin-inline: 0;
+}
+
+.settings-editor > :first-child {
+    padding: var(--base-size-16) var(--editor-gutter) var(--base-size-12);
+}
+
+.settings-editor > .settings-form {
+    max-width: none;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    padding-inline: var(--editor-gutter);
+}
+
+.settings-editor > .settings-form:has(> .settings-editor-fields) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 0;
+    overflow: clip;
+}
+
+.settings-editor .settings-editor-fields {
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--base-size-4) var(--editor-gutter) var(--base-size-20);
+    scroll-padding-block: var(--base-size-12);
+}
+
+.settings-editor-fields > * {
+    flex-shrink: 0;
+}
+
+.settings-editor .settings-editor-actions {
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--base-size-12) var(--editor-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
+    margin: 0;
+}
+
+.settings-editor-actions .form-actions-delete:first-child {
+    margin-inline: 0 auto;
+}
+
 .settings-body[data-component="Dialog.Body"] {
     display: flex;
     flex-direction: column;
@@ -611,36 +706,34 @@ a:hover {
     overflow: hidden;
 }
 
-/* Narrow (the dialog is fullscreen): the nav is a scrollable strip of tabs
-   above the content, one row, instead of a column beside it. */
+/* A phone shows either the directory or one panel, preserving both scroll positions. */
 @media (max-width: 767px) {
     .settings-layout {
         flex-direction: column;
     }
 
     .settings-nav {
-        width: auto;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
         border-right: none;
+    }
+
+    .settings-back {
+        padding: var(--base-size-4) var(--base-size-8);
         border-bottom: 1px solid var(--borderColor-muted);
-        overflow-x: auto;
-        overflow-y: hidden;
     }
 
-    .settings-nav ul {
-        display: flex;
-        flex-wrap: nowrap;
-        width: max-content;
+    .settings-panel {
+        padding-block: var(--base-size-16);
     }
 
-    .settings-nav li {
-        flex-shrink: 0;
+    .settings-panel > *,
+    .settings-panel:has(.settings-form) > * {
+        margin-inline: var(--base-size-16);
     }
-
-    /* The divider between shared and personal sections, turned on its side. */
-    .settings-nav li[data-component="ActionList.Divider"] {
-        width: 1px;
-        height: auto;
-        margin: var(--base-size-4) var(--base-size-4);
+    .settings-panel:has(.settings-form) > .settings-editor {
+        --editor-gutter: var(--base-size-16);
     }
 }
 
@@ -888,16 +981,6 @@ a:hover {
     align-self: center;
 }
 
-/* The Name block with the avatar picker riding its right edge. */
-.form-identity {
-    display: flex;
-    align-items: center;
-    gap: var(--base-size-16);
-}
-.form-identity > :first-child {
-    flex: 1;
-}
-
 /* An avatar beside a name, inside a label or a checkbox label. */
 .agent-inline {
     display: inline-flex;
@@ -1058,22 +1141,36 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 .list-table-filter {
   grid-area: filter;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8) var(--base-size-16);
   margin-block: var(--base-size-8);
+}
+.list-table-filter > :first-child {
+  flex: 1 1 240px;
   max-width: 320px;
+}
+.list-table-filter input {
+  scroll-margin-top: var(--base-size-16);
+}
+.list-table-status {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
 }
 .list-table-empty {
   grid-area: table;
 }
-.list-table-more {
-  grid-area: footer;
-  display: flex;
-  justify-content: center;
-  padding: var(--base-size-8);
+nav.list-pagination {
+  margin: 0;
 }
-/* A table footer follows the pager: the pager already drew the bottom
-   corners, so the button strip sits under them without a second border. */
-.list-table-more:not(:first-child) {
-  padding-top: var(--base-size-8);
+.list-table .list-pagination {
+  grid-area: footer;
+  margin: var(--base-size-12) 0 0;
+}
+.list-pagination[aria-busy="true"] {
+  opacity: 0.6;
+  pointer-events: none;
 }
 /* One line per row: cells are grid items and need min-width 0 to let a
    .list-clip span end in an ellipsis (the full text rides its title). */
@@ -1154,6 +1251,7 @@ textarea.textarea-grow.textarea-rows-4 {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .user-avatar {
   display: inline-flex;
@@ -1171,67 +1269,6 @@ textarea.textarea-grow.textarea-rows-4 {
 img.user-avatar {
   border: 1px solid var(--borderColor-muted);
   box-sizing: border-box;
-}
-/* The avatar IS the button: a bare circle whose focus ring hugs it, with a
-   pencil badge surfacing on hover/focus. Sized to span the Name label and
-   field beside it, centered by the flex row. */
-.avatar-picker-anchor {
-  position: relative;
-  display: inline-flex;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  border-radius: 50%;
-  cursor: pointer;
-}
-.avatar-picker-anchor:focus-visible {
-  outline: 2px solid var(--focus-outlineColor, var(--borderColor-accent-emphasis));
-  outline-offset: 2px;
-}
-.avatar-picker-edit {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--bgColor-default);
-  border: 1px solid var(--borderColor-default);
-  color: var(--fgColor-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-.avatar-picker-anchor:hover .avatar-picker-edit,
-.avatar-picker-anchor:focus-visible .avatar-picker-edit {
-  opacity: 1;
-}
-.avatar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 40px);
-  gap: 4px;
-  padding: 8px;
-}
-.avatar-grid-cell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--borderRadius-medium);
-  background: transparent;
-  cursor: pointer;
-}
-.avatar-grid-cell:hover {
-  background: var(--bgColor-neutral-muted);
-}
-.avatar-grid-cell--selected {
-  outline: 2px solid var(--borderColor-accent-emphasis);
-  outline-offset: -2px;
 }
 .account-name {
   font-weight: 600;

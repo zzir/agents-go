@@ -20,8 +20,14 @@ describe('installExternalLinkOpener', () => {
     a.appendChild(inner);
     document.body.appendChild(a);
     const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init });
+    // Observe the document handler's decision before jsdom tries to navigate.
+    let defaultPrevented: boolean | undefined;
+    window.addEventListener('click', e => {
+      defaultPrevented = e.defaultPrevented;
+      e.preventDefault();
+    }, { once: true });
     inner.dispatchEvent(ev);
-    return ev;
+    return { defaultPrevented };
   }
 
   it('opens another origin in a new tab without an opener', () => {

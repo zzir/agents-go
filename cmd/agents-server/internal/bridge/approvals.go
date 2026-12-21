@@ -16,6 +16,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (e *StaleApprovalAttemptError) Error() string {
 
 // persistInterruption writes an interrupted run's SDK state and pending calls
 // BEFORE the pause is announced; a failure fails the segment instead.
-func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string) error {
+func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID, approvalID string, reviews memoryReviews) error {
 	if res.State == nil {
 		return errors.New("the paused run carries no state to resume from")
 	}
@@ -65,9 +66,11 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 	calls := make([]store.PendingToolCall, 0, len(res.Interruptions))
 	for _, item := range res.Interruptions {
 		calls = append(calls, store.PendingToolCall{
-			ToolCallID: item.CallID,
-			ToolName:   item.ToolName,
-			Arguments:  item.Arguments,
+			ApprovalID:    approvalID,
+			MemoryPreview: reviews.preview(item.CallID),
+			ToolCallID:    item.CallID,
+			ToolName:      item.ToolName,
+			Arguments:     item.Arguments,
 		})
 	}
 	callsJSON, _ := json.Marshal(calls)
@@ -98,8 +101,8 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 
 // buildAgentRegistry builds the agent and its reachable handoff targets by name for
 // agents.RunStateFromJSON; pass the run's workspace, or the re-run agent loses its tools.
-func (r *Runner) buildAgentRegistry(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string) (map[string]*agents.Agent, *BuildResult, error) {
-	built, err := r.buildFullAgent(ctx, agentConfigID, workspaceID, background, ownerID)
+func (r *Runner) buildAgentRegistry(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string, im *imExecution) (map[string]*agents.Agent, *BuildResult, error) {
+	built, err := r.buildForRun(ctx, agentConfigID, workspaceID, background, ownerID, im)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -196,17 +199,44 @@ func (r *Runner) restorePlanPhase(ctx context.Context, phase *middleware.PlanPha
 // fires when the continuation terminates. sessionID is set whenever the row was
 // loaded.
 func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
-	pending, _, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
+	pending, call, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
 	if err != nil {
 		return "", "", err
 	}
+	return r.ResolveOwnedCall(ctx, pending, call, approve, scope, reason, onDone)
+}
+
+// ResolveOwnedCall keeps the exact row that passed the caller's ownership
+// check. A repeated tool id elsewhere cannot redirect this decision.
+func (r *Runner) ResolveOwnedCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
+	return r.resolveCall(ctx, pending, call, approve, scope, reason, nil, onDone)
+}
+
+// ResolveSlackCall accepts only a button action corroborated by its durable
+// receipt. The clicker never becomes the resumed run's initiator.
+func (r *Runner) ResolveSlackCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, in *store.IMInbound, approve bool) error {
+	if in == nil || pending.Kind != "" {
+		return store.ErrIMAccess
+	}
+	_, _, err := r.resolveCall(ctx, pending, call, approve, ApprovalOnce, "", in, nil)
+	return err
+}
+
+func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, click *store.IMInbound, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
+	toolCallID := call.ToolCallID
+	if approve && memoryMutation(call.ToolName) && (call.MemoryPreview == nil || call.MemoryPreview.Error != "") {
+		return "", pending.SessionID, errors.New("this memory proposal cannot be applied. Reject it and ask for a fresh proposal")
+	}
 	// A workflow step waiting to START has no run to resume.
 	if pending.Kind == store.ApprovalKindStep {
+		if call.ApprovalID != "" && scope != ApprovalOnce && scope != "" {
+			return "", pending.SessionID, ErrIMBinding
+		}
 		runID, err = r.resolveStepApproval(ctx, pending, approve, reason)
 		return runID, pending.SessionID, err
 	}
 	var item *agents.ToolApprovalItem
-	d := approvalDecision{apply: func(state *agents.RunState) error {
+	d := approvalDecision{scope: scope, im: store.IMDecision{Pending: pending, Call: *call, Approve: approve, Click: click}, apply: func(state *agents.RunState) error {
 		if item = findApprovalItem(state, toolCallID); item == nil {
 			return fmt.Errorf("tool call %s not found in run state", toolCallID)
 		}
@@ -228,6 +258,7 @@ func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve
 // one: a plan, a workflow definition, a memory the model proposes.
 var perCallApprovals = map[string]bool{
 	middleware.PlanToolName: true, WorkflowSaveToolName: true, "memory_write": true, "memory_append": true,
+	"memory_edit": true, "memory_move": true, "memory_delete": true,
 }
 
 // ErrNothingToApproveAll is ApproveAll on a pause whose every call is one a
@@ -252,7 +283,7 @@ func (r *Runner) ApproveAll(ctx context.Context, sessionID string, onDone func(*
 	if pending == nil {
 		return "", 0, fmt.Errorf("session %s has no pause of its own: %w", sessionID, store.ErrNotFound)
 	}
-	d := approvalDecision{apply: func(state *agents.RunState) error {
+	d := approvalDecision{batch: true, apply: func(state *agents.RunState) error {
 		for _, item := range state.Interruptions {
 			if perCallApprovals[item.ToolName] {
 				continue
@@ -273,6 +304,9 @@ func (r *Runner) ApproveAll(ctx context.Context, sessionID string, onDone func(*
 // decides the calls (before anything is claimed), trust writes standing trust
 // after the claim.
 type approvalDecision struct {
+	im    store.IMDecision
+	scope ApprovalScope
+	batch bool
 	apply func(state *agents.RunState) error
 	trust func(trustSession, runID string)
 }
@@ -287,8 +321,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// A RunState outside the SDK's decode window is discarded; an additive bump
 	// still resumes.
 	if v := pendingStateSchemaVersion(pending.State); !agents.RunStateVersionSupported(v) {
-		if delErr := r.Deps.PendingApprovals.Delete(mctx, pending.RunID); delErr != nil {
+		if delErr := r.Deps.PendingApprovals.Claim(mctx, pending); delErr != nil {
 			logging.Ctx(ctx).Error("discarding stale pending approval", "error", delErr, "run_id", pending.RunID)
+		} else {
+			r.imCancelled(pending, protocol.RunCancelSuperseded)
 		}
 		r.PublishSessionStatus(mctx, pending.SessionID)
 		return "", &StaleApprovalStateError{RunID: pending.RunID, HaveVersion: v, WantVersion: agents.RunStateSchemaVersion}
@@ -306,8 +342,53 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	if err != nil {
 		return "", err
 	}
-	registry, rebuilt, err := r.buildAgentRegistry(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID)
+	var im *imExecution
+	if !sess.IsIM() && d.im.Click != nil {
+		return "", store.ErrIMAccess
+	}
+	if sess.IsIM() {
+		if d.batch || d.scope != ApprovalOnce && d.scope != "" || (taskMeta != nil) != (sess.IMKind == "task") || (taskMeta != nil && d.im.Click != nil) {
+			return "", ErrIMBinding
+		}
+		r.hub.waitDone(pending.RunID, time.Now().Add(approvalSettleTimeout))
+		im, err = r.execution(ctx, sess, pending.RunID, pending.AgentConfigID, pending.WorkspaceID)
+		if err != nil {
+			return "", err
+		}
+		if im.run.Source == "followup" && d.im.Click != nil {
+			return "", store.ErrIMAccess
+		}
+		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
+			d.im.ExpiresAt = pending.CreatedAt.Add(time.Duration(ttl) * time.Minute)
+			if !time.Now().Before(d.im.ExpiresAt) {
+				if taskMeta != nil {
+					return "", r.checkIMExpiry(mctx, pending, taskMeta.TaskID)
+				}
+				r.abandonApproval(mctx, pending, "expired")
+				return "", store.ErrNotFound
+			}
+		}
+		if im.run.Status != "paused" {
+			return "", store.ErrIMConflict
+		}
+		if im.run.Destination != "local" {
+			if r.IMCheck == nil {
+				return "", store.ErrIMAccess
+			}
+			if err := r.IMCheck(ctx, im.run); err != nil {
+				return "", err
+			}
+		}
+	}
+	registry, rebuilt, err := r.buildAgentRegistry(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
 	if err != nil {
+		if im.readsImage() && errors.Is(err, ErrIMVision) {
+			// A revoked model grant cannot be retried on this upload. Claim
+			// the exact decision as usual, then end the run without tools.
+			verify := func() error { return r.Deps.IM.Resume(mctx, im.run, d.im) }
+			spec := segmentSpec{input: pending.UserInput, resumeErr: ErrIMVision, failCode: CodeIMImage}
+			return r.resumeSegment(pending.RunID, pending.SessionID, pending.AgentConfigID, pending.WorkspaceID, spec, verify, onDone)
+		}
 		return "", fmt.Errorf("rebuilding agent: %w", err)
 	}
 	// The rebuilt agent is the resumed run's executor: the segment releases
@@ -321,6 +402,11 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	state, err := agents.RunStateFromJSON([]byte(pending.State), registry)
 	if err != nil {
 		return "", fmt.Errorf("restoring run state: %w", err)
+	}
+	if raw := state.Extra[reviewKey]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &rebuilt.memoryReviews); err != nil {
+			return "", fmt.Errorf("restoring memory reviews: %w", err)
+		}
 	}
 	// The phase comes from the session's column (invariant 33); a failed read retries.
 	resumeRef, refErr := store.RefFor(ctx, r.db, pending.SessionID)
@@ -343,7 +429,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// Deleting the record is the exclusive claim, ahead of the resume; for a
 	// task the claim and the row's CAS are ONE write — invariant 23.
 	if taskMeta != nil && taskMeta.TaskID != "" {
-		outcome, cerr := r.Deps.Tasks.ClaimApprovalWorking(mctx, taskMeta.TaskID, pending.RunID)
+		outcome, cerr := r.Deps.Tasks.ClaimPendingWorking(mctx, taskMeta.TaskID, pending)
 		if cerr != nil {
 			return "", fmt.Errorf("reclaiming task %s: %w", taskMeta.TaskID, cerr)
 		}
@@ -353,8 +439,10 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		case store.ClaimTaskNotPaused:
 			return "", r.notPausedError(mctx, taskMeta.TaskID, pending.RunID)
 		}
-	} else if err := r.Deps.PendingApprovals.Delete(mctx, pending.RunID); err != nil {
-		return "", fmt.Errorf("claiming pending approval: %w", err)
+	} else if im == nil {
+		if err := r.Deps.PendingApprovals.Claim(mctx, pending); err != nil {
+			return "", fmt.Errorf("claiming pending approval: %w", err)
+		}
 	}
 
 	// The continuation reopens the SAME run id; verify runs after the run
@@ -364,6 +452,14 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			if cur, gerr := r.Deps.Tasks.Get(mctx, taskMeta.TaskID); gerr == nil && tasks.Status(cur.Status).Terminal() {
 				return errResumeStopped
 			}
+			if im != nil {
+				_, err := r.imTaskExecution(mctx, sess, pending.RunID, pending.AgentConfigID, pending.WorkspaceID)
+				return err
+			}
+		}
+		if im != nil {
+			// The pending row, card and run are claimed in the same transaction.
+			return r.Deps.IM.Resume(mctx, im.run, d.im)
 		}
 		// Standing trust is written after the claim held and before the launch.
 		if d.trust != nil {
@@ -388,7 +484,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			if _, perr := r.Deps.Tasks.Pause(mctx, taskMeta.TaskID, pending.RunID, nil, pending); perr != nil {
 				logging.Ctx(ctx).Error("restoring the paused task after a failed resume", "error", perr, "task_id", taskMeta.TaskID)
 			}
-		} else {
+		} else if im == nil {
 			r.restorePendingApproval(mctx, pending)
 		}
 		return "", err
@@ -401,6 +497,21 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		}
 	}
 	return runID, nil
+}
+
+func (r *Runner) checkIMExpiry(ctx context.Context, p *store.PendingApproval, taskID string) error {
+	ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes)
+	if ttl <= 0 || time.Now().Before(p.CreatedAt.Add(time.Duration(ttl)*time.Minute)) {
+		return nil
+	}
+	_, ended, err := r.Deps.Tasks.ClaimPendingCancelled(ctx, taskID, p, "approval expired")
+	if err != nil {
+		return err
+	}
+	if ended {
+		r.AnnounceTask(ctx, taskID)
+	}
+	return store.ErrNotFound
 }
 
 // notPausedError names why a task's approval claim found it not paused:
@@ -452,7 +563,7 @@ func (r *Runner) abandonPaused(ctx context.Context, sessionID, reason string) {
 // abandonApproval ends a paused chat run for good: deleting the row is the
 // claim, the pending calls persist as not run, the hub record ends with run.cancelled.
 func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingApproval, reason string) bool {
-	if err := r.Deps.PendingApprovals.Delete(ctx, pending.RunID); err != nil {
+	if err := r.Deps.PendingApprovals.Claim(ctx, pending); err != nil {
 		return false
 	}
 	var calls []store.PendingToolCall
@@ -468,7 +579,13 @@ func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingAppr
 	if !r.hub.endPaused(pending.RunID, reason) {
 		logging.Ctx(ctx).Info("abandoned approval had no paused hub run to end", "run_id", pending.RunID, "reason", reason)
 	}
+	r.imCancelled(pending, reason)
 	r.PublishSessionStatus(ctx, pending.SessionID)
+	// A paused segment has already run postRun. An explicit stop frees its
+	// queue now. Supersession leaves the slot for the user's replacement.
+	if reason == protocol.RunCancelStopped {
+		r.drainSessionOrders(r.hub.rootCtx)
+	}
 	return true
 }
 

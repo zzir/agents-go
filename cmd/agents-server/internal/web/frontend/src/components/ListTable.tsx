@@ -1,8 +1,9 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { ActionList, ActionMenu, IconButton, TextInput } from '@primer/react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ActionList, ActionMenu, IconButton, Link, TextInput } from '@primer/react';
 import { Blankslate, DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
 import { KebabHorizontalIcon, SearchIcon } from '@primer/octicons-react';
 import { LoadError } from '@/components/LoadError';
+import { ListPagination } from '@/components/ListPagination';
 import { PAGE_SIZE, usePage } from '@/lib/hooks';
 
 interface ListTableProps<T extends UniqueRow> {
@@ -14,6 +15,9 @@ interface ListTableProps<T extends UniqueRow> {
   columns: Column<T>[];
   // Client-side search over the rows; the page resets with the query.
   search?: { placeholder: string; match: (row: T, q: string) => boolean };
+  // A cursor proves one more page exists, without knowing the full count.
+  // Search only covers the rows loaded so far.
+  cursor?: { loadMore?: () => Promise<boolean>; busy: boolean };
   // What stands in for the table while there is nothing at all.
   empty: ReactNode;
   loading?: boolean;
@@ -39,11 +43,22 @@ function tableMinWidth<T extends UniqueRow>(columns: Column<T>[]): number {
 
 // ListTable is the settings pages' list: a search box in the container's
 // filter slot, a DataTable over the matching rows, a pager past one page.
-export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, search, empty, loading, what, error, onRetry }: ListTableProps<T>) {
+export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, search, cursor, empty, loading, what, error, onRetry }: ListTableProps<T>) {
   const [query, setQuery] = useState('');
+  const filter = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => q && search ? rows.filter(r => search.match(r, q)) : rows, [rows, q, search]);
   const page = usePage(filtered, PAGE_SIZE);
+  const pageCount = page.count + (!q && cursor?.loadMore ? 1 : 0);
+  const changePage = async (index: number) => {
+    if (index === page.count) {
+      if (!await cursor?.loadMore?.()) return;
+      // The user may have started a new search during the request.
+      if (filter.current?.value.trim()) return;
+    }
+    page.setIndex(index);
+    filter.current?.scrollIntoView?.({ block: 'start' });
+  };
   const minWidth = useMemo(() => tableMinWidth(columns), [columns]);
 
   const failed = error ? <LoadError what={what ?? 'the list'} error={error} onRetry={onRetry} /> : null;
@@ -72,19 +87,22 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, sear
         {search && rows.length > 0 && (
           <div className="list-table-filter">
             <TextInput
-              leadingVisual={SearchIcon} size="small" block
+              ref={filter} leadingVisual={SearchIcon} size="small" block
               aria-label={search.placeholder} placeholder={search.placeholder}
               value={query} onChange={e => { setQuery(e.target.value); page.setIndex(0); }}
             />
+            {cursor && (cursor.busy || (q && cursor.loadMore)) && (
+              <span className="list-table-status" role="status">
+                {cursor.busy ? 'Loading…' : (
+                  <Link as="button" type="button" onClick={() => void cursor.loadMore?.()}>Search older entries</Link>
+                )}
+              </span>
+            )}
           </div>
         )}
         {body}
-        {filtered.length > PAGE_SIZE && (
-          // Keyed on the query: the pager is uncontrolled, and a new search
-          // starts on its first page.
-          <Table.Pagination key={q} aria-label="Pages" pageSize={PAGE_SIZE} totalCount={filtered.length}
-            defaultPageIndex={page.index} onChange={({ pageIndex }) => page.setIndex(pageIndex)} />
-        )}
+        <ListPagination label={`Pages for ${what ?? 'this list'}`} index={page.index} count={pageCount}
+          busy={cursor?.busy} onChange={changePage} />
       </Table.Container>
     </>
   );

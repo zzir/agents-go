@@ -77,6 +77,9 @@ func (p *streamedPartial) Reasoning() string { return p.reasoning.String() }
 // tell (overflow, provider error), else the caller's fallback; a guardrail
 // tripwire adds its name and stage.
 func runErrorFor(runID string, err error, fallback string) protocol.RunError {
+	if errors.Is(err, ErrIMVision) {
+		return protocol.RunError{RunID: runID, Code: CodeIMImage, Message: ErrIMVision.Error()}
+	}
 	e := protocol.RunError{RunID: runID, Code: fallback, Message: err.Error()}
 	if code := agents.CodeOf(err); code != agents.CodeUnknown {
 		e.Code = string(code)
@@ -176,8 +179,9 @@ func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send 
 			// A user message in the middle of the run: the live view splits its
 			// turn here, where a reload will (invariant 16).
 			if e.Item.RawInput != nil {
+				input := session.ItemText(*e.Item.RawInput)
 				send(protocol.EventRunInjected, protocol.RunInjected{
-					RunID: runID, Input: session.ItemText(*e.Item.RawInput), Index: r.hub.nextInjection(runID),
+					RunID: runID, Input: input, InputID: r.injectionID(runID, input), Index: r.hub.nextInjection(runID),
 				})
 			}
 		case agents.ItemHandoffOutput:

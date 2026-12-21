@@ -45,7 +45,8 @@ export default defineConfig({
         // Only libraries that land in the main bundle: highlight.js lives in
         // the worker's own bundle, where manualChunks does not apply.
         manualChunks: {
-          'primer': ['@primer/react', '@primer/octicons-react'],
+          'octicons': ['@primer/octicons-react'],
+          'primer': ['@primer/react'],
           'katex': ['katex'],
           'marked': ['marked'],
         },

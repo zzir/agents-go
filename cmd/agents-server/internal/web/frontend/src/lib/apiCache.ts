@@ -40,6 +40,9 @@ export function fetchShared<T>(key: string, fetcher: () => Promise<T>): Promise<
   const cur = cache.get(key);
   if (cur?.inflight) return cur.inflight as Promise<T>;
   const p = fetcher().then(result => {
+    // An invalidation (e.g. a live delivery receipt) may have superseded this
+    // request. Its late answer must not undo a newer refresh on every mount.
+    if (cache.get(key)?.inflight !== p) return result;
     cache.set(key, { data: result, at: Date.now(), inflight: null });
     notify(key, { kind: 'data', data: result });
     return result;

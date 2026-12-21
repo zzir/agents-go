@@ -97,6 +97,7 @@ type TriggerScheduler struct {
 
 	mu      sync.Mutex
 	entries map[string]heldEntry // trigger id → what the clock holds for it
+	im      *imSchedules
 
 	// minEvery is the shortest fixed interval Sync puts on the clock.
 	minEvery time.Duration
@@ -141,9 +142,14 @@ func (s *TriggerScheduler) Start(ctx context.Context) error {
 	for i := range all {
 		s.Sync(ctx, all[i].ID)
 	}
+	ticks, err := s.reconcileIM(ctx)
+	if err != nil {
+		return err
+	}
 	s.cron.Start()
 	go s.reconcileLoop(ctx)
 	s.catchUp(all, now)
+	s.catchUpIM(ticks, now)
 	return nil
 }
 
@@ -215,6 +221,9 @@ func (s *TriggerScheduler) reconcileLoop(ctx context.Context) {
 // reconcile brings the clock in step with the store BOTH ways: held entries the
 // table lost come off, enabled cron rows it does not hold (a lost Sync) go on.
 func (s *TriggerScheduler) reconcile(ctx context.Context) {
+	if _, err := s.reconcileIM(ctx); err != nil {
+		logging.Ctx(ctx).Warn("reconciling IM schedules", "error", err)
+	}
 	ids := map[string]bool{}
 	s.mu.Lock()
 	for id := range s.entries {
@@ -551,6 +560,9 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 	sess, err := s.runner.Deps.Sessions.Get(ctx, t.SessionID)
 	if err != nil {
 		return nil, err
+	}
+	if sess.IsIM() {
+		return nil, fmt.Errorf("%w: ordinary triggers cannot target Slack sessions", ErrTriggerTarget)
 	}
 	if sess.Hidden {
 		return nil, fmt.Errorf("session %s is a task's own; a trigger prompts a conversation", t.SessionID)

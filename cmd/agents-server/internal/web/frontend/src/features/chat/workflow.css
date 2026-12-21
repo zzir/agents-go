@@ -60,44 +60,6 @@
   transition: width var(--base-duration-200) var(--base-easing-ease);
 }
 
-/* Step editor rows in the Workflows panel. */
-.wf-step {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-  padding: var(--base-size-8);
-  margin-bottom: var(--base-size-8);
-  border: 1px solid var(--borderColor-muted);
-  border-radius: var(--borderRadius-medium);
-}
-/* Ordinal, name, agent, the three buttons. The name takes what the fixed-width
-   agent picker leaves; on a narrow panel the picker drops to a second line. */
-.wf-step-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--base-size-4);
-}
-.wf-step-name {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-.wf-step-agent {
-  flex: 0 1 200px;
-  min-width: 150px;
-}
-.wf-step-opt {
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-}
-/* The two edge pickers share a row and wrap on a narrow panel. */
-.wf-step-edges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--base-size-8) var(--base-size-16);
-  align-items: center;
-}
-
 /* The detail lens's Steps tab: the launch log, one row per started step. */
 .wf-steps {
   width: 100%;

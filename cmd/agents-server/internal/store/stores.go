@@ -4,6 +4,7 @@ import "github.com/uptrace/bun"
 
 // Stores is every table's store, on one database.
 type Stores struct {
+	IM               *IMStore
 	Sessions         *SessionStore
 	Traces           *TraceStore
 	AgentConfigs     *AgentConfigStore
@@ -30,6 +31,7 @@ type Stores struct {
 // NewStores builds every store on db.
 func NewStores(db *bun.DB) *Stores {
 	return &Stores{
+		IM:               &IMStore{db: db},
 		Sessions:         NewSessionStore(db),
 		Traces:           NewTraceStore(db),
 		AgentConfigs:     NewAgentConfigStore(db),

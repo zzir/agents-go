@@ -143,7 +143,7 @@ describe('TurnBlock controls', () => {
         <TurnBlock parts={[{ type: 'tools', toolCalls: calls(names) }]} streaming={null} reasoning={null} isLive={false} prompt={null} />
       </ChatSessionProvider>,
     );
-    const a = render(['exec_command', 'write_file', 'submit_plan']);
+    const a = render(['exec_command', 'write_file', 'submit_plan', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
     const button = a.host.querySelector('.turn-approve-all button') as HTMLButtonElement | null;
     expect(button?.textContent).toBe('Approve all (2)');
     act(() => button!.click());

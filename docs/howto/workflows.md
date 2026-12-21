@@ -11,7 +11,20 @@ page is the doing.
 
 ## Define one
 
-Sidebar → **Workflows** → Definitions → **+ Add**. Or over the API:
+Sidebar → **Workflows** → **Definitions** → **New workflow**. Give it a
+name and description, then choose an agent and write a prompt for each
+step. Expand a step's **Advanced options** for approvals, checks and
+branching, or **Budget per run** to set limits for the whole workflow.
+Choose **Create workflow**.
+
+Expand a definition to see its description and step diagram. With six or
+more definitions, **Search workflows** matches names, descriptions and
+step labels across all pages. An unnamed step uses its agent's name.
+Use the row's **…** menu to edit a workflow or manage its triggers.
+In the editor, choose **Save changes** or go back to the list without
+saving.
+
+You can also create a workflow over the API.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -58,7 +71,7 @@ an execution already running: each snapshots its definition.
 Three ways, all the same start:
 
 - **You**: type `/workflow ship <brief>` in the composer (typing `/` offers
-  the commands; arrow keys walk them), or **Run…** on the definition in the
+  the commands; arrow keys walk them), or **Run** on the definition in the
   hub, into a session of your choice or a new one.
 - **The model**: `spawn_task(workflow="ship", input=<brief>)` — the one tool
   that starts any background work; the workflow is a parameter, not a fifth
@@ -79,9 +92,10 @@ workflow. A busy session, or one at its background-task cap
 
 ## Run it on a schedule or from a webhook
 
-A **trigger** starts work with no session asking. Hub → Triggers → Add
-(its session is picked there; **New session** makes one, named after the
-trigger, as you add it), or:
+A **trigger** starts work with no session asking. In **Workflows** →
+**Triggers** → **New trigger**, choose a workflow or agent, a schedule or
+webhook, and a session. **New session** makes one when you choose
+**Create trigger**. You can also create a trigger over the API.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -121,11 +135,12 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   call started, or `202` when its session cannot take it yet; the window, the
   body cap, what is refused and when a resend is a replay are in
   [the wire surface](../reference/protocol.md#workflows--apiv1workflows).
-- **Fire now** (`POST /triggers/:id/fire`, with an optional `payload`) runs a
-  trigger by hand, and is refused where a tick would wait. A payload — this one or a webhook's body —
-  reaches the model after your brief, marked as data another system sent. Enable / disable, edit and delete are on
-  the same row in the hub; a trigger's `last_error` says why the last fire
-  started nothing.
+- **Run now** (`POST /triggers/:id/fire`, with an optional `payload`) runs an
+  enabled trigger by hand and is refused where a tick would wait. The payload
+  or a webhook's body reaches the model after your brief, marked as data
+  another system sent.
+  Expand the row to see when the trigger last fired and why a start failed
+  (`last_error`). Its **…** menu lets you edit, disable, enable or delete it.
 - What a trigger starts does not use the commands you trusted in that
   session: each run it starts asks again until that run's own cards say
   otherwise, and the next fire starts from nothing
@@ -136,8 +151,11 @@ trigger with it.
 
 ## Watch it
 
-- **Hub → Runs** lists every execution across your sessions, live; a row
-  opens its session with the execution in the Inspector.
+- **Workflows → Runs** lists workflow executions across your sessions.
+  The first page updates as work progresses. Use **Refresh runs** to
+  refresh an older page.
+  Click the workflow name to open its session with the execution in the
+  Inspector. You can also open the link in a new browser tab.
 - In a session, the top bar's **Tasks** lens lists that session's
   background work; an execution opens to its steps — the launch log with how
   each step's run ended ([invariant 31](../explanation/workbench-invariants.md)),
@@ -153,8 +171,9 @@ trigger with it.
 
 ## Let an agent write workflows
 
-Off by default. On the agent (Settings → Agents → Behavior), turn on
-**workflow authoring**; its runs in a session then carry two tools:
+Workflow authoring is off by default. Open the agent in **Settings → Agents**.
+Under **Tools & access**, turn on **Author workflows from a session**.
+The agent can then use two tools in a session.
 
 - `get_workflow(name)` reads a definition.
 - `save_workflow({name, description, steps: [{name, agent, prompt, gate,

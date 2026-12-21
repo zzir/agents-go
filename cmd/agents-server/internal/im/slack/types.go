@@ -1,0 +1,64 @@
+package slack
+
+// Button action IDs for the server's single-run controls.
+const (
+	StopAction    = "stop"
+	ApproveAction = "approve"
+	RejectAction  = "reject"
+)
+
+// Event is the accepted, credential-free subset of a Socket Mode delivery.
+type Event struct {
+	Type, EventID, EventTS           string
+	ChannelID, ThreadTS, TS, UserID  string
+	BotID, BotUser, BotAppID         string
+	Text                             string
+	Files                            []string
+	ImageFileIDs                     []string `json:"-"`
+	DM                               bool
+	ActionID, ActionValue, MessageTS string
+}
+
+// HistoryQuery uses exclusive time bounds. Exclude contains known message
+// timestamps. ExcludeFiles applies only to shares by this installation.
+type HistoryQuery struct {
+	ChannelID, ThreadTS, After, Before string
+	Exclude                            map[string]bool
+	ExcludeFiles                       map[string]bool
+}
+
+// History contains the newest messages in chronological order.
+type History struct {
+	Messages  []Message
+	Truncated bool
+}
+
+// Message contains the author, content and optional delivery reference of a thread item.
+type Message struct {
+	TS, UserID, BotID, AppID, Text, Ref string
+	Files                               []string
+}
+
+// Post describes a thread reply or a direct approval notice.
+// Control tokens and peer mentions are mutually exclusive.
+type Post struct {
+	ChannelID, ThreadTS, Markdown, Ref string
+	StopToken, ApprovalToken           string
+	disclosure                         string
+	// Mentions contains approved Slack bot user IDs on the last reply only.
+	Mentions []string
+	// Only PostApprovalDM accepts a verified requester ID and optional workbench link.
+	Requester, WorkbenchURL string
+}
+
+// Root is the first fragment of a scheduled message. It must carry a delivery reference.
+type Root struct {
+	ChannelID, Markdown, Ref string
+	Mentions                 []string
+	Disclosure               string
+}
+
+// Status describes this agent's state. Slack applies the title and initiator on creation.
+type Status struct {
+	ChannelID, ThreadTS, State, Title, InitiatorUserID string
+}

@@ -1,19 +1,35 @@
-/* The step editor's option rows and the sequence summary. */
-.wf-step-opts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--base-size-4) var(--base-size-16);
+/* Keep the step number and controls visible while the name shrinks. */
+.wf-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-12);
+  padding: var(--base-size-16);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+.wf-step-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--base-size-8);
   align-items: center;
 }
-
-.wf-step-gate {
-  display: inline-flex;
-  gap: var(--base-size-6);
-  align-items: center;
+.wf-step-actions { display: flex; }
+.wf-field-name, .wf-step-agent { max-width: 360px; }
+.wf-step-agent [data-component="buttonContent"] { justify-content: flex-start; }
+.wf-step-agent [data-component="text"] { text-align: start; }
+.wf-step .disclosure-header { font-weight: var(--base-text-weight-medium); }
+.wf-budget > .disclosure-header { font: var(--text-title-shorthand-small); }
+.wf-step .disclosure-body, .wf-budget > .disclosure-body { padding-top: var(--base-size-12); }
+.wf-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--base-size-16);
 }
-
-.wf-step-gate input {
-  width: 6em;
+.wf-field-pair > * { min-width: 0; }
+@container (max-width: 480px) {
+  .wf-step { padding: var(--base-size-12); }
+  .wf-field-pair { grid-template-columns: minmax(0, 1fr); }
+  .wf-step-actions button { min-width: 36px; min-height: 36px; }
 }
 
 .wf-run-hint {
@@ -23,23 +39,26 @@
 
 .wf-templates {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--base-size-8);
   justify-content: center;
   margin-top: var(--base-size-8);
 }
 
-/* The three budget fields on one row. */
-.wf-budget {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--base-size-4) var(--base-size-16);
-  align-items: center;
-}
-.wf-budget input {
-  width: 7em;
-}
-
 /* A workflow row's detail: the description over the drawn sequence. */
+.wf-definition .resource-row-head {
+  flex-wrap: nowrap;
+}
+.wf-definition .resource-row-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wf-definition.expanded .resource-row-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .wf-row-desc {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
@@ -81,13 +100,6 @@
 .wf-trigger-error {
   color: var(--fgColor-danger);
 }
-/* The add form is a bordered block below the list, like an editor. */
-.wf-trigger-form {
-  padding: var(--base-size-8) var(--base-size-12);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-default);
-}
 .wf-secret-box {
   padding: var(--base-size-8) var(--base-size-12);
   border: 1px solid var(--borderColor-attention-muted);
@@ -122,14 +134,4 @@
   font-size: var(--base-text-size-xs);
   overflow-x: auto;
   white-space: pre;
-}
-/* The edit form takes a row's place inside the list: the Box already draws
-   the border, so the form keeps only its padding. */
-.wf-trigger-form--inline {
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--borderColor-muted);
-}
-.wf-trigger-form--inline:last-child {
-  border-bottom: 0;
 }

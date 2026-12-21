@@ -23,20 +23,34 @@ const resolve = async () => {};
 const ACTIONS: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
 
 let setTasks: (t: Record<string, TaskState>) => void = noop;
-function Harness() {
+function Harness({ im, actions = ACTIONS }: { im?: boolean; actions?: ChatActions }) {
   const [tasks, _setTasks] = useState<Record<string, TaskState>>({});
   setTasks = _setTasks;
   const session = useMemo<ChatSessionState>(
-    () => ({ sessionId: 's1', running: false, compacting: false, agentAvatars: {} }), []);
+    () => ({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, im }), [im]);
   const chatTasks = useDerivedChatTasks(tasks);
   return (
-    <ChatSessionProvider session={session} actions={ACTIONS} tasks={chatTasks}>
+    <ChatSessionProvider session={session} actions={actions} tasks={chatTasks}>
       <WorkflowStrip />
     </ChatSessionProvider>
   );
 }
 
 describe('WorkflowStrip', () => {
+  it('directs IM pauses to the task details so a tool cannot be approved without its preview', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const inspectTask = vi.fn();
+    act(() => { root.render(<Harness im actions={{ ...ACTIONS, inspectTask }} />); });
+    act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'input_required',
+      pendingCallId: 'c', pendingToolName: 'memory_write', pendingDecision: { run_id: 'child', approval_id: 'pause' } } }); });
+    expect(container.textContent).not.toContain('Approve');
+    expect(container.querySelector('button')?.textContent).toBe('Review');
+    act(() => container.querySelector('button')!.click());
+    expect(inspectTask).toHaveBeenCalledWith('w');
+    act(() => root.unmount());
+  });
+
   // The strip renders empty until a sequence starts, and every hook must run
   // in both states: a hook that only ran once a bar appeared changed the hook
   // order between the two renders — React #310 the moment /workflow started one.

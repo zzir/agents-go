@@ -1,7 +1,8 @@
 import type { AttachmentMeta } from '@/lib/attachments';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { IMRun } from './im';
 import { WSClient } from '@/lib/ws';
-import { EV, ERR, type InjectQueue, type RunDiagnostic, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
+import { EV, ERR, type InjectQueue, type PendingCall, type RunDiagnostic, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
 import { buildTimeline, type DisplayExtra, type EntryView, type TimelineEntry, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
@@ -49,6 +50,7 @@ export interface SessionState {
   // tells a run deep link "not here yet" from "not here".
   tracesLoaded: boolean;
   liveRunId: string | null;
+  liveIM?: IMRun;
   loaded: boolean;
   // Why the persisted timeline could not be loaded; cleared by the next attempt.
   loadError?: string;
@@ -158,6 +160,7 @@ export interface SessionEvents {
   activeSession: () => string | null;
   onTitleUpdated: (sessionId: string, title: string) => void;
   onWorkspaceBound: (sessionId: string, workspaceId: string) => void;
+  onIMChanged?: () => void;
   // The server's word on a session's status; null drops every one heard so far
   // (the refetched list answers).
   onStatus: (status: SessionStatusEvent | null) => void;
@@ -165,6 +168,28 @@ export interface SessionEvents {
 
 export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
   const wsRef = useRef<WSClient | null>(null);
+  // IM sends leave the draft in place until this tab's exact input starts.
+  // Another tab or Slack can start a run in the meantime.
+  const acknowledgements = useRef(new Map<string, (started: boolean) => void>());
+  const sendLocal = useCallback((payload: { input_id: string; session_id: string; input: string }) => {
+    return new Promise<boolean>(resolve => {
+      const pending = acknowledgements.current;
+      const timeout = window.setTimeout(() => {
+        toast.error('No confirmation yet. Check the conversation before sending again.');
+        finish(false);
+      }, 15000);
+      function finish(started: boolean) {
+        window.clearTimeout(timeout);
+        pending.delete(payload.input_id);
+        resolve(started);
+      }
+      pending.set(payload.input_id, finish);
+      if (!wsRef.current?.send(EV.runCreate, { ...payload, intent: 'local' })) {
+        toast.error('Connection lost — message not sent');
+        finish(false);
+      }
+    });
+  }, []);
   const eventsRef = useRef(events);
   eventsRef.current = events;
   // Optimistic true: the indicator marks a LOST connection, not a pending one.
@@ -238,7 +263,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
   // the stored entries, with a durable pending approval's tool calls merged
   // into the turn they belong to.
   const fetchTimeline = useCallback(async (sid: string): Promise<FetchedTimeline> => {
-    type PendingApproval = { run_id: string; user_input?: string; task_id?: string; tool_calls?: Array<{ tool_call_id: string; tool_name: string; arguments: string }> };
+    type PendingApproval = { run_id: string; user_input?: string; task_id?: string; tool_calls?: PendingCall[] };
     const [msgs, pendingAll] = await Promise.all([
       api.sessions.messages(sid) as Promise<EntryView[]>,
       (api.sessions.approvals(sid) as Promise<PendingApproval[]>).catch(() => [] as PendingApproval[]),
@@ -258,13 +283,13 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
     for (const m of timeline) {
       if (m.role !== 'turn') continue;
       for (const part of m.parts) {
-        if (part.type === 'tools') for (const tc of part.toolCalls) seen.add(tc.tool_call_id);
+        if (part.type === 'tools') for (const tc of part.toolCalls) seen.add(m.runId + '/' + tc.tool_call_id);
       }
     }
     const toolCalls: ToolCall[] = pending.flatMap(p => (p.tool_calls || []).map(tc => ({
-      tool_call_id: tc.tool_call_id, tool_name: tc.tool_name, arguments: tc.arguments,
+      ...tc, approvalRunId: p.run_id,
       output: null, status: null, needs_approval: true,
-    }))).filter(tc => !seen.has(tc.tool_call_id));
+    }))).filter(tc => tc.approval_id || !seen.has(tc.approvalRunId + '/' + tc.tool_call_id));
     if (toolCalls.length === 0) return { entries, timeline };
     const runId = pending[0].run_id;
     const userInput = pending[0].user_input || '';
@@ -442,7 +467,14 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       toast.error('Session expired — please sign in again');
     };
 
-    ws.onStatus = setConnected;
+    const pending = acknowledgements.current;
+    ws.onStatus = connected => {
+      setConnected(connected);
+      if (!connected && pending.size) {
+        toast.error('Connection lost. Check the conversation before sending again.');
+        pending.forEach(finish => finish(false));
+      }
+    };
 
     // dropRunRefs clears a terminal run's routing bookkeeping (safe no-ops for
     // refs it never acquired).
@@ -480,9 +512,13 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       if (sid) updateSS(sid, s => (s.streaming || s.reasoning ? { ...s, streaming: '', reasoning: '' } : s));
     };
 
-    ws.on(EV.runStarted, (p: { session_id?: string; run_id: string; input?: string; attachments?: AttachmentMeta[]; parent_session_id?: string; task_id?: string; kind?: string; tool_call_id?: string; label?: string; attempt?: number; max_attempts?: number }) => {
+    ws.on(EV.runStarted, (p: { origin?: string; input_id?: string; source?: string; destination?: string; channel_id?: string; initiator?: string; session_id?: string; run_id: string; input?: string; attachments?: AttachmentMeta[]; parent_session_id?: string; task_id?: string; kind?: string; tool_call_id?: string; label?: string; attempt?: number; max_attempts?: number }) => {
       // A background task run (a sub-agent's, a workflow step's) is the router's alone.
       if (tasks.runStarted(p)) return;
+      if (p.origin === 'im') {
+        if (p.source === 'workbench' && p.input_id) pending.get(p.input_id)?.(true);
+        changed({ session_id: p.session_id });
+      }
       const sid = p.session_id;
       if (!sid || deletedRef.current.has(sid)) return;
       runMapRef.current[p.run_id] = sid;
@@ -501,6 +537,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
         const appended = ensureLiveTurn(s.messages, p.run_id, p.input, p.attachments) || s.messages;
         return {
           ...s, running: true, compacting: false, diagnostics: [], liveRunId: p.run_id,
+          liveIM: p.origin === 'im' ? { id: p.run_id, input: p.input, source: p.source, destination: p.destination,
+            channel_id: p.channel_id, initiator: p.initiator, status: 'running' } : undefined,
           loaded: true,
           messages: supersedePendingApprovals(appended, p.run_id) || appended,
           traceRuns: { ...s.traceRuns, [p.run_id]: s.traceRuns[p.run_id] || [] },
@@ -588,17 +626,18 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
 
     // The run read a queued input: the turn so far ends, the input shows as a
     // user message, a new turn follows (invariant 16). This tab's oldest queued
-    // input with that text leaves the queue.
-    ws.on(EV.runInjected, (p: { run_id: string; input: string; index: number }) => {
+    // input with that text leaves the queue. IM inputs match their unique ID.
+    ws.on(EV.runInjected, (p: { input_id?: string; run_id: string; input: string; index: number }) => {
       const sid = runMapRef.current[p.run_id];
       if (!sid) return;
       const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
       if (seen.has('inj:' + p.index)) return;
       seen.add('inj:' + p.index);
+      if (p.input_id) invalidate('im:history:' + sid);
       streamBufsRef.current[p.run_id] = '';
       reasoningBufsRef.current[p.run_id] = '';
       const all = queuedRef.current[sid] || [];
-      const at = all.findIndex(q => q.runId === p.run_id && q.text === p.input);
+      const at = all.findIndex(q => q.runId === p.run_id && (p.input_id ? q.clientMsgId === p.input_id : q.text === p.input));
       if (at >= 0) queuedRef.current[sid] = [...all.slice(0, at), ...all.slice(at + 1)];
       const queued = queuedRef.current[sid] || [];
       updateSS(sid, s => {
@@ -607,7 +646,14 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       });
     });
 
-    ws.on(EV.runError, (p: { run_id?: string; session_id?: string; code?: string; message: string; guardrail?: string; stage?: string }) => {
+    ws.on(EV.runError, (p: { input_id?: string; run_id?: string; session_id?: string; code?: string; message: string; guardrail?: string; stage?: string }) => {
+      if (p.input_id) {
+        // A refused local start can carry the competing run's id. Never
+        // terminate it or roll back another tab's optimistic bubble.
+        pending.get(p.input_id)?.(false);
+        toast.error(p.message || 'Message not sent');
+        return;
+      }
       if (p.run_id && tasks.error({ run_id: p.run_id, message: p.message })) { dropRunRefs(p.run_id); return; }
       // The session already has a live run (a double-send from another tab): a
       // toast, not a terminal error. The rejected send's optimistic bubble (the
@@ -699,7 +745,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       reloadMessages(sid);
     });
 
-    ws.on(EV.runToolCall, (p: { run_id: string; tool_call_id: string; tool_name: string; arguments: string; needs_approval?: boolean }) => {
+    ws.on(EV.runToolCall, (p: PendingCall & { run_id: string; needs_approval?: boolean }) => {
       if (tasks.toolCall(p)) return;
       const sid = runMapRef.current[p.run_id];
       if (!sid) return;
@@ -712,7 +758,11 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       if (!replayed) streamBufsRef.current[p.run_id] = '';
       // needs_approval is undefined, not false: a reload only marks pending
       // calls — invariant 16.
-      const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
+      const tc: ToolCall = {
+        approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
+        tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments,
+        memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
+      };
       updateSS(sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);
         // The task's terminal fold may have run before this card existed
@@ -821,6 +871,35 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       updateSS(sid, s => ({ ...s, traceRuns: { ...s.traceRuns, [p.run_id]: upsertSpan(s.traceRuns[p.run_id] || [], ev) } }));
     });
 
+    // A single transition can announce a run, a session and several receipts.
+    // Coalesce those invalidations without losing a second conversation's ID.
+    const sessions = new Set<string>();
+    const accounts = new Set<string>();
+    let accountChanged = false;
+    let changedTimer: number | undefined;
+    function changed(event: { session_id?: string; account_id?: string }) {
+      if (event.session_id) sessions.add(event.session_id);
+      else accountChanged = true;
+      if (event.account_id) accounts.add(event.account_id);
+      if (changedTimer !== undefined) return;
+      changedTimer = window.setTimeout(() => {
+        changedTimer = undefined;
+        invalidate('im:accounts');
+        invalidate('im:approvals');
+        invalidate('im:schedules');
+        invalidate(/^im:schedule-runs:/);
+        invalidate(SESSION_LISTS);
+        if (accountChanged) invalidate(/^im:history:/);
+        else sessions.forEach(id => invalidate('im:history:' + id));
+        accounts.forEach(id => invalidate('im:deliveries:' + id));
+        if (accountChanged || sessions.has(eventsRef.current.activeSession() || '')) eventsRef.current.onIMChanged?.();
+        sessions.clear();
+        accounts.clear();
+        accountChanged = false;
+      }, 100);
+    }
+    ws.on(EV.imChanged, changed);
+
     ws.on(EV.sessionTitleUpdated, (p: { session_id?: string; title?: string }) => {
       invalidate(SESSION_LISTS);
       if (p?.session_id && typeof p.title === 'string') eventsRef.current.onTitleUpdated(p.session_id, p.title);
@@ -837,6 +916,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
     // resyncSessions repairs what an outage may have moved: the session on screen now,
     // every other loaded one on its next select, and the sidebar list — invariant 73.
     const resyncSessions = () => {
+      invalidate(/^im:/);
+      eventsRef.current.onIMChanged?.();
       loadedRef.current.clear();
       tracesLoadedRef.current.clear();
       eventsRef.current.onStatus(null);
@@ -883,6 +964,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
     const rafPending = rafPendingRef.current;
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearTimeout(changedTimer);
+      pending.forEach(finish => finish(false));
       ws.close();
       if (rafIdRef.current) {
         cancelAnimationFrame(rafIdRef.current);
@@ -934,5 +1017,5 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
     updateSS(sid, s => ({ ...s, loaded: false, entries: [] }));
   }, [updateSS]);
 
-  return { wsRef, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued };
+  return { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued };
 }

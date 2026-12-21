@@ -1,0 +1,70 @@
+.im-message-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+  margin-bottom: var(--base-size-4);
+  overflow-wrap: anywhere;
+}
+.im-message-meta strong {
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
+}
+.im-message-meta time { white-space: nowrap; }
+.im-message-meta svg { margin-right: var(--base-size-4); }
+.im-message-attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+  overflow-wrap: anywhere;
+}
+.im-message-attachment svg { flex: none; }
+.im-message-attachment:not(:only-child) { margin-top: var(--base-size-4); }
+
+.im-message-footer {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--base-size-8);
+  max-width: 75%;
+}
+.im-message-context {
+  min-width: 0;
+  margin-top: var(--base-size-2);
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+  overflow-wrap: anywhere;
+}
+.im-context-notice { color: var(--fgColor-attention); }
+.im-message-context summary {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  width: fit-content;
+  margin-left: auto;
+  min-height: 20px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--borderRadius-small);
+}
+.im-message-context summary::-webkit-details-marker { display: none; }
+.im-message-context summary:hover { color: var(--fgColor-default); }
+.im-message-context details[open] summary svg { transform: rotate(90deg); }
+.im-earlier-messages {
+  max-height: 15rem;
+  overflow: auto;
+  margin-top: var(--base-size-4);
+  padding-inline: var(--base-size-12) var(--base-size-4);
+  border-left: 3px solid var(--borderColor-default);
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.im-earlier-messages .im-message-meta { justify-content: flex-start; }
+.im-earlier-messages > div + div { margin-top: var(--base-size-12); }
+@media (max-width: 544px) {
+  .im-message-footer { max-width: 100%; }
+}

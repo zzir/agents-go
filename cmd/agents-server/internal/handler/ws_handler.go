@@ -171,7 +171,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.approve", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.ToolCallID, true, bridge.ParseApprovalScope(msg.Scope), "")
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, true, bridge.ParseApprovalScope(msg.Scope), "")
 
 		case protocol.EventToolReject:
 			var msg protocol.ToolReject
@@ -179,7 +179,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal tool.reject", "error", err)
 				continue
 			}
-			go h.resolve(conn, msg.ToolCallID, false, bridge.ApprovalOnce, msg.Reason)
+			go h.resolve(conn, msg.RunID, msg.ToolCallID, msg.ApprovalID, false, bridge.ApprovalOnce, msg.Reason)
 
 		case protocol.EventRunCancel:
 			var msg protocol.RunCancel
@@ -187,7 +187,7 @@ func (h *WSHandler) Handle(conn *server.WSConn) {
 				log.Error("unmarshal run.cancel", "error", err)
 				continue
 			}
-			if !h.ownsRun(conn, msg.RunID) {
+			if !h.ownsRun(conn, msg.RunID) && !ownsIMPause(conn.Context(), h.approvals, h.sessions, conn.User.ID, msg.RunID) {
 				refuseRun(conn, msg.RunID)
 				continue
 			}
@@ -225,14 +225,14 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 	// absent, the same as a missing one.
 	if sess, err := h.sessions.Get(conn.Context(), msg.SessionID); err != nil || sess.OwnerID != conn.User.ID {
 		_ = conn.WriteJSON(&protocol.Envelope{Type: protocol.EventRunError, Payload: mustJSON(protocol.RunError{
-			SessionID: msg.SessionID, Code: protocol.CodeSessionNotFound, Message: "session not found: " + msg.SessionID,
+			SessionID: msg.SessionID, InputID: msg.InputID, Code: protocol.CodeSessionNotFound, Message: "session not found: " + msg.SessionID,
 		})})
 		return
 	}
 	// No explicit subscribe: OnRunAttach attached every connection of the owner
 	// before the first event. StartRun applies the plan intent inside its
 	// reservation.
-	_, err := h.runner.StartRun(msg.SessionID, msg.AgentConfigID, msg.WorkspaceID, bridge.RunInput{Text: msg.Input, AttachmentIDs: msg.AttachmentIDs}, msg.Plan, nil)
+	_, err := h.runner.StartRun(msg.SessionID, msg.AgentConfigID, msg.WorkspaceID, bridge.RunInput{Text: msg.Input, AttachmentIDs: msg.AttachmentIDs, Intent: msg.Intent, InputID: msg.InputID, AbandonRunID: msg.AbandonRunID}, msg.Plan, nil)
 	if err == nil {
 		h.audit(conn, "ws.run.create", msg.SessionID, "")
 	}
@@ -253,7 +253,7 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 			code = protocol.CodeSessionNotFound
 		}
 		_ = conn.WriteJSON(&protocol.Envelope{Type: protocol.EventRunError, Payload: mustJSON(protocol.RunError{
-			RunID: runID, SessionID: msg.SessionID, Code: code, Message: err.Error(),
+			RunID: runID, SessionID: msg.SessionID, InputID: msg.InputID, Code: code, Message: err.Error(),
 		})})
 		return
 	}
@@ -262,9 +262,9 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 // resolve applies an approve/reject decision (persisted by the runner). The
 // decision resumes the SAME run id; OnRunAttach re-attaches connections not yet
 // watching.
-func (h *WSHandler) resolve(conn *server.WSConn, toolCallID string, approve bool, scope bridge.ApprovalScope, reason string) {
+func (h *WSHandler) resolve(conn *server.WSConn, runID, toolCallID, approvalID string, approve bool, scope bridge.ApprovalScope, reason string) {
 	log := logging.Ctx(conn.Context())
-	pending, err := ownsApproval(conn.Context(), h.approvals, h.sessions, conn.User.ID, toolCallID)
+	pending, err := ownsApproval(conn.Context(), h.approvals, h.sessions, conn.User.ID, runID, toolCallID, approvalID)
 	if err != nil {
 		msg := "approval not found"
 		if !errors.Is(err, store.ErrNotFound) {
@@ -281,9 +281,9 @@ func (h *WSHandler) resolve(conn *server.WSConn, toolCallID string, approve bool
 	if !conn.Recheck() {
 		return
 	}
-	_, sessionID, err := h.runner.ResolveApproval(conn.Context(), toolCallID, approve, scope, reason, nil)
+	_, sessionID, err := h.runner.ResolveOwnedCall(conn.Context(), pending.row, pending.call, approve, scope, reason, nil)
 	if err == nil {
-		h.audit(conn, "ws.approval", toolCallID, auditDecision(approve, scope, pending))
+		h.audit(conn, "ws.approval", toolCallID, auditDecision(approve, scope, pending.call))
 	}
 	if err != nil {
 		log.Error("resolve approval failed", "error", err, "tool_call_id", toolCallID)

@@ -20,6 +20,17 @@ describe('readHash', () => {
     window.location.hash = '#/workflows/runs';
     expect(readHash().hub).toBe('runs');
   });
+  it('round trips the IM hub and settings without retaining a previous session or lens', () => {
+    writeHash('previous', { kind: 'trace' }, 'im', 'agents', true);
+    expect(window.location.hash).toBe('#/im?settings=agents');
+    expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'im', settings: 'agents' });
+    writeHash(null, null, 'im', null, false);
+    expect(window.location.hash).toBe('#/im');
+    writeHash(null, null, 'im/scheduled', null, true);
+    expect(window.location.hash).toBe('#/im/scheduled');
+    expect(readHash().hub).toBe('im/scheduled');
+  });
+
   it('reads Settings as a parameter over the view it covers', () => {
     window.location.hash = '#/session/abc-1/trace?settings=agents';
     expect(readHash()).toEqual({ sessionId: 'abc-1', panel: { kind: 'trace' }, hub: null, settings: 'agents' });

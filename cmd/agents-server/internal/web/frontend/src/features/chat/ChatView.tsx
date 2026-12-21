@@ -26,6 +26,9 @@ import { CompactionCard } from '@/features/chat/CompactionCard';
 import { Greeting } from '@/features/chat/Greeting';
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 import { ChatToc } from '@/features/chat/ChatToc';
+import { DerivedSource, IMReplyNotice, IMSession, useIMHistory } from '@/features/im/IMSession';
+import { imMessages } from '@/lib/imMessages';
+import { imTarget, slackPlace, type IMSessionSource, type IMTarget } from '@/lib/im';
 import { MessageInput } from '@/features/chat/MessageInput';
 import type { AttachmentMeta } from '@/lib/attachments';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
@@ -79,15 +82,16 @@ const PENDING_HINT = 'Sending skips the pending call — or use Reject with reas
 // ChatViewActions is what the view can ask the app to do. Every member is a
 // stable callback, so the object is memoized once and the memo'd view holds.
 export interface ChatViewActions {
+  onLocalSend: (text: string) => Promise<boolean>;
   onSend: (text: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => void;
   onCancel: (graceful?: boolean) => boolean;
-  onApprove: (id: string, scope?: string) => void;
+  onApprove: NonNullable<ChatActions['approve']>;
   // Approves every listed pending call of the session's pause at once.
   onApproveAll: (toolCallIds: string[]) => void;
-  onReject: (id: string, reason?: string) => void;
+  onReject: NonNullable<ChatActions['reject']>;
   // Queues a message on the session's live run: a steer, or a follow-up.
   // False when there was no run to queue on: the text stays in the box.
-  onInject: (text: string, queue: InjectQueue) => boolean;
+  onInject: (text: string, queue: InjectQueue, target?: IMTarget) => boolean;
   onFork: (id: string) => void;
   // Switches the session's active branch to another attempt.
   onSwitchBranch: (tipEntryId: string) => void;
@@ -124,6 +128,10 @@ interface ChatViewProps {
   // composer waits for it before the first agent when no local draft exists),
   // '' when none bound.
   sessionAgentId?: string;
+  imKind?: string;
+  imSource?: IMSessionSource;
+  derivedFrom?: string;
+  approvalExpires?: string;
   // The session's workspace binding, or null while unbound — invariant 27.
   sessionBinding?: SessionBinding | null;
   // The session's OWN run waits on a decision (the server's word): a message
@@ -137,7 +145,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  sessionId, sessionName, sessionAgentId, sessionBinding, ownPending, state, panel, actions,
+  sessionId, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -150,7 +158,18 @@ export function ChatView({
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
     onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks,
   } = actions;
-  const [agentConfigId, setAgentConfigIdState] = useState(() => loadSessionAgent(sessionId || ''));
+  const im = !!imKind;
+  const detached = imKind === 'detached';
+  const scheduled = imKind === 'schedule';
+  const restricted = im && imKind !== 'thread' && imKind !== 'derived';
+  const imData = useIMHistory(im && !detached ? sessionId : null);
+  const live = running && liveRunId === state.liveIM?.id ? state.liveIM : undefined;
+  const imView = useMemo(() => im ? imMessages(imData.history, live, imData.accounts, imData.emoji) : undefined,
+    [im, imData.history, live, imData.accounts, imData.emoji]);
+  const target = useMemo(() => im && running ? imTarget(liveRunId, state.liveIM, imData.history) : undefined,
+    [im, running, liveRunId, state.liveIM, imData.history]);
+  const [draftAgentId, setAgentConfigIdState] = useState(() => loadSessionAgent(sessionId || ''));
+  const agentConfigId = im ? sessionAgentId || '' : draftAgentId;
   const [workspaceId, setWorkspaceIdState] = useState(() => loadSessionWorkspace(sessionId || ''));
   // The "New workspace…" dialog, seeded with the machine to offer first.
   const [newWorkspace, setNewWorkspace] = useState<{ sandboxId: string } | null>(null);
@@ -187,7 +206,7 @@ export function ChatView({
   const { data: workspaces, error: workspacesError, reload: reloadWorkspaces, mutateData: mutateWorkspaces } = useApi<Workspace[]>(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
 
   useEffect(() => {
-    if (!agentConfigs || agentConfigs.length === 0) return;
+    if (im || !agentConfigs || agentConfigs.length === 0) return;
     if (agentConfigs.some(a => a.id === agentConfigId)) return; // a valid draft wins
     // No local draft (a fork, another device, cleared storage): adopt the
     // session's server-side agent once loaded, and only then the first agent.
@@ -201,7 +220,7 @@ export function ChatView({
     // then fall back to the first in the list.
     const last = loadLastAgent();
     setAgentConfigId(agentConfigs.some(a => a.id === last) ? last : agentConfigs[0].id);
-  }, [agentConfigs, agentConfigId, sessionId, sessionAgentId, setAgentConfigId]);
+  }, [im, agentConfigs, agentConfigId, sessionId, sessionAgentId, setAgentConfigId]);
 
   // A persisted workspace may have since been deleted — a send carrying it
   // would be refused, so a now-unknown id drops back to None.
@@ -279,10 +298,15 @@ export function ChatView({
   // A message typed while the run is live is queued on it; like a send, it
   // follows the log again (invariant 18).
   const handleQueue = useCallback((text: string, queue: InjectQueue) => {
-    if (!onInject(text, queue)) return false;
+    if (!onInject(text, queue, target)) return false;
     scrollToBottom();
     return true;
-  }, [onInject, scrollToBottom]);
+  }, [onInject, target, scrollToBottom]);
+  const handleLocalSend = async (input: string) => {
+    const started = await actions.onLocalSend(input);
+    if (started) scrollToBottom();
+    return started;
+  };
 
   // Image affordances follow the PICKED agent's Vision flag; the server
   // re-checks at run start, so this is presentation, not the gate.
@@ -302,13 +326,13 @@ export function ChatView({
   // Inspector); the task kind picks the word.
   const runLabelFor = useCallback((content: string) => {
     const notif = parseTaskNotification(content);
-    if (!notif) return content;
+    if (!notif) return im && !imData.history && !imData.error && !detached ? 'IM message' : content;
     const labels = notif.items.map(it => it.label).filter(Boolean);
     const which = labels.length > 1 ? labels.join(', ') : (labels[0] || notif.taskId || '');
     if (!which) return notif.text.split('\n')[0];
     const workflow = notif.items.length > 0 && notif.items.every(it => it.taskId && tasks?.[it.taskId]?.kind === TASK_KIND_WORKFLOW);
     return (workflow ? 'workflow result: ' : 'task result: ') + which;
-  }, [tasks]);
+  }, [tasks, im, imData.history, imData.error, detached]);
 
   const { turnRunMap, userRunMap, runLabels, staleRuns } = useMemo(
     () => labelRuns(state.messages, entries, traceRuns, runLabelFor),
@@ -429,11 +453,14 @@ export function ChatView({
   // The detail lens is live: tell the socket layer which child session to tail.
   const inspectedChild = inspectedItem?.childSessionId;
   const inspectedId = inspectedItem?.id;
+  // A task.updated may be the only event after reconnect. Read the new
+  // child snapshot when the persisted pause changes, even on the same task.
+  const inspectedApproval = inspectedItem?.pendingDecision?.approval_id;
   useEffect(() => {
     if (!sessionId || !inspectedId || !inspectedChild) return;
     onWatchTask(sessionId, inspectedId, inspectedChild);
     return () => onUnwatchTask(sessionId);
-  }, [sessionId, inspectedId, inspectedChild, onWatchTask, onUnwatchTask]);
+  }, [sessionId, inspectedId, inspectedChild, inspectedApproval, onWatchTask, onUnwatchTask]);
 
   // Runs the trace panel can offer "jump to message" for: those with an anchor
   // in the RENDERED timeline. A regenerated-away attempt has none, so it gets
@@ -456,9 +483,9 @@ export function ChatView({
   // smooth scroll reads as moved-up intent to the scroll hook, so following pauses.
   const tocItems = useMemo(() =>
     messages.flatMap((m, i) => m.role === 'user' && m.content && !parseTaskNotification(m.content)
-      ? [{ idx: i, preview: m.content.replace(/\s+/g, ' ').trim().slice(0, 60) }]
+      ? [{ idx: i, preview: (imView?.preview(m.runId, m.content) ?? m.content).replace(/\s+/g, ' ').trim().slice(0, 60) }]
       : []),
-    [messages]);
+    [messages, imView]);
 
   const jumpToMsg = useCallback((idx: number) => {
     const el = chatElRef.current?.querySelector(`[data-msg-idx="${idx}"]`);
@@ -488,16 +515,16 @@ export function ChatView({
   }, [agentConfigs]);
   const workspaceBound = !!sessionBinding?.workspaceId;
   const checklist = useMemo(() => latestChecklist(messages), [messages]);
-  const traceMarkers = useMemo(() => queuedInputMarkers(messages), [messages]);
+  const traceMarkers = useMemo(() => queuedInputMarkers(messages, imView?.preview), [messages, imView]);
   const session = useMemo<ChatSessionState>(
-    () => ({ sessionId, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
-    [sessionId, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
+    () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
+    [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
   );
   const turnActions = useMemo<ChatActions>(() => ({
-    approve: onApprove, approveAll: onApproveAll, reject: onReject, fork: onFork, switchBranch: onSwitchBranch,
-    regenerate: handleRegen,
-    openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
+    fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
+    openTrace, replayRun, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const topBar = (
     <ChatTopBar
@@ -562,7 +589,9 @@ export function ChatView({
     </ActionMenu>
   ) : null;
 
-  const inputToolbar: ReactNode = (
+  const inputToolbar: ReactNode = im ? (
+    <><AgentAvatar name={selectedAgentLabel} avatar={selectedAgent?.avatar} /><span className="im-agent">{selectedAgentLabel} · Workbench only</span></>
+  ) : (
     <>
       {newWorkspace && sandboxDefs && (
         <NewWorkspaceDialog
@@ -640,6 +669,7 @@ export function ChatView({
           <TurnBlock
             key={keys[i]}
             parts={m.parts}
+            displayText={imView?.reply(m.runId || (isLive ? live?.id : undefined))}
             streaming={isLive ? streaming : null}
             reasoning={isLive ? reasoning : null}
             isLive={isLive}
@@ -660,6 +690,8 @@ export function ChatView({
           <UserMessage
             key={keys[i]}
             content={m.content}
+            imMessage={imView?.find(m.runId, m.content)}
+            imNames={imView?.names}
             attachments={m.attachments}
             traceRunId={rid || null}
             msgIdx={i}
@@ -691,6 +723,8 @@ export function ChatView({
           groups={traceGroups}
           liveRunId={liveRunId}
           runLabels={runLabels}
+          imLabels={imView?.labels}
+          imRuns={imView?.runs}
           staleRuns={staleRuns}
           markers={traceMarkers}
           // Opened from the list, a run has no span to land on.
@@ -703,6 +737,7 @@ export function ChatView({
           group={inspectedGroup}
           total={traceGroups.length}
           liveRunId={liveRunId}
+          imRuns={imView?.runs}
           staleRuns={staleRuns}
           markers={traceMarkers}
           focusSpanId={inspectedGroup.segments.some(s => s.runId === traceActiveRun) ? traceFocusSpan : undefined}
@@ -728,7 +763,7 @@ export function ChatView({
           // branch switch included, which running alone would miss.
           reloadKey={entries}
           onClose={() => onPanelChange(null)}
-          onCompact={onCompact}
+          onCompact={restricted ? undefined : onCompact}
           onSettingsOpen={onSettingsOpen}
         />
       )}
@@ -776,7 +811,7 @@ export function ChatView({
 
   // No session yet, or an empty one: the same centered composer. Sending with no
   // session creates one (app-level handleSend).
-  if (!sessionId || isEmpty) {
+  if (!sessionId || (isEmpty && !im)) {
     return scoped(
       <div className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
         <div className="chat-content">
@@ -811,18 +846,22 @@ export function ChatView({
     <div className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
+        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
+          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
+          : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">
           <div ref={composedScrollRef} className="chat-messages" onClick={handleCopyClick}>
             {/* One child, so useScrollToBottom can watch the log's height. */}
             <div className="chat-log">{messages.map(renderMessage)}</div>
           </div>
           <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />
-          <ComposerDock
+          {!restricted && <ComposerDock
             following={isSticky}
             transcriptRef={chatElRef}
             responding={running}
             onJump={scrollToBottom}
-            rows={<>
+          >
+            <div className="composer-dock-extras">
               <WorkflowStrip />
               {/* Mounted empty: a live region announces what is added to it,
                   not what it arrives holding. */}
@@ -834,25 +873,27 @@ export function ChatView({
                   </div>
                 ))}
               </div>
-            </>}
-            composer={compact => (
-              <MessageInput
-                key={`input-${sessionId}`}
-                sessionId={sessionId}
-                onSend={handleSend}
-                onCancel={handleCancel}
-                disabled={running || !agentConfigId}
-                blocked={gate.blocked}
-                hint={ownPending ? PENDING_HINT : undefined}
-                running={running}
-                onQueue={liveRunId ? handleQueue : undefined}
-                allowAttachments={allowAttachments}
-                toolbar={inputToolbar}
-                plusItems={plusItems}
-                compact={compact}
-              />
-            )}
-          />
+              {im && <IMReplyNotice derived={imKind === 'derived'} joining={target?.intent === 'slack'} />}
+            </div>
+            <MessageInput
+              key={`input-${sessionId}`}
+              sessionId={sessionId}
+              onSend={handleSend}
+              onCancel={handleCancel}
+              disabled={running || (!im && !agentConfigId)}
+              blocked={im ? undefined : gate.blocked}
+              hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
+              running={running}
+              onLocalSend={im ? handleLocalSend : undefined}
+              onQueue={liveRunId && (!im || target?.intent === 'local') ? handleQueue : undefined}
+              joinSlack={target?.intent === 'slack' ? {
+                runId: target.runId, place: slackPlace(imData.history?.place), send: text => handleQueue(text, 'steer'),
+              } : undefined}
+              allowAttachments={!im && allowAttachments}
+              toolbar={inputToolbar}
+              plusItems={im ? undefined : plusItems}
+            />
+          </ComposerDock>}
         </div>
       </div>
 

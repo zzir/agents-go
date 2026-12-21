@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/uptrace/bun"
 
@@ -14,17 +15,51 @@ import (
 )
 
 // historyTools builds history_search / history_read for a chat run; the
-// session is opened per call, and a scope names one of its own background tasks.
-func (r *Runner) historyTools(_ context.Context, _ string) []*agents.Tool {
+// session is opened per call after checking the task or session scope.
+func (r *Runner) historyTools(im *imExecution, agent string, sessions bool) []*agents.Tool {
+	help := "scope may be a task_id from spawn_task, to search that task's own conversation instead of this one."
+	if im != nil {
+		help = "Leave scope empty for this thread or use task:<task_id> for a task started here."
+	}
+	if sessions {
+		help += " Use session:<session_id> for a session returned by session_list. A task ID and session ID are different."
+	}
 	resolve := func(ctx context.Context, tc *agents.ToolContext, scope string) (history.Source, error) {
 		sid, _ := tc.Context.(string)
 		if sid == "" {
 			return nil, errors.New("history: no session in the run context")
 		}
+		if target, ok := strings.CutPrefix(scope, "session:"); ok {
+			if !sessions || !store.IsID(target) {
+				return nil, errSessionTarget
+			}
+			src, err := r.toolSession(ctx, tc, agent, im)
+			if err != nil {
+				return nil, err
+			}
+			other, err := r.Deps.Sessions.Get(ctx, target)
+			if err != nil || !src.CanReadSession(other) {
+				return nil, errSessionTarget
+			}
+			return session.NewSession(store.NewEntryStoreFor(r.db, other.Ref())), nil
+		}
+		scope = strings.TrimPrefix(scope, "task:")
+		if im != nil && sid != im.run.SessionID {
+			return nil, ErrIMBinding
+		}
+		if im != nil && scope != "" {
+			root := im.run.ID
+			if im.run.Source == "wake" {
+				root = im.run.ParentID
+			}
+			t, err := r.Deps.Tasks.Get(ctx, scope)
+			if err != nil || t.IMParentRunID != root || t.ParentSessionGen != im.run.SessionGen {
+				return nil, ErrIMBinding
+			}
+		}
 		return historySource(ctx, r.db, r.Deps.Tasks.Get, sid, scope)
 	}
-	return history.Tools(resolve,
-		"scope may be a task_id from spawn_task, to search that task's own conversation instead of this one.")
+	return history.Tools(resolve, help)
 }
 
 // taskLookup is the one task read the scope check needs.

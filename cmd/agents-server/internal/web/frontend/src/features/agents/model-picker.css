@@ -1,0 +1,19 @@
+.agent-model-picker {
+  position: relative;
+  align-self: start;
+}
+
+.agent-model-options {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + var(--base-size-4));
+  z-index: var(--zIndex-popup);
+  max-height: min(260px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--borderColor-default);
+  border-radius: var(--borderRadius-large);
+  background: var(--overlay-bgColor);
+  box-shadow: var(--shadow-floating-small);
+}

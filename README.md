@@ -42,7 +42,8 @@ PostgreSQL and teams.
 ## What you get
 
 - **Transcript**: an append-only session tree: a cancelled run keeps what finished, a paused one survives a restart. Steer a live run: what you type while it works is read at its next step.
-- **Context**: what the model was sent, and what each part cost. The model is told how full its window is, can search what compaction folded away, and keeps memory of its own: a session's notes, and with your approval an agent's facts or what every agent should know about you. An agent can run in reset mode, where a full window starts over from that memory instead of a summary.
+- **Slack**. [Connect internal Slack apps](docs/howto/workbench-im-slack.md) to agents. Each thread has its own workbench session, with one-use approvals, location memory, authorized peer mentions and a delivery history. [Schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message), review background work and start local sessions from a thread.
+- **Context**: what the model was sent, and what each part cost. The model is told how full its window is, can search what compaction folded away, and keeps memory of its own: a session's notes, and with your approval an agent's facts or what every agent should know about you. [Memory files](docs/howto/workbench-memory.md) are organized by path, with an index for each scope. An agent can run in reset mode, where a full window starts over from that memory instead of a summary.
 - **Traces**: model, tool, handoff and guardrail spans with tokens, latency and errors. No backend to run.
 - **Replay**: re-run a generation with another prompt, model, settings or tools, diffed against the original. No session is touched.
 - **Fork**: regenerate or branch at any turn: the parent kept, the other branch a click away. Workspace files are shared, not copied.

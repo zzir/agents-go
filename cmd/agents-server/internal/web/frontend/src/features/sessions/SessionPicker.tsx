@@ -8,7 +8,7 @@ import { filterSessionsByName } from '@/lib/sessionFilter';
 import { SESSION_LISTS } from '@/lib/sessionPages';
 import './sessions.css';
 
-interface SessionRef { id: string; name: string; pinned?: boolean; workspace_id?: string }
+interface SessionRef { id: string; origin?: string; name: string; pinned?: boolean; workspace_id?: string }
 
 // SESSION_REMOVED carries (detail) the id of a session this browser can no
 // longer see (deleted or reassigned from Admin), for the app to drop its state.
@@ -43,7 +43,7 @@ export function SessionPicker({ value, onChange, placeholder = 'Select a session
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
 
-  const list = useMemo(() => sessions || [], [sessions]);
+  const list = useMemo(() => sessions?.filter(s => s.origin !== 'im') || [], [sessions]);
   const items = useMemo<SelectPanelItemInput[]>(() => {
     const visible = filterSessionsByName(list, filter);
     const ordered = [...visible.filter(s => s.pinned), ...visible.filter(s => !s.pinned)];

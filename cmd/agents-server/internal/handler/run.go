@@ -26,7 +26,12 @@ func NewRunHandler(runner *bridge.Runner) *RunHandler {
 }
 
 type createRunReq struct {
-	Input string `json:"input"`
+	// Intent must be local for a workbench turn on a Slack thread.
+	Intent  string `json:"intent,omitempty"`
+	InputID string `json:"input_id,omitempty"`
+	// AbandonRunID confirms replacing exactly this thread's paused run.
+	AbandonRunID string `json:"abandon_run_id,omitempty"`
+	Input        string `json:"input"`
 	// AttachmentIDs name previously uploaded images (POST /attachments) to
 	// send with the message; the agent must have Vision enabled.
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
@@ -78,7 +83,7 @@ func (h *RunHandler) Create(c *gin.Context) error {
 		return h.createAndWait(c, sessionID, req, wait)
 	}
 
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs}, req.Plan, nil)
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, nil)
 	if err != nil {
 		return err // busy, deleting, a bad binding, draining: classify
 	}
@@ -117,7 +122,7 @@ func preferWait(r *http.Request) (time.Duration, bool) {
 func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createRunReq, wait time.Duration) error {
 	// Buffered so onDone never blocks if the client hangs up first.
 	done := make(chan *bridge.RunOutcome, 1)
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs}, req.Plan, func(res *bridge.RunOutcome) {
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, func(res *bridge.RunOutcome) {
 		done <- res
 	})
 	if err != nil {
@@ -191,6 +196,9 @@ func (h *RunHandler) Cancel(c *gin.Context) error {
 
 // injectReq is the body of an inject request.
 type injectReq struct {
+	// Intent is local for a workbench run or slack to steer a public reply.
+	Intent  string `json:"intent,omitempty"`
+	InputID string `json:"input_id,omitempty"`
 	// Queue is steer, next_turn or follow_up.
 	Queue string `json:"queue"`
 	Input string `json:"input"`
@@ -245,7 +253,7 @@ func (h *RunHandler) Inject(c *gin.Context) error {
 	if !ok {
 		return errNotFound
 	}
-	delivered, err := h.runner.Hub().Inject(runID, req.Queue, req.Input)
+	delivered, err := h.runner.InjectInput(c.Request.Context(), info, req.Queue, req.Intent, req.InputID, req.Input)
 	if err != nil {
 		return err
 	}

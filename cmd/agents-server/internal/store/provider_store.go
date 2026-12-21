@@ -82,7 +82,16 @@ func (s *ProviderStore) Update(ctx context.Context, id string, p *Provider, prep
 	} else {
 		p.ChatGPTToken = ""
 	}
-	return s.updateInTx(ctx, id, p, prepare, keep...)
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := s.updateFrom(ctx, tx, id, p, prepare, keep...); err != nil {
+			return err
+		}
+		return revokeModelImages(ctx, tx, "provider_id", id)
+	})
+	if err != nil {
+		return fmt.Errorf("updating provider %s: %w", id, err)
+	}
+	return nil
 }
 
 // SaveChatGPTToken persists the serialized OAuth token, updating only that
@@ -113,7 +122,7 @@ func (s *ProviderStore) DeleteIfUnreferenced(ctx context.Context, id, expectOwne
 		if pv.OwnerID != expectOwner { // the pair the caller was authorized against
 			return ErrOwnershipChanged
 		}
-		n, err := tx.NewSelect().Model((*AgentConfig)(nil)).Where(agentReferencesProvider, id, id).Count(ctx)
+		n, err := countRows(ctx, tx.NewSelect().Model((*AgentConfig)(nil)).Where(agentReferencesProvider, id, id))
 		if err != nil || n > 0 {
 			refs = n
 			return err
@@ -183,10 +192,9 @@ func (s *ProviderStore) DemoteToPrivate(ctx context.Context, id string) (int, er
 // countStrandedRefs counts the agents that would lose this provider were it
 // private to owner (RefVisible as a query).
 func countStrandedRefs(ctx context.Context, tx bun.Tx, providerID, owner string) (int, error) {
-	return tx.NewSelect().Model((*AgentConfig)(nil)).
+	return countRows(ctx, tx.NewSelect().Model((*AgentConfig)(nil)).
 		Where(agentReferencesProvider, providerID, providerID).
-		Where("(scope = ? OR owner_id != ?)", ScopeGlobal, owner).
-		Count(ctx)
+		Where("(scope = ? OR owner_id != ?)", ScopeGlobal, owner))
 }
 
 // TransferOwner hands the provider, credential included, to newOwner; a

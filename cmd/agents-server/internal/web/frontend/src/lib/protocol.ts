@@ -13,6 +13,7 @@ export const EV = {
 
   // server → client
   authOk: 'auth.ok',
+  imChanged: 'im.changed',
   runStarted: 'run.started',
   runAgentStart: 'run.agent_start',
   runStep: 'run.step',
@@ -159,7 +160,27 @@ export const STEP_APPROVAL_TOOL = 'start_step';
 
 // The decisions Approve all leaves to a person one by one (mirror of the
 // bridge's perCallApprovals).
-export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', 'memory_write', 'memory_append']);
+export const MEMORY_MUTATIONS = new Set(['memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
+export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', ...MEMORY_MUTATIONS]);
+
+// The server's snapshot bound to a pending memory decision.
+export interface MemoryPreview {
+  version?: string;
+  path: string;
+  destination?: string;
+  paths?: string[];
+  before?: string;
+  after?: string;
+  error?: string;
+}
+
+export interface PendingCall {
+  approval_id?: string;
+  tool_call_id: string;
+  tool_name: string;
+  arguments: string;
+  memory_preview?: MemoryPreview;
+}
 
 // WorkflowState is a workflow task's `state`: the definition snapshot and where
 // the sequence stands (mirror of store.WorkflowState).
@@ -200,6 +221,8 @@ export interface TaskRow {
   // task.updated only: the decision an input_required task waits on, for a pause
   // with no run event to learn it from (a step waiting to start).
   pending_call_id?: string;
+  pending_run_id?: string;
+  pending_approval_id?: string;
   pending_tool_name?: string;
   created_at?: string;
   updated_at?: string;

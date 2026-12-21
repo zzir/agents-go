@@ -9,9 +9,9 @@ components:
           type: integer
         type:
           $ref: '#/components/schemas/agents.ContextManagementType'
+          description: Type is the entry type. Currently only "compaction" is supported.
       type: object
     agents.ContextManagementType:
-      description: Type is the entry type. Currently only "compaction" is supported.
       enum:
       - compaction
       type: string
@@ -21,6 +21,7 @@ components:
       properties:
         code:
           $ref: '#/components/schemas/session.ErrorCode'
+          description: Code classifies the underlying error, when there was one.
         details:
           additionalProperties: {}
           description: Details carries type-specific fields (attempt number, model
@@ -35,7 +36,6 @@ components:
           $ref: '#/components/schemas/session.DiagnosticType'
       type: object
     agents.InputTokensDetails:
-      description: InputTokensDetails aggregates the input token detail fields.
       properties:
         cache_write_tokens:
           description: CacheWriteTokens counts input tokens written to the prompt
@@ -93,9 +93,6 @@ components:
           type: string
       type: object
     agents.ModelSettings:
-      description: |-
-        ModelSettings, when set, replaces the agent's configured settings — the
-        replay dialog seeds it from the traced request so edits take effect.
       properties:
         context_management:
           description: |-
@@ -125,10 +122,14 @@ components:
           type: string
         prompt_cache_options:
           $ref: '#/components/schemas/agents.PromptCacheOptions'
+          description: PromptCacheOptions configures prompt caching for OpenAI Responses
+            API requests.
         prompt_cache_retention:
           $ref: '#/components/schemas/agents.PromptCacheRetention'
+          description: PromptCacheRetention is "in_memory" or "24h".
         reasoning:
           $ref: '#/components/schemas/agents.Reasoning'
+          description: Reasoning configures reasoning models.
         response_include:
           description: ResponseInclude lists additional output data to include in
             the response.
@@ -138,6 +139,8 @@ components:
           uniqueItems: false
         service_tier:
           $ref: '#/components/schemas/agents.ServiceTier'
+          description: 'ServiceTier selects the processing tier: "auto", "default",
+            "flex" or "priority".'
         store:
           description: Store controls whether the provider stores the response for
             later retrieval.
@@ -146,6 +149,7 @@ components:
           type: number
         tool_choice:
           $ref: '#/components/schemas/agents.ToolChoice'
+          description: ToolChoice controls tool selection. Empty means unset.
         top_logprobs:
           description: TopLogprobs requests logprobs for the top N tokens.
           type: integer
@@ -153,17 +157,18 @@ components:
           type: number
         truncation:
           $ref: '#/components/schemas/agents.Truncation'
+          description: Truncation is "auto" or "disabled". Empty means unset.
         verbosity:
           $ref: '#/components/schemas/agents.Verbosity'
+          description: 'Verbosity constrains response verbosity: "low", "medium" or
+            "high".'
       type: object
     agents.OutputTokensDetails:
-      description: OutputTokensDetails aggregates the output token detail fields.
       properties:
         reasoning_tokens:
           type: integer
       type: object
     agents.PromptCacheMode:
-      description: Mode is "implicit" (default) or "explicit". Empty leaves it unset.
       enum:
       - implicit
       - explicit
@@ -172,18 +177,17 @@ components:
       - PromptCacheModeImplicit
       - PromptCacheModeExplicit
     agents.PromptCacheOptions:
-      description: PromptCacheOptions configures prompt caching for OpenAI Responses
-        API requests.
       properties:
         mode:
           $ref: '#/components/schemas/agents.PromptCacheMode'
+          description: Mode is "implicit" (default) or "explicit". Empty leaves it
+            unset.
         ttl:
           description: TTL is the minimum cache-entry lifetime, e.g. "30m". Empty
             leaves it unset.
           type: string
       type: object
     agents.PromptCacheRetention:
-      description: PromptCacheRetention is "in_memory" or "24h".
       enum:
       - in_memory
       - 24h
@@ -192,15 +196,15 @@ components:
       - PromptCacheRetentionInMemory
       - PromptCacheRetention24h
     agents.Reasoning:
-      description: Reasoning configures reasoning models.
       properties:
         effort:
           $ref: '#/components/schemas/agents.ReasoningEffort'
+          description: Effort is "minimal", "low", "medium" or "high".
         summary:
           $ref: '#/components/schemas/agents.ReasoningSummary'
+          description: Summary is "auto", "concise" or "detailed".
       type: object
     agents.ReasoningEffort:
-      description: Effort is "minimal", "low", "medium" or "high".
       enum:
       - none
       - minimal
@@ -219,7 +223,6 @@ components:
       - ReasoningEffortXhigh
       - ReasoningEffortMax
     agents.ReasoningSummary:
-      description: Summary is "auto", "concise" or "detailed".
       enum:
       - auto
       - concise
@@ -243,8 +246,6 @@ components:
           type: integer
       type: object
     agents.ServiceTier:
-      description: 'ServiceTier selects the processing tier: "auto", "default", "flex"
-        or "priority".'
       enum:
       - auto
       - default
@@ -257,7 +258,6 @@ components:
       - ServiceTierFlex
       - ServiceTierPriority
     agents.ToolChoice:
-      description: ToolChoice controls tool selection. Empty means unset.
       enum:
       - auto
       - required
@@ -268,7 +268,6 @@ components:
       - ToolChoiceRequired
       - ToolChoiceNone
     agents.Truncation:
-      description: Truncation is "auto" or "disabled". Empty means unset.
       enum:
       - auto
       - disabled
@@ -283,12 +282,14 @@ components:
           type: integer
         input_tokens_details:
           $ref: '#/components/schemas/agents.InputTokensDetails'
+          description: InputTokensDetails aggregates the input token detail fields.
         output_tokens:
           description: OutputTokens is the total output tokens received across all
             requests.
           type: integer
         output_tokens_details:
           $ref: '#/components/schemas/agents.OutputTokensDetails'
+          description: OutputTokensDetails aggregates the output token detail fields.
         request_usage_entries:
           description: RequestUsageEntries preserves the per-request usage breakdown.
           items:
@@ -304,7 +305,6 @@ components:
           type: integer
       type: object
     agents.Verbosity:
-      description: 'Verbosity constrains response verbosity: "low", "medium" or "high".'
       enum:
       - low
       - medium
@@ -348,11 +348,17 @@ components:
       type: object
     bridge.PendingCall:
       properties:
+        approval_id:
+          type: string
         created_at:
           type: string
         expires_at:
           description: ExpiresAt is when the wait ends unanswered; absent when approvals
             do not expire.
+          type: string
+        im_schedule_account_id:
+          description: IMScheduleAccountID identifies the Slack connection for an
+            unpublished scheduled message.
           type: string
         kind:
           description: Kind is "step" for a workflow step waiting to start, empty
@@ -388,6 +394,9 @@ components:
           $ref: '#/components/schemas/bridge.RunStatus'
         task:
           $ref: '#/components/schemas/bridge.TaskMeta'
+          description: |-
+            Task is set for background task runs (SessionID is then the task's own
+            hidden session; Task carries the parent linkage).
         workspace_id:
           type: string
       type: object
@@ -436,9 +445,6 @@ components:
           type: string
       type: object
     bridge.TaskMeta:
-      description: |-
-        Task is set for background task runs (SessionID is then the task's own
-        hidden session; Task carries the parent linkage).
       properties:
         attempt:
           description: |-
@@ -500,6 +506,331 @@ components:
         error:
           $ref: '#/components/schemas/protocol.APIError'
       type: object
+    handler.IMAccount:
+      properties:
+        access:
+          description: Access defaults to listed. An empty member list then grants
+            nobody access.
+          enum:
+          - listed
+          - members
+          type: string
+        agent_config_id:
+          type: string
+        allow_scheduled_peers:
+          type: boolean
+        app_id:
+          type: string
+        app_token:
+          description: AppToken is masked when configured. Send the mask to retain
+            it or an empty string to clear it.
+          type: string
+        approvers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        awaiting:
+          type: integer
+        bot_id:
+          type: string
+        bot_token:
+          description: BotToken is masked when configured. Send the mask to retain
+            it or an empty string to clear it.
+          type: string
+        bot_user_id:
+          type: string
+        can_read_files:
+          type: boolean
+        can_upload:
+          type: boolean
+        channels:
+          description: Channels restricts the internal channels the bot has joined.
+            Empty allows all of them.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        concurrency:
+          description: Concurrency limits simultaneous runs in different threads.
+            Defaults to 4.
+          type: integer
+        description:
+          type: string
+        dm_approver:
+          description: DMApprover receives approval notices for other members' private
+            requests. Empty disables them.
+          type: string
+        enabled:
+          type: boolean
+        error:
+          type: string
+        file_replies:
+          type: boolean
+        id:
+          type: string
+        image_model:
+          type: string
+        image_provider:
+          type: string
+        image_reading:
+          type: boolean
+        instructions:
+          type: string
+        mcp_servers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        members:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        name:
+          type: string
+        owned:
+          type: boolean
+        owner_id:
+          type: string
+        peers:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        queued:
+          type: integer
+        status:
+          enum:
+          - disabled
+          - connecting
+          - connected
+          - error
+          type: string
+        task_agents:
+          description: TaskAgents and TaskWorkflows are explicit allowlists, empty
+            by default.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        task_commands:
+          type: boolean
+        task_workflows:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        team_id:
+          type: string
+        uncertain:
+          type: integer
+        verified:
+          description: Verified is set only after both tokens have proved the same
+            installation.
+          type: boolean
+        verify_image_model:
+          type: boolean
+        version:
+          description: Version is required when updating or deleting a saved account.
+          type: integer
+        vision_verified:
+          type: boolean
+        workspace_id:
+          type: string
+      type: object
+    handler.IMHistory:
+      properties:
+        conversation:
+          $ref: '#/components/schemas/store.IMConversation'
+        deliveries:
+          items:
+            $ref: '#/components/schemas/store.IMOutbound'
+          type: array
+          uniqueItems: false
+        place:
+          $ref: '#/components/schemas/store.IMPlace'
+        runs:
+          items:
+            $ref: '#/components/schemas/store.IMRun'
+          type: array
+          uniqueItems: false
+      type: object
+    handler.IMOverview:
+      properties:
+        accounts:
+          items:
+            $ref: '#/components/schemas/handler.IMAccount'
+          type: array
+          uniqueItems: false
+        awaiting:
+          type: integer
+        disconnected:
+          type: integer
+        encrypted:
+          description: Encrypted reports whether a storage key protects new credentials.
+          type: boolean
+        uncertain:
+          type: integer
+      type: object
+    handler.IMResolution:
+      properties:
+        action:
+          enum:
+          - retry
+          - posted
+          - abandon
+          type: string
+        posted_ts:
+          description: PostedTS is the verified Slack message timestamp, required
+            for posted.
+          type: string
+        version:
+          description: Version is the delivery version shown to the operator.
+          type: integer
+      type: object
+    handler.IMScheduleFire:
+      properties:
+        request_id:
+          type: string
+        version:
+          type: integer
+      type: object
+    handler.IMScheduleView:
+      properties:
+        account_id:
+          type: string
+        allow_relay:
+          type: boolean
+        brief:
+          type: string
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        deadline:
+          type: string
+        dm:
+          type: boolean
+        enabled:
+          type: boolean
+        id:
+          type: string
+        last_run_at:
+          type: string
+        last_run_reason:
+          type: string
+        last_run_status:
+          description: Latest execution in history, including manual runs. List only.
+          type: string
+        last_tick_at:
+          type: string
+        name:
+          type: string
+        next_fire_at:
+          type: string
+        owner_id:
+          type: string
+        request_id:
+          type: string
+        run_at:
+          description: Only follow-ups have an absolute time and an existing thread.
+          type: string
+        schedule:
+          type: string
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        silent:
+          type: boolean
+        target_name:
+          type: string
+        thread_ts:
+          type: string
+        time_zone:
+          type: string
+        updated_at:
+          type: string
+        user_id:
+          type: string
+        version:
+          type: integer
+      type: object
+    handler.MemoryFile:
+      properties:
+        content:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: string
+        key:
+          description: Key is unique within the scope; a session memory's key is path-like.
+          type: string
+        metadata:
+          type: string
+        owner_id:
+          description: |-
+            OwnerID is the user who wrote it: the caller, or the session's owner when
+            the model did.
+          type: string
+        scope_id:
+          type: string
+        scope_kind:
+          description: |-
+            ScopeKind is global, user, agent or session; ScopeID names the user,
+            agent or session, empty for global.
+          type: string
+        updated_at:
+          type: string
+        version:
+          type: string
+        written_by:
+          description: WrittenBy is user or model.
+          type: string
+      type: object
+    handler.MemoryPage:
+      properties:
+        can_delete:
+          type: boolean
+        can_write:
+          type: boolean
+        files:
+          items:
+            $ref: '#/components/schemas/handler.SessionMemoryInfo'
+          type: array
+          uniqueItems: false
+        next:
+          description: Next is the after cursor for the next page, absent on the last
+            page.
+          type: string
+      type: object
+    handler.MemoryScope:
+      properties:
+        account_id:
+          type: string
+        account_name:
+          type: string
+        agent_scope:
+          type: string
+        avatar:
+          type: string
+        can_delete:
+          type: boolean
+        can_write:
+          type: boolean
+        channel_id:
+          type: string
+        dm:
+          type: boolean
+        name:
+          type: string
+        scope_id:
+          type: string
+        scope_kind:
+          type: string
+      type: object
     handler.ServerInfo:
       properties:
         credentials_sealed:
@@ -559,6 +890,8 @@ components:
         key:
           type: string
         updated_at:
+          type: string
+        version:
           type: string
         written_by:
           type: string
@@ -725,6 +1058,10 @@ components:
       type: object
     handler.createRunReq:
       properties:
+        abandon_run_id:
+          description: AbandonRunID confirms replacing exactly this thread's paused
+            run.
+          type: string
         agent_config_id:
           type: string
         attachment_ids:
@@ -736,6 +1073,11 @@ components:
           type: array
           uniqueItems: false
         input:
+          type: string
+        input_id:
+          type: string
+        intent:
+          description: Intent must be local for a workbench turn on a Slack thread.
           type: string
         plan:
           description: |-
@@ -762,9 +1104,37 @@ components:
         payload:
           type: string
       type: object
+    handler.imManifestRequest:
+      properties:
+        description:
+          type: string
+        file_replies:
+          type: boolean
+        image_reading:
+          type: boolean
+        name:
+          type: string
+      type: object
+    handler.imSessionSource:
+      properties:
+        agent:
+          type: string
+        dm:
+          type: boolean
+        place:
+          type: string
+        scheduled:
+          type: boolean
+      type: object
     handler.injectReq:
       properties:
         input:
+          type: string
+        input_id:
+          type: string
+        intent:
+          description: Intent is local for a workbench run or slack to steer a public
+            reply.
           type: string
         queue:
           description: Queue is steer, next_turn or follow_up.
@@ -841,6 +1211,11 @@ components:
       type: object
     handler.mcpToolInfo:
       properties:
+        blocked_in_im:
+          description: |-
+            BlockedInIM identifies tools excluded by the Slack tool policy even
+            when the team server is explicitly granted to an IM agent.
+          type: boolean
         description:
           type: string
         name:
@@ -859,21 +1234,45 @@ components:
             hint, never trusted on its own.
           type: boolean
       type: object
-    handler.memoryReq:
+    handler.memoryDeleteReq:
       properties:
-        content:
-          type: string
+        expected:
+          description: Expected must enumerate every file under Key at its confirmed
+            version.
+          items:
+            $ref: '#/components/schemas/memory.Version'
+          type: array
+          uniqueItems: false
         key:
-          description: Key is unique within the scope; path-like, at most 200 characters.
-          type: string
-        metadata:
+          description: Key is a directory ending in /. A chat owner may use / to clear
+            the entire place.
           type: string
         scope_id:
           type: string
         scope_kind:
-          description: |-
-            ScopeKind is global, user, agent or session; ScopeID the agent or session
-            id, empty for global, and for user the caller's own id or empty.
+          type: string
+      type: object
+    handler.memoryReq:
+      properties:
+        content:
+          type: string
+        create_only:
+          description: CreateOnly refuses an existing key on POST.
+          type: boolean
+        key:
+          description: Key is a relative path of at most 200 characters.
+          type: string
+        metadata:
+          type: string
+        scope_id:
+          description: ScopeID names the agent or session. Omit it for global or the
+            caller's own memory.
+          type: string
+        scope_kind:
+          description: ScopeKind is global, user, agent, chat or session.
+          type: string
+        version:
+          description: Version pins the current file, required for a rename.
           type: string
       type: object
     handler.playgroundReq:
@@ -896,8 +1295,14 @@ components:
           type: string
         model_settings:
           $ref: '#/components/schemas/agents.ModelSettings'
+          description: |-
+            ModelSettings, when set, replaces the agent's configured settings — the
+            replay dialog seeds it from the traced request so edits take effect.
         output_schema:
           $ref: '#/components/schemas/handler.playgroundSchema'
+          description: |-
+            OutputSchema requests structured output, echoed from the traced
+            generation so a structured call replays as one.
         stream:
           description: |-
             Stream selects the SSE response: `delta`/`reasoning` text events as they
@@ -932,9 +1337,6 @@ components:
           $ref: '#/components/schemas/agents.Usage'
       type: object
     handler.playgroundSchema:
-      description: |-
-        OutputSchema requests structured output, echoed from the traced
-        generation so a structured call replays as one.
       properties:
         name:
           type: string
@@ -1104,12 +1506,22 @@ components:
           type: string
         created_at:
           type: string
+        derived_from:
+          type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
             leave it out.
           type: boolean
         id:
           type: string
+        im_account_id:
+          type: string
+        im_kind:
+          type: string
+        im_place_id:
+          type: string
+        im_source:
+          $ref: '#/components/schemas/handler.imSessionSource'
         live_run_id:
           description: |-
             LiveRunID is the session's own executing run; a run paused for approval
@@ -1120,6 +1532,10 @@ components:
         oldest_pending_at:
           description: OldestPendingAt is when the longest-waiting decision was asked
             for.
+          type: string
+        origin:
+          description: Origin remains im even after deleting the account. A detached
+            session is read-only.
           type: string
         owner_id:
           description: |-
@@ -1167,12 +1583,22 @@ components:
           type: string
         created_at:
           type: string
+        derived_from:
+          type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
             leave it out.
           type: boolean
         id:
           type: string
+        im_account_id:
+          type: string
+        im_kind:
+          type: string
+        im_place_id:
+          type: string
+        im_source:
+          $ref: '#/components/schemas/handler.imSessionSource'
         live_run_id:
           description: |-
             LiveRunID is the session's own executing run; a run paused for approval
@@ -1183,6 +1609,10 @@ components:
         oldest_pending_at:
           description: OldestPendingAt is when the longest-waiting decision was asked
             for.
+          type: string
+        origin:
+          description: Origin remains im even after deleting the account. A detached
+            session is read-only.
           type: string
         owner_id:
           description: |-
@@ -1387,6 +1817,13 @@ components:
       - name
       - sandbox_id
       type: object
+    memory.Version:
+      properties:
+        key:
+          type: string
+        version:
+          type: string
+      type: object
     protocol.APIError:
       properties:
         code:
@@ -1517,7 +1954,6 @@ components:
       - DiagContextResetIgnored
       - DiagToolLoop
     session.ErrorCode:
-      description: Code classifies the underlying error, when there was one.
       enum:
       - unknown
       - max_turns_exceeded
@@ -1544,7 +1980,6 @@ components:
       - CodeSandboxExec
       - CodeMCP
     session.InputTokensDetails:
-      description: InputTokensDetails aggregates the input token detail fields.
       properties:
         cache_write_tokens:
           description: CacheWriteTokens counts input tokens written to the prompt
@@ -1554,7 +1989,6 @@ components:
           type: integer
       type: object
     session.OutputTokensDetails:
-      description: OutputTokensDetails aggregates the output token detail fields.
       properties:
         reasoning_tokens:
           type: integer
@@ -1613,6 +2047,9 @@ components:
           type: string
         behavior:
           $ref: '#/components/schemas/store.BehaviorGroup'
+          description: |-
+            The run-level settings, one JSON column per category
+            (agent_config_groups.go); each a nested object in the API.
         compaction:
           $ref: '#/components/schemas/store.CompactionGroup'
         context_window:
@@ -1729,9 +2166,6 @@ components:
           type: string
       type: object
     store.BehaviorGroup:
-      description: |-
-        The run-level settings, one JSON column per category
-        (agent_config_groups.go); each a nested object in the API.
       properties:
         background_commands:
           description: |-
@@ -1820,9 +2254,6 @@ components:
           type: integer
       type: object
     store.CompactionInfo:
-      description: |-
-        Compaction is present on a checkpoint: what the pass folded away, so a
-        reader can collapse those entries under it and offer them back.
       properties:
         excluded_ids:
           description: |-
@@ -1892,6 +2323,9 @@ components:
           type: integer
         prompt:
           $ref: '#/components/schemas/store.PromptProfile'
+          description: |-
+            Prompt is what the last build put in front of the conversation; absent
+            until a run has built once.
         session_input_tokens:
           description: |-
             SessionInputTokens and SessionOutputTokens total every model call on the
@@ -1921,6 +2355,9 @@ components:
           type: boolean
         compaction:
           $ref: '#/components/schemas/store.CompactionInfo'
+          description: |-
+            Compaction is present on a checkpoint: what the pass folded away, so a
+            reader can collapse those entries under it and offer them back.
         content:
           description: Content is the readable text, for a renderer that wants one
             string.
@@ -2026,6 +2463,244 @@ components:
         output_schema:
           type: string
       type: object
+    store.IMConversation:
+      properties:
+        gap:
+          type: boolean
+        id:
+          type: string
+        place_id:
+          type: string
+        seen_ts:
+          type: string
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        thread_ts:
+          type: string
+      type: object
+    store.IMFileDelivery:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        reason:
+          type: string
+        size:
+          type: integer
+        stage:
+          type: string
+      type: object
+    store.IMInjection:
+      properties:
+        id:
+          type: string
+        initiator:
+          type: string
+        input:
+          type: string
+        input_id:
+          type: string
+        original:
+          type: string
+        queue:
+          type: string
+      type: object
+    store.IMOutbound:
+      properties:
+        account_id:
+          type: string
+        attempts:
+          type: integer
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        dm:
+          type: boolean
+        error:
+          type: string
+        file:
+          $ref: '#/components/schemas/store.IMFileDelivery'
+          description: Only the first fragment carries the file transfer or fallback
+            record.
+        generation:
+          type: string
+        id:
+          type: string
+        inbound_id:
+          type: string
+        kind:
+          type: string
+        part:
+          type: integer
+        parts:
+          type: integer
+        pause:
+          type: integer
+        posted_ts:
+          type: string
+        retry_at:
+          type: string
+        root:
+          type: boolean
+        run_id:
+          type: string
+        schedule_run_id:
+          description: Approval is written alongside this post, never exposed in delivery
+            history.
+          type: string
+        session_id:
+          type: string
+        status:
+          type: string
+        target_name:
+          description: Cached place name for account deliveries. Fall back to channel_id
+            when absent.
+          type: string
+        thread_ts:
+          type: string
+        updated_at:
+          type: string
+        version:
+          type: integer
+      type: object
+    store.IMPlace:
+      properties:
+        account_id:
+          type: string
+        channel_id:
+          type: string
+        dm:
+          type: boolean
+        id:
+          type: string
+        name:
+          type: string
+        user_id:
+          type: string
+      type: object
+    store.IMRun:
+      properties:
+        account_id:
+          type: string
+        agent_config_id:
+          type: string
+        allow_relay:
+          type: boolean
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        destination:
+          type: string
+        generation:
+          type: string
+        id:
+          type: string
+        image_status:
+          type: string
+        inbound_id:
+          type: string
+        initiator:
+          type: string
+        injections:
+          items:
+            $ref: '#/components/schemas/store.IMInjection'
+          type: array
+          uniqueItems: false
+        input:
+          type: string
+        input_id:
+          type: string
+        original:
+          type: string
+        parent_id:
+          type: string
+        pause:
+          type: integer
+        place_id:
+          type: string
+        proactive:
+          type: boolean
+        schedule_run_id:
+          type: string
+        sender_id:
+          type: string
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        source:
+          type: string
+        status:
+          type: string
+        thread_ts:
+          type: string
+        updated_at:
+          type: string
+        version:
+          type: integer
+      type: object
+    store.IMScheduleRun:
+      properties:
+        account_id:
+          type: string
+        allow_relay:
+          type: boolean
+        brief:
+          type: string
+        channel_id:
+          type: string
+        created_at:
+          type: string
+        deadline:
+          type: string
+        dm:
+          type: boolean
+        due_at:
+          type: string
+        fire_key:
+          type: string
+        first_post_id:
+          type: string
+        id:
+          type: string
+        manual:
+          type: boolean
+        name:
+          type: string
+        owner_id:
+          type: string
+        reason:
+          type: string
+        run_id:
+          type: string
+        schedule_id:
+          type: string
+        schedule_version:
+          type: integer
+        session_gen:
+          type: string
+        session_id:
+          type: string
+        silent:
+          type: boolean
+        status:
+          type: string
+        target_name:
+          type: string
+        thread_ts:
+          type: string
+        updated_at:
+          type: string
+        user_id:
+          type: string
+        version:
+          type: integer
+      type: object
     store.Memory:
       properties:
         content:
@@ -2070,9 +2745,8 @@ components:
             write waits for the user's approval.
           type: boolean
         memory_tools:
-          description: |-
-            Tools gives the agent's chat runs memory_list / read / search / write /
-            append over the session's memory.
+          description: Tools enables path-based memory tools and index-only injection
+            on chat runs.
           type: boolean
         memory_user_write:
           description: |-
@@ -2080,10 +2754,18 @@ components:
             with; each such write waits for that person's approval.
           type: boolean
       type: object
+    store.MemoryLayer:
+      properties:
+        chars:
+          type: integer
+        indexed:
+          type: boolean
+        omitted:
+          type: integer
+        scope:
+          type: string
+      type: object
     store.PromptProfile:
-      description: |-
-        Prompt is what the last build put in front of the conversation; absent
-        until a run has built once.
       properties:
         background_chars:
           description: BackgroundChars is the suffix a background run is given; 0
@@ -2095,12 +2777,19 @@ components:
           type: integer
         global_prompt_chars:
           type: integer
+        im_chars:
+          type: integer
         instructions_chars:
           description: The instruction layers, in the order WrapInstructions composed
             them.
           type: integer
         memory_chars:
           type: integer
+        memory_layers:
+          items:
+            $ref: '#/components/schemas/store.MemoryLayer'
+          type: array
+          uniqueItems: false
         plan_preamble_chars:
           description: |-
             PlanPreambleChars is the plan-mode preamble, sent only while the session
@@ -2196,6 +2885,9 @@ components:
           type: integer
         supports:
           $ref: '#/components/schemas/store.SandboxSupports'
+          description: |-
+            Supports is the type's capability row (SandboxSupports), derived per
+            response and never stored.
         type:
           description: |-
             Type is the backend, one of SandboxTypes; frozen while workspaces live on
@@ -2205,9 +2897,6 @@ components:
           type: string
       type: object
     store.SandboxSupports:
-      description: |-
-        Supports is the type's capability row (SandboxSupports), derived per
-        response and never stored.
       properties:
         public_host:
           description: |-
@@ -2225,13 +2914,25 @@ components:
           type: string
         created_at:
           type: string
+        derived_from:
+          type: string
         hidden:
           description: Hidden marks a background task's transcript session; listings
             leave it out.
           type: boolean
         id:
           type: string
+        im_account_id:
+          type: string
+        im_kind:
+          type: string
+        im_place_id:
+          type: string
         name:
+          type: string
+        origin:
+          description: Origin remains im even after deleting the account. A detached
+            session is read-only.
           type: string
         owner_id:
           description: |-
@@ -2259,6 +2960,10 @@ components:
           description: HistoryLimit caps how many recent session items each turn loads
             (0 = all).
           type: integer
+        session_tools:
+          description: SessionTools enables reading visible history and starting local
+            derived sessions.
+          type: boolean
       type: object
     store.Skill:
       properties:
@@ -2303,9 +3008,6 @@ components:
           type: string
       type: object
     store.StepGate:
-      description: |-
-        Gate makes the step a check whose final output picks the edge (StepGate);
-        nil lets the run's outcome decide.
       properties:
         fail:
           type: string
@@ -2475,6 +3177,8 @@ components:
       properties:
         budget:
           $ref: '#/components/schemas/store.WorkflowBudget'
+          description: Budget bounds every execution of this workflow (zero fields
+            = no bound).
         created_at:
           type: string
         description:
@@ -2500,8 +3204,6 @@ components:
           type: string
       type: object
     store.WorkflowBudget:
-      description: Budget bounds every execution of this workflow (zero fields = no
-        bound).
       properties:
         max_laps:
           description: MaxLaps bounds how many times one execution may take the same
@@ -2525,6 +3227,9 @@ components:
           type: boolean
         gate:
           $ref: '#/components/schemas/store.StepGate'
+          description: |-
+            Gate makes the step a check whose final output picks the edge (StepGate);
+            nil lets the run's outcome decide.
         id:
           description: |-
             ID is stable across edits of the definition; an execution in flight and a
@@ -2634,11 +3339,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.AgentConfig'
-                description: Agent configuration
-                summary: agent
+              $ref: '#/components/schemas/store.AgentConfig'
+              description: Agent configuration
+              summary: agent
         description: Agent configuration
         required: true
       responses:
@@ -2744,11 +3447,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.AgentConfig'
-                description: Agent configuration
-                summary: agent
+              $ref: '#/components/schemas/store.AgentConfig'
+              description: Agent configuration
+              summary: agent
         description: Agent configuration
         required: true
       responses:
@@ -2794,11 +3495,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -2834,11 +3533,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -2944,15 +3641,23 @@ paths:
         required: true
         schema:
           type: string
+      - description: Required for an IM session to identify the exact run
+        in: query
+        name: run_id
+        schema:
+          type: string
+      - description: Required for an IM session to identify the current pause
+        in: query
+        name: approval_id
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.approveReq'
-                description: Optional approval scope
-                summary: body
+              $ref: '#/components/schemas/handler.approveReq'
+              description: Optional approval scope
+              summary: body
         description: Optional approval scope
       responses:
         "202":
@@ -3001,15 +3706,23 @@ paths:
         required: true
         schema:
           type: string
+      - description: Required for an IM session to identify the exact run
+        in: query
+        name: run_id
+        schema:
+          type: string
+      - description: Required for an IM session to identify the current pause
+        in: query
+        name: approval_id
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.rejectReq'
-                description: Optional rejection reason
-                summary: body
+              $ref: '#/components/schemas/handler.rejectReq'
+              description: Optional rejection reason
+              summary: body
         description: Optional rejection reason
       responses:
         "202":
@@ -3056,12 +3769,15 @@ paths:
         503 when attachment storage is not configured.
       requestBody:
         content:
-          application/x-www-form-urlencoded:
-            schema:
-              title: file
-              type: file
           multipart/form-data:
             schema:
+              properties:
+                file:
+                  description: Image file (png/jpeg)
+                  format: binary
+                  type: string
+              required:
+              - file
               type: object
         description: Image file (png/jpeg)
         required: true
@@ -3151,11 +3867,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.storageReq'
-                description: The whole section
-                summary: storage
+              $ref: '#/components/schemas/handler.storageReq'
+              description: The whole section
+              summary: storage
         description: The whole section
         required: true
       responses:
@@ -3548,11 +4262,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.UserPatchRequest'
-                description: What to change
-                summary: body
+              $ref: '#/components/schemas/handler.UserPatchRequest'
+              description: What to change
+              summary: body
         description: What to change
         required: true
       responses:
@@ -3639,11 +4351,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Guardrail'
-                description: Guardrail definition
-                summary: guardrail
+              $ref: '#/components/schemas/store.Guardrail'
+              description: Guardrail definition
+              summary: guardrail
         description: Guardrail definition
         required: true
       responses:
@@ -3743,11 +4453,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Guardrail'
-                description: Guardrail definition
-                summary: guardrail
+              $ref: '#/components/schemas/store.Guardrail'
+              description: Guardrail definition
+              summary: guardrail
         description: Guardrail definition
         required: true
       responses:
@@ -3780,6 +4488,435 @@ paths:
       summary: Update guardrail
       tags:
       - guardrails
+  /im/accounts:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMOverview'
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: List Slack accounts and connection status
+      tags:
+      - im
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMAccount'
+              description: Account settings
+              summary: account
+        description: Account settings
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMAccount'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Create a Slack account
+      tags:
+      - im
+  /im/accounts/{id}:
+    delete:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Current account version
+        in: query
+        name: version
+        required: true
+        schema:
+          type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Delete an idle, disabled Slack account
+      tags:
+      - im
+    get:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMAccount'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: Get a Slack account
+      tags:
+      - im
+    put:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMAccount'
+              description: Account settings
+              summary: account
+        description: Account settings
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMAccount'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Replace a Slack account at the supplied version
+      tags:
+      - im
+  /im/accounts/{id}/deliveries:
+    get:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/store.IMOutbound'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: List an account's delivery records
+      tags:
+      - im
+  /im/accounts/{id}/deliveries/{message_id}:
+    post:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Delivery ID
+        in: path
+        name: message_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMResolution'
+              description: Version and decision
+              summary: decision
+        description: Version and decision
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Confirm, retry or abandon one delivery
+      tags:
+      - im
+  /im/accounts/{id}/disable:
+    post:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Disable a Slack account immediately
+      tags:
+      - im
+  /im/accounts/{id}/manifest:
+    get:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Get the Slack app manifest for this account
+      tags:
+      - im
+  /im/emoji:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Get common emoji for Slack conversations
+      tags:
+      - im
+  /im/manifest:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.imManifestRequest'
+              description: Name and description
+              summary: draft
+        description: Name and description
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Generate a Slack manifest from a draft
+      tags:
+      - im
+  /im/sessions/{id}:
+    get:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMHistory'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: Get the Slack thread and delivery history for a session
+      tags:
+      - im
   /mcp-servers:
     get:
       responses:
@@ -3811,11 +4948,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.mcpServerReq'
-                description: MCP server configuration
-                summary: server
+              $ref: '#/components/schemas/handler.mcpServerReq'
+              description: MCP server configuration
+              summary: server
         description: MCP server configuration
         required: true
       responses:
@@ -3917,11 +5052,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.mcpServerReq'
-                description: MCP server configuration
-                summary: server
+              $ref: '#/components/schemas/handler.mcpServerReq'
+              description: MCP server configuration
+              summary: server
         description: MCP server configuration
         required: true
       responses:
@@ -4038,11 +5171,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -4078,11 +5209,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -4185,15 +5314,15 @@ paths:
       - mcp-servers
   /memories:
     get:
-      description: Global memories, the caller's own, and the memories of agents visible
-        to the caller. Session memory is read under /sessions/{id}/memory.
+      description: Returns full bodies for compatibility. Use /memories/scopes and
+        /memories/files for a directory listing. Session memory is read separately.
       parameters:
       - description: global, user or agent
         in: query
         name: scope_kind
         schema:
           type: string
-      - description: An agent id
+      - description: An agent id or the caller's user id
         in: query
         name: scope_id
         schema:
@@ -4225,18 +5354,14 @@ paths:
       tags:
       - memories
     post:
-      description: Global memory is an admin's to write, a user's memory that user's
-        alone, an agent's memory its editor's, a session's its owner's. An existing
-        key is replaced.
+      description: An existing key is replaced unless create_only is true.
       requestBody:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.memoryReq'
-                description: Memory
-                summary: memory
+              $ref: '#/components/schemas/handler.memoryReq'
+              description: Memory
+              summary: memory
         description: Memory
         required: true
       responses:
@@ -4244,7 +5369,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: Created
         "400":
           content:
@@ -4264,6 +5389,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4277,13 +5408,18 @@ paths:
       - memories
   /memories/{id}:
     delete:
-      description: Who may write the scope may delete; a memory whose agent has been
-        deleted is an admin's to delete.
+      description: Who may write the scope may delete. Only an admin can remove an
+        orphaned agent memory.
       parameters:
       - description: Memory ID
         in: path
         name: id
         required: true
+        schema:
+          type: string
+      - description: Refuse a changed file
+        in: query
+        name: version
         schema:
           type: string
       responses:
@@ -4301,6 +5437,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4325,7 +5467,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "404":
           content:
@@ -4345,8 +5487,8 @@ paths:
       tags:
       - memories
     put:
-      description: A memory's scope and key are its identity and must match the row;
-        only content and metadata change.
+      description: The scope is fixed. Pass the current version to reject stale edits
+        or rename within that scope.
       parameters:
       - description: Memory ID
         in: path
@@ -4358,11 +5500,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.memoryReq'
-                description: Memory
-                summary: memory
+              $ref: '#/components/schemas/handler.memoryReq'
+              description: Memory
+              summary: memory
         description: Memory
         required: true
       responses:
@@ -4370,7 +5510,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "400":
           content:
@@ -4390,6 +5530,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -4399,6 +5545,131 @@ paths:
       security:
       - BearerAuth: []
       summary: Update memory
+      tags:
+      - memories
+  /memories/delete-directory:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.memoryDeleteReq'
+              description: Directory and confirmed file versions
+              summary: body
+        description: Directory and confirmed file versions
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: Delete a memory directory
+      tags:
+      - memories
+  /memories/files:
+    get:
+      parameters:
+      - description: global, user, agent, chat or session
+        in: query
+        name: scope_kind
+        required: true
+        schema:
+          type: string
+      - description: Agent or session ID, or the caller's user ID
+        in: query
+        name: scope_id
+        schema:
+          type: string
+      - description: Page size, 1 to 200 (default 100)
+        in: query
+        name: limit
+        schema:
+          type: integer
+      - description: Next cursor from the preceding page
+        in: query
+        name: after
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.MemoryPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: List memory file metadata
+      tags:
+      - memories
+  /memories/scopes:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/handler.MemoryScope'
+                type: array
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: List memory scopes and permissions
       tags:
       - memories
   /playground/generate:
@@ -4411,11 +5682,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.playgroundReq'
-                description: Generation request
-                summary: request
+              $ref: '#/components/schemas/handler.playgroundReq'
+              description: Generation request
+              summary: request
         description: Generation request
         required: true
       responses:
@@ -4493,11 +5762,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerReq'
-                description: Provider
-                summary: provider
+              $ref: '#/components/schemas/handler.providerReq'
+              description: Provider
+              summary: provider
         description: Provider
         required: true
       responses:
@@ -4595,11 +5862,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerReq'
-                description: Provider
-                summary: provider
+              $ref: '#/components/schemas/handler.providerReq'
+              description: Provider
+              summary: provider
         description: Provider
         required: true
       responses:
@@ -4647,11 +5912,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.chatgptCompleteReq'
-                description: Pasted callback URL
-                summary: request
+              $ref: '#/components/schemas/handler.chatgptCompleteReq'
+              description: Pasted callback URL
+              summary: request
         description: Pasted callback URL
         required: true
       responses:
@@ -4804,11 +6067,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -4844,11 +6105,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -4890,11 +6149,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerTestReq'
-                description: A model to look for
-                summary: body
+              $ref: '#/components/schemas/handler.providerTestReq'
+              description: A model to look for
+              summary: body
         description: A model to look for
       responses:
         "200":
@@ -5039,11 +6296,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.injectReq'
-                description: The queue and the input
-                summary: body
+              $ref: '#/components/schemas/handler.injectReq'
+              description: The queue and the input
+              summary: body
         description: The queue and the input
         required: true
       responses:
@@ -5116,11 +6371,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sandboxReq'
-                description: Sandbox
-                summary: sandbox
+              $ref: '#/components/schemas/handler.sandboxReq'
+              description: Sandbox
+              summary: sandbox
         description: Sandbox
         required: true
       responses:
@@ -5225,11 +6478,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sandboxReq'
-                description: Sandbox
-                summary: sandbox
+              $ref: '#/components/schemas/handler.sandboxReq'
+              description: Sandbox
+              summary: sandbox
         description: Sandbox
         required: true
       responses:
@@ -5327,14 +6578,23 @@ paths:
     get:
       description: Newest first by updated_at. Pinned sessions come whole with the
         first page; limit counts the unpinned ones and before (a session id from the
-        previous page) continues after it. q matches the name or the first user message,
-        case-insensitively. Without limit the whole list is returned.
+        previous page) continues after it. q matches the name, first user message,
+        IM agent or place, case-insensitively. Without limit the whole list is returned.
       parameters:
-      - description: Every owner's sessions (admin only)
+      - description: Every owner's non-IM sessions (admin only)
         in: query
         name: all
         schema:
           type: boolean
+      - description: Session origin, including pinned sessions (default all)
+        in: query
+        name: origin
+        schema:
+          enum:
+          - all
+          - chat
+          - im
+          type: string
       - description: Unpinned sessions per page (0 = all)
         in: query
         name: limit
@@ -5345,7 +6605,7 @@ paths:
         name: before
         schema:
           type: string
-      - description: Match the name or the first user message
+      - description: Match the name, first user message, IM agent or place
         in: query
         name: q
         schema:
@@ -5364,7 +6624,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: limit is not a non-negative integer
+          description: Invalid limit or origin
         "403":
           content:
             application/json:
@@ -5376,7 +6636,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: before names no session of the caller
+          description: before names no visible session in this origin
         "500":
           content:
             application/json:
@@ -5393,11 +6653,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sessionCreateReq'
-                description: Session; name defaults to \
-                summary: session
+              $ref: '#/components/schemas/handler.sessionCreateReq'
+              description: Session; name defaults to \
+              summary: session
         description: Session; name defaults to \
       responses:
         "201":
@@ -5503,11 +6761,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sessionPatchReq'
-                description: Fields to change
-                summary: session
+              $ref: '#/components/schemas/handler.sessionPatchReq'
+              description: Fields to change
+              summary: session
         description: Fields to change
         required: true
       responses:
@@ -5638,11 +6894,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.branchReq'
-                description: '{entry_id}'
-                summary: branch
+              $ref: '#/components/schemas/handler.branchReq'
+              description: '{entry_id}'
+              summary: branch
         description: '{entry_id}'
         required: true
       responses:
@@ -5861,7 +7115,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: Memory key
+      - description: Relative memory path
         in: path
         name: key
         required: true
@@ -5872,7 +7126,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/store.Memory'
+                $ref: '#/components/schemas/handler.MemoryFile'
           description: OK
         "404":
           content:
@@ -5935,11 +7189,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -6001,11 +7253,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.createRunReq'
-                description: Run input
-                summary: run
+              $ref: '#/components/schemas/handler.createRunReq'
+              description: Run input
+              summary: run
         description: Run input
         required: true
       responses:
@@ -6322,11 +7572,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.setSettingReq'
-                description: Value to store
-                summary: setting
+              $ref: '#/components/schemas/handler.setSettingReq'
+              description: Value to store
+              summary: setting
         description: Value to store
         required: true
       responses:
@@ -6362,11 +7610,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillImportReq'
-                description: Repository or raw SKILL.md URL
-                summary: import
+              $ref: '#/components/schemas/handler.skillImportReq'
+              description: Repository or raw SKILL.md URL
+              summary: import
         description: Repository or raw SKILL.md URL
         required: true
       responses:
@@ -6399,11 +7645,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.repoScopeReq'
-                description: Repo, target scope, and (promote, admin) whose group
-                summary: body
+              $ref: '#/components/schemas/handler.repoScopeReq'
+              description: Repo, target scope, and (promote, admin) whose group
+              summary: body
         description: Repo, target scope, and (promote, admin) whose group
         required: true
       responses:
@@ -6455,11 +7699,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillReq'
-                description: SKILL.md content
-                summary: skill
+              $ref: '#/components/schemas/handler.skillReq'
+              description: SKILL.md content
+              summary: skill
         description: SKILL.md content
         required: true
       responses:
@@ -6547,11 +7789,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillReq'
-                description: SKILL.md content
-                summary: skill
+              $ref: '#/components/schemas/handler.skillReq'
+              description: SKILL.md content
+              summary: skill
         description: SKILL.md content
         required: true
       responses:
@@ -6597,11 +7837,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -6638,11 +7876,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -6802,11 +8038,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.taskStopReq'
-                description: Stop options
-                summary: request
+              $ref: '#/components/schemas/handler.taskStopReq'
+              description: Stop options
+              summary: request
         description: Stop options
       responses:
         "200":
@@ -6877,11 +8111,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.triggerReq'
-                description: Trigger
-                summary: trigger
+              $ref: '#/components/schemas/handler.triggerReq'
+              description: Trigger
+              summary: trigger
         description: Trigger
         required: true
       responses:
@@ -6963,11 +8195,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.triggerReq'
-                description: Trigger
-                summary: trigger
+              $ref: '#/components/schemas/handler.triggerReq'
+              description: Trigger
+              summary: trigger
         description: Trigger
         required: true
       responses:
@@ -7013,11 +8243,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.fireReq'
-                description: Optional payload
-                summary: request
+              $ref: '#/components/schemas/handler.fireReq'
+              description: Optional payload
+              summary: request
         description: Optional payload
       responses:
         "201":
@@ -7084,6 +8312,328 @@ paths:
       summary: Rotate a webhook trigger's secret
       tags:
       - triggers
+  /triggers/im:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/handler.IMScheduleView'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: List Slack schedules
+      tags:
+      - im
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMScheduleView'
+              description: Cron and channel or member ID, or run_at, time_zone, session_id,
+                session_gen and request_id for a one-time follow-up
+              summary: schedule
+        description: Cron and channel or member ID, or run_at, time_zone, session_id,
+          session_gen and request_id for a one-time follow-up
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Create a Slack schedule
+      tags:
+      - im
+  /triggers/im/{id}:
+    delete:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Current version
+        in: query
+        name: version
+        required: true
+        schema:
+          type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Cancel a pending follow-up or remove a recurring Slack schedule
+      tags:
+      - im
+    get:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Get a Slack schedule
+      tags:
+      - im
+    put:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMScheduleView'
+              description: Schedule and current version
+              summary: schedule
+        description: Schedule and current version
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMScheduleView'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Replace a Slack schedule at the supplied version
+      tags:
+      - im
+  /triggers/im/{id}/fire:
+    post:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMScheduleFire'
+              description: Current version and request UUID
+              summary: fire
+        description: Current version and request UUID
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMScheduleRun'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Run a Slack schedule now
+      tags:
+      - im
+  /triggers/im/{id}/runs:
+    get:
+      parameters:
+      - description: Schedule ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Exclusive run ID from the same schedule
+        in: query
+        name: before
+        schema:
+          type: string
+      - description: Maximum runs to return
+        in: query
+        name: limit
+        schema:
+          default: 50
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/store.IMScheduleRun'
+                type: array
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: List a Slack schedule's runs
+      tags:
+      - im
   /workflows:
     get:
       responses:
@@ -7114,11 +8664,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Workflow'
-                description: Workflow
-                summary: workflow
+              $ref: '#/components/schemas/store.Workflow'
+              description: Workflow
+              summary: workflow
         description: Workflow
         required: true
       responses:
@@ -7210,11 +8758,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Workflow'
-                description: Workflow
-                summary: workflow
+              $ref: '#/components/schemas/store.Workflow'
+              description: Workflow
+              summary: workflow
         description: Workflow
         required: true
       responses:
@@ -7260,11 +8806,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -7307,11 +8851,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.runWorkflowReq'
-                description: Session and brief
-                summary: request
+              $ref: '#/components/schemas/handler.runWorkflowReq'
+              description: Session and brief
+              summary: request
         description: Session and brief
         required: true
       responses:
@@ -7363,11 +8905,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -7425,11 +8965,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.workspaceReq'
-                description: Name and sandbox
-                summary: workspace
+              $ref: '#/components/schemas/handler.workspaceReq'
+              description: Name and sandbox
+              summary: workspace
         description: Name and sandbox
         required: true
       responses:
@@ -7537,11 +9075,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.workspaceReq'
-                description: Name and environment
-                summary: workspace
+              $ref: '#/components/schemas/handler.workspaceReq'
+              description: Name and environment
+              summary: workspace
         description: Name and environment
         required: true
       responses:
@@ -7707,11 +9243,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.rebuildReq'
-                description: The session to note the rebuild on
-                summary: body
+              $ref: '#/components/schemas/handler.rebuildReq'
+              description: The session to note the rebuild on
+              summary: body
         description: The session to note the rebuild on
       responses:
         "204":

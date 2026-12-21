@@ -4,20 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/uptrace/bun"
 
 	"github.com/zzir/agents-go/agents/memory"
 )
 
-// RunMemory implements memory.Store for a run: session memory under the
-// session's generation, the owner's own, agent memory under the agent's edit
-// rule, every write stamped as the model's on the session owner's behalf.
+// RunMemory binds tool calls to the run's owner and current session generation.
 type RunMemory struct {
 	db       *bun.DB
 	memories *MemoryStore
 	ownerID  string
 	admin    bool
+	// im is pinned by the launch path. A tool cannot supply these ids.
+	im *IMRun
 }
 
 // NewRunMemory binds a run's memory access to its session owner.
@@ -25,45 +26,62 @@ func NewRunMemory(db *bun.DB, memories *MemoryStore, ownerID string, admin bool)
 	return &RunMemory{db: db, memories: memories, ownerID: ownerID, admin: admin}
 }
 
+// NewIMRunMemory fixes the run's audience and always withholds admin rights.
+func NewIMRunMemory(db *bun.DB, memories *MemoryStore, ownerID string, run *IMRun) *RunMemory {
+	return &RunMemory{db: db, memories: memories, ownerID: ownerID, im: run}
+}
+
 var _ memory.Store = (*RunMemory)(nil)
 
-// scope maps the SDK scope to rows: a session's current generation, the run
-// owner's own memory whatever id the call names, or an agent.
+// scope never takes a user id from the tool.
 func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, error) {
+	if rm.im != nil {
+		if sc.Kind == MemoryScopeUser || (sc.Kind == MemoryScopeSession && sc.ID != rm.im.SessionID) ||
+			(sc.Kind == MemoryScopeAgent && sc.ID != rm.im.AgentConfigID) {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+	}
 	switch sc.Kind {
+	case MemoryScopeChat:
+		if rm.im == nil || rm.im.PlaceID == "" || sc.ID != rm.im.PlaceID {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+		owned, err := rm.memories.OwnsChat(ctx, rm.ownerID, rm.im.PlaceID)
+		if err != nil {
+			return MemoryScope{}, err
+		}
+		if !owned {
+			return MemoryScope{}, ErrNotFound
+		}
+		return MemoryScope{Kind: MemoryScopeChat, ID: rm.im.PlaceID}, nil
+	case MemoryScopeGlobal:
+		return MemoryScope{Kind: MemoryScopeGlobal}, nil
 	case MemoryScopeUser:
 		if rm.ownerID == "" {
 			return MemoryScope{}, fmt.Errorf("%w: the run has no owner", ErrMemoryScope)
 		}
 		return MemoryScope{Kind: MemoryScopeUser, ID: rm.ownerID}, nil
 	case MemoryScopeSession:
-		ref, err := RefFor(ctx, rm.db, sc.ID)
+		sess, err := getByID[Session](ctx, rm.db, "session", sc.ID)
 		if err != nil {
-			return MemoryScope{}, fmt.Errorf("memory: resolving session %s: %w", sc.ID, err)
+			return MemoryScope{}, err
 		}
-		return SessionMemoryScope(ref), nil
+		if sess.OwnerID != rm.ownerID || sess.IsIM() != (rm.im != nil) || sess.Detached() ||
+			(rm.im != nil && (sess.Gen != rm.im.SessionGen || sess.IMPlaceID != rm.im.PlaceID || sess.IMAccountID != rm.im.AccountID)) {
+			return MemoryScope{}, ErrNotFound
+		}
+		return SessionMemoryScope(sess.Ref()), nil
 	case MemoryScopeAgent:
+		ac, err := getByID[AgentConfig](ctx, rm.db, "agent", sc.ID)
+		if err != nil {
+			return MemoryScope{}, err
+		}
+		if !Visible(ac.Scope, ac.OwnerID, rm.ownerID, false) {
+			return MemoryScope{}, ErrNotFound
+		}
 		return MemoryScope{Kind: MemoryScopeAgent, ID: sc.ID}, nil
 	}
 	return MemoryScope{}, fmt.Errorf("%w: %q", ErrMemoryScope, sc.Kind)
-}
-
-// guard re-checks the write rule inside the transaction: an agent's memory is
-// its editor's (decisions §5.29), a session's is its own run's.
-func (rm *RunMemory) guard(sc MemoryScope) func(ctx context.Context, tx bun.Tx) error {
-	if sc.Kind != MemoryScopeAgent {
-		return nil
-	}
-	return func(ctx context.Context, tx bun.Tx) error {
-		var ac AgentConfig
-		if err := lockRow(ctx, tx, &ac, "id = ?", sc.ID); err != nil {
-			return fmt.Errorf("memory: agent %s: %w", sc.ID, err)
-		}
-		if ac.OwnerID == rm.ownerID || (ac.Scope == ScopeGlobal && rm.admin) {
-			return nil
-		}
-		return ErrMemoryForbidden
-	}
 }
 
 // List implements memory.Store.
@@ -72,15 +90,7 @@ func (rm *RunMemory) List(ctx context.Context, sc memory.Scope) ([]memory.Info, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := rm.memories.ListScope(ctx, ms)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]memory.Info, len(rows))
-	for i, r := range rows {
-		out[i] = memory.Info{Key: r.Key, Bytes: len(r.Content), UpdatedAt: r.UpdatedAt}
-	}
-	return out, nil
+	return rm.memories.ListInfo(ctx, ms)
 }
 
 // Read implements memory.Store.
@@ -99,58 +109,110 @@ func (rm *RunMemory) Read(ctx context.Context, sc memory.Scope, key string) (str
 	return m.Content, nil
 }
 
-// errKeptKey refuses the model a key the workbench keeps for itself.
-func errKeptKey(sc memory.Scope, key string) error {
-	if sc.Kind == MemoryScopeSession && key == ApprovedPlanKey {
-		return fmt.Errorf("%q holds the plan a person approved and is not yours to write; keep your notes under another key", key)
-	}
-	return nil
-}
-
 // Write implements memory.Store.
 func (rm *RunMemory) Write(ctx context.Context, sc memory.Scope, key, text string) error {
-	if err := errKeptKey(sc, key); err != nil {
-		return err
-	}
-	ms, err := rm.scope(ctx, sc)
-	if err != nil {
-		return err
-	}
-	return rm.memories.Upsert(ctx, &Memory{
-		ScopeKind: ms.Kind, ScopeID: ms.ID, Gen: ms.Gen, Key: key, Content: text,
-		WrittenBy: MemoryWrittenByModel, OwnerID: rm.ownerID,
-	}, rm.guard(ms))
+	return rm.Apply(ctx, sc, memory.Change{Op: "write", Key: key, Text: text})
 }
 
 // Append implements memory.Store.
 func (rm *RunMemory) Append(ctx context.Context, sc memory.Scope, key, text string) error {
-	if err := errKeptKey(sc, key); err != nil {
-		return err
-	}
+	return rm.Apply(ctx, sc, memory.Change{Op: "append", Key: key, Text: text})
+}
+
+// Apply stamps a model's write with the run's owner.
+func (rm *RunMemory) Apply(ctx context.Context, sc memory.Scope, c memory.Change) error {
 	ms, err := rm.scope(ctx, sc)
 	if err != nil {
 		return err
 	}
-	return rm.memories.AppendContent(ctx, ms, key, text, MemoryWrittenByModel, rm.ownerID, rm.guard(ms))
+	return rm.apply(ctx, ms, c)
 }
 
-// memoryReader is one scope's rows as a read-only memory.Store, for the
-// snapshot a reset carries when only the rows' scope is known.
+// ApplyReviewed pins a paused proposal to the generation its preview covered.
+func (rm *RunMemory) ApplyReviewed(ctx context.Context, sc MemoryScope, c memory.Change) error {
+	if c.Expected == nil {
+		return memory.ErrConflict
+	}
+	current, err := rm.scope(ctx, memory.Scope{Kind: sc.Kind, ID: sc.ID})
+	if err != nil {
+		return err
+	}
+	if sc != current {
+		return memory.ErrConflict
+	}
+	return rm.apply(ctx, sc, c)
+}
+
+func (rm *RunMemory) apply(ctx context.Context, ms MemoryScope, c memory.Change) error {
+	return rm.memories.ApplyAs(ctx, &Memory{
+		ScopeKind: ms.Kind, ScopeID: ms.ID, Gen: ms.Gen, WrittenBy: MemoryWrittenByModel, OwnerID: rm.ownerID,
+	}, rm.admin, c)
+}
+
+// ApplyAs commits a user's or model's change under the scope's write rule.
+func (s *MemoryStore) ApplyAs(ctx context.Context, m *Memory, admin bool, c memory.Change) error {
+	if m.OwnerID == "" {
+		return ErrMemoryForbidden
+	}
+	return s.apply(ctx, m, c, func(ctx context.Context, tx bun.Tx) error {
+		switch MemoryPolicies[m.ScopeKind].Write {
+		case MemoryWriteAdmin:
+			if m.WrittenBy != MemoryWrittenByUser || !admin || m.ScopeID != "" {
+				return ErrMemoryForbidden
+			}
+		case MemoryWriteSelf:
+			if m.ScopeID != m.OwnerID {
+				return ErrNotFound
+			}
+		case MemoryWriteChatOwner:
+			return guardChat(ctx, tx, m.OwnerID, m.ScopeID)
+		case MemoryWriteSessionOwner:
+			var sess Session
+			if err := shareRow(ctx, tx, &sess, "id = ?", m.ScopeID); err != nil {
+				return err
+			}
+			if sess.OwnerID != m.OwnerID || sess.Gen != m.Gen || sess.Detached() {
+				return ErrNotFound
+			}
+			if c.Key == ApprovedPlanKey || c.To == ApprovedPlanKey {
+				return fmt.Errorf("%w: %q holds the plan a person approved and is not yours to write", ErrMemoryForbidden, ApprovedPlanKey)
+			}
+			path := c.Key
+			if c.Op == "move" {
+				path = c.To
+			}
+			if c.Op != "delete" && (strings.HasPrefix(path, ApprovedPlanKey+"/") || strings.HasPrefix(path, ChecklistKey+"/")) {
+				return fmt.Errorf("%w: that directory would hide a workbench file", ErrMemoryForbidden)
+			}
+		case MemoryWriteAgentEditor:
+			var ac AgentConfig
+			if err := shareRow(ctx, tx, &ac, "id = ?", m.ScopeID); err != nil {
+				if errors.Is(err, ErrNotFound) && admin && m.WrittenBy == MemoryWrittenByUser && c.Op == "delete" {
+					return nil
+				}
+				return err
+			}
+			if !Visible(ac.Scope, ac.OwnerID, m.OwnerID, admin) {
+				return ErrNotFound
+			}
+			if ac.OwnerID != m.OwnerID && (ac.Scope != ScopeGlobal || !admin) {
+				return ErrMemoryForbidden
+			}
+		default:
+			return ErrMemoryScope
+		}
+		return nil
+	})
+}
+
+// memoryReader is the read-only store behind a reset's session snapshot.
 type memoryReader struct {
 	store *MemoryStore
 	scope MemoryScope
 }
 
 func (r *memoryReader) List(ctx context.Context, _ memory.Scope) ([]memory.Info, error) {
-	rows, err := r.store.ListScope(ctx, r.scope)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]memory.Info, len(rows))
-	for i, row := range rows {
-		out[i] = memory.Info{Key: row.Key, Bytes: len(row.Content), UpdatedAt: row.UpdatedAt}
-	}
-	return out, nil
+	return r.store.ListInfo(ctx, r.scope)
 }
 
 func (r *memoryReader) Read(ctx context.Context, _ memory.Scope, key string) (string, error) {
@@ -162,9 +224,13 @@ func (r *memoryReader) Read(ctx context.Context, _ memory.Scope, key string) (st
 }
 
 func (r *memoryReader) Write(context.Context, memory.Scope, string, string) error {
-	return errors.New("memory: read-only")
+	return ErrMemoryForbidden
 }
 
 func (r *memoryReader) Append(context.Context, memory.Scope, string, string) error {
-	return errors.New("memory: read-only")
+	return ErrMemoryForbidden
+}
+
+func (r *memoryReader) Apply(context.Context, memory.Scope, memory.Change) error {
+	return ErrMemoryForbidden
 }

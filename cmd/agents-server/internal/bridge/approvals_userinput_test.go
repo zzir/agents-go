@@ -61,7 +61,7 @@ func TestPersistInterruptionStoresUserInput(t *testing.T) {
 		Interruptions: []*agents.ToolApprovalItem{{ToolName: "shell", CallID: "call-1"}},
 	}
 
-	if err := runner.persistInterruption(result, runID, store.NewID(), "", ""); err != nil {
+	if err := runner.persistInterruption(result, runID, store.NewID(), "", "", store.NewID(), nil); err != nil {
 		t.Fatalf("persistInterruption: %v", err)
 	}
 	got, err := approvals.Get(ctx, runID)
@@ -94,7 +94,7 @@ func TestAPauseThatCannotBePersistedIsNeverAnnounced(t *testing.T) {
 	var announced []string
 	send := func(typ string, _ any) { announced = append(announced, typ) }
 	finish := func(res *agents.RunResult) error {
-		_, err := runner.finishResult(res, store.NewID(), store.NewID(), "", "", send)
+		_, err := runner.finishResult(res, store.NewID(), store.NewID(), "", "", nil, send)
 		return err
 	}
 

@@ -14,6 +14,7 @@ import (
 
 // PendingCall is one decision a person is waited on for.
 type PendingCall struct {
+	ApprovalID string `json:"approval_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	ToolName   string `json:"tool_name"`
 	// Kind is "step" for a workflow step waiting to start, empty for a tool call.
@@ -21,10 +22,12 @@ type PendingCall struct {
 	RunID string `json:"run_id"`
 	// SessionID is the conversation to open; a task's call names its parent
 	// conversation.
-	SessionID string    `json:"session_id"`
-	TaskID    string    `json:"task_id,omitempty"`
-	TaskLabel string    `json:"task_label,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	SessionID string `json:"session_id"`
+	// IMScheduleAccountID identifies the Slack connection for an unpublished scheduled message.
+	IMScheduleAccountID string    `json:"im_schedule_account_id,omitempty"`
+	TaskID              string    `json:"task_id,omitempty"`
+	TaskLabel           string    `json:"task_label,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
 	// ExpiresAt is when the wait ends unanswered; absent when approvals do not expire.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
@@ -90,8 +93,8 @@ func (s SessionStates) Pending() []PendingCall {
 	return out
 }
 
-// SessionStatuses is the one derivation of a conversation's status, for
-// ownerID's visible sessions (among ids when given) — invariant 3.
+// SessionStatuses derives status for an owner's conversations, including
+// approvals before the first scheduled Slack post — invariant 3.
 func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []string) (SessionStates, error) {
 	states := SessionStates{signals: map[string]*sessionSignals{}, live: r.hub.liveBySession()}
 	of := func(id string) *sessionSignals {
@@ -129,8 +132,9 @@ func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []stri
 		sig := of(a.OpenSessionID)
 		for _, c := range a.Calls() {
 			call := PendingCall{
-				ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
-				SessionID: a.OpenSessionID, TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
+				ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
+				SessionID: a.OpenSessionID, IMScheduleAccountID: a.IMScheduleAccountID,
+				TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
 			}
 			if ttl > 0 {
 				at := a.CreatedAt.Add(ttl)

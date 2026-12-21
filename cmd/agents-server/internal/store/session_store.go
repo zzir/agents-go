@@ -27,6 +27,12 @@ func NewSessionStore(db *bun.DB) *SessionStore {
 // Ref addresses the session's entries: its id and the generation owning them.
 func (s *Session) Ref() session.Ref { return session.Ref{ID: s.ID, Gen: s.Gen} }
 
+// IsIM also covers a session whose account was removed.
+func (s *Session) IsIM() bool { return s.Origin == "im" }
+
+// Detached reports an IM transcript that cannot be resumed.
+func (s *Session) Detached() bool { return s.IsIM() && s.IMKind == "detached" }
+
 // OpenEntries returns the entry store of the session currently answering to id.
 func (s *SessionStore) OpenEntries(ctx context.Context, id string) (*EntryStore, error) {
 	ref, err := RefFor(ctx, s.db, id)
@@ -75,6 +81,8 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 	q := s.db.NewSelect().Model(&sessions).Where("hidden = ?", false)
 	if ownerID != EveryOwner {
 		q = q.Where("owner_id = ?", ownerID)
+	} else {
+		q = q.Where("origin <> 'im'")
 	}
 	if err := q.OrderExpr("updated_at DESC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing sessions: %w", err)
@@ -84,12 +92,18 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 
 // SessionPage selects one page of a listing: Limit unpinned sessions (0 = all)
 // before the one Before names ("" = the newest), matching Query on the name
-// or the first user message (case-insensitive; "" = every session). Pinned
+// or the first user message, plus IM sources in workbench listings. Pinned
 // sessions come whole with the first page.
 type SessionPage struct {
+	// Within limits model access before applying search and pagination.
+	Within *Session
+	// Origin selects "chat" or "im". Empty and "all" include both.
+	Origin string
 	Limit  int
 	Before string
 	Query  string
+	// Workbench-only projection. Model searches stay inside Within.
+	IMHeads func(context.Context, string, []string) ([]IMSessionHead, error)
 }
 
 // ListPage returns one owner's chat sessions newest first by (updated_at, id):
@@ -99,58 +113,90 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 	if ownerID == "" {
 		return nil, errListNoOwner
 	}
-	base := func() *bun.SelectQuery {
+	visible := func() *bun.SelectQuery {
 		q := s.db.NewSelect().Where("s.hidden = ?", false)
 		if ownerID != EveryOwner {
 			q = q.Where("s.owner_id = ?", ownerID)
+		} else {
+			q = q.Where("s.origin <> 'im'")
 		}
-		if page.Query != "" {
-			like := "%" + escapeLike(strings.ToLower(page.Query)) + "%"
-			// The first user message is the oldest item entry carrying the user
-			// role, in the session's own generation.
-			first := s.db.NewSelect().TableExpr("entries AS e").ColumnExpr("1").
-				Where("e.session_id = s.id").Where("e.gen = s.gen").Where("e.kind = ?", string(session.EntryKindItem)).
-				Where("e.seq = (?)", s.db.NewSelect().TableExpr("entries AS e2").ColumnExpr("min(e2.seq)").
-					Where("e2.session_id = s.id").Where("e2.gen = s.gen").Where("e2.kind = ?", string(session.EntryKindItem)).
-					Where(`e2.entry LIKE ?`, `%"role":"user"%`)).
-				Where("lower(e.entry) LIKE ? ESCAPE '\\'", like)
-			q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Where("lower(s.name) LIKE ? ESCAPE '\\'", like).WhereOr("EXISTS (?)", first)
-			})
+		if src := page.Within; src != nil {
+			if src.IsIM() {
+				q = q.Where("s.origin='im' AND s.im_kind IN ('derived','thread') AND s.im_account_id=? AND s.im_place_id=?", src.IMAccountID, src.IMPlaceID)
+			} else {
+				q = q.Where("s.origin<>'im'")
+			}
 		}
-		return q.OrderExpr("s.updated_at DESC, s.id DESC")
+		switch page.Origin {
+		case "chat":
+			q = q.Where("s.origin <> 'im'")
+		case "im":
+			q = q.Where("s.origin = 'im'")
+		}
+		return q
 	}
-	var out []Session
-	if page.Before == "" {
-		var pinned []Session
-		if err := base().Model(&pinned).Where("s.pinned = ?", true).Scan(ctx); err != nil {
-			return nil, fmt.Errorf("listing pinned sessions: %w", err)
-		}
-		out = append(out, pinned...)
-	}
-	q := base().Where("s.pinned = ?", false)
+	var cursor *Session
 	if page.Before != "" {
-		cursor := new(Session)
-		err := s.db.NewSelect().Model(cursor).Where("id = ?", page.Before).Where("hidden = ?", false).Scan(ctx)
-		if err == nil && ownerID != EveryOwner && cursor.OwnerID != ownerID {
-			err = sql.ErrNoRows
-		}
-		if err != nil {
+		cursor = new(Session)
+		if err := visible().Model(cursor).Where("s.id = ?", page.Before).Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, fmt.Errorf("session cursor %s: %w", page.Before, ErrNotFound)
 			}
-			return nil, fmt.Errorf("resolving session cursor %s: %w", page.Before, err)
+			return nil, fmt.Errorf("resolving session cursor: %w", err)
 		}
-		q = q.Where("(s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))", cursor.UpdatedAt, cursor.UpdatedAt, cursor.ID)
 	}
-	if page.Limit > 0 {
-		q = q.Limit(page.Limit)
+
+	var out []Session
+	list := func(pinned bool, limit int) error {
+		after := cursor
+		for {
+			var batch []Session
+			q := visible().Model(&batch).Where("s.pinned = ?", pinned).OrderExpr("s.updated_at DESC, s.id DESC")
+			if after != nil {
+				q = q.Where("(s.updated_at, s.id) < (?, ?)", after.UpdatedAt, after.ID)
+			}
+			if page.Query != "" {
+				q = q.Limit(historyPage)
+			} else if limit > 0 {
+				q = q.Limit(int64(limit))
+			}
+			if err := q.Scan(ctx); err != nil {
+				return fmt.Errorf("listing sessions: %w", err)
+			}
+			if page.Query == "" || len(batch) == 0 {
+				out = append(out, batch...)
+				return nil
+			}
+			after = &batch[len(batch)-1]
+			matches, err := s.searchSessions(ctx, ownerID, page, batch)
+			if err != nil {
+				return err
+			}
+			for _, row := range batch {
+				if matches[row.ID] {
+					out = append(out, row)
+					if limit > 0 {
+						limit--
+						if limit == 0 {
+							return nil
+						}
+					}
+				}
+			}
+			if len(batch) < historyPage {
+				return nil
+			}
+		}
 	}
-	var unpinned []Session
-	if err := q.Model(&unpinned).Scan(ctx); err != nil {
-		return nil, fmt.Errorf("listing sessions: %w", err)
+	if cursor == nil {
+		if err := list(true, 0); err != nil {
+			return nil, err
+		}
 	}
-	return append(out, unpinned...), nil
+	if err := list(false, page.Limit); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Get returns the session with the given id, or an ErrNotFound-wrapping error
@@ -185,7 +231,7 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 	res, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("name = ?", name).
 		Where("id = ?", id).
-		Where("name = ?", DefaultSessionName).
+		Where("name = ?", DefaultSessionName).Where("origin <> 'im'").
 		Exec(ctx)
 	if err != nil {
 		return false, fmt.Errorf("naming session %s: %w", id, err)
@@ -201,22 +247,37 @@ func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool
 // Name and pin are metadata: updated_at, which orders the listing, stays
 // (invariant 76). ErrNotFound-wrapping error when absent.
 func (s *SessionStore) UpdateFields(ctx context.Context, id string, name *string, pinned *bool) error {
-	q := s.db.NewUpdate().Model((*Session)(nil)).
-		Where("id = ?", id)
-	if name != nil {
-		q = q.Set("name = ?", *name)
+	update := func(db bun.IDB) error {
+		q := db.NewUpdate().Model((*Session)(nil)).
+			Where("id = ?", id).Where("origin <> 'im' OR im_kind IN ('thread','derived')")
+		if name != nil {
+			q = q.Set("name = ?", *name)
+		}
+		if pinned != nil {
+			q = q.Set("pinned = ?", *pinned)
+		}
+		res, err := q.Exec(ctx)
+		if err == nil {
+			err = requireRows(res)
+		}
+		if err != nil {
+			return fmt.Errorf("updating session %s: %w", id, err)
+		}
+		return nil
 	}
-	if pinned != nil {
-		q = q.Set("pinned = ?", *pinned)
+	if name == nil {
+		return update(s.db)
 	}
-	res, err := q.Exec(ctx)
-	if err == nil {
-		err = requireRows(res)
-	}
-	if err != nil {
-		return fmt.Errorf("updating session %s: %w", id, err)
-	}
-	return nil
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := update(tx); err != nil {
+			return err
+		}
+		// A user may deliberately pick exactly the generated title.
+		_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual)
+			SELECT id, gen, im_account_id, TRUE FROM sessions WHERE id=? AND origin='im'
+			ON CONFLICT (session_id, session_gen) DO UPDATE SET manual=TRUE`, id)
+		return err
+	})
 }
 
 // BindAgentIfEmpty records which agent config a session ran with, unless it
@@ -229,7 +290,7 @@ func (s *SessionStore) BindAgentIfEmpty(ctx context.Context, id, agentConfigID s
 	if _, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("agent_config_id = ?", agentConfigID).
 		Where("id = ?", id).
-		Where("agent_config_id IS NULL").
+		Where("agent_config_id IS NULL").Where("origin <> 'im'").
 		Exec(ctx); err != nil {
 		return fmt.Errorf("binding session %s to agent config %s: %w", id, agentConfigID, err)
 	}
@@ -254,13 +315,16 @@ func (s *SessionStore) BindWorkspaceIfEmpty(ctx context.Context, id, workspaceID
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
 			Set("workspace_id = ?", workspaceID).
 			Where("id = ?", id).
-			Where("workspace_id IS NULL").
+			Where("workspace_id IS NULL").Where("origin <> 'im'").
 			Exec(ctx)
 		if err != nil {
 			return err
 		}
 		n, err := res.RowsAffected()
 		bound = n > 0
+		if err == nil && bound {
+			return cancelSessionOrders(ctx, tx, id)
+		}
 		return err
 	})
 	if err != nil {
@@ -279,7 +343,7 @@ func (s *SessionStore) CountWorkspaceRefs(ctx context.Context, workspaceID strin
 	} else {
 		q = q.Where("workspace_id = ?", workspaceID)
 	}
-	n, err := q.Count(ctx)
+	n, err := countRows(ctx, q)
 	if err != nil {
 		return 0, fmt.Errorf("counting sessions bound to workspace %s: %w", workspaceID, err)
 	}
@@ -313,16 +377,21 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*Session)(nil)).
-			Set("owner_id = ?", ownerID).
+			Set("owner_id = ?", ownerID).Where("origin <> 'im'").
 			Where("id IN (?)", bun.List(tree)).
 			Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("reassigning session %s: %w", id, err)
 		}
 		n, err := res.RowsAffected()
-		if err == nil && n == 0 {
+		if err != nil {
+			return err
+		}
+		if n == 0 {
 			return ErrNotFound
 		}
+		_, err = tx.NewDelete().Model((*SessionOrder)(nil)).
+			Where("(parent_id=? OR session_id=?) AND owner_id<>?", id, id, ownerID).Exec(ctx)
 		return err
 	})
 }
@@ -365,8 +434,17 @@ func sessionTree(ctx context.Context, db bun.IDB, id string) ([]string, error) {
 func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool) error {
 	// The session row's lock first, the order every entry write takes
 	// (EntryStore.lockSessionIn).
-	if err := lockRow(ctx, tx, new(Session), "id = ?", id); err != nil && !errors.Is(err, ErrNotFound) {
+	var sess Session
+	if err := lockRow(ctx, tx, &sess, "id = ?", id); err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("deleting session %s: %w", id, err)
+	}
+	if sess.IsIM() {
+		if err := deleteIMSession(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if err := cancelSessionOrders(ctx, tx, id); err != nil {
+		return err
 	}
 	attachmentIDs, err := attachmentRefsOf(ctx, tx, id)
 	if err != nil {
@@ -450,13 +528,13 @@ func (s *SessionStore) DeleteOrphanHidden(ctx context.Context, cutoff time.Time)
 	const orphan = `NOT EXISTS (SELECT 1 FROM tasks AS t WHERE t.child_session_id = s.id AND t.child_session_gen = s.gen)`
 	var ids []string
 	if err := s.db.NewSelect().Model((*Session)(nil)).Column("id").
-		Where("s.hidden = ?", true).Where("s.created_at < ?", cutoff).Where(orphan).
+		Where("s.hidden = ?", true).Where("s.origin <> 'im'").Where("s.created_at < ?", cutoff).Where(orphan).
 		Scan(ctx, &ids); err != nil {
 		return 0, fmt.Errorf("listing orphan hidden sessions: %w", err)
 	}
 	return s.collect(ctx, ids, func(ctx context.Context, tx bun.Tx, id string) (bool, error) {
 		return tx.NewSelect().Model((*Session)(nil)).
-			Where("s.id = ?", id).Where("s.hidden = ?", true).Where("s.created_at < ?", cutoff).Where(orphan).
+			Where("s.id = ?", id).Where("s.hidden = ?", true).Where("s.origin <> 'im'").Where("s.created_at < ?", cutoff).Where(orphan).
 			Exists(ctx)
 	})
 }
@@ -491,7 +569,8 @@ func (s *SessionStore) collect(ctx context.Context, ids []string, still func(ctx
 	n := 0
 	for _, id := range ids {
 		err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-			if err := lockRow(ctx, tx, new(Session), "id = ?", id); err != nil {
+			var sess Session
+			if err := lockRow(ctx, tx, &sess, "id = ?", id); err != nil {
 				return err
 			}
 			ok, err := still(ctx, tx, id)

@@ -26,6 +26,7 @@ export interface BackgroundItem {
   // The approval it is stuck on, answerable from the row, and the agent that
   // asked (the paused run's, else the task's own).
   pendingCallId?: string;
+  pendingDecision?: TaskState['pendingDecision'];
   pendingToolName?: string;
   requestedBy?: string;
   retryable: boolean;
@@ -69,6 +70,7 @@ export function taskItem(t: TaskState): BackgroundItem {
     summary: command ? t.summary : undefined,
     attempt: t.attempt,
     pendingCallId: t.pendingCallId,
+    pendingDecision: t.pendingDecision,
     pendingToolName: t.pendingToolName,
     requestedBy: t.pendingAgentId || t.agentConfigId,
     retryable: taskRetryable(t),

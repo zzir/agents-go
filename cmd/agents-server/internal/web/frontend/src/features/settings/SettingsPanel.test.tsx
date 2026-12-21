@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, type ComponentProps, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ReadOnlyContext } from '@/lib/access';
+import { api } from '@/lib/api';
+import { invalidate } from '@/lib/apiCache';
+import { UnsavedContext } from '@/lib/unsaved';
+import { SettingsPanel } from './SettingsPanel';
+
+vi.mock('@primer/react', () => {
+  const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  return {
+    PageHeader: Object.assign(Box, { TitleArea: Box, Title: Box, Description: Box }),
+    FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
+    Stack: Box, Flash: Box, Label: Box,
+    Button: ({ children, disabled, onClick }: ComponentProps<'button'>) =>
+      <button disabled={disabled} onClick={onClick}>{children}</button>,
+    Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
+    TextInput: ({ type, value, onChange }: ComponentProps<'input'>) => <input type={type} value={value} onChange={onChange} />,
+    ToggleSwitch: ({ onClick, checked }: ComponentProps<'button'> & { checked: boolean }) =>
+      <button role="switch" aria-checked={checked} onClick={onClick} />,
+    useConfirm: () => async () => true,
+  };
+});
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const defs = [
+  { group: 'prompt', key: 'system_prompt', kind: 'text', label: 'System prompt' },
+  { group: 'tracing', key: 'trace_retention_days', kind: 'int', label: 'Retention', default: '30' },
+  { group: 'tracing', key: 'trace_payload_retention_days', kind: 'int', label: 'Payload retention' },
+  { group: 'tracing', key: 'trace_include_sensitive_data', kind: 'bool', label: 'Trace sensitive data', default: 'true' },
+  { group: 'logging', key: 'log_sensitive_data', kind: 'bool', label: 'Log sensitive data', default: 'false' },
+  { group: 'im', key: 'im_relay_limit', kind: 'int', label: 'Slack relay limit' },
+  { group: 'limits', key: 'approval_ttl_minutes', kind: 'int', label: 'Approval timeout', default: '1440' },
+  { group: 'limits', key: 'max_tasks_per_session', kind: 'int', label: 'Background tasks', default: '6' },
+  { group: 'limits', key: 'sandbox_idle_minutes', kind: 'int', label: 'Sandbox idle stop', default: '30' },
+  { group: 'storage', key: 's3_bucket', kind: 'string', label: 'S3 bucket' },
+  { group: 'storage', key: 's3_secret_access_key', kind: 'secret', label: 'S3 secret' },
+  { group: 'storage', key: 's3_path_style', kind: 'bool', label: 'Path-style addressing', default: 'false' },
+];
+let host: HTMLElement;
+let root: ReturnType<typeof createRoot>;
+const edits = new Set<string>();
+const registry = {
+  set: (id: string, dirty: boolean) => { if (dirty) edits.add(id); else edits.delete(id); },
+  any: () => edits.size > 0,
+};
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate(/.*/);
+  vi.spyOn(api.settings, 'defs').mockResolvedValue(defs);
+  vi.spyOn(api.settings, 'list').mockResolvedValue([]);
+  vi.spyOn(api, 'server').mockResolvedValue({ version: 'v1', credentials_sealed: false, timezone: 'UTC' });
+  vi.spyOn(api.attachments, 'config').mockResolvedValue({ enabled: true });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+const mount = (member: boolean) => act(async () => {
+  root.render(<ReadOnlyContext value={member}><UnsavedContext value={registry}><SettingsPanel /></UnsavedContext></ReadOnlyContext>);
+});
+const sections = () => [...host.querySelectorAll('details')];
+const click = (element: HTMLElement) => act(async () => element.click());
+
+describe('Site settings', () => {
+  it('shows members the policies in force and the upload capability without storage keys or disabled forms', async () => {
+    vi.mocked(api.settings.list).mockResolvedValue([
+      { key: 'system_prompt', value: 'Shared prompt text' },
+      { key: 'trace_retention_days', value: '0' },
+      { key: 'log_sensitive_data', value: 'true' },
+      { key: 'sandbox_idle_minutes', value: '0' },
+      { key: 's3_bucket', value: 'private-bucket' },
+    ]);
+    await mount(true);
+    expect(sections()).toHaveLength(4);
+    expect(sections().every(s => !s.open)).toBe(true);
+    const summaries = sections().map(s => s.querySelector('summary')!.textContent);
+    expect(summaries[1]).toMatch(/prompts, replies and tool arguments.*Kept indefinitely.*Sensitive debug logs on/);
+    expect(summaries[2]).toMatch(/24 hr.*6 tasks.*Idle stop off/);
+    expect(summaries[3]).toContain('Available to agents that accept images');
+    expect(host.textContent).toMatch(/Admins manage.*Shared prompt text.*Same as traces/);
+    expect(host.textContent).not.toMatch(/S3|private-bucket|Slack relay|Appearance/);
+    expect(host.querySelector('button, input, textarea, fieldset')).toBeNull();
+    expect(host.textContent).toContain('unsealed');
+    expect(host.textContent).toContain('Timezone UTC');
+  });
+
+  it('keeps unrecognized keys visible but restricts deletion to admins', async () => {
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'old_key', value: '********', unknown: true }]);
+    const remove = vi.spyOn(api.settings, 'delete').mockResolvedValue({});
+    await mount(true);
+    expect(host.textContent).toContain('old_key');
+    const deleteButton = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Delete');
+    expect(deleteButton()).toBeUndefined();
+    await mount(false);
+    await click(deleteButton()!);
+    expect(remove).toHaveBeenCalledWith('old_key');
+  });
+
+  it('keeps drafts registered when closed and updates the summary only on save', async () => {
+    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    await mount(false);
+    const [instructions, privacy] = sections();
+    const summary = instructions.querySelector('summary')!;
+    expect(privacy.querySelector('summary')!.textContent).toContain('30 days');
+    expect(privacy.querySelectorAll('[role=switch]')).toHaveLength(2);
+    await click(summary);
+    const text = instructions.querySelector('textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, 'Draft');
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(summary);
+    expect(instructions.open).toBe(false);
+    expect(registry.any()).toBe(true);
+    expect(summary.textContent).toContain('No shared instructions');
+    await click(summary);
+    expect(instructions.querySelector('textarea')!.value).toBe('Draft');
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'system_prompt', value: 'Draft' }]);
+    await click(instructions.querySelector('button')!);
+    expect(save).toHaveBeenCalledWith('system_prompt', 'Draft');
+    expect(summary.textContent).toContain('Applied');
+    expect(registry.any()).toBe(false);
+  });
+
+  it('distinguishes a failed upload status check from disabled uploads and lets members retry', async () => {
+    vi.mocked(api.attachments.config).mockRejectedValueOnce(new Error('Offline'));
+    await mount(true);
+    const storage = sections()[3];
+    const summary = storage.querySelector('summary')!;
+    expect(summary.textContent).toContain('Status unavailable');
+    await click(summary);
+    expect(storage.textContent).toContain('Offline');
+    await click(storage.querySelector('button')!);
+    expect(summary.textContent).toContain('Available to agents that accept images');
+    expect(storage.querySelector('input')).toBeNull();
+  });
+
+  it('tests and saves storage together and refreshes the upload status after clearing', async () => {
+    vi.mocked(api.settings.list).mockResolvedValue([
+      { key: 's3_bucket', value: 'images' }, { key: 's3_secret_access_key', value: '********' },
+    ]);
+    const test = vi.spyOn(api.attachments, 'storageTest').mockResolvedValue({});
+    const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({});
+    await mount(false);
+    const storage = sections()[3];
+    await click(storage.querySelector('summary')!);
+    const button = (text: string) => [...storage.querySelectorAll('button')].find(b => b.textContent === text)!;
+    await click(storage.querySelector('[role=switch]')!);
+    const payload = { bucket: 'images', secret_access_key: '********', path_style: true };
+    await click(button('Test'));
+    expect(test).toHaveBeenCalledWith(payload);
+    expect(save).not.toHaveBeenCalled();
+    await click(button('Save'));
+    expect(save).toHaveBeenCalledWith(payload);
+    vi.mocked(api.attachments.config).mockResolvedValue({ enabled: false });
+    vi.mocked(api.settings.list).mockResolvedValue([]);
+    await click(button('Clear'));
+    expect(save).toHaveBeenLastCalledWith({});
+    expect(storage.querySelector('summary')!.textContent).toContain('Not configured');
+  });
+});

@@ -175,6 +175,8 @@ type GuardrailGroup struct {
 // SessionGroup holds session/prompt settings. There is no
 // use_previous_response_id: the SDK refuses to combine it with a session.
 type SessionGroup struct {
+	// SessionTools enables reading visible history and starting local derived sessions.
+	SessionTools bool `json:"session_tools,omitempty"`
 	// HistoryLimit caps how many recent session items each turn loads (0 = all).
 	HistoryLimit int `json:"history_limit,omitempty"`
 }
@@ -246,8 +248,7 @@ func (g CompactionGroup) ResetMode() bool {
 
 // MemoryGroup holds the model's memory surface.
 type MemoryGroup struct {
-	// Tools gives the agent's chat runs memory_list / read / search / write /
-	// append over the session's memory.
+	// Tools enables path-based memory tools and index-only injection on chat runs.
 	Tools bool `json:"memory_tools,omitempty"`
 	// AgentWrite lets the model propose agent memory as well; each such
 	// write waits for the user's approval.

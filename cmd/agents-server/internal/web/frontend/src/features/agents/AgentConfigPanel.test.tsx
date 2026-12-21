@@ -40,6 +40,13 @@ describe('flattenConfig / nestConfig', () => {
     expect(nestConfig({ name: 'x', checklist: true }).behavior).toEqual({ checklist: true });
   });
 
+  it('keeps session management separate from ordinary history access', () => {
+    expect(flattenConfig({ session: { session_tools: true } }).session_tools).toBe(true);
+    expect(nestConfig({ history_tools: true, session_tools: false })).toMatchObject({
+      session: { session_tools: false }, memory: { history_tools: true },
+    });
+  });
+
   // So is the background-commands switch.
   it('reads and writes the background-commands switch as behavior.background_commands', () => {
     expect(flattenConfig({ name: 'x', behavior: { background_commands: true } }).background_commands).toBe(true);

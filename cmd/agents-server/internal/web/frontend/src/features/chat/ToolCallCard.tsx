@@ -1,16 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Button, Label } from '@primer/react';
 import { StatusLabel } from '@/lib/status';
 import { ToolsIcon, StackIcon, SyncIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { type ToolCall } from '@/lib/timeline';
-import { useChatActions, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
+import { useChatActions, useChatSession, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
 import { RejectButton, type RejectHandle } from '@/features/chat/RejectButton';
 import { ToolOutputBody } from '@/features/chat/ToolOutputBody';
 import { WorkflowSpecBody } from '@/features/chat/WorkflowSpecBody';
 import { parseWorkflowSpec, type WorkflowSpec } from '@/lib/workflowArgs';
 import { CHECKLIST_TOOL, parseChecklist, type ChecklistItem } from '@/lib/checklist';
+import { MEMORY_MUTATIONS } from '@/lib/protocol';
+import { canReviewMemory, MemoryChange } from '@/features/chat/MemoryChange';
 import { ChecklistItems } from '@/features/chat/ChecklistItems';
 
 interface ToolCallCardProps {
@@ -30,7 +32,7 @@ type ArgBody =
   | { kind: 'patch' | 'command' | 'json' | 'markdown'; text: string }
   | { kind: 'todos'; text: string; todos: ChecklistItem[] }
   | { kind: 'workflow'; text: string; spec: WorkflowSpec }
-  | { kind: 'memory'; text: string; scope: string; key: string; append: boolean };
+  | { kind: 'memory'; text: string; path: string };
 
 // primaryArg picks what a tool call's card shows: the raw field with real
 // newlines for the tools reviewed at approval time (patch, command, plan,
@@ -53,9 +55,9 @@ function primaryArg(toolName: string, args: string): ArgBody {
       return { kind: 'markdown', text: parsed.plan };
     }
     if ((toolName === 'memory_write' || toolName === 'memory_append') && typeof parsed.text === 'string') {
-      // The approval card of a write that waits IS the review: scope, key,
-      // and the text exactly as it would land.
-      return { kind: 'memory', text: parsed.text, scope: typeof parsed.scope === 'string' && parsed.scope ? parsed.scope : 'session', key: typeof parsed.key === 'string' ? parsed.key : '', append: toolName === 'memory_append' };
+      const path = typeof parsed.path === 'string' ? parsed.path
+        : typeof parsed.key === 'string' ? (parsed.scope || 'session') + '/' + parsed.key : '';
+      return { kind: 'memory', text: parsed.text, path };
     }
     if (toolName === CHECKLIST_TOOL) {
       const todos = parseChecklist(args);
@@ -124,7 +126,14 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
         return typeof p.name === 'string' && p.name ? { text: p.name, mono: false } : null;
       case 'memory_write':
       case 'memory_append':
+      case 'memory_edit':
+      case 'memory_delete':
+      case 'memory_view':
+      case 'memory_move':
       case 'memory_read':
+        if (typeof p.path === 'string' && p.path) {
+          return { text: toolName === 'memory_move' && typeof p.to === 'string' ? p.path + ' → ' + p.to : p.path, mono: true };
+        }
         return typeof p.key === 'string' && p.key ? { text: (typeof p.scope === 'string' && p.scope ? p.scope + ' · ' : '') + p.key, mono: true } : null;
       case 'memory_search':
         return typeof p.query === 'string' && p.query ? { text: p.query, mono: false } : null;
@@ -165,7 +174,16 @@ function mcpArgSummary(args: string): { text: string; mono: boolean } | null {
 
 export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
+  const { im } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
+  const decision = useMemo(() => im && toolCall.approvalRunId && toolCall.approval_id
+    ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
+    : undefined, [im, toolCall.approvalRunId, toolCall.approval_id]);
+  const canDecide = !im || !!decision;
+  const approveOnce = useCallback(() => {
+    if (!im) onApprove?.(tool_call_id, 'once');
+    else if (decision) onApprove?.(tool_call_id, 'once', decision);
+  }, [im, onApprove, decision, tool_call_id]);
   const { retryableByCallId, liveTaskStatusByCallId, liveTaskLabelByCallId, taskLabelById } = useChatTaskLookups();
   // Keyed by this session's call ids, so a card in a foreign transcript simply
   // misses — no live badge, no retry offer.
@@ -234,6 +252,9 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   const planHtml = useAsyncMarkdown(body.kind === 'markdown' ? body.text : '');
 
   const pendingApproval = !!needs_approval && !status;
+  const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
+  const preview = toolCall.memory_preview;
+  const blocked = reviewMemory && !canReviewMemory(tool_name, preview);
   // A call an abandoned pause never ran: the pause was stopped, or a newer
   // message superseded it (invariant 19).
   const notRun = status === 'not_run';
@@ -250,14 +271,14 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   const rejectRef = useRef<RejectHandle>(null);
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || !pendingApproval) return;
+    if (!el || !pendingApproval || !canDecide) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (e.key === 'y') {
+      if (e.key === 'y' && !blocked) {
         e.preventDefault();
         el.querySelector<HTMLElement>('.disclosure-header')?.focus();
-        onApprove?.(tool_call_id, 'once');
+        approveOnce();
       } else if (e.key === 'n') {
         e.preventDefault();
         rejectRef.current?.ask();
@@ -265,7 +286,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, tool_call_id, onApprove]);
+  }, [pendingApproval, canDecide, approveOnce, blocked]);
   // A card with live output opens itself: a spinner the user has to click to
   // see through defeats the point of streaming it.
 
@@ -344,7 +365,9 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       defaultOpen={body.kind === 'todos' && !stale}
       className="ToolCallCard"
     >
-      {body.kind === 'patch' ? (
+      {reviewMemory && preview && !blocked ? (
+        <MemoryChange tool={tool_name} preview={preview} />
+      ) : body.kind === 'patch' ? (
         <div className="ToolCallCard-diff markdown-body" dangerouslySetInnerHTML={{ __html: diffHtml }} />
       ) : body.kind === 'markdown' ? (
         <div className="ToolCallCard-plan markdown-body" dangerouslySetInnerHTML={{ __html: planHtml }} />
@@ -352,11 +375,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
         <WorkflowSpecBody spec={body.spec} pending={pendingApproval} />
       ) : body.kind === 'memory' ? (
         <div className="ToolCallCard-memory">
-          <div className="ToolCallCard-memory-head">
-            <span className="ToolCallCard-memory-scope">{body.scope} memory</span>
-            <span className="ToolCallCard-memory-key">{body.key}</span>
-            {body.append && <span className="ToolCallCard-memory-op">append</span>}
-          </div>
+          <div className="ToolCallCard-memory-head"><bdi>{body.path}</bdi></div>
           <pre className="ToolCallCard-memory-text">{body.text}</pre>
         </div>
       ) : body.kind === 'todos' ? (
@@ -384,11 +403,15 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
           <ToolOutputBody output={output} />
         </div>
       )}
-      {pendingApproval && (
+      {blocked && (
+        <p role="alert">{preview?.error || 'No valid preview is available.'} Reject this request and ask the agent to propose the change again.</p>
+      )}
+      {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
+      {pendingApproval && canDecide && (onApprove || onReject) && (
         <div className="ToolCallCard-approval">
-          {tool_name === 'exec_command' ? (
+          {blocked ? null : tool_name === 'exec_command' && !im ? (
             <>
-              <Button size="small" variant="primary" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'once'))}>
+              <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
                 Approve once
               </Button>
               <Button size="small" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'same'))}>
@@ -399,11 +422,11 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
               </Button>
             </>
           ) : (
-            <Button size="small" variant="primary" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'once'))}>
-              {tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
+            <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
+              {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
-          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => onReject && onReject(tool_call_id, reason))} />
+          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => decision ? onReject?.(tool_call_id, reason, decision) : onReject?.(tool_call_id, reason))} />
         </div>
       )}
     </Disclosure>

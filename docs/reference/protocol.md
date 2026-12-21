@@ -129,7 +129,7 @@ answers to `sessions.owner_id`, the one ownership column, and is the owner's
 alone: a foreign id is `404`, listings are the caller's, a
 workflow or trigger starts only into a session the caller owns, and run events
 reach the owner's connections only. An admin manages, never reads:
-`GET /sessions?all=true` lists every owner's sessions, `DELETE /sessions/:id`
+`GET /sessions?all=true` lists every owner's non-IM sessions, `DELETE /sessions/:id`
 and `PUT /sessions/:id/owner` work on any (the transfer is `409` while any
 run in the session's tree — a background task's included — is live); opening,
 reading or running one does not.
@@ -159,10 +159,31 @@ means starting (or forking into) another session.
 `GET /sessions` lists newest first by `updated_at` (id the tiebreaker) and
 pages by keyset: `limit` counts unpinned sessions, `before` (a session id from
 the previous page) continues after it, and the pinned sessions come whole with
-the first page; without `limit` the whole list is returned. `q` matches the
-name or the first user message, case-insensitively; whole transcripts are not
-searched here. A `before` that names no listable session of the caller is
-`404`, the client's cue to start over.
+the first page. Without `limit` the whole list is returned. `q` matches the
+name or readable text of the first user message case-insensitively. It treats
+`%` and `_` literally and ignores JSON field names, attachment URLs and
+later messages. For IM sessions it also matches the assistant, channel, DM
+partner and original schedule name.
+
+`origin=chat` includes ordinary sessions and private forks.
+`origin=im` includes detached IM transcripts. Both filters apply to pinned
+sessions, search and pagination. Omitting `origin` or passing `origin=all`
+keeps both sources within the caller's existing access. A `before` outside
+the selected source or the caller's access returns `404`, the client's cue
+to start over.
+
+For an owned Slack connection, the list and detail return the topic as
+`name` and the optional `im_source` object with `agent`, `place`, `dm` and
+`scheduled` (true for a thread started by a scheduled post). This metadata
+describes the conversation. Only the server's binding authorizes actions.
+Older generated names are projected from the original request when the saved
+name still matches the old template or the earlier topic. Search includes
+the displayed title before pagination. Mention labels come only from the
+owner's installations in the same Slack workspace. An explicit rename takes
+precedence even if it matches a generated name. A verified change to a
+channel or DM label updates the source and preserves the old label for
+recognizing historical titles. Reading a page never rewrites a name or
+changes the order of recent sessions.
 
 `GET /sessions` and `GET /sessions/:id` carry each session's **derived
 status**, computed server-side from the durable rows and the live runs
@@ -314,12 +335,14 @@ timeout is visible.
 waiting on them, across their sessions and those sessions' background tasks,
 oldest first. Each names the session to open (`session_id` — the parent's
 for a task's call) and when it expires. It is read-only and the caller's
-alone, with no `all=true`; a decision is made on the call itself.
+alone, with no `all=true`. A decision is made on the call itself. Pending
+calls before a scheduled Slack post include `im_schedule_account_id` for
+the owning connection. Its unpublished session stays out of session lists.
 
 `POST /sessions/:id/approvals/approve-all` answers one pause in one go: every
 call the session's **own** run is paused on is approved once each and the run
 resumes once — a plan (`submit_plan`), a workflow save (`save_workflow`) and
-a memory proposal (`memory_write`, `memory_append`) are left out and stay for
+a memory proposal (write, append, edit, move or delete) are left out and stay for
 a decision each, and a background task's pause is not touched (it is answered
 on the task). It answers `{run_id, approved}`; a session with no pause of its
 own is `404`, a pause made only of the excepted calls is `400`, and a live run
@@ -441,9 +464,19 @@ Connect button), which for an OAuth server may answer with an `authorize_url`
 instead of a connection. Disabling disconnects, and a disabled server cannot
 be connected (`409`) — agents pick tools by live connection, so the toggle is
 a hard off switch. `GET /mcp-servers/:id/tools` lists what a connected server
-exposes — each tool's exposed `name`, its `original_name` on the server and
-the server's `read_only_hint`; a server that exists but is not connected is
-`409`, unlike the `404` of one the caller cannot see. The config's
+exposes — each tool's exposed `name`, its `original_name` on the server,
+the server's `read_only_hint` and the workbench's `blocked_in_im` flag.
+A disconnected server returns `409` and a server the caller cannot see returns `404`.
+
+The IM preview and runtime share a name-based policy. It excludes common
+Slack dispatch and access-changing methods, including ones exposed through
+team gateways. For Slack-named tools or servers it allows only recognized
+read operations. Neither a read-only hint nor the plan-mode list overrides
+an exclusion. A false `blocked_in_im` still requires an enabled, connected
+global server selected on both the agent and the IM account. Grant only
+trusted team servers, since names alone cannot establish what a tool does.
+
+The config's
 `read_only_tools` names, by `original_name`, the tools of this server plan
 mode lets the model call while planning; nothing else admits an MCP tool
 there, the server's hint included — the UI offers the hinted ones as a list a
@@ -695,24 +728,27 @@ no longer resolves fails the agent build rather than silently skipping
 
 ### Memories — `/api/v1/memories`
 
-A memory is one text under a **scope**: `global` (every agent reads it with
-every request), `user` (every agent reads it on that person's requests),
-`agent` (that agent reads it), or `session` (the model's own
-working notes for one session, never injected, read back on demand and
-carried into a context reset). `POST` is an upsert by scope and key; `PUT`
-changes content and metadata only, the identity must match. Who writes:
-[Authorization](#authorization) says who, and the model's part is the same
-table ([invariant 64](../explanation/workbench-invariants.md)). `GET /memories`
-lists the global and agent scopes and the caller's own `user` rows
-(`scope_kind` and `scope_id` narrow);
-session memory is read under `/sessions/:id/memory`. A `user` memory's
-`scope_id` is the caller's id: left out it is filled in, and another
-person's is `404`
-([invariant 112](../explanation/workbench-invariants.md)). Deleting an agent
-deletes its memory with it; a row whose agent is already gone is listed to
-the admin, who alone may delete it, and edited by nobody. `written_by` says
-whether a person or the model wrote a row: the model writes session memory
-freely, and agent or user memory only through an approved `memory_write`.
+Memory files live under a mount. A client can discover visible mounts and
+their current capabilities at `/memories/scopes`. Page through one mount at
+`/memories/files`, then load a file at `/memories/:id`. The compatibility
+`GET /memories` includes full bodies for global, visible agent and personal
+files. Session files use [the session routes](#sessions--apiv1sessions).
+
+A personal file belongs to the caller. Omit the owner id to use your own.
+Another person's file returns 404. Agent editing follows the agent's edit
+rule. Only an admin can delete an orphaned agent file. Every request checks
+access again, including a request by id.
+
+Use create-only POST for a new file. Use the displayed version on PUT and
+DELETE. A rename requires a version and stays in one mount. A recursive
+delete at `/memories/delete-directory` requires the whole reviewed set of
+relative paths and versions. A conflict returns 409. Reload before deciding
+again. Legacy upserts and unconditional edits of the same file still work.
+
+A pending memory call carries the same preview on the WebSocket and in
+the approval listing. The version check happens when the tool runs, even
+if another call held the turn open. Reject a pre-upgrade proposal without a
+preview and request it again. See [invariant 113](../explanation/workbench-invariants.md).
 
 ### Sandboxes — `/api/v1/sandboxes`
 
@@ -1130,10 +1166,170 @@ a `run.entry` of the user's
 
 ### Known gaps
 
-- An expired **chat** approval leaves the hub's record `interrupted` until
-  the run's retention passes; only a task approval's expiry publishes a
-  terminal `run.cancelled`. `GET /runs/:id` inside that window shows a pause
-  no decision can resume.
 - `run.tool_progress` can arrive twice across a gap replay: the envelope
   carries no sequence number, so a replayed delta cannot be told from a fresh
   one until the envelope carries `seq`.
+
+## IM connections and thread delivery
+
+Under `/api/v1/im`, administrators create and edit `accounts`. The owner
+receives masked token fields. A mutation uses the returned version. A
+different administrator gets redacted status and may disable a connection.
+Generate a credential-free manifest with `POST /manifest` or
+`GET /accounts/{id}/manifest`. See the [Slack guide](../howto/workbench-im-slack.md).
+
+An IM session has `origin: "im"`, a fixed account, place and binding. Only
+the owner can load `GET /sessions/{id}` under this prefix to recover the
+thread, run history, injections and delivery states. Refresh after reconnect
+and on `im.changed`. An account-level event can arrive without a session
+ID, including when the Slack connection changes state. Refresh the
+installation and its schedules in that case. Session deletion leaves
+location memory intact. Detached histories allow reading and deletion.
+
+`GET /emoji` returns a cacheable map of common Slack shortcodes to Unicode
+symbols for administrators. It uses the same built-in dictionary as session
+topics and contains no workspace data. Unlisted shortcodes stay literal.
+Display names and emoji leave `input`, `original` and delivery text unchanged.
+
+Use `intent: "local"` when starting a workbench turn. To join a public run
+send `intent: "slack"` with the exact active run ID and the steer queue.
+An omitted intent, stale target or public follow-up fails. A local turn is
+part of subsequent model context. Fork first to continue privately.
+
+`GET /accounts/{id}/deliveries` returns delivery records. A completed run
+can have multiple outstanding parts. Resolve a failed or unknown part by
+posting its version and action to `/accounts/{id}/deliveries/{message_id}`.
+Use `posted` with `posted_ts` for a verified remote copy, `retry` to accept
+the duplicate risk or `abandon` to cancel the remaining parts. A concurrent
+decision invalidates the version. For an unknown opening post the server
+checks the exact timestamp in the original conversation, the installation's
+identity and the delivery reference. A timestamp alone cannot bind a new
+thread. If Slack omits the reference, leave the post open for review,
+abandon it or explicitly accept the risk of a duplicate on retry.
+
+Set `file_replies` on an IM account and its manifest draft to opt into
+Markdown delivery for answers that would otherwise be truncated. The
+optional owner-only `can_upload` reports the connected bot's observed
+`files:write` permission. A file reply carries a `file` object with
+`name`, byte `size`, Slack file `id` when assigned, `stage` and a safe
+`reason`. Its initial stage is `planned`, then `uploading`, `sharing`
+and `shared`. A confirmed share can have an empty `posted_ts`. A
+`fallback` entry identifies the first of the replacement text parts.
+An unknown file share cannot be retried. A manual `posted` decision must
+match a verified share of that file by the same bot in the same thread.
+
+Set `image_reading` on the account and manifest draft for private
+Slack image input. The optional `can_read_files` reflects the connected
+bot's observed `files:read` scope. Missing scope observations are unknown.
+Both file features default to off. When enabling image reading, submit
+`verify_image_model: true`, the displayed `image_provider` name and
+`image_model`. The server compares the target with the agent configuration
+and tests the primary model using a generated image. The returned
+`vision_verified` flag is read-only. Unrelated edits can reuse the current
+binding. A changed primary model or provider revision requires verification.
+Before sending a DM image, the connector requires a confirmed privacy
+notice covering that provider revision. An older notice that lacks this
+record can prompt one more disclosure on the next eligible image.
+
+A direct Slack run can carry `image_status` of `pending`, `sent`,
+`disabled`, `unsupported`, `unavailable`, `oversized`, `multiple`,
+`missing_scope`, `model_changed` or `failed`. One status covers the whole
+message. `multiple` means the attachment count exceeded the limit in
+effect for that request. A successful model response records `sent`.
+Run history excludes the temporary file IDs, private URLs and image bytes.
+Each approval resume revalidates access and the ordered set of files.
+
+A scheduled DM can carry the privacy notice and the first fragment in
+one post (`root: true`, `kind: "disclosure"`). A standalone DM notice
+uses the same kind with no root flag. An unrecorded send moves from
+`sending` to `unknown` on the first heartbeat after a minute. The
+connector checks the original installation's delivery reference before
+recording a match. An unmatched reference stays open for review.
+
+### IM approvals and peer requests
+
+An IM tool call that needs approval includes `approval_id`. Include that
+value, `tool_call_id` and `run_id` in the WebSocket decision. For the
+existing REST approve and reject endpoints pass `run_id` and `approval_id`
+in the query. A new pause invalidates the previous version. IM grants
+apply once. A workbench approval version cannot activate a Slack button.
+
+The owner can set `dm_approver` to one Slack member ID on an IM account.
+An empty string (the default) disables separate notifications. This grant
+is independent of `members` and in-thread `approvers`. A human DM from another
+member can create an `approval_dm` delivery for the same interruption.
+Its `target_name` is the reviewer ID. The channel is resolved before posting,
+`thread_ts` stays empty, and `posted_ts` identifies the notice. Confirming
+an unknown delivery requires Slack evidence of the original reference.
+
+A `peer` run keeps the original initiator and carries `sender_id`,
+`parent_id` and `generation`. Specify accepted sender account IDs in
+`peers` on each receiver. The site-wide `im_relay_limit` counts accepted
+requests across all participating installations in the thread.
+
+### Scheduled messages
+
+Use `/api/v1/triggers/im` as the collection. The owning administrator can
+list (`GET`) and create (`POST`) rules, fetch or replace `/{id}` (`GET`,
+`PUT`) and delete `/{id}?version=N`. A replacement includes the current
+`version`. The installation is fixed. Supply a channel ID or, with
+`dm: true`, a member ID. The server resolves the DM. The optional
+`deadline` is an absolute RFC 3339 timestamp.
+
+For a one-time thread check, send `account_id`, `session_id`, `session_gen`,
+`name`, `brief`, `enabled: true`, a whole-minute RFC 3339 `run_at`, an IANA
+`time_zone` and a fresh UUID `request_id`. Reuse the request ID after an
+uncertain create. The owner may also set `silent`. Omit cron, deadline,
+relay and destination fields. The original thread is fixed by the server.
+Only an unclaimed check can be rescheduled. A successful edit of a queued
+check withdraws its snapshot. The next due time gets a fresh execution ID.
+If a claim wins the race, refresh the history before taking further action.
+DELETE cancels a pending check and preserves its history. Manual fire
+is unavailable. A claimed check has
+`fire_key: "once"` and its run uses `source: "followup"` with
+`destination: "thread"`. It uses the existing conversation and never
+injects the request into another run.
+
+The schedule list includes `last_run_status`, `last_run_at` and, when
+available, `last_run_reason`. A connection revision can invalidate a future
+check (`configuration changed`). A queued check that misses its 15-minute
+start window becomes `skipped` even when the bot is disconnected. Create
+a new check from the original thread to try again.
+
+`POST /{id}/fire` takes `version` and a caller-generated UUID in
+`request_id`. Reuse the ID when retrying the same request. The response
+identifies the execution. Manual runs leave the cron baseline unchanged.
+`GET /{id}/runs?limit=50` lists newest first. Pass the last returned
+execution ID as `before` for the next page. The limit is 1–100. Refresh on
+`im.changed` or reconnect.
+
+A run starts `queued` or `skipped`. Execution can be `running`, `paused`
+or `silent`. Delivery progresses through `delivering` to `posted` once
+every fragment has a receipt. Inspect `unknown`, `failed` and `abandoned`
+in the history and resolve uncertain parts through the installation's
+deliveries API. A `schedule` run has destination `root`. Its first confirmed
+post exposes the session as a `thread`. Before that, approval is available
+only in the workbench.
+
+Use `im_pause_proactive` to skip new proactive work, retire its pending
+approvals and withhold outstanding posts across resume. Human requests
+remain available. Scheduled relays
+require `allow_relay` on the schedule, the sender in the receiver's `peers`
+and `allow_scheduled_peers` on the receiver.
+
+### IM tasks and local session tools
+
+The account fields `task_agents` and `task_workflows` name permitted IDs.
+All step agents need an individual grant. `task_commands` also requires a
+workspace and agent support. Each defaults to empty or off. In a WebSocket
+`task.updated` event, use `pending_run_id`, `pending_approval_id` and
+`pending_call_id` to address the child decision. Refresh approvals from
+the parent session after reconnecting. A `task` run returns locally. A
+`wake` run inherits its parent's audience.
+
+Set `session.session_tools` on the agent to offer `session_list`,
+`session_start`, `session_send` and `session_stop`. History tools accept
+`scope: "session:<id>"` for a readable session or `"task:<id>"` for a task
+of this conversation. A bare task ID still works. Omit the scope for the
+current session. Instructions for a derived IM session use source `session`
+and destination `local`.

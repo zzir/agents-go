@@ -31,6 +31,9 @@ func engineAs(id string, role string, h *MemoryHandler) *gin.Engine {
 	})
 	e.GET("/memories", wrap(h.List))
 	e.POST("/memories", wrap(h.Create))
+	e.GET("/memories/scopes", wrap(h.Scopes))
+	e.GET("/memories/files", wrap(h.Files))
+	e.POST("/memories/delete-directory", wrap(h.DeleteDirectory))
 	e.GET("/memories/:id", wrap(h.Get))
 	e.PUT("/memories/:id", wrap(h.Update))
 	e.DELETE("/memories/:id", wrap(h.Delete))
@@ -145,7 +148,7 @@ func TestMemoryWriteRuleByScope(t *testing.T) {
 	}
 }
 
-// Validation and identity: a bad body is 400; PUT keeps scope and key.
+// Validation and identity: a bad body is 400, unversioned PUT keeps the key.
 func TestMemoryValidationAndIdentity(t *testing.T) {
 	r, _, _ := newMemoryRig(t)
 	for _, bad := range []string{
@@ -154,7 +157,7 @@ func TestMemoryValidationAndIdentity(t *testing.T) {
 		`{"scope_kind":"global","scope_id":"x","key":"k","content":"x"}`,
 		`{"scope_kind":"global","key":"../k","content":"x"}`,
 		`{"scope_kind":"global","key":"k","content":""}`,
-		`{"scope_kind":"global","key":"k","content":"` + strings.Repeat("x", 9000) + `"}`,
+		`{"scope_kind":"global","key":"MEMORY.md","content":"` + strings.Repeat("x", 9000) + `"}`,
 	} {
 		if code, out := r.post(r.admin, bad); code != 400 {
 			t.Fatalf("%s: status %d (%v)", bad, code, out)

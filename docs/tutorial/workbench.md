@@ -47,23 +47,43 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Everything you configure lives in one place: **Settings**, in the account
 menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
-1. **Providers** → **+ Add**: an OpenAI or Anthropic API key, a ChatGPT
-   sign-in, or any Responses-compatible endpoint by base URL. Save, then open
-   it again and **Test connection**: it lists the provider's models with the
-   stored key, so a wrong key fails here, not in your first chat.
-2. **Agents** → **+ Add**: a name, the provider you just made, a model picked
-   from the list the provider answers (or typed — the box takes any name; an
-   Anthropic model fills in its context window), and instructions. Leave the
-   rest at its defaults. Save.
+1. Open **Providers → + Add**. Enter an OpenAI or Anthropic API key, choose
+   a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
+   a Responses-compatible service. Choose **Create provider** and finish
+   signing in if prompted. Reopen the provider and choose
+   **Test connection** to check that it can list models.
+2. In the provider list, choose **Create agent** to start with that provider
+   selected. You can also start from **Agents → + Add** or use **Make a copy**
+   on a shared agent to create your own private version.
+3. Give the agent a name. Select the avatar beside it to choose a picture.
+   Search the provider's models or enter a model ID. You can set
+   **Reasoning effort** and, where supported, **Service tier** here.
+   Add instructions if needed, check the approval mode and choose **Create agent**.
+
+**Tools & access** controls what the agent can use. **Advanced** includes
+model parameters, history, limits, retries and guardrails. Both sections
+can stay closed. Workbench runs have no turn limit by default. To set one,
+enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
+Leave it blank or enter `0` to remove the limit.
 
 That is enough to talk. **New** (the sidebar's + button) opens an empty
 composer; pick the agent, type, and your first message makes the session
 as the reply streams in. It appears in the sidebar, and its `…` menu pins,
-renames, forks or deletes it. In the transcript, a reply's **Regenerate**
+renames, forks or deletes it.
+
+Open **All sessions** above the list to show only **Chat sessions** or
+**IM sessions**. Search matches titles and first messages within that choice,
+including pinned conversations. For IM you can also search by assistant,
+channel or DM partner. Switching lists leaves the open conversation
+and any running work alone. This browser remembers each user's choice.
+**New** switches an IM-only list to Chat. Opening a thread from IM management
+switches a Chat-only list to IM.
+
+In the transcript, a reply's **Regenerate**
 answers the same message again as a new branch, and a ◀ 1 / 2 ▶ switcher on
 the reply moves between the attempts. Drag the sidebar's edge inward past its minimum
-and it folds into an icon rail that keeps Workflows and New; drag it back out,
-or click the rail's expand icon, to restore the list. The top
+and it folds into an icon rail that keeps Search, Workflows and New. Drag it
+back out or click the rail's expand icon to restore the list. The top
 bar's three icons open the Inspector beside the session: **Traces**
 (one row per run; open one for every model call, tool call and handoff with
 tokens and latency — expand a generation span to see exactly what the model
@@ -72,6 +92,11 @@ a different prompt or model; a turn's own **Replay…** button opens that
 dialog on the turn's last model call, and a failed turn's card names what
 failed with Retry and the failing span one click away), **Context** (what the
 context window holds and what each part costs) and **Tasks** (background work).
+
+In a long chat, start a multiline draft and scroll up to reread an earlier
+reply. The composer keeps its height, and the toolbar and any checklist
+button stay in view. Click **Jump to latest** to return to the bottom. It shows
+dots while the agent is responding.
 
 Two commands live in the composer, listed when you type `/`: `/plan <message>`
 runs that message in plan mode — the agent reads and proposes, and its
@@ -98,7 +123,7 @@ talks, calls MCP servers and hands off. What it cannot do is touch files or
 run commands: that needs a working tree, and a working tree lives on a
 sandbox. This chapter and the ones after it are optional.
 
-1. **Settings → Sandboxes** → **+ Add**: type `docker` with this machine's daemon
+1. **Settings → Resources → Sandboxes** → **+ Add**: type `docker` with this machine's daemon
    (leave the host empty) or a remote one over SSH, an image, and — if you
    like — a **prompt** describing the machine. It starts empty; **Insert
    working agreement** drops in a starting point (read `AGENTS.md` first,
@@ -115,7 +140,7 @@ every write pauses for you (reads run freely; **Always ask** pauses those
 too). A command's card offers more: approve this call, trust this exact
 command for the session, or trust every command. **Reject** can carry a
 reason, which the model reads as that call's result. Under **Never ask**,
-only the tools named under **Advanced → Also ask for these tools** pause. With the card focused (Tab reaches it),
+only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
 `y` approves this call and `n` opens the reason box; a turn waiting on a
 decision offers no fork or regenerate until it is made. A session waiting on you is marked in the
 sidebar of every tab and counted in the page title; the account menu's
@@ -128,24 +153,32 @@ service), and stops or rebuilds the container.
 
 ## The rest of the hub
 
-Each panel in Settings is a thing you can add: **MCP servers** (streamable
-HTTP, with OAuth), **Skills** (`SKILL.md` documents, imported from a GitHub
-repository or written here), **Memory**, **Guardrails**, and **General** —
-this browser's appearance (light, dark or the system's, the theme each shows,
-high contrast; the sidebar's theme menu is the same choice), then
-the runtime settings (a system prompt, trace retention, the caps, the
-attachment bucket that turns on [image input](../howto/attachments.md)). Your
-**Account** panel holds your profile and personal access tokens.
+On narrow screens, use **All settings** to return to the directory.
 
-Running as a team (`--auth oauth`, [authentication](../howto/workbench-auth.md))
-adds two things an admin sees in the same hub: a **Mine | All** filter on the
-shared panels — Providers, Agents, MCP servers, Skills — that lists every
-member's rows for publishing and transfer, and, after a divider, the admin
-panels: Members, Sessions, Workspaces, Workflows and Audit logs.
+- **Preferences** shows your profile and, in OAuth mode, personal access tokens.
+  Pick a theme for each mode, enable high contrast or switch on desktop
+  notifications for this browser. The account menu also has quick controls
+  for theme and notifications.
+- **Resources** holds **MCP servers**, **Skills**, **Sandboxes**, **Memory**
+  and **Guardrails**. You can import skills from a GitHub repository or write
+  a `SKILL.md` document here.
+- **Administration → Site settings** groups shared instructions, privacy and
+  tracing, run limits and [image uploads](../howto/attachments.md). Members can
+  review the active policies directly under **Site settings**.
+
+In [team mode](../howto/workbench-auth.md), admins can switch between
+**Mine** and **All** on shared resource lists to manage other members' rows.
+**Administration** also contains Members, Sessions, Workspaces, Workflows
+and Audit logs.
 
 ## Automate it
 
-Sidebar → **Workflows** opens the hub for work that outlives a turn: fixed
-step sequences you define once and start with `/workflow <name> <brief>` in a
-session, run on a schedule or from a signed webhook with a trigger, and
-watch under Runs. [Workflows](../howto/workflows.md) walks it end to end.
+Open **Workflows** in the sidebar. In **Definitions**, choose **New workflow**
+to put together a sequence of steps. Start it with **Run** or type
+`/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
+schedule or from a signed webhook. In **Runs**, click the workflow name to
+follow its steps in the session.
+
+Switching between these tabs keeps your draft. If you open a session or
+switch to **IM**, the workbench asks before discarding unsaved changes.
+[Workflows](../howto/workflows.md) walks it end to end.

@@ -149,7 +149,7 @@ func (s *EntryStore) RunEndsWithUserInputs(ctx context.Context, runID string, te
 		Where("run_id = ?", runID).
 		Where("kind = ?", string(session.EntryKindItem)).
 		OrderExpr("seq DESC").
-		Limit(len(texts)).
+		Limit(int64(len(texts))).
 		Scan(ctx)
 	if err != nil {
 		return false, fmt.Errorf("reading run %s's last entries: %w", runID, err)
@@ -583,7 +583,7 @@ func (s *EntryStore) Entry(ctx context.Context, id string) (*session.Entry, erro
 // Metadata implements session.Storage, merging the session row (spec §2.5e2,
 // "the change record").
 func (s *EntryStore) Metadata(ctx context.Context) (session.Metadata, error) {
-	n, err := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).Count(ctx)
+	n, err := countRows(ctx, s.scoped(s.db.NewSelect().Model((*entryRow)(nil))))
 	if err != nil {
 		return session.Metadata{}, err
 	}
@@ -1062,13 +1062,19 @@ func (s *EntryStore) ForkSession(ctx context.Context, dst *Session, upToID strin
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// Confirm the source still exists inside the tx, by (id, gen): an id
 		// alone would match a REPLACEMENT session created since.
-		exists, err := tx.NewSelect().Model((*Session)(nil)).
-			Where("id = ?", src.ID).Where("gen = ?", src.Gen).Exists(ctx)
-		if err != nil {
+		var parent Session
+		if err := shareRow(ctx, tx, &parent, "id = ?", src.ID); err != nil {
 			return fmt.Errorf("fork source check: %w", err)
 		}
-		if !exists {
+		if parent.Gen != src.Gen || parent.Detached() {
 			return ErrNotFound
+		}
+		if parent.IsIM() {
+			if dst.OwnerID != parent.OwnerID {
+				return ErrNotFound
+			}
+			// The private copy has no authority over the source's thread or files.
+			dst.Origin, dst.IMPlaceID, dst.IMAccountID, dst.IMKind, dst.WorkspaceID = "", "", "", "", ""
 		}
 		now := time.Now().UTC()
 		dst.CreatedAt, dst.UpdatedAt = now, now

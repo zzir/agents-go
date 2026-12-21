@@ -4,8 +4,8 @@ import { createContext } from 'react';
 // edits: each reports under its own id, and the surface's close paths ask before
 // discarding (invariant 41; useUnsavedRegistry provides one). Absent, nothing asks.
 export interface UnsavedRegistry {
-  set(id: string, dirty: boolean): void;
-  any(): boolean;
+  set(id: string, dirty: boolean, source?: 'dialog'): void;
+  any(source?: 'dialog'): boolean;
 }
 
 export const UnsavedContext = createContext<UnsavedRegistry | null>(null);

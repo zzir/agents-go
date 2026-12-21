@@ -247,3 +247,17 @@ cmd/agents-server/
 5. History is persisted per turn as the run progresses — a cancelled or failed
    run keeps every completed turn — and the session title is generated in
    parallel with the first run rather than after it.
+
+### Slack in the workbench
+
+`internal/im` runs an outbound Socket Mode connection and an ordered drain
+per installation. `im/slack` owns the wire format. The SQL store keeps
+installation versions, thread bindings, inbox receipts, runs and physical
+posts. The bridge reserves the same hub slot as workbench input and builds
+the restricted agent from session provenance. An outcome wakes the drain.
+Recovery reconciles approvals and uncertain deliveries before reopening
+connections. The trigger scheduler shares its clock and catch-up rules
+with IM. Each firing has its own execution record. A first receipt publishes
+the hidden session. Task wake-ups carry their originating IM run through
+the existing waker. Local session instructions use a separate queue and
+reserve through the same hub. See [the Slack guide](../howto/workbench-im-slack.md).

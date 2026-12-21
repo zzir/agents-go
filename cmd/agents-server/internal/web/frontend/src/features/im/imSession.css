@@ -1,0 +1,76 @@
+.im-banner {
+  container-type: inline-size;
+  flex-shrink: 0;
+  padding: var(--base-size-6) var(--base-size-16);
+  font-size: var(--text-caption-size);
+  background: var(--bgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+  overflow-wrap: anywhere;
+}
+.im-banner-attention { background: var(--bgColor-attention-muted); }
+.im-banner .im-line { gap: var(--base-size-4) var(--base-size-8); }
+.im-place {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fgColor-muted);
+}
+.im-place-agent {
+  display: inline-block;
+  vertical-align: bottom;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--base-text-weight-medium);
+  color: var(--fgColor-default);
+}
+.im-banner .im-actions { margin-inline-start: auto; }
+.im-reply-notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--base-size-6);
+  padding: var(--base-size-4) var(--base-size-8) var(--base-size-8);
+  color: var(--fgColor-muted);
+  font-size: var(--text-caption-size);
+}
+.im-reply-notice svg { flex-shrink: 0; align-self: center; }
+.im-agent { color: var(--fgColor-muted); font-size: var(--base-text-size-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-inline: var(--base-size-8); }
+
+.im-runs { font-size: var(--base-text-size-sm); overflow-wrap: anywhere; }
+.im-runs > details + details { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
+.im-runs summary { cursor: pointer; }
+.im-runs > details > summary {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: center;
+  padding: var(--base-size-12) var(--base-size-16);
+  list-style: none;
+}
+.im-runs > details > summary::-webkit-details-marker { display: none; }
+.im-runs > details > summary:hover { background: var(--bgColor-muted); }
+.im-runs > details > summary > svg { color: var(--fgColor-muted); flex-shrink: 0; }
+.im-runs > details[open] > summary > svg { transform: rotate(90deg); }
+.im-runs .im-run-status { font-size: var(--text-caption-size); }
+.im-source-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--base-size-8); padding: 0 var(--base-size-16) var(--base-size-12) var(--base-size-40); }
+.im-source-detail summary { font-size: var(--text-caption-size); color: var(--fgColor-muted); }
+/* The sidebar and Inspector both resize the conversation independently of
+   the viewport. Keep the action and its accessible name at every width. */
+@container (max-width: 520px) {
+  .im-banner .im-history-button [data-component="text"] { display: none; }
+  .im-banner .im-history-button { width: var(--base-size-28); padding-inline: 0; }
+  .im-banner .im-actions { gap: 0; }
+}
+@container (max-width: 380px) {
+  .im-place:has(.im-place-agent) .im-place-platform { display: none; }
+  .im-banner .im-place { flex-basis: 80px; }
+}
+@media (max-width: 767px) {
+  .im-banner:has(.im-line) { padding-block: 0; }
+  .im-banner .im-actions > button { min-width: 44px; min-height: 44px; }
+  .im-banner > div:not(.im-line):not(:empty) { padding-bottom: var(--base-size-8); }
+  .im-runs > details > summary { padding-inline: var(--base-size-12); }
+  .im-source-detail { padding-inline: var(--base-size-12); }
+  .im-source-detail summary { padding-block: var(--base-size-12); }
+}

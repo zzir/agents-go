@@ -104,6 +104,10 @@ type approvalResultResp struct {
 //	@Accept			json
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
+//	@Param			run_id			query		string		false	"Required for an IM session to identify the exact run"
+//
+//	@Param			approval_id		query		string		false	"Required for an IM session to identify the current pause"
+//
 //	@Param			body			body		approveReq	false	"Optional approval scope"
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"
@@ -128,6 +132,10 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
+//	@Param			run_id			query		string		false	"Required for an IM session to identify the exact run"
+//
+//	@Param			approval_id		query		string		false	"Required for an IM session to identify the current pause"
+//
 //	@Param			body			body		rejectReq	false	"Optional rejection reason"
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"
@@ -190,9 +198,12 @@ func (r approveReq) toScope() bridge.ApprovalScope {
 }
 
 func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.ApprovalScope, reason string) error {
-	toolCallID := c.Param("tool_call_id")
-	server.SetAuditDetail(c, auditDecision(approve, scope, pendingCall(c)))
-	runID, _, err := h.runner.ResolveApproval(c.Request.Context(), toolCallID, approve, scope, reason, nil)
+	p := pendingCall(c)
+	if p == nil {
+		return errNotFound
+	}
+	server.SetAuditDetail(c, auditDecision(approve, scope, p.call))
+	runID, _, err := h.runner.ResolveOwnedCall(c.Request.Context(), p.row, p.call, approve, scope, reason, nil)
 	if err != nil {
 		return h.resolveError(err)
 	}

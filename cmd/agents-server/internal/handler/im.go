@@ -1,0 +1,601 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+)
+
+// IMService synchronizes the connection after commits and reports safe status.
+type IMService interface {
+	Sync(ctx context.Context, id string) error
+	Status(id string) (status, safeError string)
+	FileScope(a *store.IMAccount, scope string) *bool
+	VerifyFileReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
+	VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool
+	VerifyIMVision(ctx context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
+	Wake(id string)
+}
+
+// IMHandler manages Slack installations and delivery decisions.
+type IMHandler struct {
+	st        *store.Stores
+	svc       IMService
+	encrypted bool
+}
+
+// NewIMHandler binds the configuration API to the running connector.
+func NewIMHandler(st *store.Stores, svc IMService, encrypted bool) *IMHandler {
+	return &IMHandler{st: st, svc: svc, encrypted: encrypted}
+}
+
+// IMAccount omits all owner settings for other administrators.
+type IMAccount struct {
+	ID      string `json:"id"`
+	Owned   bool   `json:"owned"`
+	Enabled bool   `json:"enabled"`
+	// Version is required when updating or deleting a saved account.
+	Version int    `json:"version"`
+	Status  string `json:"status" enums:"disabled,connecting,connected,error"`
+	*IMSettings
+}
+
+// IMSettings contains the owner's editable policy and server-reported identity.
+type IMSettings struct {
+	OwnerID       string `json:"owner_id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	AgentConfigID string `json:"agent_config_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	// Access defaults to listed. An empty member list then grants nobody access.
+	Access  string   `json:"access" enums:"listed,members"`
+	Members []string `json:"members"`
+	// Channels restricts the internal channels the bot has joined. Empty allows all of them.
+	Channels  []string `json:"channels"`
+	Approvers []string `json:"approvers"`
+	// DMApprover receives approval notices for other members' private requests. Empty disables them.
+	DMApprover          string   `json:"dm_approver"`
+	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
+	FileReplies         bool     `json:"file_replies"`
+	CanUpload           *bool    `json:"can_upload,omitempty"`
+	ImageReading        bool     `json:"image_reading"`
+	CanReadFiles        *bool    `json:"can_read_files,omitempty"`
+	VerifyImageModel    bool     `json:"verify_image_model,omitempty"`
+	VisionVerified      bool     `json:"vision_verified"`
+	ImageModel          string   `json:"image_model,omitempty"`
+	ImageProvider       string   `json:"image_provider,omitempty"`
+	Peers               []string `json:"peers"`
+	MCPServers          []string `json:"mcp_servers"`
+	// TaskAgents and TaskWorkflows are explicit allowlists, empty by default.
+	TaskAgents    []string `json:"task_agents"`
+	TaskWorkflows []string `json:"task_workflows"`
+	TaskCommands  bool     `json:"task_commands"`
+	// Concurrency limits simultaneous runs in different threads. Defaults to 4.
+	Concurrency  int    `json:"concurrency"`
+	Instructions string `json:"instructions"`
+	// BotToken is masked when configured. Send the mask to retain it or an empty string to clear it.
+	BotToken string `json:"bot_token"`
+	// AppToken is masked when configured. Send the mask to retain it or an empty string to clear it.
+	AppToken string `json:"app_token"`
+	// Verified is set only after both tokens have proved the same installation.
+	Verified  bool   `json:"verified"`
+	TeamID    string `json:"team_id"`
+	AppID     string `json:"app_id"`
+	BotID     string `json:"bot_id"`
+	BotUserID string `json:"bot_user_id"`
+	Error     string `json:"error"`
+	Queued    int    `json:"queued"`
+	Awaiting  int    `json:"awaiting"`
+	Uncertain int    `json:"uncertain"`
+}
+
+// IMOverview counts only the caller's requests and delivery decisions.
+type IMOverview struct {
+	Accounts []IMAccount `json:"accounts"`
+	// Encrypted reports whether a storage key protects new credentials.
+	Encrypted    bool `json:"encrypted"`
+	Disconnected int  `json:"disconnected"`
+	Awaiting     int  `json:"awaiting"`
+	Uncertain    int  `json:"uncertain"`
+}
+
+// IMHistory is the execution and delivery record for an attached thread.
+type IMHistory struct {
+	Place        *store.IMPlace        `json:"place"`
+	Conversation *store.IMConversation `json:"conversation,omitempty"`
+	Runs         []store.IMRun         `json:"runs"`
+	Deliveries   []store.IMOutbound    `json:"deliveries"`
+}
+
+// IMResolution applies to a single physical message, without rerunning the agent.
+type IMResolution struct {
+	Action string `json:"action" enums:"retry,posted,abandon"`
+	// PostedTS is the verified Slack message timestamp, required for posted.
+	PostedTS string `json:"posted_ts,omitempty"`
+	// Version is the delivery version shown to the operator.
+	Version int `json:"version"`
+}
+
+type imManifestRequest struct {
+	ImageReading bool   `json:"image_reading"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	FileReplies  bool   `json:"file_replies"`
+}
+
+func (h *IMHandler) owned(c *gin.Context) (*store.IMAccount, error) {
+	a, err := h.st.IM.GetAccount(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	u, ok := server.CurrentUser(c)
+	if !ok || a.OwnerID != u.ID {
+		return nil, errNotFound
+	}
+	return a, nil
+}
+
+func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) {
+	u, _ := server.CurrentUser(c)
+	status, reason := h.svc.Status(a.ID)
+	out := IMAccount{ID: a.ID, Enabled: a.Enabled, Owned: a.OwnerID == u.ID, Version: a.Version, Status: status}
+	if !out.Owned {
+		return out, nil
+	}
+	queued, awaiting, uncertain, err := h.st.IM.Counts(c.Request.Context(), a.ID)
+	if err != nil {
+		return IMAccount{}, err
+	}
+	out.IMSettings = &IMSettings{
+		ImageReading: a.ImageReading, CanReadFiles: h.svc.FileScope(a, "files:read"),
+		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
+		OwnerID: a.OwnerID, Name: a.Name, Description: a.Description, AgentConfigID: a.AgentConfigID, WorkspaceID: a.WorkspaceID,
+		Access: a.Access, Members: nonNilList(a.Members), Channels: nonNilList(a.Channels), Approvers: nonNilList(a.Approvers), DMApprover: a.DMApprover,
+		TaskAgents: nonNilList(a.TaskAgents), TaskWorkflows: nonNilList(a.TaskWorkflows), TaskCommands: a.TaskCommands,
+		AllowScheduledPeers: a.AllowScheduledPeers, Peers: nonNilList(a.Peers), MCPServers: nonNilList(a.MCPServers), Concurrency: a.Concurrency, Instructions: a.Instructions,
+		BotToken: maskSecret(a.BotToken), AppToken: maskSecret(a.AppToken), Verified: a.Verified, TeamID: a.TeamID, AppID: a.AppID,
+		BotID: a.BotID, BotUserID: a.BotUserID, Error: reason, Queued: queued, Awaiting: awaiting, Uncertain: uncertain,
+	}
+	h.describeVision(c.Request.Context(), a, out.IMSettings)
+	return out, nil
+}
+
+func (h *IMHandler) describeVision(ctx context.Context, a *store.IMAccount, out *IMSettings) {
+	if a.AgentConfigID == "" {
+		return
+	}
+	ac, err := h.st.AgentConfigs.Get(ctx, a.AgentConfigID)
+	if err != nil || !store.Visible(ac.Scope, ac.OwnerID, a.OwnerID, false) || ac.ProviderID == "" {
+		return
+	}
+	pv, err := h.st.Providers.Get(ctx, ac.ProviderID)
+	if err != nil || !store.RefVisible(pv.Scope, pv.OwnerID, ac.Scope, ac.OwnerID) {
+		return
+	}
+	out.ImageModel, out.ImageProvider = ac.Model, pv.Name
+	out.VisionVerified = a.MatchesImageModel(ac, pv)
+}
+
+// A browser cannot attest to a model or change a verified endpoint by
+// echoing its display fields. Only the explicit test sends a synthetic image.
+func (h *IMHandler) bindVision(ctx context.Context, a *store.IMAccount, req *IMSettings) error {
+	if !store.IsID(a.AgentConfigID) {
+		return badRequest("choose an agent for image reading")
+	}
+	if a.ID != "" {
+		prev, err := h.st.IM.GetAccount(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if prev.OwnerID != a.OwnerID {
+			return errNotFound
+		}
+		if prev.Version != a.Version {
+			return store.ErrIMConflict
+		}
+		if !req.VerifyImageModel && prev.ImageReading && prev.AgentConfigID == a.AgentConfigID {
+			a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = prev.ImageProviderID, prev.ImageModel, prev.ImageProviderUpdatedAt
+			return nil
+		}
+	}
+	if !req.VerifyImageModel {
+		return badRequest("verify the primary image model before enabling image reading")
+	}
+	var target IMSettings
+	h.describeVision(ctx, a, &target)
+	if target.ImageModel == "" || target.ImageModel != req.ImageModel || target.ImageProvider != req.ImageProvider {
+		return conflict("review the current image model and provider before verifying")
+	}
+	ac, pv, err := h.svc.VerifyIMVision(ctx, a.OwnerID, a.AgentConfigID)
+	if err != nil || ac == nil || pv == nil || ac.ID != a.AgentConfigID || pv.ID == "" || ac.ProviderID != pv.ID {
+		return badRequest("image verification failed. Check the agent's Vision setting and the primary model's image support, then try again")
+	}
+	if ac.Model != req.ImageModel || pv.Name != req.ImageProvider {
+		return conflict("the primary image model changed during verification")
+	}
+	a.ImageProviderID, a.ImageModel, a.ImageProviderUpdatedAt = pv.ID, ac.Model, pv.UpdatedAt
+	return nil
+}
+
+// List returns the caller's accounts and emergency stop controls.
+//
+//	@Summary	List Slack accounts and connection status
+//	@Tags		im
+//	@Produce	json
+//	@Success	200	{object}	IMOverview
+//	@Failure	403	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts [get]
+func (h *IMHandler) List(c *gin.Context) error {
+	rows, err := h.st.IM.IMAccounts(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	out := IMOverview{Encrypted: h.encrypted, Accounts: make([]IMAccount, 0, len(rows))}
+	for i := range rows {
+		a, err := h.view(c, &rows[i])
+		if err != nil {
+			return err
+		}
+		out.Accounts = append(out.Accounts, a)
+		if a.Owned {
+			if a.Enabled && a.Status != "connected" {
+				out.Disconnected++
+			}
+			out.Awaiting += a.Awaiting
+			out.Uncertain += a.Uncertain
+		}
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
+}
+
+// Get returns the owner's account configuration.
+//
+//	@Summary	Get a Slack account
+//	@Tags		im
+//	@Produce	json
+//	@Param		id	path		string	true	"Account ID"
+//	@Success	200	{object}	IMAccount
+//	@Failure	404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id} [get]
+func (h *IMHandler) Get(c *gin.Context) error {
+	a, err := h.owned(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.view(c, a)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, out)
+	return nil
+}
+
+// Create stores a draft or schedules credential verification.
+//
+//	@Summary	Create a Slack account
+//	@Tags		im
+//	@Accept		json
+//	@Produce	json
+//	@Param		account		body		IMAccount	true	"Account settings"
+//	@Success	201			{object}	IMAccount
+//	@Failure	400,403,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts [post]
+func (h *IMHandler) Create(c *gin.Context) error { return h.save(c, "") }
+
+// Update replaces the policy and schedules verification for enabled accounts.
+//
+//	@Summary	Replace a Slack account at the supplied version
+//	@Tags		im
+//	@Accept		json
+//	@Produce	json
+//	@Param		id				path		string		true	"Account ID"
+//	@Param		account			body		IMAccount	true	"Account settings"
+//	@Success	200				{object}	IMAccount
+//	@Failure	400,403,404,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id} [put]
+func (h *IMHandler) Update(c *gin.Context) error { return h.save(c, c.Param("id")) }
+
+func (h *IMHandler) save(c *gin.Context, id string) error {
+	var req IMAccount
+	if err := c.ShouldBindJSON(&req); err != nil || req.IMSettings == nil {
+		return badRequest("invalid account settings")
+	}
+	u, _ := server.CurrentUser(c)
+	a := &store.IMAccount{
+		ImageReading: req.ImageReading,
+		FileReplies:  req.FileReplies,
+		ID:           id, OwnerID: u.ID, Version: req.Version, Enabled: req.Enabled,
+		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
+		Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, DMApprover: req.DMApprover, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
+		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,
+		TaskAgents: req.TaskAgents, TaskWorkflows: req.TaskWorkflows, TaskCommands: req.TaskCommands,
+		BotToken: strings.TrimSpace(req.BotToken), AppToken: strings.TrimSpace(req.AppToken),
+	}
+	ctx := c.Request.Context()
+	if a.ImageReading {
+		if err := h.bindVision(ctx, a, req.IMSettings); err != nil {
+			return err
+		}
+	}
+	if err := h.st.IM.SaveAccount(ctx, a, SecretMask); err != nil {
+		if errors.Is(err, store.ErrIMAccess) {
+			return badRequest(err.Error())
+		}
+		return err
+	}
+	if err := h.svc.Sync(context.WithoutCancel(ctx), a.ID); err != nil {
+		return err
+	}
+	out, err := h.view(c, a)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		created(c, a.ID, out)
+	} else {
+		c.JSON(http.StatusOK, out)
+	}
+	return nil
+}
+
+// Disable is available to any administrator.
+//
+//	@Summary	Disable a Slack account immediately
+//	@Tags		im
+//	@Param		id	path	string	true	"Account ID"
+//	@Success	204
+//	@Failure	403,404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id}/disable [post]
+func (h *IMHandler) Disable(c *gin.Context) error {
+	ctx, id := c.Request.Context(), c.Param("id")
+	if err := h.st.IM.Disable(ctx, id); err != nil {
+		return err
+	}
+	if err := h.svc.Sync(context.WithoutCancel(ctx), id); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// Delete detaches history and removes the disabled account and location memory.
+//
+//	@Summary	Delete an idle, disabled Slack account
+//	@Tags		im
+//	@Param		id		path	string	true	"Account ID"
+//	@Param		version	query	int		true	"Current account version"
+//	@Success	204
+//	@Failure	400,403,404,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id} [delete]
+func (h *IMHandler) Delete(c *gin.Context) error {
+	v, err := queryInt(c, "version")
+	if err != nil || v == 0 {
+		return badRequest("version is required")
+	}
+	u, _ := server.CurrentUser(c)
+	if err := h.st.IM.DeleteAccount(c.Request.Context(), c.Param("id"), u.ID, v); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// Preview builds a manifest without saving credentials or configuration.
+//
+//	@Summary	Generate a Slack manifest from a draft
+//	@Tags		im
+//	@Accept		json
+//	@Produce	json
+//	@Param		draft	body		imManifestRequest	true	"Name and description"
+//	@Success	200		{object}	object
+//	@Failure	400,403	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/manifest [post]
+func (h *IMHandler) Preview(c *gin.Context) error {
+	var req imManifestRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return badRequest("invalid manifest settings")
+	}
+	return renderManifest(c, req.Name, req.Description, slack.FileOptions{Replies: req.FileReplies, Images: req.ImageReading})
+}
+
+// Manifest builds a manifest from the owner's saved configuration.
+//
+//	@Summary	Get the Slack app manifest for this account
+//	@Tags		im
+//	@Produce	json
+//	@Param		id			path		string	true	"Account ID"
+//	@Success	200			{object}	object
+//	@Failure	400,403,404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id}/manifest [get]
+func (h *IMHandler) Manifest(c *gin.Context) error {
+	a, err := h.owned(c)
+	if err != nil {
+		return err
+	}
+	return renderManifest(c, a.Name, a.Description, slack.FileOptions{Replies: a.FileReplies, Images: a.ImageReading})
+}
+
+func renderManifest(c *gin.Context, name, description string, files slack.FileOptions) error {
+	data, err := slack.AppManifest(name, description, files)
+	if err != nil {
+		return badRequest(err.Error())
+	}
+	// Data commits the uncompressed Content-Length before gzip chooses its threshold.
+	c.JSON(http.StatusOK, data)
+	return nil
+}
+
+// Deliveries lists recent attempts with unresolved messages first.
+//
+//	@Summary	List an account's delivery records
+//	@Tags		im
+//	@Produce	json
+//	@Param		id		path		string	true	"Account ID"
+//	@Success	200		{array}		store.IMOutbound
+//	@Failure	403,404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id}/deliveries [get]
+func (h *IMHandler) Deliveries(c *gin.Context) error {
+	a, err := h.owned(c)
+	if err != nil {
+		return err
+	}
+	rows, err := h.st.IM.Deliveries(c.Request.Context(), a.ID, "")
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, nonNilList(rows))
+	return nil
+}
+
+var slackMessageTS = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,6}$`)
+
+// Resolve records the owner's decision about an ambiguous or failed delivery.
+//
+//	@Summary	Confirm, retry or abandon one delivery
+//	@Tags		im
+//	@Accept		json
+//	@Param		id			path	string			true	"Account ID"
+//	@Param		message_id	path	string			true	"Delivery ID"
+//	@Param		decision	body	IMResolution	true	"Version and decision"
+//	@Success	204
+//	@Failure	400,403,404,409	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/accounts/{id}/deliveries/{message_id} [post]
+func (h *IMHandler) Resolve(c *gin.Context) error {
+	a, err := h.owned(c)
+	if err != nil {
+		return err
+	}
+	msg := c.Param("message_id")
+	if !store.IsID(msg) {
+		return errNotFound
+	}
+	var req IMResolution
+	if err := c.ShouldBindJSON(&req); err != nil || req.Version <= 0 {
+		return badRequest("a delivery decision and version are required")
+	}
+	switch req.Action {
+	case "posted":
+		if !slackMessageTS.MatchString(req.PostedTS) {
+			return badRequest("posted_ts must be a Slack message timestamp")
+		}
+		p, err := h.st.IM.GetPost(c.Request.Context(), msg)
+		if err != nil {
+			return err
+		}
+		if p.AccountID != a.ID {
+			return errNotFound
+		}
+		if p.Status != "unknown" || p.Version != req.Version {
+			return store.ErrIMConflict
+		}
+		if (p.Root || p.Kind == "approval_dm") && !h.svc.VerifyRootReceipt(c.Request.Context(), a, p, req.PostedTS) {
+			return conflict("the post could not be verified in the original Slack conversation")
+		}
+		if p.File != nil && p.File.Stage != "fallback" && !h.svc.VerifyFileReceipt(c.Request.Context(), a, p, req.PostedTS) {
+			return conflict("the file share could not be verified in the original Slack thread")
+		}
+	case "retry", "abandon":
+		if req.PostedTS != "" {
+			return badRequest("posted_ts is only valid for posted")
+		}
+	default:
+		return badRequest("unknown delivery decision")
+	}
+	if err := h.st.IM.ResolvePost(c.Request.Context(), a, msg, req.Version, req.Action, req.PostedTS); err != nil {
+		return err
+	}
+	server.SetAuditDetail(c, "delivery="+msg+" action="+req.Action)
+	h.svc.Wake(a.ID)
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// Emoji serves the local dictionary independently of message history, so
+// streaming replies can use it before any delivery has been recorded.
+//
+//	@Summary	Get common emoji for Slack conversations
+//	@Tags		im
+//	@Produce	json
+//	@Success	200	{object}	map[string]string
+//	@Failure	403	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/emoji [get]
+func (h *IMHandler) Emoji(c *gin.Context) error {
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.JSON(http.StatusOK, slack.Emoji())
+	return nil
+}
+
+// History returns the run provenance and deliveries for an owned Slack session.
+//
+//	@Summary	Get the Slack thread and delivery history for a session
+//	@Tags		im
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	IMHistory
+//	@Failure	404	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Router		/im/sessions/{id} [get]
+func (h *IMHandler) History(c *gin.Context) error {
+	sess, err := gatedSession(c, h.st.Sessions)
+	if err != nil {
+		return err
+	}
+	if !ownsSession(c, sess) || !sess.IsIM() || sess.Detached() || sess.IMAccountID == "" || sess.IMPlaceID == "" {
+		return errNotFound
+	}
+	ctx := c.Request.Context()
+	a, err := h.st.IM.GetAccount(ctx, sess.IMAccountID)
+	if err != nil {
+		return err
+	}
+	if a.OwnerID != sess.OwnerID {
+		return errNotFound
+	}
+	place, err := h.st.IM.GetPlace(ctx, sess.IMPlaceID)
+	if err != nil {
+		return err
+	}
+	if place.AccountID != a.ID {
+		return errNotFound
+	}
+	var conv *store.IMConversation
+	if sess.IMKind == "thread" {
+		conv, err = h.st.IM.Conversation(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		if conv.PlaceID != place.ID || conv.SessionGen != sess.Gen {
+			return errNotFound
+		}
+	}
+	runs, err := h.st.IM.History(ctx, sess.ID)
+	if err != nil {
+		return err
+	}
+	posts, err := h.st.IM.Deliveries(ctx, a.ID, sess.ID)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, IMHistory{Place: place, Conversation: conv, Runs: nonNilList(runs), Deliveries: nonNilList(posts)})
+	return nil
+}

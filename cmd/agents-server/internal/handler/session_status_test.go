@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge/bridgetest"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -40,6 +42,67 @@ func statusRig(t *testing.T) rig {
 		Skills:    NewSkillHandler(store.NewSkillStore(db)),
 	}.Register)
 	return rig{engine: s.Engine, sessions: sessions, db: db, runner: runner}
+}
+
+func TestIMScheduleApprovalInbox(t *testing.T) {
+	ctx := t.Context()
+	r := statusRig(t)
+	s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Origin: "im", IMKind: "schedule", IMAccountID: store.NewID(), Hidden: true, Name: "private-schedule"}
+	child := &store.Session{ID: store.NewID(), OwnerID: s.OwnerID, Origin: "im", IMKind: "task", IMAccountID: s.IMAccountID, Hidden: true}
+	for _, row := range []*store.Session{s, child} {
+		if err := r.sessions.Create(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pauseOn(t, r, child.ID, "unlinked")
+	run, version := store.NewID(), store.NewID()
+	calls, _ := json.Marshal([]store.PendingToolCall{{ApprovalID: version, ToolCallID: "write", ToolName: "memory_write", Arguments: "private-args"}})
+	if err := r.runner.Deps.PendingApprovals.Save(ctx, &store.PendingApproval{
+		RunID: run, SessionID: s.ID, State: `{"schema_version":"` + agents.RunStateSchemaVersion + `"}`, ToolCalls: calls, UserInput: "private-brief",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(user protocol.UserInfo, path string, status int) string {
+		t.Helper()
+		w := serve(r.engine, as(user, http.MethodGet, "/api/v1"+path, ""))
+		if w.Code != status {
+			t.Fatalf("%s = %d %s", path, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	for _, path := range []string{"/sessions", "/sessions?q=private-schedule"} {
+		if got := get(memberUser, path, 200); got != "[]" {
+			t.Errorf("hidden session listed: %s", got)
+		}
+	}
+	if got := get(adminUser, "/approvals?all=true", 200); got != "[]" {
+		t.Errorf("another admin's inbox = %s", got)
+	}
+	body := get(memberUser, "/approvals", 200)
+	var inbox []bridge.PendingCall
+	if err := json.Unmarshal([]byte(body), &inbox); err != nil || len(inbox) != 1 || strings.Contains(body, "private-") {
+		t.Fatal("expected just the scheduled decision, without its contents", body)
+	}
+	c := inbox[0]
+	if c.SessionID != s.ID || c.IMScheduleAccountID != s.IMAccountID || c.RunID != run || c.ToolCallID != "write" || c.ApprovalID != version || c.ExpiresAt == nil {
+		t.Fatalf("inbox lost the exact decision: %+v", c)
+	}
+	path := "/sessions/" + c.SessionID
+	get(adminUser, path, 404)
+	get(adminUser, path+"/approvals", 404)
+	var detail sessionDetail
+	if err := json.Unmarshal([]byte(get(memberUser, path, 200)), &detail); err != nil || detail.Status != protocol.SessionRequiresAction || len(detail.Pending) != 1 || detail.Pending[0].ApprovalID != version {
+		t.Fatalf("missing scheduled approval on open: %+v %v", detail, err)
+	}
+	if w := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1"+path+"/approvals/approve-all", "")); w.Code != 409 {
+		t.Fatalf("batch decision = %d %s", w.Code, w.Body)
+	}
+	if w := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/runs/"+run+"/cancel", "")); w.Code != 204 {
+		t.Fatalf("owner stop = %d %s", w.Code, w.Body)
+	}
+	if got := get(memberUser, "/approvals", 200); got != "[]" {
+		t.Errorf("stopped decision still in inbox: %s", got)
+	}
 }
 
 // pauseOn files an approval on sessionID, as a run paused there would.

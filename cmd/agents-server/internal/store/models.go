@@ -19,8 +19,16 @@ type Session struct {
 	// OwnerID is the user the conversation belongs to; a task's hidden session
 	// inherits its parent's.
 	OwnerID string `bun:"owner_id,notnull,type:uuid" json:"owner_id"`
-	Name    string `bun:"name,notnull"         json:"name"`
-	Pinned  bool   `bun:"pinned"               json:"pinned"`
+	// Origin remains im even after deleting the account. A detached session is read-only.
+	Origin      string `bun:"origin,notnull" json:"origin,omitempty"`
+	IMAccountID string `bun:"im_account_id,type:uuid,nullzero" json:"im_account_id,omitempty"`
+	IMPlaceID   string `bun:"im_place_id,type:uuid,nullzero" json:"im_place_id,omitempty"`
+	DerivedFrom string `bun:"derived_from,type:uuid,nullzero" json:"derived_from,omitempty"`
+	DerivedGen  string `json:"-"`
+	DerivedRoot string `json:"-"`
+	IMKind      string `bun:"im_kind" json:"im_kind,omitempty"`
+	Name        string `bun:"name,notnull" json:"name"`
+	Pinned      bool   `bun:"pinned"               json:"pinned"`
 	// Hidden marks a background task's transcript session; listings leave it out.
 	Hidden        bool   `bun:"hidden"               json:"hidden,omitempty"`
 	AgentConfigID string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
@@ -55,11 +63,13 @@ type Task struct {
 	// generations it names; by-session reads compare them.
 	ParentSessionGen string `bun:"parent_session_gen" json:"-"`
 	ParentRunID      string `bun:"parent_run_id,nullzero,type:uuid" json:"parent_run_id,omitempty"`
-	ToolCallID       string `bun:"tool_call_id"         json:"tool_call_id,omitempty"`
-	Label            string `bun:"label"                json:"label,omitempty"`
-	AgentConfigID    string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
-	ChildSessionID   string `bun:"child_session_id,notnull,type:uuid" json:"child_session_id"`
-	ChildSessionGen  string `bun:"child_session_gen"        json:"-"`
+	// IMParentRunID pins a task's authority to its server-verified IM request.
+	IMParentRunID   string `bun:"im_parent_run_id,nullzero,type:uuid" json:"-"`
+	ToolCallID      string `bun:"tool_call_id"         json:"tool_call_id,omitempty"`
+	Label           string `bun:"label"                json:"label,omitempty"`
+	AgentConfigID   string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
+	ChildSessionID  string `bun:"child_session_id,notnull,type:uuid" json:"child_session_id"`
+	ChildSessionGen string `bun:"child_session_gen"        json:"-"`
 	// Depth is how many task hops from a user-initiated run; the recursion
 	// bound (MaxDepth) reads it.
 	Depth int `bun:"depth" json:"depth,omitempty"`
@@ -328,9 +338,11 @@ type ContextProfile struct {
 // PromptProfile is the ContextProfile payload: the instruction layers and the
 // tool surface, sized in CHARACTERS (invariant 28).
 type PromptProfile struct {
+	MemoryLayers []MemoryLayer `json:"memory_layers,omitempty"`
 	// The instruction layers, in the order WrapInstructions composed them.
 	InstructionsChars  int `json:"instructions_chars,omitempty"`
 	GlobalPromptChars  int `json:"global_prompt_chars,omitempty"`
+	IMChars            int `json:"im_chars,omitempty"`
 	MemoryChars        int `json:"memory_chars,omitempty"`
 	SandboxPromptChars int `json:"sandbox_prompt_chars,omitempty"`
 	// ContextGuidanceChars is the memory and reset guidance the build appended.
@@ -606,9 +618,11 @@ const (
 // PendingToolCall is one tool call awaiting approval, projected from a run's
 // interruptions for the approvals listing.
 type PendingToolCall struct {
-	ToolCallID string `json:"tool_call_id"`
-	ToolName   string `json:"tool_name"`
-	Arguments  string `json:"arguments"`
+	ApprovalID    string         `json:"approval_id,omitempty"`
+	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
+	ToolCallID    string         `json:"tool_call_id"`
+	ToolName      string         `json:"tool_name"`
+	Arguments     string         `json:"arguments"`
 }
 
 // ParsedToolCalls decodes the ToolCalls JSON, returning nil on malformed data.

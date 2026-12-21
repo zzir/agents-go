@@ -176,8 +176,8 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
     if (ok) setAuthCleared(true);
   };
 
-  return (
-    <Stack gap="normal">
+  const fields = (
+    <Stack gap="normal" className="settings-editor-fields">
       {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />)}
       {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />)}
       {fc('Authentication',
@@ -247,7 +247,12 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         </div>
       )}
       <ToggleRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
-      <FormActions
+    </Stack>
+  );
+  return (
+    <>
+      {fields}
+      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
         onSave={() => {
           let packed: Partial<McpServer>;
@@ -258,7 +263,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         onCancel={onCancel}
         onDelete={onDelete}
       />
-    </Stack>
+    </>
   );
 }
 

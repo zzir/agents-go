@@ -42,6 +42,7 @@ const (
 	EventRunHandoff      = "run.handoff"
 	EventRunOutput       = "run.output"
 	EventRunError        = "run.error"
+	EventIMChanged       = "im.changed"
 	EventRunInterrupted  = "run.interrupted"
 	EventRunCancelled    = "run.cancelled"
 	EventRunCompaction   = "run.compaction"
@@ -107,8 +108,11 @@ type AttachmentRef struct {
 // RunCreate is the client request to start a run; WorkspaceID matters only until
 // the session binds one.
 type RunCreate struct {
-	SessionID string `json:"session_id"`
-	Input     string `json:"input"`
+	Intent       string `json:"intent,omitempty"`
+	InputID      string `json:"input_id,omitempty"`
+	AbandonRunID string `json:"abandon_run_id,omitempty"`
+	SessionID    string `json:"session_id"`
+	Input        string `json:"input"`
 	// AttachmentIDs name uploaded images to send; chat runs with Vision only.
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 	AgentConfigID string   `json:"agent_config_id,omitempty"`
@@ -141,6 +145,8 @@ type RunSubscribe struct {
 
 // ToolApprove is the client's approval of a pending tool call awaiting human review.
 type ToolApprove struct {
+	ApprovalID string `json:"approval_id,omitempty"`
+	RunID      string `json:"run_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
 	Scope string `json:"scope,omitempty"`
@@ -148,6 +154,8 @@ type ToolApprove struct {
 
 // ToolReject is the client's rejection of a pending tool call, with an optional reason.
 type ToolReject struct {
+	ApprovalID string `json:"approval_id,omitempty"`
+	RunID      string `json:"run_id,omitempty"`
 	ToolCallID string `json:"tool_call_id"`
 	Reason     string `json:"reason,omitempty"`
 }
@@ -182,8 +190,14 @@ type TerminalExit struct {
 
 // RunStarted notifies the client that a run has begun and carries its assigned run ID.
 type RunStarted struct {
-	RunID     string `json:"run_id"`
-	SessionID string `json:"session_id"`
+	InputID     string `json:"input_id,omitempty"`
+	Origin      string `json:"origin,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	Initiator   string `json:"initiator,omitempty"`
+	ChannelID   string `json:"channel_id,omitempty"`
+	RunID       string `json:"run_id"`
+	SessionID   string `json:"session_id"`
 	// Input is the prompt that started the run, for a browser that did not send it.
 	Input string `json:"input,omitempty"`
 	// Attachments are the message's images, for the same reason as Input.
@@ -283,18 +297,21 @@ type RunReasoningItem struct {
 // RunInjected carries one injected input the run has read; Index counts the
 // run's injections from 1.
 type RunInjected struct {
-	RunID string `json:"run_id"`
-	Input string `json:"input"`
-	Index int    `json:"index"`
+	InputID string `json:"input_id,omitempty"`
+	RunID   string `json:"run_id"`
+	Input   string `json:"input"`
+	Index   int    `json:"index"`
 }
 
 // RunToolCall is emitted when the agent invokes a tool (or requests approval for one).
 type RunToolCall struct {
-	RunID         string `json:"run_id"`
-	ToolCallID    string `json:"tool_call_id"`
-	ToolName      string `json:"tool_name"`
-	Arguments     string `json:"arguments"`
-	NeedsApproval bool   `json:"needs_approval"`
+	ApprovalID    string          `json:"approval_id,omitempty"`
+	MemoryPreview json.RawMessage `json:"memory_preview,omitempty"`
+	RunID         string          `json:"run_id"`
+	ToolCallID    string          `json:"tool_call_id"`
+	ToolName      string          `json:"tool_name"`
+	Arguments     string          `json:"arguments"`
+	NeedsApproval bool            `json:"needs_approval"`
 }
 
 // RunToolResult carries the output of a completed tool call. The display
@@ -336,6 +353,7 @@ type RunOutput struct {
 // RunError reports a failed run; SessionID is set when the failure came before
 // run.started (session_not_found, session_busy).
 type RunError struct {
+	InputID   string `json:"input_id,omitempty"`
 	RunID     string `json:"run_id,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	Code      string `json:"code"`
@@ -435,8 +453,10 @@ type TaskUpdated struct {
 	State           json.RawMessage `json:"state,omitempty"`
 	// PendingCallID / PendingToolName name the decision an input_required task
 	// waits on.
-	PendingCallID   string `json:"pending_call_id,omitempty"`
-	PendingToolName string `json:"pending_tool_name,omitempty"`
+	PendingCallID     string `json:"pending_call_id,omitempty"`
+	PendingRunID      string `json:"pending_run_id,omitempty"`
+	PendingApprovalID string `json:"pending_approval_id,omitempty"`
+	PendingToolName   string `json:"pending_tool_name,omitempty"`
 	// Dismissed is the row's hidden-from-the-strip flag.
 	Dismissed bool      `json:"dismissed,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -464,4 +484,10 @@ type TraceSpan struct {
 	PayloadOmitted bool `json:"payload_omitted,omitempty"`
 	// Attachments are the image attachments the span's input items reference, resolved.
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
+}
+
+// IMChanged invalidates one owner's session and delivery views.
+type IMChanged struct {
+	AccountID string `json:"account_id"`
+	SessionID string `json:"session_id"`
 }

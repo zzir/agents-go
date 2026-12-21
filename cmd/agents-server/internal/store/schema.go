@@ -14,6 +14,26 @@ import (
 // verifySchema probes.
 var schemaModels = []any{
 	(*Session)(nil),
+	(*SessionOrder)(nil),
+	(*IMRelay)(nil),
+	(*IMApproval)(nil),
+	(*imDMApprover)(nil),
+	(*imApprovalDM)(nil),
+	(*IMAccount)(nil),
+	(*imFileOption)(nil),
+	(*imImageBinding)(nil),
+	(*imImageDisclosure)(nil),
+	(*imImageInput)(nil),
+	(*IMPlace)(nil),
+	(*imSessionTitle)(nil),
+	(*IMConversation)(nil),
+	(*IMRun)(nil),
+	(*IMInbound)(nil),
+	(*IMOutbound)(nil),
+	(*IMFileDelivery)(nil),
+	(*IMSchedule)(nil),
+	(*imFollowup)(nil),
+	(*IMScheduleRun)(nil),
 	(*entryRow)(nil),
 	(*appendPointRow)(nil),
 	(*AgentConfig)(nil),
@@ -94,6 +114,35 @@ func schemaIndexes(pg bool) []schemaIndex {
 		workflowName = "lower(name)"
 	}
 	return []schemaIndex{
+		{model: (*SessionOrder)(nil), name: "idx_session_order", columns: []string{"session_id", "created_at"}},
+		{model: (*IMApproval)(nil), name: "idx_im_approval_message", unique: true, columns: []string{"outbound_id"}},
+		{model: (*IMApproval)(nil), name: "idx_im_approval_call", unique: true, columns: []string{"run_id", "pause", "call_id"}},
+		{model: (*imApprovalDM)(nil), name: "idx_im_approval_dm_original", unique: true, columns: []string{"original_id"}},
+		{model: (*imApprovalDM)(nil), name: "idx_im_approval_dm_button", unique: true, columns: []string{"token"}},
+		{model: (*IMApproval)(nil), name: "idx_im_approval_state", columns: []string{"account_id", "status"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_receipt", columns: []string{"account_id", "channel_id", "posted_ts"}},
+		{model: (*IMAccount)(nil), name: "idx_im_name", unique: true, expr: workflowName, columns: []string{"name"}},
+		{model: (*IMAccount)(nil), name: "idx_im_installation", unique: true, columns: []string{"team_id", "app_id"}, where: "app_id <> ''"},
+		{model: (*IMPlace)(nil), name: "idx_im_place", unique: true, columns: []string{"account_id", "channel_id"}},
+		{model: (*IMConversation)(nil), name: "idx_im_thread", unique: true, columns: []string{"place_id", "thread_ts"}},
+		{model: (*IMConversation)(nil), name: "idx_im_session", unique: true, columns: []string{"session_id"}},
+		{model: (*IMInbound)(nil), name: "idx_im_message", unique: true, columns: []string{"account_id", "channel_id", "ts"}},
+		{model: (*IMInbound)(nil), name: "idx_im_waiting", columns: []string{"status", "updated_at"}},
+		{model: (*IMInbound)(nil), name: "idx_im_queue", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMRun)(nil), name: "idx_im_run_session", columns: []string{"session_id", "status"}},
+		{model: (*IMRun)(nil), name: "idx_im_run_first", columns: []string{"session_id", "session_gen", "created_at", "id"}},
+		{model: (*imImageInput)(nil), name: "idx_im_image_run", unique: true, columns: []string{"run_id"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_part", unique: true, columns: []string{"run_id", "kind", "pause", "part"}},
+		{model: (*IMOutbound)(nil), name: "idx_im_delivery", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMFileDelivery)(nil), name: "idx_im_file_run", unique: true, columns: []string{"run_id"}},
+		{model: (*IMSchedule)(nil), name: "idx_im_schedule_owner", columns: []string{"owner_id"}},
+		{model: (*IMSchedule)(nil), name: "idx_im_schedule_account", columns: []string{"account_id"}},
+		{model: (*imFollowup)(nil), name: "idx_im_followup_request", unique: true, columns: []string{"owner_id", "request_id"}},
+		{model: (*imFollowup)(nil), name: "idx_im_followup_session", columns: []string{"session_id"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_tick", unique: true, columns: []string{"schedule_id", "fire_key"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_queue", columns: []string{"account_id", "status", "created_at"}},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_followup_deadline", columns: []string{"deadline"}, where: "fire_key='once' AND status='queued'"},
+		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_history", columns: []string{"schedule_id", "created_at"}},
 		// Entry rows are addressed by (session, generation); both indexes are
 		// UNIQUE and load-bearing: seqs and entry ids are never issued twice
 		// (spec §2.5e2).
@@ -115,6 +164,7 @@ func schemaIndexes(pg bool) []schemaIndex {
 		// owner in the sidebar; a workspace's sessions are counted before its delete.
 		{model: (*Session)(nil), name: "idx_sessions_updated_at", columns: []string{"updated_at"}},
 		{model: (*Session)(nil), name: "idx_sessions_owner_updated_at", columns: []string{"owner_id", "updated_at"}},
+		{model: (*Session)(nil), name: "idx_sessions_sidebar", columns: []string{"owner_id", "hidden", "pinned", "updated_at", "id"}},
 		{model: (*Session)(nil), name: "idx_sessions_workspace_id", columns: []string{"workspace_id"}},
 		// Scoped-entity names: unique per visibility context, two partial
 		// indexes per table (decisions §5.29). HITL run state names agents by name.

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -72,8 +73,8 @@ func requireRunOwner(c *gin.Context, info bridge.RunInfo, ok bool) error {
 // ownsApproval returns the pending tool call toolCallID when userID owns the
 // session it is filed on (a task's hidden session inherits the parent's owner);
 // foreign is ErrNotFound.
-func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, toolCallID string) (*store.PendingToolCall, error) {
-	pending, call, err := approvals.FindByToolCall(ctx, toolCallID)
+func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, runID, toolCallID, approvalID string) (*ownedCall, error) {
+	pending, call, err := approvals.FindCall(ctx, runID, toolCallID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,19 +82,24 @@ func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, se
 	if err != nil {
 		return nil, err
 	}
-	if sess.OwnerID != userID {
+	if sess.OwnerID != userID || (sess.IsIM() && (runID == "" || approvalID == "")) || (approvalID != "" && call.ApprovalID != approvalID) {
 		return nil, store.ErrNotFound
 	}
-	return call, nil
+	return &ownedCall{pending, call}, nil
+}
+
+type ownedCall struct {
+	row  *store.PendingApproval
+	call *store.PendingToolCall
 }
 
 // approvalKey is where approvalGate parks the pending call for the handler.
 const approvalKey = "agents.approval"
 
 // pendingCall returns the call approvalGate loaded, if it ran.
-func pendingCall(c *gin.Context) *store.PendingToolCall {
+func pendingCall(c *gin.Context) *ownedCall {
 	v, _ := c.Get(approvalKey)
-	p, _ := v.(*store.PendingToolCall)
+	p, _ := v.(*ownedCall)
 	return p
 }
 
@@ -118,10 +124,29 @@ func (d AuthzDeps) sessionGate() gin.HandlerFunc {
 	})
 }
 
+// ownsIMPause also works on the first stop after the server restarted.
+func ownsIMPause(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, ownerID, runID string) bool {
+	if !store.IsID(runID) {
+		return false
+	}
+	p, err := approvals.Get(ctx, runID)
+	if err != nil {
+		return false
+	}
+	sess, err := sessions.Get(ctx, p.SessionID)
+	return err == nil && sess.IsIM() && sess.OwnerID == ownerID
+}
+
 // runGate gates /runs/:id/* on owning the live run's session.
 func (d AuthzDeps) runGate() gin.HandlerFunc {
 	return wrap(func(c *gin.Context) error {
 		info, ok := d.Hub.Info(c.Param("id"))
+		if !ok && strings.HasSuffix(c.FullPath(), "/cancel") {
+			u, _ := server.CurrentUser(c)
+			if ownsIMPause(c.Request.Context(), d.Approvals, d.Sessions, u.ID, c.Param("id")) {
+				return nil
+			}
+		}
 		return requireRunOwner(c, info, ok)
 	})
 }
@@ -143,7 +168,7 @@ func (d AuthzDeps) taskGate() gin.HandlerFunc {
 func (d AuthzDeps) approvalGate() gin.HandlerFunc {
 	return wrap(func(c *gin.Context) error {
 		u, _ := server.CurrentUser(c)
-		pending, err := ownsApproval(c.Request.Context(), d.Approvals, d.Sessions, u.ID, c.Param("tool_call_id"))
+		pending, err := ownsApproval(c.Request.Context(), d.Approvals, d.Sessions, u.ID, c.Query("run_id"), c.Param("tool_call_id"), c.Query("approval_id"))
 		if err != nil {
 			return err
 		}

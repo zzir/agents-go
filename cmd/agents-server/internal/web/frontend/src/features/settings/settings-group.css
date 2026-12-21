@@ -1,0 +1,81 @@
+/* One list of settings, with a compact summary for each section. */
+.settings-groups {
+  min-width: 0;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-default);
+}
+
+.settings-groups > .settings-group + .settings-group {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.settings-group > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--base-size-12);
+  row-gap: var(--base-size-4);
+  padding: var(--base-size-12) var(--base-size-16);
+  border-radius: var(--borderRadius-medium);
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-group > summary:hover,
+.settings-group[open] > summary {
+  background-color: var(--bgColor-muted);
+}
+
+.settings-group > summary:focus-visible {
+  outline: var(--borderWidth-thicker, 2px) solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
+
+.settings-group-title {
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--base-text-size-sm);
+}
+
+.settings-group-summary {
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.settings-group-chevron {
+  grid-column: 3;
+  color: var(--fgColor-muted);
+}
+
+.settings-group[open] > summary .settings-group-chevron {
+  transform: rotate(180deg);
+}
+
+.settings-group-body {
+  padding: var(--base-size-16);
+}
+
+.settings-group-body > .form-group:first-child { margin-top: 0; }
+.settings-group-body > .form-group:last-child { margin-bottom: 0; }
+
+@media (max-width: 767px) {
+  .settings-group > summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: var(--base-size-12);
+  }
+  .settings-group-summary {
+    grid-column: 1;
+    text-align: left;
+  }
+  .settings-group-chevron {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .settings-group-body { padding: var(--base-size-12); }
+}

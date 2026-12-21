@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -170,7 +171,7 @@ func (s *Session) Entries(ctx context.Context, cur session.Cursor) ([]session.En
 	}
 	// A negative limit means "the most recent N": read in reverse and flip below,
 	// far cheaper than reading the whole session to slice its tail.
-	limit := cur.Limit
+	limit := int64(cur.Limit)
 	if limit < 0 {
 		q = q.Order("seq DESC").Limit(-limit)
 	} else {
@@ -332,7 +333,10 @@ func (s *Session) Metadata(ctx context.Context) (session.Metadata, error) {
 	if err != nil {
 		return session.Metadata{}, err
 	}
-	md := session.Metadata{ID: s.ref.ID, EntryCount: n}
+	if n > math.MaxInt {
+		return session.Metadata{}, fmt.Errorf("entry count %d overflows int", n)
+	}
+	md := session.Metadata{ID: s.ref.ID, EntryCount: int(n)}
 
 	var row sessionRow
 	err = s.db.NewSelect().Model(&row).

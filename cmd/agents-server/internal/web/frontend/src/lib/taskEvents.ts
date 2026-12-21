@@ -1,4 +1,4 @@
-import { TASK_KIND_WORKFLOW, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
+import { TASK_KIND_WORKFLOW, type PendingCall, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import {
   ensureLiveTurn, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart,
@@ -6,6 +6,7 @@ import {
 } from '@/lib/streamReducer';
 import { toast } from '@/lib/toast';
 import { upsertSpan } from '@/lib/traceGroups';
+import type { IMDecision } from '@/lib/im';
 import type { TimelineEntry } from '@/lib/timeline';
 import type { SessionState, UpdateSSFn } from '@/lib/useAgentSocket';
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
@@ -40,6 +41,7 @@ export interface TaskState {
   // The child run's pending approval, surfaced on the parent's task chip, and
   // the agent whose run asked (the task's, or the paused step's).
   pendingCallId?: string;
+  pendingDecision?: IMDecision;
   pendingToolName?: string;
   pendingAgentId?: string;
   // The agent the task runs as.
@@ -148,6 +150,7 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
       dismissed: row.dismissed,
       childSessionId: cur?.childSessionId || row.child_session_id,
       status, attempt: row.attempt ?? cur?.attempt,
+      ...(status !== 'input_required' && { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined, pendingAgentId: undefined }),
       maxAttempts: row.max_attempts ?? cur?.maxAttempts,
       summary: row.summary ?? cur?.summary,
       createdAt: (row.created_at ? Date.parse(row.created_at) : undefined) || cur?.createdAt,
@@ -168,8 +171,15 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
 // GET /sessions/:id/approvals lists it.
 export interface TaskPendingApproval {
   task_id?: string;
+  run_id?: string;
   agent_config_id?: string;
-  tool_calls?: Array<{ tool_call_id: string; tool_name: string }>;
+  tool_calls?: Array<{ tool_call_id: string; tool_name: string; approval_id?: string }>;
+}
+
+// A task approval belongs to one pause of the child run. Never fill in an
+// absent token with a parent's or an earlier step's decision.
+function childDecision(run_id?: string, approval_id?: string): IMDecision | undefined {
+  return run_id && approval_id ? { run_id, approval_id } : undefined;
 }
 
 // withPendingTaskApprovals puts a paused task's decision on its chip, keeping
@@ -180,7 +190,10 @@ export function withPendingTaskApprovals(s: SessionState, pending: TaskPendingAp
     const tc = (p.tool_calls || [])[0];
     if (!p.task_id || !tc) continue;
     const cur = tasks[p.task_id] || { taskId: p.task_id, label: '', status: 'input_required' as const };
-    tasks[p.task_id] = { ...cur, status: 'input_required', pendingCallId: tc.tool_call_id, pendingToolName: tc.tool_name, pendingAgentId: p.agent_config_id || cur.pendingAgentId };
+    tasks[p.task_id] = {
+      ...cur, status: 'input_required', pendingCallId: tc.tool_call_id, pendingToolName: tc.tool_name,
+      pendingAgentId: p.agent_config_id || cur.pendingAgentId, pendingDecision: childDecision(p.run_id, tc.approval_id),
+    };
   }
   return { ...s, tasks };
 }
@@ -222,7 +235,7 @@ export interface TaskRouter {
   output(p: { run_id: string; final_output?: string }): boolean;
   error(p: { run_id: string; message: string }): boolean;
   cancelled(p: { run_id: string }): boolean;
-  toolCall(p: { run_id: string; tool_call_id: string; tool_name: string; arguments: string; needs_approval?: boolean }): boolean;
+  toolCall(p: PendingCall & { run_id: string; needs_approval?: boolean }): boolean;
   toolProgress(p: { run_id: string; call_id: string; delta: string; renderer?: string }): boolean;
   toolResult(p: { run_id: string; tool_call_id: string; output: string; title?: string; summary?: string; renderer?: string; is_error?: boolean }): boolean;
   interrupted(p: { run_id: string }): boolean;
@@ -338,7 +351,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           ...s,
           messages: rearmed || s.messages,
           // Live again, so back on the strip whatever the person hid.
-          tasks: { ...s.tasks, [taskId]: { ...s.tasks[taskId], taskId, label: p.label || '', kind: p.kind || s.tasks[taskId]?.kind, status: 'working' as TaskStatus, attempt: p.attempt || s.tasks[taskId]?.attempt, maxAttempts: p.max_attempts || s.tasks[taskId]?.maxAttempts, toolCallId: p.tool_call_id, childSessionId: p.session_id, createdAt: s.tasks[taskId]?.createdAt || Date.now(), updatedAt: Date.now(), summary: undefined, dismissed: false } },
+          tasks: { ...s.tasks, [taskId]: { ...s.tasks[taskId], taskId, label: p.label || '', kind: p.kind || s.tasks[taskId]?.kind, status: 'working' as TaskStatus, attempt: p.attempt || s.tasks[taskId]?.attempt, maxAttempts: p.max_attempts || s.tasks[taskId]?.maxAttempts, toolCallId: p.tool_call_id, childSessionId: p.session_id, createdAt: s.tasks[taskId]?.createdAt || Date.now(), updatedAt: Date.now(), summary: undefined, dismissed: false, pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined } },
         };
       });
       // A resume segment of the watched task re-announces itself; make sure
@@ -376,6 +389,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           // A task that moved on (a new step, a retry) has no decision pending;
           // only a pause keeps the approval the run events attached.
           pendingCallId: paused ? (p.pending_call_id || cur?.pendingCallId) : undefined,
+          pendingDecision: paused ? (p.pending_call_id ? childDecision(p.pending_run_id, p.pending_approval_id) : cur?.pendingDecision) : undefined,
           pendingToolName: paused ? (p.pending_tool_name || cur?.pendingToolName) : undefined,
           pendingAgentId: paused ? cur?.pendingAgentId : undefined,
           // Live again clears a dismissal (a retry brings the row back); a terminal
@@ -441,7 +455,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
     output(p) {
       if (!isBackgroundRun(p.run_id)) return false;
-      updateTask(p.run_id, { status: 'completed', summary: (p.final_output || '').slice(0, 300), pendingCallId: undefined });
+      updateTask(p.run_id, { status: 'completed', summary: (p.final_output || '').slice(0, 300), pendingCallId: undefined, pendingDecision: undefined });
       if (isWatchedRun(p.run_id)) {
         const remaining = buf;
         buf = { text: '', reasoning: '' };
@@ -457,7 +471,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
     error(p) {
       if (!isBackgroundRun(p.run_id)) return false;
-      updateTask(p.run_id, { status: 'failed', summary: p.message?.slice(0, 300), pendingCallId: undefined });
+      updateTask(p.run_id, { status: 'failed', summary: p.message?.slice(0, 300), pendingCallId: undefined, pendingDecision: undefined });
       if (isWatchedRun(p.run_id)) {
         const remaining = buf;
         buf = { text: '', reasoning: '' };
@@ -474,7 +488,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
     cancelled(p) {
       if (!isBackgroundRun(p.run_id)) return false;
-      updateTask(p.run_id, { status: 'cancelled', pendingCallId: undefined });
+      updateTask(p.run_id, { status: 'cancelled', pendingCallId: undefined, pendingDecision: undefined });
       if (isWatchedRun(p.run_id)) {
         const remaining = buf;
         buf = { text: '', reasoning: '' };
@@ -491,13 +505,17 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     toolCall(p) {
       if (!isBackgroundRun(p.run_id)) return false;
       updateTask(p.run_id, p.needs_approval
-        ? { lastTool: p.tool_name, pendingCallId: p.tool_call_id, pendingToolName: p.tool_name }
+        ? { lastTool: p.tool_name, pendingCallId: p.tool_call_id, pendingToolName: p.tool_name, pendingDecision: childDecision(p.run_id, p.approval_id) }
         : { lastTool: p.tool_name });
       if (isWatchedRun(p.run_id)) {
         const flushed = buf.text;
         buf.text = '';
         updateTaskView(p.run_id, v => {
-          const tc = { tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, needs_approval: p.needs_approval || undefined, status: null as string | null, output: null as string | null };
+          const tc = {
+            approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
+            tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, memory_preview: p.memory_preview,
+            needs_approval: p.needs_approval || undefined, status: null, output: null,
+          };
           const msgs = appendToolCall(ensureLiveTurn(v.messages, p.run_id) || v.messages, tc, flushed);
           return msgs ? { ...v, messages: msgs, streaming: '' } : v;
         });
@@ -518,7 +536,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
 
     toolResult(p) {
       if (!isBackgroundRun(p.run_id)) return false;
-      updateTask(p.run_id, { pendingCallId: undefined, pendingToolName: undefined });
+      updateTask(p.run_id, { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined });
       updateTaskView(p.run_id, v => {
         const msgs = applyToolResult(v.messages, p.tool_call_id, p.output, p);
         return msgs ? { ...v, messages: msgs } : v;

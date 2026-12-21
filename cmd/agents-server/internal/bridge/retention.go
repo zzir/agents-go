@@ -73,7 +73,7 @@ func (r *Runner) RunApprovalReaper(ctx context.Context) {
 				// Against p.RunID, the attempt this approval belongs to, never
 				// the row's current run.
 				var ended bool
-				claimed, ended, err = tasks.ClaimApprovalCancelled(ctx, task.ID, p.RunID, "approval expired after "+strconv.Itoa(ttl)+" minutes")
+				claimed, ended, err = tasks.ClaimPendingCancelled(ctx, task.ID, &p, "approval expired after "+strconv.Itoa(ttl)+" minutes")
 				if err != nil {
 					log.Warn("expiring an approval; kept for the next round", "error", err, "run_id", p.RunID)
 					continue
@@ -82,7 +82,7 @@ func (r *Runner) RunApprovalReaper(ctx context.Context) {
 					// Cancellations owe no wake-up (dropped in the same write).
 					r.AnnounceTask(ctx, task.ID)
 				}
-			} else if derr := approvals.Delete(ctx, p.RunID); derr == nil {
+			} else if derr := approvals.Claim(ctx, &p); derr == nil {
 				claimed = true
 			} else if !errors.Is(derr, store.ErrNotFound) {
 				log.Warn("expiring an approval; kept for the next round", "error", derr, "run_id", p.RunID)
@@ -90,6 +90,10 @@ func (r *Runner) RunApprovalReaper(ctx context.Context) {
 			}
 			if !claimed {
 				continue // a decision took it first
+			}
+			if task == nil {
+				r.hub.endPaused(p.RunID, "expired")
+				r.imCancelled(&p, "expired")
 			}
 			// The banner goes to the session the approval was filed on.
 			if entries, rerr := r.Deps.Sessions.OpenEntries(ctx, p.SessionID); rerr != nil {

@@ -25,11 +25,18 @@ func (e ErrInvalidBinding) Error() string { return "invalid workspace binding: "
 type bindingPlan struct {
 	workspaceID string
 	needBind    bool
+	im          bool
 }
 
 // planWorkspaceBinding decides a run's sandbox context WITHOUT writing: a bound
 // session overrides the request; an unbound one is validated — invariant 27.
 func (r *Runner) planWorkspaceBinding(ctx context.Context, sess *store.Session, workspaceID string) (bindingPlan, error) {
+	if sess.IsIM() {
+		if sess.Detached() || (workspaceID != "" && workspaceID != sess.WorkspaceID) {
+			return bindingPlan{}, ErrIMBinding
+		}
+		return bindingPlan{workspaceID: sess.WorkspaceID, im: true}, nil
+	}
 	if sess.WorkspaceID != "" {
 		return bindingPlan{workspaceID: sess.WorkspaceID}, nil
 	}

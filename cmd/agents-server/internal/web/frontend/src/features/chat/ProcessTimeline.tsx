@@ -136,7 +136,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming }: Proce
             if (p.type === 'handoff') return <TimelineHandoff key={'pt-' + i} part={p} />;
             if (p.type === 'tools') {
               return p.toolCalls.map(tc => (
-                <ToolCallCard key={tc.tool_call_id} toolCall={tc} live={live} onInspectTask={inspectTask} onRetryTask={retryTask}
+                <ToolCallCard key={tc.approval_id ? tc.approval_id + '/' + tc.tool_call_id : tc.tool_call_id} toolCall={tc} live={live} onInspectTask={inspectTask} onRetryTask={retryTask}
                   stale={tc.tool_name === CHECKLIST_TOOL && !!checklist && tc.tool_call_id !== checklist.callId} />
               ));
             }

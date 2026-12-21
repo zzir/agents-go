@@ -73,7 +73,10 @@ type SessionDeps struct {
 }
 
 // SessionHandler serves CRUD endpoints for chat sessions and their entries.
-type SessionHandler struct{ SessionDeps }
+type SessionHandler struct {
+	SessionDeps
+	titles imTitleCache
+}
 
 // NewSessionHandler returns a handler over d. It panics on a missing
 // dependency: that is a wiring error, not a runtime condition.
@@ -85,12 +88,13 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 	case d.Stopper == nil, d.Compactor == nil, d.Statuses == nil, d.Settings == nil:
 		panic("handler: SessionDeps has a nil stopper, compactor, statuses or settings")
 	}
-	return &SessionHandler{d}
+	return &SessionHandler{SessionDeps: d}
 }
 
 // sessionView is a session with its derived status.
 type sessionView struct {
 	store.Session
+	IMSource *imSessionSource `json:"im_source,omitempty"`
 	// Status is idle, running, requires_action or failed.
 	Status string `json:"status"`
 	// LiveRunID is the session's own executing run; a run paused for approval
@@ -118,20 +122,21 @@ func newSessionView(sess store.Session, st bridge.SessionState) sessionView {
 }
 
 // List responds with the caller's sessions, each with its derived status;
-// `?all=true` is the admin's view of every owner's.
+// `?all=true` is the admin's view of every owner's non-IM sessions.
 //
 //	@Summary		List sessions
-//	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name or the first user message, case-insensitively. Without limit the whole list is returned.
+//	@Description	Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
 //	@Tags			sessions
 //	@Produce		json
-//	@Param			all		query		bool	false	"Every owner's sessions (admin only)"
+//	@Param			all		query		bool	false	"Every owner's non-IM sessions (admin only)"
+//	@Param			origin	query		string	false	"Session origin, including pinned sessions (default all)"	Enums(all, chat, im)
 //	@Param			limit	query		int		false	"Unpinned sessions per page (0 = all)"
 //	@Param			before	query		string	false	"Continue after this session id (the last of the previous page)"
-//	@Param			q		query		string	false	"Match the name or the first user message"
+//	@Param			q		query		string	false	"Match the name, first user message, IM agent or place"
 //	@Success		200		{array}		sessionView
-//	@Failure		400		{object}	ErrorResponse	"limit is not a non-negative integer"
+//	@Failure		400		{object}	ErrorResponse	"Invalid limit or origin"
 //	@Failure		403		{object}	ErrorResponse	"all=true by a member"
-//	@Failure		404		{object}	ErrorResponse	"before names no session of the caller"
+//	@Failure		404		{object}	ErrorResponse	"before names no visible session in this origin"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/sessions [get]
@@ -148,8 +153,18 @@ func (h *SessionHandler) List(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	origin := c.DefaultQuery("origin", "all")
+	switch origin {
+	case "all", "chat", "im":
+	default:
+		return badRequest("origin must be all, chat or im")
+	}
 	ctx := c.Request.Context()
-	sessions, err := h.Sessions.ListPage(ctx, owner, store.SessionPage{Limit: limit, Before: c.Query("before"), Query: strings.TrimSpace(c.Query("q"))})
+	page := store.SessionPage{
+		Origin: origin, Limit: limit, Before: c.Query("before"), Query: strings.TrimSpace(c.Query("q")),
+		IMHeads: h.imHeads,
+	}
+	sessions, err := h.Sessions.ListPage(ctx, owner, page)
 	if err != nil {
 		return err // an unknown cursor → 404
 	}
@@ -164,6 +179,9 @@ func (h *SessionHandler) List(c *gin.Context) error {
 	views := make([]sessionView, 0, len(sessions)) // an empty list, never JSON null
 	for _, sess := range sessions {
 		views = append(views, newSessionView(sess, states.Of(sess.ID)))
+	}
+	if err := h.describeIM(ctx, owner, views); err != nil {
+		return err
 	}
 	c.JSON(http.StatusOK, views)
 	return nil
@@ -251,16 +269,24 @@ func (h *SessionHandler) Get(c *gin.Context) error {
 		return err
 	}
 	st := states.Of(sess.ID)
-	// planning is a column of the row: no extra read.
-	c.JSON(http.StatusOK, sessionDetail{sessionView: newSessionView(*sess, st), Pending: nonNilList(st.Pending)})
+	views := []sessionView{newSessionView(*sess, st)}
+	u, _ := server.CurrentUser(c)
+	if err := h.describeIM(c.Request.Context(), u.ID, views); err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, sessionDetail{sessionView: views[0], Pending: nonNilList(st.Pending)})
 	return nil
 }
 
 // sessionPatchReq is the request body for Patch; absent fields are unchanged.
 // The workspace binding is NOT patchable (decisions §5.28).
 type sessionPatchReq struct {
-	Name   *string `json:"name"`
-	Pinned *bool   `json:"pinned"`
+	// Detect stale clients attempting to rebind a shared session.
+	AgentConfigID *string `json:"agent_config_id" swaggerignore:"true"`
+	WorkspaceID   *string `json:"workspace_id" swaggerignore:"true"`
+	OwnerID       *string `json:"owner_id" swaggerignore:"true"`
+	Name          *string `json:"name"`
+	Pinned        *bool   `json:"pinned"`
 }
 
 // Patch applies a partial update (rename and/or pin) to the session identified
@@ -284,6 +310,13 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest(err.Error())
 	}
+	if sess, err := gatedSession(c, h.Sessions); err != nil {
+		return err
+	} else if sess.Detached() || (sess.IsIM() && sess.Hidden) {
+		return conflict("a detached Slack transcript is read-only")
+	} else if sess.IsIM() && (req.AgentConfigID != nil || req.WorkspaceID != nil || req.OwnerID != nil) {
+		return bridge.ErrIMBinding
+	}
 	if req.Name != nil && *req.Name == "" {
 		return badRequest("name cannot be empty")
 	}
@@ -302,6 +335,13 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 	sess, err := h.Sessions.Get(ctx, id)
 	if err != nil {
 		return err
+	}
+	if sess.IsIM() && req.Name == nil {
+		views := []sessionView{{Session: *sess}}
+		if err := h.describeIM(ctx, sess.OwnerID, views); err != nil {
+			return err
+		}
+		sess.Name = views[0].Name
 	}
 	c.JSON(http.StatusOK, sess)
 	return nil
@@ -325,14 +365,20 @@ func (h *SessionHandler) Patch(c *gin.Context) error {
 //	@Router		/sessions/{id}/owner [put]
 func (h *SessionHandler) SetOwner(c *gin.Context) error {
 	return setOwner(c, func(ctx context.Context, id, userID string) error {
+		sess, err := h.Sessions.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sess.IsIM() {
+			if !ownsSession(c, sess) {
+				return errNotFound
+			}
+			return conflict("Slack sessions cannot change owner")
+		}
 		if _, err := h.Users.ByID(ctx, userID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return store.ErrNoSuchUser
 			}
-			return err
-		}
-		sess, err := h.Sessions.Get(ctx, id)
-		if err != nil {
 			return err
 		}
 		// A workspace-bound session transfers only to the workspace's owner — invariant 52.
@@ -386,15 +432,22 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 		return err
 	}
 	// Management, not reading: the owner or an admin.
-	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && u.Role != store.RoleAdmin {
+	if u, _ := server.CurrentUser(c); !ownsSession(c, sess) && (sess.IsIM() || u.Role != store.RoleAdmin) {
 		return errNotFound
 	}
 	boundWorkspace = sess.WorkspaceID
 	// Stop the live run and every task before the cascade, or one keeps
 	// writing into deleted rows.
-	h.Stopper.StopSessionTree(id)
-	err = h.Sessions.Delete(c.Request.Context(), id)
-	h.Stopper.EndSessionDelete(id)
+	if sess.IsIM() {
+		// Refuse to delete unfinished Slack work without cancelling it.
+		err = fencedError(h.Stopper.WithSessionTreeFenced(c.Request.Context(), id, func() error {
+			return h.Sessions.Delete(c.Request.Context(), id)
+		}))
+	} else {
+		h.Stopper.StopSessionTree(id)
+		err = h.Sessions.Delete(c.Request.Context(), id)
+		h.Stopper.EndSessionDelete(id)
+	}
 	if err != nil {
 		return err
 	}
@@ -448,15 +501,26 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		upTo = *req.MessageID
 	}
 
+	if src.Detached() || (src.IsIM() && src.Hidden) {
+		return conflict("a detached Slack transcript is read-only")
+	}
+	views := []sessionView{{Session: *src}}
+	if err := h.describeIM(ctx, src.OwnerID, views); err != nil {
+		return err
+	}
 	dst := &store.Session{
 		ID:            store.NewID(),
 		OwnerID:       src.OwnerID,
-		Name:          branchName(src.Name, label),
+		Name:          branchName(views[0].Name, label),
 		AgentConfigID: src.AgentConfigID,
 		// The workspace binding is copied: a fork continues over the same files.
 		WorkspaceID: src.WorkspaceID,
 		// The plan phase carries over — invariant 33.
 		Planning: src.Planning,
+	}
+	if src.IsIM() {
+		// A private fork takes no shared workspace or Slack binding.
+		dst.WorkspaceID = ""
 	}
 	// One transaction creates the session and copies its entries.
 	srcEntries, err := h.Sessions.OpenEntries(ctx, srcID)
@@ -616,6 +680,11 @@ type branchReq struct {
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/branch [post]
 func (h *SessionHandler) Branch(c *gin.Context) error {
+	if sess, err := gatedSession(c, h.Sessions); err != nil {
+		return err
+	} else if sess.IsIM() {
+		return conflict("fork a private conversation before changing a Slack thread's history")
+	}
 	var req branchReq
 	if err := c.ShouldBindJSON(&req); err != nil || req.EntryID == "" {
 		return badRequest("entry_id is required")

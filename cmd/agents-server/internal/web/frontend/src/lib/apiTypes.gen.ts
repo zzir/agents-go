@@ -56,7 +56,7 @@ export interface paths {
             /** @description Agent configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.AgentConfig"];
+                    "application/json": components["schemas"]["store.AgentConfig"];
                 };
             };
             responses: {
@@ -161,7 +161,7 @@ export interface paths {
             /** @description Agent configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.AgentConfig"];
+                    "application/json": components["schemas"]["store.AgentConfig"];
                 };
             };
             responses: {
@@ -274,7 +274,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -335,7 +335,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -504,7 +504,12 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Required for an IM session to identify the exact run */
+                    run_id?: string;
+                    /** @description Required for an IM session to identify the current pause */
+                    approval_id?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Tool call ID */
@@ -515,7 +520,7 @@ export interface paths {
             /** @description Optional approval scope */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.approveReq"];
+                    "application/json": components["schemas"]["handler.approveReq"];
                 };
             };
             responses: {
@@ -587,7 +592,12 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Required for an IM session to identify the exact run */
+                    run_id?: string;
+                    /** @description Required for an IM session to identify the current pause */
+                    approval_id?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Tool call ID */
@@ -598,7 +608,7 @@ export interface paths {
             /** @description Optional rejection reason */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.rejectReq"];
+                    "application/json": components["schemas"]["handler.rejectReq"];
                 };
             };
             responses: {
@@ -678,8 +688,13 @@ export interface paths {
             /** @description Image file (png/jpeg) */
             requestBody: {
                 content: {
-                    "application/x-www-form-urlencoded": Record<string, never>;
-                    "multipart/form-data": Record<string, never>;
+                    "multipart/form-data": {
+                        /**
+                         * Format: binary
+                         * @description Image file (png/jpeg)
+                         */
+                        file: string;
+                    };
                 };
             };
             responses: {
@@ -837,7 +852,7 @@ export interface paths {
             /** @description The whole section */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.storageReq"];
+                    "application/json": components["schemas"]["handler.storageReq"];
                 };
             };
             responses: {
@@ -1597,7 +1612,7 @@ export interface paths {
             /** @description What to change */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.UserPatchRequest"];
+                    "application/json": components["schemas"]["handler.UserPatchRequest"];
                 };
             };
             responses: {
@@ -1746,7 +1761,7 @@ export interface paths {
             /** @description Guardrail definition */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Guardrail"];
+                    "application/json": components["schemas"]["store.Guardrail"];
                 };
             };
             responses: {
@@ -1848,7 +1863,7 @@ export interface paths {
             /** @description Guardrail definition */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Guardrail"];
+                    "application/json": components["schemas"]["store.Guardrail"];
                 };
             };
             responses: {
@@ -1936,6 +1951,687 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/im/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Slack accounts and connection status */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMOverview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a Slack account */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Account settings */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMAccount"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a Slack account */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Replace a Slack account at the supplied version */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Account settings */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMAccount"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete an idle, disabled Slack account */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Current account version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List an account's delivery records */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMOutbound"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/deliveries/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm, retry or abandon one delivery */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                    /** @description Delivery ID */
+                    message_id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Version and decision */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMResolution"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a Slack account immediately */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the Slack app manifest for this account */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Account ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/emoji": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get common emoji for Slack conversations */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: string;
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate a Slack manifest from a draft */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Name and description */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.imManifestRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the Slack thread and delivery history for a session */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMHistory"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp-servers": {
         parameters: {
             query?: never;
@@ -1988,7 +2684,7 @@ export interface paths {
             /** @description MCP server configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.mcpServerReq"];
+                    "application/json": components["schemas"]["handler.mcpServerReq"];
                 };
             };
             responses: {
@@ -2093,7 +2789,7 @@ export interface paths {
             /** @description MCP server configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.mcpServerReq"];
+                    "application/json": components["schemas"]["handler.mcpServerReq"];
                 };
             };
             responses: {
@@ -2327,7 +3023,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -2388,7 +3084,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -2548,14 +3244,14 @@ export interface paths {
         };
         /**
          * List memories
-         * @description Global memories, the caller's own, and the memories of agents visible to the caller. Session memory is read under /sessions/{id}/memory.
+         * @description Returns full bodies for compatibility. Use /memories/scopes and /memories/files for a directory listing. Session memory is read separately.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description global, user or agent */
                     scope_kind?: string;
-                    /** @description An agent id */
+                    /** @description An agent id or the caller's user id */
                     scope_id?: string;
                 };
                 header?: never;
@@ -2596,7 +3292,7 @@ export interface paths {
         put?: never;
         /**
          * Create memory
-         * @description Global memory is an admin's to write, a user's memory that user's alone, an agent's memory its editor's, a session's its owner's. An existing key is replaced.
+         * @description An existing key is replaced unless create_only is true.
          */
         post: {
             parameters: {
@@ -2608,7 +3304,7 @@ export interface paths {
             /** @description Memory */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.memoryReq"];
+                    "application/json": components["schemas"]["handler.memoryReq"];
                 };
             };
             responses: {
@@ -2618,7 +3314,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Bad Request */
@@ -2641,6 +3337,15 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2691,7 +3396,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Not Found */
@@ -2716,7 +3421,7 @@ export interface paths {
         };
         /**
          * Update memory
-         * @description A memory's scope and key are its identity and must match the row; only content and metadata change.
+         * @description The scope is fixed. Pass the current version to reject stale edits or rename within that scope.
          */
         put: {
             parameters: {
@@ -2731,7 +3436,7 @@ export interface paths {
             /** @description Memory */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.memoryReq"];
+                    "application/json": components["schemas"]["handler.memoryReq"];
                 };
             };
             responses: {
@@ -2741,7 +3446,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Bad Request */
@@ -2771,6 +3476,15 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
                 /** @description Internal Server Error */
                 500: {
                     headers: {
@@ -2785,11 +3499,14 @@ export interface paths {
         post?: never;
         /**
          * Delete memory
-         * @description Who may write the scope may delete; a memory whose agent has been deleted is an admin's to delete.
+         * @description Who may write the scope may delete. Only an admin can remove an orphaned agent memory.
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Refuse a changed file */
+                    version?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Memory ID */
@@ -2824,6 +3541,15 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
                 /** @description Internal Server Error */
                 500: {
                     headers: {
@@ -2835,6 +3561,207 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/delete-directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete a memory directory */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Directory and confirmed file versions */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.memoryDeleteReq"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List memory file metadata */
+        get: {
+            parameters: {
+                query: {
+                    /** @description global, user, agent, chat or session */
+                    scope_kind: string;
+                    /** @description Agent or session ID, or the caller's user ID */
+                    scope_id?: string;
+                    /** @description Page size, 1 to 200 (default 100) */
+                    limit?: number;
+                    /** @description Next cursor from the preceding page */
+                    after?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.MemoryPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memories/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List memory scopes and permissions */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.MemoryScope"][];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2863,7 +3790,7 @@ export interface paths {
             /** @description Generation request */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.playgroundReq"];
+                    "application/json": components["schemas"]["handler.playgroundReq"];
                 };
             };
             responses: {
@@ -2999,7 +3926,7 @@ export interface paths {
             /** @description Provider */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerReq"];
+                    "application/json": components["schemas"]["handler.providerReq"];
                 };
             };
             responses: {
@@ -3095,7 +4022,7 @@ export interface paths {
             /** @description Provider */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerReq"];
+                    "application/json": components["schemas"]["handler.providerReq"];
                 };
             };
             responses: {
@@ -3212,7 +4139,7 @@ export interface paths {
             /** @description Pasted callback URL */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.chatgptCompleteReq"];
+                    "application/json": components["schemas"]["handler.chatgptCompleteReq"];
                 };
             };
             responses: {
@@ -3464,7 +4391,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -3525,7 +4452,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -3588,7 +4515,7 @@ export interface paths {
             /** @description A model to look for */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerTestReq"];
+                    "application/json": components["schemas"]["handler.providerTestReq"];
                 };
             };
             responses: {
@@ -3816,7 +4743,7 @@ export interface paths {
             /** @description The queue and the input */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.injectReq"];
+                    "application/json": components["schemas"]["handler.injectReq"];
                 };
             };
             responses: {
@@ -3916,7 +4843,7 @@ export interface paths {
             /** @description Sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sandboxReq"];
+                    "application/json": components["schemas"]["handler.sandboxReq"];
                 };
             };
             responses: {
@@ -4012,7 +4939,7 @@ export interface paths {
             /** @description Sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sandboxReq"];
+                    "application/json": components["schemas"]["handler.sandboxReq"];
                 };
             };
             responses: {
@@ -4226,18 +5153,20 @@ export interface paths {
         };
         /**
          * List sessions
-         * @description Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name or the first user message, case-insensitively. Without limit the whole list is returned.
+         * @description Newest first by updated_at. Pinned sessions come whole with the first page; limit counts the unpinned ones and before (a session id from the previous page) continues after it. q matches the name, first user message, IM agent or place, case-insensitively. Without limit the whole list is returned.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description Every owner's sessions (admin only) */
+                    /** @description Every owner's non-IM sessions (admin only) */
                     all?: boolean;
+                    /** @description Session origin, including pinned sessions (default all) */
+                    origin?: "all" | "chat" | "im";
                     /** @description Unpinned sessions per page (0 = all) */
                     limit?: number;
                     /** @description Continue after this session id (the last of the previous page) */
                     before?: string;
-                    /** @description Match the name or the first user message */
+                    /** @description Match the name, first user message, IM agent or place */
                     q?: string;
                 };
                 header?: never;
@@ -4255,7 +5184,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.sessionView"][];
                     };
                 };
-                /** @description limit is not a non-negative integer */
+                /** @description Invalid limit or origin */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -4273,7 +5202,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
-                /** @description before names no session of the caller */
+                /** @description before names no visible session in this origin */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -4305,7 +5234,7 @@ export interface paths {
             /** @description Session; name defaults to \ */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sessionCreateReq"];
+                    "application/json": components["schemas"]["handler.sessionCreateReq"];
                 };
             };
             responses: {
@@ -4463,7 +5392,7 @@ export interface paths {
             /** @description Fields to change */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sessionPatchReq"];
+                    "application/json": components["schemas"]["handler.sessionPatchReq"];
                 };
             };
             responses: {
@@ -4662,7 +5591,7 @@ export interface paths {
             /** @description {entry_id} */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.branchReq"];
+                    "application/json": components["schemas"]["handler.branchReq"];
                 };
             };
             responses: {
@@ -4997,7 +5926,7 @@ export interface paths {
                 path: {
                     /** @description Session ID */
                     id: string;
-                    /** @description Memory key */
+                    /** @description Relative memory path */
                     key: string;
                 };
                 cookie?: never;
@@ -5010,7 +5939,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["store.Memory"];
+                        "application/json": components["schemas"]["handler.MemoryFile"];
                     };
                 };
                 /** @description Not Found */
@@ -5114,7 +6043,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -5199,7 +6128,7 @@ export interface paths {
             /** @description Run input */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.createRunReq"];
+                    "application/json": components["schemas"]["handler.createRunReq"];
                 };
             };
             responses: {
@@ -5627,7 +6556,7 @@ export interface paths {
             /** @description Value to store */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.setSettingReq"];
+                    "application/json": components["schemas"]["handler.setSettingReq"];
                 };
             };
             responses: {
@@ -5729,7 +6658,7 @@ export interface paths {
             /** @description Repository or raw SKILL.md URL */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillImportReq"];
+                    "application/json": components["schemas"]["handler.skillImportReq"];
                 };
             };
             responses: {
@@ -5788,7 +6717,7 @@ export interface paths {
             /** @description Repo, target scope, and (promote, admin) whose group */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.repoScopeReq"];
+                    "application/json": components["schemas"]["handler.repoScopeReq"];
                 };
             };
             responses: {
@@ -5877,7 +6806,7 @@ export interface paths {
             /** @description SKILL.md content */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillReq"];
+                    "application/json": components["schemas"]["handler.skillReq"];
                 };
             };
             responses: {
@@ -5970,7 +6899,7 @@ export interface paths {
             /** @description SKILL.md content */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillReq"];
+                    "application/json": components["schemas"]["handler.skillReq"];
                 };
             };
             responses: {
@@ -6071,7 +7000,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -6132,7 +7061,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -6381,7 +7310,7 @@ export interface paths {
             /** @description Stop options */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.taskStopReq"];
+                    "application/json": components["schemas"]["handler.taskStopReq"];
                 };
             };
             responses: {
@@ -6484,7 +7413,7 @@ export interface paths {
             /** @description Trigger */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.triggerReq"];
+                    "application/json": components["schemas"]["handler.triggerReq"];
                 };
             };
             responses: {
@@ -6568,7 +7497,7 @@ export interface paths {
             /** @description Trigger */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.triggerReq"];
+                    "application/json": components["schemas"]["handler.triggerReq"];
                 };
             };
             responses: {
@@ -6664,7 +7593,7 @@ export interface paths {
             /** @description Optional payload */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.fireReq"];
+                    "application/json": components["schemas"]["handler.fireReq"];
                 };
             };
             responses: {
@@ -6772,6 +7701,462 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/triggers/im": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Slack schedules */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a Slack schedule */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMScheduleView"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a Slack schedule */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Replace a Slack schedule at the supplied version */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Schedule and current version */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMScheduleView"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMScheduleView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Cancel a pending follow-up or remove a recurring Slack schedule */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Current version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}/fire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a Slack schedule now */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Current version and request UUID */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMScheduleFire"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMScheduleRun"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/triggers/im/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a Slack schedule's runs */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Exclusive run ID from the same schedule */
+                    before?: string;
+                    /** @description Maximum runs to return */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Schedule ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMScheduleRun"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows": {
         parameters: {
             query?: never;
@@ -6824,7 +8209,7 @@ export interface paths {
             /** @description Workflow */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Workflow"];
+                    "application/json": components["schemas"]["store.Workflow"];
                 };
             };
             responses: {
@@ -6920,7 +8305,7 @@ export interface paths {
             /** @description Workflow */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Workflow"];
+                    "application/json": components["schemas"]["store.Workflow"];
                 };
             };
             responses: {
@@ -7024,7 +8409,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -7088,7 +8473,7 @@ export interface paths {
             /** @description Session and brief */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.runWorkflowReq"];
+                    "application/json": components["schemas"]["handler.runWorkflowReq"];
                 };
             };
             responses: {
@@ -7168,7 +8553,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -7260,7 +8645,7 @@ export interface paths {
             /** @description Name and sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.workspaceReq"];
+                    "application/json": components["schemas"]["handler.workspaceReq"];
                 };
             };
             responses: {
@@ -7359,7 +8744,7 @@ export interface paths {
             /** @description Name and environment */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.workspaceReq"];
+                    "application/json": components["schemas"]["handler.workspaceReq"];
                 };
             };
             responses: {
@@ -7664,7 +9049,7 @@ export interface paths {
             /** @description The session to note the rebuild on */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.rebuildReq"];
+                    "application/json": components["schemas"]["handler.rebuildReq"];
                 };
             };
             responses: {
@@ -7829,14 +9214,13 @@ export interface components {
              *     leaves it unset.
              */
             compact_threshold?: number;
+            /** @description Type is the entry type. Currently only "compaction" is supported. */
             type?: components["schemas"]["agents.ContextManagementType"];
         };
-        /**
-         * @description Type is the entry type. Currently only "compaction" is supported.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ContextManagementType": "compaction";
         "agents.Diagnostic": {
+            /** @description Code classifies the underlying error, when there was one. */
             code?: components["schemas"]["session.ErrorCode"];
             /** @description Details carries type-specific fields (attempt number, model name, …). */
             details?: {
@@ -7847,7 +9231,6 @@ export interface components {
             timestamp?: string;
             type?: components["schemas"]["session.DiagnosticType"];
         };
-        /** @description InputTokensDetails aggregates the input token detail fields. */
         "agents.InputTokensDetails": {
             /** @description CacheWriteTokens counts input tokens written to the prompt cache. */
             cache_write_tokens?: number;
@@ -7894,10 +9277,6 @@ export interface components {
             /** @description ToolName is the tool being called, or the handoff tool. */
             tool_name?: string;
         };
-        /**
-         * @description ModelSettings, when set, replaces the agent's configured settings — the
-         *     replay dialog seeds it from the traced request so edits take effect.
-         */
         "agents.ModelSettings": {
             /**
              * @description ContextManagement configures server-side context management for OpenAI
@@ -7920,56 +9299,51 @@ export interface components {
              *     runner never generates one.
              */
             prompt_cache_key?: string;
+            /** @description PromptCacheOptions configures prompt caching for OpenAI Responses API requests. */
             prompt_cache_options?: components["schemas"]["agents.PromptCacheOptions"];
+            /** @description PromptCacheRetention is "in_memory" or "24h". */
             prompt_cache_retention?: components["schemas"]["agents.PromptCacheRetention"];
+            /** @description Reasoning configures reasoning models. */
             reasoning?: components["schemas"]["agents.Reasoning"];
             /** @description ResponseInclude lists additional output data to include in the response. */
             response_include?: string[];
+            /** @description ServiceTier selects the processing tier: "auto", "default", "flex" or "priority". */
             service_tier?: components["schemas"]["agents.ServiceTier"];
             /** @description Store controls whether the provider stores the response for later retrieval. */
             store?: boolean;
             temperature?: number;
+            /** @description ToolChoice controls tool selection. Empty means unset. */
             tool_choice?: components["schemas"]["agents.ToolChoice"];
             /** @description TopLogprobs requests logprobs for the top N tokens. */
             top_logprobs?: number;
             top_p?: number;
+            /** @description Truncation is "auto" or "disabled". Empty means unset. */
             truncation?: components["schemas"]["agents.Truncation"];
+            /** @description Verbosity constrains response verbosity: "low", "medium" or "high". */
             verbosity?: components["schemas"]["agents.Verbosity"];
         };
-        /** @description OutputTokensDetails aggregates the output token detail fields. */
         "agents.OutputTokensDetails": {
             reasoning_tokens?: number;
         };
-        /**
-         * @description Mode is "implicit" (default) or "explicit". Empty leaves it unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.PromptCacheMode": "implicit" | "explicit";
-        /** @description PromptCacheOptions configures prompt caching for OpenAI Responses API requests. */
         "agents.PromptCacheOptions": {
+            /** @description Mode is "implicit" (default) or "explicit". Empty leaves it unset. */
             mode?: components["schemas"]["agents.PromptCacheMode"];
             /** @description TTL is the minimum cache-entry lifetime, e.g. "30m". Empty leaves it unset. */
             ttl?: string;
         };
-        /**
-         * @description PromptCacheRetention is "in_memory" or "24h".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.PromptCacheRetention": "in_memory" | "24h";
-        /** @description Reasoning configures reasoning models. */
         "agents.Reasoning": {
+            /** @description Effort is "minimal", "low", "medium" or "high". */
             effort?: components["schemas"]["agents.ReasoningEffort"];
+            /** @description Summary is "auto", "concise" or "detailed". */
             summary?: components["schemas"]["agents.ReasoningSummary"];
         };
-        /**
-         * @description Effort is "minimal", "low", "medium" or "high".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ReasoningEffort": "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-        /**
-         * @description Summary is "auto", "concise" or "detailed".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ReasoningSummary": "auto" | "concise" | "detailed";
         "agents.RequestUsage": {
             input_tokens?: number;
@@ -7978,27 +9352,20 @@ export interface components {
             output_tokens_details?: components["schemas"]["session.OutputTokensDetails"];
             total_tokens?: number;
         };
-        /**
-         * @description ServiceTier selects the processing tier: "auto", "default", "flex" or "priority".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ServiceTier": "auto" | "default" | "flex" | "priority";
-        /**
-         * @description ToolChoice controls tool selection. Empty means unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ToolChoice": "auto" | "required" | "none";
-        /**
-         * @description Truncation is "auto" or "disabled". Empty means unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.Truncation": "auto" | "disabled";
         "agents.Usage": {
             /** @description InputTokens is the total input tokens sent across all requests. */
             input_tokens?: number;
+            /** @description InputTokensDetails aggregates the input token detail fields. */
             input_tokens_details?: components["schemas"]["agents.InputTokensDetails"];
             /** @description OutputTokens is the total output tokens received across all requests. */
             output_tokens?: number;
+            /** @description OutputTokensDetails aggregates the output token detail fields. */
             output_tokens_details?: components["schemas"]["agents.OutputTokensDetails"];
             /** @description RequestUsageEntries preserves the per-request usage breakdown. */
             request_usage_entries?: components["schemas"]["agents.RequestUsage"][];
@@ -8007,10 +9374,7 @@ export interface components {
             /** @description TotalTokens is the total tokens sent and received across all requests. */
             total_tokens?: number;
         };
-        /**
-         * @description Verbosity constrains response verbosity: "low", "medium" or "high".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.Verbosity": "low" | "medium" | "high";
         "bridge.Fired": {
             agent?: string;
@@ -8035,9 +9399,12 @@ export interface components {
             task_id?: string;
         };
         "bridge.PendingCall": {
+            approval_id?: string;
             created_at?: string;
             /** @description ExpiresAt is when the wait ends unanswered; absent when approvals do not expire. */
             expires_at?: string;
+            /** @description IMScheduleAccountID identifies the Slack connection for an unpublished scheduled message. */
+            im_schedule_account_id?: string;
             /** @description Kind is "step" for a workflow step waiting to start, empty for a tool call. */
             kind?: string;
             run_id?: string;
@@ -8057,6 +9424,10 @@ export interface components {
             run_id?: string;
             session_id?: string;
             status?: components["schemas"]["bridge.RunStatus"];
+            /**
+             * @description Task is set for background task runs (SessionID is then the task's own
+             *     hidden session; Task carries the parent linkage).
+             */
             task?: components["schemas"]["bridge.TaskMeta"];
             workspace_id?: string;
         };
@@ -8083,10 +9454,6 @@ export interface components {
             summary?: string;
             task_id?: string;
         };
-        /**
-         * @description Task is set for background task runs (SessionID is then the task's own
-         *     hidden session; Task carries the parent linkage).
-         */
         "bridge.TaskMeta": {
             /**
              * @description Attempt is which run of the task this is (1 for the original); on
@@ -8119,6 +9486,164 @@ export interface components {
         };
         "handler.ErrorResponse": {
             error?: components["schemas"]["protocol.APIError"];
+        };
+        "handler.IMAccount": {
+            /**
+             * @description Access defaults to listed. An empty member list then grants nobody access.
+             * @enum {string}
+             */
+            access?: "listed" | "members";
+            agent_config_id?: string;
+            allow_scheduled_peers?: boolean;
+            app_id?: string;
+            /** @description AppToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
+            app_token?: string;
+            approvers?: string[];
+            awaiting?: number;
+            bot_id?: string;
+            /** @description BotToken is masked when configured. Send the mask to retain it or an empty string to clear it. */
+            bot_token?: string;
+            bot_user_id?: string;
+            can_read_files?: boolean;
+            can_upload?: boolean;
+            /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
+            channels?: string[];
+            /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
+            concurrency?: number;
+            description?: string;
+            /** @description DMApprover receives approval notices for other members' private requests. Empty disables them. */
+            dm_approver?: string;
+            enabled?: boolean;
+            error?: string;
+            file_replies?: boolean;
+            id?: string;
+            image_model?: string;
+            image_provider?: string;
+            image_reading?: boolean;
+            instructions?: string;
+            mcp_servers?: string[];
+            members?: string[];
+            name?: string;
+            owned?: boolean;
+            owner_id?: string;
+            peers?: string[];
+            queued?: number;
+            /** @enum {string} */
+            status?: "disabled" | "connecting" | "connected" | "error";
+            /** @description TaskAgents and TaskWorkflows are explicit allowlists, empty by default. */
+            task_agents?: string[];
+            task_commands?: boolean;
+            task_workflows?: string[];
+            team_id?: string;
+            uncertain?: number;
+            /** @description Verified is set only after both tokens have proved the same installation. */
+            verified?: boolean;
+            verify_image_model?: boolean;
+            /** @description Version is required when updating or deleting a saved account. */
+            version?: number;
+            vision_verified?: boolean;
+            workspace_id?: string;
+        };
+        "handler.IMHistory": {
+            conversation?: components["schemas"]["store.IMConversation"];
+            deliveries?: components["schemas"]["store.IMOutbound"][];
+            place?: components["schemas"]["store.IMPlace"];
+            runs?: components["schemas"]["store.IMRun"][];
+        };
+        "handler.IMOverview": {
+            accounts?: components["schemas"]["handler.IMAccount"][];
+            awaiting?: number;
+            disconnected?: number;
+            /** @description Encrypted reports whether a storage key protects new credentials. */
+            encrypted?: boolean;
+            uncertain?: number;
+        };
+        "handler.IMResolution": {
+            /** @enum {string} */
+            action?: "retry" | "posted" | "abandon";
+            /** @description PostedTS is the verified Slack message timestamp, required for posted. */
+            posted_ts?: string;
+            /** @description Version is the delivery version shown to the operator. */
+            version?: number;
+        };
+        "handler.IMScheduleFire": {
+            request_id?: string;
+            version?: number;
+        };
+        "handler.IMScheduleView": {
+            account_id?: string;
+            allow_relay?: boolean;
+            brief?: string;
+            channel_id?: string;
+            created_at?: string;
+            deadline?: string;
+            dm?: boolean;
+            enabled?: boolean;
+            id?: string;
+            last_run_at?: string;
+            last_run_reason?: string;
+            /** @description Latest execution in history, including manual runs. List only. */
+            last_run_status?: string;
+            last_tick_at?: string;
+            name?: string;
+            next_fire_at?: string;
+            owner_id?: string;
+            request_id?: string;
+            /** @description Only follow-ups have an absolute time and an existing thread. */
+            run_at?: string;
+            schedule?: string;
+            session_gen?: string;
+            session_id?: string;
+            silent?: boolean;
+            target_name?: string;
+            thread_ts?: string;
+            time_zone?: string;
+            updated_at?: string;
+            user_id?: string;
+            version?: number;
+        };
+        "handler.MemoryFile": {
+            content?: string;
+            created_at?: string;
+            id?: string;
+            /** @description Key is unique within the scope; a session memory's key is path-like. */
+            key?: string;
+            metadata?: string;
+            /**
+             * @description OwnerID is the user who wrote it: the caller, or the session's owner when
+             *     the model did.
+             */
+            owner_id?: string;
+            scope_id?: string;
+            /**
+             * @description ScopeKind is global, user, agent or session; ScopeID names the user,
+             *     agent or session, empty for global.
+             */
+            scope_kind?: string;
+            updated_at?: string;
+            version?: string;
+            /** @description WrittenBy is user or model. */
+            written_by?: string;
+        };
+        "handler.MemoryPage": {
+            can_delete?: boolean;
+            can_write?: boolean;
+            files?: components["schemas"]["handler.SessionMemoryInfo"][];
+            /** @description Next is the after cursor for the next page, absent on the last page. */
+            next?: string;
+        };
+        "handler.MemoryScope": {
+            account_id?: string;
+            account_name?: string;
+            agent_scope?: string;
+            avatar?: string;
+            can_delete?: boolean;
+            can_write?: boolean;
+            channel_id?: string;
+            dm?: boolean;
+            name?: string;
+            scope_id?: string;
+            scope_kind?: string;
         };
         "handler.ServerInfo": {
             /**
@@ -8162,6 +9687,7 @@ export interface components {
             id?: string;
             key?: string;
             updated_at?: string;
+            version?: string;
             written_by?: string;
         };
         "handler.SetOwnerRequest": {
@@ -8272,6 +9798,8 @@ export interface components {
             redirect_url?: string;
         };
         "handler.createRunReq": {
+            /** @description AbandonRunID confirms replacing exactly this thread's paused run. */
+            abandon_run_id?: string;
             agent_config_id?: string;
             /**
              * @description AttachmentIDs name previously uploaded images (POST /attachments) to
@@ -8279,6 +9807,9 @@ export interface components {
              */
             attachment_ids?: string[];
             input?: string;
+            input_id?: string;
+            /** @description Intent must be local for a workbench turn on a Slack thread. */
+            intent?: string;
             /**
              * @description Plan asks the session to start this run in the planning phase (true) or
              *     out of it (false); absent leaves the phase as it stands.
@@ -8298,8 +9829,23 @@ export interface components {
         "handler.fireReq": {
             payload?: string;
         };
+        "handler.imManifestRequest": {
+            description?: string;
+            file_replies?: boolean;
+            image_reading?: boolean;
+            name?: string;
+        };
+        "handler.imSessionSource": {
+            agent?: string;
+            dm?: boolean;
+            place?: string;
+            scheduled?: boolean;
+        };
         "handler.injectReq": {
             input?: string;
+            input_id?: string;
+            /** @description Intent is local for a workbench run or slack to steer a public reply. */
+            intent?: string;
             /** @description Queue is steer, next_turn or follow_up. */
             queue?: string;
         };
@@ -8349,6 +9895,11 @@ export interface components {
             scope?: string;
         };
         "handler.mcpToolInfo": {
+            /**
+             * @description BlockedInIM identifies tools excluded by the Slack tool policy even
+             *     when the team server is explicitly granted to an IM agent.
+             */
+            blocked_in_im?: boolean;
             description?: string;
             /**
              * @description Name is the tool as an agent sees it: the server's prefix and the tool's
@@ -8366,17 +9917,27 @@ export interface components {
              */
             read_only_hint?: boolean;
         };
+        "handler.memoryDeleteReq": {
+            /** @description Expected must enumerate every file under Key at its confirmed version. */
+            expected?: components["schemas"]["memory.Version"][];
+            /** @description Key is a directory ending in /. A chat owner may use / to clear the entire place. */
+            key?: string;
+            scope_id?: string;
+            scope_kind?: string;
+        };
         "handler.memoryReq": {
             content?: string;
-            /** @description Key is unique within the scope; path-like, at most 200 characters. */
+            /** @description CreateOnly refuses an existing key on POST. */
+            create_only?: boolean;
+            /** @description Key is a relative path of at most 200 characters. */
             key?: string;
             metadata?: string;
+            /** @description ScopeID names the agent or session. Omit it for global or the caller's own memory. */
             scope_id?: string;
-            /**
-             * @description ScopeKind is global, user, agent or session; ScopeID the agent or session
-             *     id, empty for global, and for user the caller's own id or empty.
-             */
+            /** @description ScopeKind is global, user, agent, chat or session. */
             scope_kind?: string;
+            /** @description Version pins the current file, required for a rename. */
+            version?: string;
         };
         "handler.playgroundReq": {
             /** @description AgentConfigID selects whose provider credentials and default model to use. */
@@ -8385,7 +9946,15 @@ export interface components {
             input_items?: number[][];
             /** @description Model optionally overrides the agent's model. */
             model?: string;
+            /**
+             * @description ModelSettings, when set, replaces the agent's configured settings — the
+             *     replay dialog seeds it from the traced request so edits take effect.
+             */
             model_settings?: components["schemas"]["agents.ModelSettings"];
+            /**
+             * @description OutputSchema requests structured output, echoed from the traced
+             *     generation so a structured call replays as one.
+             */
             output_schema?: components["schemas"]["handler.playgroundSchema"];
             /**
              * @description Stream selects the SSE response: `delta`/`reasoning` text events as they
@@ -8407,10 +9976,6 @@ export interface components {
             ttft_ms?: number;
             usage?: components["schemas"]["agents.Usage"];
         };
-        /**
-         * @description OutputSchema requests structured output, echoed from the traced
-         *     generation so a structured call replays as one.
-         */
         "handler.playgroundSchema": {
             name?: string;
             schema?: {
@@ -8522,9 +10087,14 @@ export interface components {
         "handler.sessionDetail": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
+            im_source?: components["schemas"]["handler.imSessionSource"];
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.
@@ -8533,6 +10103,8 @@ export interface components {
             name?: string;
             /** @description OldestPendingAt is when the longest-waiting decision was asked for. */
             oldest_pending_at?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.
@@ -8564,9 +10136,14 @@ export interface components {
         "handler.sessionView": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
+            im_source?: components["schemas"]["handler.imSessionSource"];
             /**
              * @description LiveRunID is the session's own executing run; a run paused for approval
              *     is not live.
@@ -8575,6 +10152,8 @@ export interface components {
             name?: string;
             /** @description OldestPendingAt is when the longest-waiting decision was asked for. */
             oldest_pending_at?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.
@@ -8694,6 +10273,10 @@ export interface components {
             /** @description SandboxID is what the workspace runs on — the machine and the image. */
             sandbox_id: string;
         };
+        "memory.Version": {
+            key?: string;
+            version?: string;
+        };
         "protocol.APIError": {
             code?: string;
             message?: string;
@@ -8752,18 +10335,13 @@ export interface components {
         };
         /** @enum {string} */
         "session.DiagnosticType": "model_retry" | "model_fallback" | "stream_error" | "tool_panic" | "tool_timeout" | "compaction_failed" | "response_truncated" | "context_overflow" | "context_reset_ignored" | "tool_loop";
-        /**
-         * @description Code classifies the underlying error, when there was one.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "session.ErrorCode": "unknown" | "max_turns_exceeded" | "model_behavior" | "model_refusal" | "user_error" | "tool_timeout" | "tool_loop" | "tool_panic" | "guardrail_tripwire" | "sandbox_exec" | "mcp";
-        /** @description InputTokensDetails aggregates the input token detail fields. */
         "session.InputTokensDetails": {
             /** @description CacheWriteTokens counts input tokens written to the prompt cache. */
             cache_write_tokens?: number;
             cached_tokens?: number;
         };
-        /** @description OutputTokensDetails aggregates the output token detail fields. */
         "session.OutputTokensDetails": {
             reasoning_tokens?: number;
         };
@@ -8792,6 +10370,10 @@ export interface components {
              *     ("/avatars/<name>.svg"); empty renders an initial.
              */
             avatar?: string;
+            /**
+             * @description The run-level settings, one JSON column per category
+             *     (agent_config_groups.go); each a nested object in the API.
+             */
             behavior?: components["schemas"]["store.BehaviorGroup"];
             compaction?: components["schemas"]["store.CompactionGroup"];
             /**
@@ -8867,10 +10449,6 @@ export interface components {
             id?: string;
             resource?: string;
         };
-        /**
-         * @description The run-level settings, one JSON column per category
-         *     (agent_config_groups.go); each a nested object in the API.
-         */
         "store.BehaviorGroup": {
             /**
              * @description BackgroundCommands lets exec_command run a command in the background,
@@ -8940,10 +10518,6 @@ export interface components {
             compaction_threshold_tokens?: number;
             compaction_window?: number;
         };
-        /**
-         * @description Compaction is present on a checkpoint: what the pass folded away, so a
-         *     reader can collapse those entries under it and offer them back.
-         */
         "store.CompactionInfo": {
             /**
              * @description ExcludedIDs are the entries this checkpoint folded away — still in the
@@ -8996,6 +10570,10 @@ export interface components {
             input_tokens?: number;
             model?: string;
             output_tokens?: number;
+            /**
+             * @description Prompt is what the last build put in front of the conversation; absent
+             *     until a run has built once.
+             */
             prompt?: components["schemas"]["store.PromptProfile"];
             /**
              * @description SessionInputTokens and SessionOutputTokens total every model call on the
@@ -9015,6 +10593,10 @@ export interface components {
              */
             attachments?: components["schemas"]["store.EntryAttachment"][];
             compacted?: boolean;
+            /**
+             * @description Compaction is present on a checkpoint: what the pass folded away, so a
+             *     reader can collapse those entries under it and offer them back.
+             */
             compaction?: components["schemas"]["store.CompactionInfo"];
             /** @description Content is the readable text, for a renderer that wants one string. */
             content?: string;
@@ -9082,6 +10664,127 @@ export interface components {
             guardrails?: string;
             output_schema?: string;
         };
+        "store.IMConversation": {
+            gap?: boolean;
+            id?: string;
+            place_id?: string;
+            seen_ts?: string;
+            session_gen?: string;
+            session_id?: string;
+            thread_ts?: string;
+        };
+        "store.IMFileDelivery": {
+            id?: string;
+            name?: string;
+            reason?: string;
+            size?: number;
+            stage?: string;
+        };
+        "store.IMInjection": {
+            id?: string;
+            initiator?: string;
+            input?: string;
+            input_id?: string;
+            original?: string;
+            queue?: string;
+        };
+        "store.IMOutbound": {
+            account_id?: string;
+            attempts?: number;
+            channel_id?: string;
+            created_at?: string;
+            dm?: boolean;
+            error?: string;
+            /** @description Only the first fragment carries the file transfer or fallback record. */
+            file?: components["schemas"]["store.IMFileDelivery"];
+            generation?: string;
+            id?: string;
+            inbound_id?: string;
+            kind?: string;
+            part?: number;
+            parts?: number;
+            pause?: number;
+            posted_ts?: string;
+            retry_at?: string;
+            root?: boolean;
+            run_id?: string;
+            /** @description Approval is written alongside this post, never exposed in delivery history. */
+            schedule_run_id?: string;
+            session_id?: string;
+            status?: string;
+            /** @description Cached place name for account deliveries. Fall back to channel_id when absent. */
+            target_name?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            version?: number;
+        };
+        "store.IMPlace": {
+            account_id?: string;
+            channel_id?: string;
+            dm?: boolean;
+            id?: string;
+            name?: string;
+            user_id?: string;
+        };
+        "store.IMRun": {
+            account_id?: string;
+            agent_config_id?: string;
+            allow_relay?: boolean;
+            channel_id?: string;
+            created_at?: string;
+            destination?: string;
+            generation?: string;
+            id?: string;
+            image_status?: string;
+            inbound_id?: string;
+            initiator?: string;
+            injections?: components["schemas"]["store.IMInjection"][];
+            input?: string;
+            input_id?: string;
+            original?: string;
+            parent_id?: string;
+            pause?: number;
+            place_id?: string;
+            proactive?: boolean;
+            schedule_run_id?: string;
+            sender_id?: string;
+            session_gen?: string;
+            session_id?: string;
+            source?: string;
+            status?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            version?: number;
+        };
+        "store.IMScheduleRun": {
+            account_id?: string;
+            allow_relay?: boolean;
+            brief?: string;
+            channel_id?: string;
+            created_at?: string;
+            deadline?: string;
+            dm?: boolean;
+            due_at?: string;
+            fire_key?: string;
+            first_post_id?: string;
+            id?: string;
+            manual?: boolean;
+            name?: string;
+            owner_id?: string;
+            reason?: string;
+            run_id?: string;
+            schedule_id?: string;
+            schedule_version?: number;
+            session_gen?: string;
+            session_id?: string;
+            silent?: boolean;
+            status?: string;
+            target_name?: string;
+            thread_ts?: string;
+            updated_at?: string;
+            user_id?: string;
+            version?: number;
+        };
         "store.Memory": {
             content?: string;
             created_at?: string;
@@ -9115,10 +10818,7 @@ export interface components {
              *     write waits for the user's approval.
              */
             memory_agent_write?: boolean;
-            /**
-             * @description Tools gives the agent's chat runs memory_list / read / search / write /
-             *     append over the session's memory.
-             */
+            /** @description Tools enables path-based memory tools and index-only injection on chat runs. */
             memory_tools?: boolean;
             /**
              * @description UserWrite lets the model propose the memory of the person it works
@@ -9126,19 +10826,23 @@ export interface components {
              */
             memory_user_write?: boolean;
         };
-        /**
-         * @description Prompt is what the last build put in front of the conversation; absent
-         *     until a run has built once.
-         */
+        "store.MemoryLayer": {
+            chars?: number;
+            indexed?: boolean;
+            omitted?: number;
+            scope?: string;
+        };
         "store.PromptProfile": {
             /** @description BackgroundChars is the suffix a background run is given; 0 on a chat run. */
             background_chars?: number;
             /** @description ContextGuidanceChars is the memory and reset guidance the build appended. */
             context_guidance_chars?: number;
             global_prompt_chars?: number;
+            im_chars?: number;
             /** @description The instruction layers, in the order WrapInstructions composed them. */
             instructions_chars?: number;
             memory_chars?: number;
+            memory_layers?: components["schemas"]["store.MemoryLayer"][];
             /**
              * @description PlanPreambleChars is the plan-mode preamble, sent only while the session
              *     is planning.
@@ -9198,6 +10902,10 @@ export interface components {
              *     carries the one it expects.
              */
             revision?: number;
+            /**
+             * @description Supports is the type's capability row (SandboxSupports), derived per
+             *     response and never stored.
+             */
             supports?: components["schemas"]["store.SandboxSupports"];
             /**
              * @description Type is the backend, one of SandboxTypes; frozen while workspaces live on
@@ -9206,10 +10914,6 @@ export interface components {
             type?: string;
             updated_at?: string;
         };
-        /**
-         * @description Supports is the type's capability row (SandboxSupports), derived per
-         *     response and never stored.
-         */
         "store.SandboxSupports": {
             /**
              * @description PublicHost: every port inside the sandbox is public at <port>-<sandbox
@@ -9222,10 +10926,16 @@ export interface components {
         "store.Session": {
             agent_config_id?: string;
             created_at?: string;
+            derived_from?: string;
             /** @description Hidden marks a background task's transcript session; listings leave it out. */
             hidden?: boolean;
             id?: string;
+            im_account_id?: string;
+            im_kind?: string;
+            im_place_id?: string;
             name?: string;
+            /** @description Origin remains im even after deleting the account. A detached session is read-only. */
+            origin?: string;
             /**
              * @description OwnerID is the user the conversation belongs to; a task's hidden session
              *     inherits its parent's.
@@ -9247,6 +10957,8 @@ export interface components {
         "store.SessionGroup": {
             /** @description HistoryLimit caps how many recent session items each turn loads (0 = all). */
             history_limit?: number;
+            /** @description SessionTools enables reading visible history and starting local derived sessions. */
+            session_tools?: boolean;
         };
         "store.Skill": {
             /**
@@ -9278,10 +10990,6 @@ export interface components {
             source_sha?: string;
             updated_at?: string;
         };
-        /**
-         * @description Gate makes the step a check whose final output picks the edge (StepGate);
-         *     nil lets the run's outcome decide.
-         */
         "store.StepGate": {
             fail?: string;
             pass?: string;
@@ -9397,6 +11105,7 @@ export interface components {
             updated_at?: string;
         };
         "store.Workflow": {
+            /** @description Budget bounds every execution of this workflow (zero fields = no bound). */
             budget?: components["schemas"]["store.WorkflowBudget"];
             created_at?: string;
             /**
@@ -9412,7 +11121,6 @@ export interface components {
             steps?: components["schemas"]["store.WorkflowStep"][];
             updated_at?: string;
         };
-        /** @description Budget bounds every execution of this workflow (zero fields = no bound). */
         "store.WorkflowBudget": {
             /** @description MaxLaps bounds how many times one execution may take the same backward edge. */
             max_laps?: number;
@@ -9425,6 +11133,10 @@ export interface components {
             agent_config_id?: string;
             /** @description CompactBefore folds the conversation into a summary before this step runs. */
             compact_before?: boolean;
+            /**
+             * @description Gate makes the step a check whose final output picks the edge (StepGate);
+             *     nil lets the run's outcome decide.
+             */
             gate?: components["schemas"]["store.StepGate"];
             /**
              * @description ID is stable across edits of the definition; an execution in flight and a

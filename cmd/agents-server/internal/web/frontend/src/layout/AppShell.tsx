@@ -1,7 +1,6 @@
 import { type ReactNode, useCallback, useRef } from 'react';
-import { ActionList, ActionMenu, IconButton, useOnEscapePress } from '@primer/react';
-import { DeviceDesktopIcon, MoonIcon, SidebarExpandIcon, SunIcon, ThreeBarsIcon } from '@primer/octicons-react';
-import { useTheme, type ThemePreference } from '@/theme/ThemeProvider';
+import { IconButton, useOnEscapePress } from '@primer/react';
+import { SearchIcon, SidebarExpandIcon, ThreeBarsIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -14,34 +13,18 @@ const PANE_DEFAULT = 300;
 const RAIL_WIDTH = 48;
 
 interface AppShellProps {
+  mobileTitle: string;
   onSettingsOpen: () => void;
   sidebarPane: ReactNode;
-  // The sidebar actions the rail keeps: Workflows and New (invariant 68).
+  onSidebarSearch: () => void;
   railActions: ReactNode;
+  imEntry?: ReactNode;
   sidebarOpen: boolean;
   onSidebarToggle: (open: boolean) => void;
   children: ReactNode;
 }
 
-export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
-  const { theme, preference, setPreference } = useTheme();
-  // Light, dark, or the system's: one menu behind the current theme's icon.
-  const themeMenu = (size?: 'small') => (
-    <ActionMenu>
-      <ActionMenu.Anchor>
-        <IconButton icon={preference === 'system' ? DeviceDesktopIcon : theme === 'day' ? SunIcon : MoonIcon} variant="invisible" size={size} aria-label="Theme" />
-      </ActionMenu.Anchor>
-      <ActionMenu.Overlay>
-        <ActionList selectionVariant="single">
-          {(['light', 'dark', 'system'] as ThemePreference[]).map(p => (
-            <ActionList.Item key={p} selected={preference === p} onSelect={() => setPreference(p)}>
-              {p === 'light' ? 'Light' : p === 'dark' ? 'Dark' : 'System'}
-            </ActionList.Item>
-          ))}
-        </ActionList>
-      </ActionMenu.Overlay>
-    </ActionMenu>
-  );
+export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSearch, railActions, imEntry, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
   const narrow = useNarrow();
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   // The drawer is a CSS shift with no dialog behind it, so Escape is wired here
@@ -65,8 +48,9 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
       {narrow && (
         <header className="mobile-header">
           <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar" onClick={() => onSidebarToggle(true)} />
+          <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
-            {themeMenu()}
+            {imEntry}
             <UserMenu onSettingsOpen={onSettingsOpen} compact align="end" />
           </div>
         </header>
@@ -75,7 +59,8 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
       {narrow && <div className="sidebar-backdrop" role="presentation" onClick={closeSidebar} />}
 
       <div className="app-body">
-        <div className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')} style={narrow ? undefined : { width: paneWidth }}>
+        <div className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')}
+          inert={narrow && !sidebarOpen} style={narrow ? undefined : { width: paneWidth }}>
           <div className="sidebar-clip">
             {/* Stays mounted under the rail, so expanding shows the list and
                 its search as they were. */}
@@ -83,18 +68,23 @@ export function AppShell({ onSettingsOpen, sidebarPane, railActions, sidebarOpen
               <div className="sidebar-body">
                 {sidebarPane}
               </div>
-              {!narrow && (
+              {!narrow && !rail && (
                 <div className="sidebar-footer">
                   <UserMenu onSettingsOpen={onSettingsOpen} />
-                  {themeMenu('small')}
+                  {imEntry}
                 </div>
               )}
             </div>
             {rail && (
               <div className="sidebar-rail">
                 <IconButton icon={SidebarExpandIcon} variant="invisible" aria-label="Expand sidebar" onClick={expand} />
+                <IconButton icon={SearchIcon} variant="invisible" aria-label="Search" onClick={() => {
+                  expand();
+                  requestAnimationFrame(onSidebarSearch);
+                }} />
                 {railActions}
                 <div className="sidebar-rail-foot">
+                  {imEntry}
                   <UserMenu onSettingsOpen={onSettingsOpen} compact />
                 </div>
               </div>

@@ -1,0 +1,94 @@
+.agent-add-field {
+  margin-top: calc(-1 * var(--base-size-8));
+  font-size: var(--base-text-size-xs);
+}
+
+.agent-add-field button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.agent-json > summary {
+  color: var(--fgColor-accent);
+  font-size: var(--base-text-size-xs);
+  cursor: pointer;
+}
+
+.agent-json[open] > summary { margin-bottom: var(--base-size-8); }
+
+/* One border per main group. Inside it, related switches share plain rows. */
+.agent-form .settings-group-body {
+  padding-block: var(--base-size-8);
+}
+
+.agent-form .settings-group-body .toggle-row {
+  padding: var(--base-size-8) 0;
+  border: 0;
+  background: transparent;
+}
+
+.agent-capabilities > .toggle-row + .toggle-row,
+.agent-option-section {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.agent-option-section > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding-block: var(--base-size-12);
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-semibold);
+  list-style: none;
+  cursor: pointer;
+}
+
+.agent-option-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-option-section > summary:hover {
+  color: var(--fgColor-accent);
+}
+
+.agent-option-section > summary svg {
+  flex-shrink: 0;
+  color: var(--fgColor-muted);
+}
+
+.agent-option-section[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.agent-option-summary {
+  margin-left: auto;
+  color: var(--fgColor-muted);
+  text-align: right;
+  font-weight: var(--base-text-weight-normal);
+  font-size: var(--base-text-size-xs);
+}
+
+.agent-option-section > .form-group {
+  margin: 0 0 var(--base-size-12);
+}
+
+.agent-option-section > .form-group > * + * {
+  margin-top: var(--base-size-12);
+}
+
+.agent-option-section > .form-group > .toggle-row + .toggle-row {
+  margin-top: 0;
+}
+
+@media (max-width: 479px) {
+  .agent-option-section > summary {
+    flex-wrap: wrap;
+    row-gap: var(--base-size-4);
+  }
+  .agent-option-summary {
+    flex-basis: 100%;
+    padding-left: calc(14px + var(--base-size-8));
+    text-align: left;
+  }
+}

@@ -95,7 +95,10 @@ against graduates into §1.2 above.
   fires once per instance; the OAuth pending-login
   and exchange maps, the MCP OAuth callback channel, refresh-token dedup, the
   sandbox instance cache and terminal fences, exec_command trust, and the
-  rate budgets are all in-memory maps. Already shared through the database:
+  rate budgets are all in-memory maps. The Slack sockets, member caches,
+  per-thread status, queue wakeups and send workers also live in one
+  process. A second startup could classify live sends as interrupted.
+  Already shared through the database:
   pending approvals, wake-up debts (a trigger's waiting deliveries and the
   webhook replay guard among them), auth tokens, the audit log, ownership.
   The direction chosen: shard by user (sticky load-balancing on the user

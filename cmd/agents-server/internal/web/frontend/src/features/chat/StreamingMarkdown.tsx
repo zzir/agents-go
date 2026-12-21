@@ -1,16 +1,23 @@
 import { useLayoutEffect, useRef } from 'react';
 import morphdom from 'morphdom';
-import { renderMarkdownLite } from '@/lib/markdown';
+import { displayMarkdownText, renderMarkdownLite } from '@/lib/markdown';
 
 // The live streaming block: deltas are morphdom-patched into the existing DOM
 // so a selection survives the stream — invariant 18. React never renders
 // children into this div; the blinking cursor is CSS (chat.css .streaming).
-export function StreamingMarkdown({ text }: { text: string }) {
+export function StreamingMarkdown({ text, displayText }: { text: string; displayText?: (text: string) => string }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    morphdom(el, `<div>${renderMarkdownLite(text)}</div>`, {
+    const html = renderMarkdownLite(text);
+    let next: string | HTMLElement = `<div>${html}</div>`;
+    if (displayText) {
+      next = document.createElement('div');
+      next.innerHTML = html;
+      displayMarkdownText(next, displayText);
+    }
+    morphdom(el, next, {
       childrenOnly: true,
       onBeforeElUpdated: (from, to) => {
         if (from.isEqualNode(to)) return false;
@@ -29,6 +36,6 @@ export function StreamingMarkdown({ text }: { text: string }) {
         return true;
       },
     });
-  }, [text]);
+  }, [text, displayText]);
   return <div ref={ref} className="turn-text markdown-body streaming" />;
 }

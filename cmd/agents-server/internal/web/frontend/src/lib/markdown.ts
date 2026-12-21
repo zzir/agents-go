@@ -34,6 +34,28 @@ export function renderMarkdownLite(text: string): string {
   return DOMPurify.sanitize(renderLiteCore(text), SANITIZE_OPTS);
 }
 
+// Apply conversation-specific labels after sanitization. Names stay text,
+// never Markdown, HTML, link destinations or part of the shared HTML cache.
+export function displayMarkdownText(root: HTMLElement, display: (text: string) => string) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const originals = new Map<Text, string>();
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!/[:@]/.test(node.data) || node.parentElement?.closest('pre, code, a, button, .katex, math, svg')) continue;
+    originals.set(node, node.data);
+  }
+  // A new lookup may resolve previously unknown IDs. Always start from the
+  // original, but leave equal text alone: even an identical write loses a selection.
+  function update(lookup?: (text: string) => string) {
+    for (const [node, text] of originals) {
+      const next = lookup ? lookup(text) : text;
+      if (node.data !== next) node.data = next;
+    }
+  }
+  update(display);
+  return update;
+}
+
 let worker: Worker | null = null;
 let workerBroken = false;
 let seq = 0;

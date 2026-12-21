@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import { Button, TextInput, Textarea, Label, CounterLabel, Select, IconButton, Stack, Dialog } from '@primer/react';
-import { FormActions } from '@/components/FormActions';
+import { useEffect, useState } from 'react';
+import { ActionList, Button, PageHeader, TextInput, Textarea, Select, Stack, Dialog } from '@primer/react';
+import { HubPages } from '@/components/HubPages';
+import { UnsavedContext } from '@/lib/unsaved';
+import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { Paged } from '@/components/Paged';
-import { Blankslate } from '@primer/react/experimental';
+import { HubEmpty } from '@/components/HubEmpty';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
-import { ChevronUpIcon, ChevronDownIcon, TrashIcon, PlayIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
+import { PlusIcon, PlayIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, useCrud, usePage } from '@/lib/hooks';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
@@ -14,256 +16,24 @@ import { useMe } from '@/lib/me';
 import { RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { fc } from '@/lib/form';
 import { nameOf } from '@/lib/named';
-import { AgentPicker } from '@/components/AgentPicker';
-import { BADGE } from '@/lib/badges';
+import { TEMPLATES, WorkflowForm, type WorkflowFormData, type AgentRef } from './WorkflowForm';
 import { toast } from '@/lib/toast';
-import { numberDraft, parseOptionalPositive } from '@/lib/numericField';
-import { EdgeGraph, END, stepLabel, type Workflow, type WorkflowBudget, type WorkflowStep } from '@/features/workflows/graph';
+import { EdgeGraph, type Workflow, type WorkflowStep } from './graph';
 import { Disclosure } from '@/components/Disclosure';
 import { TriggersDialog } from '@/features/workflows/TriggersDialog';
 import { NEW_SESSION, SessionPicker, withPickedSession } from '@/features/sessions/SessionPicker';
 import { workspaceLabel, type Workspace, type SandboxLite } from '@/lib/binding';
-import '@/features/chat/workflow.css';
 import './workflow-panel.css';
 import './hub.css';
-
-interface AgentRef {
-  id: string;
-  name: string;
-  avatar?: string;
-}
-
-interface WorkflowFormData {
-  name: string;
-  description: string;
-  steps: WorkflowStep[];
-  budget: WorkflowBudget;
-}
-
-// The budget fields: key, unit, hint, and what the blank box means.
-const BUDGET_FIELDS = [
-  ['max_steps', 'steps', 'Step launches, retries included (at most 50)', '50'],
-  ['max_tokens', 'tokens', 'Input + output of every model call', '∞'],
-  ['max_minutes', 'minutes', 'Step run time; waiting for you costs nothing', '∞'],
-  ['max_laps', 'laps', 'Times one run may take the same backward edge (verify → exec) — a loop that keeps returning is stopped', '3'],
-] as const;
-type BudgetKey = typeof BUDGET_FIELDS[number][0];
-
-// A step carries an id from the moment it is added: the edge pickers name steps
-// by id, and a step with none cannot be pointed at until after a save.
-const newStepId = () =>
-  (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
-
-const emptyStep = (over: Partial<WorkflowStep> = {}): WorkflowStep => ({ id: newStepId(), name: '', agent_config_id: '', prompt: '', ...over });
-
-// Starting points for the two shapes a sequence usually takes. Agents are left
-// for the author to pick — a template cannot know which exist.
-const TEMPLATES: { key: string; label: string; form: () => WorkflowFormData }[] = [
-  {
-    key: 'plan-exec-verify', label: 'plan → exec → verify',
-    form: () => {
-      const plan = emptyStep({ name: 'plan', prompt: 'Read the brief and the codebase. Write a short plan: the files to change and how, the tests to add. Do not change anything yet.' });
-      const exec = emptyStep({ name: 'exec', prompt: 'Carry out the plan above. Make the changes and add the tests.' });
-      const verify = emptyStep({ name: 'verify', prompt: 'Run the tests and review the diff against the plan. Report what passes and what does not.', gate: {}, on_success: END, on_failure: exec.id });
-      return { name: 'build', description: 'Implement a feature end to end, with tests', steps: [plan, exec, verify], budget: {} };
-    },
-  },
-  {
-    key: 'review-fix', label: 'review → fix loop',
-    form: () => {
-      const review = emptyStep({ name: 'review', prompt: 'Review the changes in the working directory for correctness and style. List concrete problems, or say there are none.', gate: {} });
-      const fix = emptyStep({ name: 'fix', prompt: 'Fix every problem the review listed.', on_success: review.id });
-      review.on_success = END;
-      review.on_failure = fix.id;
-      return { name: 'review', description: 'Review the current changes and fix what the review finds', steps: [review, fix], budget: {} };
-    },
-  },
-];
-
-
-interface WorkflowFormProps {
-  initial?: WorkflowFormData | null;
-  onSave: (form: WorkflowFormData) => void;
-  onCancel?: (() => void) | null;
-  onDelete?: (() => void) | null;
-  saving?: boolean;
-  agents: AgentRef[] | null;
-}
-
-function WorkflowForm({ initial, onSave, onCancel, onDelete, saving, agents }: WorkflowFormProps) {
-  const [form, setForm] = useState<WorkflowFormData>(
-    initial || { name: '', description: '', steps: [emptyStep()], budget: {} },
-  );
-  // The budget boxes hold strings while editing (invariant 80).
-  const [budgetDraft, setBudgetDraft] = useState<Record<BudgetKey, string>>(() =>
-    Object.fromEntries(BUDGET_FIELDS.map(([key]) => [key, numberDraft(initial?.budget?.[key])])) as Record<BudgetKey, string>);
-  const save = () => {
-    const budget: WorkflowBudget = {};
-    for (const [key, unit] of BUDGET_FIELDS) {
-      try { budget[key] = parseOptionalPositive(budgetDraft[key], 'Max ' + unit); }
-      catch (e) { toast.error((e as Error).message); return; }
-    }
-    onSave({ ...form, budget });
-  };
-
-  const setStep = (i: number, patch: Partial<WorkflowStep>) =>
-    setForm(prev => ({ ...prev, steps: prev.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
-
-  // Reordering is up/down, not drag: exact, keyboard-reachable, no dependency.
-  // A step keeps its id as it moves, so a run in flight is unaffected.
-  const move = (i: number, delta: number) =>
-    setForm(prev => {
-      const j = i + delta;
-      if (j < 0 || j >= prev.steps.length) return prev;
-      const steps = [...prev.steps];
-      [steps[i], steps[j]] = [steps[j], steps[i]];
-      return { ...prev, steps };
-    });
-
-  // Removing a step also resets edges that pointed at it (back to '' = default):
-  // a kept value would still be saved, and the server rejects a dangling target.
-  const removeStep = (i: number) =>
-    setForm(prev => {
-      const gone = prev.steps[i]?.id;
-      const steps = prev.steps.filter((_, j) => j !== i).map(s =>
-        gone && (s.on_success === gone || s.on_failure === gone)
-          ? {
-              ...s,
-              on_success: s.on_success === gone ? '' : s.on_success,
-              on_failure: s.on_failure === gone ? '' : s.on_failure,
-            }
-          : s);
-      return { ...prev, steps };
-    });
-
-  const branching = form.steps.some(s => s.on_success || s.on_failure || s.gate);
-
-  return (
-    <UnsavedForm>
-    <Stack gap="normal">
-      {fc('Name', <TextInput block value={form.name}
-        onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))} placeholder="e.g. codegen" />,
-        'How the agent refers to it')}
-
-      {fc('Description', <TextInput block value={form.description}
-        onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))}
-        placeholder="When to run this — e.g. Implement a feature end to end, with tests" />,
-        'Required: the agent starts a workflow by matching a request against this')}
-
-
-      <div className="form-group">
-        <div className="form-group-title">Steps</div>
-        {form.steps.map((step, i) => (
-          <div key={step.id || i} className="wf-step">
-            <div className="wf-step-head">
-              {/* An ordinal, not a category — the counting pill, not a Label. */}
-              <CounterLabel>{i + 1}</CounterLabel>
-              <span className="wf-step-name">
-                <TextInput block size="small"
-                  value={step.name || ''}
-                  onChange={e => setStep(i, { name: e.target.value })}
-                  placeholder="step name (optional)"
-                />
-              </span>
-              {/* The agent beside the name, at a fixed width: the name takes the rest. */}
-              <span className="wf-step-agent">
-                <AgentPicker block size="small" agents={agents || []} value={step.agent_config_id}
-                  onChange={id => setStep(i, { agent_config_id: id })} />
-              </span>
-              <IconButton icon={ChevronUpIcon} aria-label="Move up" size="small" variant="invisible"
-                disabled={i === 0} onClick={() => move(i, -1)} />
-              <IconButton icon={ChevronDownIcon} aria-label="Move down" size="small" variant="invisible"
-                disabled={i === form.steps.length - 1} onClick={() => move(i, 1)} />
-              <IconButton icon={TrashIcon} aria-label="Remove step" size="small" variant="invisible"
-                disabled={form.steps.length === 1} onClick={() => removeStep(i)} />
-            </div>
-            <Textarea block rows={8} value={step.prompt}
-              onChange={e => setStep(i, { prompt: e.target.value })}
-              placeholder="What this step should do — the previous steps are already in the session" />
-            <div className="wf-step-opts">
-              <label className="wf-step-opt">
-                <input type="checkbox" checked={!!step.compact_before}
-                  onChange={e => setStep(i, { compact_before: e.target.checked })} />
-                {' '}Compact the session before this step
-              </label>
-              <label className="wf-step-opt">
-                <input type="checkbox" checked={!!step.pause_before}
-                  onChange={e => setStep(i, { pause_before: e.target.checked })} />
-                {' '}Ask me before this step runs
-              </label>
-              <label className="wf-step-opt">
-                <input type="checkbox" checked={!!step.gate}
-                  onChange={e => setStep(i, { gate: e.target.checked ? {} : null })} />
-                {' '}This step is a check: its last line, PASS or FAIL, picks the edge
-              </label>
-              {step.gate && (
-                <span className="wf-step-gate">
-                  <TextInput size="small" value={step.gate.pass || ''} placeholder="PASS"
-                    aria-label="Pass word" onChange={e => setStep(i, { gate: { ...step.gate, pass: e.target.value } })} />
-                  <TextInput size="small" value={step.gate.fail || ''} placeholder="FAIL"
-                    aria-label="Fail word" onChange={e => setStep(i, { gate: { ...step.gate, fail: e.target.value } })} />
-                </span>
-              )}
-            </div>
-            {/* The only branching a workflow has. Both default to what a plain
-                list already does, so a linear workflow never touches them. */}
-            <div className="wf-step-edges">
-              <label className="wf-step-opt">
-                {step.gate ? 'On PASS →' : 'On success →'}{' '}
-                <Select size="small" value={step.on_success || ''}
-                  onChange={e => setStep(i, { on_success: e.target.value })}>
-                  <Select.Option value="">{i === form.steps.length - 1 ? 'Finish' : 'Next step'}</Select.Option>
-                  <Select.Option value={END}>Finish here</Select.Option>
-                  {form.steps.map((o, j) => (j === i || !o.id ? null :
-                    <Select.Option key={o.id} value={o.id}>{stepLabel(o, j)}</Select.Option>))}
-                </Select>
-              </label>
-              <label className="wf-step-opt">
-                {step.gate ? 'On FAIL →' : 'On failure →'}{' '}
-                <Select size="small" value={step.on_failure || ''}
-                  onChange={e => setStep(i, { on_failure: e.target.value })}>
-                  <Select.Option value="">Fail the workflow</Select.Option>
-                  {form.steps.map((o, j) => (j === i || !o.id ? null :
-                    <Select.Option key={o.id} value={o.id}>{stepLabel(o, j)}</Select.Option>))}
-                </Select>
-              </label>
-            </div>
-          </div>
-        ))}
-        <Button size="small" onClick={() => setForm(prev => ({ ...prev, steps: [...prev.steps, emptyStep()] }))}>
-          + Add step
-        </Button>
-        {branching && <EdgeGraph steps={form.steps} />}
-      </div>
-
-      {/* Bounds on ONE execution: checked before each step launches, so a run
-          in flight is never cut. Blank = no bound. */}
-      <div className="form-group">
-        <div className="form-group-title">Budget per run</div>
-        <div className="wf-budget">
-          {BUDGET_FIELDS.map(([key, unit, hint, blank]) => (
-            <label key={key} className="wf-step-opt" title={hint}>
-              <TextInput size="small" type="text" inputMode="numeric" value={budgetDraft[key]}
-                aria-label={'max ' + unit} placeholder={blank}
-                onChange={e => setBudgetDraft(prev => ({ ...prev, [key]: e.target.value }))} />
-              {' '}{unit}
-            </label>
-          ))}
-        </div>
-        <div className="wf-run-hint">Over any of these the execution stops, failed with the reason. Laps default to 3: a loop that keeps returning to the same step is not converging.</div>
-      </div>
-
-      <FormActions saving={saving} onSave={save} onCancel={onCancel} onDelete={onDelete} />
-    </Stack>
-    </UnsavedForm>
-  );
-}
 
 // RunDialog asks for the brief and the session to report back to (the one the
 // person came from by default) and starts the workflow, as the agent's tool does.
 // A session with no workspace bound is offered one: without it, no file or command tools.
 function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessionId: string | null; onClose: () => void }) {
-  const [target, setTarget] = useState(sessionId || '');
+  const { registry, guardedClose } = useUnsavedRegistry('dialog');
+  const close = () => void guardedClose(onClose);
+  const [defaultTarget] = useState(sessionId || '');
+  const [target, setTarget] = useState(defaultTarget);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
@@ -294,31 +64,35 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
     }
   };
   return (
-    <Dialog title={`Run "${workflow.name}"`} onClose={onClose} width="large"
+    <Dialog title={`Run "${workflow.name}"`} onClose={close} width="large"
       footerButtons={[
-        { buttonType: 'default', content: 'Cancel', onClick: onClose },
+        { buttonType: 'default', content: 'Cancel', onClick: close },
         { buttonType: 'primary', content: busy ? 'Starting…' : 'Run', onClick: run, disabled: busy || !target },
       ]}>
-      <Stack gap="condensed">
-        <div className="wf-run-hint">
-          It runs in a session of its own and cannot see this one: put everything it needs to know in the brief.
-        </div>
-        {fc('Session', <SessionPicker value={target} onChange={setTarget} />, 'Where the result comes back')}
-        {unbound && (
-          fc('Workspace', <Select block value={workspaceId} onChange={e => setWorkspaceId(e.target.value)}>
-            <Select.Option value="">None — no file or command tools</Select.Option>
-            {(workspaces || []).filter(p => (sandboxDefs || []).some(sb => sb.id === p.sandbox_id))
-              .map(p => <Select.Option key={p.id} value={p.id}>{workspaceLabel(p.name, nameOf(sandboxDefs, p.sandbox_id))}</Select.Option>)}
-          </Select>, 'This session has no workspace bound yet; the one picked here becomes its binding, as a first message\'s would')
-        )}
-        <Textarea block rows={8} value={input} onChange={e => setInput(e.target.value)} autoFocus
-          placeholder="What this run is about — the brief that leads the first step" />
-      </Stack>
+      <UnsavedContext value={registry}>
+        <UnsavedForm dirty={!!input || target !== defaultTarget || !!workspaceId}>
+          <Stack gap="condensed">
+            <div className="wf-run-hint">
+              It runs in a session of its own and cannot see this one: put everything it needs to know in the brief.
+            </div>
+            {fc('Session', <SessionPicker value={target} onChange={setTarget} />, 'Where the result comes back')}
+            {unbound && (
+              fc('Workspace', <Select block value={workspaceId} onChange={e => setWorkspaceId(e.target.value)}>
+                <Select.Option value="">None — no file or command tools</Select.Option>
+                {(workspaces || []).filter(p => (sandboxDefs || []).some(sb => sb.id === p.sandbox_id))
+                  .map(p => <Select.Option key={p.id} value={p.id}>{workspaceLabel(p.name, nameOf(sandboxDefs, p.sandbox_id))}</Select.Option>)}
+              </Select>, 'This session has no workspace bound yet; the one picked here becomes its binding, as a first message\'s would')
+            )}
+            <Textarea block aria-label="Brief" rows={8} value={input} onChange={e => setInput(e.target.value)} autoFocus
+              placeholder="What this run is about — the brief that leads the first step" />
+          </Stack>
+        </UnsavedForm>
+      </UnsavedContext>
     </Dialog>
   );
 }
 
-export function WorkflowPanel({ sessionId }: { sessionId: string | null }) {
+export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null; hidden?: boolean }) {
   // Scoped rows: any member creates (the row lands private, theirs); editing
   // follows canEditRow per row. While /auth/me loads, no write affordances.
   const { me, loading: meLoading } = useMe();
@@ -333,115 +107,123 @@ export function WorkflowPanel({ sessionId }: { sessionId: string | null }) {
   const [running, setRunning] = useState<Workflow | null>(null);
   const [triggersFor, setTriggersFor] = useState<Workflow | null>(null);
 
+  // Dialogs live in portals. Browser Back can switch tabs behind a modal,
+  // so after the navigation guard accepts that move, close the portal too.
+  useEffect(() => {
+    if (hidden) { setRunning(null); setTriggersFor(null); }
+  }, [hidden]);
+
   const agentName = (id: string) => nameOf(agents, id);
   // A step in the list goes by its name, or its agent's when it has none —
   // the summary line and the drawn chart agree.
   const stepName = (s: WorkflowStep) => s.name || agentName(s.agent_config_id);
   const closeForm = () => { setTemplate(null); cancel(); };
-  const page = usePage(workflows, PAGE_SIZE);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const visible = query ? workflows.filter(w =>
+    [w.name, w.description, ...(w.steps || []).map(stepName)].some(text => text?.toLowerCase().includes(query))
+  ) : workflows;
+  const page = usePage(visible, PAGE_SIZE);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    page.setIndex(0);
+  };
 
-  // A row the caller may not edit still opens as a read-only view (CrudPanel's
-  // disabled fieldset); FormActions hides itself and Back closes the view.
-  let editForm = null;
-  if (editing) {
-    const form = (
-      <WorkflowForm saving={saving}
-        initial={{
-          name: editing.name,
-          description: editing.description || '',
-          steps: editing.steps || [],
-          budget: editing.budget || {},
-        }}
-        onSave={save}
-        onCancel={cancel}
-        onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }}
-        agents={agents}
-      />
-    );
-    editForm = rowEditable(editing) ? form : (
-      <ReadOnlyContext value>
-        <fieldset disabled className="readonly-form">{form}</fieldset>
-        <div><Button size="small" onClick={cancel}>Back</Button></div>
-      </ReadOnlyContext>
-    );
-  }
+  const detail = editing ? (
+    <ReadOnlyContext value={!rowEditable(editing)}>
+      <WorkflowForm editing saving={saving} agents={agents}
+        initial={{ name: editing.name, description: editing.description || '', steps: editing.steps || [], budget: editing.budget || {} }}
+        onSave={save} onCancel={cancel}
+        onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} />
+    </ReadOnlyContext>
+  ) : adding && (
+    <WorkflowForm saving={saving} agents={agents} initial={template} onSave={save} onCancel={closeForm} />
+  );
 
   return (
-    <Stack gap="normal">
-      <div className="hub-toolbar">
-        <div className="wf-run-hint">
-          A fixed sequence of agent turns that runs in the background — started by an agent, by you with a brief, or by a trigger.
-        </div>
-        {canCreate && !adding && !editing && <Button onClick={startAdd} variant="primary" size="small">+ Add</Button>}
-      </div>
+    <HubPages hidden={hidden} detail={detail}>
+      <PageHeader className="hub-page-header">
+        <PageHeader.TitleArea variant="medium">
+          <PageHeader.Title as="h2">Workflow definitions</PageHeader.Title>
+        </PageHeader.TitleArea>
+        {canCreate && (
+          <PageHeader.Actions>
+            <Button onClick={() => { setTemplate(null); startAdd(); }} variant="primary" leadingVisual={PlusIcon}>New workflow</Button>
+          </PageHeader.Actions>
+        )}
+        <PageHeader.Description>
+          Define a sequence of steps for agents to run in the background.
+        </PageHeader.Description>
+      </PageHeader>
 
-      {adding && <WorkflowForm saving={saving} initial={template} onSave={f => { setTemplate(null); save(f); }} onCancel={closeForm} agents={agents} />}
-      {editing && editForm}
-
-      {!adding && !editing && error && <LoadError what="workflows" error={error} onRetry={reload} />}
-      {!adding && !editing && <Paged page={page} total={workflows.length} label="Workflow pages">
+      {error && <LoadError what="workflows" error={error} onRetry={reload} />}
+      {(workflows.length > 5 || search) && (
+        <TextInput block leadingVisual={SearchIcon} aria-label="Search workflows" placeholder="Search workflows"
+          value={search} onChange={e => changeSearch(e.target.value)} />
+      )}
+      {!!workflows.length && !visible.length && (
+        <HubEmpty icon={SearchIcon} title="No matching workflows">
+          <Button size="small" onClick={() => changeSearch('')}>Clear search</Button>
+        </HubEmpty>
+      )}
+      {!workflows.length && !error && (loading ? <Loading kind="list" /> : (
+        <HubEmpty icon={WorkflowIcon} title="No workflows yet" actions={canCreate && (
+          <div className="wf-templates">
+            {TEMPLATES.map(t => (
+              <Button key={t.key} size="small" onClick={() => { setTemplate(t.form()); startAdd(); }}>{t.label}</Button>
+            ))}
+          </div>
+        )}>
+          {canCreate ? 'Start from a template or create a workflow from scratch.' : 'Available workflows will appear here.'}
+        </HubEmpty>
+      ))}
+      {visible.length > 0 && <Paged key={query} page={page} label="Workflow pages">
         <div className="Box">
           {/* The row is the toggle (a div header: it nests the buttons, whose
               clicks are stopped at their box); it opens on what the line
               leaves out — the words the agent matches a request against, and
               the sequence drawn. */}
-          {page.items.map(w => (
-            <Disclosure key={w.id} as="div" variant="plain" className="disclosure-row hub-row" label={<>
-              <div className="resource-row-main">
-                <div className="resource-row-head">
-                  <span className="resource-row-title">{w.name}</span>
-                  <ScopeBadge row={w} meId={me?.id} />
-                  <Label variant={BADGE.count}>{'Steps·' + (w.steps || []).length}</Label>
+          {page.items.map(w => {
+            const steps = w.steps || [];
+            const summary = [`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`, steps.map(stepName).join(' → ')].filter(Boolean).join(' · ');
+            return (
+              <Disclosure key={w.id} as="div" variant="plain" className="disclosure-row hub-row wf-definition" label={<>
+                <div className="resource-row-main">
+                  <div className="resource-row-head">
+                    <span className="resource-row-title" title={w.name}>{w.name}</span>
+                    <ScopeBadge row={w} meId={me?.id} />
+                  </div>
+                  <div className="resource-row-sub" title={summary}>{summary}</div>
                 </div>
-                <div className="resource-row-sub">
-                  {(w.steps || []).map(stepName).join(' → ')}
+                <div className="resource-row-actions" onClick={e => e.stopPropagation()}>
+                  <Button onClick={() => setRunning(w)} size="small" variant="invisible" leadingVisual={PlayIcon}
+                    title="Run it, with a brief, into a session of your choice">
+                    Run
+                  </Button>
+                  <RowActionsMenu name={w.name}
+                    onEdit={() => startEdit(w)} editReadOnly={!rowEditable(w)}
+                    scope={{ row: w, setScope: api.workflows.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, w), onDone: reload }}
+                    // Delete without edit: the admin on a foreign private row
+                    // (remove carries the confirm dialog).
+                    onDelete={!rowEditable(w) && canDeleteRow(isAdmin, me?.id, w)
+                      ? () => void remove(w.id, w.name) : undefined}>
+                    <ActionList.Item onSelect={() => setTriggersFor(w)}>Triggers</ActionList.Item>
+                  </RowActionsMenu>
                 </div>
-              </div>
-              <div className="resource-row-actions" onClick={e => e.stopPropagation()}>
-                <Button onClick={() => setRunning(w)} size="small" variant="invisible" leadingVisual={PlayIcon}
-                  title="Run it, with a brief, into a session of your choice">
-                  Run…
-                </Button>
-                <Button onClick={() => setTriggersFor(w)} size="small" variant="invisible" leadingVisual={ZapIcon}
-                  title="Run it on a schedule or from a webhook">Triggers</Button>
-                <RowActionsMenu name={w.name}
-                  onEdit={() => startEdit(w)} editReadOnly={!rowEditable(w)}
-                  scope={{ row: w, setScope: api.workflows.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, w), onDone: reload }}
-                  // Delete without edit: the admin on a foreign private row
-                  // (remove carries the confirm dialog).
-                  onDelete={!rowEditable(w) && canDeleteRow(isAdmin, me?.id, w)
-                    ? () => void remove(w.id, w.name) : undefined} />
-              </div>
-            </>}>
-              <div className="hub-row-detail">
-                {w.description && <div className="wf-row-desc">{w.description}</div>}
-                {(w.steps || []).length > 0 && <EdgeGraph steps={w.steps} always label={stepName} />}
-              </div>
-            </Disclosure>
-          ))}
-          {loading && workflows.length === 0 && !error && <Loading kind="list" />}
-          {!loading && workflows.length === 0 && !error && (
-            <Blankslate>
-              <Blankslate.Visual><WorkflowIcon size={24} /></Blankslate.Visual>
-              <Blankslate.Heading>No workflows yet</Blankslate.Heading>
-              <Blankslate.Description>
-                {canCreate
-                  ? 'Start from a template below, or add one from scratch: a fixed sequence of agent turns that runs in the background.'
-                  : 'Workflows list here as they are defined.'}
-              </Blankslate.Description>
-              {canCreate && <div className="wf-templates">
-                {TEMPLATES.map(t => (
-                  <Button key={t.key} size="small" onClick={() => { setTemplate(t.form()); startAdd(); }}>{t.label}</Button>
-                ))}
-              </div>}
-            </Blankslate>
-          )}
+              </>}>
+                <div className="hub-row-detail">
+                  {w.description && <div className="wf-row-desc">{w.description}</div>}
+                  {steps.length > 0 && <EdgeGraph steps={steps} always label={stepName} />}
+                </div>
+              </Disclosure>
+            );
+          })}
         </div>
       </Paged>}
 
       {running && <RunDialog workflow={running} sessionId={sessionId} onClose={() => setRunning(null)} />}
       {triggersFor && <TriggersDialog workflowId={triggersFor.id} workflowName={triggersFor.name} sessionId={sessionId} onClose={() => setTriggersFor(null)} />}
-    </Stack>
+    </HubPages>
   );
 }
 

@@ -1,28 +1,56 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, useEffect, useState, type ReactNode } from 'react';
+import { act, Children, createRef, isValidElement, useEffect, useState, type ReactNode, type ComponentProps, type ElementType } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
+import type { IMSessionSource } from '@/lib/im';
 
 // Primer ships CSS the node loader cannot import; the list's pieces are plain
 // elements here — a row is an <li> holding exactly what the row renders.
 vi.mock('@primer/react', () => {
-  const Item = ({ children, className }: { children?: ReactNode; className?: string }) => <li className={className}>{children}</li>;
+  const Item = ({ children, className, selected, onSelect }: { children?: ReactNode; className?: string; selected?: boolean; onSelect?: () => void }) =>
+    selected === undefined ? <li className={className}>{children}</li> : <button aria-pressed={selected} onClick={onSelect}>{children}</button>;
   const ActionList = ({ children }: { children?: ReactNode }) => <ul>{children}</ul>;
   ActionList.Item = Item;
   ActionList.Group = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   ActionList.GroupHeading = ({ children }: { children?: ReactNode }) => <h3>{children}</h3>;
-  ActionList.TrailingAction = ({ label }: { label?: string }) => <button type="button" aria-label={label} />;
+  ActionList.TrailingAction = ({ label, onClick }: { label?: string; onClick?: () => void }) =>
+    <button type="button" aria-label={label} onClick={onClick} />;
+  ActionList.LinkItem = ({ as: Trigger, className, children, topic, source, onClick }: {
+    as: ElementType; className: string; children: ReactNode; topic: string; source: string; onClick: () => void;
+  }) => {
+    const trailing = (child: ReactNode) => isValidElement(child) && child.type === ActionList.TrailingAction;
+    const content = Children.toArray(children);
+    // Primer's LinkItem creates a new wrapper component on every render.
+    // All its contents except the trailing action are remounted with it.
+    const Wrapper = () => (
+      <Trigger topic={topic} source={source} onClick={onClick}
+        onKeyPress={(e: KeyboardEvent) => { if (e.key === ' ') e.preventDefault(); }}>
+        {content.filter(c => !trailing(c))}
+      </Trigger>
+    );
+    return <li className={className}>
+      <Wrapper />
+      {content.filter(trailing)}
+    </li>;
+  };
   ActionList.LeadingVisual = ({ children }: { children?: ReactNode }) => <span>{children}</span>;
   ActionList.Divider = () => <hr />;
-  const ActionMenu = ({ children }: { children?: ReactNode }) => <>{children}</>;
-  ActionMenu.Overlay = () => null;
-  const TextInput = () => <input />;
+  const ActionMenu = ({ children, anchorRef, open }: { children?: ReactNode; anchorRef?: unknown; open?: boolean }) =>
+    anchorRef ? open && createPortal(<div role="menu">{children}</div>, document.body) : <>{children}</>;
+  ActionMenu.Button = ({ children }: { children?: ReactNode }) => <button>{children}</button>;
+  ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <>{children}</>;
+  const TextInput = ({ value, ref, onChange, onKeyDown, placeholder }: ComponentProps<'input'>) =>
+    <input ref={ref} value={value} onChange={onChange} onKeyDown={onKeyDown} placeholder={placeholder} />;
   TextInput.Action = () => null;
   return {
     ActionList, ActionMenu, TextInput,
+    Tooltip: ({ text, children, 'aria-label': label }: { text: string; children: ReactNode; 'aria-label': string }) =>
+      <>{children}<span role="tooltip" aria-label={label}>{text}</span></>,
     Dialog: () => null,
     FormControl: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    IconButton: ({ 'aria-label': label }: { 'aria-label'?: string }) => <button type="button" aria-label={label} />,
+    IconButton: ({ 'aria-label': label, onClick, ref }: ComponentProps<'button'>) =>
+      <button type="button" ref={ref} aria-label={label} onClick={onClick} />,
     useConfirm: () => async () => false,
   };
 });
@@ -30,11 +58,16 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
   ['KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
     .map(n => [n, () => null]),
 ));
+type ListOptions = { limit?: number; q?: string; origin?: string };
 const { rows, listCalls } = vi.hoisted(() => ({
-  rows: { value: [] as { id: string; name: string; pinned: boolean; status?: string }[] },
-  listCalls: [] as Array<{ limit?: number; q?: string }>,
+  rows: { value: [] as { id: string; name: string; pinned: boolean; status?: string; origin?: string; im_source?: IMSessionSource }[] },
+  listCalls: [] as ListOptions[],
 }));
-vi.mock('@/lib/api', () => ({ api: { sessions: { list: async (opts: { limit?: number; q?: string } = {}) => { listCalls.push(opts); return rows.value.slice(0, opts.limit ? opts.limit + rows.value.filter(r => r.pinned).length : undefined); } } } }));
+vi.mock('@/lib/api', () => ({ api: { sessions: { list: async (opts: ListOptions = {}) => {
+  listCalls.push(opts);
+  const matches = rows.value.filter(row => opts.origin === 'all' || (row.origin || 'chat') === opts.origin);
+  return matches.slice(0, opts.limit ? opts.limit + matches.filter(r => r.pinned).length : undefined);
+} } } }));
 vi.mock('@/lib/toast', () => ({ toast: { error: () => {} } }));
 vi.mock('@/lib/hooks', () => ({
   // Re-fetches when the deps move, as the real hook does; no cache.
@@ -50,7 +83,7 @@ vi.mock('@/lib/hooks', () => ({
   },
   useDebouncedValue: <T,>(v: T) => v,
 }));
-import { SessionList } from '@/features/sessions/SessionList';
+import { SessionList, type SessionListActions } from '@/features/sessions/SessionList';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -63,11 +96,11 @@ async function mount(props: Partial<Parameters<typeof SessionList>[0]> = {}) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => {
-    root.render(<SessionList activeId={null} onSelect={noop} onNew={noop} onOpenHub={noop} {...props} />);
+  const render = (next: typeof props = {}) => act(async () => {
+    root.render(<SessionList activeId={null} onSelect={noop} onNew={noop} onOpenHub={noop} {...props} {...next} />);
   });
-  await act(async () => {});
-  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  await render();
+  return { host, render, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 describe('SessionList', () => {
@@ -75,6 +108,112 @@ describe('SessionList', () => {
     rows.value = [];
     const { host, unmount } = await mount();
     expect(host.querySelector('.blankslate')?.textContent).toBe('No sessions yet');
+    unmount();
+  });
+
+  it('keeps titles on their own and distinguishes same-named IM sessions in the tooltip', async () => {
+    rows.value = [
+      { id: 'a', name: 'Review', pinned: true, origin: 'im', im_source: { agent: 'Scout', place: '#team' } },
+      { id: 'b', name: 'Review', pinned: false, origin: 'im', im_source: { agent: 'Scout', dm: true, place: 'Taylor' }, status: 'requires_action' },
+      { id: 'c', name: 'Review', pinned: false, origin: 'chat' },
+    ];
+    const onSelect = vi.fn();
+    const { host, unmount } = await mount({ onSelect });
+    const [channel, dm, chat] = host.querySelectorAll('.session-row');
+    expect(channel.querySelector('button')?.textContent).toBe('Review');
+    expect(channel.querySelector('[role="tooltip"]')?.textContent).toBe('Review\nScout · Slack · #team');
+    expect(dm.querySelector('button')?.textContent).toBe('Review — awaiting your approval');
+    expect(dm.querySelector('[role="tooltip"]')?.getAttribute('aria-label')).toBe('Scout · Slack · DM with Taylor');
+    expect(chat.querySelector('[role="tooltip"]')).toBeNull();
+    expect(host.querySelector('button button')).toBeNull();
+    const trigger = dm.querySelector('button')!;
+    // LinkItem normally prevents Space. Keep the native button activation
+    // intact (jsdom needs the final click dispatched explicitly).
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    for (const [key, charCode] of [[' ', 32], ['Enter', 13]] as const) {
+      const press = new KeyboardEvent('keypress', { key, charCode, bubbles: true, cancelable: true });
+      expect(trigger.dispatchEvent(press)).toBe(true);
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    await act(async () => trigger.click());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('b');
+    unmount();
+  });
+
+  it('keeps keyboard focus in the IM menu while another session changes status', async () => {
+    rows.value = [
+      { id: 'a', name: 'Review', pinned: false, origin: 'im', im_source: { agent: 'Scout', place: '#team' } },
+      { id: 'b', name: 'Build', pinned: false },
+    ];
+    const onSelect = vi.fn();
+    const { host, render, unmount } = await mount({ onSelect });
+    const trigger = host.querySelector<HTMLButtonElement>('.session-row button')!;
+    trigger.focus();
+    await render({ statuses: { b: 'running' } });
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review"]')!.click());
+    expect(onSelect).not.toHaveBeenCalled();
+    const rename = [...document.querySelectorAll('[role="menu"] li')].find(li => li.textContent === 'Rename') as HTMLElement;
+    rename.tabIndex = -1;
+    rename.focus();
+    expect(document.activeElement).toBe(rename);
+    await render({ statuses: { b: 'requires_action' } });
+    expect(host.querySelector('.session-awaiting')).not.toBeNull();
+    expect(document.activeElement).toBe(rename);
+    await render({ statuses: { a: 'running' } });
+    expect(host.querySelector('.session-running')).not.toBeNull();
+    expect(document.activeElement).toBe(rename);
+    unmount();
+  });
+
+  it('scopes pinned and recent sessions without opening one, and remembers the scope per user', async () => {
+    rows.value = [
+      { id: 'a', name: 'Web', pinned: true },
+      { id: 'b', name: 'DM', pinned: true, origin: 'im' },
+      { id: 'c', name: 'Channel', pinned: false, origin: 'im' },
+    ];
+    const onSelect = vi.fn();
+    const { host, unmount } = await mount({ activeId: 'a', onSelect, userId: 'first' });
+    const im = [...host.querySelectorAll('button')].find(b => b.textContent === 'IM sessions')!;
+    await act(async () => im.click());
+    expect(listCalls[listCalls.length - 1]).toMatchObject({ origin: 'im', limit: 100 });
+    expect(im.getAttribute('aria-pressed')).toBe('true');
+    expect([...host.querySelectorAll('.session-row')].map(li => li.textContent)).toEqual(['DM', 'Channel']);
+    expect(onSelect).not.toHaveBeenCalled();
+    unmount();
+    const restored = await mount({ userId: 'first' });
+    expect(restored.host.querySelector('.sidebar-actions button')?.textContent).toBe('IM sessions');
+    restored.unmount();
+    const other = await mount({ userId: 'second' });
+    expect(other.host.querySelector('.sidebar-actions button')?.textContent).toBe('All sessions');
+    other.unmount();
+  });
+
+  it('keeps first-message results, scopes a live search and restores focus on Escape', async () => {
+    rows.value = [{ id: 'a', name: 'Unrelated title', pinned: false, origin: 'im' }];
+    const ref = createRef<SessionListActions>();
+    const { host, unmount } = await mount({ ref });
+    const search = host.querySelector<HTMLButtonElement>('[aria-label="Search"]')!;
+    await act(async () => search.click());
+    const input = host.querySelector('input')!;
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'deploy');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'IM sessions')!.click());
+    expect(input.placeholder).toBe('Search IM sessions…');
+    expect(listCalls[listCalls.length - 1]).toMatchObject({ q: 'deploy', origin: 'im' });
+    expect(host.querySelector('.session-row')?.textContent).toBe('Unrelated title');
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(host.querySelector('input')).toBeNull();
+    expect(document.activeElement).toBe(search);
+    expect(listCalls[listCalls.length - 1]).toEqual({ q: undefined, origin: 'im', limit: 100 });
+    await act(async () => ref.current?.reveal('chat'));
+    expect(listCalls[listCalls.length - 1]?.origin).toBe('chat');
+    await act(async () => ref.current?.reveal('im'));
+    expect(listCalls[listCalls.length - 1]?.origin).toBe('im');
     unmount();
   });
 
@@ -122,16 +261,19 @@ describe('SessionList', () => {
     for (let i = 0; i < 150; i++) rows.value.push({ id: 's' + i, name: 'Session ' + i, pinned: false });
     listCalls.length = 0;
     const { host, unmount } = await mount();
-    expect(listCalls[0]).toEqual({ limit: 100, q: undefined });
+    expect(listCalls[0]).toEqual({ limit: 100, q: undefined, origin: 'all' });
     expect(host.querySelectorAll('li').length).toBe(101);
     const more = host.querySelector('.sidebar-more-button') as HTMLButtonElement | null;
     expect(more?.textContent).toBe('Show more');
     await act(async () => { more!.click(); });
     await act(async () => {});
-    expect(listCalls[listCalls.length - 1]).toEqual({ limit: 200, q: undefined });
+    expect(listCalls[listCalls.length - 1]).toEqual({ limit: 200, q: undefined, origin: 'all' });
     expect(host.querySelectorAll('li').length).toBe(151);
     // 150 of 200 asked for: the end.
     expect(host.querySelector('.sidebar-more-button')).toBeNull();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Chat sessions')!.click());
+    expect(listCalls[listCalls.length - 1]).toEqual({ limit: 100, q: undefined, origin: 'chat' });
+    expect(host.querySelectorAll('.session-row').length).toBe(101);
     unmount();
   });
 });

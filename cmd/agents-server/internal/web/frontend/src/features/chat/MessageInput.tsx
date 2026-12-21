@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
-import { ActionList, ActionMenu, IconButton, Spinner } from '@primer/react';
+import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon } from '@primer/octicons-react';
 import { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } from '@/lib/drafts';
 import { onComposerInsert } from '@/lib/composer';
@@ -11,6 +11,8 @@ import { SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCo
 interface MessageInputProps {
   sessionId: string;
   onSend: (text: string, attachments?: AttachmentMeta[]) => void;
+  onLocalSend?: (text: string) => Promise<boolean>;
+  joinSlack?: { runId: string; place: string; send: (text: string) => boolean };
   onCancel: (graceful?: boolean) => void;
   disabled: boolean;
   // blocked disables the textarea itself and says why in its placeholder —
@@ -31,8 +33,6 @@ interface MessageInputProps {
   // plusItems is what the "+" menu offers after Image — the Workspace submenu while
   // unbound, null once bound; the button renders only when the menu has something.
   plusItems?: ReactNode;
-  // compact folds the box to one line (ComposerDock, while the person reads back).
-  compact?: boolean;
 }
 
 // One image in the composer strip: uploading (localUrl preview), ready
@@ -51,7 +51,8 @@ let draftKey = 0;
 // cannot ride on one that is already going.
 const NEW_RUN_COMMAND = /^\/(plan|workflow)\b/;
 
-export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems, compact }: MessageInputProps) {
+export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+  const [sending, setSending] = useState(false);
   const [text, setText] = useState(() => loadDraft(sessionId));
   const [atts, setAtts] = useState<AttachmentDraft[]>([]);
   const [attCfg, setAttCfg] = useState<AttachmentConfig | null>(null);
@@ -80,11 +81,6 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
     el.scrollTop = el.scrollHeight;
   }, []);
 
-  // Folded, the one visible line is the draft's first.
-  useEffect(() => {
-    if (compact && textareaRef.current) textareaRef.current.scrollTop = 0;
-  }, [compact]);
-
   const syncAttDraft = useCallback((list: AttachmentDraft[]) => {
     saveAttachmentDraft(sessionId, list.filter(a => a.status === 'ready' && a.meta).map(a => a.meta!));
   }, [sessionId]);
@@ -100,12 +96,19 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
 
   // While a run is live the box queues text on it; everything a new run
   // would carry waits for one.
-  const queueing = running && !!onQueue;
+  const queueing = running && !!onQueue && !joinSlack;
+  // Chrome can keep the old accessible name when only the placeholder
+  // changes. Give the field a stable name and update the hint separately.
+  const inputHint = blocked || (queueing ? 'Running — Enter queues your message' : hint);
 
   const addFiles = useCallback((files: File[]) => {
     const cfg = attCfg;
     if (queueing) {
       if (files.some(isImageFile)) toast.info('Images go with a new message — add them when this run finishes');
+      return;
+    }
+    if (onLocalSend) {
+      if (files.some(isImageFile)) toast.info('Images are unavailable in Slack conversations');
       return;
     }
     if (!cfg?.enabled || !allowAttachments) {
@@ -124,7 +127,7 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
       added.forEach(d => startUpload(d, cfg));
       return [...prev, ...added];
     });
-  }, [attCfg, allowAttachments, startUpload, queueing]);
+  }, [attCfg, allowAttachments, startUpload, queueing, onLocalSend]);
 
   const removeAtt = useCallback((key: string) => {
     setAtts(prev => {
@@ -155,8 +158,10 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
   const autoResize = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = el.scrollHeight + 'px';
+    // Keep the full draft height even if the current dock only fits a few
+    // lines. CSS can then grow it again without waiting for the next edit.
+    el.style.removeProperty('--draft-height');
+    el.style.setProperty('--draft-height', el.scrollHeight + 'px');
   }, []);
 
   useEffect(() => { autoResize(); }, [text, autoResize]);
@@ -178,12 +183,13 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
   // Slash commands: offered while the box holds only a command prefix, narrowed
   // as typed, walked with arrows, taken with Enter/Tab; Escape or blur
   // dismisses until the text changes.
-  const commands = useSlashCommands();
+  const allCommands = useSlashCommands();
+  const commands = useMemo(() => onLocalSend ? allCommands.filter(c => !c.id.startsWith('workflow:')) : allCommands, [allCommands, onLocalSend]);
   const query = slashQuery(text);
   const offered = useMemo(() => (query === null ? [] : matchCommands(commands, query)), [commands, query]);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const popupOpen = !queueing && query !== null && offered.length > 0 && dismissedFor !== text;
+  const popupOpen = !running && query !== null && offered.length > 0 && dismissedFor !== text;
   useEffect(() => { setActiveIndex(0); }, [query]);
   const pick = useCallback((cmd: SlashCommand) => {
     updateText(cmd.insert);
@@ -211,10 +217,24 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    // Enter and form submission never opt into a Slack reply, even when a
+    // Slack run started while this draft was being typed.
+    if (joinSlack || sending) return;
     if (queueing) { queueAs('steer'); return; }
     const trimmed = text.trim();
     if (disabled || blocked || uploading) return;
     if (!trimmed && readyAtts.length === 0) return;
+    if (onLocalSend) {
+      setSending(true);
+      void onLocalSend(trimmed).then(started => {
+        if (!started) return;
+        // A terminal quote, another tab or an unmounted composer may already
+        // have changed the draft while the confirmation was open.
+        setText(current => current === text ? '' : current);
+        if (loadDraft(sessionId) === text) clearDraft(sessionId);
+      }).finally(() => setSending(false));
+      return;
+    }
     onSend(trimmed, readyAtts.length ? readyAtts : undefined);
     setText('');
     clearDraft(sessionId);
@@ -254,7 +274,7 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
   };
 
   return (
-    <div className={'chat-input-container' + (compact ? ' is-compact' : '')}>
+    <div className="chat-input-container">
       <form onSubmit={handleSubmit} className="chat-input-box">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
         {atts.length > 0 && (
@@ -280,8 +300,11 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => { if (popupOpen) setDismissedFor(text); }}
+          readOnly={sending}
           disabled={!!blocked}
-          placeholder={blocked || (queueing ? 'Running — Enter queues your message' : hint) || 'type something here…'}
+          aria-label="Message"
+          aria-description={inputHint}
+          placeholder={inputHint || 'type something here…'}
           rows={2}
           aria-autocomplete="list"
           aria-controls={popupOpen ? 'slash-commands' : undefined}
@@ -315,9 +338,17 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
               </ActionMenu.Overlay>
             </ActionMenu>
           )}
-          {toolbar}
+          {joinSlack ? (
+            <Button key={joinSlack.runId} size="small" type="button" disabled={!text.trim() || sending || !!blocked}
+              aria-label={'Join Slack reply · ' + joinSlack.place} title={'Send guidance for the reply to ' + joinSlack.place}
+              onClick={() => {
+                if (joinSlack.send(text.trim())) {
+                  setText('');
+                  clearDraft(sessionId);
+                }
+              }}>Join Slack reply</Button>
+          ) : toolbar}
         </div>
-        {/* A grid cell of its own, so a fold never moves it (chat.css). */}
         <div className="chat-input-toolbar-send">
           <span className="chat-input-divider" />
           {running ? (
@@ -334,7 +365,7 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
               <IconButton
                 icon={SquareCircleIcon}
                 variant="invisible"
-                aria-label="Stop now (Shift-click to finish the current turn first)"
+                aria-label={joinSlack ? 'Stop this run and its Slack relays' : 'Stop now (Shift-click to finish the current turn first)'}
                 onClick={(e) => { e.preventDefault(); onCancel(e.shiftKey); }}
                 style={{ color: 'var(--fgColor-danger)' }}
               />
@@ -348,7 +379,7 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
                   <ActionList>
                     <ActionList.Item variant="danger" onSelect={() => onCancel(false)}>
                       Stop now
-                      <ActionList.Description variant="block">Cancels the run where it is.</ActionList.Description>
+                      <ActionList.Description variant="block">{joinSlack ? 'Cancels this run and its Slack relays.' : 'Cancels the run where it is.'}</ActionList.Description>
                     </ActionList.Item>
                     <ActionList.Item onSelect={() => onCancel(true)}>
                       Finish this turn, then stop
@@ -373,7 +404,7 @@ export function MessageInput({ sessionId, onSend, onCancel, disabled, blocked, h
               variant="invisible"
               aria-label="Send"
               type="submit"
-              disabled={disabled || uploading || (!text.trim() && readyAtts.length === 0)}
+              disabled={sending || disabled || uploading || (!text.trim() && readyAtts.length === 0)}
             />
           )}
         </div>

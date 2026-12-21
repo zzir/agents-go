@@ -37,7 +37,7 @@ func main() {
 		Instructions: agents.StaticInstructions(
 			"Answer in one sentence. Each request ends with a context budget line; mention how much is left. " +
 				"Use history_search when asked about something said earlier. " +
-				"After each answer, memory_append the capital you named to the session memory key capitals.md."),
+				"For each new country, use memory_append to record its capital on a new line in session/geography/capitals.md."),
 		Tools: append(append(history.Tools(history.For(sess), ""), memory.Tools(scopes, memory.Static(notes))...),
 			agents.NewContextTool()),
 	}
@@ -73,6 +73,7 @@ func main() {
 		"What is the capital of Peru?",
 		"And of Chile?",
 		"Which capital did I ask about first?",
+		"Use memory_view to list session/geography/ and read back the capitals file.",
 		"Call new_context now, then tell me which capitals you have named so far.",
 	} {
 		fmt.Println("user:", q)

@@ -196,8 +196,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     owed a turn carrying P" is a `wakeups` row, written with the task's
     terminal status and drained when the session can take a turn — the end of
     any run on it, and startup after `FailOrphans` (`bridge/waker.go`). One
-    turn pays every same-`inherit` debt; a wake run that fails after launch
-    leaves the notification as a durable entry (`bridge/partial_turn.go`).
+    turn pays debts with the same inheritance, including the IM parent run.
+    A failed wake leaves a durable entry (`bridge/partial_turn.go`).
 33. **Plan mode is a restraint, so only a person turns it on, and it belongs
     to the session.** The switch is the run request's `plan` field (`/plan
     <message>`, `/plan off <message>`), applied inside the run reservation;
@@ -209,7 +209,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     memory, history or workflow-authoring tools; the checklist comes along
     when the agent has one (invariant 91); `BackgroundInstructions` is its
     suffix. A trigger's turn and a wake-up are chat runs. Background is "a
-    task's child session", a FAILED lookup an error; a chat run drops the task tools only via `behavior.subagents: false`.
+    task's child session". Fail closed on a lookup error. IM also needs grants (121).
 35. **A step's approval is answerable from the session that asked.**
     `GET /sessions/:id/approvals` includes the approvals paused inside this
     session's tasks, tagged with their task, so the chat is the one approval
@@ -293,13 +293,18 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `lib/avatars.ts`); the server rejects anything else. No avatar renders as
     the name's initial, never an icon; where only a name crosses the wire the
     protocol carries the config id beside it, and pickers use `AgentPicker`.
-    Sizes: 20px inline, 32px on a two-line row, 56px on the agent form.
-51. **A tabbed dialog (Settings, Admin) and the Workflows hub keep each panel
-    mounted once visited and switch by visibility — never by remount.** A
+    Avatars are 20px inline, 32px on a two-line row and 80px on the agent form.
+    In the picker, each picture fills its tile with the name overlaid near the bottom.
+51. **Tabbed dialogs (Settings, Admin) and the Workflows and IM hubs keep each
+    panel mounted once visited and switch by visibility — never by remount.** A
     remount re-runs `useApi` from empty and flashes a skeleton. Inactive
     panels are `hidden`, the `:has(.settings-form)` narrowing is scoped per
     panel, each panel scrolls itself with `scrollbar-gutter: stable`, and a
     hidden view stands its live work down (`RunsView`'s ticker; `PanelDialog`).
+    Switching tabs within a hub keeps drafts. Leaving for another hub or
+    a session checks for edits even in hidden tabs and asks once before
+    discarding them (invariant 41). Cancelling browser Back or Forward
+    restores the current URL (`lib/useHubNavigation.ts`).
 52. **A workspace-bound session transfers only to the workspace's owner.**
     `PUT /sessions/{id}/owner` refuses any other target with 409: the
     session's runs execute in the bound workspace's container, working tree
@@ -355,8 +360,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `tx.RunInTx`, so a refused row is that row's skip; on PostgreSQL a failed
     statement otherwise aborts the whole transaction (`25P02`).
 61. **Settings is one hub; an admin's views are a toggle inside the same
-    panel, never a second dialog.** One `PanelDialog`: the person's own
-    sections, then an admin's entries after a divider. A scoped entity's tab
+    panel, never a second dialog.** One `PanelDialog` groups the person's own
+    sections, Resources and Administration. Members see Site settings directly.
+    On narrow screens the same dialog opens a directory. A scoped entity's tab
     is one list — every member's rows for an admin, "Mine | All" only narrowing,
     opening on Mine and hidden in token mode with Members (`layout/PanelDialog.tsx`);
     `?settings=<tab>` on the view's own URL opens it: pushed on open, so Back closes it and a reload reopens it over the same view.
@@ -375,7 +381,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 64. **Memory is one table by scope, and each rule has one home.** A row's
     `scope_kind` (global, user, agent, session) decides who writes it over the
     API and its limits, from `store.MemoryPolicies` (decisions §5.62); which scopes
-    are injected is `MemoryStore.ListInjectable`'s allow-list, and what the
+    are injected is `memoryInstructions`' allow-list, and what the
     model may write is the bridge's `memoryScopes`. Session rows follow their
     session (a fork copies, a delete cascades), agent rows their agent.
 65. **A reset checkpoint carries the session memory and keeps the newest user
@@ -396,8 +402,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     sandbox prompt, the skills index, the plan preamble while planning and a
     background run's suffix are other layers, unaffected and listed by the panel — decisions §5.65.
 68. **The sidebar has two shapes and one divider.** Dragged well inside its
-    260px minimum it snaps to a 48px rail (Expand, Workflows, New; the account
-    menu at the foot) and snaps back only past a wider point, so the edge never
+    260px minimum it snaps to a 48px rail (Expand, Search, Workflows, New,
+    IM for admins and the account menu) and snaps back only past a wider point, so the edge never
     jitters. The list stays mounted under the rail; only the snap animates, a
     pointer-tracking resize never. `useResizablePane` (`lib/hooks.ts`) and
     `AppShell.tsx`; the narrow layout's drawer has no rail.
@@ -419,12 +425,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `401` and charges the guess budget, the rest is `503 unavailable`
     uncharged, and an open WebSocket's `Recheck` keeps the connection and
     asks again on the next frame (`server/auth.go`, `server/ws.go`).
-72. **A hidden session exists only as a task's child; without that edge it
-    is collected.** The hourly sweep (`bridge/retention.go`) deletes a hidden
-    session no task row names over a live edge, once past the spawn grace,
-    through the same cascade as a delete; `task_session_retention_days` takes a
-    finished task's transcript and its row together after the window. Nothing
-    else creates or keeps a hidden session (`session_repo_adapter.go`).
+72. **A hidden session needs a task or a scheduled execution.** The hourly
+    sweep collects sessions with neither reference after the spawn grace.
+    `task_session_retention_days` takes a finished task and its transcript
+    together. `SweepSchedules` keeps unresolved deliveries and collects
+    closed, unpublished conversations after seven days (invariant 120).
 73. **A reconnect never leaves a loaded session stale.** The socket coming
     back re-reads the session on screen (timeline under its live tail, task
     rows never moving backwards, stored trace rows winning), unmarks every
@@ -437,12 +442,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     that word. A list's blank state says why it is blank: nothing yet (and
     how to add one), the Mine filter, or a search that matched none
     (`features/settings/listEmpty.ts`).
-75. **`spawn_task` offers the run's handoff graph and hands the SDK the built
-    id.** Its description lists the entry agent's handoff targets, the call
-    resolves `agent_name` against them (`tasks.SpawnTarget`) and passes the
-    config id the build gave that target — never a name lookup, which a
-    same-named private agent would capture — so the task runs as the agent
-    the model was offered (`bridge/spawn_tool.go`; decisions §5.72).
+75. **`spawn_task` uses the target ID offered to the model.** Ordinary chat
+    offers the entry agent's handoff graph (`tasks.SpawnTarget`, §5.72).
+    IM offers the installation's selected agents and workflows and disables
+    direct handoffs. Resolve names within that set to prevent a same-named
+    private agent from receiving the task (invariant 121).
 76. **The sidebar orders by what the session said, not what it is called.**
     `updated_at`, the listing's sort key, moves only when the transcript
     does (a run's per-turn persist, `touchSessionIn`) or the plan phase
@@ -507,8 +511,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 87. **An approved plan is the session's `approved-plan.md`.** The approval
     that unlocks the run writes the plan into session memory under that key,
     marked `plan_approval`; a failed write is logged and the unlock stands.
-    The model reads the key and cannot write it, so what it holds is what a
-    person approved; a later approval replaces it (`bridge/approvals.go`,
+    The model cannot change, delete or move this key or target it with a
+    move. A later approval replaces it (`bridge/approvals.go`,
     `store/run_memory.go`).
 88. **Another model's reasoning replays within its backend family and is
     dropped across.** `EntryStore.SetBackend` names the run's provider type;
@@ -534,7 +538,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     reads it from there, and a reset carries it along. The write is best
     effort: a failure is logged and the call succeeds — decisions §5.82.
 92. **The theme is the browser's choice, never a server setting.** Light, dark or
-    system is one state behind the sidebar menu and General → Appearance, where the
+    system is one state behind the account menu and Preferences → This browser, where the
     seven themes are one row (`AppearanceSection.tsx`): a fixed mode follows the swatch
     clicked, system keeps a pick per group, high contrast is a switch over both; all in
     localStorage, outside the read-only fieldset, applied on click. `<html>` alone carries Primer's three
@@ -551,18 +555,19 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     figures and the item's buttons on the right; a tab row comes second. The
     item's label is the list row's and the transcript's, never the head's. A
     live mark is the 8px status dot, leading, everywhere — see decisions §5.92.
-95. **The composer dock floats over the transcript; a fold is a look, never
-    layout.** Bars, queued messages and the composer sit in `ComposerDock` over
-    the scroller, which keeps room for them at their unfolded height
-    (`--dock-h`). Reading back — a third of the view below, held until
-    following — shows Jump and folds the composer unless the person works in it;
-    the checklist shows only unfolded; the send cell never moves — see decisions §5.94.
+95. **Scrolling through the transcript leaves the composer's height unchanged.**
+    The draft grows within the available height. On short screens the draft
+    and queued items scroll independently, leaving the toolbar and any
+    checklist chip visible. The transcript reserves the current height (`--dock-h`) of the
+    floating `ComposerDock` (decisions §5.94). More than a third of a view
+    from the bottom, Jump to latest appears and stays until following resumes.
+    Its arrow turns to dots while a run is active.
 96. **A background command is a task of kind `command` on the exec_command
     call's card.** `exec_command` with `background: true` spawns the row
     (`Kind` command, `ToolCallID` the call's); the launcher runs it on the
     parent's workspace sandbox with no agent and no hub run; a stop kills it; its
     ending wakes the parent; its retry ceiling is one. The flag is offered only
-    on a chat run of an agent with `behavior.background_commands` on, and a
+    in chat with `behavior.background_commands` and any required IM grant. A
     sandbox stop ends the workspace's commands first — see decisions §5.97.
 97. **The card that started a task is its anchor.** A card whose display
     carries a `task_id` — `spawn_task`'s, or `exec_command`'s run in the
@@ -652,6 +657,77 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 112. **A person's memory is theirs alone.** A `user` row is listed, read,
      written and deleted over the API only by the person its `scope_id` names
      — not by the admin — and is injected only on runs that person owns
-     (`ListInjectable`); a run's `user` scope is its owner's whatever id a
+     (`memoryInstructions`); a run's `user` scope is its owner's whatever id a
      call names (`RunMemory.scope`). The model writes it only where the agent
      sets `memory_user_write` — decisions §5.123.
+113. **A memory decision covers exactly the proposed change.** Five mutations
+     require individual decisions whenever approval applies. A pause pins the
+     target versions, including every file in a directory deletion, until the
+     tool commits. A read-only mount stays read-only. The build sends paths
+     and the index only when that agent has a reader — decisions §5.124.
+114. **The installation owner alone reads IM sessions.** Scope lists, search,
+     admin views and notifications before disclosure. The pinned team and app,
+     location, session generation, run initiator and destination come from
+     server records. A private fork drops the mapping and workspace. The
+     first DM includes the disclosure, even for a scheduled post. Only a
+     confirmed delivery satisfies that obligation (§5.125). Before sending a
+     DM image to a model, require a posted disclosure covering the current
+     provider revision. Recheck the complete ordered upload list and the
+     verified primary model on each segment. Never submit a partial set.
+     Clear all file references when the run ends.
+115. **IM restrictions follow the session.** Include local runs, explicit
+     steering and approval resumes. No personal memory, standing grants or
+     unlisted MCP servers. Use the same Slack tool filter for the MCP
+     preview and discovery. Workspace mutations require review. A location's
+     chat files survive the deletion of its last conversation.
+116. **One receipt precedes one independent request.** Commit the installation,
+     channel and message timestamp before acknowledging the envelope. Claim
+     after reservation. Only a persisted input advances history. A paused
+     request keeps its thread position while releasing compute (§5.126).
+     A retryable access lookup keeps that position. Retire a permanently
+     unreachable request so it cannot block later work.
+117. **Execution and delivery settle separately.** Commit the checked result
+     and ordered fragments together. A lost receipt suspends later replies
+     there until verified or explicitly resolved. Retry the local write
+     under the same version. Move stalled sends to unknown during normal
+     operation. Delivery never reruns a tool. Local output has no Slack outbox.
+     Recover a lost opening receipt only with the sending app's delivery
+     reference in the original conversation. Verify an uncertain share by
+     bot and file ID in the original thread. Never resend an uncertain share
+     or replace it with text. Exclude verified shares from history replay.
+118. **A relay preserves its originator.** Only the verified final fragment
+     can address peers, only in its channel thread. Recheck the independent
+     user grant per recipient. A human timestamp opens a generation once.
+     A peer receipt and its shared hop consume one transaction (§5.127).
+     Only the run recorded as stopping the generation may acknowledge that
+     stop on behalf of a peer.
+119. **Each pause has its own decision version.** An IM decision pins the
+     session generation, run, approval version and call. A Slack action also
+     proves membership and matches the posted card. Retirement removes
+     authority immediately, independently of the remote edit (§5.128).
+     A designated DM reviewer gets a separate receipt and button reference
+     for the same interruption. Verify both DM participants independently.
+     Keep the result and the original request in the requester's thread.
+     Keep approval expiry distinct from a user cancellation.
+120. **A recurring schedule opens a thread at the first receipt.** Each tick
+     or manual request has one execution. Only its first part may open a
+     thread. Commit the receipt, mapping and visibility together. The owner
+     can review pending approvals before publication. A site pause retires
+     those approvals and withholds outstanding proactive work across resume.
+     In-flight requests still need reconciliation (§5.129). A one-time
+     follow-up stays in its original thread generation. Rescheduling can
+     withdraw only an unclaimed start and preserves the creation request ID.
+     A connection revision invalidates pending checks. The clock expires
+     queued checks 15 minutes after the due time, even offline. This limit
+     applies only to starting the run.
+121. **IM tasks answer to the original run.** Check the installation's task
+     grants, parent generation and destination again on execution, retry,
+     approval and wake. Group results by parent run. Only that parent's
+     wake can post, and only to a verified thread (§5.130). Keep a scheduled
+     result pending through recoverable delivery failures. Release it after
+     all fragments have receipts. Abandonment or revoked access cancels it.
+122. **Session tools direct only visible, local children.** Reads stay with
+     the same owner and mode, and for IM the same installation and place.
+     Send and stop require a direct creation edge, matching generation,
+     agent and workspace. Orders reserve the session before consumption
+     and confer no standing command grants (§5.130).

@@ -105,6 +105,12 @@ func classify(err error) *apiError {
 // lifecycle answers the bridge's refusals to start or resume work on a
 // session, the same from every route that can meet one; nil for anything else.
 func lifecycle(err error) *apiError {
+	if errors.Is(err, bridge.ErrIMBinding) || errors.Is(err, bridge.ErrSessionAwaitingApproval) || errors.Is(err, store.ErrIMConflict) {
+		return conflict(err.Error())
+	}
+	if errors.Is(err, store.ErrIMAccess) {
+		return forbidden(err.Error())
+	}
 	if e, ok := errors.AsType[bridge.ErrShuttingDown](err); ok {
 		return unavailable(e.Error()) // retry against the next process
 	}

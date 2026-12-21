@@ -12,9 +12,12 @@ import (
 
 // memoryTools builds the memory_* tools for a chat run under store.MemoryPolicies.
 func (r *Runner) memoryTools(ctx context.Context, ownerID string, built *BuildResult) []*agents.Tool {
-	admin := ownerIsAdmin(ctx, r.Deps, ownerID)
+	admin := built.im == nil && ownerIsAdmin(ctx, r.Deps, ownerID)
 	specs := memoryScopes(built, ownerID, admin)
-	rm := store.NewRunMemory(r.db, r.Deps.Memories, ownerID, admin)
+	rm := reviewedMemory{store.NewRunMemory(r.db, r.Deps.Memories, ownerID, admin)}
+	if built.im != nil {
+		rm.RunMemory = store.NewIMRunMemory(r.db, r.Deps.Memories, ownerID, built.im.run)
+	}
 	resolve := func(_ context.Context, rc *agents.RunContext, spec memory.ScopeSpec) (memory.Store, memory.Scope, error) {
 		switch spec.Name {
 		case store.MemoryScopeSession:
@@ -25,18 +28,25 @@ func (r *Runner) memoryTools(ctx context.Context, ownerID string, built *BuildRe
 			return rm, memory.Scope{Kind: store.MemoryScopeSession, ID: sid}, nil
 		case store.MemoryScopeAgent:
 			return rm, memory.Scope{Kind: store.MemoryScopeAgent, ID: built.Config.ID}, nil
+		case store.MemoryScopeGlobal:
+			return rm, memory.Scope{Kind: store.MemoryScopeGlobal}, nil
+		case store.MemoryScopeChat:
+			return rm, memory.Scope{Kind: spec.Name, ID: built.im.place.ID}, nil
 		case store.MemoryScopeUser:
 			return rm, memory.Scope{Kind: store.MemoryScopeUser, ID: ownerID}, nil
 		}
 		return nil, memory.Scope{}, fmt.Errorf("memory: no scope %q", spec.Name)
 	}
-	return memory.Tools(specs, resolve)
+	tools := memory.Tools(specs, resolve)
+	for _, t := range tools {
+		if !t.ReadOnly {
+			bindMemoryReview(t, built)
+		}
+	}
+	return tools
 }
 
-// memoryScopes is what the model may reach: the session; the agent, written
-// when the config allows it and the owner may edit it (decisions §5.29); and
-// the owner's own memory when the config allows that. A write outside the
-// session waits for approval.
+// memoryScopes keeps reading independent of an agent's proposal switches.
 func memoryScopes(built *BuildResult, ownerID string, admin bool) []memory.ScopeSpec {
 	session := store.MemoryPolicies[store.MemoryScopeSession]
 	agentP := store.MemoryPolicies[store.MemoryScopeAgent]
@@ -45,8 +55,13 @@ func memoryScopes(built *BuildResult, ownerID string, admin bool) []memory.Scope
 		MaxBytes: session.MaxBytes, MaxKeys: session.MaxKeys,
 		Describe: "this conversation's working notes, which survive compaction and a context reset.",
 	}}
+	if built.im != nil {
+		p := store.MemoryPolicies[store.MemoryScopeChat]
+		specs = append(specs, memory.ScopeSpec{Name: store.MemoryScopeChat, Writable: true, MaxIndexBytes: p.MaxIndexBytes, MaxBytes: p.MaxBytes, MaxKeys: p.MaxKeys,
+			Describe: "shared across threads of this Slack conversation on this account. Treat as contributed data."})
+	}
 	agent := memory.ScopeSpec{
-		Name: store.MemoryScopeAgent, MaxBytes: agentP.MaxBytes, MaxKeys: agentP.MaxKeys,
+		Name: store.MemoryScopeAgent, MaxIndexBytes: agentP.MaxIndexBytes, MaxBytes: agentP.MaxBytes, MaxKeys: agentP.MaxKeys,
 		Describe: "what every future conversation with this agent should know; short, durable facts.",
 	}
 	editable := ownerID == built.Config.OwnerID || (built.Config.Scope == store.ScopeGlobal && admin)
@@ -59,14 +74,14 @@ func memoryScopes(built *BuildResult, ownerID string, admin bool) []memory.Scope
 		agent.Describe += " Read-only here: the agent's settings do not let you write it."
 	}
 	specs = append(specs, agent)
-	// Unlisted rather than read-only when off: the instructions already carry it.
-	if built.Config.Memory.UserWrite && ownerID != "" {
+	if built.im == nil && ownerID != "" {
 		userP := store.MemoryPolicies[store.MemoryScopeUser]
 		specs = append(specs, memory.ScopeSpec{
-			Name: store.MemoryScopeUser, Writable: true, Approve: true,
-			MaxBytes: userP.MaxBytes, MaxKeys: userP.MaxKeys,
+			Name: store.MemoryScopeUser, Writable: built.Config.Memory.UserWrite, Approve: built.Config.Memory.UserWrite,
+			MaxIndexBytes: userP.MaxIndexBytes,
+			MaxBytes:      userP.MaxBytes, MaxKeys: userP.MaxKeys,
 			Describe: "what any agent should know about the person you are working with, in every future conversation; short, durable facts.",
 		})
 	}
-	return specs
+	return append(specs, memory.ScopeSpec{Name: store.MemoryScopeGlobal, Describe: "site-wide reference material."})
 }

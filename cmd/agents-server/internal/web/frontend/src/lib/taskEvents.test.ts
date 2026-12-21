@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createTaskRouter, mergeTaskRows, type TaskRouterDeps } from '@/lib/taskEvents';
+import { createTaskRouter, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
 import { defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
@@ -47,6 +47,33 @@ describe('task router', () => {
     // that event alone, but the card keeps the outcome it has.
     router.runStarted({ run_id: 'r1', session_id: 'child', parent_session_id: P, task_id: T, tool_call_id: TC, label: 'L', attempt: 1 });
     expect(card(store[P])).toMatchObject({ status: 'completed', attempt: 2 });
+  });
+
+  it('keeps a task decision tied to the child run and pause across reload, live events and new steps', () => {
+    const state = withPendingTaskApprovals(parentWith({}), [{
+      task_id: T, run_id: 'child-run', tool_calls: [{ tool_name: 'start_step', tool_call_id: TC, approval_id: 'step-1' }],
+    }]);
+    expect(state.tasks[T].pendingDecision).toEqual({ run_id: 'child-run', approval_id: 'step-1' });
+    const { store, router } = harness({ [P]: state });
+    router.taskUpdated({ parent_session_id: P, task_id: T, status: 'input_required', pending_call_id: TC,
+      pending_run_id: 'child-run', pending_approval_id: 'step-2', pending_tool_name: 'start_step' });
+    expect(store[P].tasks[T].pendingDecision).toEqual({ run_id: 'child-run', approval_id: 'step-2' });
+    router.taskUpdated({ parent_session_id: P, task_id: T, status: 'input_required', pending_call_id: TC });
+    expect(store[P].tasks[T].pendingDecision).toBeUndefined();
+
+    router.watch(P, T, 'child');
+    store[P].taskView = { taskId: T, childSessionId: 'child', messages: [], traceRuns: {}, loaded: true, streaming: '', reasoning: '' };
+    router.runStarted({ run_id: 'tool-run', session_id: 'child', parent_session_id: P, task_id: T });
+    const call = { tool_call_id: TC, tool_name: 'memory_write', arguments: '{}', run_id: 'tool-run' };
+    router.toolCall(call);
+    router.toolCall({ ...call, needs_approval: true, approval_id: 'pause-3', memory_preview: { path: 'chat/prefs', version: 'new' } });
+    expect(store[P].tasks[T].pendingDecision).toEqual({ run_id: 'tool-run', approval_id: 'pause-3' });
+    expect(findToolCall(store[P].taskView!.messages, TC)).toMatchObject({
+      approvalRunId: 'tool-run', approval_id: 'pause-3', memory_preview: { path: 'chat/prefs', version: 'new' },
+    });
+    expect(findToolCall(store[P].messages, TC)?.tool_name).toBe('spawn_task');
+    router.toolResult({ run_id: 'tool-run', tool_call_id: TC, output: 'ok' });
+    expect(store[P].tasks[T].pendingDecision).toBeUndefined();
   });
 
   it('a run of an unknown parent is not a background run', () => {

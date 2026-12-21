@@ -161,6 +161,9 @@ func serve(cfg *config) error {
 	// Restart reconciliation: fail the interrupted first, drain the wake-ups
 	// after the handlers — invariant 32.
 	svc.Runner.FailOrphanedTasks(ctx)
+	if err := svc.IM.Start(bgCtx); err != nil {
+		return fmt.Errorf("reconciling IM: %w", err)
+	}
 	go svc.Runner.DrainPendingWakeups(bgCtx)
 	// The reaper and the clock start after the sweep and the handlers: they
 	// announce through hooks the WS handler has only now wired.
@@ -207,6 +210,7 @@ func serve(cfg *config) error {
 	// listener — invariant 43.
 	svc.Scheduler.Stop()
 	stopBg()
+	svc.IM.Close()
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelDrain()
 	svc.Runner.Shutdown(drainCtx)

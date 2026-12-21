@@ -58,7 +58,7 @@ func (s *AuditStore) ListRecent(ctx context.Context, limit int, beforeID string)
 	if beforeID != "" {
 		q = q.Where("id < ?", beforeID)
 	}
-	if err := q.OrderExpr("id DESC").Limit(limit).Scan(ctx); err != nil {
+	if err := q.OrderExpr("id DESC").Limit(int64(limit)).Scan(ctx); err != nil {
 		return nil, fmt.Errorf("listing audit events: %w", err)
 	}
 	return out, nil

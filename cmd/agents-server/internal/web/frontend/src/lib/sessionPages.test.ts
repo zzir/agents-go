@@ -10,10 +10,16 @@ describe('sessionPages', () => {
     expect(hasMoreSessions([], SESSION_PAGE)).toBe(false);
   });
 
+  it('separates the same search by origin and signed-in person', () => {
+    const key = sessionListKey(100, 'deploy', 'chat', 'a');
+    expect(key).not.toBe(sessionListKey(100, 'deploy', 'im', 'a'));
+    expect(key).not.toBe(sessionListKey(100, 'deploy', 'chat', 'b'));
+  });
+
   it('one invalidation reaches the whole list and every page', () => {
     expect(SESSION_LISTS.test('sessions')).toBe(true);
-    expect(SESSION_LISTS.test(sessionListKey(100, ''))).toBe(true);
-    expect(SESSION_LISTS.test(sessionListKey(200, 'deploy'))).toBe(true);
+    expect(SESSION_LISTS.test(sessionListKey(100, '', 'all'))).toBe(true);
+    expect(SESSION_LISTS.test(sessionListKey(200, 'deploy', 'im'))).toBe(true);
     expect(SESSION_LISTS.test('sessions-admin')).toBe(false);
     expect(SESSION_LISTS.test('mcp-servers')).toBe(false);
   });

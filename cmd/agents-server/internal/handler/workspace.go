@@ -402,7 +402,7 @@ func (h *WorkspaceHandler) noteRebuild(c *gin.Context, p *store.Workspace, sessi
 	}
 	ctx := c.Request.Context()
 	sess, err := h.Notes.Sessions.Get(ctx, sessionID)
-	if err != nil || sess.OwnerID != ownerID || sess.WorkspaceID != p.ID {
+	if err != nil || sess.Detached() || sess.OwnerID != ownerID || sess.WorkspaceID != p.ID {
 		return
 	}
 	err = h.Notes.Fence.WithSessionTreeFenced(ctx, sessionID, func() error {

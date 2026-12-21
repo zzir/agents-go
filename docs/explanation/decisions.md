@@ -1952,30 +1952,22 @@ Rules: spec §2.7d.
 
 ### 5.94 The composer dock floats over the transcript
 
-Decided 2026-10-23.
+Decided 2026-10-23. Revised 2026-12-21 to keep the composer open while reading back.
 
-**Decision.** The bottom of a loaded transcript — workflow bars, queued
-messages, the composer — is one dock positioned over the scroller, which keeps
-room for it at its unfolded height. Reading back starts once a third of the
-visible transcript lies below the view and holds until the transcript follows
-again; it shows Jump (an arrow, or the turn's dots while a run goes on) and
-folds the composer to one line, which opens on typing, a paste, a press or
-keyboard focus in it, until a press in the transcript or reading back ends.
-The checklist chip shows only with the composer unfolded. A fold only takes
-away — the send cell is a grid cell of its own — and the box's height eases
-between the two layouts from its bottom edge.
+**Decision.** Workflow bars, queued messages and the composer share a dock
+over the scroller. The transcript reserves room for its current height,
+including the checklist chip when present. Scrolling leaves the draft and
+tools in place. Once more than a third of the visible transcript lies below
+the view, Jump to latest appears until following resumes. It shows dots
+during a run and an arrow otherwise.
 
-**Rejected.** The dock in the flex column, folding by its height — the fold
-resizes the scroller and, near the bottom, jumps the view and unfolds again.
-A `position: sticky` dock in the scroller — keys, wheels and selections in the
-draft would reach `useScrollToBottom` as the log's (invariant 18). Folding on
-any departure from the bottom — a nudge to reread the last lines folded the
-box. Focus as the hold — it stays in the textarea after a send. A folded box
-laid out as its own row — its send buttons moved on every fold.
+**Rejected.** Folding to one line hid the tools and reset the draft's scroll
+position just when someone was checking an earlier reply. A dock in the flex
+column resizes the scroller as the draft grows. A `position: sticky` dock
+inside the scroller would send the draft's keys, wheel events and selections
+to `useScrollToBottom` as the log's (invariant 18).
 
-**Cost accepted.** Jump appears a third of a view after following stops. While
-folded the dock's height is not tracked: a bar that appears during a read-back
-overlaps the transcript until the composer opens.
+**Cost accepted.** A long draft leaves fewer messages visible while reading back.
 
 Rules: invariant 95.
 
@@ -2660,13 +2652,195 @@ reaches every user and is its editor's to write. Global memory: the admin's to
 write, and everyone's to read. A table of its own: the scope key already
 separates the rows (§5.62). The model's writes wherever the memory tools are:
 a reset mode turns those on, so the scope would arrive as a default with no
-measured gain (§5.82). A read-only listing in the tools while the switch is
-off: the instructions already carry the rows. The admin reading a member's: a
+measured gain (§5.82). The admin reading a member's: a
 session's memory is not the admin's either.
 
-**Cost accepted.** A second switch beside `memory_agent_write`. The rows are
-injected in full, as global and agent memory are, up to the scope's 64 keys of
-8 KiB each. A proposal in a turn nobody watches parks the session on its
+**Cost accepted.** A second switch beside `memory_agent_write`. The injection budget
+follows §5.124. A proposal in a turn nobody watches parks the session on its
 approval, and a trigger's deliveries wait behind it (§5.121).
 
 Rules: [invariant 64](workbench-invariants.md), [invariant 112](workbench-invariants.md)
+
+### 5.124 Memory files share one atomic change contract
+
+Decided 2026-12-20.
+
+**Decision.** Implicit directories keep existing keys intact. Stores plan and
+commit a change under one lock. An approval pins each affected file version
+or the absence of the file. An agent with a reader gets an index and paths.
+A build without a reader keeps a bounded body budget.
+
+**Rejected.** Separate physical files would split a session fork across stores.
+Reading, editing and writing in separate calls could overwrite a concurrent edit.
+Always sending every body would charge every turn for the entire archive.
+Sending just paths to a handoff target would make its memory inaccessible.
+
+**Cost accepted.** A tool-enabled agent must fetch details outside the index.
+The SDK store contract and tool arguments require a minor release. A stale
+proposal needs another approval.
+
+Rules: spec §2.5i and workbench invariants 64, 113.
+
+### 5.125 A Slack installation borrows a team identity
+
+**Decision.** One administrator owns the credentials and the resulting
+sessions. The installed app identifies the audience. The initiating member
+and delivery target belong to the run. Local participation in an IM session
+uses the same restricted tools. A private fork copies the chosen history
+into an ordinary session and drops the workspace and Slack mapping.
+
+A shared administrator inbox would make direct messages searchable by
+unrelated staff. Mapping members to personal workbench accounts would
+silently import private tools, memory and standing grants into public work.
+
+Creating a DM location says nothing about what its member has seen. A
+schedule can create one and stay silent. Use the posted disclosure receipt
+as evidence. Include the notice in a scheduled opening message so a follow-up
+always belongs to the report's thread.
+
+**Cost accepted.** A designated operator can see DMs. Deleting the conversation
+with the disclosure receipt can cause the next DM to repeat the notice.
+Changing staff requires a new connection.
+
+### 5.126 Track each request and each physical reply
+
+**Decision.** Acknowledge a Slack request after committing its unique receipt.
+Reserve the session through the existing hub before claiming that receipt.
+A pause keeps its place in the thread. Each completed answer creates its own
+ordered outbox entries in the transaction that records the outcome.
+
+A follow-up inside an existing SDK run could consume two requests and emit
+just one final answer. Replaying a crashed run could repeat a tool side
+effect. Even a lost HTTP response can mean the audience received a message.
+If a local write fails after Slack accepts a post, the same version can
+commit the receipt only once. A periodic check also finds sends left in
+progress after the write budget expires. Rotating the history checks lets
+older posts make progress even when some references are missing.
+
+**Cost accepted.** Uncertainty blocks progress in that thread until verified
+by matching remote metadata or resolved by the owner. Other threads continue.
+
+Rules in workbench invariants 114–117.
+
+### 5.127 Relay authority travels with the posted request
+
+**Decision.** Resolve a peer event through the sender's last posted fragment,
+including the addressed recipient, original human and generation. Count a
+hop at admission under the shared thread row. Only a newer human message
+can reopen the relay budget. Never trigger a local second copy.
+
+The most recent speaker can change while an earlier model is thinking.
+Using that speaker as the caller would let the first person borrow the
+second person's access. A limit on each bot would multiply with fan-out.
+
+**Cost accepted.** An early event waits for the sender's receipt. A stale
+generation can lose the opportunity to notify another assistant.
+
+### 5.128 Bind an approval to a single interruption
+
+**Decision.** Workbench decisions name the run, call and public approval
+version. Slack receives an independent random button reference. Confirm the
+actor, installation, audience and posted card on every click. Claim the
+pending decision before resuming any work, even for a single-use grant.
+
+Model call IDs may recur across runs and across pauses. A stale button could
+otherwise approve a new operation. Keeping one copy of the pending SDK state
+also gives expiry and the two interfaces the same authority.
+
+A private request can also notify one explicitly selected reviewer. Existing
+in-thread approvers gain no visibility into other members' DMs on upgrade.
+Give the notification a separate token and delivery receipt tied to the
+same decision. Send only the requester's Slack identity and fixed summary.
+Keep private previews in the workbench. Losing the notification cannot
+block delivery to the requester or prevent an owner decision.
+
+**Cost accepted.** Older clients need a refresh before deciding an IM call.
+The thread can show a stale button until Slack acknowledges its update.
+
+### 5.129 Publish a scheduled conversation on its first receipt
+
+**Decision.** Use the existing trigger clock with a distinct execution record
+for each due time or manual request. Start in a hidden session. Only the
+opening fragment may create a Slack thread. Its receipt binds the session
+and makes it visible in one transaction. The last receipt settles delivery.
+
+The model can ask for approval, stay silent or finish while Slack is offline.
+Publishing on model completion would give people a thread that may never
+exist. A reply can also reach the socket before the post returns.
+The owner's approval inbox therefore lists pending calls independently
+of publication. A site pause closes withheld approvals through the normal
+stop path. Leaving them open would offer a decision that cannot resume.
+
+**Cost accepted.** While an opening receipt is uncertain, unbound replies at
+that location can wait for reconciliation. Pausing proactive posts withholds
+unsent work even after an operator resumes the clock. A post already in
+flight can still arrive.
+
+### 5.130 Separate delegation from starting a conversation
+
+**Decision.** Let the installation name eligible background agents and
+workflows. A task keeps the parent run that authorized it through steps,
+retries, approvals and wake-ups. Only the parent can deliver its result.
+Direct SDK handoffs stay disabled for IM.
+
+For work a person can continue, create a visible local session with the
+same binding. Recheck the parent generation when taking an instruction.
+Only its direct creator can send or stop through the tools. A reader can
+see other visible conversations within its own scope.
+
+A session identifies a conversation that can receive work from different
+audiences. The last active speaker cannot establish which of them should
+receive an earlier task's result.
+
+**Cost accepted.** Local instructions wait behind active turns and approvals.
+A derived session cannot delegate to another session through these tools.
+Use a background task when the caller needs a result automatically.
+
+### 5.131 Pin one-time checks to the original thread
+
+**Decision.** Keep the trigger clock and execution history. Store the
+original thread, session generation and installation revision alongside the
+schedule. A check has one fire key and a 15-minute window to start. Once
+claimed, it follows the same approval and cancellation rules as a live turn.
+
+**Rejected.** Starting a new conversation on each tick loses the original
+audience. Reusing an execution ID after rescheduling lets a connector start
+an obsolete snapshot.
+
+The clock can fire while a previous answer is awaiting delivery. Editing
+an unclaimed check replaces its queued snapshot under the schedule lock. A
+connector holding the old execution ID cannot start the new check early.
+The clock expires waiting checks even while the Slack socket is offline.
+
+**Cost accepted.** An installation edit can change the agent, audience or
+tools. The owner must schedule a fresh check after that change. There is
+no automatic retargeting and no fallback to a new top-level message.
+
+See [workbench invariants 117 and 120](workbench-invariants.md).
+
+### 5.132 Verify each direction of a Slack file transfer
+
+**Decision.** Images from one message belong to one request. Keep their
+ordered references across approval pauses and fetch every file again under
+the original authority. Skipping a file could change the meaning of a
+positional comparison. Check the whole set before model submission and
+bound both the input and re-encoded sizes. Decode one image at a time.
+Confirm a DM disclosure for the selected provider revision before
+releasing any image to the model. A previous plain-text notice cannot
+establish which provider the disclosure covered.
+
+A long reply can travel as a Markdown file. Slack can confirm a
+share without returning a message timestamp. Keep the file ID and delivery
+stage to verify an uncertain share in the same thread and to exclude its
+preview from future context. Fall back to text only while it is certain that
+the file was never shared.
+
+**Rejected.** Archiving the image with other attachments would make it
+available beyond the original request. Retrying an ambiguous share as a
+text reply could publish the same answer twice.
+
+**Cost accepted.** A person may see another disclosure after an upgrade.
+An uncertain share can hold later replies for review. This avoids sending
+both the file and a second copy of its contents.
+
+See [workbench invariants 114 and 117](workbench-invariants.md).

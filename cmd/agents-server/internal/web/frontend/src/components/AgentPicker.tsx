@@ -26,18 +26,11 @@ export function ScopeHint({ agent, colliding }: { agent: PickableAgent; collidin
 
 // AgentPicker: the single-select agent dropdown, everywhere one is picked —
 // an ActionMenu rather than a native <select> so each row shows its avatar.
-export function AgentPicker({ agents, value, onChange, placeholder = 'Select an agent…', emptyLabel, extra, ariaLabel = 'Agent', size, block, className }: {
+export function AgentPicker({ agents, value, onChange, placeholder = 'Select an agent…', ariaLabel = 'Agent', size, block, className }: {
   agents: PickableAgent[];
   value: string;
   onChange: (id: string) => void;
   placeholder?: string;
-  // When set, "" is offered as a real option under this label (e.g. a global
-  // scope); when unset, "" only renders as the placeholder.
-  emptyLabel?: string;
-  // Choices no agent carries: a `top` one sits with the empty option (your
-  // own memory), the others after the agents under a divider (the memories
-  // of deleted agents).
-  extra?: { value: string; label: string; top?: boolean }[];
   ariaLabel?: string;
   size?: 'small' | 'medium' | 'large';
   block?: boolean;
@@ -45,13 +38,7 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
 }) {
   const selected = agents.find(a => String(a.id) === value);
   const colliding = collidingNames(agents);
-  const label = selected ? labelOf(selected)
-    : extra?.find(e => e.value === value)?.label
-    ?? ((value === '' && emptyLabel) || placeholder);
-  const fixed = (top: boolean) => (extra || []).filter(e => !!e.top === top).map(e => (
-    <ActionList.Item key={e.value} selected={value === e.value} onSelect={() => onChange(e.value)}>{e.label}</ActionList.Item>
-  ));
-  const after = fixed(false);
+  const label = selected ? labelOf(selected) : placeholder;
   return (
     <ActionMenu>
       <ActionMenu.Button aria-label={ariaLabel} size={size} block={block} className={className}
@@ -60,10 +47,6 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
       </ActionMenu.Button>
       <ActionMenu.Overlay>
         <ActionList selectionVariant="single">
-          {emptyLabel && (
-            <ActionList.Item selected={value === ''} onSelect={() => onChange('')}>{emptyLabel}</ActionList.Item>
-          )}
-          {fixed(true)}
           {agents.map(a => (
             <ActionList.Item key={a.id} selected={String(a.id) === value} onSelect={() => onChange(String(a.id))}>
               <ActionList.LeadingVisual>
@@ -75,12 +58,6 @@ export function AgentPicker({ agents, value, onChange, placeholder = 'Select an 
               )}
             </ActionList.Item>
           ))}
-          {after.length > 0 && (
-            <>
-              <ActionList.Divider />
-              {after}
-            </>
-          )}
         </ActionList>
       </ActionMenu.Overlay>
     </ActionMenu>

@@ -1,0 +1,135 @@
+.avatar-picker-anchor {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.avatar-picker-edit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: var(--base-size-24);
+  height: var(--base-size-24);
+  border-radius: 50%;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  background: var(--bgColor-default);
+  color: var(--fgColor-default);
+}
+
+.avatar-picker-anchor:hover .avatar-picker-edit {
+  background: var(--bgColor-muted);
+}
+
+.avatar-picker-anchor:disabled .avatar-picker-edit {
+  display: none;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  gap: var(--base-size-12);
+}
+
+.avatar-grid-cell {
+  position: relative;
+  display: grid;
+  align-items: end;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--borderRadius-large);
+  background: var(--bgColor-accent-muted);
+  font: inherit;
+  cursor: pointer;
+  scroll-margin-block: var(--base-size-8);
+}
+
+.avatar-grid-cell > .user-avatar {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--base-size-40);
+}
+
+/* The SVGs include a rounded frame. Crop it only inside the picker. */
+.avatar-grid-cell > img.user-avatar {
+  background: var(--bgColor-white);
+  transform: scale(1.15);
+}
+
+.avatar-grid-label {
+  --fade: var(--base-size-24);
+  position: relative;
+  padding: var(--fade) var(--base-size-4) var(--base-size-8);
+  background: linear-gradient(transparent,
+    color-mix(in srgb, var(--bgColor-black) 64%, transparent) var(--fade),
+    color-mix(in srgb, var(--bgColor-black) 90%, transparent));
+  color: var(--fgColor-white);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.avatar-grid-cell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--borderWidth-thin) solid var(--borderColor-translucent);
+  border-radius: inherit;
+}
+
+.avatar-grid-cell:hover::after,
+.avatar-grid-cell[aria-selected="true"]::after {
+  border: var(--borderWidth-thick) solid var(--borderColor-accent-emphasis);
+}
+
+.avatar-grid-check {
+  position: absolute;
+  top: var(--base-size-8);
+  left: var(--base-size-8);
+  border-radius: 50%;
+  background: var(--bgColor-white);
+  box-shadow: 0 0 0 var(--borderWidth-thick) var(--bgColor-white);
+  color: var(--borderColor-accent-emphasis);
+}
+
+.avatar-picker-anchor:focus-visible,
+.avatar-grid-cell:focus-visible {
+  outline: var(--borderWidth-thick) solid var(--focus-outlineColor);
+  outline-offset: 2px;
+}
+
+@media (max-width: 479px) {
+  .avatar-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    gap: var(--base-size-8);
+  }
+
+  .avatar-grid-label {
+    --fade: var(--base-size-16);
+    padding-bottom: var(--base-size-6);
+    line-height: 1.15;
+  }
+}
+
+@media (forced-colors: active) {
+  .avatar-grid-label {
+    padding-top: var(--base-size-4);
+    background: Canvas;
+    color: CanvasText;
+  }
+}

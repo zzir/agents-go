@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func blobCount(t *testing.T, ts *TraceStore, sessionID string) int {
+func blobCount(t *testing.T, ts *TraceStore, sessionID string) int64 {
 	t.Helper()
 	n, err := ts.db.NewSelect().Model((*TraceBlob)(nil)).Where("session_id = ?", sessionID).Count(context.Background())
 	if err != nil {

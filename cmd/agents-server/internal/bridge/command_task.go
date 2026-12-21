@@ -46,7 +46,7 @@ type commandRun struct {
 	done chan struct{}
 }
 
-// commandRuns holds the background commands of this process: parked by call id
+// commandRuns holds the background commands of this process: parked by a server id
 // between the hand-off and the launch, live by run id until the end.
 type commandRuns struct {
 	mu     sync.Mutex
@@ -54,13 +54,13 @@ type commandRuns struct {
 	live   map[string]*commandRun
 }
 
-func (c *commandRuns) park(cmd *sandbox.Command) {
+func (c *commandRuns) park(id string, cmd *sandbox.Command) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.parked == nil {
 		c.parked = map[string]*sandbox.Command{}
 	}
-	c.parked[cmd.CallID] = cmd
+	c.parked[id] = cmd
 }
 
 // take removes and returns the command parked under callID; nil when none is.
@@ -122,11 +122,14 @@ func (r *Runner) backgroundCommand(ctx context.Context, tc *agents.ToolContext, 
 	case cmd.CallID == "":
 		return agents.ToolResult{}, errors.New("exec_command: a background call needs a call id")
 	}
-	state, err := json.Marshal(commandState{CallID: cmd.CallID})
+	// A model's call id can collide across independent sessions.
+	id := store.NewID()
+	state, err := json.Marshal(commandState{CallID: id})
 	if err != nil {
 		return agents.ToolResult{}, err
 	}
-	r.commands.park(cmd)
+	r.commands.park(id, cmd)
+	ctx = context.WithValue(ctx, imCommandKey{}, true)
 	info, err := r.tasks.Spawn(ctx, tasks.SpawnRequest{
 		ParentSessionID: parent,
 		Input:           cmd.Line,
@@ -137,7 +140,7 @@ func (r *Runner) backgroundCommand(ctx context.Context, tc *agents.ToolContext, 
 		State:           state,
 	})
 	if err != nil {
-		r.commands.take(cmd.CallID)
+		r.commands.take(id)
 		return agents.ToolResult{}, fmt.Errorf("exec_command: starting in the background: %w", err)
 	}
 	// A command over before this returned carries its verdict here: no wake-up.

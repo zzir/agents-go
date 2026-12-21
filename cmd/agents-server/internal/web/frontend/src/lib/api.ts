@@ -1,5 +1,6 @@
 import type { components } from '@/lib/apiTypes.gen';
 import type { InjectQueue } from '@/lib/protocol';
+import type { SessionOrigin } from '@/lib/sessionPages';
 
 // The generated OpenAPI schemas — swagger.yaml is CI-checked fresh, and
 // `npm run gen:api` keeps apiTypes.gen.ts matching it (CI checks that too).
@@ -154,6 +155,27 @@ function setOwner(base: string) {
     request<null>(`${base}/${id}/owner`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) });
 }
 
+export interface MemoryScopeRef {
+  scope_kind: string;
+  scope_id: string;
+}
+
+// Collect one mount's metadata before showing directory actions. No file
+// bodies are read here, even for a recursive deletion.
+async function memoryFiles(scope: MemoryScopeRef) {
+  const files: Required<S['handler.SessionMemoryInfo']>[] = [];
+  const params = new URLSearchParams({ scope_kind: scope.scope_kind, scope_id: scope.scope_id, limit: '100' });
+  for (;;) {
+    const page = await request<S['handler.MemoryPage']>('/memories/files?' + params);
+    for (const file of page.files || []) {
+      if (!file.id || !file.key || !file.version) throw new Error('Incomplete file metadata');
+      files.push(file as Required<S['handler.SessionMemoryInfo']>);
+    }
+    if (!page.next) return { files, can_write: !!page.can_write, can_delete: !!page.can_delete };
+    params.set('after', page.next);
+  }
+}
+
 export const api = {
   auth: {
     me: () => request<AuthUser>('/auth/me'),
@@ -180,17 +202,20 @@ export const api = {
       delete: (id: string) => request<null>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     },
   },
+  approvals: () => request<S['bridge.PendingCall'][]>('/approvals'),
   sessions: {
     ...crud<S['store.Session']>('/sessions'),
+    get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
-    // rows after `before`, matching q; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string } = {}) => {
+    // rows after `before`, matching q and origin; no options is the whole list.
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin } = {}) => {
       const p = new URLSearchParams();
       if (opts.limit) p.set('limit', String(opts.limit));
       if (opts.before) p.set('before', opts.before);
       if (opts.q) p.set('q', opts.q);
+      if (opts.origin && opts.origin !== 'all') p.set('origin', opts.origin);
       const qs = p.toString();
-      return request<S['store.Session'][]>('/sessions' + (qs ? '?' + qs : ''));
+      return request<S['handler.sessionView'][]>('/sessions' + (qs ? '?' + qs : ''));
     },
     // Admin: every owner's sessions — existence and recency, never content —
     // and reassigning one (its task sessions follow) to another account.
@@ -217,10 +242,7 @@ export const api = {
     context: (id: string | number) => request(`/sessions/${id}/context`),
     // Forces one compaction pass now; {compacted:false} means nothing to fold.
     compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
-    // The session's own memory: what the model wrote for itself, keys and
-    // sizes, then one key in full.
-    memory: (id: string | number) => request<S['handler.SessionMemoryInfo'][]>(`/sessions/${id}/memory`),
-    memoryKey: (id: string | number, key: string) => request<S['store.Memory']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
+    memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
     approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
     // Approves every call of the session's own pause at once (the per-call
     // kinds excepted, see PER_CALL_APPROVALS) and resumes the run once.
@@ -263,7 +285,19 @@ export const api = {
     clearOAuth: (id: string | number) => request(`/mcp-servers/${id}/oauth-token`, { method: 'DELETE' }),
     tools: (id: string | number) => request(`/mcp-servers/${id}/tools`),
   },
-  memories: crud<S['store.Memory']>('/memories'),
+  memories: {
+    scopes: () => request<S['handler.MemoryScope'][]>('/memories/scopes'),
+    files: memoryFiles,
+    get: (id: string) => request<S['handler.MemoryFile']>(`/memories/${id}`),
+    create: (data: S['handler.memoryReq']) =>
+      request<S['handler.MemoryFile']>('/memories', { method: 'POST', body: JSON.stringify({ ...data, create_only: true }) }),
+    update: (id: string, data: S['handler.memoryReq']) =>
+      request<S['handler.MemoryFile']>(`/memories/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: string, version: string) =>
+      request<null>(`/memories/${id}?version=${encodeURIComponent(version)}`, { method: 'DELETE' }),
+    deleteDirectory: (scope: MemoryScopeRef, key: string, expected: { key: string; version: string }[]) =>
+      request<null>('/memories/delete-directory', { method: 'POST', body: JSON.stringify({ ...scope, key, expected }) }),
+  },
   playground: {
     // One model call over SSE: onDelta/onReasoning fire per chunk, the promise resolves
     // with the terminal `done` payload; `signal` aborts the model call server-side.
@@ -314,7 +348,7 @@ export const api = {
   // What the command line decided: read-only, fixed for the process.
   server: () => request('/server'),
   settings: {
-    list: () => request('/settings'),
+    list: () => request<S['handler.SettingView'][]>('/settings'),
     // The registry the panel renders from — kinds, defaults, labels. A new
     // global setting is a Go entry; nothing here enumerates keys.
     defs: () => request('/setting-defs'),
@@ -406,9 +440,37 @@ export const api = {
   providerTypes: {
     list: () => request('/provider-types'),
   },
+  im: {
+    schedules: {
+      ...crud<S['handler.IMScheduleView']>('/triggers/im'),
+      delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
+      fire: (id: string, version: number, requestId: string) => request<S['store.IMScheduleRun']>(`/triggers/im/${id}/fire`, {
+        method: 'POST', body: JSON.stringify({ version, request_id: requestId }),
+      }),
+      runs: (id: string, before: string, limit: number) => {
+        const params = new URLSearchParams({ limit: String(limit) });
+        if (before) params.set('before', before);
+        return request<S['store.IMScheduleRun'][]>(`/triggers/im/${id}/runs?${params}`);
+      },
+    },
+    overview: () => request<S['handler.IMOverview']>('/im/accounts'),
+    get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
+    save: (id: string | undefined, data: S['handler.IMAccount']) =>
+      request<S['handler.IMAccount']>(id ? `/im/accounts/${id}` : '/im/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(data) }),
+    disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
+    delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
+    manifest: ({ name, description, file_replies, image_reading }: S['handler.imManifestRequest']) =>
+      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading }) }),
+    deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
+    resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
+      request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
+    // The dictionary is cached for a day. Keep the previous full table out of new sessions.
+    emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
+    history: (id: string) => request<S['handler.IMHistory']>(`/im/sessions/${id}`),
+  },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.
-    inject: (runId: string, body: { queue: InjectQueue; input: string }) =>
+    inject: (runId: string, body: { queue: InjectQueue; input: string; intent?: 'local' | 'slack'; input_id?: string }) =>
       request<{ run_id: string; queue: string }>(`/runs/${runId}/inject`, { method: 'POST', body: JSON.stringify(body) }),
   },
   tasks: {

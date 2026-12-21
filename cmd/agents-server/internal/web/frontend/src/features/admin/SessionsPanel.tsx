@@ -17,7 +17,7 @@ import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 type SessionRow = Omit<ApiSchemas['store.Session'], 'id'> & { id: string };
 
 const listSessions = async (): Promise<SessionRow[]> =>
-  ((await api.sessions.listAll()) ?? []).map(row => ({ ...row, id: row.id || '' }));
+  ((await api.sessions.listAll()) ?? []).filter(row => row.origin !== 'im').map(row => ({ ...row, id: row.id || '' }));
 
 // SessionsPanel: every owner's conversations — existence and recency only;
 // content stays the owner's. Deleting and reassigning are management;

@@ -696,7 +696,10 @@ func (h *RunHub) control(runID string) runControl {
 // Inject delivers input to a live run through the RunControl queue the caller
 // chose (steer, next-turn, follow-up). Reports whether a live run received it.
 func (h *RunHub) Inject(runID, queue string, input any) (bool, error) {
-	ctrl := h.control(runID)
+	return injectControl(h.control(runID), queue, input)
+}
+
+func injectControl(ctrl runControl, queue string, input any) (bool, error) {
 	if ctrl == nil {
 		return false, nil
 	}
