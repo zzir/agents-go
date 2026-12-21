@@ -6,7 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-budget_mb=48
+# With openai-go v3.111.0 the linux/amd64 release is 50 MiB (91 MiB
+# without the tags). The SDK upgrade alone adds about 11 MiB.
+budget_mb=50
 
 tags=$(sed -n 's/^TAGS *:= *//p' cmd/agents-server/Makefile)
 if [ -z "$tags" ]; then
