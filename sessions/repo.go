@@ -66,7 +66,7 @@ func (r *Repo) List(ctx context.Context, opts session.ListOptions) ([]session.Me
 		q = q.Where("hidden = ?", false)
 	}
 	if opts.Limit > 0 {
-		q = q.Limit(opts.Limit)
+		q = q.Limit(int64(opts.Limit))
 	}
 	var rows []sessionRow
 	if err := q.Scan(ctx, &rows); err != nil {

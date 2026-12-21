@@ -169,7 +169,7 @@ func memoryFiles(ctx context.Context, db bun.IDB, sc MemoryScope, after string, 
 		q = q.Where("mem.key > ?", after)
 	}
 	if limit > 0 {
-		q = q.Limit(limit)
+		q = q.Limit(int64(limit))
 	}
 	var rows []MemoryFile
 	if err := q.OrderExpr("mem.key ASC").Scan(ctx, &rows); err != nil {

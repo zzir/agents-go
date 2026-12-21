@@ -235,7 +235,7 @@ func checkWakeThread(ctx context.Context, tx bun.Tx, a *IMAccount, root, run *IM
 	if err != nil {
 		return err
 	}
-	if n >= a.Concurrency {
+	if n >= int64(a.Concurrency) {
 		return ErrIMConflict
 	}
 	return nil

@@ -149,7 +149,7 @@ func (s *EntryStore) RunEndsWithUserInputs(ctx context.Context, runID string, te
 		Where("run_id = ?", runID).
 		Where("kind = ?", string(session.EntryKindItem)).
 		OrderExpr("seq DESC").
-		Limit(len(texts)).
+		Limit(int64(len(texts))).
 		Scan(ctx)
 	if err != nil {
 		return false, fmt.Errorf("reading run %s's last entries: %w", runID, err)
@@ -583,7 +583,7 @@ func (s *EntryStore) Entry(ctx context.Context, id string) (*session.Entry, erro
 // Metadata implements session.Storage, merging the session row (spec §2.5e2,
 // "the change record").
 func (s *EntryStore) Metadata(ctx context.Context) (session.Metadata, error) {
-	n, err := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).Count(ctx)
+	n, err := countRows(ctx, s.scoped(s.db.NewSelect().Model((*entryRow)(nil))))
 	if err != nil {
 		return session.Metadata{}, err
 	}

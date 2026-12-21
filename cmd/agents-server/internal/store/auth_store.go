@@ -109,7 +109,7 @@ func (s *UserStore) List(ctx context.Context) ([]User, error) {
 // CountReal counts the accounts people sign in as — every user but the
 // token-mode local one.
 func (s *UserStore) CountReal(ctx context.Context) (int, error) {
-	n, err := s.db.NewSelect().Model((*User)(nil)).Where("id != ?", LocalUserID).Count(ctx)
+	n, err := countRows(ctx, s.db.NewSelect().Model((*User)(nil)).Where("id != ?", LocalUserID))
 	if err != nil {
 		return 0, fmt.Errorf("counting users: %w", err)
 	}

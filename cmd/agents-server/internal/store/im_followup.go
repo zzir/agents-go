@@ -307,7 +307,7 @@ func (s *IMStore) ClaimFollowup(ctx context.Context, t *IMScheduleRun, r *IMRun)
 		if err != nil {
 			return err
 		}
-		if n >= a.Concurrency {
+		if n >= int64(a.Concurrency) {
 			return ErrIMConflict
 		}
 		r.Status, r.CreatedAt, r.UpdatedAt = "running", now, now

@@ -50,7 +50,7 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 			if err != nil {
 				return err
 			}
-			if n >= a.Concurrency {
+			if n >= int64(a.Concurrency) {
 				return ErrIMConflict
 			}
 		}
@@ -472,15 +472,15 @@ func (s *IMStore) ResolvePost(ctx context.Context, a *IMAccount, id string, vers
 
 // Counts supplies the workbench badge without exposing another owner's records.
 func (s *IMStore) Counts(ctx context.Context, id string) (queued, awaiting, uncertain int, err error) {
-	queued, err = s.db.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND status IN ('received','queued')", id).Count(ctx)
+	queued, err = countRows(ctx, s.db.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND status IN ('received','queued')", id))
 	if err != nil {
 		return
 	}
-	awaiting, err = s.db.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND status='paused'", id).Count(ctx)
+	awaiting, err = countRows(ctx, s.db.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND status='paused'", id))
 	if err != nil {
 		return
 	}
-	uncertain, err = s.db.NewSelect().Model((*IMOutbound)(nil)).Where("account_id=? AND status IN ('unknown','failed')", id).Count(ctx)
+	uncertain, err = countRows(ctx, s.db.NewSelect().Model((*IMOutbound)(nil)).Where("account_id=? AND status IN ('unknown','failed')", id))
 	return
 }
 

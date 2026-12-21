@@ -157,7 +157,7 @@ func (s *IMStore) ScheduleRuns(ctx context.Context, owner, id, before string, li
 		}
 		q = q.Where("(created_at, id) < (?, ?)", anchor.CreatedAt, before)
 	}
-	err := q.OrderExpr("created_at DESC, id DESC").Limit(limit).Scan(ctx)
+	err := q.OrderExpr("created_at DESC, id DESC").Limit(int64(limit)).Scan(ctx)
 	return rows, err
 }
 
@@ -204,7 +204,7 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			if err != nil {
 				return err
 			}
-			if n >= limit {
+			if n >= int64(limit) {
 				return fmt.Errorf("%w: schedule limit reached (%d per user)", ErrIMConflict, limit)
 			}
 		} else {

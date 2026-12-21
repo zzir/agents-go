@@ -56,7 +56,7 @@ export interface paths {
             /** @description Agent configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.AgentConfig"];
+                    "application/json": components["schemas"]["store.AgentConfig"];
                 };
             };
             responses: {
@@ -161,7 +161,7 @@ export interface paths {
             /** @description Agent configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.AgentConfig"];
+                    "application/json": components["schemas"]["store.AgentConfig"];
                 };
             };
             responses: {
@@ -274,7 +274,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -335,7 +335,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -520,7 +520,7 @@ export interface paths {
             /** @description Optional approval scope */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.approveReq"];
+                    "application/json": components["schemas"]["handler.approveReq"];
                 };
             };
             responses: {
@@ -608,7 +608,7 @@ export interface paths {
             /** @description Optional rejection reason */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.rejectReq"];
+                    "application/json": components["schemas"]["handler.rejectReq"];
                 };
             };
             responses: {
@@ -688,8 +688,13 @@ export interface paths {
             /** @description Image file (png/jpeg) */
             requestBody: {
                 content: {
-                    "application/x-www-form-urlencoded": Record<string, never>;
-                    "multipart/form-data": Record<string, never>;
+                    "multipart/form-data": {
+                        /**
+                         * Format: binary
+                         * @description Image file (png/jpeg)
+                         */
+                        file: string;
+                    };
                 };
             };
             responses: {
@@ -847,7 +852,7 @@ export interface paths {
             /** @description The whole section */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.storageReq"];
+                    "application/json": components["schemas"]["handler.storageReq"];
                 };
             };
             responses: {
@@ -1607,7 +1612,7 @@ export interface paths {
             /** @description What to change */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.UserPatchRequest"];
+                    "application/json": components["schemas"]["handler.UserPatchRequest"];
                 };
             };
             responses: {
@@ -1756,7 +1761,7 @@ export interface paths {
             /** @description Guardrail definition */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Guardrail"];
+                    "application/json": components["schemas"]["store.Guardrail"];
                 };
             };
             responses: {
@@ -1858,7 +1863,7 @@ export interface paths {
             /** @description Guardrail definition */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Guardrail"];
+                    "application/json": components["schemas"]["store.Guardrail"];
                 };
             };
             responses: {
@@ -1995,7 +2000,7 @@ export interface paths {
             /** @description Account settings */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMAccount"];
+                    "application/json": components["schemas"]["handler.IMAccount"];
                 };
             };
             responses: {
@@ -2097,7 +2102,7 @@ export interface paths {
             /** @description Account settings */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMAccount"];
+                    "application/json": components["schemas"]["handler.IMAccount"];
                 };
             };
             responses: {
@@ -2297,7 +2302,7 @@ export interface paths {
             /** @description Version and decision */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMResolution"];
+                    "application/json": components["schemas"]["handler.IMResolution"];
                 };
             };
             responses: {
@@ -2540,7 +2545,7 @@ export interface paths {
             /** @description Name and description */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.imManifestRequest"];
+                    "application/json": components["schemas"]["handler.imManifestRequest"];
                 };
             };
             responses: {
@@ -2679,7 +2684,7 @@ export interface paths {
             /** @description MCP server configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.mcpServerReq"];
+                    "application/json": components["schemas"]["handler.mcpServerReq"];
                 };
             };
             responses: {
@@ -2784,7 +2789,7 @@ export interface paths {
             /** @description MCP server configuration */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.mcpServerReq"];
+                    "application/json": components["schemas"]["handler.mcpServerReq"];
                 };
             };
             responses: {
@@ -3018,7 +3023,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -3079,7 +3084,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -3299,7 +3304,7 @@ export interface paths {
             /** @description Memory */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.memoryReq"];
+                    "application/json": components["schemas"]["handler.memoryReq"];
                 };
             };
             responses: {
@@ -3431,7 +3436,7 @@ export interface paths {
             /** @description Memory */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.memoryReq"];
+                    "application/json": components["schemas"]["handler.memoryReq"];
                 };
             };
             responses: {
@@ -3581,7 +3586,7 @@ export interface paths {
             /** @description Directory and confirmed file versions */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.memoryDeleteReq"];
+                    "application/json": components["schemas"]["handler.memoryDeleteReq"];
                 };
             };
             responses: {
@@ -3785,7 +3790,7 @@ export interface paths {
             /** @description Generation request */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.playgroundReq"];
+                    "application/json": components["schemas"]["handler.playgroundReq"];
                 };
             };
             responses: {
@@ -3921,7 +3926,7 @@ export interface paths {
             /** @description Provider */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerReq"];
+                    "application/json": components["schemas"]["handler.providerReq"];
                 };
             };
             responses: {
@@ -4017,7 +4022,7 @@ export interface paths {
             /** @description Provider */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerReq"];
+                    "application/json": components["schemas"]["handler.providerReq"];
                 };
             };
             responses: {
@@ -4134,7 +4139,7 @@ export interface paths {
             /** @description Pasted callback URL */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.chatgptCompleteReq"];
+                    "application/json": components["schemas"]["handler.chatgptCompleteReq"];
                 };
             };
             responses: {
@@ -4386,7 +4391,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -4447,7 +4452,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -4510,7 +4515,7 @@ export interface paths {
             /** @description A model to look for */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.providerTestReq"];
+                    "application/json": components["schemas"]["handler.providerTestReq"];
                 };
             };
             responses: {
@@ -4738,7 +4743,7 @@ export interface paths {
             /** @description The queue and the input */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.injectReq"];
+                    "application/json": components["schemas"]["handler.injectReq"];
                 };
             };
             responses: {
@@ -4838,7 +4843,7 @@ export interface paths {
             /** @description Sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sandboxReq"];
+                    "application/json": components["schemas"]["handler.sandboxReq"];
                 };
             };
             responses: {
@@ -4934,7 +4939,7 @@ export interface paths {
             /** @description Sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sandboxReq"];
+                    "application/json": components["schemas"]["handler.sandboxReq"];
                 };
             };
             responses: {
@@ -5229,7 +5234,7 @@ export interface paths {
             /** @description Session; name defaults to \ */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sessionCreateReq"];
+                    "application/json": components["schemas"]["handler.sessionCreateReq"];
                 };
             };
             responses: {
@@ -5387,7 +5392,7 @@ export interface paths {
             /** @description Fields to change */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.sessionPatchReq"];
+                    "application/json": components["schemas"]["handler.sessionPatchReq"];
                 };
             };
             responses: {
@@ -5586,7 +5591,7 @@ export interface paths {
             /** @description {entry_id} */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.branchReq"];
+                    "application/json": components["schemas"]["handler.branchReq"];
                 };
             };
             responses: {
@@ -6038,7 +6043,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -6123,7 +6128,7 @@ export interface paths {
             /** @description Run input */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.createRunReq"];
+                    "application/json": components["schemas"]["handler.createRunReq"];
                 };
             };
             responses: {
@@ -6551,7 +6556,7 @@ export interface paths {
             /** @description Value to store */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.setSettingReq"];
+                    "application/json": components["schemas"]["handler.setSettingReq"];
                 };
             };
             responses: {
@@ -6653,7 +6658,7 @@ export interface paths {
             /** @description Repository or raw SKILL.md URL */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillImportReq"];
+                    "application/json": components["schemas"]["handler.skillImportReq"];
                 };
             };
             responses: {
@@ -6712,7 +6717,7 @@ export interface paths {
             /** @description Repo, target scope, and (promote, admin) whose group */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.repoScopeReq"];
+                    "application/json": components["schemas"]["handler.repoScopeReq"];
                 };
             };
             responses: {
@@ -6801,7 +6806,7 @@ export interface paths {
             /** @description SKILL.md content */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillReq"];
+                    "application/json": components["schemas"]["handler.skillReq"];
                 };
             };
             responses: {
@@ -6894,7 +6899,7 @@ export interface paths {
             /** @description SKILL.md content */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.skillReq"];
+                    "application/json": components["schemas"]["handler.skillReq"];
                 };
             };
             responses: {
@@ -6995,7 +7000,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -7056,7 +7061,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -7305,7 +7310,7 @@ export interface paths {
             /** @description Stop options */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.taskStopReq"];
+                    "application/json": components["schemas"]["handler.taskStopReq"];
                 };
             };
             responses: {
@@ -7408,7 +7413,7 @@ export interface paths {
             /** @description Trigger */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.triggerReq"];
+                    "application/json": components["schemas"]["handler.triggerReq"];
                 };
             };
             responses: {
@@ -7492,7 +7497,7 @@ export interface paths {
             /** @description Trigger */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.triggerReq"];
+                    "application/json": components["schemas"]["handler.triggerReq"];
                 };
             };
             responses: {
@@ -7588,7 +7593,7 @@ export interface paths {
             /** @description Optional payload */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.fireReq"];
+                    "application/json": components["schemas"]["handler.fireReq"];
                 };
             };
             responses: {
@@ -7745,7 +7750,7 @@ export interface paths {
             /** @description Cron and channel or member ID, or run_at, time_zone, session_id, session_gen and request_id for a one-time follow-up */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleView"];
+                    "application/json": components["schemas"]["handler.IMScheduleView"];
                 };
             };
             responses: {
@@ -7874,7 +7879,7 @@ export interface paths {
             /** @description Schedule and current version */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleView"];
+                    "application/json": components["schemas"]["handler.IMScheduleView"];
                 };
             };
             responses: {
@@ -8024,7 +8029,7 @@ export interface paths {
             /** @description Current version and request UUID */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.IMScheduleFire"];
+                    "application/json": components["schemas"]["handler.IMScheduleFire"];
                 };
             };
             responses: {
@@ -8204,7 +8209,7 @@ export interface paths {
             /** @description Workflow */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Workflow"];
+                    "application/json": components["schemas"]["store.Workflow"];
                 };
             };
             responses: {
@@ -8300,7 +8305,7 @@ export interface paths {
             /** @description Workflow */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["store.Workflow"];
+                    "application/json": components["schemas"]["store.Workflow"];
                 };
             };
             responses: {
@@ -8404,7 +8409,7 @@ export interface paths {
             /** @description The new owner */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.SetOwnerRequest"];
+                    "application/json": components["schemas"]["handler.SetOwnerRequest"];
                 };
             };
             responses: {
@@ -8468,7 +8473,7 @@ export interface paths {
             /** @description Session and brief */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.runWorkflowReq"];
+                    "application/json": components["schemas"]["handler.runWorkflowReq"];
                 };
             };
             responses: {
@@ -8548,7 +8553,7 @@ export interface paths {
             /** @description global or private */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.scopeReq"];
+                    "application/json": components["schemas"]["handler.scopeReq"];
                 };
             };
             responses: {
@@ -8640,7 +8645,7 @@ export interface paths {
             /** @description Name and sandbox */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.workspaceReq"];
+                    "application/json": components["schemas"]["handler.workspaceReq"];
                 };
             };
             responses: {
@@ -8739,7 +8744,7 @@ export interface paths {
             /** @description Name and environment */
             requestBody: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.workspaceReq"];
+                    "application/json": components["schemas"]["handler.workspaceReq"];
                 };
             };
             responses: {
@@ -9044,7 +9049,7 @@ export interface paths {
             /** @description The session to note the rebuild on */
             requestBody?: {
                 content: {
-                    "application/json": Record<string, never> | components["schemas"]["handler.rebuildReq"];
+                    "application/json": components["schemas"]["handler.rebuildReq"];
                 };
             };
             responses: {
@@ -9209,14 +9214,13 @@ export interface components {
              *     leaves it unset.
              */
             compact_threshold?: number;
+            /** @description Type is the entry type. Currently only "compaction" is supported. */
             type?: components["schemas"]["agents.ContextManagementType"];
         };
-        /**
-         * @description Type is the entry type. Currently only "compaction" is supported.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ContextManagementType": "compaction";
         "agents.Diagnostic": {
+            /** @description Code classifies the underlying error, when there was one. */
             code?: components["schemas"]["session.ErrorCode"];
             /** @description Details carries type-specific fields (attempt number, model name, …). */
             details?: {
@@ -9227,7 +9231,6 @@ export interface components {
             timestamp?: string;
             type?: components["schemas"]["session.DiagnosticType"];
         };
-        /** @description InputTokensDetails aggregates the input token detail fields. */
         "agents.InputTokensDetails": {
             /** @description CacheWriteTokens counts input tokens written to the prompt cache. */
             cache_write_tokens?: number;
@@ -9274,10 +9277,6 @@ export interface components {
             /** @description ToolName is the tool being called, or the handoff tool. */
             tool_name?: string;
         };
-        /**
-         * @description ModelSettings, when set, replaces the agent's configured settings — the
-         *     replay dialog seeds it from the traced request so edits take effect.
-         */
         "agents.ModelSettings": {
             /**
              * @description ContextManagement configures server-side context management for OpenAI
@@ -9300,56 +9299,51 @@ export interface components {
              *     runner never generates one.
              */
             prompt_cache_key?: string;
+            /** @description PromptCacheOptions configures prompt caching for OpenAI Responses API requests. */
             prompt_cache_options?: components["schemas"]["agents.PromptCacheOptions"];
+            /** @description PromptCacheRetention is "in_memory" or "24h". */
             prompt_cache_retention?: components["schemas"]["agents.PromptCacheRetention"];
+            /** @description Reasoning configures reasoning models. */
             reasoning?: components["schemas"]["agents.Reasoning"];
             /** @description ResponseInclude lists additional output data to include in the response. */
             response_include?: string[];
+            /** @description ServiceTier selects the processing tier: "auto", "default", "flex" or "priority". */
             service_tier?: components["schemas"]["agents.ServiceTier"];
             /** @description Store controls whether the provider stores the response for later retrieval. */
             store?: boolean;
             temperature?: number;
+            /** @description ToolChoice controls tool selection. Empty means unset. */
             tool_choice?: components["schemas"]["agents.ToolChoice"];
             /** @description TopLogprobs requests logprobs for the top N tokens. */
             top_logprobs?: number;
             top_p?: number;
+            /** @description Truncation is "auto" or "disabled". Empty means unset. */
             truncation?: components["schemas"]["agents.Truncation"];
+            /** @description Verbosity constrains response verbosity: "low", "medium" or "high". */
             verbosity?: components["schemas"]["agents.Verbosity"];
         };
-        /** @description OutputTokensDetails aggregates the output token detail fields. */
         "agents.OutputTokensDetails": {
             reasoning_tokens?: number;
         };
-        /**
-         * @description Mode is "implicit" (default) or "explicit". Empty leaves it unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.PromptCacheMode": "implicit" | "explicit";
-        /** @description PromptCacheOptions configures prompt caching for OpenAI Responses API requests. */
         "agents.PromptCacheOptions": {
+            /** @description Mode is "implicit" (default) or "explicit". Empty leaves it unset. */
             mode?: components["schemas"]["agents.PromptCacheMode"];
             /** @description TTL is the minimum cache-entry lifetime, e.g. "30m". Empty leaves it unset. */
             ttl?: string;
         };
-        /**
-         * @description PromptCacheRetention is "in_memory" or "24h".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.PromptCacheRetention": "in_memory" | "24h";
-        /** @description Reasoning configures reasoning models. */
         "agents.Reasoning": {
+            /** @description Effort is "minimal", "low", "medium" or "high". */
             effort?: components["schemas"]["agents.ReasoningEffort"];
+            /** @description Summary is "auto", "concise" or "detailed". */
             summary?: components["schemas"]["agents.ReasoningSummary"];
         };
-        /**
-         * @description Effort is "minimal", "low", "medium" or "high".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ReasoningEffort": "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-        /**
-         * @description Summary is "auto", "concise" or "detailed".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ReasoningSummary": "auto" | "concise" | "detailed";
         "agents.RequestUsage": {
             input_tokens?: number;
@@ -9358,27 +9352,20 @@ export interface components {
             output_tokens_details?: components["schemas"]["session.OutputTokensDetails"];
             total_tokens?: number;
         };
-        /**
-         * @description ServiceTier selects the processing tier: "auto", "default", "flex" or "priority".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ServiceTier": "auto" | "default" | "flex" | "priority";
-        /**
-         * @description ToolChoice controls tool selection. Empty means unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.ToolChoice": "auto" | "required" | "none";
-        /**
-         * @description Truncation is "auto" or "disabled". Empty means unset.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.Truncation": "auto" | "disabled";
         "agents.Usage": {
             /** @description InputTokens is the total input tokens sent across all requests. */
             input_tokens?: number;
+            /** @description InputTokensDetails aggregates the input token detail fields. */
             input_tokens_details?: components["schemas"]["agents.InputTokensDetails"];
             /** @description OutputTokens is the total output tokens received across all requests. */
             output_tokens?: number;
+            /** @description OutputTokensDetails aggregates the output token detail fields. */
             output_tokens_details?: components["schemas"]["agents.OutputTokensDetails"];
             /** @description RequestUsageEntries preserves the per-request usage breakdown. */
             request_usage_entries?: components["schemas"]["agents.RequestUsage"][];
@@ -9387,10 +9374,7 @@ export interface components {
             /** @description TotalTokens is the total tokens sent and received across all requests. */
             total_tokens?: number;
         };
-        /**
-         * @description Verbosity constrains response verbosity: "low", "medium" or "high".
-         * @enum {string}
-         */
+        /** @enum {string} */
         "agents.Verbosity": "low" | "medium" | "high";
         "bridge.Fired": {
             agent?: string;
@@ -9440,6 +9424,10 @@ export interface components {
             run_id?: string;
             session_id?: string;
             status?: components["schemas"]["bridge.RunStatus"];
+            /**
+             * @description Task is set for background task runs (SessionID is then the task's own
+             *     hidden session; Task carries the parent linkage).
+             */
             task?: components["schemas"]["bridge.TaskMeta"];
             workspace_id?: string;
         };
@@ -9466,10 +9454,6 @@ export interface components {
             summary?: string;
             task_id?: string;
         };
-        /**
-         * @description Task is set for background task runs (SessionID is then the task's own
-         *     hidden session; Task carries the parent linkage).
-         */
         "bridge.TaskMeta": {
             /**
              * @description Attempt is which run of the task this is (1 for the original); on
@@ -9962,7 +9946,15 @@ export interface components {
             input_items?: number[][];
             /** @description Model optionally overrides the agent's model. */
             model?: string;
+            /**
+             * @description ModelSettings, when set, replaces the agent's configured settings — the
+             *     replay dialog seeds it from the traced request so edits take effect.
+             */
             model_settings?: components["schemas"]["agents.ModelSettings"];
+            /**
+             * @description OutputSchema requests structured output, echoed from the traced
+             *     generation so a structured call replays as one.
+             */
             output_schema?: components["schemas"]["handler.playgroundSchema"];
             /**
              * @description Stream selects the SSE response: `delta`/`reasoning` text events as they
@@ -9984,10 +9976,6 @@ export interface components {
             ttft_ms?: number;
             usage?: components["schemas"]["agents.Usage"];
         };
-        /**
-         * @description OutputSchema requests structured output, echoed from the traced
-         *     generation so a structured call replays as one.
-         */
         "handler.playgroundSchema": {
             name?: string;
             schema?: {
@@ -10347,18 +10335,13 @@ export interface components {
         };
         /** @enum {string} */
         "session.DiagnosticType": "model_retry" | "model_fallback" | "stream_error" | "tool_panic" | "tool_timeout" | "compaction_failed" | "response_truncated" | "context_overflow" | "context_reset_ignored" | "tool_loop";
-        /**
-         * @description Code classifies the underlying error, when there was one.
-         * @enum {string}
-         */
+        /** @enum {string} */
         "session.ErrorCode": "unknown" | "max_turns_exceeded" | "model_behavior" | "model_refusal" | "user_error" | "tool_timeout" | "tool_loop" | "tool_panic" | "guardrail_tripwire" | "sandbox_exec" | "mcp";
-        /** @description InputTokensDetails aggregates the input token detail fields. */
         "session.InputTokensDetails": {
             /** @description CacheWriteTokens counts input tokens written to the prompt cache. */
             cache_write_tokens?: number;
             cached_tokens?: number;
         };
-        /** @description OutputTokensDetails aggregates the output token detail fields. */
         "session.OutputTokensDetails": {
             reasoning_tokens?: number;
         };
@@ -10387,6 +10370,10 @@ export interface components {
              *     ("/avatars/<name>.svg"); empty renders an initial.
              */
             avatar?: string;
+            /**
+             * @description The run-level settings, one JSON column per category
+             *     (agent_config_groups.go); each a nested object in the API.
+             */
             behavior?: components["schemas"]["store.BehaviorGroup"];
             compaction?: components["schemas"]["store.CompactionGroup"];
             /**
@@ -10462,10 +10449,6 @@ export interface components {
             id?: string;
             resource?: string;
         };
-        /**
-         * @description The run-level settings, one JSON column per category
-         *     (agent_config_groups.go); each a nested object in the API.
-         */
         "store.BehaviorGroup": {
             /**
              * @description BackgroundCommands lets exec_command run a command in the background,
@@ -10535,10 +10518,6 @@ export interface components {
             compaction_threshold_tokens?: number;
             compaction_window?: number;
         };
-        /**
-         * @description Compaction is present on a checkpoint: what the pass folded away, so a
-         *     reader can collapse those entries under it and offer them back.
-         */
         "store.CompactionInfo": {
             /**
              * @description ExcludedIDs are the entries this checkpoint folded away — still in the
@@ -10591,6 +10570,10 @@ export interface components {
             input_tokens?: number;
             model?: string;
             output_tokens?: number;
+            /**
+             * @description Prompt is what the last build put in front of the conversation; absent
+             *     until a run has built once.
+             */
             prompt?: components["schemas"]["store.PromptProfile"];
             /**
              * @description SessionInputTokens and SessionOutputTokens total every model call on the
@@ -10610,6 +10593,10 @@ export interface components {
              */
             attachments?: components["schemas"]["store.EntryAttachment"][];
             compacted?: boolean;
+            /**
+             * @description Compaction is present on a checkpoint: what the pass folded away, so a
+             *     reader can collapse those entries under it and offer them back.
+             */
             compaction?: components["schemas"]["store.CompactionInfo"];
             /** @description Content is the readable text, for a renderer that wants one string. */
             content?: string;
@@ -10686,7 +10673,6 @@ export interface components {
             session_id?: string;
             thread_ts?: string;
         };
-        /** @description Only the first fragment carries the file transfer or fallback record. */
         "store.IMFileDelivery": {
             id?: string;
             name?: string;
@@ -10709,6 +10695,7 @@ export interface components {
             created_at?: string;
             dm?: boolean;
             error?: string;
+            /** @description Only the first fragment carries the file transfer or fallback record. */
             file?: components["schemas"]["store.IMFileDelivery"];
             generation?: string;
             id?: string;
@@ -10845,10 +10832,6 @@ export interface components {
             omitted?: number;
             scope?: string;
         };
-        /**
-         * @description Prompt is what the last build put in front of the conversation; absent
-         *     until a run has built once.
-         */
         "store.PromptProfile": {
             /** @description BackgroundChars is the suffix a background run is given; 0 on a chat run. */
             background_chars?: number;
@@ -10919,6 +10902,10 @@ export interface components {
              *     carries the one it expects.
              */
             revision?: number;
+            /**
+             * @description Supports is the type's capability row (SandboxSupports), derived per
+             *     response and never stored.
+             */
             supports?: components["schemas"]["store.SandboxSupports"];
             /**
              * @description Type is the backend, one of SandboxTypes; frozen while workspaces live on
@@ -10927,10 +10914,6 @@ export interface components {
             type?: string;
             updated_at?: string;
         };
-        /**
-         * @description Supports is the type's capability row (SandboxSupports), derived per
-         *     response and never stored.
-         */
         "store.SandboxSupports": {
             /**
              * @description PublicHost: every port inside the sandbox is public at <port>-<sandbox
@@ -11007,10 +10990,6 @@ export interface components {
             source_sha?: string;
             updated_at?: string;
         };
-        /**
-         * @description Gate makes the step a check whose final output picks the edge (StepGate);
-         *     nil lets the run's outcome decide.
-         */
         "store.StepGate": {
             fail?: string;
             pass?: string;
@@ -11126,6 +11105,7 @@ export interface components {
             updated_at?: string;
         };
         "store.Workflow": {
+            /** @description Budget bounds every execution of this workflow (zero fields = no bound). */
             budget?: components["schemas"]["store.WorkflowBudget"];
             created_at?: string;
             /**
@@ -11141,7 +11121,6 @@ export interface components {
             steps?: components["schemas"]["store.WorkflowStep"][];
             updated_at?: string;
         };
-        /** @description Budget bounds every execution of this workflow (zero fields = no bound). */
         "store.WorkflowBudget": {
             /** @description MaxLaps bounds how many times one execution may take the same backward edge. */
             max_laps?: number;
@@ -11154,6 +11133,10 @@ export interface components {
             agent_config_id?: string;
             /** @description CompactBefore folds the conversation into a summary before this step runs. */
             compact_before?: boolean;
+            /**
+             * @description Gate makes the step a check whose final output picks the edge (StepGate);
+             *     nil lets the run's outcome decide.
+             */
             gate?: components["schemas"]["store.StepGate"];
             /**
              * @description ID is stable across edits of the definition; an execution in flight and a

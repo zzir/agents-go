@@ -48,7 +48,7 @@ func (s *IMStore) Receive(ctx context.Context, in *IMInbound) error {
 				if err != nil {
 					return err
 				}
-				if n >= limit {
+				if n >= int64(limit) {
 					in.Reason = "backlog"
 					in.Text = ""
 					in.Files = nil
@@ -357,7 +357,7 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 		if err != nil {
 			return err
 		}
-		if n >= a.Concurrency {
+		if n >= int64(a.Concurrency) {
 			return ErrIMConflict
 		}
 		if busy, err := tx.NewSelect().Model((*IMRun)(nil)).Where("session_id=? AND status IN ('running','paused')", r.SessionID).Exists(ctx); err != nil {

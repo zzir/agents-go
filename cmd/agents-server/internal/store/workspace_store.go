@@ -212,12 +212,12 @@ func (s *WorkspaceStore) DeleteIfUnreferenced(ctx context.Context, id string) (r
 		if err := lockRow(ctx, tx, new(Workspace), "id = ?", id); err != nil {
 			return err
 		}
-		n, err := tx.NewSelect().Model((*Session)(nil)).Where("workspace_id = ?", id).Count(ctx)
+		n, err := countRows(ctx, tx.NewSelect().Model((*Session)(nil)).Where("workspace_id = ?", id))
 		if err != nil || n > 0 {
 			refs = n
 			return err
 		}
-		refs, err = tx.NewSelect().Model((*IMAccount)(nil)).Where("workspace_id = ?", id).Count(ctx)
+		refs, err = countRows(ctx, tx.NewSelect().Model((*IMAccount)(nil)).Where("workspace_id = ?", id))
 		if err != nil || refs > 0 {
 			return err
 		}

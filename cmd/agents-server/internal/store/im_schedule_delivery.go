@@ -46,7 +46,7 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if err != nil {
 			return err
 		}
-		if n >= a.Concurrency {
+		if n >= int64(a.Concurrency) {
 			return ErrIMConflict
 		}
 		p := &IMPlace{AccountID: a.ID, ChannelID: t.ChannelID, UserID: t.UserID, DM: t.DM, Name: t.TargetName}

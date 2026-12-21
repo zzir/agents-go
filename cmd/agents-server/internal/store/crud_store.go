@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 	"uuid"
 
@@ -296,6 +297,18 @@ func (s *CrudStore[T]) delete(ctx context.Context, id string) error {
 	return nil
 }
 
+// countRows keeps int-sized store counts and rejects overflow on 32-bit hosts.
+func countRows(ctx context.Context, q *bun.SelectQuery) (int, error) {
+	n, err := q.Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if n > math.MaxInt {
+		return 0, fmt.Errorf("row count %d overflows int", n)
+	}
+	return int(n), nil
+}
+
 // pruneBatchSize bounds one DELETE of a maintenance sweep (SQLite has one connection).
 var pruneBatchSize = 5000
 
@@ -304,7 +317,7 @@ var pruneBatchSize = 5000
 func deleteInBatches(ctx context.Context, db *bun.DB, model any, where func(*bun.SelectQuery) *bun.SelectQuery) (int64, error) {
 	var total int64
 	for {
-		ids := where(db.NewSelect().Model(model).Column("id")).Limit(pruneBatchSize)
+		ids := where(db.NewSelect().Model(model).Column("id")).Limit(int64(pruneBatchSize))
 		res, err := db.NewDelete().Model(model).Where("id IN (?)", ids).Exec(ctx)
 		if err != nil {
 			return total, err

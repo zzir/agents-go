@@ -9,9 +9,9 @@ components:
           type: integer
         type:
           $ref: '#/components/schemas/agents.ContextManagementType'
+          description: Type is the entry type. Currently only "compaction" is supported.
       type: object
     agents.ContextManagementType:
-      description: Type is the entry type. Currently only "compaction" is supported.
       enum:
       - compaction
       type: string
@@ -21,6 +21,7 @@ components:
       properties:
         code:
           $ref: '#/components/schemas/session.ErrorCode'
+          description: Code classifies the underlying error, when there was one.
         details:
           additionalProperties: {}
           description: Details carries type-specific fields (attempt number, model
@@ -35,7 +36,6 @@ components:
           $ref: '#/components/schemas/session.DiagnosticType'
       type: object
     agents.InputTokensDetails:
-      description: InputTokensDetails aggregates the input token detail fields.
       properties:
         cache_write_tokens:
           description: CacheWriteTokens counts input tokens written to the prompt
@@ -93,9 +93,6 @@ components:
           type: string
       type: object
     agents.ModelSettings:
-      description: |-
-        ModelSettings, when set, replaces the agent's configured settings — the
-        replay dialog seeds it from the traced request so edits take effect.
       properties:
         context_management:
           description: |-
@@ -125,10 +122,14 @@ components:
           type: string
         prompt_cache_options:
           $ref: '#/components/schemas/agents.PromptCacheOptions'
+          description: PromptCacheOptions configures prompt caching for OpenAI Responses
+            API requests.
         prompt_cache_retention:
           $ref: '#/components/schemas/agents.PromptCacheRetention'
+          description: PromptCacheRetention is "in_memory" or "24h".
         reasoning:
           $ref: '#/components/schemas/agents.Reasoning'
+          description: Reasoning configures reasoning models.
         response_include:
           description: ResponseInclude lists additional output data to include in
             the response.
@@ -138,6 +139,8 @@ components:
           uniqueItems: false
         service_tier:
           $ref: '#/components/schemas/agents.ServiceTier'
+          description: 'ServiceTier selects the processing tier: "auto", "default",
+            "flex" or "priority".'
         store:
           description: Store controls whether the provider stores the response for
             later retrieval.
@@ -146,6 +149,7 @@ components:
           type: number
         tool_choice:
           $ref: '#/components/schemas/agents.ToolChoice'
+          description: ToolChoice controls tool selection. Empty means unset.
         top_logprobs:
           description: TopLogprobs requests logprobs for the top N tokens.
           type: integer
@@ -153,17 +157,18 @@ components:
           type: number
         truncation:
           $ref: '#/components/schemas/agents.Truncation'
+          description: Truncation is "auto" or "disabled". Empty means unset.
         verbosity:
           $ref: '#/components/schemas/agents.Verbosity'
+          description: 'Verbosity constrains response verbosity: "low", "medium" or
+            "high".'
       type: object
     agents.OutputTokensDetails:
-      description: OutputTokensDetails aggregates the output token detail fields.
       properties:
         reasoning_tokens:
           type: integer
       type: object
     agents.PromptCacheMode:
-      description: Mode is "implicit" (default) or "explicit". Empty leaves it unset.
       enum:
       - implicit
       - explicit
@@ -172,18 +177,17 @@ components:
       - PromptCacheModeImplicit
       - PromptCacheModeExplicit
     agents.PromptCacheOptions:
-      description: PromptCacheOptions configures prompt caching for OpenAI Responses
-        API requests.
       properties:
         mode:
           $ref: '#/components/schemas/agents.PromptCacheMode'
+          description: Mode is "implicit" (default) or "explicit". Empty leaves it
+            unset.
         ttl:
           description: TTL is the minimum cache-entry lifetime, e.g. "30m". Empty
             leaves it unset.
           type: string
       type: object
     agents.PromptCacheRetention:
-      description: PromptCacheRetention is "in_memory" or "24h".
       enum:
       - in_memory
       - 24h
@@ -192,15 +196,15 @@ components:
       - PromptCacheRetentionInMemory
       - PromptCacheRetention24h
     agents.Reasoning:
-      description: Reasoning configures reasoning models.
       properties:
         effort:
           $ref: '#/components/schemas/agents.ReasoningEffort'
+          description: Effort is "minimal", "low", "medium" or "high".
         summary:
           $ref: '#/components/schemas/agents.ReasoningSummary'
+          description: Summary is "auto", "concise" or "detailed".
       type: object
     agents.ReasoningEffort:
-      description: Effort is "minimal", "low", "medium" or "high".
       enum:
       - none
       - minimal
@@ -219,7 +223,6 @@ components:
       - ReasoningEffortXhigh
       - ReasoningEffortMax
     agents.ReasoningSummary:
-      description: Summary is "auto", "concise" or "detailed".
       enum:
       - auto
       - concise
@@ -243,8 +246,6 @@ components:
           type: integer
       type: object
     agents.ServiceTier:
-      description: 'ServiceTier selects the processing tier: "auto", "default", "flex"
-        or "priority".'
       enum:
       - auto
       - default
@@ -257,7 +258,6 @@ components:
       - ServiceTierFlex
       - ServiceTierPriority
     agents.ToolChoice:
-      description: ToolChoice controls tool selection. Empty means unset.
       enum:
       - auto
       - required
@@ -268,7 +268,6 @@ components:
       - ToolChoiceRequired
       - ToolChoiceNone
     agents.Truncation:
-      description: Truncation is "auto" or "disabled". Empty means unset.
       enum:
       - auto
       - disabled
@@ -283,12 +282,14 @@ components:
           type: integer
         input_tokens_details:
           $ref: '#/components/schemas/agents.InputTokensDetails'
+          description: InputTokensDetails aggregates the input token detail fields.
         output_tokens:
           description: OutputTokens is the total output tokens received across all
             requests.
           type: integer
         output_tokens_details:
           $ref: '#/components/schemas/agents.OutputTokensDetails'
+          description: OutputTokensDetails aggregates the output token detail fields.
         request_usage_entries:
           description: RequestUsageEntries preserves the per-request usage breakdown.
           items:
@@ -304,7 +305,6 @@ components:
           type: integer
       type: object
     agents.Verbosity:
-      description: 'Verbosity constrains response verbosity: "low", "medium" or "high".'
       enum:
       - low
       - medium
@@ -394,6 +394,9 @@ components:
           $ref: '#/components/schemas/bridge.RunStatus'
         task:
           $ref: '#/components/schemas/bridge.TaskMeta'
+          description: |-
+            Task is set for background task runs (SessionID is then the task's own
+            hidden session; Task carries the parent linkage).
         workspace_id:
           type: string
       type: object
@@ -442,9 +445,6 @@ components:
           type: string
       type: object
     bridge.TaskMeta:
-      description: |-
-        Task is set for background task runs (SessionID is then the task's own
-        hidden session; Task carries the parent linkage).
       properties:
         attempt:
           description: |-
@@ -1295,8 +1295,14 @@ components:
           type: string
         model_settings:
           $ref: '#/components/schemas/agents.ModelSettings'
+          description: |-
+            ModelSettings, when set, replaces the agent's configured settings — the
+            replay dialog seeds it from the traced request so edits take effect.
         output_schema:
           $ref: '#/components/schemas/handler.playgroundSchema'
+          description: |-
+            OutputSchema requests structured output, echoed from the traced
+            generation so a structured call replays as one.
         stream:
           description: |-
             Stream selects the SSE response: `delta`/`reasoning` text events as they
@@ -1331,9 +1337,6 @@ components:
           $ref: '#/components/schemas/agents.Usage'
       type: object
     handler.playgroundSchema:
-      description: |-
-        OutputSchema requests structured output, echoed from the traced
-        generation so a structured call replays as one.
       properties:
         name:
           type: string
@@ -1951,7 +1954,6 @@ components:
       - DiagContextResetIgnored
       - DiagToolLoop
     session.ErrorCode:
-      description: Code classifies the underlying error, when there was one.
       enum:
       - unknown
       - max_turns_exceeded
@@ -1978,7 +1980,6 @@ components:
       - CodeSandboxExec
       - CodeMCP
     session.InputTokensDetails:
-      description: InputTokensDetails aggregates the input token detail fields.
       properties:
         cache_write_tokens:
           description: CacheWriteTokens counts input tokens written to the prompt
@@ -1988,7 +1989,6 @@ components:
           type: integer
       type: object
     session.OutputTokensDetails:
-      description: OutputTokensDetails aggregates the output token detail fields.
       properties:
         reasoning_tokens:
           type: integer
@@ -2047,6 +2047,9 @@ components:
           type: string
         behavior:
           $ref: '#/components/schemas/store.BehaviorGroup'
+          description: |-
+            The run-level settings, one JSON column per category
+            (agent_config_groups.go); each a nested object in the API.
         compaction:
           $ref: '#/components/schemas/store.CompactionGroup'
         context_window:
@@ -2163,9 +2166,6 @@ components:
           type: string
       type: object
     store.BehaviorGroup:
-      description: |-
-        The run-level settings, one JSON column per category
-        (agent_config_groups.go); each a nested object in the API.
       properties:
         background_commands:
           description: |-
@@ -2254,9 +2254,6 @@ components:
           type: integer
       type: object
     store.CompactionInfo:
-      description: |-
-        Compaction is present on a checkpoint: what the pass folded away, so a
-        reader can collapse those entries under it and offer them back.
       properties:
         excluded_ids:
           description: |-
@@ -2326,6 +2323,9 @@ components:
           type: integer
         prompt:
           $ref: '#/components/schemas/store.PromptProfile'
+          description: |-
+            Prompt is what the last build put in front of the conversation; absent
+            until a run has built once.
         session_input_tokens:
           description: |-
             SessionInputTokens and SessionOutputTokens total every model call on the
@@ -2355,6 +2355,9 @@ components:
           type: boolean
         compaction:
           $ref: '#/components/schemas/store.CompactionInfo'
+          description: |-
+            Compaction is present on a checkpoint: what the pass folded away, so a
+            reader can collapse those entries under it and offer them back.
         content:
           description: Content is the readable text, for a renderer that wants one
             string.
@@ -2478,7 +2481,6 @@ components:
           type: string
       type: object
     store.IMFileDelivery:
-      description: Only the first fragment carries the file transfer or fallback record.
       properties:
         id:
           type: string
@@ -2522,6 +2524,8 @@ components:
           type: string
         file:
           $ref: '#/components/schemas/store.IMFileDelivery'
+          description: Only the first fragment carries the file transfer or fallback
+            record.
         generation:
           type: string
         id:
@@ -2762,9 +2766,6 @@ components:
           type: string
       type: object
     store.PromptProfile:
-      description: |-
-        Prompt is what the last build put in front of the conversation; absent
-        until a run has built once.
       properties:
         background_chars:
           description: BackgroundChars is the suffix a background run is given; 0
@@ -2884,6 +2885,9 @@ components:
           type: integer
         supports:
           $ref: '#/components/schemas/store.SandboxSupports'
+          description: |-
+            Supports is the type's capability row (SandboxSupports), derived per
+            response and never stored.
         type:
           description: |-
             Type is the backend, one of SandboxTypes; frozen while workspaces live on
@@ -2893,9 +2897,6 @@ components:
           type: string
       type: object
     store.SandboxSupports:
-      description: |-
-        Supports is the type's capability row (SandboxSupports), derived per
-        response and never stored.
       properties:
         public_host:
           description: |-
@@ -3007,9 +3008,6 @@ components:
           type: string
       type: object
     store.StepGate:
-      description: |-
-        Gate makes the step a check whose final output picks the edge (StepGate);
-        nil lets the run's outcome decide.
       properties:
         fail:
           type: string
@@ -3179,6 +3177,8 @@ components:
       properties:
         budget:
           $ref: '#/components/schemas/store.WorkflowBudget'
+          description: Budget bounds every execution of this workflow (zero fields
+            = no bound).
         created_at:
           type: string
         description:
@@ -3204,8 +3204,6 @@ components:
           type: string
       type: object
     store.WorkflowBudget:
-      description: Budget bounds every execution of this workflow (zero fields = no
-        bound).
       properties:
         max_laps:
           description: MaxLaps bounds how many times one execution may take the same
@@ -3229,6 +3227,9 @@ components:
           type: boolean
         gate:
           $ref: '#/components/schemas/store.StepGate'
+          description: |-
+            Gate makes the step a check whose final output picks the edge (StepGate);
+            nil lets the run's outcome decide.
         id:
           description: |-
             ID is stable across edits of the definition; an execution in flight and a
@@ -3338,11 +3339,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.AgentConfig'
-                description: Agent configuration
-                summary: agent
+              $ref: '#/components/schemas/store.AgentConfig'
+              description: Agent configuration
+              summary: agent
         description: Agent configuration
         required: true
       responses:
@@ -3448,11 +3447,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.AgentConfig'
-                description: Agent configuration
-                summary: agent
+              $ref: '#/components/schemas/store.AgentConfig'
+              description: Agent configuration
+              summary: agent
         description: Agent configuration
         required: true
       responses:
@@ -3498,11 +3495,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -3538,11 +3533,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -3662,11 +3655,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.approveReq'
-                description: Optional approval scope
-                summary: body
+              $ref: '#/components/schemas/handler.approveReq'
+              description: Optional approval scope
+              summary: body
         description: Optional approval scope
       responses:
         "202":
@@ -3729,11 +3720,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.rejectReq'
-                description: Optional rejection reason
-                summary: body
+              $ref: '#/components/schemas/handler.rejectReq'
+              description: Optional rejection reason
+              summary: body
         description: Optional rejection reason
       responses:
         "202":
@@ -3780,12 +3769,15 @@ paths:
         503 when attachment storage is not configured.
       requestBody:
         content:
-          application/x-www-form-urlencoded:
-            schema:
-              title: file
-              type: file
           multipart/form-data:
             schema:
+              properties:
+                file:
+                  description: Image file (png/jpeg)
+                  format: binary
+                  type: string
+              required:
+              - file
               type: object
         description: Image file (png/jpeg)
         required: true
@@ -3875,11 +3867,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.storageReq'
-                description: The whole section
-                summary: storage
+              $ref: '#/components/schemas/handler.storageReq'
+              description: The whole section
+              summary: storage
         description: The whole section
         required: true
       responses:
@@ -4272,11 +4262,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.UserPatchRequest'
-                description: What to change
-                summary: body
+              $ref: '#/components/schemas/handler.UserPatchRequest'
+              description: What to change
+              summary: body
         description: What to change
         required: true
       responses:
@@ -4363,11 +4351,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Guardrail'
-                description: Guardrail definition
-                summary: guardrail
+              $ref: '#/components/schemas/store.Guardrail'
+              description: Guardrail definition
+              summary: guardrail
         description: Guardrail definition
         required: true
       responses:
@@ -4467,11 +4453,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Guardrail'
-                description: Guardrail definition
-                summary: guardrail
+              $ref: '#/components/schemas/store.Guardrail'
+              description: Guardrail definition
+              summary: guardrail
         description: Guardrail definition
         required: true
       responses:
@@ -4529,11 +4513,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMAccount'
-                description: Account settings
-                summary: account
+              $ref: '#/components/schemas/handler.IMAccount'
+              description: Account settings
+              summary: account
         description: Account settings
         required: true
       responses:
@@ -4651,11 +4633,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMAccount'
-                description: Account settings
-                summary: account
+              $ref: '#/components/schemas/handler.IMAccount'
+              description: Account settings
+              summary: account
         description: Account settings
         required: true
       responses:
@@ -4748,11 +4728,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMResolution'
-                description: Version and decision
-                summary: decision
+              $ref: '#/components/schemas/handler.IMResolution'
+              description: Version and decision
+              summary: decision
         description: Version and decision
         required: true
       responses:
@@ -4883,11 +4861,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.imManifestRequest'
-                description: Name and description
-                summary: draft
+              $ref: '#/components/schemas/handler.imManifestRequest'
+              description: Name and description
+              summary: draft
         description: Name and description
         required: true
       responses:
@@ -4972,11 +4948,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.mcpServerReq'
-                description: MCP server configuration
-                summary: server
+              $ref: '#/components/schemas/handler.mcpServerReq'
+              description: MCP server configuration
+              summary: server
         description: MCP server configuration
         required: true
       responses:
@@ -5078,11 +5052,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.mcpServerReq'
-                description: MCP server configuration
-                summary: server
+              $ref: '#/components/schemas/handler.mcpServerReq'
+              description: MCP server configuration
+              summary: server
         description: MCP server configuration
         required: true
       responses:
@@ -5199,11 +5171,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -5239,11 +5209,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -5391,11 +5359,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.memoryReq'
-                description: Memory
-                summary: memory
+              $ref: '#/components/schemas/handler.memoryReq'
+              description: Memory
+              summary: memory
         description: Memory
         required: true
       responses:
@@ -5534,11 +5500,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.memoryReq'
-                description: Memory
-                summary: memory
+              $ref: '#/components/schemas/handler.memoryReq'
+              description: Memory
+              summary: memory
         description: Memory
         required: true
       responses:
@@ -5589,11 +5553,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.memoryDeleteReq'
-                description: Directory and confirmed file versions
-                summary: body
+              $ref: '#/components/schemas/handler.memoryDeleteReq'
+              description: Directory and confirmed file versions
+              summary: body
         description: Directory and confirmed file versions
         required: true
       responses:
@@ -5720,11 +5682,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.playgroundReq'
-                description: Generation request
-                summary: request
+              $ref: '#/components/schemas/handler.playgroundReq'
+              description: Generation request
+              summary: request
         description: Generation request
         required: true
       responses:
@@ -5802,11 +5762,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerReq'
-                description: Provider
-                summary: provider
+              $ref: '#/components/schemas/handler.providerReq'
+              description: Provider
+              summary: provider
         description: Provider
         required: true
       responses:
@@ -5904,11 +5862,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerReq'
-                description: Provider
-                summary: provider
+              $ref: '#/components/schemas/handler.providerReq'
+              description: Provider
+              summary: provider
         description: Provider
         required: true
       responses:
@@ -5956,11 +5912,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.chatgptCompleteReq'
-                description: Pasted callback URL
-                summary: request
+              $ref: '#/components/schemas/handler.chatgptCompleteReq'
+              description: Pasted callback URL
+              summary: request
         description: Pasted callback URL
         required: true
       responses:
@@ -6113,11 +6067,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -6153,11 +6105,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -6199,11 +6149,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.providerTestReq'
-                description: A model to look for
-                summary: body
+              $ref: '#/components/schemas/handler.providerTestReq'
+              description: A model to look for
+              summary: body
         description: A model to look for
       responses:
         "200":
@@ -6348,11 +6296,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.injectReq'
-                description: The queue and the input
-                summary: body
+              $ref: '#/components/schemas/handler.injectReq'
+              description: The queue and the input
+              summary: body
         description: The queue and the input
         required: true
       responses:
@@ -6425,11 +6371,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sandboxReq'
-                description: Sandbox
-                summary: sandbox
+              $ref: '#/components/schemas/handler.sandboxReq'
+              description: Sandbox
+              summary: sandbox
         description: Sandbox
         required: true
       responses:
@@ -6534,11 +6478,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sandboxReq'
-                description: Sandbox
-                summary: sandbox
+              $ref: '#/components/schemas/handler.sandboxReq'
+              description: Sandbox
+              summary: sandbox
         description: Sandbox
         required: true
       responses:
@@ -6711,11 +6653,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sessionCreateReq'
-                description: Session; name defaults to \
-                summary: session
+              $ref: '#/components/schemas/handler.sessionCreateReq'
+              description: Session; name defaults to \
+              summary: session
         description: Session; name defaults to \
       responses:
         "201":
@@ -6821,11 +6761,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.sessionPatchReq'
-                description: Fields to change
-                summary: session
+              $ref: '#/components/schemas/handler.sessionPatchReq'
+              description: Fields to change
+              summary: session
         description: Fields to change
         required: true
       responses:
@@ -6956,11 +6894,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.branchReq'
-                description: '{entry_id}'
-                summary: branch
+              $ref: '#/components/schemas/handler.branchReq'
+              description: '{entry_id}'
+              summary: branch
         description: '{entry_id}'
         required: true
       responses:
@@ -7253,11 +7189,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -7319,11 +7253,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.createRunReq'
-                description: Run input
-                summary: run
+              $ref: '#/components/schemas/handler.createRunReq'
+              description: Run input
+              summary: run
         description: Run input
         required: true
       responses:
@@ -7640,11 +7572,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.setSettingReq'
-                description: Value to store
-                summary: setting
+              $ref: '#/components/schemas/handler.setSettingReq'
+              description: Value to store
+              summary: setting
         description: Value to store
         required: true
       responses:
@@ -7680,11 +7610,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillImportReq'
-                description: Repository or raw SKILL.md URL
-                summary: import
+              $ref: '#/components/schemas/handler.skillImportReq'
+              description: Repository or raw SKILL.md URL
+              summary: import
         description: Repository or raw SKILL.md URL
         required: true
       responses:
@@ -7717,11 +7645,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.repoScopeReq'
-                description: Repo, target scope, and (promote, admin) whose group
-                summary: body
+              $ref: '#/components/schemas/handler.repoScopeReq'
+              description: Repo, target scope, and (promote, admin) whose group
+              summary: body
         description: Repo, target scope, and (promote, admin) whose group
         required: true
       responses:
@@ -7773,11 +7699,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillReq'
-                description: SKILL.md content
-                summary: skill
+              $ref: '#/components/schemas/handler.skillReq'
+              description: SKILL.md content
+              summary: skill
         description: SKILL.md content
         required: true
       responses:
@@ -7865,11 +7789,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.skillReq'
-                description: SKILL.md content
-                summary: skill
+              $ref: '#/components/schemas/handler.skillReq'
+              description: SKILL.md content
+              summary: skill
         description: SKILL.md content
         required: true
       responses:
@@ -7915,11 +7837,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -7956,11 +7876,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -8120,11 +8038,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.taskStopReq'
-                description: Stop options
-                summary: request
+              $ref: '#/components/schemas/handler.taskStopReq'
+              description: Stop options
+              summary: request
         description: Stop options
       responses:
         "200":
@@ -8195,11 +8111,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.triggerReq'
-                description: Trigger
-                summary: trigger
+              $ref: '#/components/schemas/handler.triggerReq'
+              description: Trigger
+              summary: trigger
         description: Trigger
         required: true
       responses:
@@ -8281,11 +8195,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.triggerReq'
-                description: Trigger
-                summary: trigger
+              $ref: '#/components/schemas/handler.triggerReq'
+              description: Trigger
+              summary: trigger
         description: Trigger
         required: true
       responses:
@@ -8331,11 +8243,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.fireReq'
-                description: Optional payload
-                summary: request
+              $ref: '#/components/schemas/handler.fireReq'
+              description: Optional payload
+              summary: request
         description: Optional payload
       responses:
         "201":
@@ -8429,12 +8339,10 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMScheduleView'
-                description: Cron and channel or member ID, or run_at, time_zone,
-                  session_id, session_gen and request_id for a one-time follow-up
-                summary: schedule
+              $ref: '#/components/schemas/handler.IMScheduleView'
+              description: Cron and channel or member ID, or run_at, time_zone, session_id,
+                session_gen and request_id for a one-time follow-up
+              summary: schedule
         description: Cron and channel or member ID, or run_at, time_zone, session_id,
           session_gen and request_id for a one-time follow-up
         required: true
@@ -8571,11 +8479,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMScheduleView'
-                description: Schedule and current version
-                summary: schedule
+              $ref: '#/components/schemas/handler.IMScheduleView'
+              description: Schedule and current version
+              summary: schedule
         description: Schedule and current version
         required: true
       responses:
@@ -8633,11 +8539,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.IMScheduleFire'
-                description: Current version and request UUID
-                summary: fire
+              $ref: '#/components/schemas/handler.IMScheduleFire'
+              description: Current version and request UUID
+              summary: fire
         description: Current version and request UUID
         required: true
       responses:
@@ -8760,11 +8664,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Workflow'
-                description: Workflow
-                summary: workflow
+              $ref: '#/components/schemas/store.Workflow'
+              description: Workflow
+              summary: workflow
         description: Workflow
         required: true
       responses:
@@ -8856,11 +8758,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/store.Workflow'
-                description: Workflow
-                summary: workflow
+              $ref: '#/components/schemas/store.Workflow'
+              description: Workflow
+              summary: workflow
         description: Workflow
         required: true
       responses:
@@ -8906,11 +8806,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.SetOwnerRequest'
-                description: The new owner
-                summary: body
+              $ref: '#/components/schemas/handler.SetOwnerRequest'
+              description: The new owner
+              summary: body
         description: The new owner
         required: true
       responses:
@@ -8953,11 +8851,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.runWorkflowReq'
-                description: Session and brief
-                summary: request
+              $ref: '#/components/schemas/handler.runWorkflowReq'
+              description: Session and brief
+              summary: request
         description: Session and brief
         required: true
       responses:
@@ -9009,11 +8905,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.scopeReq'
-                description: global or private
-                summary: scope
+              $ref: '#/components/schemas/handler.scopeReq'
+              description: global or private
+              summary: scope
         description: global or private
         required: true
       responses:
@@ -9071,11 +8965,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.workspaceReq'
-                description: Name and sandbox
-                summary: workspace
+              $ref: '#/components/schemas/handler.workspaceReq'
+              description: Name and sandbox
+              summary: workspace
         description: Name and sandbox
         required: true
       responses:
@@ -9183,11 +9075,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.workspaceReq'
-                description: Name and environment
-                summary: workspace
+              $ref: '#/components/schemas/handler.workspaceReq'
+              description: Name and environment
+              summary: workspace
         description: Name and environment
         required: true
       responses:
@@ -9353,11 +9243,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/handler.rebuildReq'
-                description: The session to note the rebuild on
-                summary: body
+              $ref: '#/components/schemas/handler.rebuildReq'
+              description: The session to note the rebuild on
+              summary: body
         description: The session to note the rebuild on
       responses:
         "204":

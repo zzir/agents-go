@@ -106,7 +106,7 @@ func (s *TaskStore) ListRecent(ctx context.Context, ownerID, kind string, liveOn
 		}
 		return q
 	}
-	total, err = filter(s.db.NewSelect().Model((*Task)(nil))).Count(ctx)
+	total, err = countRows(ctx, filter(s.db.NewSelect().Model((*Task)(nil))))
 	if err != nil {
 		return nil, 0, fmt.Errorf("counting recent tasks: %w", err)
 	}
@@ -114,7 +114,7 @@ func (s *TaskStore) ListRecent(ctx context.Context, ownerID, kind string, liveOn
 		ColumnExpr("t.*").
 		ColumnExpr("ps.name AS session_name").
 		OrderExpr("t.created_at DESC, t.id DESC").
-		Limit(limit).Offset(offset).
+		Limit(int64(limit)).Offset(int64(offset)).
 		Scan(ctx, &rows); err != nil {
 		return nil, 0, fmt.Errorf("listing recent tasks: %w", err)
 	}

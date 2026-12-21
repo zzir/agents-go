@@ -166,7 +166,7 @@ func (s *TraceStore) list(ctx context.Context, sessionID string, beforeID string
 		q = q.Where("id < ?", beforeID)
 	}
 	if limit > 0 {
-		q = q.OrderExpr("id DESC").Limit(limit)
+		q = q.OrderExpr("id DESC").Limit(int64(limit))
 	} else {
 		q = q.OrderExpr("id ASC")
 	}

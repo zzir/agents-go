@@ -362,7 +362,7 @@ func guardSandbox(ctx context.Context, tx bun.Tx, id string) (revision int64, wo
 	if err := lockRow(ctx, tx, sb, "id = ?", id); err != nil {
 		return 0, 0, err
 	}
-	workspaces, err = tx.NewSelect().Model((*Workspace)(nil)).Where("sandbox_id = ?", id).Count(ctx)
+	workspaces, err = countRows(ctx, tx.NewSelect().Model((*Workspace)(nil)).Where("sandbox_id = ?", id))
 	if err != nil {
 		return 0, 0, fmt.Errorf("counting workspaces on sandbox %s: %w", id, err)
 	}

@@ -158,7 +158,7 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			if page.Query != "" {
 				q = q.Limit(historyPage)
 			} else if limit > 0 {
-				q = q.Limit(limit)
+				q = q.Limit(int64(limit))
 			}
 			if err := q.Scan(ctx); err != nil {
 				return fmt.Errorf("listing sessions: %w", err)
@@ -343,7 +343,7 @@ func (s *SessionStore) CountWorkspaceRefs(ctx context.Context, workspaceID strin
 	} else {
 		q = q.Where("workspace_id = ?", workspaceID)
 	}
-	n, err := q.Count(ctx)
+	n, err := countRows(ctx, q)
 	if err != nil {
 		return 0, fmt.Errorf("counting sessions bound to workspace %s: %w", workspaceID, err)
 	}
