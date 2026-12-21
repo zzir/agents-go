@@ -705,7 +705,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           </div>
           <div className="form-group">
             <div className="form-group-title">Behavior</div>
-            {fc('Max turns', <TextInput block type="number" min={0} value={form.max_turns} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('max_turns', e.target.value)} />, '0 = SDK default (10)')}
+            {fc('Max turns', <TextInput name="max_turns" block type="number" min={0} value={form.max_turns} placeholder="Unlimited" onChange={e => set('max_turns', e.target.value)} />, 'Leave blank or enter 0 for unlimited turns.')}
             {fc('Max tool concurrency', <TextInput block type="number" min={0} value={form.max_tool_concurrency} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('max_tool_concurrency', e.target.value)} />, '0 = unlimited')}
             {fc('Stop at tools', <TokenListInput ariaLabel="Stop at tools" placeholder="tool1, tool2"
               values={(form.stop_at_tools || '').split(',').map(s => s.trim()).filter(Boolean)}

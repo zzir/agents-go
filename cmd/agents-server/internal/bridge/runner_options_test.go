@@ -12,6 +12,21 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
+func TestRunOptionsForAgentTurnLimit(t *testing.T) {
+	for _, tt := range []struct{ configured, want int }{
+		{0, agents.MaxTurnsUnlimited},
+		{agents.MaxTurnsUnlimited, agents.MaxTurnsUnlimited},
+		{7, 7},
+	} {
+		built := &BuildResult{}
+		built.Config.Behavior.MaxTurns = tt.configured
+		opts := runOptionsFor(built, nil, nil, nil, nil, nil, agents.ContextBudget{})
+		if got := opts.Exec.MaxTurns; got != tt.want {
+			t.Errorf("agent max_turns = %d: got %d, want %d", tt.configured, got, tt.want)
+		}
+	}
+}
+
 // runOptionsFor is the single constructor both the fresh-run and resume paths
 // use — that sharing IS the regression guard (the resume path once dropped
 // HandoffInputFilter and ToolNotFoundBehavior by re-listing fields by hand).
