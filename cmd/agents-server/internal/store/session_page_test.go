@@ -215,9 +215,9 @@ func TestSessionListPageQuery(t *testing.T) {
 			t.Fatalf("matched JSON key %s: %v", token, got)
 		}
 	}
-	real := mk("Élodie", "the user typed <content> 50%")
+	literal := mk("Élodie", "the user typed <content> 50%")
 	for _, query := range []string{"élODIE", "<content>", "user", "50%"} {
-		if got := names(SessionPage{Query: query}); len(got) != 1 || got[0] != real.ID {
+		if got := names(SessionPage{Query: query}); len(got) != 1 || got[0] != literal.ID {
 			t.Fatalf("literal %q: %v", query, got)
 		}
 	}

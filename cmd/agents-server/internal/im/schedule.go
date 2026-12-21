@@ -108,11 +108,12 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
 				continue
 			}
-			if err != nil || ch.DM != t.DM {
+			switch {
+			case err != nil || ch.DM != t.DM:
 				reason = "target unavailable"
-			} else if t.DM {
+			case t.DM:
 				t.TargetName = u.Name
-			} else if ch.Name != "" {
+			case ch.Name != "":
 				t.TargetName = "#" + ch.Name
 			}
 		}

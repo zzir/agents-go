@@ -58,8 +58,8 @@ func TestScheduledReceiptWriteFailure(t *testing.T) {
 	for _, failures := range []int{1, 2} {
 		t.Run(fmt.Sprint(failures), func(t *testing.T) {
 			ctx := t.Context()
-			db := testdb.New(t)
-			s, a := testDeliveryService(t, db)
+			hook := &failReceiptWrite{}
+			s, a := testDeliveryService(t, testdb.New(t).WithQueryHook(hook))
 			def := &store.IMSchedule{OwnerID: a.OwnerID, AccountID: a.ID, Name: "news", Schedule: "0 9 * * *", Brief: "news", Enabled: true, ChannelID: "C1"}
 			if err := s.db.SaveSchedule(ctx, def, a.Version, 50); err != nil {
 				t.Fatal(err)
@@ -84,7 +84,7 @@ func TestScheduledReceiptWriteFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			const ts = "123.001"
-			db.AddQueryHook(&failReceiptWrite{remaining: failures})
+			hook.remaining = failures
 			err = s.recordReceipt(ctx, p, "posted", ts, "", 0)
 			if (err != nil) != (failures == 2) {
 				t.Fatalf("unexpected receipt result: %v", err)
