@@ -229,7 +229,8 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 				return err
 			}
 		}
-		t.Version, t.UpdatedAt = prev.Version+1, time.Now().UTC()
+		// Match Bun's timestamp precision so retries return the same values.
+		t.Version, t.UpdatedAt = prev.Version+1, time.Now().UTC().Truncate(time.Microsecond)
 		t.CreatedAt, t.LastTickAt = prev.CreatedAt, prev.LastTickAt
 		if creating {
 			t.ID, t.CreatedAt = NewID(), t.UpdatedAt
@@ -354,7 +355,7 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 		if state != nil || !t.Enabled {
 			return ErrIMConflict
 		}
-		now := time.Now().UTC()
+		now := time.Now().UTC().Truncate(time.Microsecond)
 		if requestID == "" {
 			if !due.After(t.LastTickAt) || (key != "once" && !due.After(t.UpdatedAt)) {
 				return ErrIMConflict
@@ -368,7 +369,7 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 			Name: t.Name, FireKey: key, Status: "queued", ChannelID: t.ChannelID, UserID: t.UserID,
 			TargetName: t.TargetName, Brief: t.Brief, Version: a.Version, ScheduleVersion: t.Version,
 			Manual: requestID != "", DM: t.DM, Silent: t.Silent, AllowRelay: t.AllowRelay, Deadline: t.Deadline,
-			DueAt: due.UTC(), CreatedAt: now, UpdatedAt: now,
+			DueAt: due.UTC().Truncate(time.Microsecond), CreatedAt: now, UpdatedAt: now,
 		}
 		if key == "once" {
 			f.bind(&run)

@@ -55,7 +55,9 @@ func TestIMScheduleEnqueueReplayAndVersionFences(t *testing.T) {
 		t.Fatal("missing tick baseline", err)
 	}
 	request := NewID()
-	manual, fresh, err := st.IM.EnqueueSchedule(ctx, rule, time.Now(), request, "im_pause_proactive")
+	// Exercise sub-microsecond precision even on a coarser system clock.
+	manualDue := due.Truncate(time.Microsecond).Add(time.Nanosecond)
+	manual, fresh, err := st.IM.EnqueueSchedule(ctx, rule, manualDue, request, "im_pause_proactive")
 	if err != nil || !fresh || !manual.Manual || manual.ID == queued[0].ID {
 		t.Fatal("manual fire merged with automatic", err)
 	}
@@ -79,6 +81,9 @@ func TestIMScheduleEnqueueReplayAndVersionFences(t *testing.T) {
 	replay, fresh, err := st.IM.EnqueueSchedule(ctx, &old, time.Now(), request, "im_pause_proactive")
 	if err != nil || fresh || replay.ID != manual.ID || replay.ChannelID != old.ChannelID || replay.Status != "skipped" {
 		t.Fatal("lost previous execution", err, replay)
+	}
+	if !replay.DueAt.Equal(manual.DueAt) || !replay.CreatedAt.Equal(manual.CreatedAt) {
+		t.Fatal("manual fire timestamps changed on replay", manual, replay)
 	}
 	if _, _, err := st.IM.EnqueueSchedule(ctx, rule, time.Now(), request, "im_pause_proactive"); !errors.Is(err, ErrIMConflict) {
 		t.Fatal("request replayed with changed revision", err)
