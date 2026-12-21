@@ -44,7 +44,7 @@ export function TriggersView({ sessionId, hidden }: { sessionId: string | null; 
       {actions.minted && <SecretBox trigger={actions.minted} />}
       <TriggerListState loading={loading} error={error} onRetry={reload} count={list.length} />
       {list.length > 0 && (
-        <Paged page={page} total={list.length} label="Trigger pages">
+        <Paged page={page} label="Trigger pages">
           <div className="Box">
             {page.items.map(t => <TriggerRow key={t.id} t={t} sessionName={sessionName(t.session_id)}
               targetName={targetName(t)} targetAvatar={targetAvatar(t)} timezone={tz} actions={actions} />)}

@@ -7,7 +7,7 @@ import { PAGE_SIZE } from '@/lib/hooks';
 import { RunsView } from './RunsView';
 
 // Keep the request and paging state real. Primer's CSS needs a browser.
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Pass = ({ children }: { children?: ReactNode }) => <>{children}</>;
   const Button = ({ children, 'aria-label': label, disabled, onClick }: ComponentProps<'button'>) =>
     <button aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
@@ -15,6 +15,7 @@ vi.mock('@primer/react', () => {
     Stack: ({ children, ref }: ComponentProps<'div'>) => <div ref={ref}>{children}</div>,
     RelativeTime: ({ datetime }: { datetime: string }) => <time dateTime={datetime} />,
     Flash: Pass, CounterLabel: Pass, Label: Pass, Button, IconButton: Button, Link: 'a',
+    Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     PageHeader: Object.assign(Pass, { TitleArea: Pass, Title: Pass, Actions: Pass }),
   };
 });
@@ -34,8 +35,7 @@ vi.mock('@primer/react/experimental', () => {
         <tr key={row.id}>{columns.map(c => <td key={c.header}>{c.renderCell(row)}</td>)}</tr>
       ))}</tbody></table>
     ),
-    Table: { Container: Pass, Skeleton: Table, Pagination: ({ onChange }: { onChange: (next: { pageIndex: number }) => void }) =>
-      <button onClick={() => onChange({ pageIndex: 1 })}>Next</button> },
+    Table: { Container: Pass, Skeleton: Table },
   };
 });
 
@@ -43,6 +43,8 @@ const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const onViewDefinitions = vi.fn();
 const onOpenRun = vi.fn();
+const pageLink = (rel: string) => host.querySelector<HTMLAnchorElement>(`a[rel=${rel}][href]`);
+const move = (rel: string) => act(async () => pageLink(rel)!.click());
 const render = (version = '', active = true) => act(async () => {
   root.render(<RunsView version={version} active={active} onViewDefinitions={onViewDefinitions} onOpenRun={onOpenRun} />);
 });
@@ -82,12 +84,46 @@ describe('Workflow runs', () => {
     await render('updated');
     expect(list).toHaveBeenCalledTimes(2);
     expect(host.querySelector('table')?.getAttribute('aria-labelledby')).toBe('hub-runs-title');
-    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Next')!.click());
+    expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
+    expect(host.querySelector('[aria-label="Runs pages"]')?.getAttribute('data-show-pages')).toBe('false');
+    expect(pageLink('prev')).toBeNull();
+    await move('next');
+    expect(pageLink('next')).toBeNull();
     await render('later');
     expect(list).toHaveBeenCalledTimes(3);
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Refresh runs"]')!.click());
     expect(list).toHaveBeenCalledTimes(4);
     expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: PAGE_SIZE, offset: PAGE_SIZE });
+    await move('prev');
+    expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
+  });
+
+  it('keeps navigation on the displayed rows after a failed request and retries the same offset', async () => {
+    const list = vi.spyOn(api.tasks, 'list')
+      .mockResolvedValueOnce({ total: 51, items: [{ task_id: 'a', label: 'Latest', status: 'completed' }] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ total: 51, items: [{ task_id: 'b', label: 'Earlier', status: 'completed' }] });
+    await render();
+    await move('next');
+    expect(host.textContent).toContain('offline');
+    expect(host.textContent).toContain('Latest');
+    expect(pageLink('prev')).toBeNull();
+    await move('next');
+    expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 50 });
+    expect(host.textContent).toContain('Earlier');
+    expect(pageLink('next')).toBeNull();
+  });
+
+  it('falls back to the last available page if the history shrinks', async () => {
+    const list = vi.spyOn(api.tasks, 'list')
+      .mockResolvedValueOnce({ total: 51, items: [] })
+      .mockResolvedValueOnce({ total: 50, items: [] })
+      .mockResolvedValueOnce({ total: 50, items: [{ task_id: 'a', label: 'Latest', status: 'completed' }] });
+    await render();
+    await move('next');
+    expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
+    expect(host.textContent).toContain('Latest');
+    expect(host.querySelector('nav')).toBeNull();
   });
 
   it('keeps run details and native modified clicks when the hub narrows', async () => {

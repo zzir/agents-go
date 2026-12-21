@@ -177,7 +177,7 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
           {canCreate ? 'Start from a template or create a workflow from scratch.' : 'Available workflows will appear here.'}
         </HubEmpty>
       ))}
-      {visible.length > 0 && <Paged key={query} page={page} total={visible.length} label="Workflow pages">
+      {visible.length > 0 && <Paged key={query} page={page} label="Workflow pages">
         <div className="Box">
           {/* The row is the toggle (a div header: it nests the buttons, whose
               clicks are stopped at their box); it opens on what the line

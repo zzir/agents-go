@@ -3,10 +3,11 @@ import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, 
 import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, GearIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
+import { ListPagination } from '@/components/ListPagination';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { useServerInfo } from '@/features/settings/serverInfo';
 import { api, type ApiSchemas } from '@/lib/api';
-import { invalidate, useApi } from '@/lib/hooks';
+import { invalidate, PAGE_SIZE, useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import { HubEmpty } from '@/components/HubEmpty';
@@ -26,7 +27,6 @@ type Schedule = ApiSchemas['handler.IMScheduleView'];
 type Run = ApiSchemas['store.IMScheduleRun'];
 type Account = ApiSchemas['handler.IMAccount'];
 type OpenSession = (id: string) => void;
-const RUNS_PER_PAGE = 50;
 
 // An unclaimed check can still be moved or cancelled.
 function state(t: Schedule) {
@@ -54,13 +54,16 @@ function RunDeliveries({ run, account }: { run: Run; account: Account }) {
   ));
 }
 
-function ScheduleHistory({ schedule, account, openSession, before, onPage, onBack }: {
-  schedule: Schedule; onBack: () => void; account: Account; openSession: OpenSession; before: string; onPage: (cursor: string) => void;
+function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBack }: {
+  schedule: Schedule; onBack: () => void; account: Account; openSession: OpenSession; cursors: string[]; onPage: (cursors: string[]) => void;
 }) {
   const id = schedule.id!;
+  // Keep only the last displayed run ID from each preceding page.
+  const index = cursors.length;
+  const before = cursors[index - 1] ?? '';
   const [filter, setFilter] = useState('');
   const key = 'im:schedule-runs:' + id + (before ? ':' + before : '');
-  const { data, error, reload, loading } = useApi(() => api.im.schedules.runs(id, before, RUNS_PER_PAGE + 1), [id, before], key);
+  const { data, error, reload, loading } = useApi(() => api.im.schedules.runs(id, before, PAGE_SIZE + 1), [id, before], key);
   // An older page can contain megabytes of brief snapshots. Retain only
   // the newest page in the shared cache after leaving this view.
   useEffect(() => () => { if (before) invalidate(key); }, [key, before]);
@@ -75,8 +78,8 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
     }
   }, []);
   const runs = !error && data ? data.filter(r => r.schedule_id === id && r.account_id === account.id) : [];
-  const next = runs.length > RUNS_PER_PAGE ? runs[RUNS_PER_PAGE - 1].id : undefined;
-  const records = runs.slice(0, RUNS_PER_PAGE);
+  const next = runs.length > PAGE_SIZE ? runs[PAGE_SIZE - 1].id : undefined;
+  const records = runs.slice(0, PAGE_SIZE);
   const visible = records.filter(r => !filter || r.status === filter);
   return (
     <div ref={top}>
@@ -87,7 +90,7 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
             : 'Unpublished conversations expire seven days after resolution.'}</>}
           records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload}>
           {schedule.run_at && schedule.session_id && <Button size="small" onClick={() => openSession(schedule.session_id!)}>Open thread</Button>}
-          {before && <Button size="small" onClick={() => onPage('')}>Newest</Button>}
+          {index > 1 && <Button size="small" onClick={() => onPage([])}>Newest</Button>}
         </IMRecordHeader>
         {error && <LoadError what="run history" error={error} onRetry={reload} />}
         {loading && !data && <Loading kind="inline" />}
@@ -123,7 +126,11 @@ function ScheduleHistory({ schedule, account, openSession, before, onPage, onBac
             </IMRecord>
           ))}
         </div>}
-        {next && <div className="im-line"><Button size="small" disabled={loading} onClick={() => onPage(next)}>Older runs</Button></div>}
+        <ListPagination label="Scheduled run pages" index={index} count={index + (next ? 2 : 1)} busy={loading}
+          onChange={page => {
+            if (page < index) onPage(cursors.slice(0, page));
+            else if (next) onPage([...cursors, next]);
+          }} />
       </Stack>
     </div>
   );
@@ -271,7 +278,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
 }) {
   const { data: server } = useServerInfo();
   const { data, loading, error, reload } = scheduleQuery;
-  const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; before: string }>();
+  const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; cursors: string[] }>();
   const editing = detail && 'editing' in detail ? detail.editing : undefined;
   const current = editing && !error ? data?.find(t => t.id === editing.id) : null;
   const editingAccount = editing && accounts.find(a => a.id === editing.account_id);
@@ -302,8 +309,8 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
       <IMScheduleForm initial={editing} current={current ?? null}
         accounts={accounts} timezone={server?.timezone} onClose={() => setDetail(undefined)} />
     ) : history && selected && owner && (
-      <ScheduleHistory key={history.id + history.before} schedule={selected} account={owner} before={history.before}
-        onPage={before => setDetail({ id: history.id, before })} onBack={() => setDetail(undefined)} openSession={openSession} />
+      <ScheduleHistory key={history.id + ':' + history.cursors.length} schedule={selected} account={owner} cursors={history.cursors}
+        onPage={cursors => setDetail({ id: history.id, cursors })} onBack={() => setDetail(undefined)} openSession={openSession} />
     )}>
       {!hidden && editing?.run_at && editingAccount && <IMFollowUp initial={editing} account={editingAccount}
         stale={!current || current.version !== editing.version || state(current) !== 'enabled'} onClose={() => setDetail(undefined)} />}
@@ -353,7 +360,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
           </div>
           {/* A slow Run now must not replace a different detail opened while it was in flight. */}
           {schedules.map(t => <ScheduleRow key={t.id} schedule={t} account={byId.get(t.account_id)!} visible={visible.has(t)} openSession={openSession}
-            edit={() => setDetail({ editing: t })} showHistory={() => setDetail(current => current ?? { id: t.id!, before: '' })} />)}
+            edit={() => setDetail({ editing: t })} showHistory={() => setDetail(current => current ?? { id: t.id!, cursors: [] })} />)}
         </section>
         {!visible.size && !error && <HubEmpty icon={SearchIcon} title="No matching schedules">
           <Button size="small" onClick={() => { setSearch(''); setStatus(''); setAgentId(''); }}>Clear filters</Button>

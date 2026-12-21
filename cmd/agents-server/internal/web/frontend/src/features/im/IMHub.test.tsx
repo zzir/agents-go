@@ -9,7 +9,7 @@ import { IMHub } from './IMHub';
 import { IMScheduleForm } from './IMScheduleForm';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { title: string }) => true));
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled }: ComponentProps<'button'>) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>;
   const Input = ({ type, value, onChange, onPaste, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
@@ -28,6 +28,7 @@ vi.mock('@primer/react', () => {
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
+    Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }), Button, Link: Button,
     TextInputWithTokens: Input, TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(({ children, value, onChange, 'aria-label': label }: ComponentProps<'select'>) =>
@@ -99,10 +100,11 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     return Response.json({ id: 'execution', status: 'queued' });
   }
   const first = '/triggers/im/sch/runs?limit=51';
-  if (longHistory && (path === first || path === first + '&before=' + runId(50))) {
-    const start = path === first ? 1 : 51;
-    return Response.json(Array.from({ length: start === 1 ? 51 : 50 }, (_, i) => ({
-      account_id: 'a', schedule_id: 'sch', id: runId(start + i), channel_id: 'C1', status: 'posted',
+  const page = [first, first + '&before=' + runId(50), first + '&before=' + runId(100)].indexOf(path);
+  if (longHistory && page >= 0) {
+    const start = page * 50 + 1;
+    return Response.json(Array.from({ length: page === 2 ? 50 : 51 }, (_, i) => ({
+      account_id: 'a', schedule_id: 'sch', id: runId(start + i), channel_id: 'C1', status: i ? 'posted' : 'failed',
       session_id: 'session-' + (start + i), brief: 'Report number ' + (start + i),
     })));
   }
@@ -1072,32 +1074,53 @@ describe('Scheduled Slack messages', () => {
     expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/sch?version=8');
   });
 
-  it('pages by the last displayed execution UUID, excludes the lookahead and resets on a manual run', async () => {
+  it('pages in both directions by execution UUID, excludes the lookahead and resets on a manual run', async () => {
+    const link = (rel: string) => host.querySelector<HTMLAnchorElement>(`nav[aria-label="Scheduled run pages"] a[rel=${rel}][href]`);
+    const move = (rel: string) => act(async () => { link(rel)!.click(); });
     longHistory = true;
     await show();
     await click('Daily digest');
+    expect(link('prev')).toBeNull();
     expect(buttons('Open conversation')).toHaveLength(50);
     await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
     expect(host.textContent).not.toContain('Report number 51');
-    await click('Older runs');
+    const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Filter this page by status"]')!;
+    act(() => {
+      filter.value = 'failed';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(buttons('Open conversation')).toHaveLength(1);
+    await move('next');
     expect(document.activeElement).toBe(host.querySelector('.hub-view:not([hidden])'));
     expect(requests.some(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(50))).toBe(true);
     expect(buttons('Open conversation')).toHaveLength(50);
     await expandRecord(0);
     expect(host.textContent).toContain('Report number 51');
     expect(host.textContent).not.toContain('Report number 50');
-    expect(buttons('Older runs')).toHaveLength(0);
+    expect(buttons('Newest')).toHaveLength(0);
     await click('Open conversation');
     expect(openSession).toHaveBeenCalledWith('session-51');
+    await move('next');
+    expect(requests.some(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(100))).toBe(true);
+    expect(link('next')).toBeNull();
+    await move('prev');
+    expect(requests.filter(r => r.path === '/triggers/im/sch/runs?limit=51&before=' + runId(50))).toHaveLength(2);
+    await expandRecord(0);
+    expect(host.textContent).toContain('Report number 51');
+    await move('prev');
+    expect(link('prev')).toBeNull();
+    await move('next');
+    await move('next');
     await click('Newest');
     await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
-    await click('Older runs');
+    await move('next');
     await click('Back to schedules');
     await click('Run now');
     await expandRecord(49);
     expect(host.textContent).toContain('Report number 50');
+    expect(link('prev')).toBeNull();
     expect(buttons('Newest')).toHaveLength(0);
   });
 
@@ -1129,6 +1152,7 @@ describe('Scheduled Slack messages', () => {
     expect(fires[0].body).toEqual({ version: 8, request_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
     expect(fires[1].body).toEqual(fires[0].body);
     expect(host.textContent).toContain('Verify delivery');
+    expect(host.querySelector('nav[aria-label="Scheduled run pages"]')).toBeNull();
     expect(host.textContent).not.toContain('Foreign execution');
     expect(host.textContent).not.toContain('Unrelated execution');
     expect(buttons('Review approval')).toHaveLength(1);

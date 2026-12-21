@@ -444,9 +444,8 @@ export function useNowTicker(live: boolean): number {
   return now;
 }
 
-// PAGE_SIZE is the rows a hub list shows at once, whether it pages on the
-// server (runs) or in the browser (usePage).
-export const PAGE_SIZE = 25;
+// Shared by settings and hub lists, including server-paged histories.
+export const PAGE_SIZE = 50;
 
 interface Page<T> {
   items: T[];
@@ -455,9 +454,7 @@ interface Page<T> {
   setIndex: (i: number) => void;
 }
 
-/** usePage slices a list into pages of `size` for a Table.Pagination. The index
- * clamps to the last page (a delete there shows the page before); setIndex
- * ignores the current index, which the pagination echoes via onChange mid-render. */
+/** Slice a list into pages of `size`, clamping to the last page after a deletion. */
 export function usePage<T>(all: T[], size: number): Page<T> {
   const [index, setIndex] = useState(0);
   const count = Math.max(1, Math.ceil(all.length / size));

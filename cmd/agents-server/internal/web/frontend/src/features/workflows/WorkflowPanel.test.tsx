@@ -10,7 +10,7 @@ import type { WorkflowFormData } from './WorkflowForm';
 const confirm = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
 // Keep the list, paging, row actions and dialogs real. Render Primer's
 // controls inline and use the graph's text fallback in jsdom.
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
@@ -18,6 +18,7 @@ vi.mock('@primer/react', () => {
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     Stack: Box, Button, IconButton: Button, Label: 'span', Flash: Box, useConfirm: () => confirm,
     CounterLabel: 'span', Heading: Box,
+    Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     Checkbox: ({ checked, onChange }: ComponentProps<'input'>) =>
       <input type="checkbox" checked={checked} onChange={onChange} />,
     Select: Object.assign(({ value, onChange, children }: ComponentProps<'select'>) =>
@@ -41,8 +42,6 @@ vi.mock('@primer/react/experimental', () => ({
   Blankslate: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>,
     { Visual: 'div', Heading: 'h3', Description: 'p' }),
   SkeletonText: () => null,
-  Table: { Pagination: ({ onChange }: { onChange: (next: { pageIndex: number }) => void }) =>
-    <button onClick={() => onChange({ pageIndex: 1 })}>Next</button> },
 }));
 vi.mock('@/features/chat/MermaidBlock', () => ({ useMermaidSvg: () => ({ svg: null, failed: true }) }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' }, loading: false }) }));
@@ -142,11 +141,18 @@ describe('Workflow definitions', () => {
 
   it('returns to the first page even when the search still spans two pages', async () => {
     await render([...rows(PAGE_SIZE + 1), review]);
-    act(() => button('Next').click());
+    expect(host.querySelector('[aria-label="Workflow pages"]')?.getAttribute('data-show-pages')).toBe('false');
+    expect(names()).toHaveLength(50);
+    act(() => host.querySelector<HTMLAnchorElement>('a[rel=next][href]')!.click());
     expect(names()).toEqual([`Report ${PAGE_SIZE}`, review.name]);
+    expect(host.querySelector('a[rel=next][href]')).toBeNull();
+    expect(host.querySelector('a[rel=prev][href]')).not.toBeNull();
     search('report');
     expect(names()[0]).toBe('Report 0');
     expect(names()).toHaveLength(PAGE_SIZE);
+    expect(host.querySelector('a[rel=prev][href]')).toBeNull();
+    search('report 1');
+    expect(host.querySelector('nav')).toBeNull();
     expect(list).toHaveBeenCalledOnce();
   });
 

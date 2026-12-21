@@ -5,6 +5,7 @@ import { HistoryIcon, SyncIcon } from '@primer/octicons-react';
 import { HubEmpty } from '@/components/HubEmpty';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
+import { Paged } from '@/components/Paged';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
@@ -90,10 +91,12 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active = true 
 }) {
   const { ref, compact } = useRunLayout();
   const [pageIndex, setPageIndex] = useState(0);
-  const { data, loading, error, reload } = useApi<TaskPage>(
-    () => api.tasks.list({ kind: TASK_KIND_WORKFLOW, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE }) as Promise<TaskPage>,
-    [pageIndex],
-  );
+  // useApi keeps the previous rows while loading or after a failure. Keep
+  // their index with them so the pager always describes the visible rows.
+  const { data, loading, error, reload } = useApi(async () => {
+    const result = await api.tasks.list({ kind: TASK_KIND_WORKFLOW, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE }) as TaskPage;
+    return { ...result, index: pageIndex };
+  }, [pageIndex]);
   // Only a CHANGE of version refetches (a page change refetches through
   // useApi's deps), and only the FIRST page follows live work; a later page is
   // history being read.
@@ -110,6 +113,16 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active = true 
     sessionName: r.session_name || (r.parent_session_id || '').slice(0, 8),
   })), [data]);
   const total = data?.total || 0;
+  const count = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // A refresh can remove the last page while someone is reading it.
+  useEffect(() => {
+    if (data?.index === pageIndex && pageIndex >= count) setPageIndex(count - 1);
+  }, [count, data, pageIndex]);
+  const page = {
+    index: Math.min(data?.index ?? 0, count - 1),
+    count,
+    setIndex: (index: number) => index === pageIndex ? void reload() : setPageIndex(index),
+  };
 
   // Live durations tick; a page with nothing live stands still.
   const anyLive = rows.some(r => isLive(r.status));
@@ -153,29 +166,27 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active = true 
         </HubEmpty>
       )}
       {total > 0 && (
-        <Table.Container className={total > PAGE_SIZE ? 'hub-runs hub-paged' : 'hub-runs'}>
-          {compact ? (
-            <ul className="Box hub-run-list" aria-labelledby="hub-runs-title">
-              {rows.map(r => (
-                <li key={r.id} className="Box-row">
-                  <RunName row={r} onOpen={onOpenRun} />
-                  <span className="hub-run-duration">{itemDuration(r, now)}</span>
-                  <span className="hub-run-meta">
-                    <RunBadge row={r} />
-                    {r.sessionName && <span className="hub-clip" title={r.sessionName}>{r.sessionName}</span>}
-                    {!!r.createdAt && r.sessionName && <span>·</span>}
-                    <Started row={r} />
-                  </span>
-                  <RunDetail row={r} />
-                </li>
-              ))}
-            </ul>
-          ) : <DataTable aria-labelledby="hub-runs-title" data={rows} columns={columns} />}
-          {total > PAGE_SIZE && (
-            <Table.Pagination aria-label="Runs pages" pageSize={PAGE_SIZE} totalCount={total} showPages={!compact}
-              onChange={({ pageIndex: i }) => { if (i !== pageIndex) setPageIndex(i); }} />
-          )}
-        </Table.Container>
+        <Paged page={page} label="Runs pages" busy={loading}>
+          <Table.Container className="hub-runs">
+            {compact ? (
+              <ul className="Box hub-run-list" aria-labelledby="hub-runs-title">
+                {rows.map(r => (
+                  <li key={r.id} className="Box-row">
+                    <RunName row={r} onOpen={onOpenRun} />
+                    <span className="hub-run-duration">{itemDuration(r, now)}</span>
+                    <span className="hub-run-meta">
+                      <RunBadge row={r} />
+                      {r.sessionName && <span className="hub-clip" title={r.sessionName}>{r.sessionName}</span>}
+                      {!!r.createdAt && r.sessionName && <span>·</span>}
+                      <Started row={r} />
+                    </span>
+                    <RunDetail row={r} />
+                  </li>
+                ))}
+              </ul>
+            ) : <DataTable aria-labelledby="hub-runs-title" data={rows} columns={columns} />}
+          </Table.Container>
+        </Paged>
       )}
     </Stack>
   );

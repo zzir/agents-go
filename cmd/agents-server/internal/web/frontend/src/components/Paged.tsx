@@ -1,22 +1,22 @@
-import { type ReactNode } from 'react';
-import { Table } from '@primer/react/experimental';
-import { PAGE_SIZE, type usePage } from '@/lib/hooks';
+import { useRef, type ReactNode } from 'react';
+import { ListPagination } from '@/components/ListPagination';
 
-/** Wraps a client-paged list: the hub-paged frame and the pager render only
- * when there is more than one page. `total` is the unpaged row count. */
-export function Paged<T>({ page, total, label, children }: {
-  page: ReturnType<typeof usePage<T>>;
-  total: number;
+/** A workflow list and its pager share a scroll target in both layouts. */
+export function Paged({ page, label, busy, children }: {
+  page: { index: number; count: number; setIndex: (index: number) => void };
   label: string;
+  busy?: boolean;
   children: ReactNode;
 }) {
+  const top = useRef<HTMLDivElement>(null);
   return (
-    <div className={page.count > 1 ? 'hub-paged' : undefined}>
+    <div className="hub-paged" ref={top}>
       {children}
-      {page.count > 1 && (
-        <Table.Pagination aria-label={label} pageSize={PAGE_SIZE} totalCount={total}
-          defaultPageIndex={page.index} onChange={({ pageIndex }) => page.setIndex(pageIndex)} />
-      )}
+      <ListPagination label={label} index={page.index} count={page.count} busy={busy}
+        onChange={index => {
+          page.setIndex(index);
+          top.current?.scrollIntoView?.({ block: 'start' });
+        }} />
     </div>
   );
 }

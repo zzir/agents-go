@@ -1141,22 +1141,36 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 .list-table-filter {
   grid-area: filter;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8) var(--base-size-16);
   margin-block: var(--base-size-8);
+}
+.list-table-filter > :first-child {
+  flex: 1 1 240px;
   max-width: 320px;
+}
+.list-table-filter input {
+  scroll-margin-top: var(--base-size-16);
+}
+.list-table-status {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
 }
 .list-table-empty {
   grid-area: table;
 }
-.list-table-more {
-  grid-area: footer;
-  display: flex;
-  justify-content: center;
-  padding: var(--base-size-8);
+nav.list-pagination {
+  margin: 0;
 }
-/* A table footer follows the pager: the pager already drew the bottom
-   corners, so the button strip sits under them without a second border. */
-.list-table-more:not(:first-child) {
-  padding-top: var(--base-size-8);
+.list-table .list-pagination {
+  grid-area: footer;
+  margin: var(--base-size-12) 0 0;
+}
+.list-pagination[aria-busy="true"] {
+  opacity: 0.6;
+  pointer-events: none;
 }
 /* One line per row: cells are grid items and need min-width 0 to let a
    .list-clip span end in an ellipsis (the full text rides its title). */
