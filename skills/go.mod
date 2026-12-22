@@ -10,7 +10,7 @@ require (
 require (
 	github.com/coder/websocket v1.8.17 // indirect
 	github.com/google/jsonschema-go v0.4.4 // indirect
-	github.com/openai/openai-go/v3 v3.111.0 // indirect
+	github.com/openai/openai-go/v4 v4.15.0 // indirect
 	github.com/tidwall/gjson v1.21.3 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.1 // indirect

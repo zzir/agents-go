@@ -47,6 +47,21 @@ func TestProviderDefFor(t *testing.T) {
 	}
 }
 
+func TestOpenAILoopbackHTTPRequiresExplicitKeyAndURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("unexpected HTTP request with an inherited key or endpoint")
+	}))
+	defer srv.Close()
+	t.Setenv("OPENAI_BASE_URL", srv.URL)
+	t.Setenv("OPENAI_API_KEY", "env-key")
+	if _, err := listOpenAIModels(t.Context(), "explicit-key", ""); err == nil {
+		t.Error("accepted HTTP endpoint from OPENAI_BASE_URL")
+	}
+	if _, err := listOpenAIModels(t.Context(), "", srv.URL); err == nil {
+		t.Error("accepted OPENAI_API_KEY for an HTTP endpoint")
+	}
+}
+
 func TestImageProvidersNeverRedirectPosts(t *testing.T) {
 	for _, def := range providerDefs {
 		t.Run(def.Type, func(t *testing.T) {

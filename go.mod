@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/google/jsonschema-go v0.4.4
-	github.com/openai/openai-go/v3 v3.111.0
+	github.com/openai/openai-go/v4 v4.15.0
 	golang.org/x/sync v0.25.0
 )
 

@@ -81,7 +81,7 @@ somewhere to live, and the coupling in §5.5b.
 
 ### 5.5b The wire types couple our compatibility to openai-go's
 
-**Decision.** `InputItem` and friends are **type aliases of `openai-go/v3`
+**Decision.** `InputItem` and friends are **type aliases of `openai-go/v4`
 union types**, so an openai-go major bump breaks this whole API and is the
 merge window for every shelved break (§5.8); within a major the provider SDKs
 (openai-go, anthropic-sdk-go) track their latest release, read from the changelog.
@@ -92,7 +92,7 @@ Responses API addition forever. Holding a low floor behind a compat shim — the
 fixes it skipped never reached users (an SSE keep-alive failed every stream
 from a server that sends one), and the skipped changes piled up.
 
-**Cost accepted.** A bump raises every consumer's floor, and a v3 minor that
+**Cost accepted.** A bump raises every consumer's floor, and a minor that
 retypes a field (v3.54 retyped a function_call_output's `CallID`) is a source
 break, so a bump ships in a minor (§5.8); behavior a bump takes away is restored
 in the adapter (spec §2.15), never by pinning. A CI job builds against `@latest`.

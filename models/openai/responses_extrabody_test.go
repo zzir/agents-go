@@ -7,8 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	oai "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	oai "github.com/openai/openai-go/v4"
 
 	"github.com/zzir/agents-go/agents"
 )
@@ -19,7 +18,7 @@ import (
 // escaping, {":k": "v"} would be silently renamed to {"k": "v"}.
 func TestRequestOptions_ExtraBodyLeadingColonKey(t *testing.T) {
 	var gotBody []byte
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotBody, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -34,7 +33,7 @@ func TestRequestOptions_ExtraBodyLeadingColonKey(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	client := oai.NewClient(option.WithAPIKey("test"), option.WithBaseURL(srv.URL+"/"))
+	client := oai.NewClient(testServerOptions(srv)...)
 	m := &ResponsesModel{model: "gpt-4o", client: client.Responses}
 
 	req := agents.ModelRequest{

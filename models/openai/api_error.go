@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	oai "github.com/openai/openai-go/v3"
+	oai "github.com/openai/openai-go/v4"
 )
 
 // errorBodyCap bounds how much of a body with no error object (an HTML gateway

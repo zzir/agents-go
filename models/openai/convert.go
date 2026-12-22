@@ -4,9 +4,9 @@
 package openai
 
 import (
-	oai "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/responses"
-	"github.com/openai/openai-go/v3/shared"
+	oai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/responses"
+	"github.com/openai/openai-go/v4/shared"
 
 	"github.com/zzir/agents-go/agents"
 )

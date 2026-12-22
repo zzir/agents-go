@@ -10,8 +10,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openai/openai-go/v3/option"
-
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
 )
@@ -95,9 +93,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 func newTestSession(t *testing.T) (*ConversationsSession, *fakeConversations) {
 	t.Helper()
 	fake := &fakeConversations{}
-	srv := httptest.NewServer(fake.handler())
+	srv := httptest.NewTLSServer(fake.handler())
 	t.Cleanup(srv.Close)
-	s := NewConversationsSession(option.WithAPIKey("test"), option.WithBaseURL(srv.URL+"/"))
+	s := NewConversationsSession(testServerOptions(srv)...)
 	return s, fake
 }
 
@@ -194,9 +192,9 @@ func (f *itemBatchRecorder) handler() http.Handler {
 func TestConversationsSession_AddItemsBatchesAtAPILimit(t *testing.T) {
 	ctx := t.Context()
 	fake := &itemBatchRecorder{}
-	srv := httptest.NewServer(fake.handler())
+	srv := httptest.NewTLSServer(fake.handler())
 	t.Cleanup(srv.Close)
-	s := NewConversationsSession(option.WithAPIKey("test"), option.WithBaseURL(srv.URL+"/"))
+	s := NewConversationsSession(testServerOptions(srv)...)
 
 	items := make([]agents.InputItem, 0, 45)
 	for i := range 45 {
@@ -228,9 +226,9 @@ func TestConversationsSession_AddItemsBatchesAtAPILimit(t *testing.T) {
 func TestConversationsSession_AddItemsSingleBatchUnderLimit(t *testing.T) {
 	ctx := t.Context()
 	fake := &itemBatchRecorder{}
-	srv := httptest.NewServer(fake.handler())
+	srv := httptest.NewTLSServer(fake.handler())
 	t.Cleanup(srv.Close)
-	s := NewConversationsSession(option.WithAPIKey("test"), option.WithBaseURL(srv.URL+"/"))
+	s := NewConversationsSession(testServerOptions(srv)...)
 
 	if err := session.NewSession(s).AppendItems(ctx, agents.InputItemsFromText("only"), agents.Source{}); err != nil {
 		t.Fatal(err)
