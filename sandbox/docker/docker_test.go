@@ -196,7 +196,7 @@ func TestCopyAttached_KeepsReadingWhenSinksAreFull(t *testing.T) {
 	severed := errors.New("severed")
 	done := make(chan error, 1)
 	go func() {
-		done <- copyAttached(ctx, pr, func() { _ = pr.CloseWithError(severed) }, stdout, stderr)
+		done <- copyAttached(ctx, pr, func() { _ = pw.CloseWithError(severed) }, stdout, stderr)
 	}()
 
 	select {
@@ -207,7 +207,10 @@ func TestCopyAttached_KeepsReadingWhenSinksAreFull(t *testing.T) {
 
 	cancel() // only the deadline (or cancellation) may end the read
 	select {
-	case <-done:
+	case err := <-done:
+		if !errors.Is(err, severed) {
+			t.Fatalf("copyAttached returned %v, want the severed stream error", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("copyAttached did not return after the context fired")
 	}

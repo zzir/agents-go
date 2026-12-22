@@ -41,20 +41,18 @@ A response the API reports as `failed`, or `incomplete` for any reason other tha
 ## The Anthropic provider
 
 ```go
-import "github.com/zzir/agents-go/models/anthropic"
+import (
+    "github.com/anthropics/anthropic-sdk-go/option"
+    "github.com/zzir/agents-go/models/anthropic"
+)
 
 provider := anthropic.NewProvider()                       // ANTHROPIC_API_KEY from env
 provider = anthropic.NewProvider(option.WithAPIKey("…"))  // any anthropic-sdk-go option
 provider = provider.WithDefaultModel("claude-opus-5")
 ```
 
-`models/anthropic` is its own Go module (it carries the `anthropic-sdk-go` dependency, [decisions §5.7](../explanation/decisions.md#57-a-submodule-exists-only-to-keep-a-heavy-dependency-out-of-the-core)):
-
-```bash
-go get github.com/zzir/agents-go/models/anthropic
-```
-
-The module is tagged in lockstep with the core ([Create a project](../tutorial/quickstart.md#create-a-project)).
+The [SDK installation](../tutorial/quickstart.md#create-a-project) includes
+`models/anthropic`. Run `go mod tidy` after adding the Anthropic imports.
 
 The adapter (`anthropic.MessagesModel`) translates the **Messages API** to and from the SDK's canonical Responses format at the model boundary, so tools, sessions, streaming, handoffs and structured output work unchanged.
 

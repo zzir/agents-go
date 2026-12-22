@@ -1,7 +1,6 @@
 // Package sessions provides SQL-backed session.Storage implementations (SQLite
-// and PostgreSQL) on uptrace/bun, a separate module so the drivers stay out of
-// the core (decisions §5.7). An entry is one row, the whole entry serialized as
-// JSON in one column: entry kinds are an open set, so no column per field.
+// and PostgreSQL) on uptrace/bun. Each row stores a complete entry as JSON
+// in one column so new entry kinds can introduce fields without schema changes.
 package sessions
 
 import (

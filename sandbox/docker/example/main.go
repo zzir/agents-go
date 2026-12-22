@@ -3,9 +3,9 @@
 // Prerequisites: a reachable Docker daemon and the image pulled locally
 // (docker pull python:3.12-slim).
 //
-// Run from the docker module directory:
+// Run from the repository root.
 //
-//	cd sandbox/docker && OPENAI_API_KEY=... go run ./example
+//	OPENAI_API_KEY=... go run ./sandbox/docker/example
 package main
 
 import (

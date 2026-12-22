@@ -26,47 +26,35 @@ directory name).
 Requires Go 1.27+.
 
 ```bash
-./scripts/ci.sh                       # full CI locally: gofmt, vet, build, race tests, every submodule (GOWORK=off)
-go test -race ./...                   # race detector is ON in CI — keep it green
+./scripts/ci.sh                       # full CI for both modules (GOWORK=off)
+go test -race ./...                   # SDK packages and examples
+(cd cmd/agents-server && go test -race ./...)  # workbench, after building the frontend
 go test -race ./agents -run TestName  # single test
 golangci-lint run                     # CI uses golangci-lint v2.14
 ./scripts/binary-size.sh              # the server binary, built as it ships, stays under its size budget (decisions §5.102)
 ./scripts/schema-compat.sh v0.4.4     # does HEAD open a database that tag created? (the release header's line; --pg <DSN> checks PostgreSQL too)
-./scripts/release-check.sh v0.5.1     # before tagging: a patch that breaks exported API is refused (decisions §5.8)
-./scripts/release-prep.sh v0.5.1      # release commit: every go.mod requires the version; then tag v0.5.1 and push it — release.yml tags the library modules
-./scripts/consumer-smoke.sh v0.5.1    # after the release ran: go get and build every module as a consumer
+./scripts/release-check.sh "$VERSION"  # reject a patch that breaks the exported SDK API (decisions §5.8)
+./scripts/release-prep.sh "$VERSION"   # set the server's SDK requirement before committing and tagging the root
+./scripts/consumer-smoke.sh "$VERSION" # after release, check installation and upgrade as a consumer
 ```
 
 ## Layout
 
-Go workspace (`go.work`, gitignored) with eight modules. **A submodule exists only
-to keep a heavy dependency out of the core** ([decisions §5.7](docs/explanation/decisions.md)) —
-anything dependency-free stays in the root module. Non-root modules `require` the
-root and keep `replace => ..`: the replace is what CI and local builds use, the
-required version is what a consumer gets — `scripts/release-prep.sh` writes it
-at each release, and release.yml tags the library modules in lockstep from the
-one root tag a person pushes (decisions §5.7):
+The [two Go modules](docs/explanation/architecture.md#module-boundaries)
+share one repository and one root release tag.
 
-- **root** — the SDK (includes `models/modelkit`, the dependency-free toolkit +
-  conformance suite for model adapters)
-- **`mcp`** — MCP client (carries modelcontextprotocol/go-sdk and the
-  seven indirect requirements that came with it; import path unchanged)
-- **`models/anthropic`** — Anthropic Messages API backend (carries
-  anthropic-sdk-go; translates to the canonical Responses format, decisions §5.10)
-- **`sandbox/docker`** — Docker sandbox backend (local or SSH-reached remote daemon)
-- **`sessions`** — SQLite/PostgreSQL `Session` backends
-- **`skills`** — Agent Skills (`SKILL.md`) parser
-- **`cmd/agents-server`** — web app (REST + WS + embedded UI)
-- **`examples/anthropic`** — the one example with its own module, for its
-  extra dep
+- **Root SDK** — all library packages, including `mcp`, `models/anthropic`,
+  `sandbox/docker`, `sessions`, `skills` and all examples.
+- **`cmd/agents-server`** — the workbench (REST, WebSocket and embedded UI).
+  Its `go.mod` pins the SDK release and keeps `replace github.com/zzir/agents-go => ../..`
+  so local builds and CI use the checked-out SDK.
 
-CI builds each module standalone with `GOWORK=off`, so a workspace-only fix can
-hide a missing `go.mod` require — always validate with `./scripts/ci.sh`. The
-reverse hides too: `go.work` is gitignored and CI never reads it, so a module
-missing from the local `use` block drops out of `go test ./...` with no error at
-all — after adding a module, run `go work use ./<module>`, and list it in
-`scripts/modules.sh`. CI tests HEAD under `replace`, so what a consumer fetches is
-proved only by `scripts/consumer-smoke.sh`, after each release and weekly.
+Keep only `.` and `./cmd/agents-server` in a local, gitignored `go.work`.
+`./scripts/ci.sh` tests both modules independently with `GOWORK=off` and
+checks the module layout with `./scripts/release-prep.sh --check`.
+For release commands set `VERSION` to the root tag (`vX.Y.Z`). The release
+workflow verifies the server pin. The consumer smoke workflow checks the
+published SDK after each release and weekly.
 
 ## Architecture
 
@@ -107,7 +95,7 @@ Core type: `agents.Agent` (a plain struct); everything orbits the runner.
   entries into model input), and `session.Projector` (which kinds reach the
   model). The shared value types (`Source`, `ItemDisplay`, `RequestUsage`,
   `Diagnostic`, `ErrorCode`) live in session and are aliased in agents. Storage is
-  `InMemoryStorage` in core, SQL in the `sessions` module, server-side variants in `openai` (Conversations, Compaction,
+  `InMemoryStorage` in core, SQL in the `sessions` package, server-side variants in `openai` (Conversations, Compaction,
   `UsePreviousResponseID` / `ConversationID`).
 - **Entries are append-only** — `agents/session/entry.go`. A session is a TREE:
   `ParentID` links, `Branch`/`ActiveBranchOf` walk it, and a display that settles
@@ -121,9 +109,9 @@ Core type: `agents.Agent` (a plain struct); everything orbits the runner.
   travels on the `context`, so a subsystem outside the runner (retry, MCP,
   sandbox) opens a child without a threaded handle. Export is a consumer-side
   `Processor` (decisions §5.6b); the server stores spans itself.
-- **MCP** — `mcp/`: a client bridged into the runner by `agents/mcp.go`. Its
-  own module — `agents.MCPServer` is the inversion that keeps the go-sdk out
-  of the core, so never import `mcp` from `agents`.
+- **MCP** — `agents/mcp.go` bridges the `mcp/` client into the runner.
+  Keep the dependency on the `agents.MCPServer` interface so the `agents`
+  package never imports `mcp`.
 - **Sandbox** — `sandbox/`: `Sandbox` interface with one exec method,
   `ExecStream` (`sandbox.Exec` buffers it), wrapped as a tool via
   `sandbox/tool.go`.

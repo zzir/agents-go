@@ -1,7 +1,6 @@
 // Package docker implements sandbox.Sandbox on Docker containers: ephemeral
 // (default), one container per Exec, or persistent (Options.Persistent), one
-// long-lived container served through docker exec and removed on Close. Its
-// own module keeps the Docker client out of the core (decisions §5.7).
+// long-lived container served through docker exec and removed on Close.
 package docker
 
 import (
@@ -50,14 +49,14 @@ func (s *Sandbox) configFingerprint() string {
 	}
 	h := sha256.New()
 	// HostDir keeps the "workdir=" key: renaming it would replace every persistent container.
-	fmt.Fprintf(h, "image=%s\nruntime=%s\nuser=%s\nnetwork=%s\nworkdir=%s\nvolume=%s\ntmpfs=%s\nmemory=%d\ncpus=%v\npids=%d\n",
+	_, _ = fmt.Fprintf(h, "image=%s\nruntime=%s\nuser=%s\nnetwork=%s\nworkdir=%s\nvolume=%s\ntmpfs=%s\nmemory=%d\ncpus=%v\npids=%d\n",
 		s.opts.Image, s.opts.Runtime, s.opts.User, s.opts.Network,
 		filepath.Clean(s.opts.HostDir), s.opts.VolumeName, s.tmpfsSize(),
 		s.opts.Limits.MemoryBytes, s.opts.Limits.CPUs, pids)
 	// Written only when set: an unconditional line would change every
 	// existing container's fingerprint and force a fleet-wide replace.
 	if env := envSlice(s.opts.Env); len(env) > 0 {
-		fmt.Fprintf(h, "env=%s\n", strings.Join(env, "\x00"))
+		_, _ = fmt.Fprintf(h, "env=%s\n", strings.Join(env, "\x00"))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
@@ -248,25 +247,23 @@ func (s *Sandbox) createContainer(ctx context.Context) (string, error) {
 	if err != nil {
 		// A fixed ContainerName can collide with a container WE left behind: adopt or
 		// replace ours, keep a foreign holder a hard error (decisions §5.19).
-		if s.opts.ContainerName != "" && cerrdefs.IsConflict(err) {
-			id, aerr := s.adoptNamed(ctx)
-			if errors.Is(aerr, errStaleOurs) {
-				// Remove by the INSPECTED id — the name could have changed
-				// hands since. RemoveVolumes reaps only an anonymous volume.
-				_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-				created2, cerr := s.cli.ContainerCreate(ctx, createOpts)
-				if cerr != nil {
-					return "", fmt.Errorf("docker sandbox: recreate after config change: %w", cerr)
-				}
-				created, err = created2, nil
-			} else if aerr != nil {
-				return "", fmt.Errorf("docker sandbox: create: %w (name %q held by an incompatible container: %v)", err, s.opts.ContainerName, aerr)
-			} else {
-				s.containerID = id
-				return id, nil
-			}
-		} else {
+		if s.opts.ContainerName == "" || !cerrdefs.IsConflict(err) {
 			return "", fmt.Errorf("docker sandbox: create: %w", err)
+		}
+		id, aerr := s.adoptNamed(ctx)
+		if aerr == nil {
+			s.containerID = id
+			return id, nil
+		}
+		if !errors.Is(aerr, errStaleOurs) {
+			return "", fmt.Errorf("docker sandbox: create: %w (name %q held by an incompatible container: %s)", err, s.opts.ContainerName, aerr.Error())
+		}
+		// Remove by the INSPECTED id — the name could have changed
+		// hands since. RemoveVolumes reaps only an anonymous volume.
+		_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		created, err = s.cli.ContainerCreate(ctx, createOpts)
+		if err != nil {
+			return "", fmt.Errorf("docker sandbox: recreate after config change: %w", err)
 		}
 	}
 	id := created.ID

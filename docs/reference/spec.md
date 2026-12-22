@@ -1443,7 +1443,7 @@ are open — see [§6.3](#63-token-and-deadline-budgets).
   handling.
 - **Errors a tool returns as text** (the sandbox file and patch tools) are
   model-facing results, not failures, and carry no code.
-- **Submodule errors are classified at the module boundary**, not deep inside.
+- **SDK packages classify errors at their public boundaries.**
 - **Recoverable failures are handled by error handlers in the loop, not as
   middleware** ([§2.12](#212-middleware)); a fallback message they synthesize
   is tagged `Source{Type: SourceErrorHandler}`.
@@ -2098,15 +2098,6 @@ answers, none chosen yet:
   the new major exposes.
 
 Whichever is taken, it belongs in §5 before v1.0.0 is tagged.
-
-### 6.2 The `skills` module fails §5.7's own test
-
-The `skills` module's only non-root direct dependency is `go.yaml.in/yaml/v3`,
-which brings zero transitive requirements — not the heavy dependency §5.7
-makes the sole justification for a submodule. Folding `skills` back into the
-root module is the consistent move. Folding keeps the import path but deletes
-a module someone may require, so it rides the next breaking minor. Open until
-decided.
 
 ### 6.3 Token and deadline budgets
 

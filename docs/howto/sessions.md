@@ -124,12 +124,12 @@ ignored. Compaction never rewrites either — it appends a
 
 The built-ins sit on a spectrum from "zero dependencies" to "full database". They are all `session.Storage` backends behind the same `session.Session` semantics layer (`InMemorySession` is the pre-wrapped convenience), so you can switch later:
 
-| Implementation | Storage | Dependencies | Module | Use when |
+| Implementation | Storage | Dependencies | Package | Use when |
 |---|---|---|---|---|
-| `InMemorySession` | memory | none | core | tests, short-lived chats |
+| `InMemorySession` | memory | none | `agents/session` | tests, short-lived chats |
 | `sessions` (SQLite) | `.db` file | bun + driver | `sessions` | durable local history in one file |
 | `sessions` (PostgreSQL) | server | bun + driver | `sessions` | concurrent processes, shared/production storage |
-| `openai.ConversationsSession` | OpenAI server | core (`models/openai`) | core | no local store; history lives in the OpenAI Conversations API |
+| `openai.ConversationsSession` | OpenAI server | openai-go | `models/openai` | history lives in the OpenAI Conversations API |
 
 ## Built-in implementations
 
@@ -139,7 +139,9 @@ The built-ins sit on a spectrum from "zero dependencies" to "full database". The
 
 ### SQL sessions (SQLite / PostgreSQL)
 
-The `github.com/zzir/agents-go/sessions` module backs a `Session` with a SQL database via [uptrace/bun](https://bun.uptrace.dev). It is a **separate Go module** so its database-driver dependencies never reach the core SDK — add it only if you use it (tagged in lockstep with the core — [Create a project](../tutorial/quickstart.md#create-a-project)):
+The SDK's `sessions` package backs a `Session` with a SQL database via
+[uptrace/bun](https://bun.uptrace.dev). Run `go mod tidy` after adding the
+import to resolve the database drivers.
 
 ```go
 import "github.com/zzir/agents-go/sessions"

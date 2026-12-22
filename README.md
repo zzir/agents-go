@@ -64,6 +64,10 @@ needs this.
 go get github.com/zzir/agents-go
 ```
 
+One SDK version covers the runner, model providers, MCP, sandboxes, SQL
+sessions and skills. If you use the former submodules, follow the
+[upgrade steps](docs/tutorial/quickstart.md#upgrading-from-separate-sdk-modules).
+
 ```go
 agent := &agents.Agent{
 	Name:         "assistant",
@@ -80,8 +84,9 @@ if err != nil {
 fmt.Println(res.FinalOutputString())
 ```
 
-The [Quickstart](docs/tutorial/quickstart.md) continues from here, and every capability has a runnable program
-under [examples/](examples/). The API is pre-1.0: pin a version, and read the
+The [Quickstart](docs/tutorial/quickstart.md) continues from here. The
+[examples guide](docs/tutorial/examples.md) lists runnable programs for each capability.
+The API is pre-1.0: pin a version, and read the
 [release notes](https://github.com/zzir/agents-go/releases) before moving.
 
 ## Docs

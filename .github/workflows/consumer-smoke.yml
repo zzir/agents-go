@@ -49,9 +49,8 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      # The release's own tree supplies the script, the module list and the docs it
-      # is held to; a release from before the script has nothing to prove.
-      - name: Fetch and build every module as a consumer
+      # Each release supplies the script and docs for its module layout.
+      - name: Fetch and build the SDK as a consumer
         run: |
           git checkout -q --detach "$VERSION"
           if [ ! -x scripts/consumer-smoke.sh ]; then

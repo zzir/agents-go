@@ -36,7 +36,7 @@ const AuthModeChatGPTLogin = store.AuthModeChatGPTLogin
 
 // Def is one backend the server can build providers for: validation,
 // construction, auth modes and capability metadata all derive from this
-// table. A new backend is one entry, its SDK module and a frontend PROVIDERS row.
+// table. A new backend needs one entry, its SDK adapter and a frontend PROVIDERS row.
 type Def struct {
 	// Type is the provider_type wire value.
 	Type string

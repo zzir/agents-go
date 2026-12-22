@@ -73,7 +73,8 @@ func TestSSHDialTimeoutCoversHandshake(t *testing.T) {
 			if err != nil {
 				return
 			}
-			defer conn.Close() // hold open, say nothing
+			// Hold the connection open without sending a handshake.
+			defer conn.Close()
 		}
 	}()
 

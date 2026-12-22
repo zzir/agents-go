@@ -21,10 +21,6 @@ require (
 	github.com/uptrace/bun/driver/pgdriver v1.3.0
 	github.com/uptrace/bun/driver/sqliteshim v1.3.0
 	github.com/zzir/agents-go v0.6.0
-	github.com/zzir/agents-go/mcp v0.6.0
-	github.com/zzir/agents-go/models/anthropic v0.6.0
-	github.com/zzir/agents-go/sandbox/docker v0.6.0
-	github.com/zzir/agents-go/skills v0.6.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/time v0.16.0
 )
@@ -139,12 +135,6 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace (
-	github.com/zzir/agents-go => ../..
-	github.com/zzir/agents-go/mcp => ../../mcp
-	github.com/zzir/agents-go/models/anthropic => ../../models/anthropic
-	github.com/zzir/agents-go/sandbox/docker => ../../sandbox/docker
-	github.com/zzir/agents-go/skills => ../../skills
-)
+replace github.com/zzir/agents-go => ../..
 
 tool github.com/swaggo/swag/v2/cmd/swag

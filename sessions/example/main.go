@@ -1,9 +1,9 @@
 // Command example persists an agent's conversation in SQLite via the sessions
-// module, so a follow-up question sees the previous turn.
+// package, so a follow-up question sees the previous turn.
 //
-// Run from the sessions module directory:
+// Run from the repository root.
 //
-//	cd sessions && OPENAI_API_KEY=... go run ./example
+//	OPENAI_API_KEY=... go run ./sessions/example
 //
 // For PostgreSQL, open your own *sql.DB and use sessions.OpenPostgres instead.
 package main

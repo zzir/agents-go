@@ -17,7 +17,7 @@ func TestSQLRepoConformance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { db.Close() })
+		t.Cleanup(func() { _ = db.Close() })
 		if err := sessions.CreateSchema(context.Background(), db); err != nil {
 			t.Fatal(err)
 		}

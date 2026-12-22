@@ -130,23 +130,23 @@ metadata across an N-handoff run's N+1 parentless spans itself.
 
 Rules: spec §2.11e; [Tracing](../howto/tracing.md).
 
-### 5.7 A submodule exists only to keep a heavy dependency out of the core
+### 5.7 One module for the SDK and one for the workbench
 
-**Decision.** The repository is a Go workspace — a root module (the SDK) plus
-submodules — and the **only** reason to split a module out is a heavy dependency
-it would otherwise pull into the core; anything dependency-free stays in root.
+**Decision.** All SDK packages and examples share the root module and one
+release tag. The workbench in `cmd/agents-server` has its own module. This
+also resolves the question about `skills` formerly tracked in spec §6.2.
 
-**Rejected.** Splitting by cohesion — `mcp` is a module because
-`modelcontextprotocol/go-sdk` brings a raft of indirect requirements, and for
-no other reason; the `agents.MCPServer` inversion means the split moved no
-import path.
+**Rejected.** Separate modules for optional backends duplicated version
+pins, tags and CI steps for libraries that always shipped together. A single
+module for the entire repository would make SDK-wide builds depend on the
+workbench's generated frontend assets.
 
-**Cost accepted.** A submodule is released separately: each release tags
-`<dir>/vX.Y.Z` beside `vX.Y.Z` on the one commit whose `go.mod`s require the
-root at that version (the `replace` stays, for CI), and a between-release
-pseudo-version may not build against the root it names.
+**Cost accepted.** The SDK's `go.mod` includes optional backend requirements
+that can affect dependency version selection. Go builds only the packages
+an application uses. Consumers of the former submodules must [remove old
+requirements](../tutorial/quickstart.md#upgrading-from-separate-sdk-modules).
 
-Rules: [Architecture](architecture.md#module-boundaries).
+See [Architecture](architecture.md#module-boundaries).
 
 ### 5.8 Public API compatibility begins at v1.0.0
 
@@ -468,7 +468,7 @@ Decided 2026-08-24.
 
 **Decision.** `McpServerConfig` carries no transport discriminator: `Config` IS
 an `HTTPMcpConfig`, and a stdio-only server joins through a stdio→HTTP proxy the
-operator runs outside the workbench's authority. The SDK's `mcp` module still
+operator runs outside the workbench's authority. The SDK's `mcp` package still
 speaks stdio — an embedder passing `&mcpsdk.CommandTransport{…}` to
 `NewWithTransport` (§5.116) is making their own trust decision.
 
@@ -485,8 +485,8 @@ Decided 2026-08-24, a deliberate narrowing of the Agent Skills format.
 
 **Decision.** A skill is the SKILL.md document alone — no bundled `scripts/`,
 `references/` or `assets/` — living in the workbench's database like every
-other configuration entity; the SDK's `skills` module is storage-free primitives
-(`Parse`, `RenderIndex`), and activation is a `read_skill` tool the caller
+other configuration entity. The SDK's `skills` package provides storage-free
+primitives (`Parse`, `RenderIndex`), and activation is a `read_skill` tool the caller
 provides.
 
 **Rejected.** The full format's file trees — they force skills onto a
@@ -683,9 +683,8 @@ and Bailian.
 
 **Decision.** The second backend is **one backend that speaks the E2B API**,
 written here — five REST calls and a ~150-line Connect codec on the standard
-library, which keeps `sandbox/e2b` in the root module (§5.7) — configured by a
-row naming the service (`api_url`, `domain`, `api_key`, `headers`), with no
-`flavor` discriminator.
+library — configured by a row naming the service (`api_url`, `domain`,
+`api_key`, `headers`), with no `flavor` discriminator.
 
 **Rejected.** One backend per cloud — the services differ in four fields. An
 auth-scheme switch (`X-API-Key` vs `Authorization: Bearer`) instead of
@@ -2248,14 +2247,14 @@ Rules: spec §2.13.
 
 Decided 2026-11-10.
 
-**Decision.** The `sessions` module opens a database with `OpenSQLite(dsn)` or
+**Decision.** The `sessions` package opens a database with `OpenSQLite(dsn)` or
 `OpenPostgres(sqldb)`, which return the `*bun.DB`, and binds a session to it
 with `New(db, id)`. No constructor does both.
 
 **Rejected.** `NewSQLite(dsn, id)` / `NewPostgres(sqldb, id)` returning a
 session and the database together — a repo, a task store or a second session
 needs the database and no session, so the caller invents an id to get it
-(seven of the module's own tests passed `"unused"`). Keeping both pairs — two
+(seven of the package's own tests passed `"unused"`). Keeping both pairs — two
 ways to open one database, and the combined one is the shape that stops
 working at the second session.
 
@@ -2568,19 +2567,16 @@ Rules: workbench invariant 108; spec §2.5f.
 
 Decided 2026-11-11.
 
-**Decision.** `cmd/agents-server` does not require the `sessions` module. Its
-`store.EntryStore` is a `session.Storage` over the workbench's own tables,
-written on the functions of `agents/session` the module is written on
-(`PrepareAppend`, `LeafOf`), and both run `sessiontest`'s storage and repo
-suites.
+**Decision.** The workbench's `store.EntryStore` implements `session.Storage`
+over its own tables. It shares `agents/session` helpers (`PrepareAppend`,
+`LeafOf`) and the `sessiontest` storage and repo suites with the SDK's
+`sessions` package.
 
-**Rejected.** The workbench on the `sessions` module — its entry rows carry
-what the module's do not (`run_id`, `source_model`, `usage`, `est_tokens`,
-`compacted`), its session row an owner, an agent and a workspace, and a fork
-copies a session's entries in the transaction that creates the copy. Reaching
-those through the module means column and table hooks whose one caller is the
-workbench, in a library that knows nothing of it (scope §1.2). The workbench's
-store moved into the module — the same hooks, from the other side.
+**Rejected.** Using the SDK's SQL store in the workbench would require hooks
+for workbench-only columns (`run_id`, `source_model`, `usage`, `est_tokens`,
+`compacted`), session ownership, agent and workspace associations, and
+transactional forks. Moving the workbench store into `sessions` would couple
+the SDK to the workbench in the same way (scope §1.2).
 
 **Cost accepted.** Two SQL implementations of one interface. The shared suites
 hold them together, so a storage bug fixed in one adds its case to

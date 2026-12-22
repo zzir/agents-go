@@ -18,6 +18,18 @@ unset AGENTS_PG_TEST_DSN
 
 step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 
+step "Release wiring"
+./scripts/release-prep.sh --check
+
+step "Vet SDK"
+go vet ./...
+
+step "Build SDK and examples"
+go build ./...
+
+step "Test SDK (race)"
+go test -race ./...
+
 step "Frontend build"
 (cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build)
 
@@ -45,42 +57,7 @@ step "Frontend audit"
   exit 1
 )
 
-step "Release wiring"
-./scripts/release-prep.sh --check
-
-step "Vet"
-go vet ./...
-
-step "Build"
-go build ./...
-
-step "Test (race)"
-go test -race ./...
-
-step "Test sandbox backend modules"
-(cd sandbox/docker && go vet ./... && go test ./...)
-
-step "Test sessions module"
-(cd sessions && go vet ./... && go test ./...)
-
-step "Test skills module"
-(cd skills && go vet ./... && go test ./...)
-
-step "Test mcp module"
-# -race, unlike the other submodules: these tests used to live in the root
-# module and so ran under the root's race step. mcp_locking_test.go exists
-# because that coverage caught something; plain `go test` would drop it.
-(cd mcp && go vet ./... && go test -race ./...)
-
-step "Test models/anthropic module"
-(cd models/anthropic && go vet ./... && go test ./...)
-# examples/anthropic has its own go.mod (anthropic-sdk-go), so root `go build
-# ./...` does not reach it. Discard the output: a bare `go build` in a main
-# package writes the executable into the source tree, and an 18MB binary once
-# made it into a commit that way.
-(cd examples/anthropic && go vet ./... && go build -o /dev/null ./...)
-
-step "Test agents-server module"
+step "Vet and test agents-server (race)"
 (cd cmd/agents-server && go vet ./... && go test -race ./...)
 
 step "Release binary size"
@@ -102,10 +79,6 @@ fi
 step "govulncheck"
 if command -v govulncheck >/dev/null; then
   govulncheck ./...
-  # mcp is scanned explicitly: it used to be part of the root module, and it is
-  # the module carrying the go-sdk's OAuth and jsonrpc2 code — the split must
-  # not quietly drop it out of the scan.
-  (cd mcp && govulncheck ./...)
 else
   echo "govulncheck not installed; skipping (CI runs it)." >&2
   echo "Install: go install golang.org/x/vuln/cmd/govulncheck@latest" >&2
@@ -137,18 +110,8 @@ step "OpenAPI spec up to date"
 
 step "golangci-lint (lint + gofmt/goimports)"
 if command -v golangci-lint >/dev/null; then
-  golangci-lint run                            # root: lint + formatters
-  (cd cmd/agents-server && golangci-lint run)  # agents-server: lint + formatters
-  # mcp gets the full run too: it is a client with real logic, not a thin
-  # backend adapter, and it was fully linted for free while it lived in the
-  # root module. The support submodules below run formatters only.
-  (cd mcp && golangci-lint run)                # mcp: lint + formatters
-  for m in models/anthropic examples/anthropic sandbox/docker sessions skills; do
-    out=$(cd "$m" && golangci-lint fmt --diff)
-    if [ -n "$out" ]; then
-      echo "$m is not gofmt/goimports-clean:"; echo "$out"; exit 1
-    fi
-  done
+  golangci-lint run
+  (cd cmd/agents-server && golangci-lint run)
 else
   echo "golangci-lint not installed; skipping lint AND format checks (CI runs them)." >&2
   echo "Install: brew install golangci-lint" >&2

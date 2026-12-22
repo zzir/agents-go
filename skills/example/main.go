@@ -3,7 +3,7 @@
 // agent's instructions and gives the model a read_skill tool to open a skill's
 // full document on demand. Storage is the caller's: here a map by skill name.
 //
-// Run from the skills module directory:
+// Run from the skills directory so the example can read ./example/skills.
 //
 //	cd skills && OPENAI_API_KEY=... go run ./example
 package main

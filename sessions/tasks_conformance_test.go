@@ -10,7 +10,7 @@ import (
 	"github.com/zzir/agents-go/sessions"
 )
 
-// The sessions module's TaskStore passes the same behavioral contract as the
+// The sessions package's TaskStore passes the same behavioral contract as the
 // SDK's in-memory store and the server's — one suite, three implementations,
 // no drift. The session-generation predicates are this store's own behavior
 // on TOP of the contract and keep their tests in tasks_generation_test.go.
@@ -22,7 +22,7 @@ func TestSQLTaskStoreConformance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { db.Close() })
+		t.Cleanup(func() { _ = db.Close() })
 		if err := sessions.CreateTaskSchema(context.Background(), db); err != nil {
 			t.Fatal(err)
 		}

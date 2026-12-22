@@ -14,8 +14,8 @@ var ErrNotFound = errors.New("tasks: not found")
 
 // Store persists tasks on a transactional backend: every transition below is a
 // compare-and-set, and each answers an unknown id with ErrNotFound, never
-// won=false — see spec §2.13. InMemoryStore is built in; the sessions module
-// ships SQL ones.
+// won=false — see spec §2.13. InMemoryStore is built in. The sessions package
+// provides SQL storage.
 type Store interface {
 	Create(ctx context.Context, t *Task) error
 	Get(ctx context.Context, id string) (*Task, error)
