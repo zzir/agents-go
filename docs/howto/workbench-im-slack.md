@@ -317,12 +317,19 @@ reply went. Expand a run for its original request, workbench guidance and
 Slack receipts. In **IM → Agents → Deliveries**, select a row to see its
 timestamps and copy full IDs. The conversation icon opens the matching chat.
 
-If a reply is missing, inspect **IM** for the affected installation. Match
+If a finished run still shows as running in **IM**, check the server log
+for `IM outcome pending recovery` and the run ID. Restore database access
+and keep the server running. It retries the local write every minute.
+Stopping the run or letting an approval expire during recovery prevents
+a delayed write from reopening that approval.
+Restarting loses an unsaved answer. The server can recover a saved approval
+or mark the run interrupted. Check external effects before requesting a new run.
+
+If a Slack receipt is missing, inspect **IM** for the affected installation. Match
 the account, channel, root and message before confirming the posted timestamp.
 A matching remote reference can clear an unknown send automatically. When
 you cannot establish receipt, retrying may duplicate a post. Abandoning
 cancels the remaining fragments. Neither action repeats model or tool work.
-Check external effects before requesting a new run after an interruption.
 On startup, requests still waiting when the service went offline for over
 an hour expire. The queue records its last online time once a minute. A
 long approval wait while the service is running does not age the queue.

@@ -2838,6 +2838,30 @@ that location can wait for reconciliation. Pausing proactive posts withholds
 unsent work even after an operator resumes the clock. A post already in
 flight can still arrive.
 
+### 5.129b Retry the local IM outcome for one execution segment
+
+**Decision.** Keep a failed outcome and its planned posts together in
+memory. Retry the local transaction once within the write budget, then
+once per minute while the database is unavailable. Check the installation
+revision, session generation, run status and pause counter under lock.
+A pause also holds a shared lock on its pending approval through commit.
+A stop or expiry claims that row first, so a delayed pause cannot strand
+the thread after the approval is gone.
+Keep a completed result local if its installation changed before commit.
+Only failed writes enter live recovery. A busy thread can legitimately
+run for a long time. A run ID alone can name a later segment after approval.
+
+Repeating execution could repeat tool effects. Reconstructing an answer
+from the transcript could publish partial or private text. The existing
+outbox owns every Slack send, including uncertain receipts (§5.126).
+
+**Cost accepted.** A blocked run holds one result in memory and can occupy
+capacity until the write succeeds. Restart loses uncommitted results.
+After restart or a failure to load the segment, restore a saved approval
+or mark the run interrupted.
+
+See [workbench invariant 117](workbench-invariants.md).
+
 ### 5.130 Separate delegation from starting a conversation
 
 **Decision.** Let the installation name eligible background agents and

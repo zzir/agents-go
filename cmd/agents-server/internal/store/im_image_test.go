@@ -126,6 +126,9 @@ func TestIMImageLifecycle(t *testing.T) {
 	if err := db.SetImageStatus(ctx, r, "sent"); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.PendingApprovals.Save(ctx, &PendingApproval{RunID: r.ID, SessionID: r.SessionID, State: "{}", ToolCalls: []byte("[]")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Settle(ctx, r.ID, "paused", "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +136,14 @@ func TestIMImageLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	paused, err := db.GetRun(ctx, r.ID)
-	if err != nil || paused.ImageStatus != "sent" {
+	if err != nil || paused.Status != "paused" || paused.ImageStatus != "sent" {
 		t.Fatal("lost image status", err)
 	}
 	if ids, ts, err := db.RunImages(ctx, paused); err != nil || !slices.Equal(ids, in.ImageFileIDs) || ts != in.TS {
 		t.Fatal("lost pending approval reference", err)
+	}
+	if err := st.PendingApprovals.Delete(ctx, r.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := db.Settle(ctx, r.ID, "cancelled", "", nil); err != nil {
 		t.Fatal(err)

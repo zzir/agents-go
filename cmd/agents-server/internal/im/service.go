@@ -29,6 +29,7 @@ type Service struct {
 	syncMu           sync.Mutex
 	mu               sync.RWMutex
 	accounts         map[string]*connection
+	unsettled        map[string]*settlement
 	imageSlots       chan struct{}
 }
 
@@ -85,19 +86,13 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range open {
-		_, err := s.runner.Deps.PendingApprovals.Get(ctx, r.ID)
-		switch {
-		case err == nil:
-			if r.Status != "paused" {
-				s.outcome(&bridge.RunOutcome{RunID: r.ID, SessionID: r.SessionID, Interrupted: true})
-			}
-		case errors.Is(err, store.ErrNotFound):
-			if err := s.db.Settle(ctx, r.ID, "interrupted", "", []store.IMOutbound{{Kind: "error", Text: "Processing was interrupted. Check for side effects before trying again. Reference " + r.ID}}); err != nil {
-				return err
-			}
-		default:
+	for i := range open {
+		work, err := s.recoveryOutcome(ctx, &open[i])
+		if err != nil {
 			return err
+		}
+		if work.run != nil {
+			_ = s.settle(ctx, work)
 		}
 	}
 	s.wg.Go(func() {
@@ -111,6 +106,7 @@ func (s *Service) Start(ctx context.Context) error {
 				return
 			case now := <-live.C:
 				s.recoverSends(s.ctx, now)
+				s.recoverSettlements(s.ctx)
 				if err := s.db.MarkWaiting(s.ctx, now); err != nil && s.ctx.Err() == nil {
 					logging.Ctx(s.ctx).Warn("IM queue heartbeat deferred")
 				}
