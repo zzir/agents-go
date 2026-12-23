@@ -1,6 +1,6 @@
 // Command sandbox shows an agent that writes, reads and runs code in a sandbox.
-// The local backend runs on the host with NO isolation; swap in sandbox/docker
-// (its own module) for untrusted code — see docs/howto/sandbox.md.
+// The local backend runs on the host with NO isolation. Use sandbox/docker
+// for untrusted code — see docs/howto/sandbox.md.
 //
 // Run with: OPENAI_API_KEY=... go run ./examples/sandbox   (host needs python3)
 package main

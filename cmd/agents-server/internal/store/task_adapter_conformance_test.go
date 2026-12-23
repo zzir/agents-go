@@ -9,9 +9,8 @@ import (
 
 // The server's TaskStore (through its adapter, the form the Manager consumes)
 // passes the same behavioral contract as the SDK's in-memory store and the
-// sessions module's — one suite, three implementations, no drift. The
-// session-generation predicates are server-specific behavior on TOP of the
-// contract and keep their own tests.
+// sessions package's SQL store. The server tests its session-generation
+// predicates separately.
 func TestTaskAdapterConformance(t *testing.T) {
 	conformancetest.Run(t, func(t *testing.T) tasks.Store {
 		t.Helper()

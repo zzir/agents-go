@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	oai "github.com/openai/openai-go/v3"
+	oai "github.com/openai/openai-go/v4"
 )
 
 // x-should-retry outranks the status code: the server knows whether *this*

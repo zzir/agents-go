@@ -12,7 +12,7 @@ import (
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/gin-gonic/gin"
-	openaisdk "github.com/openai/openai-go/v3"
+	openaisdk "github.com/openai/openai-go/v4"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"

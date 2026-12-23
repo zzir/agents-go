@@ -195,7 +195,7 @@ func TestPersistentReadFileDirAndSymlink(t *testing.T) {
 	// A loop errors either way: some daemons trip on it themselves ("too many
 	// links"), others hand back link headers until our own hop cap does.
 	if _, err := sb.ReadFile(ctx, "loop-a"); err == nil ||
-		!(strings.Contains(err.Error(), "too many levels of symbolic links") || strings.Contains(err.Error(), "too many links")) {
+		(!strings.Contains(err.Error(), "too many levels of symbolic links") && !strings.Contains(err.Error(), "too many links")) {
 		t.Errorf("ReadFile(loop-a) err = %v, want a symlink-loop error", err)
 	}
 }

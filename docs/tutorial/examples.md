@@ -1,6 +1,7 @@
 # Examples
 
-Runnable examples live in [`examples/`](../../examples). Each is a standalone `main` package:
+Each example is a standalone `main` package in the SDK module. Run the
+commands below from the repository root.
 
 ```bash
 export OPENAI_API_KEY=sk-...
@@ -22,7 +23,7 @@ go run ./examples/hello
 | [`examples/testing`](../../examples/testing/main.go) | A scripted `Model`: test an agent with no API key — the tools run for real |
 | [`examples/tracing`](../../examples/tracing/main.go) | The tracing pipeline: tracer → batch processor → console exporter, plus `TraceGroupID`/`TraceMetadata` |
 | [`examples/fallback`](../../examples/fallback/main.go) | Retry + fallback model decorators, with `WithShouldFallback` classification |
-| [`examples/anthropic`](../../examples/anthropic/main.go) | Streaming an agent on Claude via the Anthropic Messages provider — tool loop plus token deltas (separate module) |
+| [`examples/anthropic`](../../examples/anthropic/main.go) | Streaming an agent on Claude via the Anthropic Messages provider — tool loop plus token deltas |
 | [`examples/toolstream`](../../examples/toolstream/main.go) | `ToolContext.Emit`: a running tool's progress on the stream, and why it is not the answer |
 | [`examples/steering`](../../examples/steering/main.go) | `RunControl`'s three queues: steer, next-turn, follow-up |
 | [`examples/branching`](../../examples/branching/main.go) | A session is a tree: branch from an earlier point without deleting the attempt |
@@ -34,23 +35,24 @@ go run ./examples/hello
 | [`examples/contextmanagement`](../../examples/contextmanagement/main.go) | The context levers: the budget notice, `history_search`/`history_read` over folded history, the model's own memory by scope, and a `new_context` reset |
 | [`examples/conversations`](../../examples/conversations/main.go) | `openai.ConversationsSession`: history stored server-side via the Conversations API |
 | [`examples/sandbox`](../../examples/sandbox/main.go) | An agent that writes and runs code in a local sandbox |
-| [`sandbox/docker/example`](../../sandbox/docker/example/main.go) | The Docker sandbox backend (separate module) |
+| [`sandbox/docker/example`](../../sandbox/docker/example/main.go) | The Docker sandbox backend |
 | [`examples/e2b`](../../examples/e2b/main.go) | The same coding agent inside an E2B-compatible cloud sandbox, with `OnSandboxID` and `Destroy` |
-| [`sessions/example`](../../sessions/example/main.go) | SQLite-backed session persistence (separate module) |
-| [`skills/example`](../../skills/example/main.go) | Wiring `SKILL.md` skills into an agent (separate module) |
+| [`sessions/example`](../../sessions/example/main.go) | SQLite-backed session persistence |
+| [`skills/example`](../../skills/example/main.go) | Wiring `SKILL.md` skills into an agent |
 
 ## Extra setup
 
 Most examples only need `OPENAI_API_KEY`. The exceptions:
 
-- `examples/anthropic` — `ANTHROPIC_API_KEY=... go run .` (from its directory; separate module)
+- `examples/anthropic` — `ANTHROPIC_API_KEY=... go run ./examples/anthropic`
 - `examples/sandbox` — the host needs `python3`
 - `examples/e2b` — an E2B-compatible service: `E2B_API_KEY=... E2B_TEMPLATE_ID=base go run ./examples/e2b`
 - `examples/testing` — **no key needed**: `go run ./examples/testing`, `go test ./examples/testing`
-- Examples in the optional submodules run from their module directory:
+- `sandbox/docker/example` — start the Docker daemon and pull `python:3.12-slim` first.
+- `skills/example` — change into `skills` so the program finds `./example/skills`.
 
 ```bash
-(cd sessions && go run ./example)        # SQLite-backed session
-(cd skills && go run ./example)          # Agent Skills (SKILL.md)
-(cd sandbox/docker && go run ./example)  # needs a running Docker daemon
+go run ./sessions/example
+go run ./sandbox/docker/example
+(cd skills && go run ./example)
 ```

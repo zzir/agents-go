@@ -1443,7 +1443,7 @@ are open — see [§6.3](#63-token-and-deadline-budgets).
   handling.
 - **Errors a tool returns as text** (the sandbox file and patch tools) are
   model-facing results, not failures, and carry no code.
-- **Submodule errors are classified at the module boundary**, not deep inside.
+- **SDK packages classify errors at their public boundaries.**
 - **Recoverable failures are handled by error handlers in the loop, not as
   middleware** ([§2.12](#212-middleware)); a fallback message they synthesize
   is tagged `Source{Type: SourceErrorHandler}`.
@@ -2081,32 +2081,23 @@ Defaults that callers may depend on:
 
 §5.5 makes the Responses wire types the canonical format, and §5.5b accepts
 that they therefore appear in nearly every exported signature by way of
-`InputItem` and friends. What neither records is the consequence for §5.8:
-**an `openai-go` v3 → v4 bump is transitively breaking for every downstream
-package**, since their signatures name those aliased types. A minor is no
-safer — §5.5b records one that retyped a field.
+`InputItem` and friends. **The move to `openai-go` v4 changes the identity
+of those types.** Downstream packages that pass SDK types across this boundary
+must update their own imports to v4. Even a minor release can retype a field,
+as §5.5b records.
 
 That is survivable before v1.0.0, where §5.8 allows breaking minors. After it,
-a v1 that promises compatibility is implicitly promising `openai-go/v3`. Three
+a v1 that promises compatibility is implicitly promising `openai-go/v4`. Three
 answers, none chosen yet:
 
 - **Take the bump as agents-go v2.** Honest, and expensive for an ecosystem
   that has to move in lockstep with a dependency's schedule.
 - **Fork the item types.** Buys independence at exactly the cost §5.5b
   declined: a conversion layer chasing every Responses API addition forever.
-- **Stay on v3 for the life of v1.** Cheapest until a provider feature only
+- **Stay on v4 for the life of v1.** Cheapest until a provider feature only
   the new major exposes.
 
 Whichever is taken, it belongs in §5 before v1.0.0 is tagged.
-
-### 6.2 The `skills` module fails §5.7's own test
-
-The `skills` module's only non-root direct dependency is `go.yaml.in/yaml/v3`,
-which brings zero transitive requirements — not the heavy dependency §5.7
-makes the sole justification for a submodule. Folding `skills` back into the
-root module is the consistent move. Folding keeps the import path but deletes
-a module someone may require, so it rides the next breaking minor. Open until
-decided.
 
 ### 6.3 Token and deadline budgets
 

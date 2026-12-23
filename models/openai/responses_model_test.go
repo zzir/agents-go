@@ -12,12 +12,20 @@ import (
 	"strings"
 	"testing"
 
-	oai "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/responses"
+	oai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/zzir/agents-go/agents"
 )
+
+func testServerOptions(srv *httptest.Server, extra ...option.RequestOption) []option.RequestOption {
+	return append([]option.RequestOption{
+		option.WithAPIKey("test-key"),
+		option.WithBaseURL(srv.URL),
+		option.WithHTTPClient(srv.Client()),
+	}, extra...)
+}
 
 // fakeSchema is a minimal OutputSchema for exercising response_format building
 // without reflecting a Go type, so a test can state the shape it wants directly.
@@ -297,13 +305,13 @@ func TestBuildParams_GeneratedFunctionToolSchema(t *testing.T) {
 // normal EOF, but no response.completed ever arrived. It must surface as a
 // retryable truncation, not a silent end the runner then reports unretryably.
 func TestStreamResponseEndsWithoutTerminalEventIsRetryableTruncation(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "event: response.created\n"+
 			`data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_1"}}`+"\n\n")
 	}))
 	t.Cleanup(srv.Close)
-	provider := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("test-key"))
+	provider := NewProvider(testServerOptions(srv)...)
 	model, err := provider.Model("gpt-test")
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +345,7 @@ func TestStreamResponseEndsWithoutTerminalEventIsRetryableTruncation(t *testing.
 // away a valid result over a connection with nothing left to say (same rule
 // as the Anthropic adapter).
 func TestStreamResponseTrailingTransportErrorAfterCompletedIsIgnored(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "event: response.created\n"+
 			`data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_1"}}`+"\n\n"+
@@ -349,7 +357,7 @@ func TestStreamResponseTrailingTransportErrorAfterCompletedIsIgnored(t *testing.
 		panic(http.ErrAbortHandler) // sever the connection instead of closing cleanly
 	}))
 	t.Cleanup(srv.Close)
-	provider := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("test-key"))
+	provider := NewProvider(testServerOptions(srv)...)
 	model, err := provider.Model("gpt-test")
 	if err != nil {
 		t.Fatal(err)
@@ -377,13 +385,13 @@ func TestStreamResponseTrailingTransportErrorAfterCompletedIsIgnored(t *testing.
 
 // A response the API reports failed is a ModelBehaviorError, not an empty success.
 func TestRespondFailedResponseIsAModelBehaviorError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"id":"resp_f","status":"failed","error":{"code":"server_error","message":"boom"},"output":[],
 			"usage":{"input_tokens":42,"output_tokens":7,"total_tokens":49}}`)
 	}))
 	t.Cleanup(srv.Close)
-	model, err := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("k")).Model("gpt-test")
+	model, err := NewProvider(testServerOptions(srv)...).Model("gpt-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,13 +403,13 @@ func TestRespondFailedResponseIsAModelBehaviorError(t *testing.T) {
 
 // The streamed terminal failure reads the same way.
 func TestStreamResponseFailedEventIsAModelBehaviorError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_f\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
 		_, _ = fmt.Fprint(w, "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_f\",\"status\":\"failed\",\"output\":[],\"error\":{\"code\":\"server_error\",\"message\":\"boom\"},\"usage\":{\"input_tokens\":42,\"output_tokens\":7,\"total_tokens\":49}}}\n\n")
 	}))
 	t.Cleanup(srv.Close)
-	model, err := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("k")).Model("gpt-test")
+	model, err := NewProvider(testServerOptions(srv)...).Model("gpt-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,14 +428,14 @@ func TestStreamResponseFailedEventIsAModelBehaviorError(t *testing.T) {
 // then a blank line) streams normally: the comment block carries no data and
 // is skipped, not decoded as an empty event.
 func TestStreamResponseSkipsKeepAliveComments(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_k\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
 		_, _ = fmt.Fprint(w, ": keep-alive\n\n: keep-alive\n\n")
 		_, _ = fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_k\",\"status\":\"completed\",\"output\":[]}}\n\n")
 	}))
 	t.Cleanup(srv.Close)
-	model, err := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("k")).Model("gpt-test")
+	model, err := NewProvider(testServerOptions(srv)...).Model("gpt-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,12 +462,12 @@ func TestAPIErrorTextCarriesEndpointAndBody(t *testing.T) {
 		"vllm envelope": `{"object":"error","message":"This model's maximum context length is 8192 tokens.","type":"BadRequestError","code":400}`,
 		"plain text":    "maximum context length exceeded\n",
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = fmt.Fprint(w, body)
 		}))
 		t.Cleanup(srv.Close)
-		model, err := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("k"), option.WithQueryAdd("api_key", "sekrit")).Model("gpt-test")
+		model, err := NewProvider(testServerOptions(srv, option.WithQueryAdd("api_key", "sekrit"))...).Model("gpt-test")
 		if err != nil {
 			t.Fatal(err)
 		}

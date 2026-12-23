@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	oai "github.com/openai/openai-go/v3"
+	oai "github.com/openai/openai-go/v4"
 
 	"github.com/zzir/agents-go/models/modelkit"
 )

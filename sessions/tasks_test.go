@@ -19,7 +19,7 @@ func newTaskStore(t *testing.T) *sessions.TaskStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	if err := sessions.CreateTaskSchema(ctx, db); err != nil {
 		t.Fatal(err)
 	}

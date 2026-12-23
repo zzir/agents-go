@@ -19,7 +19,10 @@ The SDK abstracts model access behind two small interfaces — `Model` (one call
 ## The OpenAI provider
 
 ```go
-import "github.com/zzir/agents-go/models/openai"
+import (
+    "github.com/openai/openai-go/v4/option"
+    "github.com/zzir/agents-go/models/openai"
+)
 
 provider := openai.NewProvider()                       // OPENAI_API_KEY from env (openai-go's own default)
 provider = openai.NewProvider(option.WithAPIKey("…"))  // any openai-go option
@@ -29,27 +32,27 @@ provider = provider.WithDefaultModel("gpt-4o-mini")    // model used when Agent.
 
 Unlike the Python SDK, this port ships **no built-in default model** ([differences](../explanation/migration_from_python.md)): a model must be named per agent (`Agent.Model`) or configured on the provider (`WithDefaultModel`). Resolving an agent that names no model, with no provider default set, returns a `*agents.UserError` — the caller is expected to be explicit about the model.
 
-The OpenAI provider implements only the **Responses API** (`openai.ResponsesModel`); there is no Chat Completions fallback. Any OpenAI-compatible gateway that speaks the Responses API works via `option.WithBaseURL`, and you can drive several such providers in one run with retries and fallback — see [Retries, fallback, and multiple providers](#retries-fallback-and-multiple-providers).
+The OpenAI provider uses the **Responses API** (`openai.ResponsesModel`) exclusively. Set `option.WithBaseURL` to the HTTPS endpoint of a compatible gateway. For local development, pass `option.WithUnsafeAllowHTTP()` alongside an HTTP URL pointing to `localhost` or a literal loopback IP. See [Retries, fallback, and multiple providers](#retries-fallback-and-multiple-providers) for combining gateways in one run.
+
+**Upgrading from v3.** Update direct OpenAI SDK imports to `github.com/openai/openai-go/v4`, including `option` and `responses`. Types such as `agents.InputItem` alias v4 types, so v3 values are no longer assignable. See the [OpenAI Go v4 migration guide](https://github.com/openai/openai-go/blob/v4.15.0/docs/MIGRATION_4.0.0.md).
 
 A response the API reports as `failed`, or `incomplete` for any reason other than the output-token limit, is a `*agents.ModelBehaviorError`.
 
 ## The Anthropic provider
 
 ```go
-import "github.com/zzir/agents-go/models/anthropic"
+import (
+    "github.com/anthropics/anthropic-sdk-go/option"
+    "github.com/zzir/agents-go/models/anthropic"
+)
 
 provider := anthropic.NewProvider()                       // ANTHROPIC_API_KEY from env
 provider = anthropic.NewProvider(option.WithAPIKey("…"))  // any anthropic-sdk-go option
 provider = provider.WithDefaultModel("claude-opus-5")
 ```
 
-`models/anthropic` is its own Go module (it carries the `anthropic-sdk-go` dependency, [decisions §5.7](../explanation/decisions.md#57-a-submodule-exists-only-to-keep-a-heavy-dependency-out-of-the-core)):
-
-```bash
-go get github.com/zzir/agents-go/models/anthropic
-```
-
-The module is tagged in lockstep with the core ([Create a project](../tutorial/quickstart.md#create-a-project)).
+The [SDK installation](../tutorial/quickstart.md#create-a-project) includes
+`models/anthropic`. Run `go mod tidy` after adding the Anthropic imports.
 
 The adapter (`anthropic.MessagesModel`) translates the **Messages API** to and from the SDK's canonical Responses format at the model boundary, so tools, sessions, streaming, handoffs and structured output work unchanged.
 

@@ -129,7 +129,7 @@ func (d *sshDialer) DialContext(ctx context.Context, _, _ string) (net.Conn, err
 	}
 	client, rerr := d.connect(ctx, client)
 	if rerr != nil {
-		return nil, fmt.Errorf("docker sandbox: ssh reconnect after %v: %w", err, rerr)
+		return nil, fmt.Errorf("docker sandbox: ssh reconnect after %s: %w", err.Error(), rerr)
 	}
 	conn, err = client.Dial("unix", d.socket)
 	if err != nil {

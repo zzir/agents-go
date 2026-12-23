@@ -1,7 +1,7 @@
 // Package e2b runs a sandbox on any host that speaks the E2B API — E2B's cloud,
 // a self-hosted E2B, or a compatible service such as Alibaba Cloud's — one
 // backend configured by API URL, sandbox domain and key (decisions §5.34). The
-// client is standard library only, so it lives in the root module.
+// client uses only the standard library.
 package e2b
 
 import (

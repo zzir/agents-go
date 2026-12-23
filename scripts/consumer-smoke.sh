@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
-# Proves a release go-gettable the way a consumer gets it: from the module
-# proxy, with no workspace and no replace — what CI, which tests HEAD, never
-# sees.
+# Test the published SDK through the module proxy in fresh consumer modules
+# with no workspace or replace directives.
 #
-#   ./scripts/consumer-smoke.sh vX.Y.Z      # once the release's tags are pushed
+#   ./scripts/consumer-smoke.sh vX.Y.Z      # after pushing the root tag
 #
-# Three passes, each in a fresh module: every module alone, all of them in one
-# go.mod (a version conflict between them shows here), and each docs page's
-# `go get` commands in the order printed. A tag pushed moments ago may not be
-# on the proxy yet, so a fetch is retried a minute apart; SMOKE_ATTEMPTS=1
-# turns that off.
+# Check a new install, an upgrade from the last split release, and the
+# documented install commands. Allow the proxy time to pick up a fresh tag.
+# SMOKE_ATTEMPTS=1 disables retries.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# shellcheck source=scripts/modules.sh
-source scripts/modules.sh
-
 OWN='github.com/zzir/agents-go'
+former=(mcp models/anthropic sandbox/docker sessions skills)
+packages=("$OWN/agents" "$OWN/models/openai")
+for pkg in "${former[@]}"; do packages+=("$OWN/$pkg"); done
 version="${1:-}"
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$ ]]; then
   echo "usage: $0 vX.Y.Z" >&2
@@ -38,9 +35,9 @@ get() {
   return 1
 }
 
-# build <module path>...: a program importing a package of each builds. The
-# root module's own directory holds no package, so it lends agents.
-build() {
+# The root directory has no package. Exercise agents for a bare module path.
+write_main() {
+  local m
   {
     echo 'package main'
     for m in "$@"; do
@@ -49,15 +46,34 @@ build() {
     done
     echo 'func main() {}'
   } >main.go
-  go build -o /dev/null .
 }
 
-alone() { get "$1@$version" && build "$1"; }
+build() {
+  go mod tidy && go build -mod=readonly -o /dev/null .
+}
 
-together() {
-  local m at=()
-  for m in "$@"; do at+=("$m@$version"); done
-  get "${at[@]}" && build "$@"
+install_sdk() {
+  local selected
+  get "$OWN@$version" || return 1
+  write_main "${packages[@]}" && build || return 1
+  # Missing packages could silently resolve to historical submodule tags.
+  selected=$(go list -f '{{.Module.Path}}@{{.Module.Version}}' "${packages[@]}" | sort -u) || return 1
+  if [ "$selected" != "$OWN@$version" ]; then
+    echo "expected all SDK packages from $OWN@$version, got $selected" >&2
+    return 1
+  fi
+}
+
+upgrade() {
+  local m old=("$OWN@v0.6.0")
+  for m in "${former[@]}"; do old+=("$OWN/$m@v0.6.0"); done
+  get "${old[@]}" || return 1
+  # Keep the caller's existing imports in place throughout the migration.
+  write_main "${packages[@]}" && go list -deps . >/dev/null || return 1
+  for m in "${former[@]}"; do
+    go mod edit -droprequire="$OWN/$m" || return 1
+  done
+  install_sdk
 }
 
 # page <file>: its `go get` commands as printed, in order, then one build over
@@ -70,7 +86,7 @@ page() {
     named+=("${target%@*}")
   done < <(grep -oE "go get ${OWN//./\\.}[a-z/]*(@[A-Za-z0-9._-]+)?" "$repo/$1")
   # shellcheck disable=SC2046
-  build $(printf '%s\n' "${named[@]}" | sort -u)
+  write_main $(printf '%s\n' "${named[@]}" | sort -u) && build
 }
 
 # attempt <label> <command>...: runs it in a fresh module and keeps a failure
@@ -91,11 +107,8 @@ attempt() {
   fi
 }
 
-modules=("$OWN")
-for m in "${LIB_MODULES[@]}"; do modules+=("$OWN/$m"); done
-
-for m in "${modules[@]}"; do attempt "$m@$version" alone "$m"; done
-attempt "every module at $version in one go.mod" together "${modules[@]}"
+attempt "SDK packages from $OWN@$version" install_sdk
+attempt "upgrade from v0.6.0 to $version" upgrade
 while read -r file; do
   attempt "the go get commands of $file" page "$file"
 done < <(grep -rlE "go get ${OWN//./\\.}" README.md docs | sort)
@@ -105,4 +118,4 @@ if [ -n "$failed" ]; then
   printf '%s' "$failed" >&2
   exit 1
 fi
-echo "$version: every module fetched and built as a consumer would."
+echo "SDK $version passed the consumer checks."

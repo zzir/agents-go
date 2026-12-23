@@ -1,7 +1,7 @@
 // Package skills implements the SKILL.md document format of the open Agent
 // Skills spec (https://github.com/agentskills/agentskills): Parse validates a
 // document and returns its frontmatter metadata, RenderIndex builds the
-// discovery section an agent's instructions carry. Own module for the YAML dependency.
+// discovery section an agent's instructions carry.
 package skills
 
 import (
@@ -47,7 +47,7 @@ func Parse(data []byte) (Skill, error) {
 	if err := validate(fm); err != nil {
 		return Skill{}, err
 	}
-	return Skill{Name: fm.Name, Description: fm.Description}, nil
+	return Skill(fm), nil
 }
 
 // parseFrontmatter splits a SKILL.md into its YAML frontmatter and decodes it.

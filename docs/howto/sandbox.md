@@ -11,7 +11,8 @@ agents.Agent ── CodeTool  ──► sandbox.Sandbox (interface)
                                                                or a compatible service)
 ```
 
-The Docker backend is a **separate Go module** (`sandbox/docker`, tagged in lockstep with the core — [Create a project](../tutorial/quickstart.md#create-a-project)) so the core module stays dependency-light; the E2B backend needs only the standard library and lives in the root module.
+All three backends ship in the [SDK module](../tutorial/quickstart.md#create-a-project).
+Use `sandbox/docker` for a Docker daemon or `sandbox/e2b` for an E2B-compatible service.
 
 ## Persistent shells
 

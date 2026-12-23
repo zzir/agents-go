@@ -130,7 +130,7 @@ func synthesizeStream(ctx context.Context, stream *ssestream.Stream[ant.MessageS
 					return
 				}
 			}
-			final := modelkit.FinalResponse{ID: acc.ID, Output: output, Usage: responseUsage(acc.Usage), Model: string(acc.Model)}
+			final := modelkit.FinalResponse{ID: acc.ID, Output: output, Usage: responseUsage(acc.Usage), Model: acc.Model}
 			if status == "incomplete" {
 				if !emit(modelkit.IncompleteEvent(final, incompleteReason)) {
 					return

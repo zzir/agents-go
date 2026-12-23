@@ -44,7 +44,7 @@ the Python SDK at [Differences from the Python SDK](explanation/migration_from_p
 
 | Page | |
 |---|---|
-| [Architecture](explanation/architecture.md) | How the pieces compose, and where the extension points are; one small core module, heavy capabilities as opt-in submodules |
+| [Architecture](explanation/architecture.md) | How the SDK and workbench modules fit together and where to extend the SDK |
 | [Design decisions](explanation/decisions.md) | Settled decisions, each with the reason — read before reopening one |
 | [Scope](explanation/scope.md) | What this is, what it deliberately is not, and the roadmap |
 | [Differences from the Python SDK](explanation/migration_from_python.md) | For readers arriving from `openai-agents-python` |

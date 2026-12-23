@@ -9,7 +9,7 @@ import (
 // server mints random session ids, so an id is not reused in practice — but
 // the guard is what makes that a property of the id generator rather than
 // something the task queries depend on, and it is the same rule the sessions
-// module enforces.
+// package enforces.
 func TestTaskRowsAreBoundToASessionGeneration(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)

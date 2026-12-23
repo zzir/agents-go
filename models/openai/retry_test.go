@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	oai "github.com/openai/openai-go/v3"
+	oai "github.com/openai/openai-go/v4"
 )
 
 func apiErr(status int, header http.Header) *oai.Error {

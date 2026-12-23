@@ -1,7 +1,6 @@
 // Package sandboxtest is the conformance suite every sandbox.Sandbox
-// implementation must pass, exported because the backends live in their own
-// packages and modules. A backend's test calls Run with a factory; optional
-// capabilities are detected by type assertion, so a core-only backend passes.
+// implementation must pass. Each backend's test calls Run with a factory.
+// Type assertions detect optional capabilities, so a core-only backend passes.
 package sandboxtest
 
 import (

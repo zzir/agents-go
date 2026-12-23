@@ -5,14 +5,16 @@ package providers
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	antoption "github.com/anthropics/anthropic-sdk-go/option"
-	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	openaisdk "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -34,7 +36,7 @@ const AuthModeChatGPTLogin = store.AuthModeChatGPTLogin
 
 // Def is one backend the server can build providers for: validation,
 // construction, auth modes and capability metadata all derive from this
-// table. A new backend is one entry, its SDK module and a frontend PROVIDERS row.
+// table. A new backend needs one entry, its SDK adapter and a frontend PROVIDERS row.
 type Def struct {
 	// Type is the provider_type wire value.
 	Type string
@@ -90,8 +92,22 @@ func openaiOptions(apiKey, baseURL string) []option.RequestOption {
 	}
 	if baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
+		// Only opt in for a local gateway with its own key. Never use
+		// credentials or endpoints inherited from the environment over HTTP.
+		if apiKey != "" && isLoopbackHTTP(baseURL) {
+			opts = append(opts, option.WithUnsafeAllowHTTP())
+		}
 	}
 	return opts
+}
+
+func isLoopbackHTTP(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 func anthropicOptions(apiKey, baseURL string) []antoption.RequestOption {

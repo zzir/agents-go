@@ -49,7 +49,9 @@ menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
 1. Open **Providers → + Add**. Enter an OpenAI or Anthropic API key, choose
    a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
-   a Responses-compatible service. Choose **Create provider** and finish
+   a Responses-compatible service. Use HTTPS for remote endpoints. HTTP
+   works for `localhost` or a loopback IP on the machine running the server.
+   Choose **Create provider** and finish
    signing in if prompted. Reopen the provider and choose
    **Test connection** to check that it can list models.
 2. In the provider list, choose **Create agent** to start with that provider

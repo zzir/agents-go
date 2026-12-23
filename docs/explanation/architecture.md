@@ -114,34 +114,32 @@ the reasoning.
 
 ## Packages
 
-Core module path: `github.com/zzir/agents-go`. The repository is a Go
-workspace of eight modules; the table names each import path and, where it is
-its own module, the heavy dependency that makes it one. Signatures live on
+The table lists SDK package paths relative to `github.com/zzir/agents-go`.
+Signatures live on
 [pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go).
 
-| Package | Module | What it is |
-|---|---|---|
-| `agents` | root | Core: agents, runner, tools, guardrails, sessions, HITL, tracing hooks; `agents/history` and `agents/memory` are the model's own history search and memory tools |
-| `models/openai` | root | OpenAI Responses API model provider (built on `openai-go` v3) |
-| `models/modelkit` | root | Dependency-free toolkit for model adapters + `conformancetest` golden matrix |
-| `tracing` | root | Traces, spans, processors and exporters |
-| `sandbox` | root | `Sandbox` interface + `CodeTool` + `apply_patch` + the local backend (three backends in all: local, `sandbox/docker`, `sandbox/e2b`; each hosts persistent shells and terminals) |
-| `sandbox/e2b` | root | E2B-compatible cloud backend (HTTP only, so it needs no module) |
-| `sandbox/sandboxtest` | root | conformance suite every `Sandbox` backend runs against |
-| `agents/session/sessiontest` | root | conformance suites every `session.Storage` and `session.Repo` run against |
-| `mcp` | own — modelcontextprotocol/go-sdk and the seven indirect requirements it brought | Model Context Protocol client |
-| `models/anthropic` | own — anthropic-sdk-go | Anthropic Messages API backend (translated to Responses) |
-| `sandbox/docker` | own — the Docker client, x/crypto/ssh for remote daemons | Docker sandbox backend |
-| `sessions` | own — the SQL drivers | SQLite/PostgreSQL session store (uptrace/bun); the workbench keeps its own ([decisions §5.120](decisions.md#5120-the-workbench-stores-sessions-itself)) |
-| `skills` | own — the YAML parser | Agent Skills (`SKILL.md`) parser |
-| `cmd/agents-server` | own — a web application, not a library | the workbench: web app (REST + WS + embedded UI) over the SDK |
-| `examples/anthropic` | own — the same anthropic-sdk-go dep | an example program |
+| Package | What it is |
+|---|---|
+| `agents` | Agents, runner, tools, guardrails, sessions, HITL and tracing hooks |
+| `agents/history`, `agents/memory` | The model's history search and memory tools |
+| `models/openai` | OpenAI Responses API model provider (built on `openai-go` v4) |
+| `models/anthropic` | Anthropic Messages API backend (translated to Responses) |
+| `models/modelkit` | Shared model adapter toolkit and `conformancetest` suite |
+| `tracing` | Traces, spans, processors and exporters |
+| `sandbox` | `Sandbox` interface, `CodeTool`, `apply_patch` and the local backend |
+| `sandbox/docker` | Docker sandbox backend for local and remote daemons |
+| `sandbox/e2b` | E2B-compatible cloud backend over HTTP |
+| `sandbox/sandboxtest` | Conformance suite for `Sandbox` backends |
+| `agents/session/sessiontest` | Conformance suites for `session.Storage` and `session.Repo` |
+| `mcp` | Model Context Protocol client |
+| `sessions` | SQLite/PostgreSQL session store using Bun. The workbench [keeps its own store](decisions.md#5120-the-workbench-stores-sessions-itself). |
+| `skills` | Agent Skills (`SKILL.md`) parser |
 
 The core is one `agents/` package: tool callbacks reference `RunContext` and
 the `Model` interface references `Tool`, so a split into `tools/`, `outputs/`
-and `models/` would form an import cycle. Provider, storage and tracing
-implementations live in subpackages that import `agents`; MCP does the same
-from a nested module, so its go-sdk dependency stays out of the core.
+and `models/` would form an import cycle. Providers and backends live in
+their own packages. For example, the runner depends on the `agents.MCPServer`
+interface, so importing `agents` alone does not pull in the MCP client.
 
 The Responses WebSocket transport is not implemented
 ([scope §3](scope.md#3-capabilities-deliberately-not-provided)).
@@ -150,24 +148,22 @@ The Responses WebSocket transport is not implemented
 
 ## Module boundaries
 
-**A submodule exists only to keep a heavy dependency out of the core**
-([decisions §5.7](decisions.md#57-a-submodule-exists-only-to-keep-a-heavy-dependency-out-of-the-core)).
-Anything dependency-free stays in the root module, no matter how peripheral
-it feels — `models/modelkit` is the standing example: shared adapter
-plumbing, stdlib-only, so it lives in root. The table above says which
-dependency earned each module. Tracing is vendor-neutral for the same reason
-([decisions §5.6b](decisions.md#56b-tracing-stays-vendor-neutral-otel-export-is-the-consumers-job)).
+The repository has [two Go modules](decisions.md#57-one-module-for-the-sdk-and-one-for-the-workbench).
 
-CI builds each module standalone with `GOWORK=off`, so a workspace-only fix
-cannot hide a missing `go.mod` require.
+| Module | Contents | Build and test scope |
+|---|---|---|
+| `github.com/zzir/agents-go` | The SDK packages above and all [examples](../tutorial/examples.md) | Run `go test -race ./...` from the root. |
+| `github.com/zzir/agents-go/cmd/agents-server` | The workbench, including its embedded UI | Run `make build` and `go test -race ./...` in `cmd/agents-server`. |
 
-A release tags the library modules in lockstep with the root: one commit
-carries `vX.Y.Z` and a `<dir>/vX.Y.Z` tag for each, so a consumer pins them
-all to one version. A person pushes `vX.Y.Z` alone; the release workflow
-creates the `<dir>/vX.Y.Z` tags on that commit
-(`scripts/release-prep.sh --tag-modules`). `cmd/agents-server` and
-`examples/anthropic` are built from the repository and carry no tag.
-`scripts/modules.sh` is the list.
+The workbench requires the SDK and uses `replace github.com/zzir/agents-go => ../..`
+to build from the same checkout. CI tests each module with `GOWORK=off`. An
+optional local `go.work` needs only `.` and `./cmd/agents-server` in its `use` block.
+
+`scripts/release-prep.sh` updates the SDK version in the workbench's `go.mod`.
+One root tag (`vX.Y.Z`) versions the SDK and triggers the workbench release.
+Historical submodule tags remain available for older consumers. See
+[upgrading from separate SDK modules](../tutorial/quickstart.md#upgrading-from-separate-sdk-modules)
+to move to the root module.
 
 ---
 

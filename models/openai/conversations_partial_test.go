@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
@@ -48,15 +48,11 @@ func TestConversationsSession_AddItemsPartialFailureReported(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": created})
 	})
 
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	// Disable client-side retries so the 500 surfaces immediately and the call
 	// count stays deterministic.
-	s := NewConversationsSession(
-		option.WithAPIKey("test"),
-		option.WithBaseURL(srv.URL+"/"),
-		option.WithMaxRetries(0),
-	)
+	s := NewConversationsSession(testServerOptions(srv, option.WithMaxRetries(0))...)
 
 	// 25 items => two batches [20, 5]; the second batch fails.
 	items := make([]agents.InputItem, 0, 25)
@@ -91,13 +87,9 @@ func TestConversationsSession_AddItemsFirstBatchFailureIsPlain(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
 
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	s := NewConversationsSession(
-		option.WithAPIKey("test"),
-		option.WithBaseURL(srv.URL+"/"),
-		option.WithMaxRetries(0),
-	)
+	s := NewConversationsSession(testServerOptions(srv, option.WithMaxRetries(0))...)
 
 	err := session.NewSession(s).AppendItems(ctx, agents.InputItemsFromText("only"), agents.Source{})
 	if err == nil {

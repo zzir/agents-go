@@ -2,8 +2,9 @@
 // Messages API provider, which translates the Messages SSE stream into the
 // SDK's canonical response.* events — see decisions §5.10.
 //
-// Run with: ANTHROPIC_API_KEY=... go run .
-// An older model takes the effort as a token budget: go run . -model claude-haiku-4-5
+//	ANTHROPIC_API_KEY=... go run ./examples/anthropic
+//
+// Add -model claude-haiku-4-5 to try an older model with a thinking token budget.
 package main
 
 import (

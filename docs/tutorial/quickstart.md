@@ -15,17 +15,36 @@ go get github.com/zzir/agents-go
 export OPENAI_API_KEY=sk-...
 ```
 
-That is the whole core. The capabilities with a heavy dependency are their
-own modules, each a further `go get` when you reach for it:
+All SDK packages share the [root module](../explanation/architecture.md#module-boundaries).
+Import the packages you need, then run `go mod tidy` once your source files
+are in place. This also applies to MCP, Anthropic, Docker, SQL sessions and skills.
+
+### Upgrading from separate SDK modules
+
+If your project uses v0.6.0 or an earlier release with separate SDK modules,
+keep your `github.com/zzir/agents-go/...` imports. The new root module provides
+the same packages, so retaining an old submodule can cause an
+[`ambiguous import` error](https://go.dev/ref/mod#resolve-pkg-mod).
+
+Update any direct [OpenAI Go imports to v4](../howto/models.md#the-openai-provider)
+and remove local `replace` or `go.work` entries for the retired modules.
+Set `VERSION` to a release tag or commit that includes the consolidation.
+Run the following in the directory containing your application's `go.mod`.
 
 ```bash
-go get github.com/zzir/agents-go/mcp   # or models/anthropic, sessions, sandbox/docker, skills
+: "${VERSION:?Set VERSION to the target tag or commit}"
+sdk=github.com/zzir/agents-go
+for pkg in mcp models/anthropic sandbox/docker sessions skills; do
+    go mod edit -droprequire="$sdk/$pkg"
+done
+go get "$sdk@$VERSION"
+go mod tidy
+go test ./...
 ```
 
-Each is tagged in lockstep with the core — `mcp/v0.6.0` beside `v0.6.0`, on
-the commit whose `go.mod` requires that core — so a module's tag brings the
-matching core with it. The list, and why it is split that way, is
-[Architecture](../explanation/architecture.md#module-boundaries).
+The loop removes both direct and indirect requirements from your `go.mod`.
+If an old module returns, use `go mod graph` to find and upgrade the dependency
+that still requires it.
 
 ## Create your first agent
 

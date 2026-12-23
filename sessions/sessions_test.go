@@ -78,7 +78,6 @@ func runSessionContract(t *testing.T, s *sessions.Session) {
 	if len(got) != 0 {
 		t.Errorf("after clear: got %d items, want 0", len(got))
 	}
-
 }
 
 func TestSQLite(t *testing.T) {
@@ -232,14 +231,4 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	runSessionContract(t, s)
-}
-
-// mustEntries wraps plain items as item entries for tests exercising replace.
-func mustEntries(t *testing.T, items []agents.InputItem) []session.Entry {
-	t.Helper()
-	entries, err := session.NewItemEntries(items, agents.Source{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return entries
 }

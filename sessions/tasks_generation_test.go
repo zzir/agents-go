@@ -24,7 +24,7 @@ func taskRepo(t *testing.T) (*sessions.Repo, *sessions.TaskStore, *bun.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	if err := sessions.CreateSchema(ctx, db); err != nil {
 		t.Fatal(err)
 	}

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openai/openai-go/v3/option"
-
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/models/modelkit"
 	"github.com/zzir/agents-go/models/modelkit/conformancetest"
@@ -24,7 +22,7 @@ func TestConformance(t *testing.T) {
 	conformancetest.Run(t, conformancetest.Target{
 		NewModel: func(t *testing.T, s conformancetest.Scenario) agents.Model {
 			t.Helper()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !strings.Contains(r.URL.Path, "responses") {
 					http.NotFound(w, r)
 					return
@@ -43,7 +41,7 @@ func TestConformance(t *testing.T) {
 				}
 			}))
 			t.Cleanup(srv.Close)
-			provider := NewProvider(option.WithBaseURL(srv.URL), option.WithAPIKey("test-key"))
+			provider := NewProvider(testServerOptions(srv)...)
 			model, err := provider.Model("gpt-test")
 			if err != nil {
 				t.Fatal(err)

@@ -1,7 +1,6 @@
 // Package mcp is a Model Context Protocol client that exposes a server's tools
-// to an agent: agents.MCPServer over the official modelcontextprotocol/go-sdk,
-// on any transport the go-sdk offers. It is its own module so the go-sdk stays
-// out of every build that does not speak MCP (decisions §5.7).
+// to an agent. It implements agents.MCPServer over the official
+// modelcontextprotocol/go-sdk on any transport that SDK supports.
 package mcp
 
 import (

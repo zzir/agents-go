@@ -1,8 +1,8 @@
 package openai
 
 import (
-	oai "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	oai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/models/modelkit"
