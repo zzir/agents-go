@@ -87,6 +87,18 @@ func TestRunStateFromJSON_OverflowRetries(t *testing.T) {
 	if old.overflowRetries != 0 {
 		t.Fatalf("pre-1.10 state spent %d retries, want zero", old.overflowRetries)
 	}
+	// Re-saving an old pause upgrades its schema even without a retry.
+	data, err := old.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved serialRunState
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.SchemaVersion != RunStateSchemaVersion || bytes.Contains(data, []byte(`"overflow_retries"`)) {
+		t.Fatalf("re-saved pause should use schema %s without a retry count: %s", RunStateSchemaVersion, data)
+	}
 	bad := []byte(`{"schema_version":"1.10","current_agent":"a","overflow_retries":-1}`)
 	_, err = RunStateFromJSON(bad, registry)
 	if _, ok := errors.AsType[*UserError](err); !ok || !strings.Contains(err.Error(), "overflow_retries") {
