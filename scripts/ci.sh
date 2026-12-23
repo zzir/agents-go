@@ -19,7 +19,7 @@ unset AGENTS_PG_TEST_DSN AGENTS_TEST_PG_DSN
 step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 
 step "Release wiring"
-./scripts/release-prep.sh --check
+./scripts/release.sh check
 
 step "Vet SDK"
 go vet ./...

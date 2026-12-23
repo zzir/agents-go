@@ -159,7 +159,7 @@ The workbench requires the SDK and uses `replace github.com/zzir/agents-go => ..
 to build from the same checkout. CI tests each module with `GOWORK=off`. An
 optional local `go.work` needs only `.` and `./cmd/agents-server` in its `use` block.
 
-`scripts/release-prep.sh` updates the SDK version in the workbench's `go.mod`.
+`scripts/release.sh prepare` updates the SDK version in the workbench's `go.mod`.
 One root tag (`vX.Y.Z`) versions the SDK and triggers the workbench release.
 Historical submodule tags remain available for older consumers. See
 [upgrading from separate SDK modules](../tutorial/quickstart.md#upgrading-from-separate-sdk-modules)

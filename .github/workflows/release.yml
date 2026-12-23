@@ -66,10 +66,10 @@ jobs:
 
       # A patch tag whose exported API breaks the previous tag's stops here (decisions §5.8).
       - name: A patch release carries no API break
-        run: ./scripts/release-check.sh "$GITHUB_REF_NAME"
+        run: ./scripts/release.sh check "$GITHUB_REF_NAME"
 
       - name: Server SDK requirement matches the release tag
-        run: ./scripts/release-prep.sh --verify "$GITHUB_REF_NAME"
+        run: ./scripts/release.sh verify "$GITHUB_REF_NAME"
 
       # One line for the release header; the script exits 0 whatever it finds.
       - name: Workbench schema note

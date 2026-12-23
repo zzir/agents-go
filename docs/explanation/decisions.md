@@ -162,9 +162,10 @@ finding its shape. Letting a patch break — `go get -u=patch` is the one
 upgrade Go users treat as safe.
 
 **Cost accepted.** A fix that needs a break waits for the next minor or ships
-as one. `scripts/release-check.sh` and `release.yml` refuse a breaking patch —
-after the module proxy has it, so the patch is retracted and the minor tagged
-on the same commit. A constant's changed value passes.
+as one. `scripts/release.sh prepare` checks compatibility before updating
+the SDK pin. The release workflow repeats the check after tagging. If the
+proxy already has a breaking patch, retract it and tag the minor on the
+same commit. A constant's changed value passes.
 
 ### 5.9 A parent-linked checkpoint chain for execution state is declined
 

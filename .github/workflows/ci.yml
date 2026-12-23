@@ -39,7 +39,7 @@ jobs:
           cache: true
 
       - name: Release wiring
-        run: ./scripts/release-prep.sh --check
+        run: ./scripts/release.sh check
 
       - name: Vet SDK
         run: go vet ./...

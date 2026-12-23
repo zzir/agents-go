@@ -153,13 +153,13 @@ Use one root tag `vX.Y.Z` for the SDK. Before v1, exported API breaks require
 a minor release (decisions §5.8). For a requested release set `VERSION` to
 the intended tag.
 
-1. Run `./scripts/release-check.sh "$VERSION"` to check compatibility.
-   `./scripts/schema-compat.sh "$OLD_REF"` probes the old release's database
+1. `./scripts/schema-compat.sh "$OLD_REF"` probes the old release's database
    against HEAD. Read its output even on exit 0. **The optional `--pg` probe
    empties the supplied database.** Use only a disposable test database.
-2. `./scripts/release-prep.sh "$VERSION"` changes the server's SDK pin.
-   Verify with `./scripts/release-prep.sh --verify "$VERSION"`, then run CI
-   before committing. For a read-only layout check use
-   `./scripts/release-prep.sh --check`.
+2. `./scripts/release.sh prepare "$VERSION"` checks module wiring and SDK
+   compatibility before updating the server's SDK pin. Run
+   `./scripts/release.sh verify "$VERSION"` and CI before committing.
+   For a read-only preflight use `./scripts/release.sh check "$VERSION"`.
+   Omit the version to check only module wiring.
 3. After publication, `./scripts/consumer-smoke.sh "$VERSION"` checks new
    installs, upgrades from the split modules and documented install commands.
