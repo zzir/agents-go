@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { TOKEN_KEY, clearToken, getToken, setToken } from '@/lib/api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TOKEN_KEY, api, clearToken, getToken, setToken, tokenChanged } from '@/lib/api';
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('token storage', () => {
   it('persists an OAuth session across tabs and a token-mode login within one', () => {
@@ -22,5 +23,39 @@ describe('token storage', () => {
     clearToken();
     expect(getToken()).toBe('');
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+});
+
+describe('account changes', () => {
+  it('blocks old drafts before another tab’s storage event and leaves its new login intact', async () => {
+    setToken('first', { persist: true });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    localStorage.setItem(TOKEN_KEY, 'second');
+    expect(tokenChanged()).toBe(true);
+    expect(getToken()).toBe('');
+    await expect(api.sessions.create()).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    clearToken();
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('second');
+  });
+
+  it('only signs out the account that sent a failed request', async () => {
+    const logout = vi.fn();
+    window.addEventListener('auth:logout', logout);
+    try {
+      vi.stubGlobal('fetch', async () => new Response(null, { status: 401 }));
+      setToken('first', { persist: true });
+      const stale = api.auth.me();
+      setToken('second', { persist: true });
+      await expect(stale).rejects.toThrow('unauthorized');
+      expect(getToken()).toBe('second');
+      expect(logout).not.toHaveBeenCalled();
+      await expect(api.auth.me()).rejects.toThrow('unauthorized');
+      expect(getToken()).toBe('');
+      expect(logout).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener('auth:logout', logout);
+    }
   });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/api', () => ({ getToken: () => 'tok' }));
+import { TOKEN_KEY, setToken } from '@/lib/api';
 import { WSClient } from '@/lib/ws';
 import { EV } from '@/lib/protocol';
 
@@ -26,6 +26,7 @@ const g = globalThis as Record<string, unknown>;
 let savedWS: unknown;
 beforeEach(() => {
   savedWS = g.WebSocket; g.WebSocket = FakeSocket;
+  setToken('tok', { persist: true });
   FakeSocket.instances = [];
   vi.useFakeTimers();
 });
@@ -34,6 +35,20 @@ afterEach(() => { vi.useRealTimers(); g.WebSocket = savedWS; });
 const last = () => FakeSocket.instances[FakeSocket.instances.length - 1];
 
 describe('WSClient', () => {
+  it('stops sending and reconnecting on the old page when another tab switches accounts', () => {
+    const ws = new WSClient();
+    ws.connect();
+    last().open(); last().authOk();
+    expect(ws.isConnected()).toBe(true);
+    localStorage.setItem(TOKEN_KEY, 'other');
+    expect(ws.isConnected()).toBe(false);
+    expect(ws.send(EV.runCreate, { input: 'draft' })).toBe(false);
+    last().drop();
+    vi.advanceTimersByTime(2000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    ws.close();
+  });
+
   it('signals a rejected token only after three closes that had opened; an unreachable server never counts', () => {
     const ws = new WSClient();
     const onAuthFail = vi.fn();
