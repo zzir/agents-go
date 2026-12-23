@@ -245,11 +245,17 @@ func Run(t *testing.T, newStore func(t *testing.T) tasks.Store) {
 		if err != nil || !won {
 			t.Fatalf("release: won=%v err=%v", won, err)
 		}
-		got, _ := s.Get(ctx, task.ID)
+		got, err := s.Get(ctx, task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.RunID != name("run2") {
+			t.Fatalf("release restored run %q, want the failed launch %q", got.RunID, name("run2"))
+		}
 		if got.Status != tasks.StatusFailed || got.AttemptNo() != 1 {
 			t.Fatalf("after release: %s attempt %d, want failed attempt 1", got.Status, got.AttemptNo())
 		}
-		if got.Summary != "never started" {
+		if got.Summary != "never started" || got.Result != "never started" {
 			t.Fatalf("release did not record the failure: %+v", got)
 		}
 		// Released, the row is failed — nothing left to undo.
