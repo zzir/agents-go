@@ -154,9 +154,10 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 		}
 		_, err = s.runner.StartIMRun(r.ID, r.SessionID, r.AgentConfigID, a.WorkspaceID, r.Input, func() error { return s.checkRun(ctx, r) })
 		if err != nil {
-			if err := s.db.Settle(context.WithoutCancel(ctx), r.ID, "failed", "launch unavailable", nil); err != nil {
+			if err := s.settle(context.WithoutCancel(ctx), settlement{run: r, status: "failed", result: "launch unavailable"}); err != nil {
 				return err
 			}
+			continue
 		}
 		s.changed(ctx, a.ID, r.SessionID)
 	}
@@ -220,7 +221,7 @@ func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccoun
 	})
 	if claimed {
 		if err != nil {
-			err = s.db.Settle(context.WithoutCancel(ctx), r.ID, "failed", "launch unavailable", nil)
+			return s.settle(context.WithoutCancel(ctx), settlement{run: r, status: "failed", result: "launch unavailable"})
 		}
 		s.changed(ctx, a.ID, r.SessionID)
 	}

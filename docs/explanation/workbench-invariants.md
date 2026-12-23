@@ -686,15 +686,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      request keeps its thread position while releasing compute (§5.126).
      A retryable access lookup keeps that position. Retire a permanently
      unreachable request so it cannot block later work.
-117. **Execution and delivery settle separately.** Commit the checked result
-     and ordered fragments together. A lost receipt suspends later replies
-     there until verified or explicitly resolved. Retry the local write
-     under the same version. Move stalled sends to unknown during normal
-     operation. Delivery never reruns a tool. Local output has no Slack outbox.
-     Recover a lost opening receipt only with the sending app's delivery
-     reference in the original conversation. Verify an uncertain share by
-     bot and file ID in the original thread. Never resend an uncertain share
-     or replace it with text. Exclude verified shares from history replay.
+117. **Execution and delivery settle separately.** Commit checked results and ordered
+     posts together. Retry only the same segment's write or versioned receipt (§5.129b).
+     Never rerun tools or post local output. Stalled sends become unknown and block the
+     thread until verified or resolved. Verify a lost root with the sending app's delivery
+     reference in the original conversation. Match bot, file ID and thread for uncertain
+     shares. Never resend or replace them with text. Exclude verified shares from history replay.
 118. **A relay preserves its originator.** Only the verified final fragment
      can address peers, only in its channel thread. Recheck the independent
      user grant per recipient. A human timestamp opens a generation once.

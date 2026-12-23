@@ -75,7 +75,7 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 	return r, err
 }
 
-func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, status, result string, posts []IMOutbound) ([]IMOutbound, error) {
+func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion int, status, result string, posts []IMOutbound) ([]IMOutbound, error) {
 	var t IMScheduleRun
 	if err := lockRow(ctx, tx, &t, "id=?", r.ScheduleRunID); err != nil {
 		return nil, err
@@ -95,6 +95,9 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, status, result st
 		posts = nil
 	case status == "cancelled" && t.FireKey == "once":
 		t.Status = "cancelled"
+		posts = nil
+	case status == "completed" && r.Version != accountVersion:
+		t.Reason = "configuration changed"
 		posts = nil
 	case status != "completed" || len(posts) == 0 || posts[0].Kind != "reply":
 		t.Reason = status
