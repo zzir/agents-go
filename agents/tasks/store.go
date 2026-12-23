@@ -36,9 +36,9 @@ type Store interface {
 	// State in place — see spec §2.13.
 	Advance(ctx context.Context, id, runID, nextRunID string, state json.RawMessage) (won bool, err error)
 
-	// ReleaseRetryClaim undoes a RetryClaim whose run never launched: failed
-	// again, the attempt rolled back, the launch failure as summary/result, only
-	// while runID is current and working — see spec §2.13.
+	// ReleaseRetryClaim rolls back the attempt only while runID is current
+	// and working. Keep that runID on the failed task with the launch error
+	// as summary and result so its wake-up stays identifiable (spec §2.13).
 	ReleaseRetryClaim(ctx context.Context, id, runID, summary, result string) (won bool, err error)
 
 	// MarkInputRequired flips working → input_required while runID is current;

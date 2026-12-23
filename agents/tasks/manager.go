@@ -516,18 +516,18 @@ func retryPrompt(t *Task, limit int) string {
 		"completion; avoid repeating work that already succeeded."
 }
 
-// ModelHasResult settles the wake-up debt of a finished task whose result the
-// MODEL has in hand, bound to the attempt and status the caller read; a REST
-// path whose result goes to a person must not call it — see spec §2.13.
+// ModelHasResult settles the wake-up for the run whose result the model received.
+// Pass the original Info from the Manager. Its JSON omits the run identity.
+// Never call this for a result shown only to a person (spec §2.13).
 func (m *Manager) ModelHasResult(ctx context.Context, info *Info) {
-	if info == nil || !info.Status.Terminal() {
+	if info == nil || info.runID == "" || !info.Status.Terminal() {
 		return
 	}
 	t, err := m.cfg.Store.Get(ctx, info.TaskID)
 	if err != nil {
 		return
 	}
-	if t.AttemptNo() != info.Attempt || !t.Status.Terminal() {
+	if t.RunID != info.runID || t.AttemptNo() != info.Attempt || t.Status != info.Status {
 		return
 	}
 	m.resultDelivered(ctx, t)

@@ -94,6 +94,9 @@ type Info struct {
 	Result  string `json:"result,omitzero"`
 	// State is Task.State, for Config.DescribeState.
 	State json.RawMessage `json:"state,omitzero"`
+
+	// A failed launch rolls back Attempt. Only the run ID identifies its wake-up.
+	runID string
 }
 
 func infoFrom(t *Task, agent string) *Info {
@@ -107,5 +110,6 @@ func infoFrom(t *Task, agent string) *Info {
 		Summary: t.Summary,
 		Result:  t.Result,
 		State:   t.State,
+		runID:   t.RunID,
 	}
 }

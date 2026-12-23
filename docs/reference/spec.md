@@ -1759,10 +1759,11 @@ A task is a sub-agent that outlives the turn that started it
   id, the incremented attempt and the cleared summary and result together,
   only while failed and under the ceiling. **The ceiling is a store
   predicate.**
-- **A launch that failed never counts as an attempt.** `ReleaseRetryClaim`
-  puts the task back to failed, rolls the attempt down (floored at 1) and
-  records the launch failure as the result. Only the launch path releases; a
-  run that registered and then failed is a real attempt.
+- **Only a failed launch releases its claim.** A run that registered and
+  then failed counts as an attempt.
+- **`ReleaseRetryClaim` keeps the failed launch's run id.** It restores
+  `failed`, rolls the attempt back (floored at 1) and records the launch
+  failure as the result.
 - **A retry takes a concurrency slot** like a spawn.
 - **Retryability is derived from state in hand.** `MaxAttempts` hands over the
   ceiling, and every consumer derives the offer from the status and attempt it
@@ -1844,11 +1845,12 @@ A task is a sub-agent that outlives the turn that started it
   `Spawn`/`Retry` re-read the row after launching — if it no longer names
   their run as its live attempt, they cancel the run they started and report
   what the task actually is.
-- **A result counts as delivered on the MODEL's path only, and only for the
-  result the model is actually handed** — a host API never reports delivery. A
-  task that ends before the call that started it returns is delivered
-  (`OnResultDelivered`); one still reported as running is NOT, however the row
-  reads by then; the attempt is checked.
+- **Only a result handed to the model counts as delivered.** This includes
+  a terminal result returned by the call that started the task. A host API
+  read or a tool reporting a running task leaves the wake-up pending.
+- **`ModelHasResult` requires the Manager's snapshot.** The current run id,
+  attempt number and terminal status must match. The JSON view of `Info`
+  omits the run id and cannot acknowledge delivery.
 - **`task_retry` answers every call that has task state with that state**, so
   a launch failure it reports counts as delivered.
 - **The restart sweep runs BEFORE the host accepts requests**, as a separate
@@ -1881,7 +1883,7 @@ A task is a sub-agent that outlives the turn that started it
 - The depth, concurrency, summary, wait and attempt defaults are in
   [§4](#4-reference-behavior-you-can-rely-on).
 
-— see [decisions §5.54](../explanation/decisions.md)
+— see [decisions §5.54 and §5.54b](../explanation/decisions.md#554-a-tasks-ending-is-claimed-not-observed)
 
 ### 2.14 The SDK reads no environment variable
 
