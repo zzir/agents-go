@@ -382,8 +382,126 @@ func TestDeliveryBacklogIsCapped(t *testing.T) {
 	}
 }
 
-// What waits for a trigger that is then switched off or deleted is cancelled
-// at the next drain, and starts nothing.
+func TestDelayedWebhookUsesBriefAtAdmission(t *testing.T) {
+	ctx := t.Context()
+	srv := oneShotModel(t)
+	defer srv.Close()
+	r, sess, wf, clock := triggerFixture(t, srv.URL)
+	trg := agentTrigger(t, clock, sess, wf, store.TriggerKindWebhook)
+
+	// The handler reads the trigger before the body. A brief edit and a
+	// second request can both land before the first request is verified.
+	before := *trg
+	trg.Brief = "new instructions"
+	if err := clock.store.UpdateSettings(ctx, trg.ID, trg); err != nil {
+		t.Fatal(err)
+	}
+	release := holdSession(t, r, sess.ID, trg.AgentConfigID)
+	fired, err := clock.Deliver(ctx, trg.ID, "after edit", "sig1")
+	release()
+	if err != nil || fired != nil {
+		t.Fatalf("queue after edit: %+v, %v", fired, err)
+	}
+	if _, err := clock.DeliverTo(ctx, &before, "slow body", "sig2"); err != nil {
+		t.Fatal(err)
+	}
+	briefs := awaitTurns(t, r, sess.ID, 1)
+	want := briefWith(trg, trg.Kind, "after edit", "slow body")
+	if len(briefs) != 1 || briefs[0] != want {
+		t.Fatalf("got %q, want one turn with %q", briefs, want)
+	}
+}
+
+func TestQueuedWebhookCannotFollowAnEdit(t *testing.T) {
+	for _, change := range []string{"session", "agent", "workflow", "off then on"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			r, a, wf, clock := triggerFixture(t, "https://127.0.0.1:0")
+			b := &store.Session{ID: store.NewID(), OwnerID: a.OwnerID, Name: "other"}
+			if err := r.Deps.Sessions.Create(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			trg := agentTrigger(t, clock, a, wf, store.TriggerKindWebhook)
+			release := holdSession(t, r, a.ID, trg.AgentConfigID)
+			if fired, err := clock.Deliver(ctx, trg.ID, "for A", "sig"); err != nil || fired != nil {
+				t.Fatalf("queue delivery: %v, %v", fired, err)
+			}
+			// A drain may have read the pending row before the edit commits.
+			before := owedBy(t, r, trg)
+			if len(before) != 1 {
+				t.Fatalf("got %d waiting, want 1", len(before))
+			}
+			save := func() {
+				t.Helper()
+				if err := clock.store.UpdateSettings(ctx, trg.ID, trg); err != nil {
+					t.Fatal(err)
+				}
+				clock.Sync(ctx, trg.ID)
+			}
+			switch change {
+			case "session":
+				trg.SessionID = b.ID
+			case "agent":
+				trg.AgentConfigID = wf.Steps[1].AgentConfigID
+			case "workflow":
+				trg.Target, trg.WorkflowID, trg.AgentConfigID = store.TriggerTargetWorkflow, wf.ID, ""
+			case "off then on":
+				trg.Enabled = false
+				save()
+				trg.Enabled = true
+			}
+			save()
+			release()
+			clock.payOwed(ctx, trg.ID, before)
+			r.DrainPendingWakeups(ctx)
+			got, err := clock.store.Get(ctx, trg.ID)
+			if err != nil || got.LastStartedID != "" || len(owedBy(t, r, trg)) != 0 {
+				t.Fatal("old delivery started or stayed pending", err)
+			}
+			if change == "session" {
+				if err := r.Deps.Sessions.Delete(ctx, a.ID); err != nil {
+					t.Fatal(err)
+				}
+				var receipt store.Wakeup
+				if err := r.db.NewSelect().Model(&receipt).Where("id = ?", before[0].ID).Scan(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if receipt.State != store.WakeCancelled || receipt.Payload != "" || receipt.Inherit != "" {
+					t.Fatal("retargeting must retain only an inert replay receipt")
+				}
+			}
+			if _, err := clock.Deliver(ctx, trg.ID, "for A", "sig"); !errors.Is(err, ErrDeliveryReplayed) {
+				t.Fatalf("replay after edit: %v", err)
+			}
+		})
+	}
+}
+
+// Neither the next delivery nor a restart may carry a pre-upgrade payload
+// for which the original agent or workflow cannot be established.
+func TestWebhookSkipsUnboundBacklog(t *testing.T) {
+	ctx := t.Context()
+	r, sess, wf, clock := triggerFixture(t, "https://127.0.0.1:0")
+	trg := agentTrigger(t, clock, sess, wf, store.TriggerKindWebhook)
+	defer holdSession(t, r, sess.ID, trg.AgentConfigID)()
+	legacy := &store.Wakeup{SessionID: sess.ID, Kind: store.WakeKindTrigger, SourceID: trg.ID, Payload: "old", Attempt: "old"}
+	if _, err := r.db.NewInsert().Model(legacy).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, batch, id, err := clock.store.QueueDelivery(ctx, trg, "new", "new", maxTriggerBacklog)
+	if err != nil || len(batch) != 1 || batch[0].ID != id {
+		t.Fatal("an unbound payload joined a fresh delivery", err)
+	}
+	r.DrainPendingWakeups(ctx)
+	if rows := owedBy(t, r, trg); len(rows) != 1 || rows[0].ID != id {
+		t.Fatalf("pending after drain: %+v", rows)
+	}
+	if _, err := clock.Deliver(ctx, trg.ID, "old", "old"); !errors.Is(err, ErrDeliveryReplayed) {
+		t.Fatalf("replay after upgrade: %v", err)
+	}
+}
+
+// What waits for a trigger that is then switched off or deleted never starts.
 func TestWaitingDeliveriesOfATriggerThatNoLongerFiresAreCancelled(t *testing.T) {
 	ctx := context.Background()
 	srv := oneShotModel(t)

@@ -34,7 +34,7 @@ const (
 // debt — and keeps cron ones on the clock; the bridge's TriggerScheduler.
 type TriggerFirer interface {
 	Fire(ctx context.Context, triggerID, payload string) (*bridge.Fired, error)
-	Deliver(ctx context.Context, triggerID, payload, key string) (*bridge.Fired, error)
+	DeliverTo(ctx context.Context, t *store.Trigger, payload, key string) (*bridge.Fired, error)
 	Sync(ctx context.Context, triggerID string)
 }
 
@@ -404,7 +404,7 @@ func (h *TriggerHandler) Hook(c *gin.Context) error {
 	// A valid delivery is owed once, under its signature: 201 with what it
 	// started, 202 while its session cannot take it yet.
 	key := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(sig), "sha256="))
-	fired, err := h.firer.Deliver(ctx, id, string(body), key)
+	fired, err := h.firer.DeliverTo(ctx, t, string(body), key)
 	switch {
 	case err != nil:
 		return fireError(err)

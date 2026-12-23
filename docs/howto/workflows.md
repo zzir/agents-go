@@ -141,6 +141,8 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   another system sent.
   Expand the row to see when the trigger last fired and why a start failed
   (`last_error`). Its **…** menu lets you edit, disable, enable or delete it.
+  Disabling or changing its session, agent or workflow cancels queued work.
+  See [delivery and upgrade behavior](../reference/protocol.md#workflows--apiv1workflows).
 - What a trigger starts does not use the commands you trusted in that
   session: each run it starts asks again until that run's own cards say
   otherwise, and the next fire starts from nothing

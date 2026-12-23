@@ -14,7 +14,7 @@ func TestTriggerDeliveryIsOwedOnce(t *testing.T) {
 	s := NewWakeupStore(newTestDB(t))
 	id := ids(t)
 	delivery := func(trigger, key string) *Wakeup {
-		return &Wakeup{SessionID: id("s"), Kind: WakeKindTrigger, SourceID: id(trigger), Attempt: key}
+		return &Wakeup{SessionID: id("s"), Kind: WakeKindTrigger, SourceID: id(trigger), Inherit: "workflow:" + id("wf"), Attempt: key}
 	}
 	first := delivery("trg", "sig-1")
 	for i, w := range []*Wakeup{first, delivery("trg", "sig-1")} {
@@ -44,7 +44,7 @@ func TestTriggerDeliveryIsOwedOnce(t *testing.T) {
 	if owed, _ := s.PendingFor(ctx, WakeKindTrigger, id("trg")); len(owed) != 1 {
 		t.Fatalf("backlog after a claim = %d, want 1", len(owed))
 	}
-	if err := s.Reopen(ctx, first.ID); err != nil {
+	if err := s.ReleaseDelivery(ctx, first.ID, WakePending); err != nil {
 		t.Fatal(err)
 	}
 	if owed, _ := s.PendingFor(ctx, WakeKindTrigger, id("trg")); len(owed) != 2 {
