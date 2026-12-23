@@ -24,8 +24,7 @@ export interface DialogTab {
   scoped?: boolean;
 }
 
-// A scoped tab is ONE list, an admin's widened by its own "Mine | All" filter,
-// opening on Mine and absent in token mode (invariant 61).
+// Each scoped tab has its own owner filter for team admins, initially Mine (invariant 61).
 function ScopedTab({ children }: { children: ReactNode }) {
   const isAdmin = useIsAdmin();
   const team = useAuthMode() !== 'token';

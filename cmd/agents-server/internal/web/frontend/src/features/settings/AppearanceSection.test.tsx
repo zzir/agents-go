@@ -66,6 +66,20 @@ function mount() {
 }
 
 describe('AppearanceSection', () => {
+  it('remembers the selected mode when Preferences reopens', () => {
+    const m = mount();
+    for (const label of ['Dark', 'Light', 'System']) {
+      act(() => m.mode(label).click());
+      expect(localStorage.getItem('theme')).toBe(label.toLowerCase());
+      expect(m.mode(label).getAttribute('aria-current')).toBe('true');
+    }
+    act(() => m.mode('Dark').click());
+    m.unmount();
+    const reopened = mount();
+    expect(reopened.mode('Dark').getAttribute('aria-current')).toBe('true');
+    reopened.unmount();
+  });
+
   it('shows the seven in one row, light then dark, the one on screen checked and the other pick ringed', () => {
     const m = mount();
     expect(m.swatches().map(b => b.getAttribute('data-light-theme'))).toEqual(

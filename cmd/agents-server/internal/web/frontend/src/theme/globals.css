@@ -361,6 +361,9 @@ a:hover {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.user-menu-identity {
+    overflow-wrap: anywhere;
+}
 
 /* Main content area */
 .app-content {
@@ -1123,22 +1126,29 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 
 
-/* Settings lists (ListTable): the search box sits in Table.Container's
-   filter slot; an empty state takes the table's slot. */
-/* A list's toolbar under its header: search on the left, the owner filter
-   on the right. */
+/* Keep filter and Add together when the search needs a full row. */
 .list-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--base-size-8);
 }
 .list-toolbar-search {
-  flex: 1;
-  max-width: 320px;
+  flex: 1 1 12rem;
+  min-width: 0;
 }
-.list-toolbar-filter {
-  margin-left: auto;
+.list-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-inline-start: auto;
 }
+/* Switching to the shorter All label must not move the actions up a row. */
+.list-toolbar-actions .list-owner-filter {
+  inline-size: 8rem;
+}
+
+/* ListTable uses Table.Container's filter slot. */
 .list-table-filter {
   grid-area: filter;
   display: flex;

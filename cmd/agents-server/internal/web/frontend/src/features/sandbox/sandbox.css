@@ -1,0 +1,37 @@
+.sandbox-name {
+  font-weight: var(--base-text-weight-semibold);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.sandbox-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-16);
+}
+
+.sandbox-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--base-size-16);
+}
+
+.sandbox-pair > * {
+  min-width: 0;
+}
+
+.sandbox-lock-note {
+  display: flex;
+  gap: var(--base-size-8);
+  align-items: start;
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+}
+
+.sandbox-lock-note > svg {
+  flex-shrink: 0;
+}
+
+.sandbox-warning {
+  color: var(--fgColor-attention);
+}

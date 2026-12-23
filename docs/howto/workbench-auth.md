@@ -158,8 +158,9 @@ enforced at `handler/authz.go` ([invariant 42](../explanation/workbench-invarian
 
 The operator's side of it — one team, one trust boundary, a shared sandbox
 being a shared shell — is [deploying: trust boundary](workbench-deploy.md#trust-boundary).
-In Settings, admins can switch between **Mine** and **All** in the shared
-panels and open team controls under **Administration**. See
+In Settings, admins can filter Agents, Providers, MCP servers and Skills by
+owner. Each list opens on **Show: Mine**. Select **All** in that menu to
+include other members' rows. Team controls are under **Administration**. See
 [invariant 61](../explanation/workbench-invariants.md) and
 [the tutorial](../tutorial/workbench.md#the-rest-of-the-hub).
 

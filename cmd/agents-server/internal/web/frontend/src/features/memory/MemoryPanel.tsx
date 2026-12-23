@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
-import { ArrowLeftIcon, ChevronRightIcon, FileDirectoryIcon, PlusIcon, SyncIcon } from '@primer/octicons-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ActionList, Breadcrumbs, Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, TreeView, useConfirm } from '@primer/react';
+import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { collidingNames } from '@/components/AgentPicker';
 import { FormActions } from '@/components/FormActions';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
+import { SplitButton } from '@/components/SplitButton';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
 import { slackPlace } from '@/lib/im';
@@ -13,7 +14,7 @@ import { useApi } from '@/lib/hooks';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
-import { INDEX, MemoryTree, useDeleteMemory, type MemoryFile } from './MemoryTree';
+import { formatBytes, INDEX, MemoryFileItems, useDeleteMemory, type MemoryFile } from './MemoryTree';
 
 type Scope = ApiSchemas['handler.MemoryScope'];
 type Document = ApiSchemas['handler.MemoryFile'];
@@ -56,9 +57,9 @@ function Editor({ scope, initial, onSaved, onCancel }: {
   return (
     <UnsavedForm dirty={dirty}>
       <Stack gap="normal">
-        {fc('File path', <TextInput block monospace value={key} onChange={e => setKey(e.target.value)} placeholder="topics/releases.md" disabled={saving} />,
+        {fc('File path', <TextInput block monospace autoFocus={!initial.key} value={key} onChange={e => setKey(e.target.value)} placeholder="topics/releases.md" disabled={saving} />,
           'Use / to create folders. Change the path to rename or move a file within this memory.')}
-        {fc('Content', <Textarea block value={content} onChange={e => setContent(e.target.value)} rows={12} className="memory-source" disabled={saving} />,
+        {fc('Content', <Textarea block autoFocus={!!initial.key} value={content} onChange={e => setContent(e.target.value)} rows={12} className="memory-source" disabled={saving} />,
           key === INDEX ? 'This index is sent in full. Up to 8 KiB.' : 'Markdown supported. Up to 64 KiB.')}
         <JsonField label="Metadata (JSON)" value={metadata} onChange={setMetadata} />
         {error && <Flash variant="danger">{error}</Flash>}
@@ -68,34 +69,81 @@ function Editor({ scope, initial, onSaved, onCancel }: {
   );
 }
 
-function FileView({ file, onEdit, onRefresh }: {
+function FileView({ file, scopeName, refreshing, onBack, onEdit, onDelete, onRefresh }: {
   file: MemoryFile;
+  scopeName: ReactNode;
+  refreshing: boolean;
+  onBack: () => void;
   onEdit?: (doc: Document) => void;
+  onDelete?: (path: string) => void;
   onRefresh: () => void;
 }) {
-  const { data, error, reload } = useApi(() => api.memories.get(file.id), [file.id]);
+  const { data, loading, error, reload } = useApi(() => api.memories.get(file.id), [file]);
   const [source, setSource] = useState(false);
   const html = useAsyncMarkdown(data?.content || '');
-  if (error) return <LoadError what="file" error={error} onRetry={reload} />;
-  if (!data) return <Loading kind="inline" />;
-  if (data.id !== file.id || data.version !== file.version || data.key !== file.key) {
-    return <LoadError what="file" error="The file changed. Refresh the list to view it." onRetry={onRefresh} />;
-  }
+  const toggleView = () => setSource(!source);
+  const ViewIcon = source ? EyeIcon : CodeIcon;
+  const viewLabel = source ? 'Preview' : 'Source';
+  const pending = refreshing || loading;
+  const current = !pending && !error && data?.id === file.id && data.version === file.version && data.key === file.key;
+  const dir = file.key.lastIndexOf('/') + 1;
   return (
-    <Stack gap="normal">
-      <div className="memory-toolbar">
-        <bdi className="memory-name">{file.key}</bdi>
-        <Button size="small" onClick={() => setSource(!source)}>{source ? 'Preview' : 'Source'}</Button>
-        {onEdit && <Button size="small" onClick={() => onEdit(data)}>Edit</Button>}
+    <>
+      <header className="memory-file-header">
+        <Button autoFocus className="memory-back" size="small" variant="invisible" leadingVisual={ChevronLeftIcon} onClick={onBack}>
+          Files
+        </Button>
+        <Breadcrumbs className="memory-path">
+          <Breadcrumbs.Item as="button" type="button" onClick={onBack} className="memory-path-root">{scopeName}</Breadcrumbs.Item>
+          <Breadcrumbs.Item as="span" selected>
+            <bdi><span className="memory-path-dir">{file.key.slice(0, dir)}</span><strong>{file.key.slice(dir)}</strong></bdi>{' '}
+            <span className="memory-file-size">{formatBytes(file.bytes)}</span>
+          </Breadcrumbs.Item>
+        </Breadcrumbs>
+        {current && (
+          <div className="memory-file-actions">
+            <SplitButton label={onEdit ? 'Edit' : viewLabel} leadingVisual={onEdit ? PencilIcon : ViewIcon}
+              variant="default" onClick={onEdit ? () => onEdit(data) : toggleView} menuLabel="More file actions">
+              {onEdit && (
+                <ActionList.Item onSelect={toggleView}>
+                  <ActionList.LeadingVisual><ViewIcon /></ActionList.LeadingVisual>
+                  {viewLabel}
+                </ActionList.Item>
+              )}
+              {onEdit && onDelete && <ActionList.Divider />}
+              {onDelete && (
+                <ActionList.Item variant="danger" onSelect={() => onDelete(file.key)}>
+                  <ActionList.LeadingVisual><TrashIcon /></ActionList.LeadingVisual>
+                  Delete file…
+                </ActionList.Item>
+              )}
+            </SplitButton>
+          </div>
+        )}
+      </header>
+      <div className="memory-document">
+        {pending ? <Loading kind="inline" />
+          : error ? <LoadError what="file" error={error} onRetry={reload} />
+          : !current ? <LoadError what="file" error="The file changed. Refresh the list to view it." onRetry={onRefresh} />
+          : (
+            <Stack gap="normal">
+              {(!onEdit || file.key === INDEX) && (
+                <div className="memory-file-info">
+                  {!onEdit && <Label>Read-only</Label>}
+                  {file.key === INDEX && <span>This index is included in full with every request.</span>}
+                </div>
+              )}
+              {source ? <pre className="memory-source">{data.content}</pre> : <div className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />}
+              {data.metadata && <details><summary>Metadata</summary><pre className="memory-source">{data.metadata}</pre></details>}
+            </Stack>
+          )}
       </div>
-      {file.key === INDEX && <span className="memory-caption">This index is included in full with every request.</span>}
-      {source ? <pre className="memory-source">{data.content}</pre> : <div className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />}
-      {data.metadata && <details><summary>Metadata</summary><pre className="memory-source">{data.metadata}</pre></details>}
-    </Stack>
+    </>
   );
 }
 
 const scopeKey = (s: Scope) => s.scope_kind + '/' + (s.scope_id ?? '');
+const scopeId = (key: string) => `memory-scope-${encodeURIComponent(key)}`;
 
 function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   scopes: Scope[];
@@ -108,6 +156,12 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   const [selected, setSelected] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [edit, setEdit] = useState<Document | null>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    returnTo.current?.focus();
+    returnTo.current = null;
+  }, [selected]);
   const files = data?.files || [];
   const file = files.find(f => f.id === selected);
   const writable = !!(active.can_write && data?.can_write && !error);
@@ -117,7 +171,12 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
     void reload();
   });
   const refresh = () => { refreshScopes(); void reload(); };
-  const open = (f: MemoryFile) => setSelected(f.id);
+  const onDelete = active.can_delete && data?.can_delete && !error && !edit ? remove : undefined;
+  const back = () => {
+    returnTo.current = tree.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
+    setSelected('');
+    setCollapsed(false);
+  };
   const collisions = collidingNames(scopes.filter(s => s.scope_kind === 'agent').map(s => ({ id: s.scope_id!, name: s.name })));
   const label = (s: Scope) => {
     if (s.scope_kind === 'chat') return slackPlace(s);
@@ -126,30 +185,33 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
     return s.name + ' · ' + hint + s.scope_id!.slice(0, 8);
   };
   const root = (s: Scope) => {
-    const current = scopeKey(s) === scopeKey(active);
+    const key = scopeKey(s);
+    const current = key === scopeKey(active);
+    const state = error ? 'error' : loading && !data ? 'loading' : 'done';
+    const expand = (expanded: boolean) => {
+      if (current) {
+        setCollapsed(!expanded);
+        if (!expanded) setSelected('');
+      } else if (expanded) {
+        select(key);
+      }
+    };
     return (
-      <div key={scopeKey(s)}>
-        <button type="button" className="memory-node memory-root" aria-label={label(s)} aria-expanded={current && !collapsed} onClick={() => {
-          setCollapsed(current && !collapsed);
-          setSelected('');
-          select(scopeKey(s));
-        }}>
-          <ChevronRightIcon size={12} />
-          {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} avatar={s.avatar} /> : <FileDirectoryIcon size={16} />}
-          <bdi>{label(s)}</bdi>
-        </button>
-        {current && !collapsed && (
-          <div className="memory-children">
-            {error && <LoadError what="files" error={error} onRetry={reload} />}
-            {loading && !data && <Loading kind="inline" />}
-            {data && !error && !files.length && <div className="memory-caption">No files yet</div>}
-            <MemoryTree files={files} selected={selected} onOpen={open} onDelete={active.can_delete && data?.can_delete && !error ? remove : undefined} />
-          </div>
-        )}
-      </div>
+      <TreeView.Item key={key} id={scopeId(key)} aria-label={label(s)} current={current && !file}
+        expanded={current && !collapsed} onExpandedChange={expand}>
+        <TreeView.LeadingVisual>
+          {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} avatar={s.avatar} /> : <TreeView.DirectoryIcon />}
+        </TreeView.LeadingVisual>
+        <bdi>{label(s)}</bdi>
+        <TreeView.SubTree state={current ? state : 'initial'}>
+          {current && files.length > 0 && (
+            <MemoryFileItems files={files} selected={selected} onOpen={f => setSelected(f.id)} onDelete={onDelete} />
+          )}
+        </TreeView.SubTree>
+      </TreeView.Item>
     );
   };
-  const group = (kind: string, label: string) => {
+  const group = (kind: 'agent' | 'chat', title: string) => {
     const children = scopes.filter(s => s.scope_kind === kind);
     if (!children.length) return null;
     const locations = new Map<string, Scope[]>();
@@ -161,46 +223,66 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
       }
     }
     return (
-      <details open={scope.scope_kind === kind}>
-        <summary className="memory-node memory-root"><ChevronRightIcon size={12} /><FileDirectoryIcon size={16} />{label}</summary>
-        <div className="memory-children">
+      <TreeView.Item id={`memory-group-${kind}`} defaultExpanded={scope.scope_kind === kind}>
+        <TreeView.LeadingVisual><TreeView.DirectoryIcon /></TreeView.LeadingVisual>
+        {title}
+        <TreeView.SubTree>
           {kind !== 'chat' ? children.map(root) : [...locations].map(([account, places]) => (
-            <details key={account} open={active.account_id === account}>
-              <summary className="memory-node memory-root">
-                <ChevronRightIcon size={12} /><FileDirectoryIcon size={16} />
-                <bdi>{places[0].account_name} · {account.slice(0, 8)}</bdi>
-              </summary>
-              <div className="memory-children">{places.map(root)}</div>
-            </details>
+            <TreeView.Item key={account} id={`memory-account-${account}`} defaultExpanded={active.account_id === account}>
+              <TreeView.LeadingVisual><TreeView.DirectoryIcon /></TreeView.LeadingVisual>
+              <bdi>{places[0].account_name} · {account.slice(0, 8)}</bdi>
+              <TreeView.SubTree>{places.map(root)}</TreeView.SubTree>
+            </TreeView.Item>
           ))}
-        </div>
-      </details>
+        </TreeView.SubTree>
+      </TreeView.Item>
     );
   };
+  const scopeName = (
+    <>
+      {active.scope_kind === 'agent' && <AgentAvatar name={active.name} avatar={active.avatar} />}
+      <bdi>{active.account_name && active.account_name + ' · '}{label(active)}</bdi>
+    </>
+  );
   return (
     <div className="memory-panel">
       <PageHeader>
         <PageHeader.TitleArea><PageHeader.Title>Memory</PageHeader.Title></PageHeader.TitleArea>
         {!edit && <PageHeader.Actions>
-          <Button size="small" leadingVisual={SyncIcon} onClick={refresh} disabled={loading}>Refresh</Button>
-          {writable && <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={() => setEdit({})}>New file</Button>}
+          {writable ? (
+            <SplitButton label="New file" leadingVisual={PlusIcon} onClick={() => setEdit({})} menuLabel="More memory actions">
+              {!hasIndex && (
+                <ActionList.Item onSelect={() => setEdit({ key: INDEX })}>
+                  <ActionList.LeadingVisual><FileIcon /></ActionList.LeadingVisual>
+                  Create MEMORY.md
+                </ActionList.Item>
+              )}
+              <ActionList.Item onSelect={refresh} disabled={loading}>
+                <ActionList.LeadingVisual><SyncIcon /></ActionList.LeadingVisual>
+                Refresh
+              </ActionList.Item>
+            </SplitButton>
+          ) : <Button size="small" leadingVisual={SyncIcon} onClick={refresh} disabled={loading}>Refresh</Button>}
         </PageHeader.Actions>}
       </PageHeader>
+      {error && <LoadError what="files" error={error} onRetry={reload} />}
       <div className="memory-layout" data-open={!!file || !!edit}>
-        <fieldset className="memory-folders" aria-label="Memory files" disabled={!!edit}>
-          {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}
-          {group('agent', 'Agents')}
-          {group('chat', 'Chats')}
-        </fieldset>
+        <div ref={tree} className="memory-folders" inert={!!edit}>
+          <TreeView aria-label="Memory files" truncate={false}>
+            {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}
+            {group('agent', 'Agents')}
+            {group('chat', 'Chats')}
+          </TreeView>
+        </div>
         <section className="memory-detail" key={edit ? 'editor' : selected}>
-          <div className="memory-toolbar">
-            {file && !edit && <Button size="small" leadingVisual={ArrowLeftIcon} onClick={() => setSelected('')}>Files</Button>}
-            {active.scope_kind === 'agent' && <AgentAvatar name={active.name} avatar={active.avatar} />}
-            <strong>{active.account_name && active.account_name + ' · '}{label(active)}</strong>
-            {active.scope_kind === 'chat' && active.can_delete && data?.can_delete && !edit && !error && !!files.length &&
-              <Button size="small" variant="danger" onClick={() => void remove('/')}>Clear chat memory</Button>}
-            {data && !writable && <Label>Read-only</Label>}
-          </div>
+          {(!file || edit) && (
+            <div className="memory-toolbar">
+              {scopeName}
+              {active.scope_kind === 'chat' && onDelete && !!files.length &&
+                <Button size="small" variant="danger" onClick={() => void onDelete('/')}>Clear chat memory</Button>}
+              {data && !writable && <Label>Read-only</Label>}
+            </div>
+          )}
           {edit ? (
             <Editor scope={scope} initial={edit} onCancel={() => setEdit(null)} onSaved={id => {
               setEdit(null);
@@ -209,7 +291,8 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
               void reload();
             }} />
           ) : file ? (
-            loading ? <Loading kind="inline" /> : <FileView key={file.version} file={file} onEdit={writable ? setEdit : undefined} onRefresh={refresh} />
+            <FileView key={file.version} file={file} scopeName={scopeName} refreshing={loading} onBack={back}
+              onEdit={writable ? setEdit : undefined} onDelete={onDelete} onRefresh={refresh} />
           ) : data && !error && (
             <Stack gap="normal">
               <p>{scope.scope_kind === 'user' ? 'Only agents working for you can read your personal files.'
@@ -218,7 +301,6 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
                 : 'All sessions using this agent can read these files.'}</p>
               <p>With memory tools enabled, the agent receives <code>MEMORY.md</code> and a list of paths. It can open other files as needed.</p>
               {!hasIndex && <p>Use <code>MEMORY.md</code> for key facts and links to topic files. Existing files stay available without an index.</p>}
-              {!hasIndex && writable && <div><Button size="small" onClick={() => setEdit({ key: INDEX })}>Create MEMORY.md</Button></div>}
             </Stack>
           )}
         </section>
@@ -230,6 +312,10 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
 export function MemoryPanel() {
   const { data, loading, error, reload } = useApi(api.memories.scopes);
   const [selected, select] = useState('');
+  // Changing scopes remounts the browser to isolate each scope's files and permissions.
+  useLayoutEffect(() => {
+    if (selected) document.getElementById(scopeId(selected))?.focus();
+  }, [selected]);
   const scopes = data || [];
   const active = scopes.find(s => scopeKey(s) === selected) ?? scopes[0];
   return (

@@ -125,13 +125,14 @@ talks, calls MCP servers and hands off. What it cannot do is touch files or
 run commands: that needs a working tree, and a working tree lives on a
 sandbox. This chapter and the ones after it are optional.
 
-1. **Settings → Resources → Sandboxes** → **+ Add**: type `docker` with this machine's daemon
-   (leave the host empty) or a remote one over SSH, an image, and — if you
-   like — a **prompt** describing the machine. It starts empty; **Insert
-   working agreement** drops in a starting point (read `AGENTS.md` first,
-   read before changing, test before reporting) for you to edit. Or type
-   `e2b` for any service speaking the E2B API. **Test** runs `echo ok` in a
-   throw-away container.
+1. Open **Settings → Resources → Sandboxes → + Add** and name the sandbox.
+   For Docker, choose an image and leave **Daemon address** blank to run
+   locally. Enter `ssh://user@host` for a remote daemon and expand
+   **SSH authentication** to configure access. For an E2B-compatible service,
+   enter a template ID and API key. Use **Service connection** for a custom
+   endpoint. To describe the environment, open **Agent instructions** and
+   write a prompt or choose **Insert working agreement** for a starting point.
+   After saving, click the sandbox name to edit it or **Test** to try it.
 2. In a session, the composer's **Workspace** picker creates a workspace on
    that sandbox — one user's working tree, mounted at `/workspace`. The first
    run binds the session to it for good.
@@ -158,18 +159,19 @@ service), and stops or rebuilds the container.
 On narrow screens, use **All settings** to return to the directory.
 
 - **Preferences** shows your profile and, in OAuth mode, personal access tokens.
-  Pick a theme for each mode, enable high contrast or switch on desktop
-  notifications for this browser. The account menu also has quick controls
-  for theme and notifications.
+  Under **This browser**, pick a theme for each mode, enable high contrast
+  or switch on desktop notifications. You can also toggle notifications
+  from the account menu.
 - **Resources** holds **MCP servers**, **Skills**, **Sandboxes**, **Memory**
-  and **Guardrails**. You can import skills from a GitHub repository or write
-  a `SKILL.md` document here.
+  and **Guardrails**. In **Skills**, choose **+ Add** to write a `SKILL.md`
+  document. To import skills, open the arrow next to **+ Add** and choose
+  **Import from GitHub…**.
 - **Administration → Site settings** groups shared instructions, privacy and
   tracing, run limits and [image uploads](../howto/attachments.md). Members can
   review the active policies directly under **Site settings**.
 
-In [team mode](../howto/workbench-auth.md), admins can switch between
-**Mine** and **All** on shared resource lists to manage other members' rows.
+In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
+next to **+ Add** and select **All** to include other members' rows.
 **Administration** also contains Members, Sessions, Workspaces, Workflows
 and Audit logs.
 

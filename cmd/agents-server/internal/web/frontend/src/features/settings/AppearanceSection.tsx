@@ -8,9 +8,7 @@ import './settings.css';
 
 const MODES: [ThemePreference, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']];
 
-// AppearanceSection is this browser's theme (invariant 92): the mode the
-// sidebar menu also sets, the seven themes in one row, and a high-contrast
-// switch over both picks. Personal, so never read-only; applied on click.
+// Browser preferences apply immediately, even in a read-only dialog (invariant 92).
 export function AppearanceSection() {
   const { theme, preference, setPreference, scheme, setScheme } = useTheme();
   // Each swatch is painted by its own theme's file: fetch the seven at the

@@ -1,7 +1,8 @@
 import { type ReactNode } from 'react';
-import { ActionList, Button, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
+import { ActionList, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
 import { SearchIcon } from '@primer/octicons-react';
 import { ScopeFilter, useScopeFilter } from '@/components/ScopeFilter';
+import { SplitButton } from '@/components/SplitButton';
 import { Blankslate } from '@primer/react/experimental';
 import { RowMenu } from '@/components/ListTable';
 import { LoadError } from '@/components/LoadError';
@@ -16,13 +17,13 @@ import { toast } from '@/lib/toast';
 /** The list-or-form scaffold every settings panel shares: "+ Add" (hidden
  * while a form shows), a skeleton, a Blankslate, LoadError over stale rows
  * (invariant 79). Read-only: no Add, and the form opens disabled with Back and Delete. */
-export function CrudPanel({ title, as, description, actions, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, children }: {
+export function CrudPanel({ title, as, description, addMenu, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, children }: {
   title: string;
   // 'section' nests the panel inside a page (the Settings routes block).
   as?: 'page' | 'section';
   description?: ReactNode;
-  // Extra header buttons beside "+ Add" (an Import), shown when it is.
-  actions?: ReactNode;
+  // Optional ActionList items for other ways to add a row.
+  addMenu?: ReactNode;
   // The toolbar's search box; the owner filter beside it comes from context.
   search?: { value: string; onChange: (value: string) => void; placeholder: string };
   // The panel's own filter control (a scope picker), first in the toolbar.
@@ -52,31 +53,38 @@ export function CrudPanel({ title, as, description, actions, search, filter, onA
 }) {
   const readOnly = useReadOnly();
   const ownerFilter = useScopeFilter();
+  const hasToolbar = !!(search || filter || ownerFilter);
+  const add = !form && !readOnly && (
+    <SplitButton label="+ Add" onClick={onAdd} menuLabel={`More ways to add ${title.toLowerCase()}`}>
+      {addMenu}
+    </SplitButton>
+  );
   const body = (
     <>
       <PageHeader>
         <PageHeader.TitleArea>
           <PageHeader.Title as={as === 'section' ? 'h3' : undefined}>{title}</PageHeader.Title>
         </PageHeader.TitleArea>
-        {!form && !readOnly && <PageHeader.Actions>
-          {actions}
-          <Button onClick={onAdd} variant="primary" size="small">+ Add</Button>
-        </PageHeader.Actions>}
+        {!hasToolbar && add && <PageHeader.Actions>{add}</PageHeader.Actions>}
         {form && readOnly && onCancel && <PageHeader.Actions>
-          {onDelete && <Button onClick={onDelete} variant="danger" size="small">Delete</Button>}
-          <Button onClick={onCancel} size="small">Back</Button>
+          <SplitButton label="Back" variant="default" onClick={onCancel} menuLabel={`More actions for ${title}`}>
+            {onDelete && <ActionList.Item variant="danger" onSelect={onDelete}>Delete</ActionList.Item>}
+          </SplitButton>
         </PageHeader.Actions>}
         {description && <PageHeader.Description>{description}</PageHeader.Description>}
       </PageHeader>
-      {!form && (search || filter || ownerFilter) && (
+      {!form && hasToolbar && (
         <div className="list-toolbar">
           {search && (
             <TextInput className="list-toolbar-search" size="small" leadingVisual={SearchIcon}
               placeholder={search.placeholder} aria-label={search.placeholder}
               value={search.value} onChange={e => search.onChange(e.target.value)} />
           )}
-          {filter}
-          <div className="list-toolbar-filter"><ScopeFilter /></div>
+          <div className="list-toolbar-actions">
+            {filter}
+            <ScopeFilter />
+            {add}
+          </div>
         </div>
       )}
       {form && (readOnly

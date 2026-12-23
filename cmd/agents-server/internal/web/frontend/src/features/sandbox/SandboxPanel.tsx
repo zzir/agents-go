@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
-import { Button, TextInput, Textarea, Label, Select, Stack } from '@primer/react';
+import { Button, TextInput, Textarea, Label, Link, Select, Stack } from '@primer/react';
+import { LockIcon } from '@primer/octicons-react';
+import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { SecretInput } from '@/components/SecretInput';
 import { ToggleRow } from '@/components/ToggleRow';
 import { FormActions } from '@/components/FormActions';
@@ -15,10 +17,9 @@ import { headersToText, parseHeadersText } from '@/lib/headers';
 import { toast } from '@/lib/toast';
 import { parseOptionalPositive, parseOptionalPositiveDecimal } from '@/lib/numericField';
 import '@/features/settings/settings.css';
+import './sandbox.css';
 
-// A sandbox is one row: WHERE it runs and WHAT runs on it; a workspace picks one.
-// The fields split by mutability, not section — type and destination freeze
-// while workspaces live on the sandbox, the rest edits freely (decisions §5.36).
+// Workspaces freeze the sandbox's identity, but credentials and limits stay editable (invariant 45).
 
 type SandboxType = 'docker' | 'e2b';
 
@@ -158,11 +159,20 @@ export function flatten(s: Partial<SandboxRow>): FormState {
   };
 }
 
-// Throws on invalid JSON in the Headers field so the caller can block the save.
+// Keep the field with the parser error so Save can reveal a collapsed input.
+class SandboxFieldError extends Error {
+  constructor(readonly field: keyof FormState, message: string) { super(message); }
+}
+
+function fieldValue<T>(field: keyof FormState, parse: () => T): T {
+  try { return parse(); }
+  catch (e) { throw new SandboxFieldError(field, (e as Error).message); }
+}
+
 export function pack(form: FormState): PackedForm {
   // Blank limits mean the server's defaults; a limit that is not a number
   // refuses the save (invariant 80).
-  const maxRead = parseOptionalPositive(form.max_read_file_bytes, 'Max read file bytes');
+  const maxRead = fieldValue('max_read_file_bytes', () => parseOptionalPositive(form.max_read_file_bytes, 'Max read file bytes'));
   if (form.type === 'e2b') {
     const config: Record<string, unknown> = {
       api_url: form.api_url, domain: form.domain,
@@ -172,9 +182,9 @@ export function pack(form: FormState): PackedForm {
       auto_pause: form.auto_pause,
       allow_internet: form.allow_internet,
     };
-    const headers = parseHeadersText(form.headers);
+    const headers = fieldValue('headers', () => parseHeadersText(form.headers));
     if (headers) config.headers = headers;
-    const timeout = parseOptionalPositive(form.timeout_seconds, 'Timeout seconds');
+    const timeout = fieldValue('timeout_seconds', () => parseOptionalPositive(form.timeout_seconds, 'Timeout seconds'));
     if (timeout > 0) config.timeout_seconds = timeout;
     if (maxRead > 0) config.max_read_file_bytes = maxRead;
     return { name: form.name, type: 'e2b', config, prompt: form.prompt };
@@ -190,9 +200,9 @@ export function pack(form: FormState): PackedForm {
     config.ssh_known_hosts = form.ssh_known_hosts;
     config.ssh_insecure_host_key = form.ssh_insecure_host_key;
   }
-  const memory = parseOptionalPositive(form.memory_mb, 'Memory MB');
+  const memory = fieldValue('memory_mb', () => parseOptionalPositive(form.memory_mb, 'Memory MB'));
   if (memory > 0) config.memory_mb = memory;
-  const cpus = parseOptionalPositiveDecimal(form.cpus, 'CPUs');
+  const cpus = fieldValue('cpus', () => parseOptionalPositiveDecimal(form.cpus, 'CPUs'));
   if (cpus > 0) config.cpus = cpus;
   if (maxRead > 0) config.max_read_file_bytes = maxRead;
   return { name: form.name, type: 'docker', config, prompt: form.prompt };
@@ -215,7 +225,6 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
   const set = (k: keyof FormState, v: unknown) => setForm(prev => ({ ...prev, [k]: v }));
   const remote = form.type === 'docker' && form.host.startsWith('ssh://');
   const frozen = !!initial && !!inUse;
-  const frozenNote = frozen ? ' Frozen while a workspace uses it.' : ' Frozen once a workspace uses it.';
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const insertAgreement = () => {
     const el = promptRef.current;
@@ -224,149 +233,222 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(next.caret, next.caret); });
   };
 
-  const fields = (
-    <Stack gap="normal" className="settings-editor-fields">
-      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. laptop · python-3.12" />)}
-      {fc('Type', (
-        <Select block value={form.type} disabled={frozen} onChange={e => set('type', e.target.value as SandboxType)}>
-          <Select.Option value="docker">Docker daemon</Select.Option>
-          <Select.Option value="e2b">E2B-compatible service</Select.Option>
-        </Select>
-      ), frozenNote.trim())}
-
-      {form.type === 'docker' && fc('Daemon',
-        <TextInput block value={form.host} disabled={frozen} onChange={e => set('host', e.target.value)} placeholder="ssh://user@host — empty for the local daemon" />,
-        'Empty = this machine\'s Docker; ssh://user@host or tcp://host:port reaches a remote daemon.' + frozenNote,
-      )}
-      {remote && fc('SSH private key file',
-        <TextInput block value={form.ssh_key_file} onChange={e => set('ssh_key_file', e.target.value)} placeholder="~/.ssh/id_ed25519" />,
-        'Path on the server host. Tried before password. Leave empty to use a password or the SSH agent.',
-      )}
-      {remote && fc('SSH password',
-        <SecretInput block value={form.ssh_password} onChange={e => set('ssh_password', e.target.value)} placeholder="(optional)" />,
-      )}
-      {remote && <ToggleRow label="Use SSH agent (SSH_AUTH_SOCK)" checked={form.ssh_use_agent} onChange={v => set('ssh_use_agent', v)} />}
-      {remote && fc('SSH known hosts file',
-        <TextInput block value={form.ssh_known_hosts} onChange={e => set('ssh_known_hosts', e.target.value)} placeholder="~/.ssh/known_hosts" />,
-        'Path on the server host. Empty uses the default ~/.ssh/known_hosts.',
-      )}
-      {remote && <ToggleRow label="Skip host key verification (insecure -- dev/test only)" checked={form.ssh_insecure_host_key} onChange={v => set('ssh_insecure_host_key', v)} />}
-
-      {form.type === 'e2b' && fc('API URL',
-        <TextInput block value={form.api_url} disabled={frozen} onChange={e => set('api_url', e.target.value)} placeholder="https://api.e2b.app" />,
-        'Empty = E2B\'s own; a compatible service (Alibaba Cloud FC, self-hosted E2B) has its own.' + frozenNote,
-      )}
-      {form.type === 'e2b' && fc('Sandbox domain',
-        <TextInput block value={form.domain} disabled={frozen} onChange={e => set('domain', e.target.value)} placeholder="e2b.app" />,
-        'Hosts are <port>-<id>.<domain>; empty = the service\'s. Re-enter the secrets after a change.' + frozenNote,
-      )}
-      {form.type === 'e2b' && fc('API key',
-        <SecretInput block value={form.api_key} onChange={e => set('api_key', e.target.value)} placeholder="e2b_…" />,
-      )}
-      {form.type === 'e2b' && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption="Sent with every request to the service and its sandboxes — for one that authenticates with its own header. Values are write-only." />}
-      {form.type === 'e2b' && fc('Daemon credential', (
-        <Select block value={form.data_plane_auth} onChange={e => set('data_plane_auth', e.target.value)}>
-          <Select.Option value="">Automatic</Select.Option>
-          <Select.Option value="access_token">Per-sandbox access token</Select.Option>
-          <Select.Option value="api_key">API key</Select.Option>
-          <Select.Option value="none">None</Select.Option>
-        </Select>
-      ), 'How the in-sandbox daemon authenticates. Automatic: the token the service mints, else the API key (for services without tokens).')}
-
-      {form.type === 'docker' && fc('Image',
-        <TextInput block value={form.image} onChange={e => set('image', e.target.value)} placeholder="ghcr.io/zzir/sandbox:latest" />,
-      )}
-      {form.type === 'docker' && fc('Runtime',
-        <TextInput block value={form.runtime} onChange={e => set('runtime', e.target.value)} placeholder="runc" />,
-        'OCI runtime. Use "runsc" for gVisor isolation. Leave empty for the daemon default (runc). Whether it exists is up to the machine.',
-      )}
-      {form.type === 'docker' && fc('User',
-        <TextInput block value={form.user} onChange={e => set('user', e.target.value)} placeholder="root" />,
-        'user[:group] the container runs as. Empty = root, so the agent can install packages; the working tree is a volume of its own.',
-      )}
-      {form.type === 'docker' && fc('Network',
-        <TextInput block value={form.network} onChange={e => set('network', e.target.value)} placeholder="(none)" />,
-        'Docker network to join. Empty = none; "bridge" = ordinary networking; a user-defined one puts it where the server can reach it.',
-      )}
-      {form.type === 'docker' && fc('Memory limit (MB)',
-        <TextInput block type="text" inputMode="numeric" value={form.memory_mb} onChange={e => set('memory_mb', e.target.value)} placeholder="4096 (default)" />,
-        'Hard memory cap per container. Empty = the 4 GiB safe default (agent code runs here — it is never unlimited).',
-      )}
-      {form.type === 'docker' && fc('CPU limit',
-        <TextInput block type="text" inputMode="decimal" value={form.cpus} onChange={e => set('cpus', e.target.value)} placeholder="2 (default)" />,
-        'CPU cores per container (fractional allowed, e.g. 0.5). Empty = the 2-core safe default.',
-      )}
-
-      {form.type === 'e2b' && fc('Template id',
-        <TextInput block value={form.template_id} disabled={frozen} onChange={e => set('template_id', e.target.value)} placeholder="base" />,
-        'A template that already exists on the service — the workbench builds none.' + frozenNote,
-      )}
-      {form.type === 'e2b' && fc('User',
-        <TextInput block value={form.user} onChange={e => set('user', e.target.value)} placeholder="user (default)" />,
-        'The account commands run as — must be one the template provides. Empty = the service default, "user".',
-      )}
-      {form.type === 'e2b' && fc('Lease (seconds)',
-        <TextInput block type="text" inputMode="numeric" value={form.timeout_seconds} onChange={e => set('timeout_seconds', e.target.value)} placeholder="300" />,
-        'How long a sandbox lives before the service acts on it. Refreshed while in use.',
-      )}
-      {form.type === 'e2b' && (
-        <ToggleRow label="Pause on expiry instead of killing" checked={form.auto_pause} disabled={frozen} onChange={v => set('auto_pause', v)}
-          description={'Off: expiry destroys the working tree. Alibaba Cloud needs it off.' + frozenNote} />
-      )}
-      {form.type === 'e2b' && <ToggleRow label="Allow outbound network access" checked={form.allow_internet} disabled={frozen} onChange={v => set('allow_internet', v)} description={frozenNote.trim()} />}
-      {fc('Prompt', <>
-        <Textarea ref={promptRef} block rows={3} value={form.prompt} onChange={e => set('prompt', e.target.value)}
-          placeholder="e.g. Python 3.12 and Node 20 are installed. No outbound network; use the vendored packages." />
-        <div className="form-field-action"><Button size="small" onClick={insertAgreement}>Insert working agreement</Button></div>
-      </>,
-        'Appended to agent instructions in any session on this sandbox — what the image has, how to use it. Edits apply from the next run.',
-      )}
-      {fc('Max read_file bytes',
-        <TextInput block type="text" inputMode="numeric" value={form.max_read_file_bytes} onChange={e => set('max_read_file_bytes', e.target.value)} placeholder="8388608" />,
-        'Cap on bytes a single read_file returns; larger files fail instead of loading into memory. Empty = 8 MiB default.',
-      )}
-    </Stack>
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const docker = form.type === 'docker';
+  const fixed = docker ? 'Type and daemon address' : 'Type, template, endpoint, domain, expiry action and internet access';
+  const sshMethods = [form.ssh_key_file && 'Private key', form.ssh_password && 'Password', form.ssh_use_agent && 'SSH agent'];
+  const maxRead = fc('Max read_file bytes',
+    <TextInput name="max_read_file_bytes" block inputMode="numeric" value={form.max_read_file_bytes}
+      onChange={e => set('max_read_file_bytes', e.target.value)} placeholder="8388608" />,
+    'Each read_file call can return up to 8 MiB by default. Larger reads fail.',
   );
+
+  const save = () => {
+    let packed: PackedForm;
+    try { packed = pack(form); }
+    catch (e) {
+      toast.error((e as Error).message);
+      if (e instanceof SandboxFieldError) {
+        const input = fieldsRef.current?.querySelector<HTMLInputElement>(`[name="${e.field}"], [data-field="${e.field}"] input`);
+        const group = input?.closest('details');
+        if (group) group.open = true;
+        input?.focus();
+        input?.scrollIntoView?.({ block: 'center' });
+      }
+      return;
+    }
+    onSave({ ...packed, revision: initial?.revision });
+  };
+
   return (
     <>
-      {fields}
-      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create sandbox'}
-        saving={saving}
-        onSave={() => {
-          let packed: PackedForm;
-          try { packed = pack(form); }
-          catch (e) { toast.error((e as Error).message); return; }
-          onSave({ ...packed, revision: initial?.revision });
-        }}
-        onCancel={onCancel}
-        onDelete={onDelete}
-      />
+      <div className="settings-editor-fields sandbox-fields" ref={fieldsRef}>
+        <div className="sandbox-pair">
+          {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Python workspace" />)}
+          {fc('Type', (
+            <Select block value={form.type} disabled={frozen} onChange={e => set('type', e.target.value as SandboxType)}>
+              <Select.Option value="docker">Docker daemon</Select.Option>
+              <Select.Option value="e2b">E2B-compatible service</Select.Option>
+            </Select>
+          ))}
+        </div>
+
+        {docker ? <>
+          {fc('Image',
+            <TextInput block value={form.image} onChange={e => set('image', e.target.value)} placeholder="ghcr.io/zzir/sandbox:latest" />,
+          )}
+          {fc('Daemon address',
+            <TextInput block value={form.host} disabled={frozen} onChange={e => set('host', e.target.value)} placeholder="Local Docker daemon" />,
+            'Leave blank for local Docker or enter ssh://user@host or tcp://host:port.',
+          )}
+        </> : <>
+          {fc('Template ID',
+            <TextInput block value={form.template_id} disabled={frozen} onChange={e => set('template_id', e.target.value)} placeholder="base" />,
+            'Use a template that already exists on the service.',
+          )}
+          {fc('API key',
+            <SecretInput block value={form.api_key} onChange={e => set('api_key', e.target.value)} placeholder="e2b_…" />,
+            'For a custom endpoint or authentication headers, open Service connection below.',
+          )}
+        </>}
+
+        <div className="sandbox-lock-note">
+          <LockIcon size={16} />
+          <span>{fixed} {frozen ? 'are locked while this sandbox is in use.' : 'lock once a workspace uses this sandbox.'}</span>
+        </div>
+
+        <div className="settings-groups">
+          {remote && (
+            <SettingsGroup title="SSH authentication" summary={form.ssh_insecure_host_key
+              ? <span className="sandbox-warning">Host key verification disabled</span>
+              : sshMethods.filter(Boolean).join(' · ') || 'Connection settings'}>
+              <Stack gap="normal">
+                {fc('SSH private key file',
+                  <TextInput block value={form.ssh_key_file} onChange={e => set('ssh_key_file', e.target.value)} placeholder="~/.ssh/id_ed25519" />,
+                  'Path on the server. The key is tried before the password.',
+                )}
+                {fc('SSH password',
+                  <SecretInput block value={form.ssh_password} onChange={e => set('ssh_password', e.target.value)} placeholder="Optional" />,
+                )}
+                <ToggleRow label="Use SSH agent" description="Use the agent available through SSH_AUTH_SOCK."
+                  checked={form.ssh_use_agent} onChange={v => set('ssh_use_agent', v)} />
+                {fc('SSH known hosts file',
+                  <TextInput block value={form.ssh_known_hosts} onChange={e => set('ssh_known_hosts', e.target.value)} placeholder="~/.ssh/known_hosts" />,
+                  'Leave blank to use the default known hosts file on the server.',
+                )}
+                <ToggleRow label="Skip host key verification" description="Insecure. Use only for development or testing."
+                  checked={form.ssh_insecure_host_key} onChange={v => set('ssh_insecure_host_key', v)} />
+              </Stack>
+            </SettingsGroup>
+          )}
+          {docker ? <>
+            <SettingsGroup title="Container settings" summary={[
+              form.runtime || 'Default runtime', form.user || 'root', form.network || 'No network',
+            ].join(' · ')}>
+              <Stack gap="normal">
+                <div className="sandbox-pair">
+                  {fc('Runtime',
+                    <TextInput block value={form.runtime} onChange={e => set('runtime', e.target.value)} placeholder="Daemon default" />,
+                    'Use runsc for gVisor if installed.',
+                  )}
+                  {fc('User',
+                    <TextInput block value={form.user} onChange={e => set('user', e.target.value)} placeholder="root" />,
+                    'Enter a user or user:group.',
+                  )}
+                </div>
+                {fc('Network',
+                  <TextInput block value={form.network} onChange={e => set('network', e.target.value)} placeholder="None" />,
+                  'Leave blank to disable networking, or enter bridge or a Docker network name.',
+                )}
+              </Stack>
+            </SettingsGroup>
+            <SettingsGroup title="Resource limits" summary={[
+              form.memory_mb ? `${form.memory_mb} MB` : '4 GiB', `${form.cpus || '2'} ${form.cpus === '1' ? 'CPU' : 'CPUs'}`,
+              form.max_read_file_bytes ? `${form.max_read_file_bytes} bytes per read` : '8 MiB per read',
+            ].join(' · ')}>
+              <Stack gap="normal">
+                <div className="sandbox-pair">
+                  {fc('Memory limit (MB)',
+                    <TextInput name="memory_mb" block inputMode="numeric" value={form.memory_mb} onChange={e => set('memory_mb', e.target.value)} placeholder="4096" />,
+                    'Defaults to 4 GiB per container.',
+                  )}
+                  {fc('CPU limit',
+                    <TextInput name="cpus" block inputMode="decimal" value={form.cpus} onChange={e => set('cpus', e.target.value)} placeholder="2" />,
+                    'Fractional cores are allowed, e.g. 0.5.',
+                  )}
+                </div>
+                {maxRead}
+              </Stack>
+            </SettingsGroup>
+          </> : <>
+            <SettingsGroup title="Service connection" summary={[
+              form.api_url || form.domain ? 'Custom endpoint' : 'api.e2b.app', form.headers.trim() && 'Custom headers',
+            ].filter(Boolean).join(' · ')}>
+              <Stack gap="normal">
+                <div className="sandbox-pair">
+                  {fc('API URL',
+                    <TextInput block value={form.api_url} disabled={frozen} onChange={e => set('api_url', e.target.value)} placeholder="https://api.e2b.app" />,
+                    'Leave blank for the E2B API.',
+                  )}
+                  {fc('Sandbox domain',
+                    <TextInput block value={form.domain} disabled={frozen} onChange={e => set('domain', e.target.value)} placeholder="e2b.app" />,
+                    'Used for <port>-<id>.<domain>.',
+                  )}
+                </div>
+                <div data-field="headers">
+                  <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)}
+                    placeholder='{"Authorization": "Bearer <token>"}' caption="Sent to the service and its sandboxes. Values are write-only." />
+                </div>
+                {fc('Daemon credential', (
+                  <Select block value={form.data_plane_auth} onChange={e => set('data_plane_auth', e.target.value)}>
+                    <Select.Option value="">Automatic</Select.Option>
+                    <Select.Option value="access_token">Per-sandbox access token</Select.Option>
+                    <Select.Option value="api_key">API key</Select.Option>
+                    <Select.Option value="none">None</Select.Option>
+                  </Select>
+                ), 'Automatic uses a sandbox token if available, otherwise the API key.')}
+                {initial && !frozen && <span className="settings-card-note">Re-enter secrets after changing the endpoint or domain.</span>}
+              </Stack>
+            </SettingsGroup>
+            <SettingsGroup title="Runtime & access" summary={[
+              form.auto_pause ? 'Pause on expiry' : 'Delete on expiry', form.allow_internet ? 'Internet enabled' : 'No internet',
+            ].join(' · ')}>
+              <Stack gap="normal">
+                <div className="sandbox-pair">
+                  {fc('User',
+                    <TextInput block value={form.user} onChange={e => set('user', e.target.value)} placeholder="user" />,
+                    'Use an account in the template.',
+                  )}
+                  {fc('Lease (seconds)',
+                    <TextInput name="timeout_seconds" block inputMode="numeric" value={form.timeout_seconds} onChange={e => set('timeout_seconds', e.target.value)} placeholder="300" />,
+                    'The lease renews while in use.',
+                  )}
+                </div>
+                {maxRead}
+                <ToggleRow label="Pause on expiry" checked={form.auto_pause} disabled={frozen} onChange={v => set('auto_pause', v)}
+                  description="Turning this off deletes files on expiry. Alibaba Cloud requires it off." />
+                <ToggleRow label="Allow outbound network access" checked={form.allow_internet} disabled={frozen} onChange={v => set('allow_internet', v)} />
+              </Stack>
+            </SettingsGroup>
+          </>}
+          <SettingsGroup title="Agent instructions" summary={form.prompt.trim() ? 'Custom prompt' : 'No prompt'}>
+            {fc('Prompt', <>
+              <Textarea ref={promptRef} block rows={4} value={form.prompt} onChange={e => set('prompt', e.target.value)}
+                placeholder="Describe installed tools, available packages or network restrictions." />
+              <div className="form-field-action"><Button size="small" onClick={insertAgreement}>Insert working agreement</Button></div>
+            </>, 'Added to agent instructions on this sandbox starting with the next run.')}
+          </SettingsGroup>
+        </div>
+      </div>
+      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving}
+        onSave={save} onCancel={onCancel} onDelete={onDelete} />
     </>
   );
 }
 
-// summary is where it runs, then what runs on it.
+// Keep the image or template visible first on narrow screens.
 function summary(s: SandboxRow): string {
   if (s.type === 'e2b') {
     const c = (s.config || {}) as E2BShape;
-    const parts = [c.api_url || 'api.e2b.app', c.template_id || '(no template id)'];
-    parts.push(c.auto_pause === false ? 'killed on expiry' : 'paused on expiry');
-    if (c.allow_internet) parts.push('internet');
+    const parts = [c.template_id || '(no template ID)', c.api_url || 'api.e2b.app'];
+    parts.push(c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry');
+    parts.push(c.allow_internet ? 'Internet enabled' : 'No internet');
     return parts.join(' · ');
   }
   const c = (s.config || {}) as DockerShape;
-  const parts: string[] = [c.host ? c.host.replace(/^ssh:\/\//, '') : 'local daemon'];
+  const parts: string[] = [];
+  if (c.ssh_insecure_host_key) parts.push('Host key verification off');
   if (c.image) parts.push(c.image);
+  if (c.host) parts.push(c.host.replace(/^ssh:\/\//, ''));
   if (c.runtime) parts.push(c.runtime);
-  parts.push(c.network ? `network ${c.network}` : 'no network');
-  if (c.ssh_insecure_host_key) parts.push('insecure host key');
+  parts.push(c.network ? `Network ${c.network}` : 'No network');
   return parts.join(' · ');
 }
 
 // badge names the kind at a glance: which service, or which daemon.
 function badge(s: SandboxRow): string {
   if (s.type === 'e2b') return 'E2B';
-  return (s.config as DockerShape)?.host ? 'Remote' : 'Local';
+  return (s.config as DockerShape)?.host ? 'Remote Docker' : 'Local Docker';
 }
 
 // copyOf is Duplicate's seed: everything but the identity and the credential.
@@ -409,27 +491,29 @@ export function SandboxPanel() {
   };
 
   const close = () => { setSeed(null); cancel(); };
+  const open = (row: SandboxRow) => { setSeed(null); startEdit(row); };
   const form = adding ? <SandboxForm saving={saving} seed={seed ?? undefined} onSave={save} onCancel={close} />
     : editing ? <SandboxForm saving={saving} initial={editing} inUse={inUse(editing.id)} onSave={save} onCancel={close} onDelete={async () => { if (await remove(editing.id, editing.name)) close(); }} />
     : null;
 
+  const title = adding ? 'New sandbox' : !editing ? 'Sandboxes' : readOnly ? 'Sandbox details' : 'Edit sandbox';
   return (
-    <CrudPanel title="Sandboxes" onAdd={() => { setSeed(null); startAdd(); }} onCancel={close} form={form} loading={loading} error={error} onRetry={reload} isEmpty={items.length === 0}
+    <CrudPanel title={title} onAdd={() => { setSeed(null); startAdd(); }} onCancel={close} form={form} loading={loading} error={error} onRetry={reload} isEmpty={items.length === 0}
       empty="No sandboxes yet." emptyHint="A sandbox is where a workspace's files live and its commands run.">
       {items.map(s => (
         <ResourceRow key={s.id}
-          title={s.name}
+          title={<Link as="button" type="button" className="sandbox-name" onClick={() => open(s)}>{s.name}</Link>}
           badges={<Label variant={BADGE.type}>{badge(s)}</Label>}
           sub={summary(s)}
           actions={<>
             {!readOnly && (
-              <Button onClick={() => handleTest(s)} size="small" variant="invisible" disabled={testingId === s.id}>
+              <Button onClick={() => handleTest(s)} size="small" aria-label={`Test ${s.name}`} disabled={testingId === s.id}>
                 {testingId === s.id ? 'Testing…' : 'Test'}
               </Button>
             )}
             <RowActionsMenu
               name={s.name}
-              onEdit={() => { setSeed(null); startEdit(s); }}
+              onEdit={() => open(s)}
               // Another image on the same machine, without retyping how to
               // reach it — a workspace moves freely between two sandboxes at
               // one address.

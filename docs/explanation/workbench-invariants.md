@@ -359,13 +359,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     reporting per-row outcomes (`SkillStore.ApplyImport`) wraps every row in
     `tx.RunInTx`, so a refused row is that row's skip; on PostgreSQL a failed
     statement otherwise aborts the whole transaction (`25P02`).
-61. **Settings is one hub; an admin's views are a toggle inside the same
-    panel, never a second dialog.** One `PanelDialog` groups the person's own
-    sections, Resources and Administration. Members see Site settings directly.
-    On narrow screens the same dialog opens a directory. A scoped entity's tab
-    is one list — every member's rows for an admin, "Mine | All" only narrowing,
-    opening on Mine and hidden in token mode with Members (`layout/PanelDialog.tsx`);
-    `?settings=<tab>` on the view's own URL opens it: pushed on open, so Back closes it and a reload reopens it over the same view.
+61. **Settings uses one `PanelDialog` for personal sections, Resources and
+    Administration.** Narrow screens open a directory. Members see Site settings
+    directly. Team admins can filter each shared list by owner, starting on Mine.
+    All includes every member's rows. Token mode hides the filter and Members.
+    Opening Settings pushes `?settings=<tab>` on the current view's URL so Back
+    closes it and reload reopens it over the same view (`layout/PanelDialog.tsx`).
 62. **A span's payload is content-addressed per session, and lives and dies
     with the session's trace.** Payload elements are stored once per session
     in `trace_blobs` under their sha256, so delete, fork and retention are
@@ -537,12 +536,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     context names (`bridge/agent.go`, `Runner.keepChecklist`); the task lens
     reads it from there, and a reset carries it along. The write is best
     effort: a failure is logged and the call succeeds — decisions §5.82.
-92. **The theme is the browser's choice, never a server setting.** Light, dark or
-    system is one state behind the account menu and Preferences → This browser, where the
-    seven themes are one row (`AppearanceSection.tsx`): a fixed mode follows the swatch
-    clicked, system keeps a pick per group, high contrast is a switch over both; all in
-    localStorage, outside the read-only fieldset, applied on click. `<html>` alone carries Primer's three
-    theme attributes (`index.html` before first paint, `ThemeProvider.tsx` after); code and terminal colors are its tokens; only light and dark are bundled, the other twelve files fetched on demand.
+92. **Themes are local to the browser.** Preferences → This browser offers Light, Dark and
+    System above seven swatches (`AppearanceSection.tsx`). A fixed mode follows the chosen swatch.
+    System remembers one per mode. High contrast applies to both. Changes apply immediately
+    and persist in localStorage even for read-only members. Only `<html>` carries Primer's three
+    theme attributes (`index.html` before first paint, `ThemeProvider.tsx` after). Code and terminal
+    colors use its tokens. Light and dark ship in the bundle. The other twelve files load on demand.
 93. **`/sessions/:id/context` makes no network call.** Every figure comes from
     rows a run wrote: the entries' lifted columns and the `context_profiles`
     snapshot, MCP tool buckets included — the build sizes each server's listing
