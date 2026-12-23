@@ -127,6 +127,19 @@ credential for curl, scripts and CI: a PAT authenticates everywhere a session
 token does, REST and the WS auth frame alike, and `expires_in_days: 0` never
 expires.
 
+### Browser drafts
+
+The composer restores unsent text, uploaded image references and agent and
+workspace choices for the same account in the same browser profile. Signing
+out keeps these drafts. Token mode uses one local account for everyone who
+signs in with the static token.
+
+People with access to the browser profile can inspect its local storage.
+Use separate browser profiles on a shared device. The workbench ignores
+older drafts with no recorded owner. To remove all local drafts, including
+those older copies, close the workbench tabs and clear the workbench's site
+data in the browser. This also clears sign-in and browser preferences.
+
 ### Ownership and roles
 
 Roles are `admin` and `member`; the first OAuth account and

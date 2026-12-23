@@ -1311,6 +1311,24 @@ keep an address on that domain as their primary GitHub email.
 
 Rules: [OAuth mode](../howto/workbench-auth.md#oauth-mode).
 
+### 5.64b Composer drafts follow the account across sign-ins
+
+Decided 2026-12-23.
+
+**Decision.** Use the account ID from `/auth/me` to scope the browser's
+composer storage and the lifetime of its live session state. A tab that
+detects a different bearer reloads before adopting the new identity.
+
+**Rejected.** A session ID alone leaves New shared by everyone. Assigning
+old drafts to the first person to sign in could expose another person's
+text or uploaded images. Clearing drafts on sign-out would lose work.
+
+**Cost accepted.** Older drafts stay unused and local data survives logout.
+People sharing a device need separate browser profiles for privacy.
+
+See [workbench invariant 77](workbench-invariants.md) and
+[browser drafts](../howto/workbench-auth.md#browser-drafts).
+
 ### 5.65 An agent's override of the system prompt is total
 
 Decided 2026-09-08.

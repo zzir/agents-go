@@ -41,6 +41,8 @@ vi.mock('@/lib/attachments', () => ({
   uploadAttachment: async () => { throw new Error('no'); },
 }));
 import { MessageInput } from '@/features/chat/MessageInput';
+import { draftsFor } from '@/lib/drafts';
+import { putBackInComposer } from '@/lib/composer';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -54,10 +56,11 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
+  const drafts = draftsFor('u1');
   const onSend = vi.fn();
   const onCancel = vi.fn();
   const render = (next: typeof props) => act(() => {
-    root.render(<MessageInput sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...next} />);
+    root.render(<MessageInput drafts={drafts} sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...next} />);
   });
   render(props);
   const textarea = () => host.querySelector('textarea') as HTMLTextAreaElement;
@@ -71,6 +74,34 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   });
   return { host, render, onSend, onCancel, textarea, type, key, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
+
+describe('MessageInput account changes', () => {
+  it('keeps text, images and returned messages with the account that drafted them', async () => {
+    const a = draftsFor('a');
+    const b = draftsFor('b');
+    const original = mount({ drafts: a, sessionId: '' });
+    original.type('private draft');
+    original.unmount();
+    a.saveAttachmentDraft('', [{ id: 'image', url: '/my-image' }]);
+
+    const other = mount({ drafts: b, sessionId: '' });
+    await act(async () => {});
+    expect(other.textarea().value).toBe('');
+    expect(other.host.querySelector('img')).toBeNull();
+    other.type('other draft');
+    act(() => putBackInComposer(a, '', 'unread'));
+    expect(other.textarea().value).toBe('other draft');
+    act(() => putBackInComposer(b, '', 'returned'));
+    expect(other.textarea().value).toBe('other draft\nreturned');
+    other.unmount();
+
+    const back = mount({ drafts: draftsFor('a'), sessionId: '' });
+    await act(async () => {});
+    expect(back.textarea().value).toBe('private draft\nunread');
+    expect(back.host.querySelector('img')?.getAttribute('src')).toBe('/my-image');
+    back.unmount();
+  });
+});
 
 describe('MessageInput keys', () => {
   it('keeps a draft local when Slack starts and requires the explicit channel action for a steer', () => {
