@@ -16,6 +16,7 @@ import { resyncAfterGap, type GapResync } from '@/lib/gapResync';
 import { upsertSpan } from '@/lib/traceGroups';
 import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
+import type { Drafts } from '@/lib/drafts';
 import { ME_RELOAD } from '@/lib/me';
 import {
   createTaskRouter, mergeTaskRows, seedTaskRows, withPendingTaskApprovals,
@@ -166,7 +167,7 @@ export interface SessionEvents {
   onStatus: (status: SessionStatusEvent | null) => void;
 }
 
-export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
+export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, drafts: Drafts) {
   const wsRef = useRef<WSClient | null>(null);
   // IM sends leave the draft in place until this tab's exact input starts.
   // Another tab or Slack can start a run in the meantime.
@@ -496,7 +497,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       const unread = all.filter(q => q.runId === runId);
       if (unread.length === 0) return;
       setQueued(sid, all.filter(q => q.runId !== runId));
-      putBackInComposer(sid, eventsRef.current.activeSession() === sid, unread.map(q => q.text).join('\n'));
+      putBackInComposer(drafts, sid, unread.map(q => q.text).join('\n'));
       toast.info('Unread queued messages were put back');
     };
 
@@ -973,7 +974,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents) {
       }
       rafPending.clear();
     };
-  }, [updateSS, reloadMessages, scheduleFrame, tasks, loadTimeline, fetchTraces, setQueued]);
+  }, [updateSS, reloadMessages, scheduleFrame, tasks, loadTimeline, fetchTraces, setQueued, drafts]);
 
   // watchTask opens the Inspector's live view of a task: snapshot the child
   // session's transcript + traces, then the router streams the live tail in.

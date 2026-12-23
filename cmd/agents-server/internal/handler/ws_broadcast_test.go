@@ -77,8 +77,37 @@ func TestRunEventsBroadcastToAllConnections(t *testing.T) {
 	srv := httptest.NewServer(engine)
 	t.Cleanup(srv.Close)
 
-	watcher := dialWS(t, srv) // browser B: never sends run.create
-	sender := dialWS(t, srv)  // browser A
+	// The auth acknowledgement precedes registration on the broadcast bus.
+	join := func(want int) *websocket.Conn {
+		t.Helper()
+		conn := dialWS(t, srv)
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			wsh.registry.mu.Lock()
+			n := len(wsh.registry.conns)
+			wsh.registry.mu.Unlock()
+			if n == want {
+				return conn
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("registry holds %d connections, want %d", n, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	// run.error can reach a client before finish releases the session.
+	waitForExit := func(runID string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for slices.Contains(runner.Hub().LiveRunIDs(), runID) {
+			if time.Now().After(deadline) {
+				t.Fatalf("run %s never left the live set", runID)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	watcher := join(1) // browser B: never sends run.create
+	sender := join(2)  // browser A
 
 	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "hello from A"})
 	if err := sender.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {
@@ -99,11 +128,9 @@ func TestRunEventsBroadcastToAllConnections(t *testing.T) {
 	// The sender sees its own run too, via the same broadcast path.
 	readUntil(t, sender, protocol.EventRunStarted)
 
-	// A connection that joins later must be attached to runs it never heard
-	// about. A config-error run terminates instantly, so it can't linger in
-	// the live set for this test — instead prove the wiring both ways:
-	// a third connection joining now cleanly receives the NEXT run's stream.
-	watcher2 := dialWS(t, srv)
+	// Joining a still-live run would legitimately replay the first prompt.
+	waitForExit(sp.RunID)
+	watcher2 := join(3)
 	create2, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "second"})
 	if err := sender.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create2}); err != nil {
 		t.Fatal(err)
@@ -122,29 +149,8 @@ func TestRunEventsBroadcastToAllConnections(t *testing.T) {
 	// attached), not one attached to it (which already carried the event); a
 	// connection dialing after the run left the live set is not attached to it.
 	readUntil(t, watcher2, protocol.EventRunError)
-	deadline := time.Now().Add(5 * time.Second)
-	for slices.Contains(runner.Hub().LiveRunIDs(), sp2.RunID) {
-		if time.Now().After(deadline) {
-			t.Fatal("the second run never left the live set")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	late := dialWS(t, srv)
-	// The auth ack is written before the connection is registered on the bus;
-	// wait for the registration the broadcast walks.
-	deadline = time.Now().Add(5 * time.Second)
-	for {
-		wsh.registry.mu.Lock()
-		n := len(wsh.registry.conns)
-		wsh.registry.mu.Unlock()
-		if n == 4 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("registry holds %d connections, want 4", n)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForExit(sp2.RunID)
+	late := join(4)
 	upd, _ := json.Marshal(protocol.TaskUpdated{TaskID: "t1", ParentSessionID: sess.ID, Status: "cancelled"})
 	runner.OnBroadcast(t.Context(), &protocol.Envelope{Type: protocol.EventTaskUpdated, Payload: upd}, sp2.RunID, sess.ID)
 	got := readUntil(t, late, protocol.EventTaskUpdated)

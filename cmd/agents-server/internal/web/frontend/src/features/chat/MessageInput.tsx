@@ -1,16 +1,17 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon } from '@primer/octicons-react';
-import { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } from '@/lib/drafts';
+import type { Drafts } from '@/lib/drafts';
 import { onComposerInsert } from '@/lib/composer';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { fetchAttachmentConfig, imageAffordance, uploadAttachment, isImageFile, type AttachmentMeta, type AttachmentConfig } from '@/lib/attachments';
-import { SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCommands, type SlashCommand } from '@/features/chat/SlashMenu';
+import { SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCommands, WORKFLOW_COMMAND, type SlashCommand } from '@/features/chat/SlashMenu';
 
 interface MessageInputProps {
+  drafts: Drafts;
   sessionId: string;
-  onSend: (text: string, attachments?: AttachmentMeta[]) => void;
+  onSend: (text: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
   onLocalSend?: (text: string) => Promise<boolean>;
   joinSlack?: { runId: string; place: string; send: (text: string) => boolean };
   onCancel: (graceful?: boolean) => void;
@@ -51,7 +52,8 @@ let draftKey = 0;
 // cannot ride on one that is already going.
 const NEW_RUN_COMMAND = /^\/(plan|workflow)\b/;
 
-export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+  const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
   const [sending, setSending] = useState(false);
   const [text, setText] = useState(() => loadDraft(sessionId));
   const [atts, setAtts] = useState<AttachmentDraft[]>([]);
@@ -70,7 +72,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
   useEffect(() => {
     const saved = loadAttachmentDraft(sessionId);
     setAtts(saved.map(meta => ({ key: `saved-${meta.id}`, file: null as unknown as File, localUrl: meta.url, status: 'ready' as const, meta })));
-  }, [sessionId]);
+  }, [sessionId, loadAttachmentDraft]);
 
   // A restored draft opens with the caret at its end: React writes the initial
   // value before the element is in the document, and the browser then selects at 0.
@@ -83,7 +85,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
 
   const syncAttDraft = useCallback((list: AttachmentDraft[]) => {
     saveAttachmentDraft(sessionId, list.filter(a => a.status === 'ready' && a.meta).map(a => a.meta!));
-  }, [sessionId]);
+  }, [sessionId, saveAttachmentDraft]);
 
   const startUpload = useCallback((draft: AttachmentDraft, cfg: AttachmentConfig) => {
     uploadAttachment(draft.file, cfg).then(meta => {
@@ -148,12 +150,12 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
     // Mixed clipboards (a screenshot tool offering text + image) keep the text.
     const txt = e.clipboardData.getData('text/plain');
     if (txt) setText(prev => { const next = prev + txt; saveDraft(sessionId, next); return next; });
-  }, [addFiles, sessionId]);
+  }, [addFiles, sessionId, saveDraft]);
 
   const updateText = useCallback((v: string) => {
     setText(v);
     saveDraft(sessionId, v);
-  }, [sessionId]);
+  }, [sessionId, saveDraft]);
 
   const autoResize = useCallback(() => {
     const el = textareaRef.current;
@@ -169,16 +171,17 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
   // Receive text injected from elsewhere in the app (e.g. terminal output
   // quoted via the panel's quote button): append on its own line and focus.
   useEffect(() => {
-    onComposerInsert(injected => {
+    const insert = (injected: string) => {
       setText(prev => {
         const next = prev ? (prev.endsWith('\n') ? prev : prev + '\n') + injected : injected;
         saveDraft(sessionId, next);
         return next;
       });
       textareaRef.current?.focus();
-    });
+    };
+    onComposerInsert({ drafts, sessionId, insert });
     return () => onComposerInsert(null);
-  }, [sessionId]);
+  }, [drafts, sessionId, saveDraft]);
 
   // Slash commands: offered while the box holds only a command prefix, narrowed
   // as typed, walked with arrows, taken with Enter/Tab; Escape or blur
@@ -215,7 +218,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
     clearDraft(sessionId);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     // Enter and form submission never opt into a Slack reply, even when a
     // Slack run started while this draft was being typed.
@@ -224,23 +227,29 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
     const trimmed = text.trim();
     if (disabled || blocked || uploading) return;
     if (!trimmed && readyAtts.length === 0) return;
-    if (onLocalSend) {
-      setSending(true);
-      void onLocalSend(trimmed).then(started => {
-        if (!started) return;
-        // A terminal quote, another tab or an unmounted composer may already
-        // have changed the draft while the confirmation was open.
-        setText(current => current === text ? '' : current);
-        if (loadDraft(sessionId) === text) clearDraft(sessionId);
-      }).finally(() => setSending(false));
-      return;
+    // Only a regular turn carries images. A workflow starts with its brief.
+    const images = !onLocalSend && !WORKFLOW_COMMAND.test(trimmed) && readyAtts.length ? readyAtts : undefined;
+    setSending(true);
+    try {
+      const accepted = onLocalSend ? await onLocalSend(trimmed) : await onSend(trimmed, images);
+      if (!accepted) return;
+      // A quote, another tab or a remounted composer can change either draft in flight.
+      setText(current => current === text ? '' : current);
+      if (loadDraft(sessionId) === text) clearDraft(sessionId);
+      if (!images) return;
+      const sent = new Set(images.map(a => a.id));
+      for (const a of atts) {
+        if (a.meta && sent.has(a.meta.id) && a.localUrl.startsWith('blob:')) URL.revokeObjectURL(a.localUrl);
+      }
+      setAtts(current => current.filter(a => !a.meta || !sent.has(a.meta.id)));
+      const saved = loadAttachmentDraft(sessionId);
+      const remaining = saved.filter(a => !sent.has(a.id));
+      if (remaining.length !== saved.length) saveAttachmentDraft(sessionId, remaining);
+    } catch {
+      toast.error('Could not send the message. Check the conversation before trying again.');
+    } finally {
+      setSending(false);
     }
-    onSend(trimmed, readyAtts.length ? readyAtts : undefined);
-    setText('');
-    clearDraft(sessionId);
-    atts.forEach(a => { if (a.localUrl.startsWith('blob:')) URL.revokeObjectURL(a.localUrl); });
-    setAtts([]);
-    saveAttachmentDraft(sessionId, []);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -269,7 +278,7 @@ export function MessageInput({ sessionId, onSend, onLocalSend, joinSlack, onCanc
       }
     }
     if (e.key === 'Enter' && !e.shiftKey) {
-      handleSubmit(e);
+      void handleSubmit(e);
     }
   };
 

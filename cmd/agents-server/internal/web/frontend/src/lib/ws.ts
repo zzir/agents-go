@@ -20,6 +20,7 @@ export class WSClient {
   // Fired with true once authenticated, false when the socket drops — the
   // app's persistent connection indicator.
   onStatus: ((connected: boolean) => void) | null;
+  private _token = '';
   private _closed: boolean;
   private _retryDelay: number;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -54,6 +55,7 @@ export class WSClient {
       }, 1000);
       return;
     }
+    this._token = token;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     this.ws = new WebSocket(`${proto}//${location.host}/ws`);
 
@@ -126,14 +128,14 @@ export class WSClient {
   }
 
   isConnected(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN;
+    return this.ws?.readyState === WebSocket.OPEN && this._token === getToken();
   }
 
   // send transmits when the socket is open and reports whether it did: a
   // dropped socket must surface to the caller (optimistic UI rolls back), never
   // swallow a request.
   send(type: string, payload: unknown): boolean {
-    if (this.ws?.readyState === WebSocket.OPEN) {
+    if (this.ws && this.isConnected()) {
       this.ws.send(JSON.stringify({ type, payload }));
       return true;
     }
