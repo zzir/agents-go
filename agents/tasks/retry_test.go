@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -781,6 +782,61 @@ func TestModelHasResult_CancelsOnlyWhatTheModelWasHanded(t *testing.T) {
 		h.m.ModelHasResult(ctx, stale)
 		if got := h.reportedDelivered(); len(got) != before {
 			t.Errorf("delivered = %+v, want the second attempt's news untouched", got)
+		}
+	})
+
+	t.Run("failed launches can share the attempt number and error", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.spawn(t).TaskID
+		h.fail(t, id, "initial failure")
+		h.launcher.err = errors.New("offline")
+		failLaunch := func() *Info {
+			t.Helper()
+			info, err := h.m.Retry(ctx, id)
+			if !errors.Is(err, h.launcher.err) || info == nil || info.Status != StatusFailed {
+				t.Fatalf("Retry = %+v, %v, want a failed launch", info, err)
+			}
+			return info
+		}
+
+		stale := failLaunch()
+		// A host retries between task_retry deciding its answer and reporting delivery.
+		current := failLaunch()
+		ends := h.reportedFinished()
+		if len(ends) != 3 || ends[1].RunID == ends[2].RunID ||
+			stale.Attempt != current.Attempt || stale.Result != current.Result {
+			t.Fatalf("want two identical failures on distinct runs, got %+v", ends)
+		}
+		h.m.ModelHasResult(ctx, stale)
+		if got := h.reportedDelivered(); len(got) != 0 {
+			t.Fatalf("stale result acknowledged the host's failure: %+v", got)
+		}
+
+		h.m.ModelHasResult(ctx, current)
+		if got := h.reportedDelivered(); len(got) != 1 || got[0].RunID != ends[2].RunID {
+			t.Errorf("delivered = %+v, want only run %s", got, ends[2].RunID)
+		}
+	})
+
+	t.Run("the public JSON view cannot acknowledge a run", func(t *testing.T) {
+		h := newHarness(t)
+		id := h.spawn(t).TaskID
+		h.fail(t, id, "failed")
+		task := h.get(t, id)
+		data, err := json.Marshal(infoFrom(task, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), task.RunID) {
+			t.Fatalf("run ID exposed in task info: %s", data)
+		}
+		var decoded Info
+		if err := json.Unmarshal(data, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		h.m.ModelHasResult(ctx, &decoded)
+		if got := h.reportedDelivered(); len(got) != 0 {
+			t.Errorf("delivered without a run ID: %+v", got)
 		}
 	})
 }
