@@ -1,18 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, type ReactNode, type HTMLAttributes, type InputHTMLAttributes } from 'react';
+import { act, type ReactNode, type InputHTMLAttributes } from 'react';
+import type { TreeViewItemProps } from '@primer/react';
 import { createRoot } from 'react-dom/client';
 
 const confirm = vi.hoisted(() => vi.fn(async (_options: { content: ReactNode }) => true));
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-  const Input = ({ value, onChange }: InputHTMLAttributes<HTMLInputElement>) => <input value={value} onChange={onChange} />;
+  const Item = ({ id, children, 'aria-label': label, current, expanded, onExpandedChange, onSelect, secondaryActions }: TreeViewItemProps) => (
+    <li id={id} role="treeitem" aria-label={label} aria-current={current} aria-expanded={expanded ?? undefined} tabIndex={-1}
+      onClick={e => {
+        e.stopPropagation();
+        if (onSelect) onSelect(e);
+        else onExpandedChange?.(!expanded);
+      }}>
+      {children}
+      {secondaryActions?.map(action => (
+        <button key={action.label} aria-label={action.label} onClick={e => { e.stopPropagation(); action.onClick(); }} />
+      ))}
+    </li>
+  );
+  const Crumb = ({ children, onClick }: { children: ReactNode; onClick?: () => void }) =>
+    onClick ? <button onClick={onClick}>{children}</button> : <span>{children}</span>;
+  const Input = ({ value, onChange, autoFocus }: InputHTMLAttributes<HTMLInputElement>) => <input value={value} onChange={onChange} autoFocus={autoFocus} />;
   return {
+    ...(await import('@/components/splitButtonTestStub')).splitButtonStub,
+    TreeView: Object.assign(({ children }: { children: ReactNode }) => <ul role="tree">{children}</ul>, {
+      Item, LeadingVisual: Box, TrailingVisual: Box, DirectoryIcon: () => null,
+      SubTree: ({ children }: { children?: ReactNode }) => <ul>{children}</ul>,
+    }),
+    Breadcrumbs: Object.assign(({ children }: { children: ReactNode }) => <nav>{children}</nav>, { Item: Crumb }),
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Actions: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
-    Button: ({ children, onClick, disabled }: HTMLAttributes<HTMLButtonElement> & { disabled?: boolean }) => (
-      <button type="button" onClick={onClick} disabled={disabled}>{children}</button>
-    ),
     TextInput: Input, Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
   };
 });
@@ -41,6 +60,7 @@ const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
   }
   if (opts.method) return new Response(null, { status: 204 });
   if (path === '/scopes') return Response.json(scopes);
+  if (path === '/root.md') return Response.json({ ...file('root.md'), content: 'Root note' });
   if (path.startsWith('/files?')) {
     const kind = searchParams.get('scope_kind');
     const personal = kind === 'user';
@@ -69,7 +89,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const button = (label: string) => [...host.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent) === label);
+const button = (label: string) => [...host.querySelectorAll<HTMLElement>('button, [role="treeitem"]')].find(b => (b.getAttribute('aria-label') || b.textContent) === label);
 const click = async (label: string) => act(async () => { button(label)!.click(); });
 const input = async (index: number, text: string) => act(async () => {
   const el = host.querySelectorAll('input')[index];
@@ -78,9 +98,91 @@ const input = async (index: number, text: string) => act(async () => {
 });
 
 describe('MemoryPanel', () => {
+  it('pairs New file with the same-size Primer menu button in the page header', async () => {
+    await click('Personal');
+    const create = button('New file')!;
+    const menu = button('More memory actions')!;
+    // An inline IconButton shifts down on the title's taller line box.
+    expect(menu.dataset.component).toBe('ActionMenu.Button');
+    expect(create.dataset.size).toBe('small');
+    expect(menu.dataset.size).toBe(create.dataset.size);
+  });
+
+  it('shows a standalone refresh for readers and a direct blank file for writers', async () => {
+    expect(button('More memory actions')).toBeUndefined();
+    expect(button('Refresh')!.closest('[role=menu]')).toBeNull();
+    await click('Personal');
+    expect(button('More memory actions')).toBeDefined();
+    expect(button('Create MEMORY.md')).toBeUndefined();
+    expect(button('Refresh')!.closest('[role=menu]')).not.toBeNull();
+    requests.length = 0;
+    await click('Refresh');
+    expect(requests.map(r => r.path)).toContain('/scopes');
+    expect(requests.map(r => r.path)).toContain('/files?scope_kind=user&scope_id=me&limit=100');
+    await click('New file');
+    expect(button('New file')).toBeUndefined();
+    expect(button('Refresh')).toBeUndefined();
+    expect(host.querySelector('input')!.value).toBe('');
+    expect(document.activeElement).toBe(host.querySelector('input'));
+  });
+
+  it('keeps Edit direct and offers Source and Preview in its menu', async () => {
+    await click('Personal');
+    await click('a/notes.md');
+    expect(host.querySelector('nav button')?.textContent).toBe('Personal');
+    expect(host.querySelector('nav')?.textContent).toContain('a/notes.md');
+    expect(button('Edit')!.closest('[role=menu]')).toBeNull();
+    expect(button('Source')!.closest('[role=menu]')).not.toBeNull();
+    await click('Source');
+    expect(host.querySelector('pre.memory-source')?.textContent).toBe('Current note');
+    await click('Preview');
+    expect(host.querySelector('.markdown-body')?.textContent).toBe('Current note');
+    const remove = button('Delete file…')!;
+    expect(remove.closest('[role=menu]')).not.toBeNull();
+    expect(remove.dataset.variant).toBe('danger');
+    confirm.mockResolvedValueOnce(false);
+    await click('Delete file…');
+    expect(requests.some(r => r.method === 'DELETE')).toBe(false);
+    await click('Delete file…');
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/a-notes.md?version=v%2Ba%2Fnotes.md');
+    expect(host.querySelector('.memory-file-header')).toBeNull();
+  });
+
+  it('shows only the view toggle for readers and returns focus to the file row', async () => {
+    await click('root.md');
+    expect(button('Source')!.closest('[role=menu]')).toBeNull();
+    expect(button('More file actions')).toBeUndefined();
+    expect(button('Edit')).toBeUndefined();
+    expect(button('Delete file…')).toBeUndefined();
+    await click('Files');
+    expect(document.activeElement).toBe(button('root.md'));
+    expect(button('Global')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('keeps a way back to the tree if a file fails to load', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ error: { message: 'Unavailable' } }, { status: 500 }));
+    await click('root.md');
+    expect(host.textContent).toContain('Unavailable');
+    expect(button('Source')).toBeUndefined();
+    await act(async () => { host.querySelector<HTMLButtonElement>('nav button')!.click(); });
+    expect(host.querySelector('.memory-file-header')).toBeNull();
+    expect(document.activeElement).toBe(button('root.md'));
+  });
+
+  it('confirms only the file when a tree shortcut also activates the parent directory', async () => {
+    await click('Personal');
+    await act(async () => {
+      button('Delete memory a/notes.md')!.click();
+      button('Delete memory a/')!.click();
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/a-notes.md?version=v%2Ba%2Fnotes.md');
+    expect(requests.some(r => r.path === '/delete-directory')).toBe(false);
+  });
+
   it('groups Slack locations by account and clears just one location by its entire versioned set', async () => {
-    expect(button('#team')?.closest('details')?.textContent).toContain('Scout');
-    expect(button('DM with Alice')?.closest('details')?.textContent).toContain('Ops');
+    expect(button('#team')?.parentElement?.closest('li')?.textContent).toContain('Scout');
+    expect(button('DM with Alice')?.parentElement?.closest('li')?.textContent).toContain('Ops');
     await click('#team');
     expect(requests[requests.length - 1].path).toBe('/files?scope_kind=chat&scope_id=place&limit=100');
     await click('Clear chat memory');
@@ -106,7 +208,7 @@ describe('MemoryPanel', () => {
       '/files?scope_kind=user&scope_id=me&limit=100',
       '/files?scope_kind=user&scope_id=me&limit=100&after=a%2Fnotes.md',
     ]);
-    expect(host.querySelector('.memory-tree .memory-node')?.getAttribute('aria-label')).toBe('MEMORY.md');
+    expect(button('Personal')!.querySelector('[role=treeitem]')?.getAttribute('aria-label')).toBe('MEMORY.md');
     expect(host.textContent).toContain('Rename the file');
     await click('a/notes.md');
     expect(requests[requests.length - 1]?.path).toBe('/a-notes.md');
@@ -117,6 +219,8 @@ describe('MemoryPanel', () => {
     await click('Personal');
     await click('a/notes.md');
     await click('Edit');
+    expect(host.querySelector('.memory-folders')?.hasAttribute('inert')).toBe(true);
+    expect(button('Delete memory a/notes.md')).toBeUndefined();
     await input(0, 'team/notes.md');
     await input(1, 'new text');
     await click('Save');
@@ -145,7 +249,9 @@ describe('MemoryPanel', () => {
 
   it('offers a missing index as a create-only new file', async () => {
     await click('Writer');
+    expect(button('Create MEMORY.md')!.closest('[role=menu]')).not.toBeNull();
     await click('Create MEMORY.md');
+    expect(document.activeElement).toBe(host.querySelectorAll('input')[1]);
     await input(1, 'Topics');
     await click('Save');
     expect(requests[requests.length - 1]?.body).toEqual({

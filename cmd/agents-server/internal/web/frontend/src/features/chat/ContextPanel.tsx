@@ -4,7 +4,7 @@ import { Blankslate } from '@primer/react/experimental';
 import { ChevronRightIcon, MeterIcon, SyncIcon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LoadError } from '@/components/LoadError';
-import { MemoryTree, formatBytes, useDeleteMemory, type MemoryFile } from '@/features/memory/MemoryTree';
+import { SessionMemoryTree, formatBytes, useDeleteMemory, type MemoryFile } from '@/features/memory/MemoryTree';
 import { Loading } from '@/components/Loading';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -228,10 +228,10 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
         <span className="ctx-mono">{files.length} {files.length === 1 ? 'file' : 'files'} · {formatBytes(total)}</span>
       </div>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
-      <MemoryTree session files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
+      <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
         onDelete={data?.can_delete && !error ? remove : undefined}>
         {file && <SessionFile key={file.id + ':' + file.version} file={file} />}
-      </MemoryTree>
+      </SessionMemoryTree>
     </section>
   );
 }

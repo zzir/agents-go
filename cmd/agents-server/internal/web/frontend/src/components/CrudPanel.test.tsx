@@ -5,13 +5,12 @@ import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import: the pieces the scaffold
 // lays out are bare elements here.
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const box = () => ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const PageHeader = Object.assign(box(), { TitleArea: box(), Title: box(), Actions: box(), Description: box() });
-  const ActionList = Object.assign(box(), { Item: box() });
   return {
-    ActionList, PageHeader, Stack: box(), Label: box(),
-    Button: (p: Record<string, unknown>) => <button type="button" onClick={p.onClick as () => void}>{p.children as ReactNode}</button>,
+    ...(await import('@/components/splitButtonTestStub')).splitButtonStub,
+    PageHeader, Stack: box(), Label: box(),
     Flash: (p: Record<string, unknown>) => <div role="alert">{p.children as ReactNode}</div>,
     TextInput: () => <input />,
     useConfirm: () => async () => true,
@@ -23,6 +22,7 @@ vi.mock('@primer/react/experimental', () => {
   return { Blankslate, SkeletonText: () => <div /> };
 });
 import { CrudPanel } from './CrudPanel';
+import { ReadOnlyContext } from '@/lib/access';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -31,14 +31,17 @@ afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMEN
 
 type Props = Partial<Parameters<typeof CrudPanel>[0]>;
 
-async function mount(props: Props, rows: ReactNode = null) {
+async function mount(props: Props, rows: ReactNode = null, readOnly = false) {
   const el = document.createElement('div');
   document.body.appendChild(el);
   const root = createRoot(el);
   await act(async () => root.render(
-    <CrudPanel title="Agents" onAdd={() => undefined} form={null} isEmpty empty="No agents yet." {...props}>{rows}</CrudPanel>,
+    <ReadOnlyContext value={readOnly}>
+      <CrudPanel title="Agents" onAdd={() => undefined} form={null} isEmpty empty="No agents yet." {...props}>{rows}</CrudPanel>
+    </ReadOnlyContext>,
   ));
   return {
+    buttons: () => [...el.querySelectorAll('button')],
     alert: () => el.querySelector('[role="alert"]'),
     blankslate: () => el.querySelector('[data-blankslate]'),
     row: () => el.querySelector('[data-row]'),
@@ -46,6 +49,47 @@ async function mount(props: Props, rows: ReactNode = null) {
     unmount: () => act(async () => { root.unmount(); el.remove(); }),
   };
 }
+
+describe('CrudPanel header actions', () => {
+  it('keeps a single Add button without alternative actions', async () => {
+    const onAdd = vi.fn();
+    const p = await mount({ onAdd });
+    expect(p.buttons().map(b => b.textContent)).toEqual(['+ Add']);
+    await act(async () => p.buttons()[0].click());
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await p.unmount();
+  });
+
+  it('hides both add actions in read-only panels and open forms', async () => {
+    const addMenu = <button>Import</button>;
+    const list = await mount({ addMenu }, null, true);
+    expect(list.buttons()).toHaveLength(0);
+    await list.unmount();
+    const editor = await mount({ addMenu, form: <input /> });
+    expect(editor.buttons()).toHaveLength(0);
+    await editor.unmount();
+  });
+
+  it('keeps Back direct and only adds a Delete menu with permission', async () => {
+    const onCancel = vi.fn();
+    const onDelete = vi.fn();
+    const props = { form: <input />, onCancel };
+    const view = await mount(props, null, true);
+    expect(view.buttons().map(b => b.textContent)).toEqual(['Back']);
+    await view.unmount();
+    const admin = await mount({ ...props, onDelete }, null, true);
+    const [back, arrow, remove] = admin.buttons();
+    expect(arrow.getAttribute('aria-label')).toBe('More actions for Agents');
+    expect(remove.closest('[role=menu]')).not.toBeNull();
+    expect(remove.dataset.variant).toBe('danger');
+    await act(async () => back.click());
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onDelete).not.toHaveBeenCalled();
+    await act(async () => remove.click());
+    expect(onDelete).toHaveBeenCalledOnce();
+    await admin.unmount();
+  });
+});
 
 describe('CrudPanel load error', () => {
   it('says the read failed, offers Retry, and never shows the empty state', async () => {

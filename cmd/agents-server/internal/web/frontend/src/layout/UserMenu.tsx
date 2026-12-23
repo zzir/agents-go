@@ -1,18 +1,10 @@
 import { useState } from 'react';
-import { ActionList, AnchoredOverlay, FocusKeys, SegmentedControl } from '@primer/react';
-import { BellIcon, BellSlashIcon, DeviceDesktopIcon, GearIcon, MoonIcon, SignOutIcon, SunIcon, SyncIcon } from '@primer/octicons-react';
+import { ActionList, AnchoredOverlay, FocusKeys } from '@primer/react';
+import { BellIcon, BellSlashIcon, GearIcon, SignOutIcon, SyncIcon } from '@primer/octicons-react';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { logout } from '@/lib/api';
 import { useDesktopNotifications } from '@/lib/useDesktopNotifications';
 import { useMe } from '@/lib/me';
-import { useTheme } from '@/theme/ThemeProvider';
-import './user-menu.css';
-
-const MODES = [
-  ['light', 'Light', SunIcon],
-  ['dark', 'Dark', MoonIcon],
-  ['system', 'System', DeviceDesktopIcon],
-] as const;
 
 interface UserMenuProps {
   onSettingsOpen: () => void;
@@ -27,7 +19,6 @@ interface UserMenuProps {
 // Until /auth/me answers the trigger is a placeholder so the footer does not jump.
 export function UserMenu({ onSettingsOpen, compact, align = 'start' }: UserMenuProps) {
   const { me: user, loading, error, reload } = useMe();
-  const { preference, setPreference } = useTheme();
   const [open, setOpen] = useState(false);
   const { enabled: notify, blocked: notifyBlocked, setEnabled: setNotify } = useDesktopNotifications();
   return (
@@ -70,19 +61,6 @@ export function UserMenu({ onSettingsOpen, compact, align = 'start' }: UserMenuP
           {notify ? 'Notifications on' : 'Desktop notifications'}
           {notifyBlocked && <ActionList.Description variant="block">{notifyBlocked}</ActionList.Description>}
         </ActionList.Item>
-        <ActionList.Divider />
-        <ActionList.Group>
-          <ActionList.GroupHeading as="h2">Theme</ActionList.GroupHeading>
-          <li className="user-menu-theme">
-            <SegmentedControl aria-label="Theme" fullWidth size="small" onChange={i => setPreference(MODES[i][0])}>
-              {MODES.map(([value, label, icon]) => (
-                <SegmentedControl.Button key={value} selected={preference === value} leadingVisual={icon}>
-                  {label}
-                </SegmentedControl.Button>
-              ))}
-            </SegmentedControl>
-          </li>
-        </ActionList.Group>
         <ActionList.Divider />
         <ActionList.Item onSelect={() => { setOpen(false); void logout(); }}>
           <ActionList.LeadingVisual><SignOutIcon /></ActionList.LeadingVisual>

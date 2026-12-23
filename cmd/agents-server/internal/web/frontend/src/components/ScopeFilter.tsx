@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
-import { SegmentedControl } from '@primer/react';
+import { ActionList, ActionMenu } from '@primer/react';
+import { FilterIcon } from '@primer/octicons-react';
 
 // ScopeFilter narrows a scoped entity's list to the caller's own rows; the
 // state exists only on an admin's tab (invariant 61), so a member's panel
@@ -16,12 +17,20 @@ export function useScopeFilter(): ScopeFilterState | null {
 }
 
 export function ScopeFilter() {
-  const f = useScopeFilter();
-  if (!f) return null;
+  const filter = useScopeFilter();
+  if (!filter) return null;
+  const { mine, setMine } = filter;
   return (
-    <SegmentedControl aria-label="Whose rows" size="small" onChange={i => f.setMine(i === 0)}>
-      <SegmentedControl.Button selected={f.mine}>Mine</SegmentedControl.Button>
-      <SegmentedControl.Button selected={!f.mine}>All</SegmentedControl.Button>
-    </SegmentedControl>
+    <ActionMenu>
+      <ActionMenu.Button className="list-owner-filter" size="small" leadingVisual={FilterIcon}>
+        Show: {mine ? 'Mine' : 'All'}
+      </ActionMenu.Button>
+      <ActionMenu.Overlay align="end" width="auto">
+        <ActionList selectionVariant="single" aria-label="Filter by owner">
+          <ActionList.Item selected={mine} onSelect={() => setMine(true)}>Mine</ActionList.Item>
+          <ActionList.Item selected={!mine} onSelect={() => setMine(false)}>All</ActionList.Item>
+        </ActionList>
+      </ActionMenu.Overlay>
+    </ActionMenu>
   );
 }

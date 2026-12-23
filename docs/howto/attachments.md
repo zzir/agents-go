@@ -20,8 +20,9 @@ Two switches gate it, both off by default:
 The bucket must allow **anonymous public reads** — the URLs are stable and
 unsigned by design, so anyone holding a link can read the image
 ([decisions §5.42](../explanation/decisions.md#542-image-attachments-live-in-an-s3-bucket-as-stable-public-urls)).
-The section is one form — Save, Test, Clear — and every non-empty save probes
-the bucket end to end before storing, naming the stage that failed
+**Save** checks the bucket end to end before storing a non-empty configuration
+and identifies the stage that failed. Open the arrow next to **Save** to
+**Test** without saving or **Clear** the configuration after confirmation
 ([invariant 58](../explanation/workbench-invariants.md)).
 
 | Setting | Cloudflare R2 | AWS S3 | MinIO |

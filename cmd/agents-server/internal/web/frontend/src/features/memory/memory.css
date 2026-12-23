@@ -26,7 +26,19 @@
   border: 0;
   border-right: 1px solid var(--borderColor-muted);
 }
-.memory-folders:disabled { opacity: .65; }
+.memory-folders[inert] { opacity: .65; }
+.memory-folders .memory-delete {
+  min-width: var(--control-minTarget-auto);
+  min-height: var(--control-minTarget-auto);
+}
+.memory-folders .memory-delete:hover { color: var(--fgColor-danger); }
+/* Only the hovered row, not its parent folders, reveals a pointer action. */
+@media (hover: hover) and (pointer: fine) {
+  .memory-folders [role="treeitem"]:not(:focus-visible) > div:not(:hover):not(:focus-within) .memory-delete {
+    visibility: hidden;
+  }
+}
+.memory-folders .memory-warning { display: block; }
 .memory-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -34,9 +46,48 @@
   gap: var(--base-size-8);
   margin-bottom: var(--base-size-12);
 }
-.memory-name {
-  flex: 1;
-  font-family: var(--fontStack-monospace);
+.memory-toolbar > bdi { font-weight: var(--base-text-weight-semibold); }
+.memory-detail:has(> .memory-file-header) { padding: 0; }
+.memory-file-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-8) var(--base-size-16);
+  background: var(--bgColor-muted);
+  border-bottom: 1px solid var(--borderColor-muted);
+}
+.memory-file-header .memory-back { display: none; }
+.memory-path .memory-path-root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  vertical-align: bottom;
+}
+.memory-path-dir {
+  color: var(--fgColor-muted);
+  font-weight: var(--base-text-weight-normal);
+}
+.memory-file-size {
+  margin-inline-start: var(--base-size-8);
+  white-space: nowrap;
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
+  color: var(--fgColor-muted);
+}
+.memory-document { padding: var(--base-size-16); }
+.memory-file-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
 }
 .memory-source, .memory-targets {
   font-family: var(--fontStack-monospace);
@@ -49,7 +100,6 @@
   overflow: auto;
 }
 .memory-tree ul { list-style: none; padding: 0; margin: 0; }
-.memory-children { margin-left: var(--base-size-12); }
 .memory-row, .memory-node, .memory-remove {
   display: flex;
   align-items: center;
@@ -77,25 +127,17 @@
   overflow-wrap: anywhere;
 }
 .memory-node svg, .memory-remove svg { flex-shrink: 0; color: var(--fgColor-muted); }
-.memory-node[aria-expanded="true"] > svg:first-child, details[open] > summary.memory-node > svg:first-child {
+.memory-node[aria-expanded="true"] > svg:first-child {
   transform: rotate(90deg);
 }
-.memory-root {
-  width: 100%;
-  font-weight: var(--base-text-weight-medium);
-  list-style: none;
-}
-.memory-root::-webkit-details-marker { display: none; }
-.memory-root[aria-expanded="true"] { color: var(--fgColor-accent); }
 .memory-node:hover:not(:disabled), .memory-remove:hover:not(:disabled) { background: var(--bgColor-muted); }
 .memory-node[aria-current="true"] { background: var(--bgColor-accent-muted); }
 .memory-remove:hover:not(:disabled) svg { color: var(--fgColor-danger); }
-.memory-caption, .memory-tree .memory-node span, .memory-warning {
+.memory-tree .memory-node span, .memory-warning {
   color: var(--fgColor-muted);
   font-size: var(--base-text-size-xs);
 }
-.memory-caption, .memory-warning { margin: var(--base-size-4) var(--base-size-8); }
-.memory-warning { color: var(--fgColor-attention); }
+.memory-warning { color: var(--fgColor-attention); margin: var(--base-size-4) var(--base-size-8); }
 .memory-tree .memory-node span { flex-shrink: 0; }
 @media (max-width: 767px) {
   .memory-layout { grid-template-columns: minmax(0, 1fr); }
@@ -108,5 +150,8 @@
   }
   .memory-layout[data-open="false"] > * { flex: none; }
   .memory-layout[data-open="false"] .memory-detail { border-top: 1px solid var(--borderColor-muted); }
+  .memory-file-header .memory-back { display: flex; justify-self: start; margin-inline-start: calc(-1 * var(--base-size-8)); }
+  .memory-file-actions { grid-area: 1 / 2; }
+  .memory-path { grid-column: 1 / -1; }
   .memory-node, .memory-remove { min-height: 40px; }
 }

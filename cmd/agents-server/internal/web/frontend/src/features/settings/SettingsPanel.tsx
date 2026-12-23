@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
-import { Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
+import { ActionList, Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
 import { SecretInput } from '@/components/SecretInput';
+import { SplitButton } from '@/components/SplitButton';
 import { ToggleRow } from '@/components/ToggleRow';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -338,6 +339,7 @@ const STORAGE_FIELDS: Record<string, string> = {
 };
 
 interface StorageProps {
+  disabled: boolean;
   defs: SettingDef[];
   getValue: (key: string) => string;
   onSaved: () => void;
@@ -345,7 +347,7 @@ interface StorageProps {
 
 // The server withholds the storage keys from members. Ask for the capability
 // itself, including after a save, instead of inferring it from the fields.
-function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps & { disabled: boolean }) {
+function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps) {
   const readOnly = useReadOnly();
   const { data, error, reload } = useApi(() => api.attachments.config() as Promise<AttachmentConfig>);
   const status = error ? 'Status unavailable' : !data ? 'Checking…' :
@@ -361,17 +363,20 @@ function StorageGroup({ defs, getValue, onSaved, disabled }: StorageProps & { di
         </div>
       ) : (
         <fieldset className="readonly-form" disabled={disabled}>
-          <StorageForm defs={defs} getValue={getValue} onSaved={() => { onSaved(); void reload(); }} />
+          <StorageForm defs={defs} getValue={getValue} disabled={disabled} onSaved={() => { onSaved(); void reload(); }} />
         </fieldset>
       )}
     </SettingsGroup>
   );
 }
 
-function StorageForm({ defs, getValue, onSaved }: StorageProps) {
+const storageProgress = { save: 'Saving…', test: 'Testing…', clear: 'Clearing…' };
+
+function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
   const confirm = useConfirm();
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
+  const [busy, setBusy] = useState<keyof typeof storageProgress | null>(null);
+  const actionsDisabled = disabled || busy !== null;
   const stored = defs.map(d => getValue(d.key)).join('\u0000');
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -394,7 +399,7 @@ function StorageForm({ defs, getValue, onSaved }: StorageProps) {
     return out;
   };
 
-  const run = async (kind: 'save' | 'test' | 'clear') => {
+  const run = async (kind: keyof typeof storageProgress) => {
     setBusy(kind);
     try {
       if (kind === 'test') {
@@ -438,16 +443,13 @@ function StorageForm({ defs, getValue, onSaved }: StorageProps) {
           <SettingInput def={def} draft={draft[def.key] ?? ''} setDraft={v => setDraft(prev => ({ ...prev, [def.key]: v }))} />
         </FormControl>
       ))}
-      <Stack direction="horizontal" gap="condensed" align="center">
-        <Button variant="primary" size="small" onClick={() => run('save')} disabled={busy !== null}>
-          {busy === 'save' ? 'Saving…' : 'Save'}
-        </Button>
-        <Button size="small" onClick={() => run('test')} disabled={busy !== null}>
-          {busy === 'test' ? 'Testing…' : 'Test'}
-        </Button>
-        <Button variant="danger" size="small" onClick={clear} disabled={busy !== null}>
-          {busy === 'clear' ? 'Clearing…' : 'Clear'}
-        </Button>
+      <Stack direction="horizontal" justify="end">
+        <SplitButton label={busy ? storageProgress[busy] : 'Save'}
+          onClick={() => run('save')} menuLabel="More image upload actions" disabled={actionsDisabled}>
+          <ActionList.Item disabled={actionsDisabled} onSelect={() => run('test')}>Test</ActionList.Item>
+          <ActionList.Divider />
+          <ActionList.Item variant="danger" disabled={actionsDisabled} onSelect={clear}>Clear</ActionList.Item>
+        </SplitButton>
       </Stack>
     </Stack>
     </UnsavedForm>

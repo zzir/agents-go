@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActionList, Button, TextInput, Textarea, Label, Stack, useConfirm } from '@primer/react';
+import { ActionList, Button, FormControl, TextInput, Textarea, Label, Stack, useConfirm } from '@primer/react';
+import { RepoIcon } from '@primer/octicons-react';
 import { RowMenu } from '@/components/ListTable';
 import { FormActions } from '@/components/FormActions';
 import { CrudPanel, ScopeBadge } from '@/components/CrudPanel';
@@ -57,8 +58,10 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
 }) {
   const [content, setContent] = useState(initial ?? NEW_SKILL_TEMPLATE);
   const fields = (
-    <Stack gap="condensed" className="settings-editor-fields">
+    <div className="settings-editor-fields">
       <Textarea
+        aria-label="SKILL.md"
+        autoFocus={initial === undefined}
         value={content}
         onChange={e => setContent(e.target.value)}
         rows={40}
@@ -66,7 +69,7 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
         resize="vertical"
         className="skill-editor"
       />
-    </Stack>
+    </div>
   );
   return (
     <>
@@ -181,18 +184,22 @@ export function SkillsPanel() {
 
   const closeImport = () => { setImporting(false); setImportUrl(''); };
   const form = importing ? (
-    <Stack gap="normal" direction="horizontal" align="center">
-      <TextInput block
-        placeholder="https://github.com/owner/repo — or a raw SKILL.md URL"
-        value={importUrl}
-        onChange={e => setImportUrl(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') void handleImport(); }}
-        autoFocus
-      />
-      <Button variant="primary" size="small" disabled={busy || !importUrl.trim()} onClick={handleImport}>
-        {busy ? 'Importing…' : 'Import'}
-      </Button>
-      <Button size="small" onClick={closeImport}>Cancel</Button>
+    <Stack gap="normal">
+      <FormControl required>
+        <FormControl.Label>Source URL</FormControl.Label>
+        <TextInput block autoFocus inputMode="url" placeholder="https://github.com/owner/repo"
+          value={importUrl}
+          onChange={e => setImportUrl(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleImport(); }}
+        />
+        <FormControl.Caption>Enter a public GitHub repository URL or a direct link to a raw SKILL.md file.</FormControl.Caption>
+      </FormControl>
+      <Stack direction="horizontal" justify="end" gap="condensed">
+        <Button onClick={closeImport}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !importUrl.trim()} onClick={handleImport}>
+          {busy ? 'Importing…' : 'Import'}
+        </Button>
+      </Stack>
     </Stack>
   ) : adding ? (
     <SkillEditor saving={saving} onSave={content => save({ content })} onCancel={cancel} />
@@ -203,17 +210,24 @@ export function SkillsPanel() {
       onDelete={canDeleteRow(isAdmin, me?.id, editing) ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : undefined} />
   ) : null;
 
+  const readOnly = !!editing && !skillEditable(editing);
+  const title = importing ? 'Import from GitHub' : adding ? 'New skill' : readOnly ? 'Skill details' : editing ? 'Edit skill' : 'Skills';
   return (
-    // The form is a disabled view exactly when the opened row is not the
-    // caller's to edit (canEditRow); creating and importing are every member's.
-    <ReadOnlyContext value={!!editing && !skillEditable(editing)}>
-      <CrudPanel title="Skills" onAdd={startAdd} onCancel={importing ? closeImport : cancel} form={form}
+    <ReadOnlyContext value={readOnly}>
+      <CrudPanel title={title} onAdd={startAdd} onCancel={importing ? closeImport : cancel} form={form}
         loading={loading} error={error} onRetry={reload} isEmpty={grouped.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search skills' }}
-        actions={<Button onClick={() => setImporting(true)} size="small">Import</Button>}
+        addMenu={(
+          <ActionList.Item onSelect={() => setImporting(true)}>
+            <ActionList.LeadingVisual><RepoIcon /></ActionList.LeadingVisual>
+            Import from GitHub…
+          </ActionList.Item>
+        )}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
-        {...listEmpty({ noun: 'skills', total: skills.length, query, mine: !!scopeFilter?.mine, hint: 'A skill is a SKILL.md an agent reads on demand.', addHint: '+ Add writes one here; Import brings a GitHub repository’s.' })}>
+        {...listEmpty({ noun: 'skills', total: skills.length, query, mine: !!scopeFilter?.mine,
+          hint: 'A skill is a SKILL.md file an agent reads on demand.',
+          addHint: 'Select + Add to write one or open its menu to import from GitHub.' })}>
         {grouped.map(group => {
           // Sync re-imports the whole group, so it is offered only when every
           // row is the caller's; publishing is the admin's, unpublishing theirs

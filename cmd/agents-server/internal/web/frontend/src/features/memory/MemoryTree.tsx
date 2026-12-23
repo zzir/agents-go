@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { useConfirm } from '@primer/react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Label, TreeView, useConfirm } from '@primer/react';
 import { ChevronRightIcon, FileDirectoryIcon, FileIcon, TrashIcon } from '@primer/octicons-react';
 import { api, type ApiSchemas, type MemoryScopeRef } from '@/lib/api';
 import { toast } from '@/lib/toast';
@@ -14,21 +14,25 @@ export function formatBytes(bytes: number) {
 
 export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDeleted: (keys: string[]) => void) {
   const confirm = useConfirm();
+  const busy = useRef(false);
   return async (path: string) => {
+    // TreeView's action shortcut also bubbles to the parent folders.
+    if (busy.current) return;
     const directory = path.endsWith('/');
     const clear = path === '/' && scope.scope_kind === 'chat';
     const targets = clear ? files : files.filter(f => directory ? f.key.startsWith(path) : f.key === path);
     if (!targets.length) return;
-    if (!await confirm({
-      title: clear ? 'Clear memory for this Slack location?' : directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
-      content: <div>This permanently removes the following from {scope.scope_kind} memory.
-        {clear && ' This affects every thread in the location. Conversation history stays intact.'}
-        <pre className="memory-targets">{targets.map(f => f.key).join('\n')}</pre>
-      </div>,
-      confirmButtonContent: 'Delete',
-      confirmButtonType: 'danger',
-    })) return;
+    busy.current = true;
     try {
+      if (!await confirm({
+        title: clear ? 'Clear memory for this Slack location?' : directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
+        content: <div>This permanently removes the following from {scope.scope_kind} memory.
+          {clear && ' This affects every thread in the location. Conversation history stays intact.'}
+          <pre className="memory-targets">{targets.map(f => f.key).join('\n')}</pre>
+        </div>,
+        confirmButtonContent: 'Delete',
+        confirmButtonType: 'danger',
+      })) return;
       if (directory) {
         await api.memories.deleteDirectory(scope, path, targets.map(({ key, version }) => ({ key, version })));
       } else {
@@ -37,6 +41,8 @@ export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDe
       onDeleted(targets.map(t => t.key));
     } catch (e) {
       toast.error((e as Error).message + ' Refresh the file list and try again.');
+    } finally {
+      busy.current = false;
     }
   };
 }
@@ -46,8 +52,6 @@ interface MemoryTreeProps {
   selected?: string;
   onOpen: (file: MemoryFile) => void;
   onDelete?: (path: string) => void;
-  session?: boolean;
-  children?: ReactNode;
 }
 
 interface Folder {
@@ -68,16 +72,56 @@ function buildTree(files: MemoryFile[]) {
   return root;
 }
 
-// A directory keeps its trailing slash. An old file called "a" and the
-// folder "a/" must remain separately reachable, including for deletion.
-export function MemoryTree({ files, selected, onOpen, onDelete, session, children }: MemoryTreeProps) {
+// Preserve the slash so an old file "a" and the folder "a/" remain distinct.
+export function MemoryFileItems({ files, selected, onOpen, onDelete }: MemoryTreeProps) {
+  const actions = (path: string) => onDelete && [{
+    label: `Delete memory ${path}`, icon: TrashIcon, className: 'memory-delete',
+    onClick: () => onDelete(path),
+  }];
+  const render = (folder: Folder, prefix: string): ReactNode => {
+    const row = (file: MemoryFile) => {
+      const name = file.key.slice(prefix.length);
+      const title = `${file.key} · ${formatBytes(file.bytes)}` + (file.written_by === 'model' ? ' · Written by the model' : '');
+      return (
+        <TreeView.Item key={file.id} id={`memory-file-${file.id}`} aria-label={file.key} title={title}
+          current={file.id === selected} onSelect={() => onOpen(file)} secondaryActions={actions(file.key)}>
+          <TreeView.LeadingVisual><FileIcon /></TreeView.LeadingVisual>
+          <bdi>{name}</bdi>
+          {folder.directories.has(name) && <span className="memory-warning">A folder has this name. Rename the file to resolve the conflict.</span>}
+          {file.key === INDEX && <TreeView.TrailingVisual label="Index"><Label>Index</Label></TreeView.TrailingVisual>}
+        </TreeView.Item>
+      );
+    };
+    return (
+      <>
+        {folder.files.filter(f => f.key === INDEX).map(row)}
+        {[...folder.directories].map(([name, sub]) => {
+          const path = prefix + name + '/';
+          return (
+            <TreeView.Item key={path} id={`memory-dir-${encodeURIComponent(path)}`} aria-label={path}
+              defaultExpanded secondaryActions={actions(path)}>
+              <TreeView.LeadingVisual><TreeView.DirectoryIcon /></TreeView.LeadingVisual>
+              <bdi>{name}</bdi>
+              <TreeView.SubTree>{render(sub, path)}</TreeView.SubTree>
+            </TreeView.Item>
+          );
+        })}
+        {folder.files.filter(f => f.key !== INDEX).map(row)}
+      </>
+    );
+  };
+  return render(buildTree(files), '');
+}
+
+// Session files expand in place, with the open document directly below its row.
+export function SessionMemoryTree({ files, selected, onOpen, onDelete, children }: MemoryTreeProps & { children?: ReactNode }) {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const toggle = (path: string) => setFolded(old => {
     const next = new Set(old);
     if (!next.delete(path)) next.add(path);
     return next;
   });
-  const remove = (path: string) => onDelete && !(session && path === 'approved-plan.md') && (
+  const remove = (path: string) => onDelete && path !== 'approved-plan.md' && (
     <button type="button" className="memory-remove" aria-label={`Delete memory ${path}`} title={`Delete ${path}`} onClick={() => onDelete(path)}>
       <TrashIcon size={14} />
     </button>
@@ -93,7 +137,6 @@ export function MemoryTree({ files, selected, onOpen, onDelete, session, childre
             <button type="button" className="memory-node" title={file.key + (file.written_by === 'model' ? ' · Written by the model' : '')} aria-label={file.key} aria-current={file.id === selected || undefined} onClick={() => onOpen(file)}>
               <FileIcon size={14} />
               <bdi>{label}</bdi>
-              {!session && file.key === INDEX && <span title="Sent in full with every request">Index</span>}
               <span>{formatBytes(file.bytes)}</span>
             </button>
             {remove(file.key)}

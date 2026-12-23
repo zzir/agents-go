@@ -8,14 +8,13 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from './SettingsPanel';
 
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    ...(await import('@/components/splitButtonTestStub')).splitButtonStub,
     PageHeader: Object.assign(Box, { TitleArea: Box, Title: Box, Description: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
     Stack: Box, Flash: Box, Label: Box,
-    Button: ({ children, disabled, onClick }: ComponentProps<'button'>) =>
-      <button disabled={disabled} onClick={onClick}>{children}</button>,
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
     TextInput: ({ type, value, onChange }: ComponentProps<'input'>) => <input type={type} value={value} onChange={onChange} />,
     ToggleSwitch: ({ onClick, checked }: ComponentProps<'button'> & { checked: boolean }) =>
@@ -153,6 +152,10 @@ describe('Site settings', () => {
     const storage = sections()[3];
     await click(storage.querySelector('summary')!);
     const button = (text: string) => [...storage.querySelectorAll('button')].find(b => b.textContent === text)!;
+    expect(button('Save').closest('[role=menu]')).toBeNull();
+    expect(button('Test').closest('[role=menu]')).not.toBeNull();
+    expect(button('Clear').closest('[role=menu]')).not.toBeNull();
+    expect(button('Clear').dataset.variant).toBe('danger');
     await click(storage.querySelector('[role=switch]')!);
     const payload = { bucket: 'images', secret_access_key: '********', path_style: true };
     await click(button('Test'));
@@ -165,5 +168,24 @@ describe('Site settings', () => {
     await click(button('Clear'));
     expect(save).toHaveBeenLastCalledWith({});
     expect(storage.querySelector('summary')!.textContent).toContain('Not configured');
+  });
+
+  it('disables both halves of the upload button while testing the bucket', async () => {
+    let finish!: () => void;
+    vi.spyOn(api.attachments, 'storageTest').mockReturnValue(new Promise(resolve => {
+      finish = () => resolve({});
+    }));
+    await mount(false);
+    const storage = sections()[3];
+    await click(storage.querySelector('summary')!);
+    const button = (text: string) => [...storage.querySelectorAll('button')].find(b => b.textContent === text)!;
+    const arrow = storage.querySelector<HTMLButtonElement>('[aria-label="More image upload actions"]')!;
+    await click(button('Test'));
+    expect(button('Testing…').disabled).toBe(true);
+    expect(arrow.disabled).toBe(true);
+    expect(button('Clear').disabled).toBe(true);
+    await act(async () => finish());
+    expect(button('Save').disabled).toBe(false);
+    expect(arrow.disabled).toBe(false);
   });
 });
