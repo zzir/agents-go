@@ -156,8 +156,13 @@ func (s *PendingApprovalStore) Claim(ctx context.Context, p *PendingApproval) er
 }
 
 func claimPending(ctx context.Context, db bun.IDB, p *PendingApproval) error {
-	res, err := db.NewDelete().Model((*PendingApproval)(nil)).
-		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt).Exec(ctx)
+	q := db.NewDelete().Model((*PendingApproval)(nil)).
+		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt)
+	// An upsert keeps created_at but replaces the calls and their approval ID.
+	if len(p.ToolCalls) != 0 {
+		q = q.Where("tool_calls = ?", string(p.ToolCalls))
+	}
+	res, err := q.Exec(ctx)
 	if err != nil {
 		return err
 	}

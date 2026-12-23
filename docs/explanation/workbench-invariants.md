@@ -731,3 +731,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      Send and stop require a direct creation edge, matching generation,
      agent and workspace. Orders reserve the session before consumption
      and confer no standing command grants (§5.130).
+123. **Approve all covers only the calls shown.** Require the session's
+     own run, one approval version and the exact eligible call IDs. Check
+     the restored interruptions and claim the same persisted calls. A
+     late reply may update only cards from that pause (§5.133).

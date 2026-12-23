@@ -32,6 +32,7 @@ import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
+import { patchApprovalBatch } from '@/lib/approvalBatch';
 import { syncTaskCard } from '@/lib/streamReducer';
 import { adoptNewSessionPrefs, clearSessionPrefs } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
@@ -658,17 +659,21 @@ function App() {
 
   // One decision for a whole pause: the cards show approved at once; a
   // refusal puts them back, since the pause is still there to answer.
-  const handleApproveAll = useCallback(async (toolCallIds: string[]) => {
-    const sid = activeSessionRef.current;
-    if (!sid) return;
-    for (const id of toolCallIds) updateToolCall(id, { status: 'approved' });
+  const handleApproveAll = useCallback<ChatViewActions['onApproveAll']>(async (sid, batch) => {
+    if (imKind || sid !== activeSessionRef.current) return;
+    const mark = (status: 'approved' | null) => updateSS(sid, s => {
+      const messages = patchApprovalBatch(s.messages, batch, status);
+      return messages === s.messages ? s : { ...s, messages };
+    });
+    mark('approved');
     try {
-      await api.sessions.approveAll(sid);
+      await api.sessions.approveAll(sid, batch);
     } catch (e) {
-      for (const id of toolCallIds) updateToolCall(id, { status: null });
-      toast.error((e as Error).message || 'Could not approve the pending calls');
+      mark(null);
+      const err = e as Error & { status?: number };
+      toast.error(err.status === 409 ? 'Approval changed — refresh and review the pending calls' : err.message || 'Could not approve the pending calls');
     }
-  }, [updateToolCall]);
+  }, [imKind, updateSS]);
 
   const handleReject = useCallback((toolCallId: string, reason?: string, decision?: IMDecision) => {
     if (!wsRef.current) return;

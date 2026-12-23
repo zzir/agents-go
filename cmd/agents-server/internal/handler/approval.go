@@ -152,6 +152,13 @@ func (h *ApprovalHandler) Reject(c *gin.Context) error {
 	return h.resolve(c, false, bridge.ApprovalOnce, req.Reason)
 }
 
+// ApproveAllRequest identifies the exact pause and eligible calls the user reviewed.
+type ApproveAllRequest struct {
+	RunID       string   `json:"run_id" binding:"required"`
+	ApprovalID  string   `json:"approval_id" binding:"required"`
+	ToolCallIDs []string `json:"tool_call_ids" binding:"required,min=1,unique,dive,required"`
+}
+
 // approveAllResp names the resumed run and how many calls were approved.
 type approveAllResp struct {
 	RunID string `json:"run_id"`
@@ -162,22 +169,31 @@ type approveAllResp struct {
 
 // ApproveAll approves every call of the session's own pause at once.
 //
-//	@Summary		Approve every pending call of the session's pause
-//	@Description	Approves, once each, every tool call the session's own run is paused on — a plan, a workflow save and a memory proposal excepted, which stay for a decision each — and resumes the run once. Background tasks' pauses are not covered: they are answered on the task. 404 when the session has no pause of its own, 400 when every call of it is one confirmed one by one, 409 while the run is live.
+//	@Summary		Approve all eligible calls of the displayed pause
+//	@Description	Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Plans, workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
 //	@Tags			approvals
+//	@Accept			json
 //	@Produce		json
-//	@Param			id	path		string	true	"Session ID"
-//	@Success		202	{object}	approveAllResp
-//	@Failure		400	{object}	ErrorResponse	"nothing approve-all may take"
-//	@Failure		404	{object}	ErrorResponse
-//	@Failure		409	{object}	ErrorResponse	"session already has an active run"
-//	@Failure		500	{object}	ErrorResponse
+//	@Param			id		path		string				true	"Session ID"
+//	@Param			body	body		ApproveAllRequest	true	"Displayed pause and unique eligible tool call IDs"
+//	@Success		202		{object}	approveAllResp
+//	@Failure		400		{object}	ErrorResponse	"invalid request or no eligible calls"
+//	@Failure		404		{object}	ErrorResponse
+//	@Failure		409		{object}	ErrorResponse	"pause or call set changed, run active, or batch unavailable"
+//	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/approvals/approve-all [post]
 func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 	server.SetAuditDetail(c, "approve-all")
-	runID, n, err := h.runner.ApproveAll(c.Request.Context(), c.Param("id"), nil)
+	var req ApproveAllRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return badRequest("run_id, approval_id and a non-empty list of unique tool_call_ids are required")
+	}
+	runID, n, err := h.runner.ApproveAll(c.Request.Context(), c.Param("id"), bridge.ApprovalBatch(req), nil)
 	if err != nil {
+		if errors.Is(err, bridge.ErrApprovalChanged) {
+			return conflict(err.Error())
+		}
 		if errors.Is(err, bridge.ErrNothingToApproveAll) {
 			return badRequest(err.Error())
 		}

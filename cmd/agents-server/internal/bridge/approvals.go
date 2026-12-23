@@ -265,10 +265,52 @@ var perCallApprovals = map[string]bool{
 // person confirms one by one.
 var ErrNothingToApproveAll = errors.New("every call of this pause is confirmed one by one")
 
-// ApproveAll approves, once each, every call of the session's own pause except
-// the perCallApprovals, and resumes the run once; n is how many it approved.
-// A session with no pause of its own is ErrNotFound.
-func (r *Runner) ApproveAll(ctx context.Context, sessionID string, onDone func(*RunOutcome)) (runID string, n int, err error) {
+// ErrApprovalChanged asks the caller to review the current pause before retrying.
+var ErrApprovalChanged = errors.New("the pending calls changed, refresh and review them before approving")
+
+// ApprovalBatch identifies one displayed pause, including all eligible calls.
+type ApprovalBatch struct {
+	RunID       string
+	ApprovalID  string
+	ToolCallIDs []string
+}
+
+func (batch ApprovalBatch) match(pending *store.PendingApproval) (map[string]string, error) {
+	calls := pending.ParsedToolCalls()
+	if batch.RunID != pending.RunID || batch.ApprovalID == "" || len(calls) == 0 {
+		return nil, ErrApprovalChanged
+	}
+	eligible := make(map[string]string, len(calls))
+	for _, call := range calls {
+		if call.ApprovalID != batch.ApprovalID || call.ToolCallID == "" || call.ToolName == "" {
+			return nil, ErrApprovalChanged
+		}
+		if !perCallApprovals[call.ToolName] {
+			if _, exists := eligible[call.ToolCallID]; exists {
+				return nil, ErrApprovalChanged
+			}
+			eligible[call.ToolCallID] = call.ToolName
+		}
+	}
+	if len(eligible) == 0 {
+		return eligible, nil // resolvePending checks IM and task restrictions first.
+	}
+
+	if len(batch.ToolCallIDs) != len(eligible) {
+		return nil, ErrApprovalChanged
+	}
+	seen := make(map[string]bool, len(eligible))
+	for _, id := range batch.ToolCallIDs {
+		if id == "" || seen[id] || eligible[id] == "" {
+			return nil, ErrApprovalChanged
+		}
+		seen[id] = true
+	}
+	return eligible, nil
+}
+
+// ApproveAll resumes once only if the displayed batch still matches the pause.
+func (r *Runner) ApproveAll(ctx context.Context, sessionID string, batch ApprovalBatch, onDone func(*RunOutcome)) (runID string, n int, err error) {
 	rows, err := r.Deps.PendingApprovals.ListBySession(ctx, sessionID)
 	if err != nil {
 		return "", 0, err
@@ -283,17 +325,33 @@ func (r *Runner) ApproveAll(ctx context.Context, sessionID string, onDone func(*
 	if pending == nil {
 		return "", 0, fmt.Errorf("session %s has no pause of its own: %w", sessionID, store.ErrNotFound)
 	}
+	eligible, err := batch.match(pending)
+	if err != nil {
+		return "", 0, err
+	}
 	d := approvalDecision{batch: true, apply: func(state *agents.RunState) error {
+		// The SDK executes the restored interruptions, not their UI projection.
+		var items []*agents.ToolApprovalItem
 		for _, item := range state.Interruptions {
 			if perCallApprovals[item.ToolName] {
 				continue
 			}
-			state.Approve(item, false)
-			n++
+			if name, ok := eligible[item.CallID]; !ok || name != item.ToolName {
+				return ErrApprovalChanged
+			}
+			delete(eligible, item.CallID)
+			items = append(items, item)
 		}
-		if n == 0 {
+		if len(eligible) != 0 {
+			return ErrApprovalChanged
+		}
+		if len(items) == 0 {
 			return ErrNothingToApproveAll
 		}
+		for _, item := range items {
+			state.Approve(item, false)
+		}
+		n = len(items)
 		return nil
 	}}
 	runID, err = r.resolvePending(ctx, pending, d, onDone)
@@ -336,6 +394,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	if err != nil {
 		// A task run must not be rebuilt as a chat run: refuse.
 		return "", err
+	}
+	if d.batch && taskMeta != nil {
+		return "", ErrApprovalChanged
 	}
 	// The rebuild carries the owner's role like the original build did.
 	sess, err := r.Deps.Sessions.Get(ctx, pending.SessionID)

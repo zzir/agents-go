@@ -5497,8 +5497,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve every pending call of the session's pause
-         * @description Approves, once each, every tool call the session's own run is paused on — a plan, a workflow save and a memory proposal excepted, which stay for a decision each — and resumes the run once. Background tasks' pauses are not covered: they are answered on the task. 404 when the session has no pause of its own, 400 when every call of it is one confirmed one by one, 409 while the run is live.
+         * Approve all eligible calls of the displayed pause
+         * @description Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Plans, workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
          */
         post: {
             parameters: {
@@ -5510,7 +5510,12 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            /** @description Displayed pause and unique eligible tool call IDs */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.ApproveAllRequest"];
+                };
+            };
             responses: {
                 /** @description Accepted */
                 202: {
@@ -5521,7 +5526,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.approveAllResp"];
                     };
                 };
-                /** @description nothing approve-all may take */
+                /** @description invalid request or no eligible calls */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5539,7 +5544,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
-                /** @description session already has an active run */
+                /** @description pause or call set changed, run active, or batch unavailable */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9478,6 +9483,11 @@ export interface components {
             mode?: string;
             name?: string;
             stages?: string[];
+        };
+        "handler.ApproveAllRequest": {
+            approval_id: string;
+            run_id: string;
+            tool_call_ids: string[];
         };
         "handler.CompactResponse": {
             after_items?: number;

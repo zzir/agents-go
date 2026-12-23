@@ -492,6 +492,23 @@ components:
           type: array
           uniqueItems: false
       type: object
+    handler.ApproveAllRequest:
+      properties:
+        approval_id:
+          type: string
+        run_id:
+          type: string
+        tool_call_ids:
+          items:
+            type: string
+          minItems: 1
+          type: array
+          uniqueItems: true
+      required:
+      - approval_id
+      - run_id
+      - tool_call_ids
+      type: object
     handler.CompactResponse:
       properties:
         after_items:
@@ -6829,12 +6846,11 @@ paths:
       - approvals
   /sessions/{id}/approvals/approve-all:
     post:
-      description: 'Approves, once each, every tool call the session''s own run is
-        paused on — a plan, a workflow save and a memory proposal excepted, which
-        stay for a decision each — and resumes the run once. Background tasks'' pauses
-        are not covered: they are answered on the task. 404 when the session has no
-        pause of its own, 400 when every call of it is one confirmed one by one, 409
-        while the run is live.'
+      description: Pass the run ID, approval ID and complete set of eligible call
+        IDs from one pause. Order is immaterial. Plans, workflow saves and memory
+        proposals require individual decisions. The session's own run resumes once.
+        Background tasks and IM sessions require individual decisions. Refresh and
+        review the current pause after a conflict.
       parameters:
       - description: Session ID
         in: path
@@ -6842,6 +6858,15 @@ paths:
         required: true
         schema:
           type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.ApproveAllRequest'
+              description: Displayed pause and unique eligible tool call IDs
+              summary: body
+        description: Displayed pause and unique eligible tool call IDs
+        required: true
       responses:
         "202":
           content:
@@ -6854,7 +6879,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: nothing approve-all may take
+          description: invalid request or no eligible calls
         "404":
           content:
             application/json:
@@ -6866,7 +6891,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: session already has an active run
+          description: pause or call set changed, run active, or batch unavailable
         "500":
           content:
             application/json:
@@ -6875,7 +6900,7 @@ paths:
           description: Internal Server Error
       security:
       - BearerAuth: []
-      summary: Approve every pending call of the session's pause
+      summary: Approve all eligible calls of the displayed pause
       tags:
       - approvals
   /sessions/{id}/branch:

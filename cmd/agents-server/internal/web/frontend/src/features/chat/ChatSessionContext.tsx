@@ -1,5 +1,6 @@
 import { createContext, useContext, useRef, type Context, type ReactNode } from 'react';
 import type { IMDecision } from '@/lib/im';
+import type { ApproveAllRequest } from '@/lib/api';
 import type { Checklist } from '@/lib/checklist';
 import type { RunDiagnostic } from '@/lib/protocol';
 import { backgroundItems, type BackgroundItem } from '@/lib/background';
@@ -33,7 +34,7 @@ export interface ChatSessionState {
 export interface ChatActions {
   approve?: (toolCallId: string, scope?: string, decision?: IMDecision) => void;
   // Approves the given pending calls of one pause at once, resuming once.
-  approveAll?: (toolCallIds: string[]) => void;
+  approveAll?: (sessionId: string, batch: ApproveAllRequest) => void;
   // reason, when given, is what the model reads as the rejected call's output.
   reject?: (toolCallId: string, reason?: string, decision?: IMDecision) => void;
   fork?: (messageId: string) => void;
