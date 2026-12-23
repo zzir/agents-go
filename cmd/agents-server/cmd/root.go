@@ -158,8 +158,11 @@ func serve(cfg *config) error {
 		return err
 	}
 
-	// Restart reconciliation: fail the interrupted first, drain the wake-ups
-	// after the handlers — invariant 32.
+	// Preserve legacy replay keys before the restart drain or any session
+	// deletion. Fail interrupted tasks before paying their debts (invariant 32).
+	if err := st.Triggers.RetireUnboundDeliveries(ctx); err != nil {
+		return fmt.Errorf("retiring unbound trigger deliveries: %w", err)
+	}
 	svc.Runner.FailOrphanedTasks(ctx)
 	if err := svc.IM.Start(bgCtx); err != nil {
 		return fmt.Errorf("reconciling IM: %w", err)
