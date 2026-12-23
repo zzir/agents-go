@@ -320,6 +320,8 @@ timestamps and copy full IDs. The conversation icon opens the matching chat.
 If a finished run still shows as running in **IM**, check the server log
 for `IM outcome pending recovery` and the run ID. Restore database access
 and keep the server running. It retries the local write every minute.
+Stopping the run or letting an approval expire during recovery prevents
+a delayed write from reopening that approval.
 Restarting loses an unsaved answer. The server can recover a saved approval
 or mark the run interrupted. Check external effects before requesting a new run.
 

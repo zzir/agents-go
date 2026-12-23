@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
@@ -150,6 +152,19 @@ func (s *IMStore) SettleSegment(ctx context.Context, expected *IMRun, status, re
 		endPause := r.Status == "paused" && (status == "cancelled" || status == "interrupted" || status == "expired")
 		if r.Status != "running" && !endPause {
 			return nil
+		}
+		if status == "paused" {
+			// A stop or expiry claims the approval before writing the terminal
+			// outcome. Hold the surviving approval through the pause commit.
+			q := tx.NewSelect().Model((*PendingApproval)(nil)).Column("run_id").
+				Where("run_id=? AND session_id=?", r.ID, r.SessionID)
+			err := rowLock(q, "SHARE").Scan(ctx, new(string))
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if endPause {
 			if err := retireApprovals(ctx, tx, r.ID, status); err != nil {

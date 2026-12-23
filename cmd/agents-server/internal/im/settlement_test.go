@@ -182,3 +182,46 @@ func TestIMSettlementRestartWithoutResult(t *testing.T) {
 		t.Fatal("restart published an uncommitted answer", rows, err)
 	}
 }
+
+func TestIMSettlementCannotRestoreClaimedPause(t *testing.T) {
+	for _, status := range []string{"cancelled", "expired"} {
+		t.Run(status, func(t *testing.T) {
+			ctx := t.Context()
+			hook := &failReceiptWrite{}
+			s, a := testDeliveryService(t, testdb.New(t).WithQueryHook(hook))
+			run := beginDM(t, s, a)
+			approvals := s.runner.Deps.PendingApprovals
+			if err := approvals.Save(ctx, &store.PendingApproval{RunID: run.ID, SessionID: run.SessionID, State: "{}", ToolCalls: []byte("[]")}); err != nil {
+				t.Fatal(err)
+			}
+			hook.remaining = 2
+			s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, Interrupted: true})
+			if work := s.unsettled[run.ID]; work == nil || work.status != "paused" {
+				t.Fatal("expected a deferred pause")
+			}
+			pending, err := approvals.Get(ctx, run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := approvals.Claim(ctx, pending); err != nil {
+				t.Fatal(err)
+			}
+			// Let recovery run between the terminal event's read and write.
+			current, err := s.db.GetRun(ctx, run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			end := s.planOutcome(ctx, current, &bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, Cancelled: true, CancelReason: status})
+			s.recoverSettlements(ctx)
+			if err := s.settle(ctx, end); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.db.GetRun(ctx, run.ID); err != nil || got.Status != status || got.Pause != 0 || len(s.unsettled) != 0 {
+				t.Fatalf("claimed pause returned after %s: %+v, %v", status, got, err)
+			}
+			if tick, err := s.db.GetScheduleRun(ctx, run.ScheduleRunID); err != nil || tick.Status != "failed" || tick.Reason != status {
+				t.Fatalf("schedule outcome = %+v, %v", tick, err)
+			}
+		})
+	}
+}

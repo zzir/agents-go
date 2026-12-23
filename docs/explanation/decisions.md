@@ -2778,6 +2778,9 @@ flight can still arrive.
 memory. Retry the local transaction once within the write budget, then
 once per minute while the database is unavailable. Check the installation
 revision, session generation, run status and pause counter under lock.
+A pause also holds a shared lock on its pending approval through commit.
+A stop or expiry claims that row first, so a delayed pause cannot strand
+the thread after the approval is gone.
 Keep a completed result local if its installation changed before commit.
 Only failed writes enter live recovery. A busy thread can legitimately
 run for a long time. A run ID alone can name a later segment after approval.
