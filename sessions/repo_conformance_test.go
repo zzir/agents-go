@@ -1,8 +1,6 @@
 package sessions_test
 
 import (
-	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/zzir/agents-go/agents/session"
@@ -13,14 +11,7 @@ import (
 func TestSQLRepoConformance(t *testing.T) {
 	sessiontest.RepoConformance(t, func(t *testing.T) sessiontest.RepoUnderTest {
 		t.Helper()
-		db, err := sessions.OpenSQLite("file:" + filepath.Join(t.TempDir(), "r.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		if err := sessions.CreateSchema(context.Background(), db); err != nil {
-			t.Fatal(err)
-		}
+		db := sessionTestDB(t)
 		return sessiontest.RepoUnderTest{
 			Repo: sessions.NewRepo(db),
 			Direct: func(id string) (*session.Session, error) {
