@@ -2813,8 +2813,11 @@ same decision. Send only the requester's Slack identity and fixed summary.
 Keep private previews in the workbench. Losing the notification cannot
 block delivery to the requester or prevent an owner decision.
 
-**Cost accepted.** Older clients need a refresh before deciding an IM call.
+**Cost accepted.** Older clients need an update before deciding any
+versioned call. Only unversioned ordinary pauses keep the legacy path.
 The thread can show a stale button until Slack acknowledges its update.
+
+See [Approvals](../reference/protocol.md#approvals--apiv1approvals).
 
 ### 5.129 Publish a scheduled conversation on its first receipt
 
@@ -2903,3 +2906,21 @@ An uncertain share can hold later replies for review. This avoids sending
 both the file and a second copy of its contents.
 
 See [workbench invariants 114 and 117](workbench-invariants.md).
+
+### 5.133 Bind bulk approval to the reviewed pause
+
+**Decision.** Send the run, approval version and complete set of eligible
+call IDs with the decision. Compare them to the pending calls and verify
+the restored interruptions before granting anything. Include the stored
+calls in the claim because an upsert can preserve the creation time.
+
+**Rejected.** Looking up the current pause by session can authorize calls
+the user never saw. Even the run and call IDs can recur on the next pause.
+A version alone would let an incomplete view approve hidden calls.
+
+**Cost accepted.** Older clients must refresh before approving a batch.
+Pauses without a version still allow individual decisions. A stale page
+must fetch the current calls and ask the person to review them again.
+
+See [workbench invariant 123](workbench-invariants.md) and the
+[approval protocol](../reference/protocol.md).

@@ -6,6 +6,7 @@ import type { SessionOrigin } from '@/lib/sessionPages';
 // `npm run gen:api` keeps apiTypes.gen.ts matching it (CI checks that too).
 type S = components['schemas'];
 export type ApiSchemas = S;
+export type ApproveAllRequest = S['handler.ApproveAllRequest'];
 
 const BASE = '/api/v1';
 
@@ -267,7 +268,8 @@ export const api = {
     approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
     // Approves every call of the session's own pause at once (the per-call
     // kinds excepted, see PER_CALL_APPROVALS) and resumes the run once.
-    approveAll: (id: string | number) => request<{ run_id: string; approved: number }>(`/sessions/${id}/approvals/approve-all`, { method: 'POST' }),
+    approveAll: (id: string | number, batch: ApproveAllRequest) =>
+      request<S['handler.approveAllResp']>(`/sessions/${id}/approvals/approve-all`, { method: 'POST', body: JSON.stringify(batch) }),
     // Moves the session's active branch to an entry. Append-only: the
     // abandoned attempt stays recorded and can be switched back to.
     branch: (id: string | number, entryId: string) => request<{ leaf: string; previous_leaf: string }>(`/sessions/${id}/branch`, { method: 'POST', body: JSON.stringify({ entry_id: entryId }) }),

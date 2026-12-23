@@ -176,14 +176,14 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
   const { im } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
-  const decision = useMemo(() => im && toolCall.approvalRunId && toolCall.approval_id
+  const decision = useMemo(() => toolCall.approvalRunId && toolCall.approval_id
     ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
-    : undefined, [im, toolCall.approvalRunId, toolCall.approval_id]);
-  const canDecide = !im || !!decision;
-  const approveOnce = useCallback(() => {
-    if (!im) onApprove?.(tool_call_id, 'once');
-    else if (decision) onApprove?.(tool_call_id, 'once', decision);
-  }, [im, onApprove, decision, tool_call_id]);
+    : undefined, [toolCall.approvalRunId, toolCall.approval_id]);
+  const canDecide = !!decision || (!im && !toolCall.approval_id);
+  const approve = useCallback((scope: 'once' | 'same' | 'all' = 'once') => {
+    if (decision) onApprove?.(tool_call_id, scope, decision);
+    else if (canDecide) onApprove?.(tool_call_id, scope);
+  }, [canDecide, onApprove, decision, tool_call_id]);
   const { retryableByCallId, liveTaskStatusByCallId, liveTaskLabelByCallId, taskLabelById } = useChatTaskLookups();
   // Keyed by this session's call ids, so a card in a foreign transcript simply
   // misses — no live badge, no retry offer.
@@ -278,7 +278,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       if (e.key === 'y' && !blocked) {
         e.preventDefault();
         el.querySelector<HTMLElement>('.disclosure-header')?.focus();
-        approveOnce();
+        approve();
       } else if (e.key === 'n') {
         e.preventDefault();
         rejectRef.current?.ask();
@@ -286,7 +286,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, canDecide, approveOnce, blocked]);
+  }, [pendingApproval, canDecide, approve, blocked]);
   // A card with live output opens itself: a spinner the user has to click to
   // see through defeats the point of streaming it.
 
@@ -411,18 +411,18 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
         <div className="ToolCallCard-approval">
           {blocked ? null : tool_name === 'exec_command' && !im ? (
             <>
-              <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
+              <Button size="small" variant="primary" onClick={() => decide(approve)}>
                 Approve once
               </Button>
-              <Button size="small" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'same'))}>
+              <Button size="small" onClick={() => decide(() => approve('same'))}>
                 Trust this command
               </Button>
-              <Button size="small" onClick={() => decide(() => onApprove && onApprove(tool_call_id, 'all'))}>
+              <Button size="small" onClick={() => decide(() => approve('all'))}>
                 Trust all this session
               </Button>
             </>
           ) : (
-            <Button size="small" variant="primary" onClick={() => decide(approveOnce)}>
+            <Button size="small" variant="primary" onClick={() => decide(approve)}>
               {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}

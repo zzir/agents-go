@@ -21,10 +21,11 @@ import (
 
 // pausedOn writes a pause of the session's run on the given exec_command
 // calls (plus any extra interruptions), as the runner would have.
-func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.AgentConfig, ws *store.Workspace, callIDs []string, extra ...*agents.ToolApprovalItem) string {
+func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.AgentConfig, ws *store.Workspace, callIDs []string, extra ...*agents.ToolApprovalItem) ApprovalBatch {
 	t.Helper()
 	args := `{"cmd":"echo ok","timeout_seconds":0,"workdir":"","session_id":""}`
 	var items []*agents.ToolApprovalItem
+	batch := ApprovalBatch{RunID: store.NewID(), ApprovalID: store.NewID(), ToolCallIDs: callIDs}
 	var calls []store.PendingToolCall
 	for _, id := range callIDs {
 		var raw agents.OutputItem
@@ -32,11 +33,11 @@ func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.Agent
 			t.Fatal(err)
 		}
 		items = append(items, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: "exec_command", CallID: id, Raw: raw})
-		calls = append(calls, store.PendingToolCall{ToolCallID: id, ToolName: "exec_command", Arguments: args})
+		calls = append(calls, store.PendingToolCall{ApprovalID: batch.ApprovalID, ToolCallID: id, ToolName: "exec_command", Arguments: args})
 	}
 	for _, it := range extra {
 		items = append(items, it)
-		calls = append(calls, store.PendingToolCall{ToolCallID: it.CallID, ToolName: it.ToolName, Arguments: "{}"})
+		calls = append(calls, store.PendingToolCall{ApprovalID: batch.ApprovalID, ToolCallID: it.CallID, ToolName: it.ToolName, Arguments: "{}"})
 	}
 	state := &agents.RunState{
 		CurrentAgent:  &agents.Agent{Name: ac.Name},
@@ -49,13 +50,12 @@ func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.Agent
 		t.Fatal(err)
 	}
 	callsJSON, _ := json.Marshal(calls)
-	runID := store.NewID()
 	if err := runner.Deps.PendingApprovals.Save(context.Background(), &store.PendingApproval{
-		RunID: runID, SessionID: sess.ID, AgentConfigID: ac.ID, WorkspaceID: ws.ID, State: string(stateJSON), ToolCalls: callsJSON,
+		RunID: batch.RunID, SessionID: sess.ID, AgentConfigID: ac.ID, WorkspaceID: ws.ID, State: string(stateJSON), ToolCalls: callsJSON,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return runID
+	return batch
 }
 
 // One Approve all on a pause of several calls resumes the run once, with
@@ -65,7 +65,7 @@ func TestApproveAllResumesOnce(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.New(t)
 	var modelCalls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		modelCalls.Add(1)
 		send := sseWriter(w)
 		sseCreated(send)
@@ -82,6 +82,9 @@ func TestApproveAllResumesOnce(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	defer func() { http.DefaultTransport = oldTransport }()
 
 	agentConfigs := store.NewAgentConfigStore(db)
 	sessions := store.NewSessionStore(db)
@@ -111,7 +114,7 @@ func TestApproveAllResumesOnce(t *testing.T) {
 	}
 
 	// No pause: nothing to approve.
-	if _, _, err := runner.ApproveAll(ctx, sess.ID, nil); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := runner.ApproveAll(ctx, sess.ID, ApprovalBatch{}, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("approve-all with no pause: err = %v, want ErrNotFound", err)
 	}
 
@@ -120,25 +123,82 @@ func TestApproveAllResumesOnce(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-plan","name":"`+middleware.PlanToolName+`","arguments":"{\"plan\":\"x\"}"}`), &planRaw); err != nil {
 		t.Fatal(err)
 	}
-	planRun := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: middleware.PlanToolName, CallID: "call-plan", Raw: planRaw})
-	if _, _, err := runner.ApproveAll(ctx, sess.ID, nil); !errors.Is(err, ErrNothingToApproveAll) {
+	plan := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: middleware.PlanToolName, CallID: "call-plan", Raw: planRaw})
+	if _, _, err := runner.ApproveAll(ctx, sess.ID, plan, nil); !errors.Is(err, ErrNothingToApproveAll) {
 		t.Fatalf("approve-all on a plan-only pause: err = %v, want ErrNothingToApproveAll", err)
 	}
 	if rows, _ := runner.Deps.PendingApprovals.ListBySession(ctx, sess.ID); len(rows) != 1 {
 		t.Fatalf("the refused pause was claimed: %d rows left", len(rows))
 	}
-	if err := runner.Deps.PendingApprovals.Delete(ctx, planRun); err != nil {
+	if err := runner.Deps.PendingApprovals.Delete(ctx, plan.RunID); err != nil {
 		t.Fatal(err)
 	}
 
-	// Two commands: both approved, one resume, one model call after it.
-	pausedOn(t, runner, sess, ac, ws, []string{"call-a", "call-b"})
+	// A client can address the child session directly, but still has to
+	// answer its task's calls individually.
+	child := &store.Session{OwnerID: sess.OwnerID, ID: store.NewID(), Name: "task", Hidden: true}
+	if err := sessions.Create(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	taskBatch := pausedOn(t, runner, child, ac, ws, []string{"task-a", "task-b"})
+	task := &store.Task{ID: store.NewID(), RunID: taskBatch.RunID, ParentSessionID: sess.ID, ChildSessionID: child.ID, Status: "input_required"}
+	if err := runner.Deps.Tasks.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runner.ApproveAll(ctx, child.ID, taskBatch, nil); !errors.Is(err, ErrApprovalChanged) {
+		t.Fatalf("task batch: %v, want ErrApprovalChanged", err)
+	}
+	if _, err := runner.Deps.PendingApprovals.Get(ctx, taskBatch.RunID); err != nil {
+		t.Fatalf("missing child approval: %v", err)
+	}
+
+	batch := pausedOn(t, runner, sess, ac, ws, []string{"call-a", "call-b"})
+	// Corrupt the displayed projection only. It cannot authorize the hidden
+	// second command still present in the SDK state.
+	pause, err := runner.Deps.PendingApprovals.Get(ctx, batch.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incomplete := *pause
+	incomplete.ToolCalls, _ = json.Marshal(pause.ParsedToolCalls()[:1])
+	if err := runner.Deps.PendingApprovals.Save(ctx, &incomplete); err != nil {
+		t.Fatal(err)
+	}
+	partial := batch
+	partial.ToolCallIDs = partial.ToolCallIDs[:1]
+	if _, _, err := runner.ApproveAll(ctx, sess.ID, partial, nil); !errors.Is(err, ErrApprovalChanged) {
+		t.Fatalf("hidden command: %v, want ErrApprovalChanged", err)
+	}
+	if err := runner.Deps.PendingApprovals.Save(ctx, pause); err != nil {
+		t.Fatal(err)
+	}
+	for name, stale := range map[string]ApprovalBatch{
+		"different run":                         {store.NewID(), batch.ApprovalID, batch.ToolCallIDs},
+		"same run and call IDs, previous pause": {batch.RunID, store.NewID(), batch.ToolCallIDs},
+		"no version":                            {batch.RunID, "", batch.ToolCallIDs},
+		"partial":                               {batch.RunID, batch.ApprovalID, []string{"call-a"}},
+		"extra":                                 {batch.RunID, batch.ApprovalID, []string{"call-a", "call-b", "call-c"}},
+		"substituted":                           {batch.RunID, batch.ApprovalID, []string{"call-a", "call-c"}},
+		"repeated":                              {batch.RunID, batch.ApprovalID, []string{"call-a", "call-a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := runner.ApproveAll(ctx, sess.ID, stale, nil); !errors.Is(err, ErrApprovalChanged) {
+				t.Fatalf("stale batch: %v, want ErrApprovalChanged", err)
+			}
+			if _, err := runner.Deps.PendingApprovals.Get(ctx, batch.RunID); err != nil || modelCalls.Load() != 0 {
+				t.Fatalf("stale decision disturbed the pending run: %v, model calls %d", err, modelCalls.Load())
+			}
+		})
+	}
+
+	// Order does not matter. Both commands are approved in one resume.
+	batch.ToolCallIDs = []string{"call-b", "call-a"}
 	done := make(chan *RunOutcome, 1)
-	runID, n, err := runner.ApproveAll(ctx, sess.ID, func(res *RunOutcome) { done <- res })
+	runID, n, err := runner.ApproveAll(ctx, sess.ID, batch, func(res *RunOutcome) { done <- res })
 	if err != nil {
 		t.Fatalf("approve-all: %v", err)
 	}
-	if n != 2 || runID == "" {
+	if n != 2 || runID != batch.RunID {
 		t.Fatalf("approve-all approved %d calls on run %q, want 2 on the resumed run", n, runID)
 	}
 	var res *RunOutcome
@@ -157,7 +217,19 @@ func TestApproveAllResumesOnce(t *testing.T) {
 		t.Fatalf("%d pauses left after the resume", len(rows))
 	}
 	// A second approve-all finds nothing: the one claim was the resume's.
-	if _, _, err := runner.ApproveAll(ctx, sess.ID, nil); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := runner.ApproveAll(ctx, sess.ID, batch, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("approve-all after the resume: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestApprovalBatchRejectsAnIDSharedWithAnIndividualDecision(t *testing.T) {
+	batch := ApprovalBatch{RunID: store.NewID(), ApprovalID: store.NewID(), ToolCallIDs: []string{"same"}}
+	calls, _ := json.Marshal([]store.PendingToolCall{
+		{ToolCallID: "same", ApprovalID: batch.ApprovalID, ToolName: "exec_command"},
+		{ToolCallID: "same", ApprovalID: batch.ApprovalID, ToolName: "memory_write"},
+	})
+	p := &store.PendingApproval{RunID: batch.RunID, ToolCalls: calls}
+	if _, err := batch.match(p); !errors.Is(err, ErrApprovalChanged) {
+		t.Fatalf("ambiguous ID: %v, want ErrApprovalChanged", err)
 	}
 }
