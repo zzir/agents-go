@@ -225,6 +225,18 @@ After a restart, review **IM → Agents → Verify** before retrying interrupted
 Run one server per database. A second instance can mistake live sends for
 interrupted deliveries.
 
+**Check pending approvals before a rollback.** A database can have compatible
+tables and still hold pauses the older server cannot read. This build writes
+RunState 1.10 for every new or re-saved tool pause, even with overflow
+recovery disabled. It reads 1.4 through 1.10. A server limited to 1.9
+discards a 1.10 approval when someone tries to resolve it.
+
+Pause new work and finish outstanding approvals with the writing version
+before switching to an older server. If that is impossible, keep the new
+database intact and restore the pre-upgrade backup with its matching binary
+and key. Work since that backup will be absent from the restored database.
+See the [RunState version window](../explanation/decisions.md#518-a-runstate-decodes-across-a-version-window-and-the-window-is-earned).
+
 There is no migration mechanism yet
 ([decisions §5.59](../explanation/decisions.md#559-a-schema-change-recreates-the-database)):
 a release that requires a different shape for an existing table or index

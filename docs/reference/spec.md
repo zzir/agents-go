@@ -690,7 +690,9 @@ Compaction predicts; overflow recovery reacts where the prediction was wrong.
 - **The retry does not spend the turn budget.** The budget counts model calls
   the model made; an overflow is one it never got.
 - **A no-op compaction buys no retry.**
-- **Retries are counted across the run**, not per turn.
+- **Retries are counted across the run, including approval pauses.**
+  A resume applies its `MaxRetries` to the count carried by `RunState`.
+  An absent `overflow_retries` field counts as zero. Negative counts are invalid.
 - **Recovery writes the turn to the session before retrying.** It rebuilds the
   turn's context from the log and throws the in-flight items away, and a steer
   drained at the save point is counted delivered by the next write past its

@@ -753,5 +753,6 @@ func (r *runner) buildPauseState(turn int, resp *ModelResponse, step *singleStep
 		nestedToolStates: mergeNestedStates(carriedNested, step.NestedStates),
 		usagePending:     r.usagePending,
 		toolLoop:         r.toolLoop.carried(),
+		overflowRetries:  r.overflowRetries,
 	}
 }
