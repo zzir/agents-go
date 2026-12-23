@@ -35,7 +35,7 @@ and npm required — the version CI pins):
 
 ```bash
 cd cmd/agents-server
-make build          # npm install + build the SPA, then go build with it embedded
+make build          # Build the SPA, then embed it in the Go binary.
 ./agents-server
 ```
 
