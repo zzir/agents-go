@@ -17,13 +17,21 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r, err := s.db.GetRun(ctx, out.RunID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
+		r, err = s.db.GetRun(ctx, out.RunID)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
 	if err != nil {
-		logging.Ctx(ctx).Error("loading IM outcome", "run_id", out.RunID)
+		// This hook also sees non-IM runs. Never queue text without a verified segment.
+		s.deferSettlement(ctx, settlement{run: &store.IMRun{ID: out.RunID}})
 		return
 	}
+	_ = s.settle(ctx, s.planOutcome(ctx, r, out))
+}
+
+func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.RunOutcome) settlement {
 	status, kind, text := "completed", "reply", out.FinalText
 	switch {
 	case out.Interrupted:
@@ -58,6 +66,7 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 		// Scheduled checks, including their approvals, stay private until a result is ready.
 		posts = nil
 	case r.Destination == "thread" && status == "paused":
+		var err error
 		posts, err = s.approvalPosts(ctx, r)
 		if err != nil {
 			logging.Ctx(ctx).Warn("IM approval notice unavailable", "run_id", r.ID)
@@ -66,11 +75,7 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 	case r.Destination != "local":
 		posts = s.replyPosts(ctx, r, kind, text)
 	}
-	if err := s.db.Settle(ctx, r.ID, status, text, posts); err != nil {
-		logging.Ctx(ctx).Error("IM outcome not persisted", "run_id", out.RunID, "error", err)
-		return
-	}
-	s.changed(ctx, r.AccountID, r.SessionID)
+	return settlement{run: r, status: status, result: text, posts: posts}
 }
 
 func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p *store.IMOutbound) error {

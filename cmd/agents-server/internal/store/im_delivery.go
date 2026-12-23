@@ -116,12 +116,36 @@ func (s *IMStore) Notice(ctx context.Context, p *IMOutbound) error {
 	})
 }
 
-// Settle publishes only an explicit terminal outcome, never reconstructed assistant text.
+// Settle records an explicit outcome for the current segment.
 func (s *IMStore) Settle(ctx context.Context, runID, status, result string, posts []IMOutbound) error {
+	r, err := s.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	return s.SettleSegment(ctx, r, status, result, posts)
+}
+
+// SettleSegment pins the caller's snapshot across retries. A committed pause
+// can already have resumed under the same run ID when a retry arrives.
+func (s *IMStore) SettleSegment(ctx context.Context, expected *IMRun, status, result string, posts []IMOutbound) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// As in Resume, lock the installation before the run. A revision
+		// must fence even posts that were still waiting for a local write.
+		version := expected.Version
+		if len(posts) != 0 {
+			var a IMAccount
+			if err := shareRow(ctx, tx, &a, "id=?", expected.AccountID); err != nil {
+				return err
+			}
+			version = a.Version
+		}
 		var r IMRun
-		if err := lockRow(ctx, tx, &r, "id=?", runID); err != nil {
+		if err := lockRow(ctx, tx, &r, "id=?", expected.ID); err != nil {
 			return err
+		}
+		if r.Status != expected.Status || r.Pause != expected.Pause || r.Version != expected.Version ||
+			r.AccountID != expected.AccountID || r.SessionID != expected.SessionID || r.SessionGen != expected.SessionGen {
+			return nil
 		}
 		endPause := r.Status == "paused" && (status == "cancelled" || status == "interrupted" || status == "expired")
 		if r.Status != "running" && !endPause {
@@ -167,12 +191,12 @@ func (s *IMStore) Settle(ctx context.Context, runID, status, result string, post
 				}
 			}
 		}
-		if r.Withheld {
+		if r.Withheld || r.Version != version {
 			posts = nil
 		}
 		if r.ScheduleRunID != "" && (r.Source == "schedule" || r.Source == "followup") {
 			var err error
-			posts, err = scheduleOutcome(ctx, tx, &r, status, result, posts)
+			posts, err = scheduleOutcome(ctx, tx, &r, version, status, result, posts)
 			if err != nil {
 				return err
 			}

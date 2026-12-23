@@ -200,11 +200,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return err
 		}
 		notice := imageNotice(imageStatus)
-		if err := s.db.Settle(context.WithoutCancel(ctx), r.ID, "failed", notice, []store.IMOutbound{{Kind: "error", Text: notice}}); err != nil {
-			return err
-		}
-		s.changed(ctx, a.ID, sess.ID)
-		return nil
+		return s.settle(context.WithoutCancel(ctx), settlement{run: r, status: "failed", result: notice, posts: []store.IMOutbound{{Kind: "error", Text: notice}}})
 	}
 	claimed := false
 	_, err = s.runner.StartIMRun(r.ID, sess.ID, a.AgentConfigID, sess.WorkspaceID, input, func() error {
