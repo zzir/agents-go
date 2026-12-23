@@ -221,3 +221,15 @@ func TestApproveAllResumesOnce(t *testing.T) {
 		t.Fatalf("approve-all after the resume: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestApprovalBatchRejectsAnIDSharedWithAnIndividualDecision(t *testing.T) {
+	batch := ApprovalBatch{RunID: store.NewID(), ApprovalID: store.NewID(), ToolCallIDs: []string{"same"}}
+	calls, _ := json.Marshal([]store.PendingToolCall{
+		{ToolCallID: "same", ApprovalID: batch.ApprovalID, ToolName: "exec_command"},
+		{ToolCallID: "same", ApprovalID: batch.ApprovalID, ToolName: "memory_write"},
+	})
+	p := &store.PendingApproval{RunID: batch.RunID, ToolCalls: calls}
+	if _, err := batch.match(p); !errors.Is(err, ErrApprovalChanged) {
+		t.Fatalf("ambiguous ID: %v, want ErrApprovalChanged", err)
+	}
+}

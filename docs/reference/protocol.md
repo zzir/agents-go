@@ -339,6 +339,20 @@ alone, with no `all=true`. A decision is made on the call itself. Pending
 calls before a scheduled Slack post include `im_schedule_account_id` for
 the owning connection. Its unpublished session stays out of session lists.
 
+**Single decisions.** For `POST /approvals/:tool_call_id/approve` and
+`POST /approvals/:tool_call_id/reject`, pass `run_id` and `approval_id` as query
+parameters. For WebSocket `tool.approve` and `tool.reject`, include all three
+IDs in the payload. Use the exact IDs shown with the reviewed call, including
+when extending command trust. Copy the run ID from the pause and the approval
+ID from the call in `GET /sessions/:id/approvals` or use `run.tool_call`.
+
+Tasks and workflow steps use their child run. A `task.updated` event names it
+with `pending_run_id`, `pending_approval_id` and `pending_call_id`. Missing,
+ambiguous or stale identities return `404` on REST and `approval_failed` on
+WebSocket. Refresh and review the new call before deciding. Only an
+unambiguous ordinary call saved without an approval ID before upgrade can
+still be decided by call ID alone. IM always requires all three IDs.
+
 `POST /sessions/:id/approvals/approve-all` requires a JSON body identifying
 the pause the user reviewed. Copy `run_id` and `approval_id` from the same
 pause in `GET /sessions/:id/approvals`. Send the complete set of eligible
@@ -1263,11 +1277,9 @@ recording a match. An unmatched reference stays open for review.
 
 ### IM approvals and peer requests
 
-An IM tool call that needs approval includes `approval_id`. Include that
-value, `tool_call_id` and `run_id` in the WebSocket decision. For the
-existing REST approve and reject endpoints pass `run_id` and `approval_id`
-in the query. A new pause invalidates the previous version. IM grants
-apply once. A workbench approval version cannot activate a Slack button.
+Use the [single decision IDs](#approvals--apiv1approvals) for every IM
+approval. IM grants apply once. A workbench approval version cannot
+activate a Slack button.
 
 The owner can set `dm_approver` to one Slack member ID on an IM account.
 An empty string (the default) disables separate notifications. This grant
@@ -1336,10 +1348,9 @@ and `allow_scheduled_peers` on the receiver.
 
 The account fields `task_agents` and `task_workflows` name permitted IDs.
 All step agents need an individual grant. `task_commands` also requires a
-workspace and agent support. Each defaults to empty or off. In a WebSocket
-`task.updated` event, use `pending_run_id`, `pending_approval_id` and
-`pending_call_id` to address the child decision. Refresh approvals from
-the parent session after reconnecting. A `task` run returns locally. A
+workspace and agent support. Each defaults to empty or off. Refresh
+[child approvals](#approvals--apiv1approvals) from the parent session
+after reconnecting. A `task` run returns locally. A
 `wake` run inherits its parent's audience.
 
 Set `session.session_tools` on the agent to offer `session_list`,

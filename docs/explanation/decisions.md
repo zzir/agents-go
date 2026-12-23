@@ -2750,8 +2750,11 @@ same decision. Send only the requester's Slack identity and fixed summary.
 Keep private previews in the workbench. Losing the notification cannot
 block delivery to the requester or prevent an owner decision.
 
-**Cost accepted.** Older clients need a refresh before deciding an IM call.
+**Cost accepted.** Older clients need an update before deciding any
+versioned call. Only unversioned ordinary pauses keep the legacy path.
 The thread can show a stale button until Slack acknowledges its update.
+
+See [Approvals](../reference/protocol.md#approvals--apiv1approvals).
 
 ### 5.129 Publish a scheduled conversation on its first receipt
 

@@ -88,9 +88,9 @@ export function WorkflowStrip() {
               <span className="wf-bar-actions" onClick={e => e.stopPropagation()}>
                 {im ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : <>
                   <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                    onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!))}>Approve</Button>
+                    onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
                   <Button size="small" variant="danger" disabled={busy.has(it.id) || held(it.pendingCallId)}
-                    onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!))}>Reject</Button>
+                    onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!, undefined, it.pendingDecision))}>Reject</Button>
                 </>}
               </span>
             </>

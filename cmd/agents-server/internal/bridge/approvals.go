@@ -281,14 +281,13 @@ func (batch ApprovalBatch) match(pending *store.PendingApproval) (map[string]str
 		return nil, ErrApprovalChanged
 	}
 	eligible := make(map[string]string, len(calls))
+	seen := make(map[string]bool, len(calls))
 	for _, call := range calls {
-		if call.ApprovalID != batch.ApprovalID || call.ToolCallID == "" || call.ToolName == "" {
+		if call.ApprovalID != batch.ApprovalID || call.ToolCallID == "" || call.ToolName == "" || seen[call.ToolCallID] {
 			return nil, ErrApprovalChanged
 		}
+		seen[call.ToolCallID] = true
 		if !perCallApprovals[call.ToolName] {
-			if _, exists := eligible[call.ToolCallID]; exists {
-				return nil, ErrApprovalChanged
-			}
 			eligible[call.ToolCallID] = call.ToolName
 		}
 	}
@@ -299,7 +298,7 @@ func (batch ApprovalBatch) match(pending *store.PendingApproval) (map[string]str
 	if len(batch.ToolCallIDs) != len(eligible) {
 		return nil, ErrApprovalChanged
 	}
-	seen := make(map[string]bool, len(eligible))
+	clear(seen)
 	for _, id := range batch.ToolCallIDs {
 		if id == "" || seen[id] || eligible[id] == "" {
 			return nil, ErrApprovalChanged

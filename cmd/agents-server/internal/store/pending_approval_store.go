@@ -120,17 +120,17 @@ func (s *PendingApprovalStore) FindCall(ctx context.Context, runID, toolCallID s
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, tc := range p.ParsedToolCalls() {
-			if tc.ToolCallID == toolCallID {
-				return p, &tc, nil
-			}
-		}
-		return nil, nil, ErrNotFound
+		return matchCall([]PendingApproval{*p}, toolCallID)
 	}
 	all, err := s.list(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	return matchCall(all, toolCallID)
+}
+
+// A call ID must be unique even within a single pause.
+func matchCall(all []PendingApproval, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
 	var row *PendingApproval
 	var call *PendingToolCall
 	for i := range all {

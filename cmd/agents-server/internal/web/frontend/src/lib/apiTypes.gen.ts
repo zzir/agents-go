@@ -505,9 +505,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: {
-                    /** @description Required for an IM session to identify the exact run */
+                    /** @description Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs. */
                     run_id?: string;
-                    /** @description Required for an IM session to identify the current pause */
+                    /** @description Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs. */
                     approval_id?: string;
                 };
                 header?: never;
@@ -542,7 +542,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
-                /** @description Not Found */
+                /** @description call not found or missing or stale approval details */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -593,9 +593,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: {
-                    /** @description Required for an IM session to identify the exact run */
+                    /** @description Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs. */
                     run_id?: string;
-                    /** @description Required for an IM session to identify the current pause */
+                    /** @description Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs. */
                     approval_id?: string;
                 };
                 header?: never;
@@ -630,7 +630,7 @@ export interface paths {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
                     };
                 };
-                /** @description Not Found */
+                /** @description call not found or missing or stale approval details */
                 404: {
                     headers: {
                         [name: string]: unknown;

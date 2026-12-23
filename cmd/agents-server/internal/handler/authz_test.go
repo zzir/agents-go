@@ -977,3 +977,83 @@ func TestApprovalGateReportsAStoreFault(t *testing.T) {
 		t.Fatalf("approve with the store down = %d %s, want 500", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSingleDecisionRequiresReviewedPause(t *testing.T) {
+	ctx := t.Context()
+	r := authzRig(t)
+	sess := &store.Session{OwnerID: memberUser.ID, ID: store.NewID(), Name: "mine"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	s := r.runner.Deps.PendingApprovals
+	pause := &store.PendingApproval{SessionID: sess.ID, RunID: store.NewID(), State: "{}"}
+	save := func(version, args string) {
+		t.Helper()
+		pause.ToolCalls, _ = json.Marshal([]store.PendingToolCall{
+			{ToolCallID: "same", ApprovalID: version, ToolName: "exec_command", Arguments: args},
+		})
+		if err := s.Save(ctx, pause); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("", "legacy")
+	if _, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, "", "same", ""); err != nil {
+		t.Fatalf("ordinary pre-version pause: %v", err)
+	}
+	old, current := store.NewID(), store.NewID()
+	save(old, "first")
+	save(current, "replacement")
+	for _, action := range []string{"approve", "reject"} {
+		path := "/api/v1/approvals/same/" + action
+		for _, query := range []string{
+			"", "?run_id=" + pause.RunID, "?approval_id=" + current,
+			"?run_id=" + pause.RunID + "&approval_id=" + old,
+			"?run_id=" + store.NewID() + "&approval_id=" + current,
+		} {
+			if w := serve(r.engine, as(memberUser, http.MethodPost, path+query, "{}")); w.Code != http.StatusNotFound {
+				t.Errorf("%s%s = %d, want 404", action, query, w.Code)
+			}
+		}
+	}
+	owned, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, pause.RunID, "same", current)
+	if err != nil || owned.call.Arguments != "replacement" {
+		t.Fatalf("current pause unavailable: %+v, %v", owned, err)
+	}
+}
+
+func TestWebSocketDecisionRejectsUnboundCall(t *testing.T) {
+	ctx := t.Context()
+	r := authzRig(t)
+	sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "mine"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	s := r.runner.Deps.PendingApprovals
+	p := &store.PendingApproval{SessionID: sess.ID, RunID: store.NewID(), State: "{}",
+		ToolCalls: json.RawMessage(`[{"tool_call_id":"same","approval_id":"current","tool_name":"exec_command"}]`)}
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	wsh := NewWSHandler(r.runner, r.sessions, s)
+	engine := newTestEngine()
+	engine.GET("/ws", server.HandleWSWithAuth(wsh.Handle, testAuthFunc(testWSToken), nil, nil))
+	srv := httptest.NewServer(engine)
+	t.Cleanup(srv.Close)
+	conn := dialWS(t, srv)
+	for event, decision := range map[string]any{
+		protocol.EventToolApprove: protocol.ToolApprove{ToolCallID: "same", Scope: "all"},
+		protocol.EventToolReject:  protocol.ToolReject{ToolCallID: "same", RunID: p.RunID, ApprovalID: "old"},
+	} {
+		if err := conn.WriteJSON(protocol.Envelope{Type: event, Payload: mustJSON(decision)}); err != nil {
+			t.Fatal(err)
+		}
+		got := readUntil(t, conn, protocol.EventRunError)
+		var failure protocol.RunError
+		if err := json.Unmarshal(got.Payload, &failure); err != nil || failure.Code != protocol.CodeApprovalFailed || failure.Message != "approval not found" {
+			t.Fatalf("%s: %s, want a refused decision", event, got.Payload)
+		}
+	}
+	if _, err := s.Get(ctx, p.RunID); err != nil {
+		t.Fatalf("refused decision consumed the pause: %v", err)
+	}
+}

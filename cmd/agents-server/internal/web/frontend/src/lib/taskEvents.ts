@@ -1,4 +1,4 @@
-import { TASK_KIND_WORKFLOW, type PendingCall, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
+import { TASK_KIND_WORKFLOW, type ApprovalIdentity, type PendingCall, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import {
   ensureLiveTurn, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart,
@@ -6,7 +6,6 @@ import {
 } from '@/lib/streamReducer';
 import { toast } from '@/lib/toast';
 import { upsertSpan } from '@/lib/traceGroups';
-import type { IMDecision } from '@/lib/im';
 import type { TimelineEntry } from '@/lib/timeline';
 import type { SessionState, UpdateSSFn } from '@/lib/useAgentSocket';
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
@@ -41,7 +40,7 @@ export interface TaskState {
   // The child run's pending approval, surfaced on the parent's task chip, and
   // the agent whose run asked (the task's, or the paused step's).
   pendingCallId?: string;
-  pendingDecision?: IMDecision;
+  pendingDecision?: ApprovalIdentity;
   pendingToolName?: string;
   pendingAgentId?: string;
   // The agent the task runs as.
@@ -178,7 +177,7 @@ export interface TaskPendingApproval {
 
 // A task approval belongs to one pause of the child run. Never fill in an
 // absent token with a parent's or an earlier step's decision.
-function childDecision(run_id?: string, approval_id?: string): IMDecision | undefined {
+function childDecision(run_id?: string, approval_id?: string): ApprovalIdentity | undefined {
   return run_id && approval_id ? { run_id, approval_id } : undefined;
 }
 

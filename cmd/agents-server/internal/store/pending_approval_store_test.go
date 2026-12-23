@@ -293,3 +293,18 @@ func TestListByParentTasks(t *testing.T) {
 		t.Fatalf("joined row = %+v", got[0])
 	}
 }
+
+func TestFindCallRejectsDuplicateIDInOnePause(t *testing.T) {
+	ctx := t.Context()
+	s := NewPendingApprovalStore(newTestDB(t))
+	p := &PendingApproval{RunID: NewID(), SessionID: NewID(), State: "{}",
+		ToolCalls: json.RawMessage(`[{"tool_call_id":"same","tool_name":"exec_command"},{"tool_call_id":"same","tool_name":"memory_write"}]`)}
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []string{"", p.RunID} {
+		if _, _, err := s.FindCall(ctx, run, "same"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("ambiguous call in %q: %v, want ErrNotFound", run, err)
+		}
+	}
+}

@@ -3658,12 +3658,14 @@ paths:
         required: true
         schema:
           type: string
-      - description: Required for an IM session to identify the exact run
+      - description: Run ID from the reviewed pause. Required unless the ordinary
+          call predates approval IDs.
         in: query
         name: run_id
         schema:
           type: string
-      - description: Required for an IM session to identify the current pause
+      - description: Approval ID from the reviewed call. Required unless the ordinary
+          call predates approval IDs.
         in: query
         name: approval_id
         schema:
@@ -3694,7 +3696,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Not Found
+          description: call not found or missing or stale approval details
         "409":
           content:
             application/json:
@@ -3723,12 +3725,14 @@ paths:
         required: true
         schema:
           type: string
-      - description: Required for an IM session to identify the exact run
+      - description: Run ID from the reviewed pause. Required unless the ordinary
+          call predates approval IDs.
         in: query
         name: run_id
         schema:
           type: string
-      - description: Required for an IM session to identify the current pause
+      - description: Approval ID from the reviewed call. Required unless the ordinary
+          call predates approval IDs.
         in: query
         name: approval_id
         schema:
@@ -3759,7 +3763,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Not Found
+          description: call not found or missing or stale approval details
         "409":
           content:
             application/json:
