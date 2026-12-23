@@ -30,7 +30,7 @@ settings-doc:
 	go test ./internal/settings -run TestConfigurationDocTable -update
 
 frontend:
-	cd $(FRONTEND) && npm install && npm run build
+	cd $(FRONTEND) && npm install --ignore-scripts && npm run build
 
 build: frontend
 	CGO_ENABLED=0 go build -trimpath -tags '$(TAGS)' -ldflags '$(LDFLAGS)' -o $(BINARY) .

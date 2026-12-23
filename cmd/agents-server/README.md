@@ -14,12 +14,16 @@ goes from a release binary, or `make build` here, to a first session.
 `127.0.0.1:9527` — start one with `go run . --token X` (add `--db` for a
 scratch database) and edit under `src/` with hot reload. `go run .` embeds
 `internal/web/frontend/dist`, so it needs one build of the SPA first
-(`make frontend`, or `go generate ./internal/web`). `./scripts/ci.sh` at the
-repo root is CI locally; its frontend steps are `npm install`, `npm run lint`,
-`npm run build` (`tsc --noEmit`, `vitest run`, `vite build`, then gzip) and
-`npm audit --omit=dev --audit-level=high`. The lockfile is deliberately not
-committed (`package-lock.json` is gitignored), so the tree `npm install`
-resolves today is what gets built and audited.
+(`make frontend`, or `go generate ./internal/web`). Both use
+`npm install --ignore-scripts` followed by `npm run build` so the
+`postbuild` hook can gzip the assets. Run `./scripts/frontend-smoke.sh` from
+the repo root to check both commands offline with a fixture.
+
+Run `./scripts/ci.sh` at the repo root for local CI. It also runs
+`npm run lint` before the build (`tsc --noEmit`, `vitest run`, `vite build`,
+then gzip) and `npm audit --omit=dev --audit-level=high` afterward.
+`package-lock.json` is gitignored, so CI audits the dependency tree it
+resolved for that build.
 
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
