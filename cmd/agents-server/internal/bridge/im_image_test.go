@@ -248,11 +248,21 @@ func TestIMVisionOnlyCurrentRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertNoImage(t, r, dst.ID)
-	id, err := r.StartRun(row.SessionID, "", "", RunInput{Intent: "local", Text: "next turn"}, nil, nil)
+
+	// The terminal event can precede IM settlement. Wait for onDone before closing the test database.
+	done := make(chan *RunOutcome, 1)
+	_, err = r.StartRun(row.SessionID, "", "", RunInput{Intent: "local", Text: "next turn"}, nil, func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
-	awaitRunSettled(t, r, id)
+	select {
+	case result := <-done:
+		if result.ErrCode != "" || result.FinalText != "done" {
+			t.Fatalf("next turn returned %q with error %q", result.FinalText, result.ErrCode)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("next turn did not finish")
+	}
 	if next := m.bodyOfCall(2); !strings.Contains(next, "next turn") || strings.Contains(next, "data:image/") {
 		t.Fatal("image escaped to the next turn")
 	}
