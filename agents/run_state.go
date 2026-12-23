@@ -15,7 +15,7 @@ import (
 
 // RunStateSchemaVersion is the version stamped into serialized RunState;
 // decoding accepts the same major, minor within the window — see decisions §5.18.
-const RunStateSchemaVersion = "1.9"
+const RunStateSchemaVersion = "1.10"
 
 // runStateOldestDecodableMinor is the oldest minor this decoder accepts — see
 // decisions §5.18.
@@ -90,6 +90,9 @@ type RunState struct {
 
 	// toolLoop is what the tool-loop valves had counted at the pause.
 	toolLoop toolLoopState
+
+	// overflowRetries counts retries spent before the pause (spec §2.5g).
+	overflowRetries int
 }
 
 // Approve records approval for a pending tool call; always approves every
@@ -195,6 +198,7 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 	r := &runner{opts: opts, rc: rc, maxTurns: maxTurns, resume: state, userInput: state.UserInput}
 	// A copy, so a second resume of the same state counts from the pause.
 	r.toolLoop = state.toolLoop.carried()
+	r.overflowRetries = state.overflowRetries
 	// First-turn input guardrails are not re-run on resume; this is their only source.
 	r.guardrailResults = state.GuardrailResults
 	// tool_choice stays reset for every agent that had used tools before the pause.
@@ -279,6 +283,8 @@ type serialRunState struct {
 	// ToolLoop is the tool-loop valves' count (schema ≥ 1.9); absent starts
 	// it from zero.
 	ToolLoop *toolLoopState `json:"tool_loop,omitempty"`
+	// OverflowRetries defaults to zero for states from before schema 1.10.
+	OverflowRetries int `json:"overflow_retries,omitempty"`
 
 	// Guardrail results accumulated before the pause (schema ≥ 1.3), serialized
 	// lossily as name + output payload — the live guardrail func is not restored.
@@ -405,6 +411,7 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 		GuardrailResults:      toSerialGuardrailResults(s.GuardrailResults),
 		Extra:                 s.Extra,
 		UsagePending:          &s.usagePending,
+		OverflowRetries:       s.overflowRetries,
 	}
 	if s.CurrentAgent != nil {
 		out.CurrentAgent = s.CurrentAgent.Name
@@ -597,6 +604,9 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 	if err := checkRunStateSchemaVersion(in.SchemaVersion); err != nil {
 		return nil, err
 	}
+	if in.OverflowRetries < 0 {
+		return nil, NewUserError("run state overflow_retries must be non-negative")
+	}
 	// Collects the names the registry misses (an empty name is "no agent") —
 	// see spec §2.5.
 	var missingAgents []string
@@ -623,6 +633,7 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 		GuardrailResults:      fromSerialGuardrailResults(in.GuardrailResults),
 		Extra:                 in.Extra,
 		Approvals:             NewApprovalStore(),
+		overflowRetries:       in.OverflowRetries,
 		// Absent means the debt exists: re-arming is the safe direction.
 		usagePending: in.UsagePending == nil || *in.UsagePending,
 	}

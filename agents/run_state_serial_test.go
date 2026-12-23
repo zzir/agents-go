@@ -32,6 +32,7 @@ func TestRunState_RoundTripCarriesPendingInputAndCursor(t *testing.T) {
 	}
 	state.cursor = serverCursor{ResponseID: "resp_42", ItemCount: 3, ConversationActive: true}
 	state.toolLoop = toolLoopState{Turns: 2, Seen: map[string]toolLoopRepeat{"k": {N: 1, Turn: 2}}, FailedTurns: 1, NoticedAt: 2}
+	state.overflowRetries = 2
 
 	data, err := state.MarshalJSON()
 	if err != nil {
@@ -41,10 +42,11 @@ func TestRunState_RoundTripCarriesPendingInputAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The two structs serialize as themselves, so their wire shape is pinned here.
+	// Pin the wire shape of the carried counters and cursor.
 	for _, want := range []string{
 		`"server_cursor":{"response_id":"resp_42","item_count":3,"conversation_active":true}`,
 		`"tool_loop":{"turns":2,"seen":{"k":{"N":1,"Turn":2}},"failed_turns":1,"noticed_at":2}`,
+		`"overflow_retries":2`,
 	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("serialized state lacks %s\n%s", want, data)
@@ -52,6 +54,9 @@ func TestRunState_RoundTripCarriesPendingInputAndCursor(t *testing.T) {
 	}
 	if restored.cursor != state.cursor {
 		t.Errorf("cursor = %+v, want %+v", restored.cursor, state.cursor)
+	}
+	if restored.overflowRetries != state.overflowRetries {
+		t.Errorf("overflowRetries = %d, want %d", restored.overflowRetries, state.overflowRetries)
 	}
 	if got := restored.toolLoop; got.Turns != 2 || got.Seen["k"] != (toolLoopRepeat{N: 1, Turn: 2}) || got.FailedTurns != 1 || got.NoticedAt != 2 {
 		t.Errorf("toolLoop = %+v", got)
@@ -70,6 +75,22 @@ func TestRunState_RoundTripCarriesPendingInputAndCursor(t *testing.T) {
 		if !bytes.Equal(want, got) {
 			t.Errorf("PendingInput.%s = %s, want %s", q.name, got, want)
 		}
+	}
+}
+
+func TestRunStateFromJSON_OverflowRetries(t *testing.T) {
+	registry := map[string]*Agent{"a": {Name: "a"}}
+	old, err := RunStateFromJSON(minimalStateJSON("1.9"), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.overflowRetries != 0 {
+		t.Fatalf("pre-1.10 state spent %d retries, want zero", old.overflowRetries)
+	}
+	bad := []byte(`{"schema_version":"1.10","current_agent":"a","overflow_retries":-1}`)
+	_, err = RunStateFromJSON(bad, registry)
+	if _, ok := errors.AsType[*UserError](err); !ok || !strings.Contains(err.Error(), "overflow_retries") {
+		t.Fatalf("negative retry count: got %v, want a *UserError naming overflow_retries", err)
 	}
 }
 

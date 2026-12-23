@@ -343,6 +343,23 @@ rides `RunState.Extra` with the pause instead.
 
 Rules: spec §2.1 (`RunStateVersionSupported` is the consumer's gate).
 
+### 5.18b Overflow retries survive approval pauses
+
+**Decision.** Record the number of retries spent in `RunState`. Schema 1.10
+adds the optional `overflow_retries` field and keeps the 1.4 floor. The
+caller still chooses the recovery policy on resume.
+
+**Rejected.** A fresh counter on every resume lets repeated approvals
+multiply the retry budget. Storing the remaining allowance would tie a
+resume to the old policy. Counting model responses would miss overflows
+because failed calls produce no response.
+
+**Cost accepted.** An older pause has no count to restore, so it may allow
+extra retries after the upgrade. Rejecting those pauses would strand runs
+already waiting for approval.
+
+See [spec §2.5g](../reference/spec.md#25g-context-overflow) and §5.18.
+
 ### 5.19 A named container is adopted only against a configuration fingerprint
 
 Revised 2026-08-24 with derived container names (§5.28).

@@ -210,10 +210,11 @@ Compaction predicts. `ExecOptions.Overflow` reacts:
 opts.Exec.Overflow = agents.OverflowPolicy{MaxRetries: 2}
 ```
 
-A model call that fails because the context did not fit triggers a compaction
-pass and one more attempt at the same turn. It is off by default, the retry
-does not spend the turn budget, and a pass that drops nothing buys no retry
-([spec §2.5g](../reference/spec.md#25g-context-overflow)).
+With this setting, the run can compact and retry up to twice after a context
+overflow. If one retry preceded an approval pause, resuming with the same
+options leaves one retry, even after restoring the state from JSON. Recovery
+is off by default. A retry costs no turn and a compaction that changes nothing
+earns no retry ([spec §2.5g](../reference/spec.md#25g-context-overflow)).
 
 ### Telling the model its budget
 

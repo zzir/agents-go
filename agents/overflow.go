@@ -11,8 +11,8 @@ import (
 // OverflowPolicy decides what happens when a model call fails because the
 // context did not fit — the reactive half of context management (spec §2.5g).
 type OverflowPolicy struct {
-	// MaxRetries bounds "compact, then try this turn again". Zero disables the
-	// behavior and the overflow error is returned as-is.
+	// MaxRetries limits context-overflow retries across the run, including
+	// retries spent before an approval pause. Zero disables recovery.
 	MaxRetries int
 }
 
