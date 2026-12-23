@@ -487,32 +487,38 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (activeSession) return { id: activeSession, isNew: false };
     try {
       const sess = await api.sessions.create(agentConfigId ? { agent_config_id: agentConfigId } : {}) as { id: string };
-      drafts.adoptNewSessionPrefs(sess.id);
-      sessionList.current?.reveal('chat');
-      setActiveSession(sess.id);
-      setActivePanel(null);
       invalidate(SESSION_LISTS);
       return { id: sess.id, isNew: true };
     } catch {
       toast.error('Could not start a new session');
       return null;
     }
-  }, [activeSession, drafts]);
+  }, [activeSession]);
+
+  // Keep New and its draft visible until the socket or workflow accepts the send.
+  const openCreatedSession = useCallback((id: string, agent: string, workspace?: string) => {
+    drafts.adoptNewSessionPrefs(id, agent, workspace);
+    if (activeSessionRef.current) return;
+    sessionList.current?.reveal('chat');
+    setActiveSession(id);
+    setActivePanel(null);
+  }, [drafts]);
 
   // The /workflow command: the name, then the brief; the reload brings in the
   // started note the server writes.
-  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId?: string, workspaceId?: string) => {
+  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId: string, workspaceId?: string) => {
+    const token = getToken();
     const spec = rest.trim();
     if (!spec) {
       toast.error('Which workflow? /workflow <name> <brief>');
-      return;
+      return false;
     }
     let workflows: { id: string; name: string }[];
     try {
       workflows = await api.workflows.list() as { id: string; name: string }[];
     } catch (e) {
       toast.error((e as Error).message || 'Could not list workflows');
-      return;
+      return false;
     }
     // The name may hold spaces, so it is matched against the list — the
     // longest name the text starts with — and what follows it is the brief.
@@ -522,11 +528,12 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       .sort((a, b) => b.name.length - a.name.length)[0];
     if (!wf) {
       toast.error(workflows.length ? `No workflow named "${spec.split(/\s+/)[0]}". Available: ${workflows.map(w => w.name).join(', ')}` : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
-      return;
+      return false;
     }
+    if (!token || token !== getToken()) return false;
     const brief = spec.slice(wf.name.length).trim();
     const session = await ensureSession(agentConfigId);
-    if (!session) return;
+    if (!session || token !== getToken()) return false;
     const sid = session.id;
     try {
       // The composer's workspace rides along as on a message: it binds an unbound
@@ -534,28 +541,29 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       const body: { session_id: string; input: string; workspace_id?: string } = { session_id: sid, input: brief };
       if (workspaceId) body.workspace_id = workspaceId;
       await api.workflows.run(wf.id, body);
+      if (session.isNew) openCreatedSession(sid, agentConfigId, workspaceId);
       toast.success(`Started "${wf.name}" in the background — the result comes back here`);
       // Not visible from here: with no workspace, bound or picked, the workflow
       // has no file or command tools.
       const bound = (sessionMeta && sessionMeta.id === sid ? !!sessionMeta.workspaceId : false) || !!workspaceId;
       if (!bound) toast.info('This session has no workspace — the workflow has no file or command tools');
-      await reloadTimeline(sid);
+      void reloadTimeline(sid);
+      return true;
     } catch (e) {
       toast.error((e as Error).message || 'Could not start the workflow');
+      return false;
     }
-  }, [ensureSession, sessionMeta, reloadTimeline]);
+  }, [ensureSession, openCreatedSession, sessionMeta, reloadTimeline]);
 
-  const handleSend = useCallback(async (input: string, agentConfigId?: string, workspaceId?: string, attachments?: AttachmentMeta[]) => {
-    if (!wsRef.current) return;
-    if (!wsRef.current.isConnected()) {
+  const handleSend = useCallback(async (input: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => {
+    if (!wsRef.current?.isConnected()) {
       toast.error('Connection lost, reconnecting — message not sent');
-      return;
+      return false;
     }
     // `/workflow <name> <brief>` starts a workflow into this conversation
     // instead of a turn — the composer's way to what the hub's Run… does.
     if (WORKFLOW_COMMAND.test(input)) {
-      await runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
-      return;
+      return runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
     }
     // `/plan <message>` runs the message in plan mode, `/plan off <message>`
     // leaves it (invariant 33). Handled here, not in the composer: it sets the
@@ -565,7 +573,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     const text = planOff ? input.replace(PLAN_OFF_COMMAND, '') : planned ? input.replace(PLAN_COMMAND, '') : input;
     if ((planned || planOff) && !text.trim()) {
       toast.info(planOff ? '/plan off takes the message to run: /plan off <what to do>' : '/plan takes the message to plan for: /plan <what to do>');
-      return;
+      return false;
     }
     // An absent `plan` leaves the session's phase alone — invariant 33.
     const payload: Record<string, unknown> = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input: text, agent_config_id: agentConfigId };
@@ -577,25 +585,27 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     // no run.error to say why — measured before a conversation is made for it.
     if (frameTooLarge(EV.runCreate, payload)) {
       toast.error('Message is too large');
-      return;
+      return false;
     }
     // No active session: the first message makes one (invariant 69). It has no
     // history, so it is marked loaded, or the load-session effect would drop
     // the bubble.
     const session = await ensureSession(agentConfigId);
-    if (!session) return;
+    if (!session) return false;
     const { id: sid, isNew } = session;
     payload.session_id = sid;
     const clientMsgId = nextClientMsgId();
     updateSS(sid, s => ({ ...s, messages: [...s.messages, { role: 'user', content: text, clientMsgId, attachments }], ...(isNew ? { loaded: true } : {}) }));
-    if (!wsRef.current.send(EV.runCreate, payload)) {
+    if (!wsRef.current?.send(EV.runCreate, payload)) {
       // The socket dropped between the isConnected() check and the send: roll
       // back the optimistic bubble so it isn't left stranded with no run.
       updateSS(sid, s => ({ ...s, messages: s.messages.filter(m => !(m.role === 'user' && m.clientMsgId === clientMsgId)) }));
       toast.error('Connection lost, reconnecting — message not sent');
-      return;
+      return false;
     }
-  }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession]);
+    if (isNew) openCreatedSession(sid, agentConfigId, workspaceId);
+    return true;
+  }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession, openCreatedSession]);
 
   // Unlike an ordinary send, an IM send has no optimistic bubble. Keep the
   // draft until the server confirms that *this* local turn has started.

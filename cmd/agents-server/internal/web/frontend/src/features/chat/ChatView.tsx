@@ -83,7 +83,7 @@ const PENDING_HINT = 'Sending skips the pending call — or use Reject with reas
 // stable callback, so the object is memoized once and the memo'd view holds.
 export interface ChatViewActions {
   onLocalSend: (text: string) => Promise<boolean>;
-  onSend: (text: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => void;
+  onSend: (text: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
   onCancel: (graceful?: boolean) => boolean;
   onApprove: NonNullable<ChatActions['approve']>;
   // Approves every listed pending call of the session's pause at once.
@@ -287,14 +287,14 @@ export function ChatView({
   });
   const sandboxView = composerSandboxView(sessionBinding || null, workspaces, sandboxDefs);
 
-  const handleSend = useCallback((text: string, attachments?: AttachmentMeta[]) => {
+  const handleSend = useCallback(async (text: string, attachments?: AttachmentMeta[]) => {
     // No sessionId is fine: sending with no active session starts a new session
     // (app-level onSend auto-creates it). Only an agent is required.
-    if (!agentConfigId) return;
+    if (!agentConfigId) return false;
     // Your own send follows the log again, wherever you had scrolled — invariant 18.
     scrollToBottom();
     // Bound: the server uses the binding regardless — send no workspace claim.
-    onSend(text, agentConfigId, sessionBinding ? '' : workspaceId, attachments);
+    return onSend(text, agentConfigId, sessionBinding ? '' : workspaceId, attachments);
   }, [agentConfigId, workspaceId, sessionBinding, onSend, scrollToBottom]);
 
   // A message typed while the run is live is queued on it; like a send, it

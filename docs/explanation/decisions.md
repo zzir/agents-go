@@ -1318,10 +1318,14 @@ Decided 2026-12-23.
 **Decision.** Use the account ID from `/auth/me` to scope the browser's
 composer storage and the lifetime of its live session state. A tab that
 detects a different bearer reloads before adopting the new identity.
+Wait for the socket to accept an ordinary message or the workflow API
+to accept a start before clearing the submitted text and images. The
+composer can receive new edits while the first session is being created.
 
 **Rejected.** A session ID alone leaves New shared by everyone. Assigning
 old drafts to the first person to sign in could expose another person's
-text or uploaded images. Clearing drafts on sign-out would lose work.
+text or uploaded images. Clearing drafts on sign-out or on a send attempt
+that the socket refuses would lose work.
 
 **Cost accepted.** Older drafts stay unused and local data survives logout.
 People sharing a device need separate browser profiles for privacy.

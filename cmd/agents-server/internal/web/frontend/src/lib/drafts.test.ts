@@ -10,7 +10,7 @@ describe('adoptNewSessionPrefs', () => {
   it('moves the New composer picks to the session its first message made', () => {
     saveSessionAgent('', 'agent-1');
     saveSessionWorkspace('', 'ws-1');
-    adoptNewSessionPrefs('s1');
+    adoptNewSessionPrefs('s1', 'agent-1', 'ws-1');
     expect(loadSessionAgent('s1')).toBe('agent-1');
     expect(loadSessionWorkspace('s1')).toBe('ws-1');
     // The next New starts clean: nothing inherits the workspace.
@@ -18,9 +18,19 @@ describe('adoptNewSessionPrefs', () => {
     expect(loadSessionWorkspace('')).toBe('');
   });
 
+  it('adopts the submitted picks and keeps later changes in New', () => {
+    saveSessionAgent('', 'later');
+    saveSessionWorkspace('', 'other');
+    adoptNewSessionPrefs('s1', 'agent', 'ws');
+    expect(loadSessionAgent('s1')).toBe('agent');
+    expect(loadSessionWorkspace('s1')).toBe('ws');
+    expect(loadSessionAgent('')).toBe('later');
+    expect(loadSessionWorkspace('')).toBe('other');
+  });
+
   it('keeps what the session already drafted when New picked nothing', () => {
     saveSessionWorkspace('s2', 'kept');
-    adoptNewSessionPrefs('s2');
+    adoptNewSessionPrefs('s2', '');
     expect(loadSessionWorkspace('s2')).toBe('kept');
     expect(loadSessionAgent('s2')).toBe('');
   });
@@ -39,7 +49,7 @@ describe('account drafts', () => {
     const local = draftsFor('00000000-0000-0000-0000-000000000001');
     expect(local.loadDraft('')).toBe('');
     expect(local.loadAttachmentDraft('')).toEqual([]);
-    local.adoptNewSessionPrefs('s1');
+    local.adoptNewSessionPrefs('s1', '');
     expect(local.loadSessionAgent('s1')).toBe('');
     expect(local.loadSessionWorkspace('s1')).toBe('');
     expect(local.loadLastAgent()).toBe('');
@@ -52,11 +62,11 @@ describe('account drafts', () => {
     a.saveLastAgent('last');
     a.saveSessionAgent('', 'agent');
     a.saveSessionWorkspace('', 'ws');
-    b.adoptNewSessionPrefs('s1');
+    b.adoptNewSessionPrefs('s1', '');
     expect(b.loadLastAgent()).toBe('');
     expect(b.loadSessionAgent('s1')).toBe('');
     expect(b.loadSessionWorkspace('s1')).toBe('');
-    a.adoptNewSessionPrefs('s1');
+    a.adoptNewSessionPrefs('s1', 'agent', 'ws');
     expect(a.loadSessionAgent('s1')).toBe('agent');
     expect(a.loadSessionWorkspace('s1')).toBe('ws');
     a.saveDraft('s1', 'hello');

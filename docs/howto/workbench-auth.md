@@ -134,6 +134,12 @@ workspace choices for the same account in the same browser profile. Signing
 out keeps these drafts. Token mode uses one local account for everyone who
 signs in with the static token.
 
+If a connection drops or another tab changes accounts before a message
+can be sent, return to the original account and conversation to retry.
+For a first message, open **New**. An ordinary draft clears when the
+browser sends the message, before the server starts the run. A workflow
+command clears when the workflow starts and leaves images in the draft.
+
 People with access to the browser profile can inspect its local storage.
 Use separate browser profiles on a shared device. The workbench ignores
 older drafts with no recorded owner. To remove all local drafts, including

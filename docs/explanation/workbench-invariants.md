@@ -454,11 +454,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     naming a month-old session does not carry it to the top, and unpinning
     returns it to where its last message left it (`SessionStore.UpdateFields`, `NameIfDefault`).
 77. **Composer drafts belong to the signed-in account.** Wait for `/auth/me`
-    before opening text, image references and picks, including New (empty
-    session ID). On first send, `adoptNewSessionPrefs` moves the agent and
-    workspace picks to the new ID. New remembers the last explicit agent pick
-    across sessions and starts without a workspace. Deletion clears that
-    session's drafts and picks (`lib/drafts.ts`, decisions §5.64b).
+    before opening text, image references and picks. A refused send keeps
+    the draft. An accepted one consumes only what it sent. On first send,
+    `adoptNewSessionPrefs` moves the submitted picks to the new ID. New
+    remembers the last explicit agent and starts without a workspace.
+    Deletion clears that session's drafts and picks (decisions §5.64b).
 78. **A name the workbench makes for a session is 40 characters at most, by one
     rule.** `store.ClipName` cuts to 40 runes with an ellipsis as the last: the
     generated title and its first-line fallback (markdown wrapping the whole of

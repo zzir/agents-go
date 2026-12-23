@@ -51,11 +51,11 @@ export function draftsFor(userId: string) {
     saveSessionWorkspace: (sessionId: string, workspaceId: string) => saveKey('workspace', sessionId, workspaceId),
 
     // The first send takes the New composer's picks to the session it creates (invariant 77).
-    adoptNewSessionPrefs(sessionId: string) {
-      for (const kind of ['agent', 'workspace']) {
-        const value = loadKey(kind, '');
-        if (value) saveKey(kind, sessionId, value);
-        saveKey(kind, '', '');
+    adoptNewSessionPrefs(sessionId: string, agent: string, workspace = '') {
+      for (const [kind, value] of Object.entries({ agent, workspace })) {
+        if (!value) continue;
+        saveKey(kind, sessionId, value);
+        if (loadKey(kind, '') === value) saveKey(kind, '', '');
       }
     },
 
