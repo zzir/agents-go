@@ -14,15 +14,7 @@ import (
 
 func TestSQLRepo(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "repo.db")
-	db, err := sessions.OpenSQLite(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := sessions.CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	db := sessionTestDB(t)
 	repo := sessions.NewRepo(db)
 
 	visible, err := repo.Create(ctx, session.CreateOptions{ID: "chat-1", Title: "A chat"})
