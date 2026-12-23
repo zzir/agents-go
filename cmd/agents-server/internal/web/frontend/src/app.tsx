@@ -21,7 +21,7 @@ const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ defaul
 const TerminalPanel = React.lazy(() =>
   import('@/features/terminal/TerminalPanel').then(m => ({ default: m.TerminalPanel })),
 );
-import { checkAuth, getToken, api, exchangeCode, TOKEN_KEY } from '@/lib/api';
+import { checkAuth, getToken, api, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
 import { IM_FORK, mayInject, newInputId, type IMDecision, type IMSessionSource, type IMTarget } from '@/lib/im';
 import { IMEntry } from '@/features/im/IMEntry';
@@ -33,10 +33,10 @@ import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
 import { syncTaskCard } from '@/lib/streamReducer';
-import { adoptNewSessionPrefs, clearSessionPrefs } from '@/lib/drafts';
+import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
-import { MeContext, useMeLoader } from '@/lib/me';
+import { MeContext, useMeLoader, type MeState } from '@/lib/me';
 import { useAuthMode } from '@/lib/authMode';
 import { useNarrow, invalidate } from '@/lib/hooks';
 import { SESSION_LISTS } from '@/lib/sessionPages';
@@ -108,18 +108,102 @@ const AUTH_FRAGMENT = consumeAuthFragment();
 
 function App() {
   const [authError, setAuthError] = useState(AUTH_FRAGMENT.error || '');
-  const [authed, setAuthed] = useState(!!getToken());
-  // The signed-in user, fetched once authenticated and shared by context; the
-  // role shapes what the settings dialog offers. isAdmin is null until known.
+  const [authed, setAuthed] = useState(() => !AUTH_FRAGMENT.code && !!getToken());
   const meState = useMeLoader(authed);
-  const me = meState.me;
-  const isAdmin = meState.loading ? null : me?.role === 'admin';
-  // Token mode is one person: the Members tab has nobody to list.
-  const authMode = useAuthMode();
   const [checking, setChecking] = useState(true);
   // The initial auth check failed at the network level (not "not authenticated"):
   // shown as a retryable error, never a blank screen.
   const [checkError, setCheckError] = useState('');
+  const runCheck = useCallback(() => {
+    setChecking(true);
+    setCheckError('');
+    checkAuth()
+      .then(ok => { setAuthed(ok); setChecking(false); })
+      // A network failure or a non-refusal status (429, 502) rejects here:
+      // leave "checking", stay signed in, show the retry screen.
+      .catch(e => {
+        setChecking(false);
+        const status = (e as { status?: number } | null)?.status;
+        setCheckError(status === 429
+          ? 'Too many requests from your address — wait a minute and retry.'
+          : status ? `The server answered HTTP ${status} — try again.`
+          : 'Couldn\'t reach the server. Check your connection and try again.');
+      });
+  }, []);
+
+  useEffect(() => {
+    // An OAuth callback landed us here: trade the one-time code for the
+    // session token instead of probing a credential that doesn't exist yet.
+    if (AUTH_FRAGMENT.code) {
+      exchangeCode(AUTH_FRAGMENT.code)
+        .then(() => { setAuthed(true); setChecking(false); restoreReturnHash(); })
+        .catch(e => {
+          setAuthError(exchangeErrorTag(e));
+          setChecking(false);
+        });
+      return;
+    }
+    runCheck();
+  }, [runCheck]);
+
+  useEffect(() => {
+    // A logout is a definitive "not authenticated" — clear any lingering
+    // network-error state so the login page shows, not the retry screen.
+    const handler = () => { setAuthed(false); setCheckError(''); };
+    window.addEventListener('auth:logout', handler);
+    return () => window.removeEventListener('auth:logout', handler);
+  }, []);
+
+  // An OAuth login in another tab can replace a live login directly.
+  useEffect(() => {
+    const refresh = () => {
+      if (!tokenChanged()) return;
+      setAuthed(false);
+      window.location.reload();
+    };
+    const handler = (e: StorageEvent) => {
+      if (e.storageArea === localStorage && (e.key === TOKEN_KEY || e.key === null)) refresh();
+    };
+    window.addEventListener('storage', handler);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener('storage', handler);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+
+  if (!authed && checkError) return (
+    <ThemeProvider>
+      <div className="login-page">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
+          <Flash variant="danger">{checkError}</Flash>
+          <Button onClick={runCheck}>Retry</Button>
+        </div>
+      </div>
+    </ThemeProvider>
+  );
+  if (!authed && !checking) return <ThemeProvider><LoginPage onLogin={() => setAuthed(true)} authError={authError} /></ThemeProvider>;
+  if (!authed) return <ThemeProvider>{null}</ThemeProvider>;
+
+  // Remount the composer, queues and socket together when the verified account changes.
+  if (!meState.me?.id) return (
+    <ThemeProvider>
+      {meState.loading ? null : (
+        <Flash variant="danger">
+          Could not load the signed-in account. <Button onClick={meState.reload}>Retry</Button>
+          <Button onClick={() => void logout()}>Sign out</Button>
+        </Flash>
+      )}
+    </ThemeProvider>
+  );
+  return <Workbench key={meState.me.id} userId={meState.me.id} meState={meState} />;
+}
+
+function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
+  const drafts = useMemo(() => draftsFor(userId), [userId]);
+  const isAdmin = meState.me?.role === 'admin';
+  const authMode = useAuthMode();
   const [activeSession, setActiveSession] = useState<string | null>(() => readHash().sessionId);
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
@@ -174,38 +258,6 @@ function App() {
   // a callback rebuilt per streaming frame would re-render the memoized view.
   const ssRef = useRef(ss);
   ssRef.current = ss;
-
-  const runCheck = useCallback(() => {
-    setChecking(true);
-    setCheckError('');
-    checkAuth()
-      .then(ok => { setAuthed(ok); setChecking(false); })
-      // A network failure or a non-refusal status (429, 502) rejects here:
-      // leave "checking", stay signed in, show the retry screen.
-      .catch(e => {
-        setChecking(false);
-        const status = (e as { status?: number } | null)?.status;
-        setCheckError(status === 429
-          ? 'Too many requests from your address — wait a minute and retry.'
-          : status ? `The server answered HTTP ${status} — try again.`
-          : 'Couldn\'t reach the server. Check your connection and try again.');
-      });
-  }, []);
-
-  useEffect(() => {
-    // An OAuth callback landed us here: trade the one-time code for the
-    // session token instead of probing a credential that doesn't exist yet.
-    if (AUTH_FRAGMENT.code) {
-      exchangeCode(AUTH_FRAGMENT.code)
-        .then(() => { setAuthed(true); setChecking(false); restoreReturnHash(); })
-        .catch(e => {
-          setAuthError(exchangeErrorTag(e));
-          setChecking(false);
-        });
-      return;
-    }
-    runCheck();
-  }, [runCheck]);
 
   // The URL names the view, Settings rides as `?settings=<tab>` (invariant 61).
   // A view move or Settings opening pushes a history entry; a lens or a tab
@@ -286,25 +338,6 @@ function App() {
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
 
-  useEffect(() => {
-    // A logout is a definitive "not authenticated" — clear any lingering
-    // network-error state so the login page shows, not the retry screen.
-    const handler = () => { setAuthed(false); setCheckError(''); };
-    window.addEventListener('auth:logout', handler);
-    return () => window.removeEventListener('auth:logout', handler);
-  }, []);
-
-  // Another tab signed out (the persisted token went) or in (one appeared
-  // while this tab shows the login page): a fresh document follows suit.
-  useEffect(() => {
-    const handler = (e: StorageEvent) => {
-      if (e.storageArea !== localStorage || e.key !== TOKEN_KEY) return;
-      if ((authed && !e.newValue) || (!authed && e.newValue)) window.location.reload();
-    };
-    window.addEventListener('storage', handler);
-    return () => window.removeEventListener('storage', handler);
-  }, [authed]);
-
   const updateSS = useCallback((sid: string, fn: (s: SessionState) => SessionState) => {
     setSS(prev => {
       const cur = prev[sid] || defaultSS();
@@ -365,7 +398,7 @@ function App() {
     },
   }), [refreshOwnPending, imKind]);
 
-  const { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents);
+  const { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents, drafts);
 
   // patchTask applies a server-confirmed task state (the stop API's response)
   // directly, for when no hub broadcast will come (a paused task stopped after
@@ -454,10 +487,6 @@ function App() {
     if (activeSession) return { id: activeSession, isNew: false };
     try {
       const sess = await api.sessions.create(agentConfigId ? { agent_config_id: agentConfigId } : {}) as { id: string };
-      adoptNewSessionPrefs(sess.id);
-      sessionList.current?.reveal('chat');
-      setActiveSession(sess.id);
-      setActivePanel(null);
       invalidate(SESSION_LISTS);
       return { id: sess.id, isNew: true };
     } catch {
@@ -466,20 +495,30 @@ function App() {
     }
   }, [activeSession]);
 
+  // Keep New and its draft visible until the socket or workflow accepts the send.
+  const openCreatedSession = useCallback((id: string, agent: string, workspace?: string) => {
+    drafts.adoptNewSessionPrefs(id, agent, workspace);
+    if (activeSessionRef.current) return;
+    sessionList.current?.reveal('chat');
+    setActiveSession(id);
+    setActivePanel(null);
+  }, [drafts]);
+
   // The /workflow command: the name, then the brief; the reload brings in the
   // started note the server writes.
-  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId?: string, workspaceId?: string) => {
+  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId: string, workspaceId?: string) => {
+    const token = getToken();
     const spec = rest.trim();
     if (!spec) {
       toast.error('Which workflow? /workflow <name> <brief>');
-      return;
+      return false;
     }
     let workflows: { id: string; name: string }[];
     try {
       workflows = await api.workflows.list() as { id: string; name: string }[];
     } catch (e) {
       toast.error((e as Error).message || 'Could not list workflows');
-      return;
+      return false;
     }
     // The name may hold spaces, so it is matched against the list — the
     // longest name the text starts with — and what follows it is the brief.
@@ -489,11 +528,12 @@ function App() {
       .sort((a, b) => b.name.length - a.name.length)[0];
     if (!wf) {
       toast.error(workflows.length ? `No workflow named "${spec.split(/\s+/)[0]}". Available: ${workflows.map(w => w.name).join(', ')}` : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
-      return;
+      return false;
     }
+    if (!token || token !== getToken()) return false;
     const brief = spec.slice(wf.name.length).trim();
     const session = await ensureSession(agentConfigId);
-    if (!session) return;
+    if (!session || token !== getToken()) return false;
     const sid = session.id;
     try {
       // The composer's workspace rides along as on a message: it binds an unbound
@@ -501,28 +541,29 @@ function App() {
       const body: { session_id: string; input: string; workspace_id?: string } = { session_id: sid, input: brief };
       if (workspaceId) body.workspace_id = workspaceId;
       await api.workflows.run(wf.id, body);
+      if (session.isNew) openCreatedSession(sid, agentConfigId, workspaceId);
       toast.success(`Started "${wf.name}" in the background — the result comes back here`);
       // Not visible from here: with no workspace, bound or picked, the workflow
       // has no file or command tools.
       const bound = (sessionMeta && sessionMeta.id === sid ? !!sessionMeta.workspaceId : false) || !!workspaceId;
       if (!bound) toast.info('This session has no workspace — the workflow has no file or command tools');
-      await reloadTimeline(sid);
+      void reloadTimeline(sid);
+      return true;
     } catch (e) {
       toast.error((e as Error).message || 'Could not start the workflow');
+      return false;
     }
-  }, [ensureSession, sessionMeta, reloadTimeline]);
+  }, [ensureSession, openCreatedSession, sessionMeta, reloadTimeline]);
 
-  const handleSend = useCallback(async (input: string, agentConfigId?: string, workspaceId?: string, attachments?: AttachmentMeta[]) => {
-    if (!wsRef.current) return;
-    if (!wsRef.current.isConnected()) {
+  const handleSend = useCallback(async (input: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => {
+    if (!wsRef.current?.isConnected()) {
       toast.error('Connection lost, reconnecting — message not sent');
-      return;
+      return false;
     }
     // `/workflow <name> <brief>` starts a workflow into this conversation
     // instead of a turn — the composer's way to what the hub's Run… does.
     if (WORKFLOW_COMMAND.test(input)) {
-      await runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
-      return;
+      return runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
     }
     // `/plan <message>` runs the message in plan mode, `/plan off <message>`
     // leaves it (invariant 33). Handled here, not in the composer: it sets the
@@ -532,7 +573,7 @@ function App() {
     const text = planOff ? input.replace(PLAN_OFF_COMMAND, '') : planned ? input.replace(PLAN_COMMAND, '') : input;
     if ((planned || planOff) && !text.trim()) {
       toast.info(planOff ? '/plan off takes the message to run: /plan off <what to do>' : '/plan takes the message to plan for: /plan <what to do>');
-      return;
+      return false;
     }
     // An absent `plan` leaves the session's phase alone — invariant 33.
     const payload: Record<string, unknown> = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input: text, agent_config_id: agentConfigId };
@@ -544,25 +585,27 @@ function App() {
     // no run.error to say why — measured before a conversation is made for it.
     if (frameTooLarge(EV.runCreate, payload)) {
       toast.error('Message is too large');
-      return;
+      return false;
     }
     // No active session: the first message makes one (invariant 69). It has no
     // history, so it is marked loaded, or the load-session effect would drop
     // the bubble.
     const session = await ensureSession(agentConfigId);
-    if (!session) return;
+    if (!session) return false;
     const { id: sid, isNew } = session;
     payload.session_id = sid;
     const clientMsgId = nextClientMsgId();
     updateSS(sid, s => ({ ...s, messages: [...s.messages, { role: 'user', content: text, clientMsgId, attachments }], ...(isNew ? { loaded: true } : {}) }));
-    if (!wsRef.current.send(EV.runCreate, payload)) {
+    if (!wsRef.current?.send(EV.runCreate, payload)) {
       // The socket dropped between the isConnected() check and the send: roll
       // back the optimistic bubble so it isn't left stranded with no run.
       updateSS(sid, s => ({ ...s, messages: s.messages.filter(m => !(m.role === 'user' && m.clientMsgId === clientMsgId)) }));
       toast.error('Connection lost, reconnecting — message not sent');
-      return;
+      return false;
     }
-  }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession]);
+    if (isNew) openCreatedSession(sid, agentConfigId, workspaceId);
+    return true;
+  }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession, openCreatedSession]);
 
   // Unlike an ordinary send, an IM send has no optimistic bubble. Keep the
   // draft until the server confirms that *this* local turn has started.
@@ -615,11 +658,11 @@ function App() {
     api.runs.inject(runId, { queue, input: text, ...(target && { intent: target.intent, input_id: item.clientMsgId }) }).catch((e: Error & { status?: number }) => {
       // Only what is still queued comes back here: the run's end returns the rest.
       if (!dropQueued(sid, item.clientMsgId)) return;
-      putBackInComposer(sid, activeSessionRef.current === sid, text);
+      putBackInComposer(drafts, sid, text);
       toast.error(e?.status === 409 ? `Not queued — ${e.message}` : 'Could not queue the message — it is back in the box');
     });
     return true;
-  }, [activeSession, imKind, queueInput, dropQueued]);
+  }, [activeSession, imKind, queueInput, dropQueued, drafts]);
 
   // handleCancel reports whether the stop was SENT: no live run, or a socket
   // that is down, is a stop that did not happen.
@@ -685,7 +728,7 @@ function App() {
 
   const handleDeleteSession = useCallback((deletedId: string) => {
     deleteSession(deletedId);
-    clearSessionPrefs(deletedId);
+    drafts.clearSessionPrefs(deletedId);
     // The conversation kept beside the hub may be the one deleted: the
     // sidebar only clears the SELECTED one, and the hub shows none as such.
     setActiveSession(prev => (prev === deletedId ? null : prev));
@@ -700,7 +743,7 @@ function App() {
     // The deleted session may have carried the last reference to a workspace —
     // the pickers re-aggregate.
     invalidate('workspaces');
-  }, [deleteSession]);
+  }, [deleteSession, drafts]);
 
   // The Sessions admin panel deleting or reassigning a conversation away: the
   // same cleanup as the sidebar's delete.
@@ -879,27 +922,13 @@ function App() {
     setHubTab(null);
   }), [navigate]);
 
-  if (!authed && checkError) return (
-    <ThemeProvider>
-      <div className="login-page">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-          <Flash variant="danger">{checkError}</Flash>
-          <Button onClick={runCheck}>Retry</Button>
-        </div>
-      </div>
-    </ThemeProvider>
-  );
-  if (!authed && !checking) return <ThemeProvider><LoginPage onLogin={() => setAuthed(true)} authError={authError} /></ThemeProvider>;
-  if (!authed) return <ThemeProvider>{null}</ThemeProvider>;
-
   const currentSS = ss[activeSession!] || DEFAULT_SS;
   const sessionName = sessionMeta?.id === activeSession ? sessionMeta.name : '';
   const mobileTitle = hubTab ? (isIMTab(hubTab) ? 'IM' : 'Workflows') : (activeSession ? sessionName : 'New session');
 
   const sidebarPane = (
-    !meState.loading && <MemoizedSessionList
-      key={me?.id}
-      userId={me?.id}
+    <MemoizedSessionList
+      userId={userId}
       ref={sessionList}
       activeId={hubTab ? null : activeSession}
       onSelect={handleSelectSession}
@@ -920,13 +949,14 @@ function App() {
   const main = isIMTab(hubTab) ? (
     isAdmin ? <UnsavedContext value={hubEdits}>
       <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
-    </UnsavedContext> : isAdmin === false ? <Flash variant="warning">Only admins can manage Slack connections.</Flash> : null
+    </UnsavedContext> : <Flash variant="warning">Only admins can manage Slack connections.</Flash>
   ) : hubTab ? (
     <UnsavedContext value={hubEdits}>
       <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
     </UnsavedContext>
   ) : (
     <MemoizedChatView
+      drafts={drafts}
       sessionId={activeSession}
       imKind={imKind}
       imSource={sessionMeta?.id === activeSession ? sessionMeta.imSource : undefined}
@@ -966,7 +996,7 @@ function App() {
         {/* The sidebar relists on close: the admin panels delete and reassign
             conversations. */}
         {settingsOpen && (
-          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={isAdmin === null ? null : !isAdmin} initialTab={settingsTab}
+          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={!isAdmin} initialTab={settingsTab}
             onTabChange={setSettingsTab} onClose={closeSettings} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at

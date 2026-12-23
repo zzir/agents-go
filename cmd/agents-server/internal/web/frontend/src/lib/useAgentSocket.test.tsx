@@ -20,6 +20,7 @@ vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), info: vi.fn(), success:
 import { invalidate } from '@/lib/apiCache';
 import { SESSION_LISTS } from '@/lib/sessionPages';
 import { putBackInComposer } from '@/lib/composer';
+import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { EV, ERR } from '@/lib/protocol';
 import { useAgentSocket, defaultSS, type SessionEvents, type SessionState } from '@/lib/useAgentSocket';
@@ -76,6 +77,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+const drafts = draftsFor('u1');
 const S1 = 's1'; const S2 = 's2'; const RUN = 'run-1';
 const userRow = (sid: string, text: string) => ({ id: sid + '-u', run_id: RUN, kind: 'item', role: 'user', content: text, entry_id: sid + '-e' });
 
@@ -89,7 +91,7 @@ async function mount(active: () => string | null) {
   };
   const events: SessionEvents = { activeSession: active, onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
-  function Probe() { hook = useAgentSocket(updateSS, events); return null; }
+  function Probe() { hook = useAgentSocket(updateSS, events, drafts); return null; }
   const root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Probe />); });
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
@@ -267,7 +269,7 @@ describe('useAgentSocket queued input', () => {
       t.sock().receive(EV.runCancelled, { run_id: RUN, reason: 'stopped' });
     });
     expect(t.store[S1].queued).toEqual([]);
-    expect(vi.mocked(putBackInComposer).mock.calls).toEqual([[S1, true, 'first\nsecond']]);
+    expect(vi.mocked(putBackInComposer).mock.calls).toEqual([[drafts, S1, 'first\nsecond']]);
     await t.unmount();
   });
 
@@ -281,7 +283,7 @@ describe('useAgentSocket queued input', () => {
     });
     await act(async () => { t.sock().receive(EV.runError, { run_id: RUN, code: ERR.runNotFound, message: 'run not found' }); });
     expect(t.store[S1].queued).toEqual([]);
-    expect(vi.mocked(putBackInComposer).mock.calls).toEqual([[S1, true, 'then tag it']]);
+    expect(vi.mocked(putBackInComposer).mock.calls).toEqual([[drafts, S1, 'then tag it']]);
     await t.unmount();
   });
 
