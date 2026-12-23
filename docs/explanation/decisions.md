@@ -1086,6 +1086,21 @@ spec text.
 
 Rules: spec §2.13
 
+### 5.54b A model acknowledges the run it saw
+
+**Decision.** The Manager keeps the observed run id private in `Info` and
+checks it before reporting delivery. The host already keys each wake-up
+by task and run. The model's tool output stays unchanged.
+
+**Rejected.** Matching the attempt number, status or even the result text
+can lose a wake-up. Two retries can fail to launch with the same error.
+Each rolls back its attempt number and leaves its own run id on the row.
+
+**Cost accepted.** A custom tool must retain the Manager's `Info` until
+it calls `ModelHasResult`. A fresh value decoded from JSON lacks the id.
+
+See [spec §2.13](../reference/spec.md#213-background-tasks).
+
 ### 5.55 Fan-out buffers per subscriber, not per channel
 
 Decided with `Fanout[T]`.

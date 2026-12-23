@@ -237,10 +237,16 @@ transition, writes each orphan's debt in its restart sweep, and refuses to wake
 a session it cannot prove is safe to interrupt — "What a durable host owes" in
 [spec §2.13](../reference/spec.md#213-background-tasks).
 
-`OnResultDelivered` is the counterpart: the model pulled the result in-turn
-(`task_status`, a fast finish, a `task_retry` report), so the recorded debt is
-moot. A person reading the same result over a host API has told the model
-nothing — never drop the debt on that path.
+When `OnResultDelivered` fires, the model has received the result in-turn
+(`task_status`, a fast finish, a `task_retry` report). Cancel the wake-up
+matching both `t.ID` and `t.RunID`. Keep it pending when a person reads
+the result through a host API.
+
+If a custom tool returns the result from `Spawn` or `Retry` to the model,
+pass the same `*tasks.Info` to `mgr.ModelHasResult(ctx, info)`. Rebuilding
+it from JSON loses the run identity and leaves the wake-up pending.
+`tasks.Info` now has a private field. When upgrading code that constructs
+this type for display, use named fields such as `tasks.Info{TaskID: id}`.
 
 ## What it guarantees
 
