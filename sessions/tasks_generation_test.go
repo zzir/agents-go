@@ -2,7 +2,6 @@ package sessions_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,16 +17,7 @@ import (
 // host that has both wires them.
 func taskRepo(t *testing.T) (*sessions.Repo, *sessions.TaskStore, *bun.DB) {
 	t.Helper()
-	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "tasks.db")
-	db, err := sessions.OpenSQLite(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := sessions.CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	db := sessionTestDB(t)
 	return sessions.NewRepo(db), sessions.NewTaskStore(db), db
 }
 

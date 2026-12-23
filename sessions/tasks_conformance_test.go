@@ -1,13 +1,10 @@
 package sessions_test
 
 import (
-	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/zzir/agents-go/agents/tasks"
 	"github.com/zzir/agents-go/agents/tasks/conformancetest"
-	"github.com/zzir/agents-go/sessions"
 )
 
 // The sessions package's TaskStore passes the same behavioral contract as the
@@ -17,15 +14,6 @@ import (
 func TestSQLTaskStoreConformance(t *testing.T) {
 	conformancetest.Run(t, func(t *testing.T) tasks.Store {
 		t.Helper()
-		dsn := "file:" + filepath.Join(t.TempDir(), "tasks.db")
-		db, err := sessions.OpenSQLite(dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		if err := sessions.CreateTaskSchema(context.Background(), db); err != nil {
-			t.Fatal(err)
-		}
-		return sessions.NewTaskStore(db)
+		return newTaskStore(t)
 	})
 }

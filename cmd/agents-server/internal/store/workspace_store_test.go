@@ -91,11 +91,16 @@ func TestWorkspaceEnvSealedOnCreate(t *testing.T) {
 	if p.Env != env {
 		t.Errorf("caller's env after Create = %q, want plaintext", p.Env)
 	}
-	// Every value, not a chosen few: the environment is write-only
-	// (decisions §5.32).
+	// Check each value. A sealed payload can contain a short substring like UTC.
 	raw := rawColumn(t, db, "SELECT env FROM workspaces WHERE id = ?", p.ID)
-	if strings.Contains(raw, "sk-live") || strings.Contains(raw, "UTC") {
-		t.Errorf("env at rest = %q, want every value sealed", raw)
+	stored, err := EnvMap(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"TOKEN", "TZ"} {
+		if !strings.HasPrefix(stored[key], "enc:") {
+			t.Errorf("workspace variable %s is not sealed at rest", key)
+		}
 	}
 	got, err := workspaces.Get(ctx, p.ID)
 	if err != nil {
