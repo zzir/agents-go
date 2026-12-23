@@ -9,7 +9,7 @@ import { labelRuns } from '@/lib/runLabels';
 import { turnSpeed, loadSpeedPref, saveSpeedPref } from '@/lib/turnSpeed';
 import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { useScrollToBottom, useApi, useCopy } from '@/lib/hooks';
-import { loadSessionAgent, saveSessionAgent, loadLastAgent, saveLastAgent, loadSessionWorkspace, saveSessionWorkspace } from '@/lib/drafts';
+import type { Drafts } from '@/lib/drafts';
 import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SandboxSupports, type SessionBinding, type Workspace } from '@/lib/binding';
 import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskStatus } from '@/lib/protocol';
 import type { SessionState, TaskState } from '@/lib/useAgentSocket';
@@ -83,7 +83,7 @@ const PENDING_HINT = 'Sending skips the pending call — or use Reject with reas
 // stable callback, so the object is memoized once and the memo'd view holds.
 export interface ChatViewActions {
   onLocalSend: (text: string) => Promise<boolean>;
-  onSend: (text: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => void;
+  onSend: (text: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
   onCancel: (graceful?: boolean) => boolean;
   onApprove: NonNullable<ChatActions['approve']>;
   // Approves every listed pending call of the session's pause at once.
@@ -121,6 +121,7 @@ export interface ChatViewActions {
 }
 
 interface ChatViewProps {
+  drafts: Drafts;
   sessionId: string | null;
   // The session's display name for the top bar ('' until known).
   sessionName?: string;
@@ -145,7 +146,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  sessionId, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
+  drafts, sessionId, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -168,6 +169,7 @@ export function ChatView({
     [im, imData.history, live, imData.accounts, imData.emoji]);
   const target = useMemo(() => im && running ? imTarget(liveRunId, state.liveIM, imData.history) : undefined,
     [im, running, liveRunId, state.liveIM, imData.history]);
+  const { loadSessionAgent, saveSessionAgent, loadLastAgent, saveLastAgent, loadSessionWorkspace, saveSessionWorkspace } = drafts;
   const [draftAgentId, setAgentConfigIdState] = useState(() => loadSessionAgent(sessionId || ''));
   const agentConfigId = im ? sessionAgentId || '' : draftAgentId;
   const [workspaceId, setWorkspaceIdState] = useState(() => loadSessionWorkspace(sessionId || ''));
@@ -177,23 +179,23 @@ export function ChatView({
   useEffect(() => {
     setAgentConfigIdState(loadSessionAgent(sessionId || ''));
     setWorkspaceIdState(loadSessionWorkspace(sessionId || ''));
-  }, [sessionId]);
+  }, [sessionId, loadSessionAgent, loadSessionWorkspace]);
 
   const setAgentConfigId = useCallback((id: string) => {
     setAgentConfigIdState(id);
     saveSessionAgent(sessionId || '', id);
-  }, [sessionId]);
+  }, [sessionId, saveSessionAgent]);
   // A user's explicit pick (not the auto-resolve below) is what a new chat
   // reopens on. Kept separate so merely opening old sessions doesn't move it.
   const pickAgent = useCallback((id: string) => {
     setAgentConfigId(id);
     saveLastAgent(id);
-  }, [setAgentConfigId]);
+  }, [setAgentConfigId, saveLastAgent]);
 
   const setWorkspaceId = useCallback((id: string) => {
     setWorkspaceIdState(id);
     saveSessionWorkspace(sessionId || '', id);
-  }, [sessionId]);
+  }, [sessionId, saveSessionWorkspace]);
 
   const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
   const { data: agentConfigs, error: agentsError, reload: reloadAgents } = useApi<AgentConfig[]>(() => api.agents.list() as Promise<AgentConfig[]>, [], 'agents');
@@ -220,7 +222,7 @@ export function ChatView({
     // then fall back to the first in the list.
     const last = loadLastAgent();
     setAgentConfigId(agentConfigs.some(a => a.id === last) ? last : agentConfigs[0].id);
-  }, [im, agentConfigs, agentConfigId, sessionId, sessionAgentId, setAgentConfigId]);
+  }, [im, agentConfigs, agentConfigId, sessionId, sessionAgentId, setAgentConfigId, loadLastAgent]);
 
   // A persisted workspace may have since been deleted — a send carrying it
   // would be refused, so a now-unknown id drops back to None.
@@ -285,14 +287,14 @@ export function ChatView({
   });
   const sandboxView = composerSandboxView(sessionBinding || null, workspaces, sandboxDefs);
 
-  const handleSend = useCallback((text: string, attachments?: AttachmentMeta[]) => {
+  const handleSend = useCallback(async (text: string, attachments?: AttachmentMeta[]) => {
     // No sessionId is fine: sending with no active session starts a new session
     // (app-level onSend auto-creates it). Only an agent is required.
-    if (!agentConfigId) return;
+    if (!agentConfigId) return false;
     // Your own send follows the log again, wherever you had scrolled — invariant 18.
     scrollToBottom();
     // Bound: the server uses the binding regardless — send no workspace claim.
-    onSend(text, agentConfigId, sessionBinding ? '' : workspaceId, attachments);
+    return onSend(text, agentConfigId, sessionBinding ? '' : workspaceId, attachments);
   }, [agentConfigId, workspaceId, sessionBinding, onSend, scrollToBottom]);
 
   // A message typed while the run is live is queued on it; like a send, it
@@ -824,6 +826,7 @@ export function ChatView({
               : <Greeting key={`greeting-${sessionId || 'new'}`} />}
             <WorkflowStrip />
             <MessageInput
+              drafts={drafts}
               key={`input-${sessionId || 'new'}`}
               sessionId={sessionId || ''}
               onSend={handleSend}
@@ -876,6 +879,7 @@ export function ChatView({
               {im && <IMReplyNotice derived={imKind === 'derived'} joining={target?.intent === 'slack'} />}
             </div>
             <MessageInput
+              drafts={drafts}
               key={`input-${sessionId}`}
               sessionId={sessionId}
               onSend={handleSend}

@@ -14,16 +14,33 @@ const BASE = '/api/v1';
 // session (tabs share it), sessionStorage for a token-mode login (gone with the tab).
 export const TOKEN_KEY = 'auth_token';
 
-export function getToken(): string {
+function storedToken(): string {
   return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
 }
 
+// A different tab can replace the bearer before its storage event arrives.
+// The old page must never send its drafts using the new account's credential.
+let pageToken: string | undefined;
+
+export function tokenChanged(): boolean {
+  return pageToken !== undefined && storedToken() !== pageToken;
+}
+
+export function getToken(): string {
+  const token = storedToken();
+  pageToken ??= token;
+  return token === pageToken ? token : '';
+}
+
 export function setToken(t: string, opts: { persist: boolean }): void {
-  clearToken();
+  (opts.persist ? sessionStorage : localStorage).removeItem(TOKEN_KEY);
   (opts.persist ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
+  pageToken = t;
 }
 
 export function clearToken(): void {
+  if (tokenChanged()) return;
+  pageToken = '';
   localStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
 }
@@ -34,11 +51,14 @@ export function clearToken(): void {
 async function rawFetch(path: string, opts: RequestInit = {}): Promise<Response> {
   const headers: Record<string, string> = { ...(opts.headers as Record<string, string>) };
   const t = getToken();
+  if (!t && tokenChanged()) throw new Error('Sign in again to continue');
   if (t) headers['Authorization'] = `Bearer ${t}`;
   const res = await fetch(`${BASE}${path}`, { ...opts, headers });
   if (res.status === 401) {
-    clearToken();
-    window.dispatchEvent(new Event('auth:logout'));
+    if (t === getToken()) {
+      clearToken();
+      window.dispatchEvent(new Event('auth:logout'));
+    }
     throw new Error('unauthorized');
   }
   if (!res.ok) {
@@ -77,6 +97,7 @@ export async function checkAuth(): Promise<boolean> {
   const res = await fetch(`${BASE}/auth/check`, {
     headers: { 'Authorization': `Bearer ${t}` },
   });
+  if (t !== getToken()) return false;
   if (res.status === 401 || res.status === 403) { clearToken(); return false; }
   if (!res.ok) throw httpError(res);
   return true;

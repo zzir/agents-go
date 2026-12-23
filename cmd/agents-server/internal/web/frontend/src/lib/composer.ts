@@ -2,9 +2,13 @@
 // terminal output). Single-listener like toast: the mounted MessageInput
 // registers itself, senders fire and forget; insert returns false when none is mounted.
 
-import { loadDraft, saveDraft } from '@/lib/drafts';
+import type { Drafts } from '@/lib/drafts';
 
-type InsertListener = ((text: string) => void) | null;
+type InsertListener = {
+  drafts: Drafts;
+  sessionId: string;
+  insert: (text: string) => void;
+} | null;
 
 let _listener: InsertListener = null;
 
@@ -12,16 +16,16 @@ export function onComposerInsert(fn: InsertListener): void { _listener = fn; }
 
 export function insertIntoComposer(text: string): boolean {
   if (!_listener) return false;
-  _listener(text);
+  _listener.insert(text);
   return true;
 }
 
 // putBackInComposer returns text a person typed to the box it came from: the
 // open composer when it is that session's, else the session's saved draft.
-export function putBackInComposer(sessionId: string, open: boolean, text: string): void {
-  if (open && insertIntoComposer(text)) return;
-  const draft = loadDraft(sessionId);
-  saveDraft(sessionId, draft ? draft + '\n' + text : text);
+export function putBackInComposer(drafts: Drafts, sessionId: string, text: string): void {
+  if (_listener?.drafts === drafts && _listener.sessionId === sessionId) return _listener.insert(text);
+  const draft = drafts.loadDraft(sessionId);
+  drafts.saveDraft(sessionId, draft ? draft + '\n' + text : text);
 }
 
 // quoteAsCodeBlock wraps terminal output in a Markdown fence longer than any
