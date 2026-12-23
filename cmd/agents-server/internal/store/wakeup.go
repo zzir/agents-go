@@ -155,13 +155,27 @@ var (
 	ErrTriggerBacklog = errors.New("the trigger's backlog is full: its session has not taken the deliveries before this one")
 )
 
-// QueueDelivery checks the verified destination under the settings lock.
+// RetireUnboundDeliveries preserves pre-upgrade replay keys even for triggers
+// retargeted before the upgrade. Run once before drains and session deletions.
+func (s *TriggerStore) RetireUnboundDeliveries(ctx context.Context) error {
+	_, err := s.db.NewRaw(`UPDATE wakeups AS w
+		SET state = CASE WHEN w.state = ? THEN ? ELSE w.state END,
+		    payload = '', session_id = trg.session_id
+		FROM triggers AS trg
+		WHERE w.source_id = trg.id AND w.kind = ? AND w.inherit IS NULL
+		  AND (w.state = ? OR w.payload <> '' OR w.session_id <> trg.session_id)`,
+		WakePending, WakeCancelled, WakeKindTrigger, WakePending).Exec(ctx)
+	return err
+}
+
+// QueueDelivery checks the verified destination and returns the trigger
+// snapshot read under the settings lock, including any intervening brief edit.
 // A tick folded into an earlier tick has no new delivery ID.
-func (s *TriggerStore) QueueDelivery(ctx context.Context, t *Trigger, payload, key string, limit int) ([]Wakeup, string, error) {
+func (s *TriggerStore) QueueDelivery(ctx context.Context, t *Trigger, payload, key string, limit int) (*Trigger, []Wakeup, string, error) {
+	var current Trigger
 	var owed []Wakeup
 	var id string
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		var current Trigger
 		if err := lockRow(ctx, tx, &current, "id = ?", t.ID); err != nil {
 			return err
 		}
@@ -181,7 +195,7 @@ func (s *TriggerStore) QueueDelivery(ctx context.Context, t *Trigger, payload, k
 				owed = append(owed, rows[i])
 			}
 		}
-		if t.Kind == TriggerKindCron && len(owed) > 0 {
+		if current.Kind == TriggerKindCron && len(owed) > 0 {
 			return nil
 		}
 		if len(owed) >= limit {
@@ -198,7 +212,7 @@ func (s *TriggerStore) QueueDelivery(ctx context.Context, t *Trigger, payload, k
 		owed = append(owed, w)
 		return nil
 	})
-	return owed, id, err
+	return &current, owed, id, err
 }
 
 // ReleaseDelivery returns a failed claim to pending only while its binding survives.

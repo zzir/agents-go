@@ -348,11 +348,11 @@ func (s *TriggerScheduler) DeliverTo(ctx context.Context, t *store.Trigger, payl
 	if !t.Enabled {
 		return nil, ErrTriggerDisabled
 	}
-	owed, id, err := s.store.QueueDelivery(ctx, t, strings.TrimSpace(payload), key, maxTriggerBacklog)
+	current, owed, id, err := s.store.QueueDelivery(ctx, t, strings.TrimSpace(payload), key, maxTriggerBacklog)
 	if err != nil {
 		return nil, err
 	}
-	fired, paid, err := s.pay(ctx, t, owed)
+	fired, paid, err := s.pay(ctx, current, owed)
 	if id == "" {
 		return nil, err // an earlier tick already stood for this one
 	}

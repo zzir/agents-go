@@ -693,10 +693,14 @@ taking the next start. A cron trigger keeps one tick waiting and a webhook
 trigger twenty calls. Disabling, deleting or changing a trigger's session,
 agent or workflow cancels queued deliveries. Re-enabling it does not restore
 them. A delivery already claimed can still start at its original destination.
+Editing only the brief keeps the queue. An immediate start uses the brief
+current at admission, including edits made while reading a webhook body.
+A later drain reads the brief again.
+
 On upgrade the server cancels older queued deliveries that lack a recorded
-target. Cancelled deliveries retain their replay keys. A fire that failed
-outright is what the trigger shows as
-`last_error`. A cron trigger whose tick came due while the process was down
+target. For a surviving trigger it discards the old payloads and keeps
+replay keys even if the original session is later deleted. A fire that
+failed outright is what the trigger shows as `last_error`. A cron trigger whose tick came due while the process was down
 gets ONE at startup, however many it missed. Deleting the session,
 the workflow or the agent a trigger fires deletes the trigger. Triggers are capped at 50 per owner (`409`
 above it), and the [how-to](../howto/workflows.md) has the cron syntax and a

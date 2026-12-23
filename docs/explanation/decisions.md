@@ -2616,11 +2616,16 @@ Rules: [invariant 110](workbench-invariants.md)
 
 **Decision.** Record the target kind and ID in the trigger wake-up's unused
 `inherit` field alongside its session ID. Admission locks the trigger and
-checks the destination seen at verification. Disabling or retargeting cancels
-pending rows in that transaction. Clearing the binding on claimed rows also
-prevents a busy start from returning them to the queue after another edit.
-Only an inert receipt follows the trigger. Clearing its payload keeps the
-old message private, and deleting the old session leaves the replay key intact.
+checks the destination seen at verification. The batch uses the brief read
+under that lock so a slow webhook cannot apply superseded instructions to
+new arrivals. Disabling or retargeting cancels pending rows. Clearing the
+binding on claimed rows also prevents a busy start from returning them to
+the queue after another edit.
+
+Only an inert receipt follows the trigger. Before serving requests, startup
+also moves unbound legacy receipts to the surviving trigger's session and
+clears their payloads. Session deletion and retargeting both take trigger
+locks before wake-up locks to avoid a PostgreSQL deadlock.
 
 **Rejected.** Re-reading the trigger ID alone can send a queued payload to
 another conversation. Checking only the session misses an agent or workflow

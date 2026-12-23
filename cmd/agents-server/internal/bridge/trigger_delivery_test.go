@@ -382,6 +382,36 @@ func TestDeliveryBacklogIsCapped(t *testing.T) {
 	}
 }
 
+func TestDelayedWebhookUsesBriefAtAdmission(t *testing.T) {
+	ctx := t.Context()
+	srv := oneShotModel(t)
+	defer srv.Close()
+	r, sess, wf, clock := triggerFixture(t, srv.URL)
+	trg := agentTrigger(t, clock, sess, wf, store.TriggerKindWebhook)
+
+	// The handler reads the trigger before the body. A brief edit and a
+	// second request can both land before the first request is verified.
+	before := *trg
+	trg.Brief = "new instructions"
+	if err := clock.store.UpdateSettings(ctx, trg.ID, trg); err != nil {
+		t.Fatal(err)
+	}
+	release := holdSession(t, r, sess.ID, trg.AgentConfigID)
+	fired, err := clock.Deliver(ctx, trg.ID, "after edit", "sig1")
+	release()
+	if err != nil || fired != nil {
+		t.Fatalf("queue after edit: %+v, %v", fired, err)
+	}
+	if _, err := clock.DeliverTo(ctx, &before, "slow body", "sig2"); err != nil {
+		t.Fatal(err)
+	}
+	briefs := awaitTurns(t, r, sess.ID, 1)
+	want := briefWith(trg, trg.Kind, "after edit", "slow body")
+	if len(briefs) != 1 || briefs[0] != want {
+		t.Fatalf("got %q, want one turn with %q", briefs, want)
+	}
+}
+
 func TestQueuedWebhookCannotFollowAnEdit(t *testing.T) {
 	for _, change := range []string{"session", "agent", "workflow", "off then on"} {
 		t.Run(change, func(t *testing.T) {
@@ -458,7 +488,7 @@ func TestWebhookSkipsUnboundBacklog(t *testing.T) {
 	if _, err := r.db.NewInsert().Model(legacy).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	batch, id, err := clock.store.QueueDelivery(ctx, trg, "new", "new", maxTriggerBacklog)
+	_, batch, id, err := clock.store.QueueDelivery(ctx, trg, "new", "new", maxTriggerBacklog)
 	if err != nil || len(batch) != 1 || batch[0].ID != id {
 		t.Fatal("an unbound payload joined a fresh delivery", err)
 	}
