@@ -57,35 +57,8 @@ jobs:
           # package-lock.json is gitignored; key the npm cache on package.json instead.
           cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
 
-      # The server embeds frontend/dist (go:embed), so the frontend must build
-      # before the agents-server module can compile at all.
-      - name: Frontend build
-        run: cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build
-
-      # The lockfile is deliberately not committed, so the installed tree is
-      # what gets audited — high and above fails the build. `npm audit` calls the
-      # registry's bulk advisory endpoint; when that call fails transiently (a
-      # rate-limit right after the install above, or a registry blip) npm quietly
-      # retries the *quick* endpoint, which the registry has retired — it now
-      # 400s with "Invalid package tree" whatever the tree holds. Retry to ride
-      # out a bulk-endpoint blip; a real high+ advisory carries no endpoint error
-      # and fails on the first pass.
-      - name: Frontend audit
-        run: |
-          cd cmd/agents-server/internal/web/frontend
-          for attempt in 1 2 3; do
-            if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
-              printf '%s\n' "$out"; exit 0
-            fi
-            printf '%s\n' "$out"
-            if printf '%s\n' "$out" | grep -q 'audit endpoint returned an error'; then
-              echo "::warning::npm audit bulk endpoint failed (attempt ${attempt}/3); retrying"
-              sleep $((attempt * 5)); continue
-            fi
-            exit 1
-          done
-          echo "::error::npm audit could not reach the bulk advisory endpoint after 3 attempts"
-          exit 1
+      - name: Frontend build and audit
+        run: ./scripts/ci.sh frontend
 
       - name: Vet and test agents-server (race)
         run: (cd cmd/agents-server && go vet ./... && go test -race ./...)
@@ -104,32 +77,8 @@ jobs:
         working-directory: cmd/agents-server
         run: go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
 
-      # Stale means "regenerating changes the file" — compared by content, so
-      # a fresh-but-uncommitted regeneration passes locally and a clean CI
-      # checkout still catches a forgotten commit.
-      - name: OpenAPI spec up to date
-        run: |
-          cd cmd/agents-server
-          before=$(git hash-object internal/docs/swagger.yaml)
-          go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
-          after=$(git hash-object internal/docs/swagger.yaml)
-          if [ "$before" != "$after" ]; then
-            echo "::error::internal/docs is stale — run 'make openapi' in cmd/agents-server and commit the result."
-            git diff internal/docs
-            exit 1
-          fi
-
-      # The frontend's generated API types must match that spec, by the same rule.
-      - name: Frontend API types up to date
-        run: |
-          cd cmd/agents-server/internal/web/frontend
-          before=$(git hash-object src/lib/apiTypes.gen.ts)
-          npm run --silent gen:api
-          after=$(git hash-object src/lib/apiTypes.gen.ts)
-          if [ "$before" != "$after" ]; then
-            echo "::error::src/lib/apiTypes.gen.ts is stale — run 'npm run gen:api' in the frontend and commit the result."
-            exit 1
-          fi
+      - name: Check OpenAPI spec and frontend types
+        run: ./scripts/ci.sh generated
 
   vuln:
     runs-on: ubuntu-latest

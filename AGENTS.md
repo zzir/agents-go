@@ -45,7 +45,7 @@ GOWORK=off go test -race ./agents -run '^TestRun_ToolCallThenFinal$'
 GOWORK=off go test -race ./...
 
 # A fresh checkout needs the embedded frontend before the server can compile.
-(cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build)
+./scripts/ci.sh frontend
 (cd cmd/agents-server && GOWORK=off go test -race ./...)
 ```
 

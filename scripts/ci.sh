@@ -1,22 +1,105 @@
 #!/usr/bin/env bash
-# Run the same checks as .github/workflows/ci.yml locally.
-#
-#   ./scripts/ci.sh
-#
-# Two things make local runs differ from CI unless handled:
-#   1. go.work (gitignored) — CI builds each module standalone, so we disable it.
-#   2. CI runs on Linux — for a faithful OS match, run this script inside the
-#      golang image:  docker run --rm -v "$PWD":/src -w /src golang:1.27 ./scripts/ci.sh
+# Run all checks locally, or just the stages shared with GitHub Actions.
+#   ./scripts/ci.sh [frontend|generated]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
 export GOWORK=off
+
 # Keep the ordinary race suites on SQLite. An explicit SDK DSN takes priority.
 PG_DSN="${AGENTS_PG_TEST_DSN:-}"
 SDK_PG_DSN="${AGENTS_TEST_PG_DSN:-$PG_DSN}"
 unset AGENTS_PG_TEST_DSN AGENTS_TEST_PG_DSN
 
 step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
+
+# Exercise both local entry points without fetching packages. An install hook
+# must never run, while postbuild must still compress the assets.
+frontend_smoke() (
+  cd cmd/agents-server
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$tmp/internal/web/frontend"
+  cp Makefile "$tmp/"
+  cp internal/web/embed.go "$tmp/internal/web/"
+  cd "$tmp"
+  export npm_config_offline=true
+  cat > internal/web/frontend/package.json <<'EOF'
+{
+  "private": true,
+  "scripts": {
+    "postinstall": "echo 'unexpected install hook' >&2 && exit 1",
+    "build": "touch index.html",
+    "postbuild": "gzip index.html"
+  }
+}
+EOF
+
+  make frontend
+  gzip -d internal/web/frontend/index.html.gz
+  go generate internal/web/embed.go
+  gzip -t internal/web/frontend/index.html.gz
+)
+
+check_frontend() (
+  step "Frontend build commands (offline)"
+  frontend_smoke
+
+  step "Frontend build"
+  cd cmd/agents-server/internal/web/frontend
+  npm install --ignore-scripts
+  npm run lint
+  npm run build
+  gzip -t dist/index.html.gz
+
+  step "Frontend audit"
+  # Retry only a registry endpoint failure. A high advisory fails immediately.
+  for attempt in 1 2 3; do
+    if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
+      printf '%s\n' "$out"
+      exit 0
+    fi
+    printf '%s\n' "$out" >&2
+    [[ "$out" == *"audit endpoint returned an error"* ]] || exit 1
+    if [ "$attempt" -lt 3 ]; then
+      echo "npm audit endpoint failed (attempt $attempt/3), retrying" >&2
+      sleep $((attempt * 5))
+    fi
+  done
+  echo "npm audit could not reach the advisory endpoint after 3 attempts" >&2
+  exit 1
+)
+
+# Compare before and after regeneration so a correct uncommitted file passes.
+check_output() {
+  local file=$1 before after
+  shift
+  before=$(git hash-object "$file")
+  "$@"
+  after=$(git hash-object "$file")
+  if [ "$before" != "$after" ]; then
+    echo "$file is stale. Run '$*' and commit the result." >&2
+    git diff -- "$file"
+    exit 1
+  fi
+}
+
+check_generated() (
+  step "OpenAPI spec and frontend types"
+  cd cmd/agents-server
+  check_output internal/docs/swagger.yaml go tool swag init --v3.1 -g main.go \
+    --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
+  cd internal/web/frontend
+  check_output src/lib/apiTypes.gen.ts npm run --silent gen:api
+)
+
+if [ "$#" -gt 0 ]; then
+  case "$#:$1" in
+    1:frontend) check_frontend ;;
+    1:generated) check_generated ;;
+    *) echo "usage: $0 [frontend|generated]" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
 
 step "Release wiring"
 ./scripts/release.sh check
@@ -30,32 +113,7 @@ go build ./...
 step "Test SDK (race)"
 go test -race ./...
 
-step "Frontend build"
-(cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build)
-
-step "Frontend audit"
-# The lockfile is deliberately not committed, so the installed tree is what
-# gets audited — high and above fails, here as in CI. `npm audit` calls the
-# registry's bulk advisory endpoint; a transient failure there makes npm retry
-# the retired *quick* endpoint, which 400s with "Invalid package tree" whatever
-# the tree holds — so retry to ride out a blip. A real high+ advisory carries no
-# endpoint error and fails at once.
-(
-  cd cmd/agents-server/internal/web/frontend
-  for attempt in 1 2 3; do
-    if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
-      printf '%s\n' "$out"; exit 0
-    fi
-    printf '%s\n' "$out"
-    if printf '%s\n' "$out" | grep -q 'audit endpoint returned an error'; then
-      echo "npm audit bulk endpoint failed (attempt ${attempt}/3); retrying" >&2
-      sleep $((attempt * 5)); continue
-    fi
-    exit 1
-  done
-  echo "npm audit could not reach the bulk advisory endpoint after 3 attempts" >&2
-  exit 1
-)
+check_frontend
 
 step "Vet and test agents-server (race)"
 (cd cmd/agents-server && go vet ./... && go test -race ./...)
@@ -89,29 +147,7 @@ else
   echo "Install: go install golang.org/x/vuln/cmd/govulncheck@latest" >&2
 fi
 
-step "OpenAPI spec up to date"
-# Stale means "regenerating changes the file" — compared by content (not by
-# `git diff`, which would also fail on a fresh regeneration that simply is not
-# committed yet), so this passes on a dirty tree whose spec is current.
-(cd cmd/agents-server \
-  && before=$(git hash-object internal/docs/swagger.yaml) \
-  && go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet \
-  && after=$(git hash-object internal/docs/swagger.yaml) \
-  && [ "$before" = "$after" ]) || {
-  echo "internal/docs is stale — run 'make openapi' in cmd/agents-server and commit the result." >&2
-  exit 1
-}
-
-# The frontend's generated API types must match that spec, by the same
-# hash-compare rule.
-(cd cmd/agents-server/internal/web/frontend \
-  && before=$(git hash-object src/lib/apiTypes.gen.ts) \
-  && npm run --silent gen:api \
-  && after=$(git hash-object src/lib/apiTypes.gen.ts) \
-  && [ "$before" = "$after" ]) || {
-  echo "src/lib/apiTypes.gen.ts is stale — run 'npm run gen:api' in the frontend and commit the result." >&2
-  exit 1
-}
+check_generated
 
 step "golangci-lint (lint + gofmt/goimports)"
 if command -v golangci-lint >/dev/null; then

@@ -16,14 +16,17 @@ scratch database) and edit under `src/` with hot reload. `go run .` embeds
 `internal/web/frontend/dist`, so it needs one build of the SPA first
 (`make frontend`, or `go generate ./internal/web`). Both use
 `npm install --ignore-scripts` followed by `npm run build` so the
-`postbuild` hook can gzip the assets. Run `./scripts/frontend-smoke.sh` from
-the repo root to check both commands offline with a fixture.
+`postbuild` hook can gzip the assets.
 
-Run `./scripts/ci.sh` at the repo root for local CI. It also runs
-`npm run lint` before the build (`tsc --noEmit`, `vitest run`, `vite build`,
-then gzip) and `npm audit --omit=dev --audit-level=high` afterward.
-`package-lock.json` is gitignored, so CI audits the dependency tree it
-resolved for that build.
+Run `./scripts/ci.sh` at the repo root for local CI. To run individual
+stages shared with GitHub Actions, use the following commands.
+
+- `./scripts/ci.sh frontend` checks both build commands with an offline
+  fixture, then installs dependencies, lints, builds and checks the gzip
+  output. It audits the installed production dependencies and fails on
+  high or critical advisories. The lockfile is gitignored.
+- `./scripts/ci.sh generated` regenerates the OpenAPI schema and TypeScript
+  types and fails if either file changes. Install frontend dependencies first.
 
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
