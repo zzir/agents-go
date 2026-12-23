@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
 	"github.com/uptrace/bun/driver/pgdriver"
@@ -98,17 +99,9 @@ func TestSQLite(t *testing.T) {
 // one child following it and the sequence numbers never collide. The unique
 // (session, gen, seq) index is the backstop that would turn a regression here
 // into a failed write rather than a silently forked branch.
-func TestSQLite_ConcurrentAppendsDoNotFork(t *testing.T) {
+func TestSQLSession_ConcurrentAppendsDoNotFork(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "agents.db")
-	db, err := sessions.OpenSQLite(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := sessions.CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	db := sessionTestDB(t)
 	s := sessions.New(db, "contested")
 
 	const writers, perWriter = 4, 8
@@ -155,17 +148,9 @@ func TestSQLite_ConcurrentAppendsDoNotFork(t *testing.T) {
 	}
 }
 
-func TestSQLite_SessionIsolation(t *testing.T) {
+func TestSQLSession_SessionIsolation(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "agents.db")
-	db, err := sessions.OpenSQLite(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := sessions.CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	db := sessionTestDB(t)
 	a, b := sessions.New(db, "a"), sessions.New(db, "b")
 
 	if err := session.NewSession(a).AppendItems(ctx, []agents.InputItem{item("only-a")}, agents.Source{}); err != nil {
@@ -210,25 +195,23 @@ func TestSQLite_WrappingCapsThePoolAtOneConnection(t *testing.T) {
 	}
 }
 
-// TestPostgres runs the full contract against a real PostgreSQL instance when
-// AGENTS_TEST_PG_DSN is set (e.g. "postgres://user:pass@localhost:5432/db?sslmode=disable");
-// it is skipped otherwise.
 func TestPostgres(t *testing.T) {
-	dsn := os.Getenv("AGENTS_TEST_PG_DSN")
-	if dsn == "" {
+	if os.Getenv("AGENTS_TEST_PG_DSN") == "" {
 		t.Skip("set AGENTS_TEST_PG_DSN to run PostgreSQL session tests")
 	}
-	ctx := context.Background()
-	sqldb := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn)))
-	defer sqldb.Close()
 
-	bdb := sessions.OpenPostgres(sqldb)
-	if err := sessions.CreateSchema(ctx, bdb); err != nil {
+	// The same ID in a second fixture must start empty and clear independently.
+	db := sessionTestDB(t)
+	if db.Dialect().Name() != dialect.PG {
+		t.Fatalf("AGENTS_TEST_PG_DSN selected %v instead of PostgreSQL", db.Dialect().Name())
+	}
+	first := session.NewSession(sessions.New(db, "sess-pg"))
+	if err := first.AppendItems(t.Context(), []agents.InputItem{item("keep")}, agents.Source{}); err != nil {
 		t.Fatal(err)
 	}
-	s := sessions.New(bdb, "sess-pg")
-	if err := s.Clear(ctx); err != nil { // drop leftovers from a prior run
-		t.Fatal(err)
+	runSessionContract(t, sessions.New(sessionTestDB(t), "sess-pg"))
+	got, err := first.ContextItems(t.Context(), session.Cursor{})
+	if err != nil || len(got) != 1 || jsonOf(t, got[0]) != jsonOf(t, item("keep")) {
+		t.Fatalf("another fixture changed the first session: %v, %v", got, err)
 	}
-	runSessionContract(t, s)
 }

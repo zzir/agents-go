@@ -237,16 +237,6 @@ func TestTriggerSchedulerFollowsTheTable(t *testing.T) {
 	if !ok {
 		t.Fatal("an enabled cron trigger must be on the clock after Sync")
 	}
-	// A reconcile (and any Sync) over an unchanged row leaves the entry
-	// alone — the SAME cron entry, its clock untouched: re-adding restarts an
-	// @every interval from now, and a reconcile every minute would push
-	// "@every 30m" out forever.
-	next := sched.cron.Entry(held.id).Next
-	sched.reconcile(ctx)
-	sched.Sync(ctx, tick.ID)
-	if again := sched.entries[tick.ID]; again.id != held.id || sched.cron.Entry(again.id).Next != next {
-		t.Fatalf("an unchanged trigger was re-added: entry %v→%v next %v→%v", held.id, again.id, next, sched.cron.Entry(again.id).Next)
-	}
 	// It ticks: within a few seconds the session has an execution of the
 	// workflow, briefed by the trigger.
 	deadline := time.Now().Add(6 * time.Second)
@@ -267,6 +257,29 @@ func TestTriggerSchedulerFollowsTheTable(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	// A real tick moves Next. Only a replacement changes the entry ID and
+	// restarts an @every interval, which could postpone long schedules forever.
+	sched.reconcile(ctx)
+	sched.Sync(ctx, tick.ID)
+	if again := sched.entries[tick.ID]; again.id != held.id || !sched.cron.Entry(held.id).Valid() {
+		t.Fatalf("unchanged trigger lost its cron entry after a tick: %v → %v", held.id, again.id)
+	}
+
+	tick.Schedule = "@every 30m"
+	if err := sched.store.UpdateSettings(ctx, tick.ID, tick); err != nil {
+		t.Fatal(err)
+	}
+	sched.Sync(ctx, tick.ID)
+	updated := sched.entries[tick.ID]
+	if updated.id == held.id || updated.schedule != tick.Schedule || sched.cron.Entry(held.id).Valid() {
+		t.Fatal("a schedule edit must replace the old cron entry")
+	}
+	next := sched.cron.Entry(updated.id).Next
+	sched.reconcile(ctx)
+	if next.IsZero() || !sched.cron.Entry(updated.id).Next.Equal(next) {
+		t.Fatal("reconciling an unchanged 30-minute interval restarted its clock")
+	}
+
 	// Off again — and off the clock.
 	tick.Enabled = false
 	if err := sched.store.UpdateSettings(ctx, tick.ID, tick); err != nil {

@@ -162,8 +162,18 @@ ids (`e<seq>`), span ids (`span_<hex>`), a model's `tool_call_id`. "Unset" is
 NULL, never `""`. The token-mode local account has the fixed id
 `00000000-0000-0000-0000-000000000001`. A path id that is not a UUID answers
 404 on both databases; inside a statement PostgreSQL still refuses one that
-SQLite would store as text, which is why CI runs the store suite on PostgreSQL
-too (`AGENTS_PG_TEST_DSN`; see `scripts/ci.sh`).
+SQLite would store as text. CI runs the server store, bridge, handler and IM
+suites on both databases, alongside the SDK's SQL conformance tests.
+
+To exercise both modules locally, point `AGENTS_PG_TEST_DSN` at a disposable
+PostgreSQL database and run `./scripts/ci.sh`. The test role needs permission
+to create schemas. Each fixture uses a fresh schema and drops it on cleanup.
+To run just the SDK SQL suite, set `TEST_DATABASE_URL` to the test database
+URL and run this command from the repository root.
+
+```sh
+AGENTS_TEST_PG_DSN="$TEST_DATABASE_URL" GOWORK=off go test -count=1 ./sessions
+```
 
 Tables are created automatically on startup:
 
