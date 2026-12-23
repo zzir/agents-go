@@ -65,6 +65,26 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
+  it('binds ordinary command trust, keyboard approval and rejection to the displayed pause', () => {
+    const decision = { run_id: 'r', approval_id: 'current' };
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: 'current' });
+    m.click('Approve once');
+    m.click('Trust this command');
+    m.click('Trust all this session');
+    act(() => { m.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
+    expect(m.approve.mock.calls).toEqual(['once', 'same', 'all', 'once'].map(scope => ['c1', scope, decision]));
+    m.click('Reject');
+    expect(m.reject).toHaveBeenCalledWith('c1', undefined, decision);
+    m.unmount();
+  });
+
+  it('does not downgrade a versioned ordinary call with a missing run ID', () => {
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approval_id: 'current' });
+    expect(m.buttons()).toEqual([]);
+    expect(m.host.textContent).toContain('Missing approval details');
+    m.unmount();
+  });
+
   it('ties both IM decisions to this run and never offers command trust', () => {
     const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: 'pause-2' }, false, undefined, true);
     expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Reject', 'Reject with reason…']);

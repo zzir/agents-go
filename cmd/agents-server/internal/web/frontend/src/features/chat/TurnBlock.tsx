@@ -4,7 +4,8 @@ import { useCopy } from '@/lib/hooks';
 import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
-import { ERR, PER_CALL_APPROVALS } from '@/lib/protocol';
+import { ERR } from '@/lib/protocol';
+import { approvalBatch } from '@/lib/approvalBatch';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TextContent } from '@/features/chat/TextContent';
 import { ProcessTimeline } from '@/features/chat/ProcessTimeline';
@@ -156,7 +157,7 @@ interface TurnBlockProps {
 export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming, reasoning, isLive, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
-  const { running, compacting, workspaceBound, im } = useChatSession();
+  const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
   const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, replayRun, compact } = useChatActions();
   // On a bound session the attempts and forks share the workspace's files,
   // and the controls say so (decisions §5.28).
@@ -167,8 +168,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
   // the decision is what it waits for, and a branch here would abandon it.
   const pendingCalls = parts.flatMap(p => p.type === 'tools' ? p.toolCalls.filter(tc => tc.needs_approval && !tc.status) : []);
   const awaitingDecision = pendingCalls.length > 0;
-  // Two or more calls a person need not confirm one by one: one Approve all.
-  const batchIds = pendingCalls.filter(tc => !PER_CALL_APPROVALS.has(tc.tool_name)).map(tc => tc.tool_call_id);
+  const batch = !isLive && !im && approveAll ? approvalBatch(pendingCalls) : null;
 
   const { segments, notices } = useMemo(() => buildSegments(parts), [parts]);
 
@@ -231,9 +231,9 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
       )}
       {/* The bar shows for anything a person can act on: a failed or cancelled
           turn with no text still regenerates, forks and switches attempts; only Copy needs text. */}
-      {!isLive && batchIds.length >= 2 && approveAll && (
+      {sessionId && batch && approveAll && (
         <div className="turn-approve-all">
-          <Button size="small" variant="primary" onClick={() => approveAll(batchIds)}>Approve all ({batchIds.length})</Button>
+          <Button size="small" variant="primary" onClick={() => approveAll(sessionId, batch)}>Approve all ({batch.tool_call_ids.length})</Button>
         </div>
       )}
       {!isLive && (turnText || canRegen || (messageId && fork) || (branches && branches.tips.length > 1)) && (
