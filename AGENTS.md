@@ -59,6 +59,8 @@ binary size and regenerates the REST schema and TypeScript types. Review
   Use `npm test` for Vitest alone. The lockfile is intentionally ignored.
   For dependency changes also run `npm audit --include=dev` in the frontend
   directory to cover build and test dependencies.
+- In scheduler tests, check the cron entry ID across a tick. Its next fire
+  time advances normally. Check a fixed deadline only on a long interval.
 - Set `AGENTS_PG_TEST_DSN` to a disposable PostgreSQL database for local CI.
   It runs SDK sessions and server store, bridge, handler and IM suites after
   the SQLite race tests. `AGENTS_TEST_PG_DSN` overrides the SDK database
