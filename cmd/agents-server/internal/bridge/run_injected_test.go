@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,15 +58,12 @@ func TestInjectedInputEmitsRunInjected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mu sync.Mutex
-	var events []*protocol.Envelope
-	if _, ok := runner.hub.Subscribe(runID, 0, func(env *protocol.Envelope) {
-		mu.Lock()
-		events = append(events, env)
-		mu.Unlock()
-	}); !ok {
+	sink := newAsyncSink()
+	unsubscribe, ok := runner.hub.Subscribe(runID, 0, sink.plain)
+	if !ok {
 		t.Fatal("subscribe")
 	}
+	defer unsubscribe()
 	// The run takes input once its control is installed.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -93,11 +89,17 @@ func TestInjectedInputEmitsRunInjected(t *testing.T) {
 		t.Fatal("the run never finished")
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
+	// The outcome callback can precede delivery of the last published event.
+	info, ok := runner.hub.Info(runID)
+	if !ok || !sink.wait(t, info.LastSeq) {
+		t.Fatalf("received %d of %d run events", sink.count(), info.LastSeq)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
 	var order []string
 	var injected []protocol.RunInjected
-	for _, env := range events {
+	for _, item := range sink.envs {
+		env := item.Env
 		switch env.Type {
 		case protocol.EventRunMessage, protocol.EventRunOutput:
 			order = append(order, env.Type)
