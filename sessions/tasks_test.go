@@ -3,7 +3,6 @@ package sessions_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -13,14 +12,8 @@ import (
 
 func newTaskStore(t *testing.T) *sessions.TaskStore {
 	t.Helper()
-	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "tasks.db")
-	db, err := sessions.OpenSQLite(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := sessions.CreateTaskSchema(ctx, db); err != nil {
+	db := testSQLDB(t)
+	if err := sessions.CreateTaskSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	return sessions.NewTaskStore(db)

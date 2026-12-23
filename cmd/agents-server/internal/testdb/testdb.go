@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
@@ -53,14 +54,36 @@ func NewPostgres(tb testing.TB, dsn string) *bun.DB {
 	))
 	db := bun.NewDB(sqldb, pgdialect.New())
 	tb.Cleanup(func() {
-		_ = db.Close()
-		_, _ = admin.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
-		_ = admin.Close()
+		defer admin.Close()
+		drain, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := closeAndDrain(drain, db); err != nil {
+			tb.Errorf("closing test database %s: %v", schema, err)
+		}
+		if _, err := admin.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			tb.Errorf("dropping test schema %s: %v", schema, err)
+		}
 	})
 	if err := store.CreateSchema(ctx, db); err != nil {
 		tb.Fatal(err)
 	}
 	return db
+}
+
+// Close prevents new checkouts. A transaction already writing trace blobs
+// can still need the events table, so wait for it before DROP SCHEMA.
+func closeAndDrain(ctx context.Context, db *bun.DB) error {
+	if err := db.Close(); err != nil {
+		return err
+	}
+	for db.Stats().InUse != 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 // SkipOnPostgres skips a test whose fixture PostgreSQL refuses — literal ids
