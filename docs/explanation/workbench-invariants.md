@@ -642,12 +642,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      model reads (`checkpointSummaries`, `withEarlier`), for a summary pass
      and a hybrid recap alike, so the new checkpoint covers what the old ones
      did. A prefix with no item in it is not summarized again.
-110. **A trigger's delivery is owed before it is started.** A tick or a signed
-     call is a `wakeups` row of kind `trigger`, unique per trigger and delivery
-     key, paid by the waker (invariant 32): what cannot start yet stays
-     pending, and one start carries the backlog up to one delivery's size. The
-     row is claimed BEFORE the start; a person's fire is a call, and is
-     refused (`bridge/triggers.go`) — decisions §5.121.
+110. **A trigger's delivery is owed before it is started.** Each tick or signed
+     call pins its session and agent or workflow in a unique trigger wake-up.
+     Disabling or retargeting retires outstanding work and keeps replay keys.
+     The waker (32) claims up to one delivery's size before starting. A busy
+     session defers automatic agent turns and refuses a manual agent turn
+     (`bridge/triggers.go`, decisions §5.121 and §5.121b).
 111. **A tick missed while down is made up once, at start.** A cron trigger
      whose schedule had a tick due since `updated_at` — which a recorded fire
      and an edit both move — is delivered one, keyed by that tick's time, as

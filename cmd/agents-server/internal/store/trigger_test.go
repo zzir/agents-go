@@ -151,6 +151,165 @@ func TestTriggerStoreRoundTripAndFireRecord(t *testing.T) {
 	}
 }
 
+func TestTriggerDeliveryAcrossConcurrentEdits(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	triggers, wakeups := NewTriggerStore(db), NewWakeupStore(db)
+	wf, sess := seedRefs(t, db)
+	other, _ := seedRefs(t, db)
+	original := &Trigger{SessionID: sess.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true, Secret: NewTriggerSecret()}
+	if err := triggers.Create(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	save := func(edit *Trigger) {
+		t.Helper()
+		if err := triggers.UpdateSettings(ctx, original.ID, edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edited := *original
+	edited.WorkflowID = other.ID
+	save(&edited)
+	// Verification raced a change to another workflow on the same session.
+	if _, _, _, err := triggers.QueueDelivery(ctx, original, "x", "sig", 1); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale admission: %v", err)
+	}
+	_, rows, id, err := triggers.QueueDelivery(ctx, &edited, "x", "sig", 1)
+	if err != nil || len(rows) != 1 || !edited.AcceptsDelivery(&rows[0]) {
+		t.Fatal("new destination could not accept the retry", err)
+	}
+	edited.Brief = "updated"
+	save(&edited)
+	if err := triggers.RecordFire(ctx, edited.ID, NewID(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if won, err := wakeups.Settle(ctx, id, "sig", WakeDelivered); err != nil || !won {
+		t.Fatal("a brief edit or unrelated fire cancelled a valid delivery", err)
+	}
+	// The session became busy after the claim. A concurrent edit must
+	// prevent reopening even when the original destination is restored.
+	save(original)
+	save(&edited)
+	if err := wakeups.ReleaseDelivery(ctx, id, WakePending); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := wakeups.Pending(ctx, sess.ID); err != nil || len(pending) != 0 {
+		t.Fatal("a retired claim reopened", err)
+	}
+	if _, _, _, err := triggers.QueueDelivery(ctx, &edited, "x", "sig", 1); !errors.Is(err, ErrDeliveryReplayed) {
+		t.Fatalf("replay of retired claim: %v", err)
+	}
+}
+
+func TestUpgradeKeepsReplayKeysAfterOldSessionDeletion(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	triggers := NewTriggerStore(db)
+	wf, old := seedRefs(t, db)
+	_, current := seedRefs(t, db)
+	trg := &Trigger{SessionID: current.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true}
+	if err := triggers.Create(ctx, trg); err != nil {
+		t.Fatal(err)
+	}
+	// Before the upgrade, retargeting left all deliveries on the old session.
+	legacy := []Wakeup{
+		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "waiting", State: WakePending, Payload: "private"},
+		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "fired", State: WakeDelivered, Payload: "private"},
+		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "empty", State: WakeCancelled},
+	}
+	if _, err := db.NewInsert().Model(&legacy).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, _, freshID, err := triggers.QueueDelivery(ctx, trg, "fresh", "new", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := triggers.RetireUnboundDeliveries(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := NewSessionStore(db).Delete(ctx, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range legacy {
+		var got Wakeup
+		if err := db.NewSelect().Model(&got).Where("id = ?", w.ID).Scan(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := WakeCancelled
+		if w.State == WakeDelivered {
+			want = WakeDelivered
+		}
+		if got.SessionID != current.ID || got.State != want || got.Inherit != "" || got.Payload != "" {
+			t.Fatalf("unexpected replay receipt: %+v", got)
+		}
+		if _, _, _, err := triggers.QueueDelivery(ctx, trg, w.Payload, w.Attempt, 2); !errors.Is(err, ErrDeliveryReplayed) {
+			t.Fatalf("replay of %s: %v", w.Attempt, err)
+		}
+	}
+	if rows, err := NewWakeupStore(db).Pending(ctx, current.ID); err != nil || len(rows) != 1 || rows[0].ID != freshID || rows[0].Payload != "fresh" {
+		t.Fatalf("current backlog after upgrade: %+v, %v", rows, err)
+	}
+}
+
+type triggerLockBarrier struct {
+	moving   chan struct{}
+	deleting chan struct{}
+}
+
+func (h *triggerLockBarrier) BeforeQuery(ctx context.Context, e *bun.QueryEvent) context.Context {
+	// Hold the trigger lock until session deletion reaches the trigger.
+	// Taking the wake-up lock first in the delete would now deadlock.
+	if e.Operation() == "UPDATE" && strings.Contains(e.Query, "wakeups") {
+		close(h.moving)
+		select {
+		case <-h.deleting:
+		case <-ctx.Done():
+		}
+	}
+	if e.Operation() == "DELETE" && strings.Contains(e.Query, "triggers") {
+		close(h.deleting)
+	}
+	return ctx
+}
+
+func (*triggerLockBarrier) AfterQuery(context.Context, *bun.QueryEvent) {}
+
+func TestPostgresRetargetDuringSessionDelete(t *testing.T) {
+	barrier := &triggerLockBarrier{moving: make(chan struct{}), deleting: make(chan struct{})}
+	db := pgTestDB(t).WithQueryHook(barrier)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	wf, old := seedRefs(t, db)
+	_, dest := seedRefs(t, db)
+	triggers := NewTriggerStore(db)
+	trg := &Trigger{SessionID: old.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true}
+	if err := triggers.Create(ctx, trg); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := triggers.QueueDelivery(ctx, trg, "sample", "sig", 1); err != nil {
+		t.Fatal(err)
+	}
+	trg.SessionID = dest.ID
+	updated := make(chan error, 1)
+	go func() { updated <- triggers.UpdateSettings(ctx, trg.ID, trg) }()
+	select {
+	case <-barrier.moving:
+	case err := <-updated:
+		t.Fatalf("retarget missed the lock barrier: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	deleted := NewSessionStore(db).Delete(ctx, old.ID)
+	if err := <-updated; err != nil || deleted != nil {
+		t.Fatalf("retarget: %v, delete: %v", err, deleted)
+	}
+	if _, _, _, err := triggers.QueueDelivery(ctx, trg, "sample", "sig", 1); !errors.Is(err, ErrDeliveryReplayed) {
+		t.Fatalf("replay after concurrent retarget and delete: %v", err)
+	}
+}
+
 // A trigger goes with the workflow it fires and with the session it fires
 // into: neither could be anything but a failing fire without them.
 func TestTriggersAreDeletedWithTheirWorkflowAndSession(t *testing.T) {

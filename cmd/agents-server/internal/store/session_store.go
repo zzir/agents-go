@@ -450,7 +450,11 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	if err != nil {
 		return err
 	}
-	for _, model := range []any{(*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil), (*PendingApproval)(nil), (*ContextProfile)(nil), (*Wakeup)(nil), (*Trigger)(nil)} {
+	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
+	for _, model := range []any{
+		(*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
+		(*PendingApproval)(nil), (*ContextProfile)(nil), (*Trigger)(nil), (*Wakeup)(nil),
+	} {
 		if _, err := tx.NewDelete().Model(model).
 			Where("session_id = ?", id).
 			Exec(ctx); err != nil {

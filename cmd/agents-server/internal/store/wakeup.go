@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,7 +35,7 @@ type Wakeup struct {
 	// Kind and SourceID name what owes it: a task, or a trigger.
 	Kind     string `bun:"kind,notnull" json:"kind"`
 	SourceID string `bun:"source_id,nullzero,type:uuid" json:"source_id,omitempty"`
-	// Inherit is the encoded run configuration a task's turn runs under, frozen at the ask; empty for a trigger's.
+	// Inherit pins a task's run configuration or a trigger's delivery target.
 	Inherit string `bun:"inherit,nullzero" json:"-"`
 	// ParentRunID is the run whose tool call started the work; the wake-up's trace nests under it.
 	ParentRunID string `bun:"parent_run_id,nullzero,type:uuid" json:"parent_run_id,omitempty"`
@@ -116,10 +117,13 @@ func (s *WakeupStore) Settle(ctx context.Context, id, attempt, state string) (bo
 	return err == nil && n > 0, nil
 }
 
-// Owe records a trigger's delivery as a debt, reporting false when the
-// trigger already holds one under the same attempt: a replayed delivery.
+// Owe records a debt once. Trigger admission goes through QueueDelivery.
 func (s *WakeupStore) Owe(ctx context.Context, w *Wakeup) (bool, error) {
-	res, err := s.db.NewInsert().Model(w).On("CONFLICT DO NOTHING").Exec(ctx)
+	return insertWakeup(ctx, s.db, w)
+}
+
+func insertWakeup(ctx context.Context, db bun.IDB, w *Wakeup) (bool, error) {
+	res, err := db.NewInsert().Model(w).On("CONFLICT DO NOTHING").Exec(ctx)
 	if err != nil {
 		return false, fmt.Errorf("recording a delivery of trigger %s: %w", w.SourceID, err)
 	}
@@ -129,8 +133,12 @@ func (s *WakeupStore) Owe(ctx context.Context, w *Wakeup) (bool, error) {
 
 // PendingFor returns what one source still owes, oldest first — a trigger's backlog.
 func (s *WakeupStore) PendingFor(ctx context.Context, kind, sourceID string) ([]Wakeup, error) {
+	return pendingFor(ctx, s.db, kind, sourceID)
+}
+
+func pendingFor(ctx context.Context, db bun.IDB, kind, sourceID string) ([]Wakeup, error) {
 	var out []Wakeup
-	if err := s.db.NewSelect().Model(&out).
+	if err := db.NewSelect().Model(&out).
 		Where("kind = ?", kind).
 		Where("source_id = ?", sourceID).
 		Where("state = ?", WakePending).
@@ -140,15 +148,81 @@ func (s *WakeupStore) PendingFor(ctx context.Context, kind, sourceID string) ([]
 	return out, nil
 }
 
-// Reopen returns a debt a Settle marked delivered to pending: the start that
-// claim was for did not happen.
-func (s *WakeupStore) Reopen(ctx context.Context, id string) error {
+var (
+	// ErrDeliveryReplayed marks a key the trigger has already accepted.
+	ErrDeliveryReplayed = errors.New("replayed delivery: this timestamp and body were already accepted")
+	// ErrTriggerBacklog marks a trigger at its pending delivery limit.
+	ErrTriggerBacklog = errors.New("the trigger's backlog is full: its session has not taken the deliveries before this one")
+)
+
+// RetireUnboundDeliveries preserves pre-upgrade replay keys even for triggers
+// retargeted before the upgrade. Run once before drains and session deletions.
+func (s *TriggerStore) RetireUnboundDeliveries(ctx context.Context) error {
+	_, err := s.db.NewRaw(`UPDATE wakeups AS w
+		SET state = CASE WHEN w.state = ? THEN ? ELSE w.state END,
+		    payload = '', session_id = trg.session_id
+		FROM triggers AS trg
+		WHERE w.source_id = trg.id AND w.kind = ? AND w.inherit IS NULL
+		  AND (w.state = ? OR w.payload <> '' OR w.session_id <> trg.session_id)`,
+		WakePending, WakeCancelled, WakeKindTrigger, WakePending).Exec(ctx)
+	return err
+}
+
+// QueueDelivery checks the verified destination and returns the trigger
+// snapshot read under the settings lock, including any intervening brief edit.
+// A tick folded into an earlier tick has no new delivery ID.
+func (s *TriggerStore) QueueDelivery(ctx context.Context, t *Trigger, payload, key string, limit int) (*Trigger, []Wakeup, string, error) {
+	var current Trigger
+	var owed []Wakeup
+	var id string
+	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := lockRow(ctx, tx, &current, "id = ?", t.ID); err != nil {
+			return err
+		}
+		if err := openTrigger(&current); err != nil {
+			return err
+		}
+		w := Wakeup{SessionID: t.SessionID, Kind: WakeKindTrigger, SourceID: t.ID, Inherit: t.deliveryTarget(), Payload: payload, Attempt: key}
+		if !current.AcceptsDelivery(&w) || current.Secret != t.Secret {
+			return ErrRevisionConflict
+		}
+		rows, err := pendingFor(ctx, tx, WakeKindTrigger, t.ID)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			if current.AcceptsDelivery(&rows[i]) {
+				owed = append(owed, rows[i])
+			}
+		}
+		if current.Kind == TriggerKindCron && len(owed) > 0 {
+			return nil
+		}
+		if len(owed) >= limit {
+			return ErrTriggerBacklog
+		}
+		created, err := insertWakeup(ctx, tx, &w)
+		if err != nil {
+			return err
+		}
+		if !created {
+			return ErrDeliveryReplayed
+		}
+		id = w.ID
+		owed = append(owed, w)
+		return nil
+	})
+	return &current, owed, id, err
+}
+
+// ReleaseDelivery returns a failed claim to pending only while its binding survives.
+func (s *WakeupStore) ReleaseDelivery(ctx context.Context, id, state string) error {
 	if _, err := s.db.NewUpdate().Model((*Wakeup)(nil)).
-		Set("state = ?", WakePending).
-		Where("id = ?", id).
+		Set("state = CASE WHEN inherit IS NULL THEN ? ELSE ? END", WakeCancelled, state).
+		Where("id = ? AND kind = ?", id, WakeKindTrigger).
 		Where("state = ?", WakeDelivered).
 		Exec(ctx); err != nil {
-		return fmt.Errorf("reopening wake-up %s: %w", id, err)
+		return fmt.Errorf("releasing delivery %s: %w", id, err)
 	}
 	return nil
 }
@@ -156,7 +230,8 @@ func (s *WakeupStore) Reopen(ctx context.Context, id string) error {
 // Forget removes a debt as if it was never owed, so the same delivery may be
 // sent again.
 func (s *WakeupStore) Forget(ctx context.Context, id string) error {
-	if _, err := s.db.NewDelete().Model((*Wakeup)(nil)).Where("id = ?", id).Exec(ctx); err != nil {
+	if _, err := s.db.NewDelete().Model((*Wakeup)(nil)).
+		Where("id = ? AND kind = ? AND inherit IS NOT NULL AND state <> ?", id, WakeKindTrigger, WakeDelivered).Exec(ctx); err != nil {
 		return fmt.Errorf("forgetting wake-up %s: %w", id, err)
 	}
 	return nil

@@ -167,6 +167,19 @@ func referencesExist(ctx context.Context, tx bun.IDB, t *Trigger) error {
 // not there.
 var ErrTriggerRef = errors.New("trigger reference")
 
+// A delivery keeps the exact agent or workflow it was admitted for.
+func (m *Trigger) deliveryTarget() string {
+	if m.Target == TriggerTargetAgent {
+		return "agent:" + m.AgentConfigID
+	}
+	return "workflow:" + m.WorkflowID
+}
+
+// AcceptsDelivery also rejects rows written before the target was recorded.
+func (m *Trigger) AcceptsDelivery(w *Wakeup) bool {
+	return m.Enabled && m.ID == w.SourceID && m.SessionID == w.SessionID && m.deliveryTarget() == w.Inherit
+}
+
 // Create inserts a trigger, checking the workflow and session it names in the
 // same transaction. A missing one is ErrTriggerRef.
 func (s *TriggerStore) Create(ctx context.Context, t *Trigger) error {
@@ -191,6 +204,21 @@ func (s *TriggerStore) UpdateSettings(ctx context.Context, id string, t *Trigger
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if err := referencesExist(ctx, tx, t); err != nil {
 			return err
+		}
+		var old Trigger
+		if err := lockRow(ctx, tx, &old, "id = ?", id); err != nil {
+			return err
+		}
+		if !t.Enabled || old.SessionID != t.SessionID || old.deliveryTarget() != t.deliveryTarget() {
+			// Keep only replay receipts with the surviving trigger, even if the
+			// old session is deleted. An unbound claim cannot reopen.
+			if _, err := tx.NewUpdate().Model((*Wakeup)(nil)).
+				Set("state = CASE WHEN state = ? THEN ? ELSE state END", WakePending, WakeCancelled).
+				Set("inherit = NULL").Set("payload = ''").Set("session_id = ?", t.SessionID).
+				Where("kind = ? AND source_id = ?", WakeKindTrigger, id).
+				Exec(ctx); err != nil {
+				return fmt.Errorf("retiring deliveries of trigger %s: %w", id, err)
+			}
 		}
 		res, err := tx.NewUpdate().Model((*Trigger)(nil)).
 			Set("target = ?", t.Target).
