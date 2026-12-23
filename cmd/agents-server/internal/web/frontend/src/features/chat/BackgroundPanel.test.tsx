@@ -44,13 +44,13 @@ const actions: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: re
 const item: BackgroundItem = { kind: 'task', id: 't1', label: 'fix it', status: 'working', childSessionId: 'child1', retryable: false };
 const view: TaskViewState = { taskId: 't1', childSessionId: 'child1', messages: [], streaming: '', reasoning: '', traceRuns: {}, loaded: true };
 
-async function mount(it: BackgroundItem = item) {
+async function mount(it: BackgroundItem = item, callbacks: ChatActions = actions) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
     root.render(
-      <ChatSessionProvider session={SESSION} actions={actions} tasks={deriveChatTasks({})}>
+      <ChatSessionProvider session={SESSION} actions={callbacks} tasks={deriveChatTasks({})}>
         <BackgroundDetailPanel item={it} view={view} onBack={noop} onClose={noop} />
       </ChatSessionProvider>,
     );
@@ -58,6 +58,17 @@ async function mount(it: BackgroundItem = item) {
   await act(async () => {});
   return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
+
+it('approves a paused ordinary task with the child identity', async () => {
+  const approve = vi.fn();
+  const pendingDecision = { run_id: 'child', approval_id: 'pause' };
+  memoryKey.mockResolvedValue({ content: '' });
+  const m = await mount({ ...item, status: 'input_required', pendingCallId: 'call', pendingDecision },
+    { ...actions, approve, reject: noop });
+  act(() => [...m.host.querySelectorAll('button')].find(b => b.textContent === 'Approve')!.click());
+  expect(approve).toHaveBeenCalledWith('call', 'once', pendingDecision);
+  m.unmount();
+});
 
 describe('BackgroundDetailPanel checklist', () => {
   // The task's own session holds the list; the lens shows it above the transcript.

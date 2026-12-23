@@ -70,9 +70,8 @@ func requireRunOwner(c *gin.Context, info bridge.RunInfo, ok bool) error {
 	return nil
 }
 
-// ownsApproval returns the pending tool call toolCallID when userID owns the
-// session it is filed on (a task's hidden session inherits the parent's owner);
-// foreign is ErrNotFound.
+// ownsApproval checks the same pause for REST and WebSocket decisions.
+// Only an ordinary legacy pause can be decided without a version.
 func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, runID, toolCallID, approvalID string) (*ownedCall, error) {
 	pending, call, err := approvals.FindCall(ctx, runID, toolCallID)
 	if err != nil {
@@ -82,7 +81,10 @@ func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, se
 	if err != nil {
 		return nil, err
 	}
-	if sess.OwnerID != userID || (sess.IsIM() && (runID == "" || approvalID == "")) || (approvalID != "" && call.ApprovalID != approvalID) {
+	if sess.OwnerID != userID || call.ApprovalID != approvalID {
+		return nil, store.ErrNotFound
+	}
+	if (approvalID != "" && runID == "") || (sess.IsIM() && approvalID == "") {
 		return nil, store.ErrNotFound
 	}
 	return &ownedCall{pending, call}, nil

@@ -17,6 +17,7 @@ vi.mock('@/features/chat/TextContent', () => ({ TextContent: () => null }));
 vi.mock('@/features/chat/ProcessTimeline', () => ({ ProcessTimeline: () => null }));
 import { ERROR_TITLES, ErrorCard, TurnBlock, endpointTrouble, errorTitle } from '@/features/chat/TurnBlock';
 import { ChatSessionProvider, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
+import type { ToolCall } from '@/lib/timeline';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -133,25 +134,45 @@ describe('TurnBlock controls', () => {
     unmount();
   });
 
-  // A pause of two or more calls offers one Approve all, counting only the
-  // calls a person need not confirm one by one.
-  it('offers Approve all for a pause of several calls, a plan left out', () => {
+  const calls = (names: string[]): ToolCall[] => names.map((n, i) => ({
+    tool_call_id: 'c' + i, tool_name: n, arguments: '{}', output: null, status: null,
+    needs_approval: true, approvalRunId: 'r1', approval_id: 'v1',
+  }));
+  const pause = (toolCalls: ToolCall[], approveAll = vi.fn(), im = false) => mount(
+    <ChatSessionProvider session={{ sessionId: 's1', im, running: false, compacting: false, agentAvatars: {} }} actions={{ ...actions, approveAll }} tasks={{ items: [], lookups: { retryableByCallId: {}, liveTaskStatusByCallId: {}, liveTaskLabelByCallId: {}, taskLabelById: {} } }}>
+      <TurnBlock parts={[{ type: 'tools', toolCalls }]} streaming={null} reasoning={null} isLive={false} prompt={null} />
+    </ChatSessionProvider>,
+  );
+
+  it('binds Approve all to the displayed session, pause and eligible calls', () => {
     const approveAll = vi.fn();
-    const calls = (names: string[]) => names.map((n, i) => ({ tool_call_id: 'c' + i, tool_name: n, arguments: '{}', output: null, status: null, needs_approval: true }));
-    const render = (names: string[]) => mount(
-      <ChatSessionProvider session={{ sessionId: 's1', running: false, compacting: false, agentAvatars: {} }} actions={{ ...actions, approveAll }} tasks={{ items: [], lookups: { retryableByCallId: {}, liveTaskStatusByCallId: {}, liveTaskLabelByCallId: {}, taskLabelById: {} } }}>
-        <TurnBlock parts={[{ type: 'tools', toolCalls: calls(names) }]} streaming={null} reasoning={null} isLive={false} prompt={null} />
-      </ChatSessionProvider>,
-    );
-    const a = render(['exec_command', 'write_file', 'submit_plan', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
+    const a = pause(calls(['exec_command', 'write_file', 'submit_plan', 'save_workflow', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']), approveAll);
     const button = a.host.querySelector('.turn-approve-all button') as HTMLButtonElement | null;
     expect(button?.textContent).toBe('Approve all (2)');
     act(() => button!.click());
-    expect(approveAll).toHaveBeenCalledWith(['c0', 'c1']);
+    expect(approveAll).toHaveBeenCalledWith('s1', { run_id: 'r1', approval_id: 'v1', tool_call_ids: ['c0', 'c1'] });
     a.unmount();
-    const b = render(['exec_command']);
+    const b = pause(calls(['exec_command', 'submit_plan']));
     expect(b.host.querySelector('.turn-approve-all')).toBeNull();
     b.unmount();
+  });
+
+  it('withholds Approve all for IM, legacy, incomplete, mixed and duplicate calls', () => {
+    const pending = calls(['exec_command', 'write_file', 'apply_patch']);
+    const im = pause(pending, vi.fn(), true);
+    expect(im.host.querySelector('.turn-approve-all')).toBeNull();
+    im.unmount();
+    const legacy = pause(pending.map(call => ({ ...call, approval_id: undefined })));
+    expect(legacy.host.querySelector('.turn-approve-all')).toBeNull();
+    legacy.unmount();
+    for (const change of [
+      { approvalRunId: undefined }, { approval_id: undefined }, { tool_call_id: '' },
+      { approvalRunId: 'r2' }, { approval_id: 'v2' }, { tool_call_id: 'c0' },
+    ]) {
+      const view = pause([pending[0], pending[1], { ...pending[2], ...change }]);
+      expect(view.host.querySelector('.turn-approve-all')).toBeNull();
+      view.unmount();
+    }
   });
 
   // The footer's duration is a button once the run's speed is known: a click

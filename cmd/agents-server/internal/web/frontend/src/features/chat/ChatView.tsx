@@ -87,7 +87,7 @@ export interface ChatViewActions {
   onCancel: (graceful?: boolean) => boolean;
   onApprove: NonNullable<ChatActions['approve']>;
   // Approves every listed pending call of the session's pause at once.
-  onApproveAll: (toolCallIds: string[]) => void;
+  onApproveAll: NonNullable<ChatActions['approveAll']>;
   onReject: NonNullable<ChatActions['reject']>;
   // Queues a message on the session's live run: a steer, or a follow-up.
   // False when there was no run to queue on: the text stays in the box.

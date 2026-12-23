@@ -120,17 +120,17 @@ func (s *PendingApprovalStore) FindCall(ctx context.Context, runID, toolCallID s
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, tc := range p.ParsedToolCalls() {
-			if tc.ToolCallID == toolCallID {
-				return p, &tc, nil
-			}
-		}
-		return nil, nil, ErrNotFound
+		return matchCall([]PendingApproval{*p}, toolCallID)
 	}
 	all, err := s.list(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	return matchCall(all, toolCallID)
+}
+
+// A call ID must be unique even within a single pause.
+func matchCall(all []PendingApproval, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
 	var row *PendingApproval
 	var call *PendingToolCall
 	for i := range all {
@@ -156,8 +156,13 @@ func (s *PendingApprovalStore) Claim(ctx context.Context, p *PendingApproval) er
 }
 
 func claimPending(ctx context.Context, db bun.IDB, p *PendingApproval) error {
-	res, err := db.NewDelete().Model((*PendingApproval)(nil)).
-		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt).Exec(ctx)
+	q := db.NewDelete().Model((*PendingApproval)(nil)).
+		Where("run_id=? AND session_id=? AND created_at=?", p.RunID, p.SessionID, p.CreatedAt)
+	// An upsert keeps created_at but replaces the calls and their approval ID.
+	if len(p.ToolCalls) != 0 {
+		q = q.Where("tool_calls = ?", string(p.ToolCalls))
+	}
+	res, err := q.Exec(ctx)
 	if err != nil {
 		return err
 	}

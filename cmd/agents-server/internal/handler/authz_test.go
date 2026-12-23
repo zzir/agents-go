@@ -73,6 +73,44 @@ func authzRig(t *testing.T) rig {
 	return rig{engine: s.Engine, sessions: sessions, db: db, runner: runner}
 }
 
+func TestApproveAllRequiresDisplayedPause(t *testing.T) {
+	r := authzRig(t)
+	ctx := t.Context()
+	sess := &store.Session{OwnerID: memberUser.ID, ID: store.NewID(), Name: "mine"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	runID, oldID, currentID := store.NewID(), store.NewID(), store.NewID()
+	calls, _ := json.Marshal([]store.PendingToolCall{
+		{ApprovalID: currentID, ToolCallID: "a", ToolName: "exec_command"},
+		{ApprovalID: currentID, ToolCallID: "b", ToolName: "exec_command"},
+	})
+	s := r.runner.Deps.PendingApprovals
+	if err := s.Save(ctx, &store.PendingApproval{SessionID: sess.ID, RunID: runID, State: "{}", ToolCalls: calls}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/sessions/" + sess.ID + "/approvals/approve-all"
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{"", 400},
+		{`{}`, 400},
+		{`{"run_id":"` + runID + `","tool_call_ids":["a","b"]}`, 400},
+		{`{"run_id":"` + runID + `","approval_id":"` + currentID + `","tool_call_ids":[]}`, 400},
+		{`{"run_id":"` + runID + `","approval_id":"` + currentID + `","tool_call_ids":["a","a"]}`, 400},
+		{`{"run_id":"` + runID + `","approval_id":"` + oldID + `","tool_call_ids":["a","b"]}`, 409},
+		{`{"run_id":"` + runID + `","approval_id":"` + currentID + `","tool_call_ids":["a"]}`, 409},
+	} {
+		if rec := serve(r.engine, as(memberUser, http.MethodPost, path, tc.body)); rec.Code != tc.want {
+			t.Errorf("approve-all %q = %d (%s), want %d", tc.body, rec.Code, rec.Body.String(), tc.want)
+		}
+	}
+	if got, err := s.Get(ctx, runID); err != nil || string(got.ToolCalls) != string(calls) {
+		t.Fatalf("a refused batch changed the pending pause: %+v, %v", got, err)
+	}
+}
+
 // Every :id subtree filed on a session — runs, tasks, approvals, triggers —
 // answers 404 to a user who does not own that session, the same as for an
 // id that does not exist; and a workflow run is into a session the caller
@@ -132,16 +170,16 @@ func TestSessionSubtreesAreTheOwnersAlone(t *testing.T) {
 	if rec := serve(engine, as(memberUser, http.MethodGet, "/api/v1/triggers/"+trg.ID, "")); rec.Code != http.StatusOK {
 		t.Fatalf("owner GET trigger = %d", rec.Code)
 	}
-	// Approve all: the owner's pause here holds no state to resume, which
-	// is the bridge's own refusal, not the gate's.
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/sessions/"+sess.ID+"/approvals/approve-all", "")); rec.Code == http.StatusNotFound {
-		t.Fatalf("owner approve-all = 404 (%s), want the bridge's answer", rec.Body.String())
+	// A legacy pause without a version cannot authorize a batch.
+	body := `{"run_id":"` + pending.RunID + `","approval_id":"` + store.NewID() + `","tool_call_ids":["call_1"]}`
+	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/sessions/"+sess.ID+"/approvals/approve-all", body)); rec.Code != http.StatusConflict {
+		t.Fatalf("owner approve-all = %d (%s), want 409", rec.Code, rec.Body.String())
 	}
 	other := &store.Session{OwnerID: memberUser.ID, ID: store.NewID(), Name: "quiet"}
 	if err := sessions.Create(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/sessions/"+other.ID+"/approvals/approve-all", "")); rec.Code != http.StatusNotFound {
+	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/sessions/"+other.ID+"/approvals/approve-all", body)); rec.Code != http.StatusNotFound {
 		t.Fatalf("approve-all on a session with no pause = %d, want 404", rec.Code)
 	}
 	if rec := serve(engine, as(memberUser, http.MethodPost, "/api/v1/tasks/"+task.ID+"/dismiss", "")); rec.Code != http.StatusOK {
@@ -937,5 +975,85 @@ func TestApprovalGateReportsAStoreFault(t *testing.T) {
 	rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/approvals/"+store.NewID()+"/approve", "{}"))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("approve with the store down = %d %s, want 500", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSingleDecisionRequiresReviewedPause(t *testing.T) {
+	ctx := t.Context()
+	r := authzRig(t)
+	sess := &store.Session{OwnerID: memberUser.ID, ID: store.NewID(), Name: "mine"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	s := r.runner.Deps.PendingApprovals
+	pause := &store.PendingApproval{SessionID: sess.ID, RunID: store.NewID(), State: "{}"}
+	save := func(version, args string) {
+		t.Helper()
+		pause.ToolCalls, _ = json.Marshal([]store.PendingToolCall{
+			{ToolCallID: "same", ApprovalID: version, ToolName: "exec_command", Arguments: args},
+		})
+		if err := s.Save(ctx, pause); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("", "legacy")
+	if _, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, "", "same", ""); err != nil {
+		t.Fatalf("ordinary pre-version pause: %v", err)
+	}
+	old, current := store.NewID(), store.NewID()
+	save(old, "first")
+	save(current, "replacement")
+	for _, action := range []string{"approve", "reject"} {
+		path := "/api/v1/approvals/same/" + action
+		for _, query := range []string{
+			"", "?run_id=" + pause.RunID, "?approval_id=" + current,
+			"?run_id=" + pause.RunID + "&approval_id=" + old,
+			"?run_id=" + store.NewID() + "&approval_id=" + current,
+		} {
+			if w := serve(r.engine, as(memberUser, http.MethodPost, path+query, "{}")); w.Code != http.StatusNotFound {
+				t.Errorf("%s%s = %d, want 404", action, query, w.Code)
+			}
+		}
+	}
+	owned, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, pause.RunID, "same", current)
+	if err != nil || owned.call.Arguments != "replacement" {
+		t.Fatalf("current pause unavailable: %+v, %v", owned, err)
+	}
+}
+
+func TestWebSocketDecisionRejectsUnboundCall(t *testing.T) {
+	ctx := t.Context()
+	r := authzRig(t)
+	sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "mine"}
+	if err := r.sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	s := r.runner.Deps.PendingApprovals
+	p := &store.PendingApproval{SessionID: sess.ID, RunID: store.NewID(), State: "{}",
+		ToolCalls: json.RawMessage(`[{"tool_call_id":"same","approval_id":"current","tool_name":"exec_command"}]`)}
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	wsh := NewWSHandler(r.runner, r.sessions, s)
+	engine := newTestEngine()
+	engine.GET("/ws", server.HandleWSWithAuth(wsh.Handle, testAuthFunc(testWSToken), nil, nil))
+	srv := httptest.NewServer(engine)
+	t.Cleanup(srv.Close)
+	conn := dialWS(t, srv)
+	for event, decision := range map[string]any{
+		protocol.EventToolApprove: protocol.ToolApprove{ToolCallID: "same", Scope: "all"},
+		protocol.EventToolReject:  protocol.ToolReject{ToolCallID: "same", RunID: p.RunID, ApprovalID: "old"},
+	} {
+		if err := conn.WriteJSON(protocol.Envelope{Type: event, Payload: mustJSON(decision)}); err != nil {
+			t.Fatal(err)
+		}
+		got := readUntil(t, conn, protocol.EventRunError)
+		var failure protocol.RunError
+		if err := json.Unmarshal(got.Payload, &failure); err != nil || failure.Code != protocol.CodeApprovalFailed || failure.Message != "approval not found" {
+			t.Fatalf("%s: %s, want a refused decision", event, got.Payload)
+		}
+	}
+	if _, err := s.Get(ctx, p.RunID); err != nil {
+		t.Fatalf("refused decision consumed the pause: %v", err)
 	}
 }

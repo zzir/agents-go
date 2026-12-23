@@ -23,7 +23,8 @@ const TerminalPanel = React.lazy(() =>
 );
 import { checkAuth, getToken, api, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
-import { IM_FORK, mayInject, newInputId, type IMDecision, type IMSessionSource, type IMTarget } from '@/lib/im';
+import { IM_FORK, mayInject, newInputId, type IMSessionSource, type IMTarget } from '@/lib/im';
+import type { ApprovalIdentity } from '@/lib/protocol';
 import { IMEntry } from '@/features/im/IMEntry';
 import { useHubNavigation } from '@/lib/useHubNavigation';
 import { UnsavedContext } from '@/lib/unsaved';
@@ -32,6 +33,7 @@ import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
+import { patchApprovalBatch } from '@/lib/approvalBatch';
 import { syncTaskCard } from '@/lib/streamReducer';
 import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
@@ -673,7 +675,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     return wsRef.current.send(EV.runCancel, { run_id: runId, mode: graceful ? 'graceful' : '' });
   }, [activeSession, wsRef, sessionRunRef]);
 
-  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch, decision?: IMDecision) => {
+  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch, decision?: ApprovalIdentity) => {
     if (!activeSession) return;
     updateSS(activeSession, s => {
       const patched = patchToolCall(s.messages, toolCallId, patch, decision?.run_id, decision?.approval_id);
@@ -684,7 +686,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     });
   }, [activeSession, updateSS]);
 
-  const handleApprove = useCallback((toolCallId: string, scope?: string, decision?: IMDecision) => {
+  const handleApprove = useCallback((toolCallId: string, scope?: string, decision?: ApprovalIdentity) => {
     if (!wsRef.current) return;
     if (imKind && !decision) {
       toast.error('Missing approval details — refresh before deciding');
@@ -701,19 +703,23 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   // One decision for a whole pause: the cards show approved at once; a
   // refusal puts them back, since the pause is still there to answer.
-  const handleApproveAll = useCallback(async (toolCallIds: string[]) => {
-    const sid = activeSessionRef.current;
-    if (!sid) return;
-    for (const id of toolCallIds) updateToolCall(id, { status: 'approved' });
+  const handleApproveAll = useCallback<ChatViewActions['onApproveAll']>(async (sid, batch) => {
+    if (imKind || sid !== activeSessionRef.current) return;
+    const mark = (status: 'approved' | null) => updateSS(sid, s => {
+      const messages = patchApprovalBatch(s.messages, batch, status);
+      return messages === s.messages ? s : { ...s, messages };
+    });
+    mark('approved');
     try {
-      await api.sessions.approveAll(sid);
+      await api.sessions.approveAll(sid, batch);
     } catch (e) {
-      for (const id of toolCallIds) updateToolCall(id, { status: null });
-      toast.error((e as Error).message || 'Could not approve the pending calls');
+      mark(null);
+      const err = e as Error & { status?: number };
+      toast.error(err.status === 409 ? 'Approval changed — refresh and review the pending calls' : err.message || 'Could not approve the pending calls');
     }
-  }, [updateToolCall]);
+  }, [imKind, updateSS]);
 
-  const handleReject = useCallback((toolCallId: string, reason?: string, decision?: IMDecision) => {
+  const handleReject = useCallback((toolCallId: string, reason?: string, decision?: ApprovalIdentity) => {
     if (!wsRef.current) return;
     if (imKind && !decision) {
       toast.error('Missing approval details — refresh before deciding');

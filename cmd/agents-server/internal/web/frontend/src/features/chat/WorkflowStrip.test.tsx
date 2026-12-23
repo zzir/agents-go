@@ -37,6 +37,20 @@ function Harness({ im, actions = ACTIONS }: { im?: boolean; actions?: ChatAction
 }
 
 describe('WorkflowStrip', () => {
+  it.each(['Approve', 'Reject'])('binds %s to the paused child step', action => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const approve = vi.fn(), reject = vi.fn();
+    const pendingDecision = { run_id: 'child', approval_id: 'pause' };
+    act(() => { root.render(<Harness actions={{ ...ACTIONS, approve, reject }} />); });
+    act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'input_required',
+      pendingCallId: 'c', pendingToolName: 'start_step', pendingDecision } }); });
+    act(() => [...container.querySelectorAll('button')].find(button => button.textContent === action)!.click());
+    if (action === 'Approve') expect(approve).toHaveBeenCalledWith('c', 'once', pendingDecision);
+    else expect(reject).toHaveBeenCalledWith('c', undefined, pendingDecision);
+    act(() => root.unmount());
+  });
+
   it('directs IM pauses to the task details so a tool cannot be approved without its preview', () => {
     const container = document.createElement('div');
     const root = createRoot(container);

@@ -143,7 +143,8 @@ type RunSubscribe struct {
 	FromSeq int    `json:"from_seq,omitempty"`
 }
 
-// ToolApprove is the client's approval of a pending tool call awaiting human review.
+// ToolApprove identifies the reviewed run, pause and call. Only legacy
+// non-IM pauses without an approval ID allow a call ID alone.
 type ToolApprove struct {
 	ApprovalID string `json:"approval_id,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
@@ -152,7 +153,7 @@ type ToolApprove struct {
 	Scope string `json:"scope,omitempty"`
 }
 
-// ToolReject is the client's rejection of a pending tool call, with an optional reason.
+// ToolReject uses the same pause identity as ToolApprove, with an optional reason.
 type ToolReject struct {
 	ApprovalID string `json:"approval_id,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
