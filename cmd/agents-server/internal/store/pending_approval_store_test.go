@@ -67,6 +67,34 @@ func TestPendingApprovalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPendingApprovalClaimRejectsReplacedCalls(t *testing.T) {
+	ctx := t.Context()
+	s := NewPendingApprovalStore(newTestDB(t))
+	p := &PendingApproval{RunID: NewID(), SessionID: NewID(), State: "{}",
+		ToolCalls: json.RawMessage(`[{"approval_id":"old","tool_call_id":"a"}]`)}
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Get(ctx, p.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ToolCalls = json.RawMessage(`[{"approval_id":"new","tool_call_id":"a"}]`)
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Claim(ctx, old); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old claim = %v, want ErrNotFound", err)
+	}
+	current, err := s.Get(ctx, p.RunID)
+	if err != nil || !current.CreatedAt.Equal(old.CreatedAt) || string(current.ToolCalls) != string(p.ToolCalls) {
+		t.Fatalf("replacement missing or changed: %+v, %v", current, err)
+	}
+	if err := s.Claim(ctx, current); err != nil {
+		t.Fatalf("current claim: %v", err)
+	}
+}
+
 func TestSessionDeleteCascadesPendingApprovals(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
@@ -263,5 +291,20 @@ func TestListByParentTasks(t *testing.T) {
 	}
 	if got[0].RunID != id("run-t1") || got[0].TaskID != id("task-1") || got[0].TaskLabel != "mine" {
 		t.Fatalf("joined row = %+v", got[0])
+	}
+}
+
+func TestFindCallRejectsDuplicateIDInOnePause(t *testing.T) {
+	ctx := t.Context()
+	s := NewPendingApprovalStore(newTestDB(t))
+	p := &PendingApproval{RunID: NewID(), SessionID: NewID(), State: "{}",
+		ToolCalls: json.RawMessage(`[{"tool_call_id":"same","tool_name":"exec_command"},{"tool_call_id":"same","tool_name":"memory_write"}]`)}
+	if err := s.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []string{"", p.RunID} {
+		if _, _, err := s.FindCall(ctx, run, "same"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("ambiguous call in %q: %v, want ErrNotFound", run, err)
+		}
 	}
 }

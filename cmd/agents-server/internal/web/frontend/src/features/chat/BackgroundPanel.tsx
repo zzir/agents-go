@@ -90,8 +90,8 @@ export function BackgroundListPanel({ onClose }: { onClose: () => void }) {
                   {it.status === 'input_required' && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
                   {it.status === 'input_required' && !im && it.pendingCallId && onApprove && onReject && (
                     <>
-                      <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!))}>Approve</Button>
-                      <RejectButton kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason))} />
+                      <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
+                      <RejectButton kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
                       <span className="task-row-activity">{requestedBy(it, agentNames)}</span>
                     </>
                   )}
@@ -221,8 +221,8 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
     reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
     item.status === 'input_required' && !reviewInTranscript && (!im || item.pendingDecision) && item.pendingCallId && onApprove && onReject && (
       <Fragment key="decide">
-        <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => im ? onApprove(item.pendingCallId!, 'once', item.pendingDecision) : onApprove(item.pendingCallId!))}>Approve</Button>
-        <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => im ? onReject(item.pendingCallId!, reason, item.pendingDecision) : onReject(item.pendingCallId!, reason))} />
+        <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => onApprove(item.pendingCallId!, 'once', item.pendingDecision))}>Approve</Button>
+        <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => onReject(item.pendingCallId!, reason, item.pendingDecision))} />
       </Fragment>
     ),
     live && <Button key="stop" size="small" onClick={() => stopTask(item.id)}>Stop</Button>,

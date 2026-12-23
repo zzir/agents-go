@@ -314,12 +314,8 @@ func (r *Runner) pauseWorkflowStep(ctx context.Context, req tasks.LaunchRequest,
 		"step": stepName(step), "index": st.StepIndex(step.ID) + 1, "count": len(st.Steps),
 	})
 	in := store.DecodeInherit(req.Inherit)
-	approvalID := ""
-	if in.IMParentRunID != "" {
-		approvalID = store.NewID()
-	}
 	calls, _ := json.Marshal([]store.PendingToolCall{{
-		ToolCallID: "step-" + req.RunID, ToolName: store.StepApprovalToolName, Arguments: string(args), ApprovalID: approvalID,
+		ToolCallID: "step-" + req.RunID, ToolName: store.StepApprovalToolName, Arguments: string(args), ApprovalID: store.NewID(),
 	}})
 	// State, pause and approval land in ONE transaction under this run
 	// (invariant 37); the manager reports the row once the launch settles.

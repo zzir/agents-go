@@ -94,7 +94,8 @@ func TestIMScheduleApprovalInbox(t *testing.T) {
 	if err := json.Unmarshal([]byte(get(memberUser, path, 200)), &detail); err != nil || detail.Status != protocol.SessionRequiresAction || len(detail.Pending) != 1 || detail.Pending[0].ApprovalID != version {
 		t.Fatalf("missing scheduled approval on open: %+v %v", detail, err)
 	}
-	if w := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1"+path+"/approvals/approve-all", "")); w.Code != 409 {
+	batch := `{"run_id":"` + run + `","approval_id":"` + version + `","tool_call_ids":["write"]}`
+	if w := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1"+path+"/approvals/approve-all", batch)); w.Code != 409 {
 		t.Fatalf("batch decision = %d %s", w.Code, w.Body)
 	}
 	if w := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/runs/"+run+"/cancel", "")); w.Code != 204 {

@@ -8,9 +8,6 @@ export const IM_FORK = {
 };
 export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages and chat memory remain. A new request in the Slack thread will start a fresh conversation.';
 
-// The server rotates this public version on every pause. It travels with
-// the displayed call, including when one run reuses a tool call id.
-export interface IMDecision { run_id: string; approval_id: string }
 export type IMTarget = { runId: string; intent: 'local' | 'slack' };
 export type IMRun = ApiSchemas['store.IMRun'];
 export type IMHistory = ApiSchemas['handler.IMHistory'];

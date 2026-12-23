@@ -959,7 +959,7 @@ func TestPausedStepIsAnnouncedWithoutARun(t *testing.T) {
 		}
 		mu.Unlock()
 		if paused != nil {
-			if paused.PendingToolName != store.StepApprovalToolName || paused.PendingCallID == "" {
+			if paused.PendingToolName != store.StepApprovalToolName || paused.PendingCallID == "" || paused.PendingRunID == "" || paused.PendingApprovalID == "" {
 				t.Fatalf("broadcast pause = %+v, want the step approval named", paused)
 			}
 			break
@@ -1068,7 +1068,7 @@ func TestWorkflowPausesBeforeAStepUntilApproved(t *testing.T) {
 		t.Fatalf("pause filed %+v, want a step approval with no run state", pending)
 	}
 	calls := pending.ParsedToolCalls()
-	if len(calls) != 1 || calls[0].ToolName != store.StepApprovalToolName || !strings.Contains(calls[0].Arguments, "exec") {
+	if len(calls) != 1 || calls[0].ApprovalID == "" || calls[0].ToolName != store.StepApprovalToolName || !strings.Contains(calls[0].Arguments, "exec") {
 		t.Fatalf("step approval calls = %+v, want one start_step naming the step", calls)
 	}
 	// Reachable from the conversation that asked, tagged with the execution.
