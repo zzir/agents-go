@@ -36,9 +36,10 @@ func (f *fakeFirer) Fire(_ context.Context, id, payload string) (*bridge.Fired, 
 	return &bridge.Fired{TaskInfo: &bridge.TaskInfo{TaskID: "task-" + id, Status: "working"}}, nil
 }
 
-// Deliver holds a delivery it accepted, started or waiting, as the scheduler's
+// DeliverTo holds a delivery it accepted, started or waiting, as the scheduler's
 // table does; one it refused is not held.
-func (f *fakeFirer) Deliver(ctx context.Context, id, payload, key string) (*bridge.Fired, error) {
+func (f *fakeFirer) DeliverTo(ctx context.Context, t *store.Trigger, payload, key string) (*bridge.Fired, error) {
+	id := t.ID
 	switch {
 	case f.held[id+"|"+key]:
 		return nil, bridge.ErrDeliveryReplayed

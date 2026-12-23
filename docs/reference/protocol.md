@@ -690,8 +690,12 @@ a run or a task on the session ends, an approval expires, the next tick or
 call arrives, or the server starts. One start then carries what waited: the
 brief once and each payload in its own block, up to 64 KB of payload, the rest
 taking the next start. A cron trigger keeps one tick waiting and a webhook
-trigger twenty calls; what waits for a trigger disabled or deleted meanwhile
-is dropped. A fire that failed outright is what the trigger shows as
+trigger twenty calls. Disabling, deleting or changing a trigger's session,
+agent or workflow cancels queued deliveries. Re-enabling it does not restore
+them. A delivery already claimed can still start at its original destination.
+On upgrade the server cancels older queued deliveries that lack a recorded
+target. Cancelled deliveries retain their replay keys. A fire that failed
+outright is what the trigger shows as
 `last_error`. A cron trigger whose tick came due while the process was down
 gets ONE at startup, however many it missed. Deleting the session,
 the workflow or the agent a trigger fires deletes the trigger. Triggers are capped at 50 per owner (`409`
@@ -710,7 +714,8 @@ trigger). A valid call answers `201` with the task (a workflow) or `{run_id}`
 delivery is accepted ONCE: the same timestamp and body sent again — a sender's
 retry, a captured request — is a replay and answers `409`, so a sender that
 wants a second run sends a new timestamp. One refused outright — the trigger
-disabled or with twenty calls waiting (`409`), its target unable to start
+disabled, retargeted during verification or with twenty calls waiting (`409`),
+its target unable to start
 (`400`) — is not remembered, and may be resent as it was.
 `POST /triggers/:id/fire` is a person's fire and never waits: `201` with the
 task (a workflow) or `{run_id}` (an agent turn), `400` when its target cannot

@@ -23,11 +23,11 @@ var ErrTriggerDisabled = errors.New("trigger is disabled")
 
 // ErrDeliveryReplayed refuses a delivery the trigger already holds: the same
 // signed call sent again.
-var ErrDeliveryReplayed = errors.New("replayed delivery: this timestamp and body were already accepted")
+var ErrDeliveryReplayed = store.ErrDeliveryReplayed
 
 // ErrTriggerBacklog refuses a delivery to a trigger with maxTriggerBacklog
 // already waiting.
-var ErrTriggerBacklog = errors.New("the trigger's backlog is full: its session has not taken the deliveries before this one")
+var ErrTriggerBacklog = store.ErrTriggerBacklog
 
 // maxTriggerBacklog caps the deliveries one trigger may have waiting:
 // unattended starts are spend.
@@ -168,7 +168,7 @@ func (s *TriggerScheduler) catchUp(all []store.Trigger, now time.Time) {
 		}
 		// Keyed as the tick itself would have been: one that was delivered
 		// after all is a replay.
-		if _, err := s.Deliver(root, t.ID, "", tickKey(due)); err != nil && !errors.Is(err, ErrDeliveryReplayed) {
+		if _, err := s.DeliverTo(root, t, "", tickKey(due)); err != nil && !errors.Is(err, ErrDeliveryReplayed) {
 			logging.Ctx(root).Warn("a tick missed while down did not fire", "error", err, "trigger_id", t.ID, "due", due)
 		}
 	}
@@ -340,36 +340,29 @@ func (s *TriggerScheduler) Deliver(ctx context.Context, triggerID, payload, key 
 	if err != nil {
 		return nil, err
 	}
-	wakeups := s.runner.Deps.Wakeups
-	owed, err := wakeups.PendingFor(ctx, store.WakeKindTrigger, t.ID)
+	return s.DeliverTo(ctx, t, payload, key)
+}
+
+// DeliverTo admits the same trigger that authenticated a webhook or owed a tick.
+func (s *TriggerScheduler) DeliverTo(ctx context.Context, t *store.Trigger, payload, key string) (*Fired, error) {
+	if !t.Enabled {
+		return nil, ErrTriggerDisabled
+	}
+	owed, id, err := s.store.QueueDelivery(ctx, t, strings.TrimSpace(payload), key, maxTriggerBacklog)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case t.Kind == store.TriggerKindCron && len(owed) > 0:
-		// A tick already owed stands for this one, which is still a moment to try.
-		_, _, err := s.pay(ctx, t, owed)
-		return nil, err
-	case len(owed) >= maxTriggerBacklog:
-		return nil, ErrTriggerBacklog
+	fired, paid, err := s.pay(ctx, t, owed)
+	if id == "" {
+		return nil, err // an earlier tick already stood for this one
 	}
-	w := store.Wakeup{ID: store.NewID(), SessionID: t.SessionID, Kind: store.WakeKindTrigger, SourceID: t.ID, Payload: strings.TrimSpace(payload), Attempt: key}
-	created, err := wakeups.Owe(ctx, &w)
 	if err != nil {
-		return nil, err
-	}
-	if !created {
-		return nil, ErrDeliveryReplayed
-	}
-	fired, paid, err := s.pay(ctx, t, append(owed, w))
-	if err != nil {
-		// Nothing started and nothing will: the same delivery may be sent again.
-		if ferr := wakeups.Forget(context.WithoutCancel(ctx), w.ID); ferr != nil {
+		if ferr := s.runner.Deps.Wakeups.Forget(context.WithoutCancel(ctx), id); ferr != nil {
 			logging.Ctx(ctx).Warn("forgetting a delivery that could not start", "error", ferr, "trigger_id", t.ID)
 		}
 		return nil, err
 	}
-	if !slices.ContainsFunc(paid, func(p store.Wakeup) bool { return p.ID == w.ID }) {
+	if !slices.ContainsFunc(paid, func(p store.Wakeup) bool { return p.ID == id }) {
 		return nil, nil
 	}
 	return fired, nil
@@ -380,19 +373,24 @@ func (s *TriggerScheduler) Deliver(ctx context.Context, triggerID, payload, key 
 func (s *TriggerScheduler) payOwed(ctx context.Context, triggerID string, owed []store.Wakeup) {
 	log := logging.Ctx(ctx)
 	t, err := s.store.Get(ctx, triggerID)
-	switch {
-	case errors.Is(err, store.ErrNotFound), err == nil && !t.Enabled:
-		for i := range owed {
-			if _, err := s.runner.Deps.Wakeups.Settle(ctx, owed[i].ID, owed[i].Attempt, store.WakeCancelled); err != nil {
-				log.Warn("cancelling a delivery of a trigger that no longer fires", "error", err, "trigger_id", triggerID)
-			}
-		}
-		return
-	case err != nil:
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Warn("reading a trigger owed a start; its deliveries wait", "error", err, "trigger_id", triggerID)
 		return
 	}
-	if _, _, err := s.pay(ctx, t, owed); err != nil {
+	valid := owed[:0]
+	for i := range owed {
+		if t != nil && t.AcceptsDelivery(&owed[i]) {
+			valid = append(valid, owed[i])
+			continue
+		}
+		if _, err := s.runner.Deps.Wakeups.Settle(ctx, owed[i].ID, owed[i].Attempt, store.WakeCancelled); err != nil {
+			log.Warn("cancelling a stale trigger delivery", "error", err, "trigger_id", triggerID)
+		}
+	}
+	if len(valid) == 0 {
+		return
+	}
+	if _, _, err := s.pay(ctx, t, valid); err != nil {
 		log.Warn("a trigger's waiting delivery did not start", "error", err, "trigger_id", triggerID)
 	}
 }
@@ -454,11 +452,7 @@ func (s *TriggerScheduler) unclaim(ctx context.Context, batch []store.Wakeup, st
 	ctx = context.WithoutCancel(ctx)
 	wakeups := s.runner.Deps.Wakeups
 	for i := range batch {
-		err := wakeups.Reopen(ctx, batch[i].ID)
-		if err == nil && state != store.WakePending {
-			_, err = wakeups.Settle(ctx, batch[i].ID, batch[i].Attempt, state)
-		}
-		if err != nil {
+		if err := wakeups.ReleaseDelivery(ctx, batch[i].ID, state); err != nil {
 			logging.Ctx(ctx).Warn("releasing a claimed delivery", "error", err, "wakeup_id", batch[i].ID)
 		}
 	}

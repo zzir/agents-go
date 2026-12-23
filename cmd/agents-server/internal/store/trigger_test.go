@@ -151,6 +151,56 @@ func TestTriggerStoreRoundTripAndFireRecord(t *testing.T) {
 	}
 }
 
+func TestTriggerDeliveryAcrossConcurrentEdits(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	triggers, wakeups := NewTriggerStore(db), NewWakeupStore(db)
+	wf, sess := seedRefs(t, db)
+	other, _ := seedRefs(t, db)
+	original := &Trigger{SessionID: sess.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true, Secret: NewTriggerSecret()}
+	if err := triggers.Create(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	save := func(edit *Trigger) {
+		t.Helper()
+		if err := triggers.UpdateSettings(ctx, original.ID, edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edited := *original
+	edited.WorkflowID = other.ID
+	save(&edited)
+	// Verification raced a change to another workflow on the same session.
+	if _, _, err := triggers.QueueDelivery(ctx, original, "x", "sig", 1); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("stale admission: %v", err)
+	}
+	rows, id, err := triggers.QueueDelivery(ctx, &edited, "x", "sig", 1)
+	if err != nil || len(rows) != 1 || !edited.AcceptsDelivery(&rows[0]) {
+		t.Fatal("new destination could not accept the retry", err)
+	}
+	edited.Brief = "updated"
+	save(&edited)
+	if err := triggers.RecordFire(ctx, edited.ID, NewID(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if won, err := wakeups.Settle(ctx, id, "sig", WakeDelivered); err != nil || !won {
+		t.Fatal("a brief edit or unrelated fire cancelled a valid delivery", err)
+	}
+	// The session became busy after the claim. A concurrent edit must
+	// prevent reopening even when the original destination is restored.
+	save(original)
+	save(&edited)
+	if err := wakeups.ReleaseDelivery(ctx, id, WakePending); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := wakeups.Pending(ctx, sess.ID); err != nil || len(pending) != 0 {
+		t.Fatal("a retired claim reopened", err)
+	}
+	if _, _, err := triggers.QueueDelivery(ctx, &edited, "x", "sig", 1); !errors.Is(err, ErrDeliveryReplayed) {
+		t.Fatalf("replay of retired claim: %v", err)
+	}
+}
+
 // A trigger goes with the workflow it fires and with the session it fires
 // into: neither could be anything but a failing fire without them.
 func TestTriggersAreDeletedWithTheirWorkflowAndSession(t *testing.T) {
