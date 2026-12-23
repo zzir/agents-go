@@ -59,11 +59,12 @@ binary size and regenerates the REST schema and TypeScript types. Review
   Use `npm test` for Vitest alone. The lockfile is intentionally ignored.
   For dependency changes also run `npm audit --include=dev` in the frontend
   directory to cover build and test dependencies.
-- Local CI skips PostgreSQL without `AGENTS_PG_TEST_DSN`. For storage changes
-  point it at a disposable test database to run the store, bridge and handler
-  suites on PostgreSQL as well as SQLite.
-- Local CI skips `govulncheck` and `golangci-lint` when unavailable. The
-  workflow separately tests the root module against `openai-go/v4@latest`.
+- Set `AGENTS_PG_TEST_DSN` to a disposable PostgreSQL database for local CI.
+  It runs SDK sessions and server store, bridge, handler and IM suites after
+  the SQLite race tests. `AGENTS_TEST_PG_DSN` overrides the SDK database
+  or enables just the SDK PostgreSQL suite. Both require schema creation.
+- Local CI runs `govulncheck` and `golangci-lint` in both modules when available.
+  The workflow also tests the root module against `openai-go/v4@latest`.
   Report which checks ran, any skips and outstanding failures.
 - For Docker sandbox changes run
   `GOWORK=off go test -race -tags docker_integration ./sandbox/docker` with

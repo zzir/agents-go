@@ -16,8 +16,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The store suite runs on both dialects: every id column is uuid-typed
-    # on PostgreSQL, which SQLite's TEXT never checks.
+    # Both modules run their SQL suites in disposable PostgreSQL schemas.
     services:
       postgres:
         image: postgres:16-alpine
@@ -94,10 +93,16 @@ jobs:
       - name: Release binary size
         run: ./scripts/binary-size.sh
 
-      - name: Test agents-server store, bridge and handler on PostgreSQL
+      - name: Test SDK sessions on PostgreSQL
+        env:
+          AGENTS_TEST_PG_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
+        run: go test -count=1 ./sessions
+
+      - name: Test agents-server store, bridge, handler and IM on PostgreSQL
         env:
           AGENTS_PG_TEST_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
-        run: (cd cmd/agents-server && go test ./internal/store/ ./internal/bridge/ ./internal/handler/)
+        working-directory: cmd/agents-server
+        run: go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
 
       # Stale means "regenerating changes the file" — compared by content, so
       # a fresh-but-uncommitted regeneration passes locally and a clean CI
@@ -135,10 +140,22 @@ jobs:
           go-version: '1.27'
           check-latest: true
           cache: true
-      - name: govulncheck
+      - name: govulncheck (SDK)
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
+      # This job needs the embedded files. The test job runs the frontend suite.
+      - name: Build embedded frontend
+        working-directory: cmd/agents-server/internal/web/frontend
+        run: npm install --ignore-scripts && npm exec -- vite build
+      - name: govulncheck (agents-server)
+        working-directory: cmd/agents-server
+        run: govulncheck ./...
 
   # Not in scripts/ci.sh: this follows openai-go's @latest, so its result is not
   # reproducible. It catches a v4 minor that retypes a field the SDK touches.
