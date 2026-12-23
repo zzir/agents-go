@@ -30,7 +30,6 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
   ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'ChecklistIcon', 'WorkflowIcon']
     .map(n => [n, () => null]),
 ));
-vi.mock('@/lib/api', () => ({ api: { attachments: { remove: async () => null }, workflows: { list: async () => [] } } }));
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
 vi.mock('@/lib/hooks', () => ({ useApi: () => ({ data: null, loading: false, error: null, reload: () => {}, mutateData: () => {} }) }));
@@ -40,7 +39,12 @@ vi.mock('@/lib/attachments', () => ({
   isImageFile: () => false,
   uploadAttachment: async () => { throw new Error('no'); },
 }));
+import { setToken, TOKEN_KEY } from '@/lib/api';
+import { WSClient } from '@/lib/ws';
+import { EV } from '@/lib/protocol';
 import { MessageInput } from '@/features/chat/MessageInput';
+import { draftsFor } from '@/lib/drafts';
+import { putBackInComposer } from '@/lib/composer';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -54,10 +58,11 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  const onSend = vi.fn();
+  const drafts = draftsFor('u1');
+  const onSend = vi.fn().mockResolvedValue(true);
   const onCancel = vi.fn();
   const render = (next: typeof props) => act(() => {
-    root.render(<MessageInput sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...next} />);
+    root.render(<MessageInput drafts={drafts} sessionId="s1" onSend={onSend} onCancel={onCancel} disabled={false} running={false} {...next} />);
   });
   render(props);
   const textarea = () => host.querySelector('textarea') as HTMLTextAreaElement;
@@ -71,6 +76,110 @@ function mount(props: Partial<Parameters<typeof MessageInput>[0]> = {}) {
   });
   return { host, render, onSend, onCancel, textarea, type, key, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
+
+describe('MessageInput account changes', () => {
+  it('keeps text, images and returned messages with the account that drafted them', async () => {
+    const a = draftsFor('a');
+    const b = draftsFor('b');
+    const original = mount({ drafts: a, sessionId: '' });
+    original.type('private draft');
+    original.unmount();
+    a.saveAttachmentDraft('', [{ id: 'image', url: '/my-image' }]);
+
+    const other = mount({ drafts: b, sessionId: '' });
+    await act(async () => {});
+    expect(other.textarea().value).toBe('');
+    expect(other.host.querySelector('img')).toBeNull();
+    other.type('other draft');
+    act(() => putBackInComposer(a, '', 'unread'));
+    expect(other.textarea().value).toBe('other draft');
+    act(() => putBackInComposer(b, '', 'returned'));
+    expect(other.textarea().value).toBe('other draft\nreturned');
+    other.unmount();
+
+    const back = mount({ drafts: draftsFor('a'), sessionId: '' });
+    await act(async () => {});
+    expect(back.textarea().value).toBe('private draft\nunread');
+    expect(back.host.querySelector('img')?.getAttribute('src')).toBe('/my-image');
+    back.unmount();
+  });
+});
+
+describe('MessageInput ordinary sends', () => {
+  const image = { id: 'one', url: '/one' };
+
+  it('keeps New text and images if another tab switches accounts during session creation', async () => {
+    const drafts = draftsFor('a');
+    drafts.saveAttachmentDraft('', [image]);
+    setToken('account-a', { persist: true });
+    const send = vi.fn();
+    vi.stubGlobal('WebSocket', class { static OPEN = 1; readyState = 1; send = send; });
+    const ws = new WSClient();
+    ws.connect();
+    let created!: (id: string) => void;
+    const session = new Promise<string>(resolve => { created = resolve; });
+    const onSend = vi.fn(async (input: string) => ws.send(EV.runCreate, { session_id: await session, input }));
+    const m = mount({ drafts, sessionId: '', onSend });
+    try {
+      expect(ws.isConnected()).toBe(true);
+      m.type('for a');
+      m.key('Enter');
+      m.key('Enter');
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onSend).toHaveBeenCalledWith('for a', [image]);
+      localStorage.setItem(TOKEN_KEY, 'account-b');
+      await act(async () => created('s2'));
+      expect(send).not.toHaveBeenCalled();
+      expect(m.textarea().value).toBe('for a');
+      expect(m.textarea().readOnly).toBe(false);
+      expect(m.host.querySelector('img')).not.toBeNull();
+      expect(drafts.loadDraft('')).toBe('for a');
+      expect(drafts.loadAttachmentDraft('')).toEqual([image]);
+      expect(draftsFor('b').loadDraft('')).toBe('');
+    } finally {
+      m.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps refused commands and clears only what the next send used', async () => {
+    const drafts = draftsFor('u1');
+    drafts.saveAttachmentDraft('s1', [image]);
+    const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const m = mount({ drafts, onSend });
+    m.type('/workflow release');
+    m.key('Enter');
+    await act(async () => {});
+    expect(m.textarea().value).toBe('/workflow release');
+    expect(drafts.loadDraft('s1')).toBe('/workflow release');
+    m.key('Enter');
+    await act(async () => {});
+    expect(m.textarea().value).toBe('');
+    expect(drafts.loadAttachmentDraft('s1')).toEqual([image]);
+    m.key('Enter');
+    await act(async () => {});
+    expect(onSend).toHaveBeenLastCalledWith('', [image]);
+    expect(drafts.loadAttachmentDraft('s1')).toEqual([]);
+    expect(m.host.querySelector('img')).toBeNull();
+    m.unmount();
+  });
+
+  it('leaves later edits and another tab’s uploads intact when a send finishes', async () => {
+    const drafts = draftsFor('u1');
+    drafts.saveAttachmentDraft('s1', [image]);
+    const m = mount({ drafts });
+    m.type('first');
+    m.key('Enter');
+    act(() => putBackInComposer(drafts, 's1', 'later'));
+    const other = { id: 'two', url: '/two' };
+    drafts.saveAttachmentDraft('s1', [other]);
+    await act(async () => {});
+    expect(m.textarea().value).toBe('first\nlater');
+    expect(drafts.loadDraft('s1')).toBe('first\nlater');
+    expect(drafts.loadAttachmentDraft('s1')).toEqual([other]);
+    m.unmount();
+  });
+});
 
 describe('MessageInput keys', () => {
   it('keeps a draft local when Slack starts and requires the explicit channel action for a steer', () => {
@@ -110,13 +219,14 @@ describe('MessageInput keys', () => {
     m.unmount();
   });
 
-  it('sends on Enter and clears the box; Shift+Enter keeps typing', () => {
+  it('sends on Enter and clears the box; Shift+Enter keeps typing', async () => {
     const m = mount();
     m.type('hello');
     m.key('Enter', { shiftKey: true });
     expect(m.onSend).not.toHaveBeenCalled();
     m.key('Enter');
     expect(m.onSend).toHaveBeenCalledWith('hello', undefined);
+    await act(async () => {});
     expect(m.textarea().value).toBe('');
     m.unmount();
   });
