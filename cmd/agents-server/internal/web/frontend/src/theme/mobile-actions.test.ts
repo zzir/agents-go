@@ -39,14 +39,19 @@ it.each(['side-panel', 'hub-view', 'mobile-actions'])('reserves the full target 
   }
 });
 
-it('extends the split menu away from Reject and preserves the gap before Stop', () => {
-  document.body.innerHTML = `<div class="side-panel">
+it.each(['side-panel', 'process-timeline mobile-actions'])('extends the split menu away from Reject in %s', scope => {
+  document.body.innerHTML = `<div class="${scope}">
     <div data-component="ButtonGroup"><div>${action('Button')}</div><div>${action('IconButton')}</div></div>
-    <button data-size="small" data-variant="invisible" data-component="IconButton" class="task-row-stop"></button>
   </div>`;
   expect(style('[data-component="ButtonGroup"] > div').marginInlineEnd).toBe('0px');
   expect(style('div:last-child > button').marginInline).toBe('0 12px');
   expect(style('div:last-child > button > .target').left).toBe('calc(50% + 6px)');
+});
+
+it('keeps Stop at the far edge of the task row', () => {
+  document.body.innerHTML = `<div class="side-panel">
+    <button data-size="small" data-variant="invisible" data-component="IconButton" class="task-row-stop"></button>
+  </div>`;
   expect(style('.task-row-stop').marginInlineStart).toBe('auto');
 });
 

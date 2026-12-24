@@ -63,12 +63,12 @@
 
   /* Primer overlaps adjacent borders. Keep the split Reject control joined
      and put the arrow's extra hit area entirely outside the shared edge. */
-  .side-panel [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
-  .side-panel [data-component="ButtonGroup"] button[data-component="IconButton"] {
+  :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
+  :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] button[data-component="IconButton"] {
     margin-inline: 0 12px;
     border-inline-start-color: transparent;
   }
-  .side-panel [data-component="ButtonGroup"] button[data-component="IconButton"]::after {
+  :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] button[data-component="IconButton"]::after {
     left: calc(50% + 6px);
   }
 }

@@ -82,40 +82,23 @@
   flex-shrink: 0;
 }
 
-/* Message fork button */
-.message-forkable {
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-/* User message hover actions (edit, fork, trace) */
+/* Prompt actions sit beside the bubble, keeping the space below it for the reply. */
 .message-user-actions {
   display: flex;
-  gap: 0;
-  margin-top: var(--base-size-2);
-  opacity: 0;
+  order: -1;
+  flex: none;
   transition: opacity var(--base-duration-100) var(--base-easing-easeInOut);
 }
-.message-user:hover .message-user-actions,
-.message-user-actions:focus-within { opacity: 1; }
-.message-user-actions button,
-.turn-actions button {
-  width: 20px;
-  height: 20px;
-  padding: 0;
+@media (hover: hover) and (min-width: 768px) {
+  @container (width > 500px) {
+    .message-user:not(:hover, :focus-within) .message-user-actions { opacity: 0; }
+  }
+}
+:is(.message-user-actions, .turn-actions) button:enabled {
   color: var(--fgColor-muted);
 }
-.message-user-actions button svg,
-.turn-actions button svg {
-  width: 14px;
-  height: 14px;
-}
-.message-user-actions button:hover,
-.turn-actions button:hover {
-  color: var(--fgColor-default);
-}
+:is(.message-user-actions, .turn-actions) button:enabled:hover { color: var(--fgColor-default); }
 
-/* Turn-level actions (copy, regenerate, duration) — uses Primer IconButton */
 /* One decision for a pause of several calls, above the per-call cards' row. */
 .turn-approve-all {
   display: flex;
@@ -123,35 +106,18 @@
 }
 .turn-actions {
   display: flex;
-  gap: 0;
-  margin-top: var(--base-size-4);
-  opacity: 0;
-  transition: opacity var(--base-duration-100) var(--base-easing-easeInOut);
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--base-size-2);
+  margin-top: var(--base-size-6);
 }
-.message-turn:hover .turn-actions,
-.turn-actions:focus-within { opacity: 1; }
-/* Touch devices have no hover, so keep the actions visible or they cannot be
-   reached at all. */
-@media (hover: none) {
-  .turn-actions, .message-user-actions { opacity: 1; }
-}
-.turn-duration {
+.turn-actions .turn-duration {
+  padding-inline: var(--base-size-6);
   font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
   color: var(--fgColor-muted);
-  line-height: 20px;
-  margin-left: var(--base-size-4);
-  user-select: none;
-}
-/* The duration flips to the output speed on click: a text button, not an icon one. */
-.turn-actions .turn-duration-toggle {
-  width: auto;
-  background: none;
-  border: 0;
-  font: inherit;
-  font-size: var(--base-text-size-xs);
-  line-height: 20px;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
+  user-select: none;
 }
 
 /* Scroll area wrapper — the transcript fills it and the composer dock floats
@@ -345,7 +311,7 @@
 .message {
   /* Left/right padding buffers the jump-flash outline ring on the right-aligned
      user bubble: content-visibility:auto implies contain:paint, which clips the
-     ring at the edge. Kept in sync with .message-turn so bubbles and turns align. */
+     ring at the edge. */
   padding: var(--base-size-8) var(--base-size-4);
   max-width: var(--content-max-width);
   margin: 0 auto;
@@ -357,15 +323,30 @@
   contain-intrinsic-size: auto 400px;
 }
 .message + .message { margin-top: var(--base-size-4); }
+.message-user + .message-turn { margin-top: 0; }
+.message-turn + .message-user { margin-top: var(--base-size-8); }
 
 /* User message — right-aligned bubble */
-.message-user {
+.message-user, .message-user-content {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.message-user { scroll-margin-top: var(--base-size-12); }
+.message-user-row {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  scroll-margin-top: var(--base-size-12);
+  gap: var(--base-size-6);
+  width: 100%;
+}
+.message-user-content {
+  min-width: 0;
+  max-width: 75%;
+  gap: var(--base-size-4);
 }
 .message-user .message-body {
-  max-width: 75%;
+  max-width: 100%;
   font-size: var(--base-text-size-sm);
   line-height: 1.5;
   color: var(--fgColor-default);
@@ -375,6 +356,13 @@
   padding: var(--base-size-8) var(--base-size-12);
   border-radius: var(--borderRadius-large) var(--borderRadius-large) var(--borderRadius-small) var(--borderRadius-large);
   border: 1px solid var(--borderColor-muted);
+}
+@container (max-width: 500px) {
+  .message-user-content { max-width: 88%; }
+  .message-user-row { flex-direction: column; align-items: flex-end; gap: 0; }
+  .message-user-actions { order: 0; }
+  .message-user:has(.message-user-actions) { padding-bottom: 0; }
+  .message-user:has(.message-user-actions) + .message-turn { padding-top: var(--base-size-4); }
 }
 
 /* Flash ring when the trace panel jumps to this message. outline, not
@@ -418,21 +406,10 @@
 .compaction-card {
   max-width: var(--content-max-width);
   margin: 0 auto;
+  padding-inline: var(--base-size-4);
   width: 100%;
 }
-.compaction-card-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-8);
-  padding: var(--base-size-4) 0;
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  cursor: pointer;
-  user-select: none;
-}
-.compaction-card-toggle:hover { color: var(--fgColor-default); }
-.compaction-card-toggle .process-icon { transition: transform var(--base-duration-200) var(--base-easing-ease); }
-.compaction-card-toggle.expanded .process-icon { transform: rotate(90deg); }
+.compaction-card-toggle { width: 100%; }
 .compaction-card-body {
   padding: var(--base-size-8) var(--base-size-12);
   margin: 0 0 var(--base-size-8) var(--base-size-24);
@@ -452,14 +429,6 @@
 }
 
 /* Assistant turn (one run: text + tool calls as one block) */
-.message-turn {
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  width: 100%;
-  /* Match .message's horizontal padding so user bubbles and assistant turns
-     share the same left/right content edges. */
-  padding: var(--base-size-8) var(--base-size-4);
-}
 .turn-text {
   font-size: var(--base-text-size-sm);
   line-height: 1.5;
@@ -476,32 +445,54 @@
 /* Process messages (tool calls) collapsible; enters with the same fade-up
    as a message (see msg-in below). */
 .process-group {
-  margin: var(--base-size-8) 0;
   width: 100%;
   animation: msg-in var(--base-duration-300) var(--base-easing-easeOut) backwards;
 }
+.process-heading,
+.process-pending,
+.process-working,
+.compaction-card-toggle,
 .process-group-toggle {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--base-size-6);
-  padding: var(--base-size-4) var(--base-size-8);
+  min-height: var(--base-size-28);
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
+  overflow-wrap: anywhere;
+}
+.process-heading,
+.process-pending { flex-wrap: wrap; }
+.process-pending { color: var(--fgColor-default); }
+.process-working:not(:first-child) { margin-top: var(--base-size-8); }
+.process-status { white-space: normal; }
+.compaction-card-toggle,
+.process-group-toggle {
+  max-width: 100%;
+  padding: 0 var(--base-size-4);
+  margin-inline-start: calc(-1 * var(--base-size-4));
+  background: none;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  text-align: start;
   cursor: pointer;
-  user-select: none;
-  border-radius: var(--borderRadius-full);
-  background: var(--bgColor-muted);
-  border: 1px solid var(--borderColor-muted);
   transition: background var(--base-duration-100), color var(--base-duration-100);
 }
+.compaction-card-toggle:hover,
 .process-group-toggle:hover { background: var(--bgColor-neutral-muted); color: var(--fgColor-default); }
-.process-group-toggle .process-icon {
-  width: 12px; height: 12px; flex-shrink: 0; color: var(--fgColor-muted);
-  transition: transform var(--base-duration-200);
+.compaction-card-toggle:focus-visible,
+.process-group-toggle:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
 }
-.process-group-toggle.expanded .process-icon { transform: rotate(90deg); }
-.process-group-toggle .process-status {
-  margin-left: var(--base-size-4);
+.process-icon {
+  flex-shrink: 0;
+  transition: transform var(--base-duration-200) var(--base-easing-ease);
+}
+[aria-expanded="true"] > .process-icon { transform: rotate(90deg); }
+@media (max-width: 767px) {
+  .compaction-card-toggle,
+  .process-group-toggle { min-height: 44px; }
 }
 
 /* Process timeline — thinking + tool calls in one rail */
@@ -509,7 +500,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--base-size-8);
-  margin: var(--base-size-8) 0 0 var(--base-size-8);
+  margin: var(--base-size-4) 0 0 var(--base-size-6);
+  padding-inline-start: var(--base-size-12);
+  border-inline-start: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
 .pt-entry {
   display: flex;
@@ -536,24 +529,27 @@
   gap: var(--base-size-6);
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-severe);
-  padding: var(--base-size-2) var(--base-size-8);
-  background: var(--bgColor-severe-muted);
-  border: 1px solid var(--borderColor-severe-muted);
-  border-radius: var(--borderRadius-full);
+  overflow-wrap: anywhere;
 }
+.pt-handoff .pt-handoff-agents { flex-wrap: wrap; }
 .process-timeline .ToolCallCard { margin: 0; }
+@container (max-width: 500px) {
+  .process-timeline {
+    margin-inline-start: 0;
+    padding-inline-start: var(--base-size-8);
+  }
+  .process-timeline .ToolCallCard .disclosure-label { flex-wrap: wrap; }
+  .process-timeline .ToolCallCard-name { max-width: 100%; overflow-wrap: anywhere; }
+  /* A clipped fragment of the command adds nothing beside the full preview. */
+  .process-timeline .disclosure-header[aria-disabled="true"] .ToolCallCard-tasktitle { display: none; }
+}
+@media (max-width: 767px) {
+  .process-group:not(:has(.process-timeline)) + .turn-text { margin-top: var(--base-size-2); }
+  .process-timeline .ToolCallCard > .disclosure-header { min-height: 44px; }
+  .process-timeline .ToolCallCard-approval { row-gap: 0; }
+}
 
-/* Thinking indicator: the dots (ThinkingDots) in a bubble of their own. */
-.thinking-indicator {
-  margin: var(--base-size-4) 0;
-}
-.thinking-indicator .thinking-dots {
-  padding: var(--base-size-8) var(--base-size-12);
-  background: var(--bgColor-muted);
-  border: 1px solid var(--borderColor-muted);
-  border-radius: var(--borderRadius-large);
-  box-shadow: var(--shadow-resting-xsmall);
-}
+/* Jump to latest while the reply is in progress. */
 .thinking-dots {
   display: inline-flex;
   align-items: center;
@@ -870,11 +866,32 @@
 .ToolCallCard-todo--in_progress .ToolCallCard-todo-icon { color: var(--fgColor-accent); }
 .ToolCallCard-todo--pending .ToolCallCard-todo-icon { color: var(--fgColor-muted); }
 
-/* Error card — content styles (shell is Disclosure with variant=danger) */
-.error-card { margin: var(--base-size-8) 0; }
-.error-card-body { color: var(--fgColor-danger); }
-.error-card-details { font-size: var(--base-text-size-xs); color: var(--fgColor-muted); margin-bottom: var(--base-size-4); }
+/* Recovery stays visible when the technical details are folded. */
+.error-card:not(:first-child) { margin-top: var(--base-size-8); }
+.error-card-failure {
+  border: 1px solid var(--borderColor-danger-muted);
+  border-radius: var(--borderRadius-medium);
+  padding: var(--base-size-8) var(--base-size-12);
+  background: var(--bgColor-danger-muted);
+}
+.error-card-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+.error-card-summary svg { color: var(--fgColor-danger); flex: none; }
+.error-card-summary strong { flex: 1; }
+.error-card-details {
+  margin-top: var(--base-size-4);
+  font-size: var(--base-text-size-xs);
+}
+.error-card-details .disclosure-header { width: fit-content; min-height: var(--base-size-28); }
+.error-card-details .disclosure-header:hover { color: var(--fgColor-muted); }
+.error-card-details .disclosure-body { padding-top: var(--base-size-4); }
 .error-card-actions { margin-top: var(--base-size-8); display: flex; flex-wrap: wrap; gap: var(--base-size-8); }
+@media (max-width: 767px) {
+  .error-card .disclosure-header { min-height: 44px; }
+}
 
 /* Cancelled marker — softer than an error: the run was stopped, not broken */
 .cancelled-card {
@@ -890,16 +907,6 @@
   font-size: var(--base-text-size-xs);
 }
 .cancelled-card-icon { color: var(--fgColor-muted); flex-shrink: 0; }
-
-/* Muted status label next to the thinking dots (compaction) */
-.thinking-agent {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--base-size-4);
-  margin-left: var(--base-size-8);
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-}
 
 /* Empty session — input at optical center (≈40% from top) */
 .chat-content-centered {
@@ -980,19 +987,12 @@
    finished animations release their fill state instead of pinning styles on
    every historical message forever. */
 .message,
-.message-turn,
 .ToolCallCard {
   animation: msg-in var(--base-duration-300) var(--base-easing-easeOut) backwards;
 }
 @keyframes msg-in {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
-}
-
-/* Focus ring */
-.process-group-toggle:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--bgColor-accent-muted);
 }
 
 /* SVG viewer overlay — click mermaid diagram to view 1:1 */
@@ -1214,16 +1214,6 @@
 .task-view-error { color: var(--fgColor-danger); font-size: var(--base-text-size-xs); }
 .task-view-handoff { color: var(--fgColor-muted); font-size: var(--base-text-size-xs); }
 
-/* the inspect affordance on a spawn card header — pushed to the row's trailing
-   edge so it mirrors the leading chevron (the label/badges stay by the name) */
-.ToolCallCard-inspect {
-  margin-left: auto;
-  border: none; background: none; padding: 0 var(--base-size-2);
-  color: var(--fgColor-muted); cursor: pointer;
-  display: inline-flex; align-items: center;
-}
-.ToolCallCard-inspect:hover { color: var(--fgColor-accent); }
-
 /* Live tool output, replaced by the result when it lands. Dimmed and
    monospaced so it reads as work in progress rather than an answer. */
 .ToolCallCard-output--live pre {
@@ -1244,11 +1234,12 @@
   50%      { opacity: 1; }
 }
 
-/* Attempt switcher — "2 / 3 ‹ ›" on a turn that was regenerated. */
+/* Attempt switcher on a turn that was regenerated. */
 .branch-switcher {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0;
+  white-space: nowrap;
 }
 .branch-count {
   font-size: var(--base-text-size-xs);
@@ -1332,22 +1323,29 @@
 /* Sent message: thumbnail grid above the bubble text. */
 .message-attachments {
   display: flex;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: var(--base-size-8);
   justify-content: flex-end;
-  margin-bottom: var(--base-size-4);
+}
+.message-attachments button {
+  padding: 0;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  background: none;
+  cursor: zoom-in;
 }
 /* Uniform 50px squares: mixed aspect ratios line up instead of a ragged
    row; the image scales to fit inside (contain) and the zoom overlay is
    where it reads at full size. */
 .message-attachments img {
+  display: block;
   width: 50px;
   height: 50px;
   object-fit: contain;
   background: var(--bgColor-muted);
   border-radius: var(--borderRadius-medium);
   border: 1px solid var(--borderColor-default);
-  cursor: zoom-in;
 }
 
 .ToolCallCard-memory { display: flex; flex-direction: column; gap: var(--base-size-4); }

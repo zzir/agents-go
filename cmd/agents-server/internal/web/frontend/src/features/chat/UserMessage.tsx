@@ -31,8 +31,8 @@ export const UserMessage = memo(function UserMessage({ content, imMessage, imNam
   // A server-injected task notification never renders — invariant 21.
   if (parseTaskNotification(content)) return null;
 
-  const actions = (
-    <div className="message-user-actions">
+  const actions = (traceRunId || body) && (
+    <div className="message-user-actions mobile-actions">
       {traceRunId && (
         <IconButton
           icon={PulseIcon}
@@ -42,7 +42,7 @@ export const UserMessage = memo(function UserMessage({ content, imMessage, imNam
           onClick={() => openTrace(traceRunId)}
         />
       )}
-      {(!imMessage || body) && <IconButton
+      {body && <IconButton
         icon={copied ? CheckIcon : CopyIcon}
         variant="invisible"
         size="small"
@@ -54,32 +54,34 @@ export const UserMessage = memo(function UserMessage({ content, imMessage, imNam
   );
   const hasContext = imMessage && (imMessage.earlier?.length || imMessage.notice);
   return (
-    <div className="message message-user message-forkable" data-run-id={traceRunId || undefined} data-msg-idx={msgIdx}>
+    <div className="message message-user" data-run-id={traceRunId || undefined} data-msg-idx={msgIdx}>
       {imMessage && <IMMessageMeta message={imMessage} />}
-      {attachments && attachments.length > 0 && (
-        <div className="message-attachments">
-          {attachments.map(a => (
-            <img key={a.id} src={a.url} alt="" loading="lazy" onClick={() => setZoomed(a)} />
-          ))}
+      <div className="message-user-row">
+        <div className="message-user-content">
+          {attachments && attachments.length > 0 && (
+            <div className="message-attachments">
+              {attachments.map((a, i) => (
+                <button type="button" key={a.id} aria-label={`View image ${i + 1}`} onClick={() => setZoomed(a)}>
+                  <img src={a.url} alt="" loading="lazy" />
+                </button>
+              ))}
+            </div>
+          )}
+          {(body || imMessage?.attachment) && (
+            <div className="message-body">
+              {body && imMessage?.attachment ? <span>{body}</span> : body}
+              {imMessage?.attachment && <IMMessageAttachment attachment={imMessage.attachment} />}
+            </div>
+          )}
         </div>
-      )}
+        {actions}
+      </div>
       {zoomed && (
         <ZoomOverlay onClose={() => setZoomed(null)}>
-          <img src={zoomed.url} alt="" style={{ maxWidth: '90vw', maxHeight: '90vh' }} />
+          <img src={zoomed.url} alt="Attached image" style={{ maxWidth: '90vw', maxHeight: '90vh' }} />
         </ZoomOverlay>
       )}
-      {(body || imMessage?.attachment) && (
-        <div className="message-body">
-          {body && imMessage?.attachment ? <span>{body}</span> : body}
-          {imMessage?.attachment && <IMMessageAttachment attachment={imMessage.attachment} />}
-        </div>
-      )}
-      {hasContext ? (
-        <div className="im-message-footer">
-          <IMMessageContext message={imMessage} names={imNames} />
-          {actions}
-        </div>
-      ) : actions}
+      {hasContext && <IMMessageContext message={imMessage} names={imNames} />}
     </div>
   );
 });

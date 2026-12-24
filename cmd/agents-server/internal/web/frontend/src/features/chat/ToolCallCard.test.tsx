@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
+import { act, type ButtonHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import; the card's pieces are plain
@@ -16,7 +16,7 @@ vi.mock('@primer/react', () => {
     ActionList, ActionMenu,
     Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
     ButtonGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    IconButton: ({ 'aria-label': label }: { 'aria-label'?: string }) => <button type="button" aria-label={label} />,
+    IconButton: ({ 'aria-label': label, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} />,
     Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Textarea: ({ block: _block, resize: _resize, ...rest }: { block?: boolean; resize?: string } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...rest} />,
   };
@@ -107,6 +107,9 @@ describe('ToolCallCard approval', () => {
   it('offers exec_command its three trust tiers and a reject, each sending its scope', () => {
     const m = mount(pending('exec_command', { cmd: 'ls -la' }));
     expect(m.buttons().map(b => b.textContent)).toEqual(['Approve once', 'Trust this command', 'Trust all this session', 'Reject', 'Reject with reason…']);
+    const header = m.host.querySelector('.disclosure-header')!;
+    expect(header.getAttribute('aria-disabled')).toBe('true');
+    expect(header.querySelector('.disclosure-chevron')).toBeNull();
     m.click('Approve once');
     m.click('Trust this command');
     m.click('Trust all this session');

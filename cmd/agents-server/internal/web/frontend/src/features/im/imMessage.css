@@ -20,13 +20,8 @@
 .im-message-attachment svg { flex: none; }
 .im-message-attachment:not(:only-child) { margin-top: var(--base-size-4); }
 
-.im-message-footer {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--base-size-8);
-  max-width: 75%;
-}
 .im-message-context {
+  max-width: 75%;
   min-width: 0;
   margin-top: var(--base-size-2);
   color: var(--fgColor-muted);
@@ -59,6 +54,9 @@
 }
 .im-earlier-messages .im-message-meta { justify-content: flex-start; }
 .im-earlier-messages > div + div { margin-top: var(--base-size-12); }
-@media (max-width: 544px) {
-  .im-message-footer { max-width: 100%; }
+@container (max-width: 500px) {
+  .im-message-context { max-width: 88%; }
+}
+@media (max-width: 767px) {
+  .im-message-context summary { min-height: 44px; }
 }

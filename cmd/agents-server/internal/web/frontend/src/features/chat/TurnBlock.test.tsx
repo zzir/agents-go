@@ -1,20 +1,29 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, type ReactNode } from 'react';
+import { act, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Primer ships CSS the node loader cannot import; the card's Button is a
-// plain one here. The markdown pipeline (a worker) and the transcript pieces
-// the turn renders are not what this test is about.
+// Keep Primer's menu inline and isolate the turn controls from the markdown worker.
 vi.mock('@primer/react', () => ({
-  Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
-  IconButton: ({ 'aria-label': label, onClick }: { 'aria-label'?: string; onClick?: () => void }) => <button type="button" aria-label={label} onClick={onClick} />,
+  ActionList: {
+    Item: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) => <button role="menuitem" onClick={onSelect}>{children}</button>,
+    LeadingVisual: () => null,
+    Description: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  },
+  Tooltip: ({ children, text }: { children: ReactNode; text: string }) => <span data-tooltip={text}>{children}</span>,
+  Button: ({ children, className, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" className={className} onClick={onClick}>{children}</button>,
+  IconButton: ({ 'aria-label': label, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} disabled={disabled} />,
+}));
+vi.mock('@/components/ListTable', () => ({
+  RowMenu: ({ label, children }: { label: string; children: ReactNode }) => (
+    <><button aria-label={label} /><div role="menu">{children}</div></>
+  ),
 }));
 vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy: () => {} }) }));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/StreamingMarkdown', () => ({ StreamingMarkdown: () => null }));
 vi.mock('@/features/chat/TextContent', () => ({ TextContent: () => null }));
-vi.mock('@/features/chat/ProcessTimeline', () => ({ ProcessTimeline: () => null }));
+vi.mock('@/features/chat/ProcessTimeline', () => ({ ProcessTimeline: () => null, WorkingStatus: () => null }));
 import { ERROR_TITLES, ErrorCard, TurnBlock, endpointTrouble, errorTitle } from '@/features/chat/TurnBlock';
 import { ChatSessionProvider, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import type { ToolCall } from '@/lib/timeline';
@@ -78,33 +87,36 @@ describe('ErrorCard titles', () => {
   it('names each code in words and falls back for an unknown one', () => {
     for (const [code, title] of Object.entries(ERROR_TITLES)) {
       const { host, unmount } = mount(<ErrorCard message="raw" code={code} />);
-      expect(host.querySelector('.disclosure-label')?.textContent).toBe(title);
+      expect(host.querySelector('.error-card-summary strong')?.textContent).toBe(title);
+      expect(host.querySelector('.disclosure-label')?.textContent).toBe('Error details');
+      expect(host.querySelector('pre')).toBeNull();
       unmount();
     }
     expect(errorTitle('something_new')).toBe('The run failed');
     expect(errorTitle(undefined)).toBe('The run failed');
   });
 
-  it('offers Compact only for a context overflow, and Retry / the failing span when given', () => {
+  it('offers Compact only for a context overflow and View trace when a run is known', () => {
     const buttons = (host: HTMLElement) => {
       act(() => (host.querySelector('.disclosure-header') as HTMLElement).click());
       return [...host.querySelectorAll('.error-card-actions button')].map(b => b.textContent);
     };
-    const over = mount(<ErrorCard message="too long" code="context_overflow" onCompact={() => {}} onRetry={() => {}} onOpenSpan={() => {}} />);
-    expect(buttons(over.host)).toEqual(['Retry', 'Compact', 'Open failing span']);
+    const over = mount(<ErrorCard message="too long" code="context_overflow" onCompact={() => {}} onOpenTrace={() => {}} />);
+    expect(buttons(over.host)).toEqual(['Compact', 'View trace']);
     over.unmount();
-    const other = mount(<ErrorCard message="boom" code="provider_error" onCompact={() => {}} onRetry={() => {}} />);
-    expect(buttons(other.host)).toEqual(['Retry']);
+    const other = mount(<ErrorCard message="boom" code="provider_error" onCompact={() => {}} />);
+    expect(buttons(other.host)).toEqual([]);
+    expect(other.host.querySelector('.error-card-summary button')).toBeNull();
     other.unmount();
   });
 });
 
 describe('TurnBlock controls', () => {
   const actions: ChatActions = { fork: () => {}, regenerate: () => {}, switchBranch: () => {}, openTrace: () => {}, inspectTask: () => {}, retryTask: async () => {}, stopTask: async () => {}, dismissTask: async () => {} };
-  const turn = (session: ChatSessionState) => mount(
-    <ChatSessionProvider session={session} actions={actions} tasks={{ items: [], lookups: { retryableByCallId: {}, liveTaskStatusByCallId: {}, liveTaskLabelByCallId: {}, taskLabelById: {} } }}>
-      <TurnBlock parts={[{ type: 'text', content: 'done' }]} streaming={null} reasoning={null} isLive={false}
-        prompt={{ entryId: 'e1', content: 'go' }} messageId="m1" branches={{ parentId: 'e1', tips: ['a', 'b'], active: 0 }} />
+  const turn = (session: ChatSessionState, callbacks = actions, props: Partial<Parameters<typeof TurnBlock>[0]> = {}) => mount(
+    <ChatSessionProvider session={session} actions={callbacks} tasks={{ items: [], lookups: { retryableByCallId: {}, liveTaskStatusByCallId: {}, liveTaskLabelByCallId: {}, taskLabelById: {} } }}>
+      <TurnBlock parts={[{ type: 'text', content: 'done' }]} streaming={null} reasoning={null} isLive={false} runId="run1"
+        prompt={{ entryId: 'e1', content: 'go' }} messageId="m1" branches={{ parentId: 'e1', tips: ['a', 'b'], active: 0 }} {...props} />
     </ChatSessionProvider>,
   );
   const labels = (host: HTMLElement) => Array.from(host.querySelectorAll('button[aria-label]')).map(b => b.getAttribute('aria-label'));
@@ -114,10 +126,64 @@ describe('TurnBlock controls', () => {
   it('says the workspace files are shared on a bound session', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true });
     const got = labels(host);
-    expect(got).toContain("Fork — the new session shares the workspace's files with this one");
+    expect(host.querySelector('[role="menuitem"] span')?.textContent).toBe("The new session shares this workspace's files.");
     expect(got).toContain("Regenerate — the workspace's files keep what the first attempt changed");
     expect(got).toContain("Next attempt — attempts share the workspace's files");
     unmount();
+  });
+
+  it('keeps Copy, Regenerate and attempts in the row and routes Fork and Replay through More', () => {
+    const fork = vi.fn(), replayRun = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
+    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {} },
+      { ...actions, fork, replayRun, switchBranch, regenerate });
+    expect(labels(host)).toEqual(['Previous attempt', 'Next attempt', 'Copy', 'Regenerate', 'More response actions']);
+    expect(host.querySelector('.turn-actions.mobile-actions')).not.toBeNull();
+    const items = host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+    expect(Array.from(items, b => b.textContent)).toEqual(['Fork', 'Replay…']);
+    act(() => {
+      items[0].click();
+      items[1].click();
+      host.querySelector<HTMLButtonElement>('[aria-label="Next attempt"]')!.click();
+      host.querySelector<HTMLButtonElement>('[aria-label="Regenerate"]')!.click();
+    });
+    expect(fork).toHaveBeenCalledWith('m1');
+    expect(replayRun).toHaveBeenCalledWith('run1');
+    expect(switchBranch).toHaveBeenCalledWith('b');
+    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    unmount();
+  });
+
+  it('offers one Retry without expanding details and preserves the turn trace', () => {
+    const regenerate = vi.fn(), openTrace = vi.fn();
+    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true },
+      { ...actions, regenerate, openTrace }, { parts: [{ type: 'error', content: 'timeout', code: 'provider_error' }] });
+    expect(labels(host).some(label => label?.startsWith('Regenerate'))).toBe(false);
+    expect(host.querySelector('pre')).toBeNull();
+    const retry = host.querySelector<HTMLButtonElement>('.error-card-summary button')!;
+    expect(retry.textContent).toBe('Retry');
+    expect(retry.parentElement?.dataset.tooltip).toContain("the workspace's files");
+    act(() => retry.click());
+    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    act(() => host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+    expect(host.querySelector('pre')?.textContent).toBe('timeout');
+    const trace = host.querySelector<HTMLButtonElement>('.error-card-actions button')!;
+    expect(trace.textContent).toBe('View trace');
+    act(() => trace.click());
+    expect(openTrace).toHaveBeenCalledWith('run1');
+    unmount();
+  });
+
+  it('keeps guardrail blocks separate and suppresses Retry on a busy session', () => {
+    const session = { sessionId: 's1', running: false, compacting: false, agentAvatars: {} };
+    const blocked = turn(session, actions, { parts: [{ type: 'error', guardrail: 'Policy', stage: 'input', content: 'blocked' }] });
+    expect(blocked.host.querySelector('.disclosure-label')?.textContent).toContain('Blocked by guardrail');
+    expect(labels(blocked.host)).toContain('Regenerate');
+    expect(blocked.host.textContent).not.toContain('Retry');
+    blocked.unmount();
+    const busy = turn({ ...session, running: true }, actions, { parts: [{ type: 'error', content: 'timeout' }] });
+    expect(busy.host.textContent).not.toContain('Retry');
+    expect(labels(busy.host)).not.toContain('Regenerate');
+    busy.unmount();
   });
 
   // A turn waiting on a decision offers no branch: forking, regenerating or
@@ -131,6 +197,7 @@ describe('TurnBlock controls', () => {
     );
     const got = labels(host);
     expect(got.some(l => l?.startsWith('Fork') || l?.startsWith('Regenerate') || l?.includes('attempt'))).toBe(false);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
     unmount();
   });
 
@@ -189,14 +256,14 @@ describe('TurnBlock controls', () => {
     const button = a.host.querySelector('.turn-duration') as HTMLButtonElement;
     expect(button.tagName).toBe('BUTTON');
     expect(button.textContent).toBe('12.3s');
-    expect(button.title).toBe('Speed: 233 tok/s');
+    expect(button.parentElement?.dataset.tooltip).toBe('Speed: 233 tok/s');
     act(() => button.click());
     expect(onToggleSpeed).toHaveBeenCalledTimes(1);
     a.unmount();
     const b = render({ speed: '233 tok/s', showSpeed: true });
     const flipped = b.host.querySelector('.turn-duration') as HTMLButtonElement;
     expect(flipped.textContent).toBe('233 tok/s');
-    expect(flipped.title).toBe('Duration: 12.3s');
+    expect(flipped.parentElement?.dataset.tooltip).toBe('Duration: 12.3s');
     b.unmount();
     const c = render({ showSpeed: true });
     const label = c.host.querySelector('.turn-duration') as HTMLElement;
@@ -205,10 +272,10 @@ describe('TurnBlock controls', () => {
     c.unmount();
   });
 
-  it('keeps the plain words on an unbound session', () => {
-    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {} });
+  it('labels a private fork in an IM session', () => {
+    const { host, unmount } = turn({ sessionId: 's1', running: false, im: true, compacting: false, agentAvatars: {} });
     const got = labels(host);
-    expect(got).toContain('Fork');
+    expect(host.querySelector('[role="menuitem"]')?.textContent).toBe('Fork privately');
     expect(got).toContain('Regenerate');
     expect(got.some(l => l?.includes('workspace'))).toBe(false);
     unmount();

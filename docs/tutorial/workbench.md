@@ -83,9 +83,19 @@ and any running work alone. This browser remembers each user's choice.
 **New** switches an IM-only list to Chat. Opening a thread from IM management
 switches a Chat-only list to IM.
 
-In the transcript, a reply's **Regenerate**
-answers the same message again as a new branch, and a ◀ 1 / 2 ▶ switcher on
-the reply moves between the attempts.
+The transcript shows what the agent is doing while it works. Expand a
+step count to review tool calls and handoffs. A tool error can appear here
+even if the agent recovered and answered.
+
+Use **Copy** below a reply to copy the answer. **Regenerate** answers
+the same message again on a new branch. The ◀ 1 / 2 ▶ switcher moves
+between attempts.
+Choose **… → Fork** to continue in another session. On a workspace, both
+sessions and all attempts share the same files.
+
+If a run fails, use **Retry** beside the summary when available. It starts
+another attempt. Expand **Error details** to read the original message
+and choose **View trace** if the run was recorded.
 
 Drag the desktop sidebar's edge inward past its minimum to fold it into an
 icon rail. **Search** and **New** stay at the top. At the bottom you'll find
@@ -112,8 +122,8 @@ Try the three Inspector buttons in the session header.
   writes, and reasoning tokens when reported. Expand **Identifiers** to
   read or copy request, previous response and conversation IDs.
   The play icon (**Replay generation**) opens a dialog where you can
-  change the prompt or model before sending. A turn's **Replay…** opens
-  its last model call. A failed turn links to the failing span.
+  change the prompt or model before sending. Choose **… → Replay…** below
+  a reply to open its last model call directly.
 - **Context** separates the last measured input from estimates for the
   next request and its composition. Expand groups to inspect the sources.
   Memory rows show the scope, what was loaded and any omitted files.
@@ -185,7 +195,7 @@ command for the session, or trust every command. **Reject** can carry a
 reason, which the model reads as that call's result. Under **Never ask**,
 only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
 `y` approves this call and `n` opens the reason box; a turn waiting on a
-decision offers no fork or regenerate until it is made. Sending a
+decision keeps its steps open and offers no fork or regenerate. Sending a
 new message skips the pending call. The reminder above the draft stays
 visible while you type. A session waiting on you is marked in the
 sidebar of every tab and counted in the page title; the account menu's

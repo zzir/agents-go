@@ -56,6 +56,10 @@ no drag-and-drop. A failed upload shows the filename with separate
 the agent needs that image. Only successfully uploaded images go with
 the message.
 
+Select a thumbnail in the transcript or focus it and press Enter to
+enlarge it. Escape returns focus to the thumbnail. An image-only message
+has no text to copy.
+
 Images are downscaled in the browser to 1568px on the longest side before
 uploading; the original file is discarded — the workbench stores what the
 model sees.

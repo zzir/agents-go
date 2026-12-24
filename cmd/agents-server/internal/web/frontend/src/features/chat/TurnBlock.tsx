@@ -1,16 +1,16 @@
 import { useCallback, useMemo, memo } from 'react';
-import { Button, IconButton } from '@primer/react';
+import { ActionList, Button, IconButton, Tooltip } from '@primer/react';
 import { useCopy } from '@/lib/hooks';
 import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
+import { RowMenu } from '@/components/ListTable';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
 import { ERR } from '@/lib/protocol';
 import { approvalBatch } from '@/lib/approvalBatch';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TextContent } from '@/features/chat/TextContent';
-import { ProcessTimeline } from '@/features/chat/ProcessTimeline';
+import { ProcessTimeline, WorkingStatus } from '@/features/chat/ProcessTimeline';
 import { useChatSession, useChatActions } from '@/features/chat/ChatSessionContext';
-import { ThinkingDots } from '@/features/chat/ThinkingDots';
 
 // STAGE_NOTES says what a trip at each stage stopped: a guardrail runs at four
 // of them, and "blocked before the model ran" misdescribes a tool-result trip.
@@ -25,7 +25,7 @@ const STAGE_NOTES: Record<string, string> = {
 // fork, a regenerate and an attempt switch act on the one shared working tree
 // (decisions §5.28).
 export const SHARED_FILES_COPY = {
-  fork: "the new session shares the workspace's files with this one",
+  fork: "The new session shares this workspace's files.",
   regenerate: "the workspace's files keep what the first attempt changed",
   attempts: "attempts share the workspace's files",
 };
@@ -38,7 +38,7 @@ export function endpointTrouble(message: string): boolean {
 }
 
 // ERROR_TITLES is the card's first line per run.error code (protocol.md,
-// "Run error codes"): what failed, in words; the raw text waits in Details.
+// "Run error codes"): what failed, in words. Raw text waits in Error details.
 export const ERROR_TITLES: Record<string, string> = {
   [ERR.configError]: 'The agent could not be built from its configuration',
   [ERR.maxTurns]: 'The run hit its turn limit',
@@ -64,13 +64,13 @@ interface ErrorCardProps {
   onOpenProviders?: () => void;
   // Runs the turn again (the regenerate), when the turn can be.
   onRetry?: () => void;
-  // Opens the trace on this run's failing span.
-  onOpenSpan?: () => void;
+  retryHint?: string;
+  onOpenTrace?: () => void;
   // Folds the session, offered when the context overflowed.
   onCompact?: () => void;
 }
 
-export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, onRetry, onOpenSpan, onCompact }: ErrorCardProps) {
+export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, onRetry, retryHint, onOpenTrace, onCompact }: ErrorCardProps) {
   // A guardrail block is not a system failure — render it as a distinct
   // "blocked" state.
   if (guardrail) {
@@ -78,22 +78,28 @@ export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, on
     const note = STAGE_NOTES[stage || ''] || 'The run was blocked by a guardrail.';
     return (
       <Disclosure icon={ShieldIcon} label={label} variant="attention" className="error-card">
-        <pre className="error-card-body">{note + '\n\n' + message}</pre>
+        <pre>{note + '\n\n' + message}</pre>
       </Disclosure>
     );
   }
+  const retry = onRetry && <Button size="small" onClick={onRetry}>Retry</Button>;
   const actions = [
-    onRetry && <Button key="retry" size="small" onClick={onRetry}>Retry</Button>,
     code === ERR.contextOverflow && onCompact && <Button key="compact" size="small" onClick={onCompact}>Compact</Button>,
     onOpenProviders && endpointTrouble(message) && <Button key="providers" size="small" onClick={onOpenProviders}>Open Providers</Button>,
-    onOpenSpan && <Button key="span" size="small" variant="invisible" onClick={onOpenSpan}>Open failing span</Button>,
+    onOpenTrace && <Button key="trace" size="small" variant="invisible" onClick={onOpenTrace}>View trace</Button>,
   ].filter(Boolean);
   return (
-    <Disclosure icon={AlertIcon} label={errorTitle(code)} variant="danger" className="error-card">
-      <div className="error-card-details">Details</div>
-      <pre className="error-card-body">{message}</pre>
-      {actions.length > 0 && <div className="error-card-actions">{actions}</div>}
-    </Disclosure>
+    <div className="error-card error-card-failure mobile-actions">
+      <div className="error-card-summary">
+        <AlertIcon size={16} />
+        <strong>{errorTitle(code)}</strong>
+        {retry && retryHint ? <Tooltip text={retryHint}>{retry}</Tooltip> : retry}
+      </div>
+      <Disclosure label="Error details" variant="plain" className="error-card-details">
+        <pre>{message}</pre>
+        {actions.length > 0 && <div className="error-card-actions">{actions}</div>}
+      </Disclosure>
+    </div>
   );
 }
 
@@ -190,7 +196,13 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
 
   const regenEntryId = prompt?.entryId;
   const regenContent = prompt?.content;
-  const canRegen = !!(regenEntryId && regenContent && regenerate);
+  const rerun = !isLive && !running && !awaitingDecision && regenEntryId && regenContent && regenerate
+    ? () => regenerate(regenEntryId, regenContent) : undefined;
+  // One Retry on the error replaces Regenerate. A guardrail block stays distinct.
+  const failure = notices.find(p => p.type === 'error' && !p.guardrail);
+  const onFork = !awaitingDecision && messageId && fork ? () => fork(String(messageId)) : undefined;
+  const onReplay = runId && replayRun ? () => replayRun(runId) : undefined;
+  const showBranches = !awaitingDecision && branches && branches.tips.length > 1 && switchBranch;
 
   return (
     <div className="message message-turn">
@@ -214,31 +226,22 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
           ? <CancelledCard key={'notice-' + i} />
           : <ErrorCard key={'notice-' + i} message={part.content || 'Unknown error'} code={part.code} guardrail={part.guardrail} stage={part.stage}
               onOpenProviders={openSettings ? () => openSettings('providers') : undefined}
-              onRetry={!running && canRegen ? () => regenerate!(regenEntryId!, regenContent!) : undefined}
-              onOpenSpan={runId ? () => openTrace(runId) : undefined}
+              onRetry={part === failure ? rerun : undefined}
+              retryHint={shared?.regenerate}
+              onOpenTrace={runId ? () => openTrace(runId) : undefined}
               onCompact={compact} />
       ))}
-      {isLive && isEmpty && !compacting && (
-        <div className="thinking-indicator">
-          <ThinkingDots />
-        </div>
+      {isLive && (compacting ? activeIdx === -1 && !liveTail : isEmpty) && (
+        <WorkingStatus compacting={compacting} />
       )}
-      {isLive && compacting && activeIdx === -1 && !liveTail && (
-        <div className="thinking-indicator">
-          <ThinkingDots />
-          <span className="thinking-agent">Compacting context…</span>
-        </div>
-      )}
-      {/* The bar shows for anything a person can act on: a failed or cancelled
-          turn with no text still regenerates, forks and switches attempts; only Copy needs text. */}
       {sessionId && batch && approveAll && (
-        <div className="turn-approve-all">
+        <div className="turn-approve-all mobile-actions">
           <Button size="small" variant="primary" onClick={() => approveAll(sessionId, batch)}>Approve all ({batch.tool_call_ids.length})</Button>
         </div>
       )}
-      {!isLive && (turnText || canRegen || (messageId && fork) || (branches && branches.tips.length > 1)) && (
-        <div className="turn-actions">
-          {!awaitingDecision && branches && branches.tips.length > 1 && switchBranch && (
+      {!isLive && (turnText || (rerun && !failure) || onFork || onReplay || showBranches || duration) && (
+        <div className="turn-actions mobile-actions">
+          {showBranches && (
             <span className="branch-switcher">
               <IconButton
                 icon={ChevronLeftIcon}
@@ -269,35 +272,36 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
               style={copied ? { color: 'var(--fgColor-success)' } : undefined}
             />
           )}
-          {!awaitingDecision && messageId && fork && (
-            <IconButton
-              icon={RepoForkedIcon}
-              variant="invisible"
-              size="small"
-              aria-label={im ? 'Fork privately' : shared ? 'Fork — ' + shared.fork : 'Fork'}
-              onClick={() => fork(String(messageId))}
-            />
-          )}
-          {!running && !awaitingDecision && canRegen && (
+          {rerun && !failure && (
             <IconButton
               icon={SyncIcon}
               variant="invisible"
               size="small"
               aria-label={shared ? 'Regenerate — ' + shared.regenerate : 'Regenerate'}
-              onClick={() => regenerate!(regenEntryId!, regenContent!)}
+              onClick={rerun}
             />
           )}
-          {runId && replayRun && (
-            <IconButton
-              icon={PlayIcon}
-              variant="invisible"
-              size="small"
-              aria-label="Replay…"
-              onClick={() => replayRun(runId)}
-            />
+          {(onFork || onReplay) && (
+            <RowMenu label="More response actions">
+              {onFork && (
+                <ActionList.Item onSelect={onFork}>
+                  <ActionList.LeadingVisual><RepoForkedIcon /></ActionList.LeadingVisual>
+                  {im ? 'Fork privately' : 'Fork'}
+                  {shared && <ActionList.Description variant="block">{shared.fork}</ActionList.Description>}
+                </ActionList.Item>
+              )}
+              {onReplay && (
+                <ActionList.Item onSelect={onReplay}>
+                  <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
+                  Replay…
+                </ActionList.Item>
+              )}
+            </RowMenu>
           )}
           {duration && (speed && onToggleSpeed
-            ? <button type="button" className="turn-duration turn-duration-toggle" title={showSpeed ? 'Duration: ' + duration : 'Speed: ' + speed} onClick={onToggleSpeed}>{showSpeed ? speed : duration}</button>
+            ? <Tooltip text={showSpeed ? 'Duration: ' + duration : 'Speed: ' + speed}>
+                <Button size="small" variant="invisible" className="turn-duration" onClick={onToggleSpeed}>{showSpeed ? speed : duration}</Button>
+              </Tooltip>
             : <span className="turn-duration">{duration}</span>)}
         </div>
       )}

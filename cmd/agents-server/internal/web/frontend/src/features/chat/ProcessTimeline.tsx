@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Label } from '@primer/react';
+import { Label, Spinner } from '@primer/react';
 import { ArrowSwitchIcon, ChevronRightIcon } from '@primer/octicons-react';
 import { DIAGNOSTIC_LABELS, type RunDiagnostic } from '@/lib/protocol';
 import type { TurnPart } from '@/lib/timeline';
@@ -7,6 +7,15 @@ import { ToolCallCard } from '@/features/chat/ToolCallCard';
 import { CHECKLIST_TOOL } from '@/lib/checklist';
 import { useChatSession, useChatActions } from '@/features/chat/ChatSessionContext';
 import { AgentAvatar } from '@/components/AgentAvatar';
+
+export function WorkingStatus({ compacting }: { compacting: boolean }) {
+  return (
+    <div className="process-working" role="status">
+      <Spinner size="small" srText={null} />
+      {compacting ? 'Compacting context…' : 'Working…'}
+    </div>
+  );
+}
 
 function TimelineThinking({ content }: { content: string }) {
   return (
@@ -79,6 +88,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming }: Proce
 
   let stepCount = 0;
   let pendingCount = 0;
+  let failedCount = 0;
   let runningTool: string | null = null;
   let runningToolCount = 0;
   for (const p of parts) {
@@ -86,7 +96,11 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming }: Proce
       stepCount += p.toolCalls.length;
       for (const tc of p.toolCalls) {
         if (tc.needs_approval && !tc.status) pendingCount++;
-        else if (!tc.output && tc.status !== 'completed' && tc.status !== 'rejected') { runningToolCount++; if (!runningTool) runningTool = tc.tool_name; }
+        else if (tc.is_error && tc.status !== 'rejected') failedCount++;
+        else if (tc.output === null && (!tc.status || tc.status === 'approved')) {
+          runningToolCount++;
+          runningTool ??= tc.tool_name;
+        }
       }
     } else {
       stepCount++;
@@ -98,39 +112,36 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming }: Proce
 
   // Streaming answer text ends this group's phase even while the run is live:
   // the live `reasoning` state only settles after the whole model call.
-  const active = live && !textStreaming;
-
+  const active = live && !textStreaming && !pendingCount;
   const shouldShow = pendingCount > 0 || (expanded ?? active);
+  let label = stepCount + (stepCount === 1 ? ' step' : ' steps');
+  if (active) {
+    if (compacting) label = 'Compacting context…';
+    else if (runningToolCount > 1) label = 'Running ' + runningToolCount + ' tools…';
+    else if (runningTool) label = 'Running ' + runningTool + '…';
+    else label = reasoning ? 'Thinking…' : 'Working…';
+  }
 
-  // A pending approval is the status even when the run is not `active` (paused:
-  // running is false), so it is gated first; below `active` it would only flash
-  // at the interrupt.
-  const label = pendingCount > 0
-    ? 'Waiting for approval'
-    : active
-      ? (compacting ? 'Compacting context…'
-        : runningTool ? (runningToolCount > 1 ? 'Running ' + runningToolCount + ' tools…' : 'Running ' + runningTool + '…')
-        : reasoning ? 'Thinking…' : 'Working…')
-      : stepCount + ' step' + (stepCount > 1 ? 's' : '');
-
-  const toggle = () => setExpanded(!shouldShow);
   return (
     <div className="process-group">
-      <div
-        className={'process-group-toggle' + (shouldShow ? ' expanded' : '')}
-        role="button"
-        tabIndex={0}
-        aria-expanded={shouldShow}
-        onClick={toggle}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
-      >
-        <ChevronRightIcon size={16} className="process-icon" />
-        <span>{label}</span>
-        {pendingCount > 0 && <Label variant="accent" className="process-status">{pendingCount + ' pending'}</Label>}
+      <div className="process-heading">
+        {pendingCount > 0 ? (
+          <span className="process-pending" role="status">
+            Waiting for approval
+            {pendingCount > 1 && <Label variant="accent">{pendingCount} pending</Label>}
+          </span>
+        ) : (
+          <button type="button" className="process-group-toggle" aria-expanded={shouldShow} onClick={() => setExpanded(!shouldShow)}>
+            <ChevronRightIcon size={14} className="process-icon" />
+            {active && <Spinner size="small" srText={null} />}
+            <span>{label}</span>
+          </button>
+        )}
+        {failedCount > 0 && <Label variant="danger">{failedCount} tool {failedCount === 1 ? 'error' : 'errors'}</Label>}
         <DiagnosticBadge diagnostics={live ? diagnostics : undefined} />
       </div>
       {shouldShow && (
-        <div className="process-timeline">
+        <div className="process-timeline mobile-actions">
           {parts.map((p, i) => {
             if (p.type === 'thinking') return <TimelineThinking key={'pt-' + i} content={p.content || ''} />;
             if (p.type === 'handoff') return <TimelineHandoff key={'pt-' + i} part={p} />;
