@@ -3,15 +3,15 @@ import { ToggleSwitch } from '@primer/react';
 import { useReadOnly } from '@/lib/access';
 import './toggle-row.css';
 
-/** One boolean as a bordered settings row: name and description on the left,
- * the On/Off switch on the right (invariant 66). A read-only dialog disables it
- * here: the fieldset's disabled never reaches the switch's status text. */
-export function ToggleRow({ label, description, checked, onChange, disabled }: {
+/** An immediately applied setting (invariant 66). A disabled fieldset alone
+ * does not disable the switch's status text. */
+export function ToggleRow({ label, description, checked, onChange, disabled, loading }: {
   label: string;
   description?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  loading?: boolean;
 }) {
   const id = useId();
   const readOnly = useReadOnly();
@@ -27,7 +27,8 @@ export function ToggleRow({ label, description, checked, onChange, disabled }: {
         size="small"
         checked={checked}
         onClick={() => onChange(!checked)}
-        disabled={disabled || readOnly}
+        disabled={disabled || readOnly || loading}
+        loading={loading}
         aria-labelledby={`${id}-label`}
         aria-describedby={description ? `${id}-desc` : undefined}
       />

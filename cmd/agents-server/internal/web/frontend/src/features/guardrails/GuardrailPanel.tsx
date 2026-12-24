@@ -4,8 +4,9 @@ import { listEmpty } from '@/features/settings/listEmpty';
 import { useReadOnly } from '@/lib/access';
 import { searchRows } from '@/lib/listFilter';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
-import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
@@ -144,16 +145,16 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
         'Maximum character count',
       )}
       {stages.includes('input') && (
-        <ToggleRow label="Blocking" checked={!!form.blocking} onChange={v => set('blocking', v)}
+        <CheckboxRow label="Blocking" checked={!!form.blocking} onChange={v => set('blocking', v)}
           description="At the input stage, gate the model call instead of racing it; a tripwire then prevents the call." />
       )}
     </Stack>
   );
   return (
-    <>
+    <SettingsForm draft={{ ...form, blocking: !!form.blocking, stages: [...stages].sort(), pattern, maxLength }}>
       {fields}
       <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
-    </>
+    </SettingsForm>
   );
 }
 

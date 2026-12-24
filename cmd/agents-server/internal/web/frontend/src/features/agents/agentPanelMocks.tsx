@@ -5,6 +5,8 @@ import type { ComponentProps, ReactNode } from 'react';
 // selection and menu events for tests that exercise the real settings panels.
 vi.mock('@primer/react', () => {
   const Box = ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>;
+  const Control = ({ children, className, disabled }: ComponentProps<'fieldset'>) =>
+    <fieldset className={className} disabled={disabled}>{children}</fieldset>;
   const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>;
   const Input = ({ ref, name, type, value, onChange, onBlur, onFocus, onClick, onKeyDown, list, placeholder,
@@ -22,7 +24,7 @@ vi.mock('@primer/react', () => {
     ActionList: Object.assign(List, { Item, Description: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, Description: Box, Actions: Box }),
-    FormControl: Object.assign(Box, { Label: Box, Caption: Box, Validation: Box }),
+    FormControl: Object.assign(Control, { Label: Box, Caption: Box, Validation: Box }),
     TextInput: Object.assign(Input, { Action: Button }), TextInputWithTokens: Input,
     Textarea: ({ value, onChange, placeholder }: ComponentProps<'textarea'>) =>
       <textarea value={value} onChange={onChange} placeholder={placeholder} />,

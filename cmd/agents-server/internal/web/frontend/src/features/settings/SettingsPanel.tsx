@@ -5,6 +5,7 @@ import { ResourceRow } from '@/components/ResourceRow';
 import { SecretInput } from '@/components/SecretInput';
 import { SplitButton } from '@/components/SplitButton';
 import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
@@ -118,21 +119,28 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
     return settings?.find(s => s.key === key)?.value ?? '';
   }, [settings]);
 
-  const handleSave = async (key: string, value: string): Promise<boolean> => {
+  const handleSave = async (key: string, value: string) => {
+    if (value === 'true' && (key === 'trace_include_sensitive_data' || key === 'log_sensitive_data')) {
+      const tracing = key === 'trace_include_sensitive_data';
+      if (!await confirm({
+        title: tracing ? 'Record sensitive data in traces?' : 'Record sensitive data in debug logs?',
+        content: `Prompts, tool arguments and model outputs from all users on this server may be recorded in ${tracing ? 'new traces' : 'debug logs'}.`,
+        confirmButtonContent: 'Enable',
+        confirmButtonType: 'danger',
+      })) return;
+    }
     if (key === 'im_pause_proactive' && value === 'true' && !await confirm({
       title: 'Pause scheduled Slack messages site-wide?',
       content: 'This requests a stop for active scheduled runs and their tasks, closes pending approvals and skips future runs. Unsent messages will not resume automatically. An in-flight post may still reach Slack. Members can still ask questions in Slack.',
       confirmButtonContent: 'Pause messages', confirmButtonType: 'danger',
-    })) return false;
+    })) return;
     setSaving(prev => ({ ...prev, [key]: true }));
     try {
       await api.settings.set(key, value);
-      reload();
-      return true;
+      await reload();
     } catch (e) {
       // A rejected value now carries the server's reason ("… must be at most 32").
       toast.error((e as Error).message);
-      return false;
     } finally {
       setSaving(prev => ({ ...prev, [key]: false }));
     }
@@ -220,7 +228,7 @@ interface SettingRowProps {
   def: SettingDef;
   value: string;
   saving?: boolean;
-  onSave: (value: string) => Promise<boolean>;
+  onSave: (value: string) => Promise<void>;
 }
 
 function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
@@ -228,15 +236,10 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
   const changed = draft !== value;
   useEffect(() => { setDraft(value); }, [value]);
 
-  // A switch reads as applied on click, so a bool stores at once and reverts
-  // on failure. The draft-and-Save step exists only for the typed kinds.
+  // Keep the stored value until confirmation and the write have succeeded.
   if (def.kind === 'bool') {
-    const store = (on: boolean) => {
-      const v = String(on);
-      setDraft(v);
-      void onSave(v).then(ok => { if (!ok) setDraft(value); });
-    };
-    return <ToggleRow label={def.label} description={def.description} checked={boolOf(def, draft)} disabled={saving} onChange={store} />;
+    return <ToggleRow label={def.label} description={def.description} checked={boolOf(def, value)}
+      loading={saving} onChange={on => void onSave(String(on))} />;
   }
   const caption = settingCaption(def);
   // The row stays mounted after its Save, so the draft against the stored
@@ -384,7 +387,11 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
   }, [stored]);
 
   // Dirty while the draft differs from what is stored (it re-seeds on save).
-  const changed = defs.some(d => (draft[d.key] ?? getValue(d.key)) !== getValue(d.key));
+  const changed = defs.some(d => {
+    const saved = getValue(d.key);
+    const next = draft[d.key] ?? saved;
+    return d.kind === 'bool' ? boolOf(d, next) !== boolOf(d, saved) : next !== saved;
+  });
 
   const body = (clear: boolean): Record<string, unknown> => {
     if (clear) return {};
@@ -431,7 +438,7 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
     <Stack gap="normal">
       <div className="settings-card-note">Anyone with an image link can view it. Test checks bucket access. Save verifies the bucket and saves all attachment storage fields together.</div>
       {defs.map(def => def.kind === 'bool' ? (
-        <ToggleRow key={def.key} label={def.label} description={def.description}
+        <CheckboxRow key={def.key} label={def.label} description={def.description}
           checked={boolOf(def, draft[def.key] ?? '')} onChange={on => setDraft(prev => ({ ...prev, [def.key]: String(on) }))} />
       ) : (
         <FormControl key={def.key}>

@@ -4,6 +4,7 @@ import { RepoIcon } from '@primer/octicons-react';
 import { RowMenu } from '@/components/ListTable';
 import { ResourceRow } from '@/components/ResourceRow';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
 import { CrudPanel, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
@@ -73,11 +74,11 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
     </div>
   );
   return (
-    <>
+    <SettingsForm draft={content}>
       {fields}
       <FormActions layout="editor" saveLabel={initial === undefined ? 'Create skill' : 'Save changes'}
         saving={saving} onSave={() => onSave(content)} onCancel={onCancel} onDelete={onDelete} />
-    </>
+    </SettingsForm>
   );
 }
 
@@ -188,7 +189,7 @@ export function SkillsPanel() {
   const form = readOnly && editing ? (
     <DetailList values={{ Name: editing.name, Source: editing.source_repo || 'Local', 'SKILL.md': <code>{editing.content}</code> }} />
   ) : importing ? (
-    <>
+    <SettingsForm draft={importUrl}>
       <Stack gap="normal" className="settings-editor-fields">
         <FormControl required>
           <FormControl.Label>Source URL</FormControl.Label>
@@ -202,7 +203,7 @@ export function SkillsPanel() {
       </Stack>
       <FormActions layout="editor" saveLabel={busy ? 'Importing…' : 'Import'} saving={busy}
         saveDisabled={!importUrl.trim()} onSave={handleImport} onCancel={closeImport} />
-    </>
+    </SettingsForm>
   ) : adding ? (
     <SkillEditor saving={saving} onSave={content => save({ content })} onCancel={cancel} />
   ) : editing ? (

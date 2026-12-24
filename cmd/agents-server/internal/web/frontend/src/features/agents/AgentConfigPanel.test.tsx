@@ -33,8 +33,8 @@ describe('flattenConfig / nestConfig', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  // The checklist switch is the behavior group's: read from it, saved into it.
-  it('reads and writes the checklist switch as behavior.checklist', () => {
+  // The checklist checkbox is the behavior group's: read from it, saved into it.
+  it('reads and writes the checklist checkbox as behavior.checklist', () => {
     expect(flattenConfig({ name: 'x', behavior: { checklist: true } }).checklist).toBe(true);
     expect(flattenConfig({ name: 'x', behavior: {} }).checklist).toBeUndefined();
     expect(nestConfig({ name: 'x', checklist: true }).behavior).toEqual({ checklist: true });
@@ -47,8 +47,8 @@ describe('flattenConfig / nestConfig', () => {
     });
   });
 
-  // So is the background-commands switch.
-  it('reads and writes the background-commands switch as behavior.background_commands', () => {
+  // So is the background-commands checkbox.
+  it('reads and writes the background-commands checkbox as behavior.background_commands', () => {
     expect(flattenConfig({ name: 'x', behavior: { background_commands: true } }).background_commands).toBe(true);
     expect(nestConfig({ name: 'x', background_commands: true }).behavior).toEqual({ background_commands: true });
   });

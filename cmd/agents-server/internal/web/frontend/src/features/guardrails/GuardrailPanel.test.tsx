@@ -6,6 +6,7 @@ import { mockPanelWidth } from '@/features/agents/agentPanelMocks';
 import { api } from '@/lib/api';
 import { ReadOnlyContext } from '@/lib/access';
 import { invalidate } from '@/lib/apiCache';
+import { UnsavedContext } from '@/lib/unsaved';
 import { GuardrailPanel } from './GuardrailPanel';
 
 const custom = { id: 'custom', name: 'Review', description: 'Check the project policy', stages: ['input', 'tool_output'], mode: 'regex' };
@@ -26,6 +27,30 @@ afterEach(() => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('tracks the blocking option, stage membership and mode as one draft', async () => {
+  vi.spyOn(api.guardrails, 'list').mockResolvedValue([custom]);
+  const update = vi.spyOn(api.guardrails, 'update');
+  const set = vi.fn();
+  await act(async () => root.render(<UnsavedContext value={{ set, any: () => false }}><GuardrailPanel /></UnsavedContext>));
+  await act(async () => host.querySelector<HTMLButtonElement>('tbody th button')!.click());
+  const dirty = () => set.mock.lastCall![1];
+  const checks = () => host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  expect(checks()).toHaveLength(5);
+  expect(host.querySelector('[role=switch]')).toBeNull();
+  act(() => checks()[4].click());
+  expect(dirty()).toBe(true);
+  act(() => checks()[4].click());
+  expect(dirty()).toBe(false);
+  act(() => checks()[0].click());
+  expect(checks()).toHaveLength(4);
+  expect(dirty()).toBe(true);
+  act(() => checks()[0].click());
+  expect(dirty()).toBe(false);
+  act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Max length')!.click());
+  expect(dirty()).toBe(true);
+  expect(update).not.toHaveBeenCalled();
 });
 
 it('leads with the title and lets members inspect a rule without editing it', async () => {

@@ -22,6 +22,7 @@ vi.mock('@primer/react', async () => {
       <input type={type} value={value} onChange={onChange} data-block={block} />,
     ToggleSwitch: ({ onClick, checked, disabled }: ComponentProps<'button'> & { checked: boolean }) =>
       <button role="switch" aria-checked={checked} disabled={disabled} onClick={onClick} />,
+    Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
     useConfirm: () => confirm,
   };
 });
@@ -142,6 +143,25 @@ describe('Server settings', () => {
     expect(privacy.querySelector('summary')!.textContent).toContain('21 days');
   });
 
+  it.each(['trace_include_sensitive_data', 'log_sensitive_data'])('confirms enabling %s and keeps the old value on cancellation or failure', async key => {
+    const save = vi.spyOn(api.settings, 'set').mockRejectedValue(new Error('Unavailable'));
+    vi.mocked(api.settings.list).mockResolvedValue([{ key, value: 'false' }]);
+    await mount(false);
+    const privacy = sections()[1];
+    await click(privacy.querySelector('summary')!);
+    const control = privacy.querySelectorAll<HTMLButtonElement>('[role=switch]')[key === 'log_sensitive_data' ? 1 : 0];
+    confirm.mockResolvedValueOnce(false);
+    await click(control);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('all users') }));
+    expect(save).not.toHaveBeenCalled();
+    expect(control.getAttribute('aria-checked')).toBe('false');
+    await click(control);
+    expect(save).toHaveBeenCalledWith(key, 'true');
+    expect(control.getAttribute('aria-checked')).toBe('false');
+    expect(control.disabled).toBe(false);
+    expect(registry.any()).toBe(false);
+  });
+
   it('keeps unrecognized keys visible but restricts deletion to admins', async () => {
     vi.mocked(api.settings.list).mockResolvedValue([{ key: 'old_key', value: '********', unknown: true }]);
     const remove = vi.spyOn(api.settings, 'delete').mockResolvedValue({});
@@ -208,7 +228,13 @@ describe('Server settings', () => {
     expect(button('Test').closest('[role=menu]')).not.toBeNull();
     expect(button('Clear').closest('[role=menu]')).not.toBeNull();
     expect(button('Clear').dataset.variant).toBe('danger');
-    await click(storage.querySelector('[role=switch]')!);
+    expect(storage.querySelector('[role=switch]')).toBeNull();
+    const pathStyle = storage.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    await click(pathStyle);
+    expect(registry.any()).toBe(true);
+    await click(pathStyle);
+    expect(registry.any()).toBe(false);
+    await click(pathStyle);
     const payload = { bucket: 'images', secret_access_key: '********', path_style: true };
     await click(button('Test'));
     expect(test).toHaveBeenCalledWith(payload);

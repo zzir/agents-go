@@ -3002,3 +3002,18 @@ hooks. An explicit server retry hint can override status-based behavior.
 
 See [§5.22](#522-retry-policy-lives-in-one-layer) and
 [workbench invariant 124](workbench-invariants.md).
+
+### 5.136 Settings controls communicate when edits take effect
+
+**Decision.** Use switches for immediate settings and checkboxes for
+draft options. Resource editors compare editable values to the opening
+draft. Expanding Settings resizes the same mounted dialog.
+
+**Rejected.** Using a switch for every boolean makes it unclear what
+Cancel will undo. Input events miss button-based edits. A separate
+full-screen route would need to transfer every open draft and scroll position.
+
+**Cost accepted.** Editors must include each editable value in their draft
+comparison. The expanded layout leaves space beside the content on wide screens.
+
+See [workbench invariants 41, 51 and 66](workbench-invariants.md).

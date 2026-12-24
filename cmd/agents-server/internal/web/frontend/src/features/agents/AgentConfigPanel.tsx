@@ -6,6 +6,7 @@ import { useAgentSetup } from '@/features/settings/AgentSetup';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { TokenListInput } from '@/components/TokenListInput';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
@@ -21,7 +22,7 @@ import { JsonField } from '@/lib/JsonField';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
 import { Disclosure } from '@/components/Disclosure';
-import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { AvatarPicker } from './AvatarPicker';
@@ -468,6 +469,10 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   // the live `skills` prop. The selection stores skill ids.
   const allSkillIds = visibleSkills.map(sk => sk.id);
   const effectiveSkills = selectedSkills ?? allSkillIds;
+  // A legacy all-skills agent can return to its original selection even
+  // when the list arrives after the editor mounted.
+  const defaultSkills = initial && initial.skills == null && selectedSkills?.length === allSkillIds.length &&
+    allSkillIds.every(id => selectedSkills.includes(id));
   const danglingSkills = skills && selectedSkills ? danglingRefs(selectedSkills, allSkillIds) : [];
   const toggleSkill = (id: string) => {
     setSelectedSkills(prev => {
@@ -497,7 +502,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
 
   const groups = React.useRef<HTMLDivElement>(null);
   const [showGuardrails, setShowGuardrails] = useState(false);
-  // Also reveal invalid drafts under a switch the user turned off. A new
+  // Also reveal invalid drafts under a checkbox the user cleared. A new
   // request focuses the field again even after a second failed save.
   const [failed, setFailed] = useState<{ key: string } | null>(null);
   const invalid = (key: string, message: string) => {
@@ -714,32 +719,32 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         <SettingsGroup title="Tools & access" summary={unavailableTools
           ? <span className="agent-setting-warning">Saving removes {countLabel(unavailableTools, 'unavailable item')}</span> : toolSummary}>
           <div className="agent-capabilities">
-            <ToggleRow label="Accept image input" checked={form.vision || false} onChange={v => set('vision', v)}
+            <CheckboxRow label="Accept image input" checked={form.vision || false} onChange={v => set('vision', v)}
               description="Requires a model that supports images and storage configured under Server settings → Image uploads." />
-            <ToggleRow label="Author workflows from a session" checked={form.workflow_authoring || false} onChange={v => set('workflow_authoring', v)}
+            <CheckboxRow label="Author workflows from a session" checked={form.workflow_authoring || false} onChange={v => set('workflow_authoring', v)}
               description="Let the agent read and edit workflows. Each save needs your approval." />
-            <ToggleRow label="Keep a checklist" checked={form.checklist || false} onChange={v => set('checklist', v)}
+            <CheckboxRow label="Keep a checklist" checked={form.checklist || false} onChange={v => set('checklist', v)}
               description="Let the agent list steps and mark them complete outside planning mode." />
-            <ToggleRow label="Run long commands in the background" checked={form.background_commands || false} onChange={v => set('background_commands', v)}
+            <CheckboxRow label="Run long commands in the background" checked={form.background_commands || false} onChange={v => set('background_commands', v)}
               description="The agent can keep working while a command runs and receive its result later." />
-            <ToggleRow label="Spawn subagents & background tasks" checked={form.subagents !== false} onChange={v => set('subagents', v)}
+            <CheckboxRow label="Spawn subagents & background tasks" checked={form.subagents !== false} onChange={v => set('subagents', v)}
               description="Let the agent delegate tasks. You can still run /workflow when this is off." />
           </div>
 
           <AgentOptionSection title="Memory & sessions" summary={memorySummary || 'Off'}>
-            <ToggleRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
+            <CheckboxRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
               description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'Read memory files on demand and keep session notes in Context. Only MEMORY.md and a file list are sent up front.'} />
             {(resetImplied || form.memory_tools) && (
-              <>
-                <ToggleRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
+              <div className="agent-dependent-options">
+                <CheckboxRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
                   description="Editors approve each change. All sessions using this agent can read its files." />
-                <ToggleRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
+                <CheckboxRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
                   description="Each change needs the person’s approval. Their agents can read these files in personal conversations. Slack conversations never use personal memory." />
-              </>
+              </div>
             )}
-            <ToggleRow label="Session tools" checked={!!form.session_tools} onChange={v => set('session_tools', v)}
+            <CheckboxRow label="Session tools" checked={!!form.session_tools} onChange={v => set('session_tools', v)}
               description="List and read your other conversations. Start new conversations and send or stop work in those it starts. Slack agents can only access conversations from the same connection and channel or DM." />
-            <ToggleRow label="History tools" checked={historyImplied || !!form.history_tools} disabled={historyImplied}
+            <CheckboxRow label="History tools" checked={historyImplied || !!form.history_tools} disabled={historyImplied}
               onChange={v => set('history_tools', v)} description={historyHint} />
           </AgentOptionSection>
 
@@ -782,7 +787,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                   const locked = s.status === 'disabled' && !selected;
                   return (
                     <FormControl key={s.id} disabled={locked}>
-                      <Checkbox checked={selected} disabled={locked} onChange={() => toggleMcp(s.id)} />
+                      <Checkbox checked={selected} onChange={() => toggleMcp(s.id)} />
                       <FormControl.Label>
                         {s.name}
                         {s.status === 'connected'
@@ -835,7 +840,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         </SettingsGroup>
         <SettingsGroup title="Advanced" summary={advancedWarning
           ? <span className="agent-setting-warning">{advancedWarning}</span> : advancedSummary}>
-          <ToggleRow label="Override the system prompt" checked={form.override_system_prompt || false} onChange={v => set('override_system_prompt', v)}
+          <CheckboxRow label="Override the system prompt" checked={form.override_system_prompt || false} onChange={v => set('override_system_prompt', v)}
             description="Use only this agent’s instructions, even if they are empty." />
 
           <AgentOptionSection title="Model parameters" summary={modelSummary || 'Provider defaults'}>
@@ -861,7 +866,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
               THINKING_MODES, v => set('thinking_mode', v),
               'How the effort is sent: adaptive thinking for current models, a token budget for Claude Haiku 4.5 and older', { narrow: 'dropdown' })}
             {(meta.type === 'anthropic' || form.thinking_binding === false) && (
-              <ToggleRow label="Drop thinking the API can no longer verify" checked={form.thinking_binding !== false} onChange={v => set('thinking_binding', v)}
+              <CheckboxRow label="Drop thinking the API can no longer verify" checked={form.thinking_binding !== false} onChange={v => set('thinking_binding', v)}
                 description="Sent with an effort, under a beta header; turn off for an endpoint that rejects it." />
             )}
             <div data-field="extra_body">
@@ -877,20 +882,22 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           <AgentOptionSection title="History & compaction" summary={!form.compaction_enabled && !summaryMode
             ? <span className="agent-setting-warning">Reset and hybrid require compaction</span> : historySummary || 'Full history'}>
             {fc('History limit', <TextInput name="history_limit" block type="number" min={0} value={form.history_limit} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('history_limit', e.target.value)} />, 'Max recent session items loaded per turn (0 = full history)')}
-            <ToggleRow label="Enable compaction" checked={form.compaction_enabled || false} onChange={v => set('compaction_enabled', v)}
+            <CheckboxRow label="Enable compaction" checked={form.compaction_enabled || false} onChange={v => set('compaction_enabled', v)}
               description="Summarize old messages when history grows large (provider-agnostic)" />
-            {(form.compaction_enabled || !summaryMode) &&
-              fc('Mode', <Select name="compaction_mode" block value={form.compaction_mode || ''} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => set('compaction_mode', e.target.value)}>
-                <Select.Option value="">Summary — fold older history into a summary</Select.Option>
-                <Select.Option value="reset">Reset — start over with the session memory; the model may call new_context</Select.Option>
-                <Select.Option value="hybrid">Hybrid — reset, carrying a short recap as well</Select.Option>
-              </Select>, 'Reset and hybrid turn on the memory and history tools for the agent')}
-            {(form.compaction_enabled || failed?.key === 'compaction_threshold_tokens') &&
-              fc('Threshold (tokens)', <TextInput name="compaction_threshold_tokens" block type="number" min={0} value={form.compaction_threshold_tokens} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_threshold_tokens', e.target.value)} />, 'Token count that triggers a pass (0 = default 50000); sized from real usage, byte-estimated where unmeasured')}
-            {((form.compaction_enabled && summaryMode) || failed?.key === 'compaction_window') &&
-              fc('Window size', <TextInput name="compaction_window" block type="number" min={0} value={form.compaction_window} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_window', e.target.value)} />, 'Recent items to keep intact (0 = default 10)')}
-            {form.compaction_enabled && form.compaction_mode !== 'reset' && fc('Summary model', <TextInput value={form.compaction_model || ''} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_model', e.target.value)} placeholder="e.g. gpt-4.1-mini" block />, form.compaction_mode === 'hybrid' ? "Model that writes the short recap a reset carries (empty = the agent's model)" : "Model that writes the history summaries (empty = the agent's model)")}
-            {form.compaction_enabled && summaryMode && fc('Summary prompt', <Textarea value={form.compaction_prompt || ''} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set('compaction_prompt', e.target.value)} rows={8} placeholder="Custom summarization instructions (leave empty for default)" block className="textarea-grow" style={{ fontFamily: 'var(--fontStack-monospace)' }} />)}
+            <div className="agent-dependent-options">
+              {(form.compaction_enabled || !summaryMode) &&
+                fc('Mode', <Select name="compaction_mode" block value={form.compaction_mode || ''} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => set('compaction_mode', e.target.value)}>
+                  <Select.Option value="">Summary — fold older history into a summary</Select.Option>
+                  <Select.Option value="reset">Reset — start over with the session memory; the model may call new_context</Select.Option>
+                  <Select.Option value="hybrid">Hybrid — reset, carrying a short recap as well</Select.Option>
+                </Select>, 'Reset and hybrid turn on the memory and history tools for the agent')}
+              {(form.compaction_enabled || failed?.key === 'compaction_threshold_tokens') &&
+                fc('Threshold (tokens)', <TextInput name="compaction_threshold_tokens" block type="number" min={0} value={form.compaction_threshold_tokens} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_threshold_tokens', e.target.value)} />, 'Token count that triggers a pass (0 = default 50000); sized from real usage, byte-estimated where unmeasured')}
+              {((form.compaction_enabled && summaryMode) || failed?.key === 'compaction_window') &&
+                fc('Window size', <TextInput name="compaction_window" block type="number" min={0} value={form.compaction_window} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_window', e.target.value)} />, 'Recent items to keep intact (0 = default 10)')}
+              {form.compaction_enabled && form.compaction_mode !== 'reset' && fc('Summary model', <TextInput value={form.compaction_model || ''} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_model', e.target.value)} placeholder="e.g. gpt-4.1-mini" block />, form.compaction_mode === 'hybrid' ? "Model that writes the short recap a reset carries (empty = the agent's model)" : "Model that writes the history summaries (empty = the agent's model)")}
+              {form.compaction_enabled && summaryMode && fc('Summary prompt', <Textarea value={form.compaction_prompt || ''} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set('compaction_prompt', e.target.value)} rows={8} placeholder="Custom summarization instructions (leave empty for default)" block className="textarea-grow" style={{ fontFamily: 'var(--fontStack-monospace)' }} />)}
+            </div>
           </AgentOptionSection>
 
           <AgentOptionSection title="Run limits & tool behavior" summary={summary(turnLimit || 'Unlimited turns', customBehavior && 'Customized')}>
@@ -909,16 +916,16 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
               'When calls repeat the same result or keep failing to run: warn the model, then let it answer without tools', { narrow: 'dropdown' })}
             {seg('Reasoning item ID policy', form.reasoning_item_id_policy || '', REASONING_ID_POLICIES, v => set('reasoning_item_id_policy', v),
               'Whether reasoning-item ids are kept when prior items are re-sent to the model on later turns', { narrow: 'dropdown' })}
-            <ToggleRow label="Reset tool choice after use" checked={form.tool_choice_reset !== false} onChange={v => set('tool_choice_reset', v)}
+            <CheckboxRow label="Reset tool choice after use" checked={form.tool_choice_reset !== false} onChange={v => set('tool_choice_reset', v)}
               description="Clears a pinned tool_choice once a tool has run (the loop guard); off keeps it across turns." />
           </AgentOptionSection>
 
           <AgentOptionSection title="Retries & fallbacks" summary={missingFallback
             ? <span className="agent-setting-warning">Saving removes an unavailable fallback</span> : retrySummary || 'Off'}>
-            <ToggleRow label="Enable retry" checked={form.retry_enabled || false} onChange={v => set('retry_enabled', v)}
+            <CheckboxRow label="Enable retry" checked={form.retry_enabled || false} onChange={v => set('retry_enabled', v)}
               description="Retry transient model failures with backoff." />
             {(form.retry_enabled || failed?.key === 'retry_policy') &&
-              <div data-field="retry_policy">
+              <div data-field="retry_policy" className="agent-dependent-options">
                 <JsonField label="Retry policy (JSON)" value={form.retry_policy || ''} onChange={v => set('retry_policy', v)} placeholder='{"max_attempts":3,"base_delay_ms":500,"max_delay_ms":30000,"multiplier":2}' caption="Leave empty for default timing and attempt limits." />
               </div>}
             <FormControl>
@@ -970,7 +977,11 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   );
 
   return (
-    <>
+    <SettingsForm draft={{
+      form, reasoningEffort, serviceTier, temperature, topP, maxTokens, extraBody,
+      handoffs: [...selectedHandoffs].sort(), tools: [...selectedMcp].sort(),
+      skills: defaultSkills ? null : selectedSkills && [...selectedSkills].sort(),
+    }}>
       {fields}
       <FormActions layout="editor" saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
         saving={saving}
@@ -1023,7 +1034,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         onCancel={onCancel}
         onDelete={onDelete}
       />
-    </>
+    </SettingsForm>
   );
 }
 

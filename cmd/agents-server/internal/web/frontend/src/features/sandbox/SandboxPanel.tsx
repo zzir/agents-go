@@ -5,8 +5,9 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
 import { SECRET_MASK } from '@/lib/binding';
-import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { useReadOnly } from '@/lib/access';
 import { ResourceRow } from '@/components/ResourceRow';
@@ -303,7 +304,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
   };
 
   return (
-    <>
+    <SettingsForm draft={form}>
       <div className="settings-editor-fields sandbox-fields" ref={fieldsRef}>
         <div className="settings-field-pair">
           {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Python workspace" />)}
@@ -352,13 +353,13 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
                 {fc('SSH password',
                   <SecretInput block value={form.ssh_password} onChange={e => set('ssh_password', e.target.value)} placeholder="Optional" />,
                 )}
-                <ToggleRow label="Use SSH agent" description="Use the agent available through SSH_AUTH_SOCK."
+                <CheckboxRow label="Use SSH agent" description="Use the agent available through SSH_AUTH_SOCK."
                   checked={form.ssh_use_agent} onChange={v => set('ssh_use_agent', v)} />
                 {fc('SSH known hosts file',
                   <TextInput block value={form.ssh_known_hosts} onChange={e => set('ssh_known_hosts', e.target.value)} placeholder="~/.ssh/known_hosts" />,
                   'Leave blank to use the default known hosts file on the server.',
                 )}
-                <ToggleRow label="Skip host key verification" description="Insecure. Use only for development or testing."
+                <CheckboxRow label="Skip host key verification" description="Insecure. Use only for development or testing."
                   checked={form.ssh_insecure_host_key} onChange={v => set('ssh_insecure_host_key', v)} />
               </Stack>
             </SettingsGroup>
@@ -447,9 +448,9 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
                   )}
                 </div>
                 {maxRead}
-                <ToggleRow label="Pause on expiry" checked={form.auto_pause} disabled={frozen} onChange={v => set('auto_pause', v)}
+                <CheckboxRow label="Pause on expiry" checked={form.auto_pause} disabled={frozen} onChange={v => set('auto_pause', v)}
                   description="Turning this off deletes files on expiry. Alibaba Cloud requires it off." />
-                <ToggleRow label="Allow outbound network access" checked={form.allow_internet} disabled={frozen} onChange={v => set('allow_internet', v)} />
+                <CheckboxRow label="Allow outbound network access" checked={form.allow_internet} disabled={frozen} onChange={v => set('allow_internet', v)} />
               </Stack>
             </SettingsGroup>
           </>}
@@ -464,7 +465,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
       </div>
       <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving}
         onSave={save} onCancel={onCancel} onDelete={onDelete} />
-    </>
+    </SettingsForm>
   );
 }
 

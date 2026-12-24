@@ -32,26 +32,24 @@ afterEach(() => {
 const click = (button: HTMLButtonElement) => act(() => button.click());
 function openPicker(value: string) {
   const change = vi.fn();
-  const input = vi.fn();
   act(() => root.render(
-    <div onInput={input}><AvatarPicker name="Writer" value={value} onChange={change} /></div>,
+    <AvatarPicker name="Writer" value={value} onChange={change} />,
   ));
   const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
   click(trigger);
   const options = [...host.querySelectorAll<HTMLButtonElement>('[role=option]')];
-  return { trigger, options, change, input };
+  return { trigger, options, change };
 }
 
 describe('Agent avatar picker', () => {
   it('labels every built-in picture and applies one choice to the draft', () => {
-    const { trigger, options, change, input } = openPicker('');
+    const { trigger, options, change } = openPicker('');
     expect(trigger.textContent).toBe('W');
     expect(options[0].getAttribute('aria-selected')).toBe('true');
     expect(options.slice(1).map(b => b.querySelector('.avatar-grid-label')?.textContent)).toEqual(AVATARS.map(a => a.label));
     expect(options.slice(1).map(b => b.querySelector('img')?.getAttribute('src'))).toEqual(AVATARS.map(a => a.path));
     click(options[1]);
     expect(change).toHaveBeenCalledWith(AVATARS[0].path);
-    expect(input).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[role=dialog]')).toBeNull();
   });
 
@@ -78,7 +76,7 @@ describe('Agent avatar picker', () => {
   });
 
   it('moves by the displayed column count and leaves the form untouched on dismissal', () => {
-    const { options, change, input } = openPicker('');
+    const { options, change } = openPicker('');
     host.querySelector<HTMLElement>('[role=listbox]')!.style.gridTemplateColumns = '100px 100px 100px';
     const key = (key: string) => act(() => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
@@ -94,6 +92,5 @@ describe('Agent avatar picker', () => {
     expect(document.activeElement).toBe(options[0]);
     click(host.querySelector<HTMLButtonElement>('[role=dialog] button')!);
     expect(change).not.toHaveBeenCalled();
-    expect(input).not.toHaveBeenCalled();
   });
 });

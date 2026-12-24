@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Button, Dialog, NavList, Flash } from '@primer/react';
-import { ChevronLeftIcon } from '@primer/octicons-react';
+import { Button, Dialog, NavList, Flash, IconButton } from '@primer/react';
+import { ChevronLeftIcon, ScreenFullIcon, ScreenNormalIcon } from '@primer/octicons-react';
 import type { Icon } from '@primer/octicons-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ScopeFilterContext } from '@/components/ScopeFilter';
@@ -54,6 +54,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
   const known = !!initialTab && all.some(t => t.key === initialTab);
   const narrow = useNarrow();
+  const [expanded, setExpanded] = useState(false);
   const [directory, setDirectory] = useState(narrow && !initialTab);
   const showDirectory = narrow && directory;
   const [selected, setSelected] = useState(known ? initialTab : tabs[0].key);
@@ -143,6 +144,10 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
     </NavList.Item>
   );
 
+  // Primer's fullscreen position applies only to narrow screens.
+  const desktopSize = expanded
+    ? { width: '100dvw', height: '100dvh', maxWidth: 'none', maxHeight: 'none', borderRadius: 0, boxShadow: 'none' }
+    : { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' };
   return (
     <Dialog
       className="settings-dialog"
@@ -151,7 +156,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
       onClose={() => void close()}
       height="auto"
       position={{ narrow: 'fullscreen', regular: 'center' }}
-      style={narrow ? undefined : { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' }}
+      style={narrow ? undefined : desktopSize}
       renderHeader={({ dialogLabelId, onClose }) => (
         <Dialog.Header className="settings-header" onKeyDown={event => {
           // Escape on a header action should close Settings even with its tooltip visible.
@@ -160,6 +165,15 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
           onClose('escape');
         }}>
           <Dialog.Title id={dialogLabelId} ref={dialogTitle} tabIndex={-1}>{title}</Dialog.Title>
+          {!narrow && (
+            <IconButton
+              variant="invisible"
+              icon={expanded ? ScreenNormalIcon : ScreenFullIcon}
+              aria-label={expanded ? 'Restore settings' : 'Expand settings'}
+              tooltipDirection={expanded ? 'sw' : 's'}
+              onClick={() => setExpanded(value => !value)}
+            />
+          )}
           <Dialog.CloseButton onClose={() => onClose('close-button')} />
         </Dialog.Header>
       )}
@@ -169,7 +183,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
         </Dialog.Body>
       )}
     >
-      <div className="settings-layout">
+      <div className="settings-layout" data-expanded={expanded || undefined}>
         <NavList ref={nav} className="settings-nav" aria-label={`${title} sections`} hidden={narrow && !showDirectory}>
           {tabs.filter(t => !t.group).map(item)}
           {resources.length > 0 && group('Resources', resources)}

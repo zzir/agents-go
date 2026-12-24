@@ -3,6 +3,7 @@ import { ActionList, Button, TextInput, Label, Link, Stack } from '@primer/react
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
@@ -109,7 +110,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
     `Leave blank to use ${meta.defaultBaseURL}.`);
 
   return (
-    <>
+    <SettingsForm draft={form}>
       <Stack gap="normal" className="settings-editor-fields">
         {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)}
           placeholder={`e.g. My ${meta.badge} account`} />)}
@@ -147,7 +148,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
       </Stack>
       <FormActions layout="editor" saveLabel={providerId ? 'Save changes' : 'Create provider'}
         saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
-    </>
+    </SettingsForm>
   );
 }
 

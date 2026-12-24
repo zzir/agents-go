@@ -158,7 +158,16 @@ service), and stops or rebuilds the container.
 
 ## The rest of the hub
 
-On narrow screens, use **All settings** to return to the directory.
+On desktop, select **Expand settings** beside **Close** to fill the window.
+**Restore settings** returns to the usual size. Both keep the current tab
+and any drafts. Reopening starts at the usual size. Narrow screens already
+use the full window. Choose **All settings** to return to the directory.
+
+Switches apply immediately. For example, you can enable an MCP server
+from the list. In the editor, check **Enabled** and choose **Save changes**
+to apply it with the other fields. Checkboxes in new resources take effect
+on creation. Closing Settings checks every open draft, including other tabs.
+Reverting all edits clears the discard prompt.
 
 In Agents, Providers, MCP servers, Skills, Sandboxes and Guardrails, use the
 search box to find a resource. Select its name to edit it or view its
@@ -179,7 +188,9 @@ below each name. Expand a built-in guardrail to read its description.
   the same space in narrow panels. Choose **Files** to return to the tree.
 - Admins use **Administration → Server settings** to configure shared
   instructions, privacy and tracing, run limits and
-  [image uploads](../howto/attachments.md). Members can open **Server settings**
+  [image uploads](../howto/attachments.md). Enabling **Trace sensitive data**
+  or **Log sensitive data** asks for confirmation because it affects all
+  users. Members can open **Server settings**
   directly to review the active policies.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**

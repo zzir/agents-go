@@ -40,11 +40,6 @@
     overflow-wrap: anywhere;
   }
 
-  .agent-form .toggle-row {
-    padding-inline: var(--base-size-12);
-    gap: var(--base-size-8);
-  }
-
   /* Stack model parameters and keep the remove action beside its fallback. */
   .agent-form .form-row {
     display: grid;

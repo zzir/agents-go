@@ -36,6 +36,8 @@ vi.mock('@primer/react', () => {
   Dialog.Body = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
     Dialog, NavList,
+    IconButton: ({ onClick, 'aria-label': label }: ComponentProps<'button'>) =>
+      <button type="button" aria-label={label} onClick={onClick} />,
     Button: ({ children, onClick, ref }: ComponentProps<'button'>) => <button ref={ref} onClick={onClick}>{children}</button>,
     Flash: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     useConfirm: () => primer.confirm,
@@ -93,7 +95,58 @@ describe('Settings navigation', () => {
     narrow = true;
     const phone = await mount(false, 'skills');
     expect(phone.el.querySelector<HTMLElement>('[role="dialog"]')!.style.width).toBe('');
+    expect(phone.el.querySelector('[aria-label="Expand settings"]')).toBeNull();
     phone.unmount();
+  });
+
+  it('expands in place and keeps the same title, controls and drafts across sections', async () => {
+    const d = await mount(false, 'skills');
+    const dialog = d.el.querySelector<HTMLElement>('[role="dialog"]')!;
+    const title = dialog.querySelector('h1')!;
+    const panel = dialog.querySelector<HTMLElement>('.settings-panel')!;
+    const input = panel.querySelector('input')!;
+    const expand = dialog.querySelector<HTMLButtonElement>('[aria-label="Expand settings"]')!;
+    expect(title.id).toBe(dialog.getAttribute('aria-labelledby'));
+    expect(expand.nextElementSibling).toBe(dialog.querySelector('[data-gesture="close-button"]'));
+    panel.scrollTop = 120;
+    input.value = 'draft';
+    await act(async () => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    expand.focus();
+    await d.click('[aria-label="Expand settings"]');
+    expect(document.activeElement).toBe(expand);
+    expect(dialog.style.width).toBe('100dvw');
+    expect(dialog.style.height).toBe('100dvh');
+    expect(d.onTabChange).not.toHaveBeenCalled();
+    await d.click('a[href$="=general"]');
+    expect(dialog.querySelector('[aria-label="Restore settings"]')).toBe(expand);
+    await d.click('a[href$="=skills"]');
+    await d.click('[aria-label="Restore settings"]');
+    expect(dialog.style.width).toContain('1120px');
+    expect(dialog.style.maxWidth).toBe('');
+    expect(dialog.querySelector('h1')).toBe(title);
+    expect(dialog.querySelector('.settings-panel:not([hidden]) input')).toBe(input);
+    expect(input.value).toBe('draft');
+    expect(panel.scrollTop).toBe(120);
+    expect(primer.confirm).not.toHaveBeenCalled();
+    d.unmount();
+  });
+
+  it('guards closing an expanded dialog and resets its size on reopening', async () => {
+    const d = await mount(false, 'skills');
+    await d.click('[aria-label="Expand settings"]');
+    await act(async () => { d.el.querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true })); });
+    primer.answer = false;
+    await d.click('[data-gesture="close-button"]');
+    await d.click('[data-gesture="escape"]');
+    await act(async () => {
+      d.el.querySelector('[aria-label="Restore settings"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(primer.confirm).toHaveBeenCalledTimes(3);
+    expect(d.el.querySelector('[aria-label="Restore settings"]')).toBeTruthy();
+    d.unmount();
+    const next = await mount(false, 'skills');
+    expect(next.el.querySelector('[aria-label="Expand settings"]')).toBeTruthy();
+    next.unmount();
   });
 
   it('focuses Settings when opened by a control, even with a preselected page', async () => {

@@ -721,6 +721,10 @@ a:hover {
 }
 
 @media (min-width: 768px) {
+    .settings-layout[data-expanded] .settings-nav {
+        width: clamp(216px, 20vw, 256px);
+    }
+
     /* Reserve the same space as the list on systems with classic scrollbars. */
     .settings-editor > :first-child,
     .settings-editor .settings-editor-actions {

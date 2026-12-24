@@ -39,8 +39,6 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
   function pick(model: ProviderModel) {
     onChange(model.id, model);
     search(null);
-    // A list click, unlike typing, doesn't send UnsavedForm an input event.
-    input.current?.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function navigate(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || !models.length) return;

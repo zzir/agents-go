@@ -3,9 +3,10 @@ import { Button, TextInput, Label, Link, Select, Stack, ToggleSwitch, useConfirm
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
 import { SECRET_MASK } from '@/lib/binding';
-import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
 import { TokenListInput } from '@/components/TokenListInput';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
@@ -218,7 +219,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         </Select>,
         'Pin an older version for a server that drops the 2026-07-28 subscription stream (its tools fail with "session not found")',
       )}
-      <ToggleRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
+      <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
         description="Use a tool result's structuredContent field exclusively (for servers that only populate it)" />
       {/* Plan mode admits an MCP tool only by name (invariant 89): the names
           are picked here, per tool, with the server's own hints one click
@@ -235,7 +236,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
                   // The server's text, often paragraphs: one line, the rest on hover.
                   const desc = (t.read_only_hint ? 'Marked read-only by the server. ' : '') + (t.description || '');
                   return (
-                    <ToggleRow key={t.original_name} label={t.original_name} checked={form.read_only_tools.includes(t.original_name)}
+                    <CheckboxRow key={t.original_name} label={t.original_name} checked={form.read_only_tools.includes(t.original_name)}
                       onChange={v => toggleReadOnly(t.original_name, v)}
                       description={desc && <span className="list-clip" title={desc}>{desc}</span>} />
                   );
@@ -253,11 +254,11 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
           )}
         </div>
       )}
-      <ToggleRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
+      <CheckboxRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
     </Stack>
   );
   return (
-    <>
+    <SettingsForm draft={{ ...form, read_only_tools: [...form.read_only_tools].sort() }}>
       {fields}
       <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
@@ -270,7 +271,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         onCancel={onCancel}
         onDelete={onDelete}
       />
-    </>
+    </SettingsForm>
   );
 }
 
@@ -299,21 +300,15 @@ const STATUS_ACTION: Partial<Record<McpStatus, string>> = {
   authorizing: 'Retry',
 };
 
-function EnabledToggle({ server, onToggle }: { server: McpServer; onToggle: (s: McpServer) => void }) {
-  const [pending, setPending] = useState(false);
+function EnabledToggle({ server, pending, onToggle }: { server: McpServer; pending: boolean; onToggle: (s: McpServer) => void }) {
   const labelId = `mcp-enabled-${server.id}`;
-  const handleClick = async () => {
-    if (pending) return;
-    setPending(true);
-    await onToggle(server);
-    setPending(false);
-  };
   return (
     <>
-      <span id={labelId} className="sr-only">{server.enabled ? 'Disable' : 'Enable'} {server.name}</span>
+      <span id={labelId} className="sr-only">Enable {server.name}</span>
       <ToggleSwitch
         checked={server.enabled}
-        onClick={handleClick}
+        onClick={() => onToggle(server)}
+        loading={pending}
         disabled={pending}
         size="small"
         aria-labelledby={labelId}
@@ -378,6 +373,7 @@ export function McpServerPanel() {
   // busy covers only the POST /connect round-trip; every longer-lived state
   // (connecting, authorizing) is reported by the backend via status.
   const [busy, setBusy] = useState<Record<string | number, boolean>>({});
+  const [toggling, setToggling] = useState<Record<string | number, boolean>>({});
   const [graceUntil, setGraceUntil] = useState(0);
   const bumpGrace = useCallback(() => setGraceUntil(Date.now() + MUTATION_GRACE_MS), []);
   const [authorizeLink, setAuthorizeLink] = useState<Record<string | number, AuthorizeLink>>({});
@@ -463,17 +459,24 @@ export function McpServerPanel() {
   };
 
   const handleToggleEnabled = async (s: McpServer) => {
+    if (toggling[s.id]) return;
+    setToggling(prev => ({ ...prev, [s.id]: true }));
     try {
       await api.mcpServers.update(s.id, { ...s, enabled: !s.enabled });
       bumpGrace();
-      reload();
+      await reload();
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      setToggling(prev => ({ ...prev, [s.id]: false }));
     }
   };
 
   const handleSave = async (data: Partial<McpServer>) => {
-    await save(data);
+    // PUT replaces the whole record. Keep a refreshed list toggle unless
+    // this draft explicitly changed it.
+    const latest = editing && servers.find(s => s.id === editing.id);
+    await save(latest && data.enabled === editing.enabled ? { ...data, enabled: latest.enabled } : data);
     bumpGrace();
   };
 
@@ -494,10 +497,12 @@ export function McpServerPanel() {
         {rows.map(s => {
           const action = STATUS_ACTION[s.status];
           const editable = rowEditable(s);
+          const pending = !!toggling[s.id];
+          const open = pending ? undefined : () => startEdit(s);
           return (
             <ResourceRow key={s.id}
               status={{ label: STATUS_TEXT[s.status] || s.status, color: STATUS_DOT[s.status] || 'var(--fgColor-muted)' }}
-              title={s.name} onOpen={() => startEdit(s)}
+              title={s.name} onOpen={open}
               badges={<>
                 <ScopeBadge row={s} meId={me?.id} />
                 {s.config && s.config.auth_mode === 'oauth' && <Label variant={BADGE.type}>OAuth</Label>}
@@ -513,14 +518,14 @@ export function McpServerPanel() {
                 )}
               </>}
               connectionAction={action && editable && (
-                <Button onClick={() => handleConnect(s)} disabled={busy[s.id]} size="small"
+                <Button onClick={() => handleConnect(s)} disabled={busy[s.id] || pending} size="small"
                   aria-label={s.status === 'authorizing' ? 'Retry authorization' : undefined}>
                   {action}
                 </Button>
               )}
               actions={<>
-                {editable && <EnabledToggle server={s} onToggle={handleToggleEnabled} />}
-                <RowActionsMenu name={s.name} editReadOnly={!editable} onEdit={() => startEdit(s)}
+                {editable && <EnabledToggle server={s} pending={pending} onToggle={handleToggleEnabled} />}
+                <RowActionsMenu name={s.name} editReadOnly={!editable} onEdit={open}
                   onTransfer={isAdmin ? () => transfer.start(s) : undefined}
                   scope={{ row: s, setScope: api.mcpServers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, s), onDone: reload }} />
               </>}

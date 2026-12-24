@@ -1,0 +1,9 @@
+.settings-checkbox {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Long MCP tool captions must fit the column next to the checkbox. */
+.settings-checkbox [class*="LabelContainer"] {
+  min-width: 0;
+}

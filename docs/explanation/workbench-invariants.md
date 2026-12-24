@@ -244,8 +244,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     derives from it.** `internal/settings` names every key, kind, default and
     presentation; the backend reads through `settings.Reader` (no reader has
     its own fallback), masking is `Kind == secret`, the panel renders the
-    served table, and every bool is one switch with a registered default,
-    stored on click (`SettingsPanel.tsx`); no env fallback (invariant 54).
+    served table. Standalone switches save individually. Image uploads save
+    together (invariant 58). Defaults come from the registry (invariant 54).
 41. **A destructive action confirms once, in one place.** Every Delete (sessions,
     skills, tasks, triggers, unrecognized settings), clearing a settings section
     and a scope flip (`lib/scopeFlipPrompt.ts`) go through `useCrud.remove` or
@@ -295,16 +295,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     protocol carries the config id beside it, and pickers use `AgentPicker`.
     Avatars are 20px inline, 32px on a two-line row and 80px on the agent form.
     In the picker, each picture fills its tile with the name overlaid near the bottom.
-51. **Tabbed dialogs (Settings, Admin) and the Workflows and IM hubs keep each
-    panel mounted once visited and switch by visibility — never by remount.** A
-    remount re-runs `useApi` from empty and flashes a skeleton. Inactive
-    panels are `hidden`, the `:has(.settings-form)` narrowing is scoped per
-    panel, each panel scrolls itself with `scrollbar-gutter: stable`, and a
-    hidden view stands its live work down (`RunsView`'s ticker; `PanelDialog`).
-    Switching tabs within a hub keeps drafts. Leaving for another hub or
-    a session checks for edits even in hidden tabs and asks once before
-    discarding them (invariant 41). Cancelling browser Back or Forward
-    restores the current URL (`lib/useHubNavigation.ts`).
+51. **Settings and the Workflows and IM hubs keep visited panels mounted.**
+    Each panel keeps its scroll position and drafts. Hidden panels pause
+    live updates. Leaving a hub checks all tabs for edits and asks once
+    before discarding them (invariant 41). Cancelling browser Back or Forward
+    restores the current URL (`lib/useHubNavigation.ts`). Expanding or restoring
+    Settings keeps the same mounted dialog and drafts (§5.136).
 52. **A workspace-bound session transfers only to the workspace's owner.**
     `PUT /sessions/{id}/owner` refuses any other target with 409: the
     session's runs execute in the bound workspace's container, working tree
@@ -389,11 +385,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `resetPass` (`compaction_adapter.go`), which never calls the summary
     model for the fold and supersedes the last reset. The mode is the
     agent's, needs compaction enabled, and turns the memory and history tools on.
-66. **A single boolean in a settings form is a `ToggleRow`.** Name and
-    caption on the left, the On/Off switch on the right, one bordered row
-    (`components/ToggleRow.tsx`), disabled by itself in a read-only dialog. A
-    checkbox is for picking several of a list (stages, skills, handoffs) and a
-    segmented control for one of several values — neither stands in for on/off.
+66. **Switches apply immediately. Checkboxes belong to a draft.**
+    Resource editors compare the draft with its initial values, including
+    button selections. Reverting edits clears the discard prompt. Enabling
+    sensitive trace or debug logging requires confirmation. Read-only
+    resource details show values as text (§5.136).
 67. **The `system_prompt` setting wraps an agent's instructions unless the
     agent overrides it.** `behavior.override_system_prompt` sends the agent's
     own text alone, empty included (`layerInstructions`, `bridge/agent.go`),

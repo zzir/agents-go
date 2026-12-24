@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
+import { UnsavedContext } from '@/lib/unsaved';
 import { McpServerPanel } from './McpServerPanel';
 
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
@@ -12,6 +13,64 @@ vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } })
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('applies a list toggle once and waits for the refreshed state before allowing edits', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue({ ...server, enabled: false });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    const control = host.querySelector<HTMLButtonElement>('[role=switch]')!;
+    let finish!: () => void;
+    list.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve([{ ...server, status: 'disabled', enabled: false }]);
+    }));
+    await act(async () => control.click());
+    expect(control.disabled).toBe(true);
+    expect(host.querySelector('.resource-row-title button')).toBeNull();
+    await act(async () => control.click());
+    expect(update).toHaveBeenCalledExactlyOnceWith('docs', { ...server, enabled: false });
+    await act(async () => finish());
+    expect(control.disabled).toBe(false);
+    expect(control.getAttribute('aria-checked')).toBe('false');
+    expect(host.querySelector('.resource-row-title button')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('tracks a bulk tool selection and preserves a newer enabled state on an unrelated save', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue(server);
+  vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);
+  const set = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<UnsavedContext value={{ set, any: () => false }}><McpServerPanel /></UnsavedContext>));
+    await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
+    expect(set.mock.lastCall![1]).toBe(false);
+    const button = (start: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(start))!;
+    act(() => button('Select the ones').click());
+    expect(set.mock.lastCall![1]).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    list.mockResolvedValue([{ ...server, status: 'disabled', enabled: false }]);
+    await act(async () => invalidate('mcp-servers'));
+    await act(async () => button('Save changes').click());
+    expect(update).toHaveBeenCalledWith('docs', expect.objectContaining({
+      enabled: false, config: expect.objectContaining({ read_only_tools: ['read'] }),
+    }));
+  } finally {
+    act(() => root.unmount());
+  }
 });
 
 it('shows a shared server’s planning tools and header names without exposing credentials', async () => {

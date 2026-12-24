@@ -8,7 +8,6 @@ import { RowMenu } from '@/components/ListTable';
 import { ResourceTable, type ResourceTableProps } from '@/components/ResourceTable';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
-import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly, type ScopedRow } from '@/lib/access';
 import { BADGE } from '@/lib/badges';
 import { useMe } from '@/lib/me';
@@ -35,6 +34,7 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
   onCancel?: () => void;
   // A viewer may have permission to delete a row without editing it.
   onDelete?: (() => void) | null;
+  // Editable resources own their draft and wrap it in SettingsForm.
   form: ReactNode | null;
   // useCrud's flag: an empty list is a skeleton, not "No X yet", until the
   // first fetch answers.
@@ -104,7 +104,7 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
       )}
       {form && (readOnly
         ? <fieldset disabled className="readonly-form settings-form settings-details">{form}</fieldset>
-        : <UnsavedForm className="settings-form">{form}</UnsavedForm>)}
+        : form)}
       {!form && error && <LoadError what={noun ?? title.toLowerCase()} error={error} onRetry={onRetry} />}
       {!form && renderList()}
     </>

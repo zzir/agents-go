@@ -3,16 +3,20 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './agentPanelMocks';
+import { UnsavedContext } from '@/lib/unsaved';
 import { AgentConfigPanel } from './AgentConfigPanel';
 
 const draft = vi.hoisted(() => ({
   editing: null as null | Record<string, unknown>,
+  skills: [] as { id: string; owner_id: string; name: string }[],
   save: vi.fn(),
 }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
 vi.mock('@/lib/hooks', () => ({
   useCrud: () => ({ items: [], editing: draft.editing, adding: !draft.editing, save: draft.save, cancel: vi.fn() }),
-  useApi: (_fetcher: unknown, _deps: unknown, key?: string) => ({ data: key === 'guardrails' ? [{ name: 'content_filter' }] : [] }),
+  useApi: (_fetcher: unknown, _deps: unknown, key?: string) => ({
+    data: key === 'guardrails' ? [{ name: 'content_filter' }] : key === 'skills' ? draft.skills : [],
+  }),
 }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
@@ -21,6 +25,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   draft.editing = null;
+  draft.skills = [];
   draft.save.mockClear();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -34,8 +39,8 @@ afterEach(() => {
 const render = () => act(() => root.render(<AgentConfigPanel />));
 const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions button:last-child')!.click());
 function toggle(label: string) {
-  return [...host.querySelectorAll<HTMLButtonElement>('[role=switch]')]
-    .find(b => b.closest('.toggle-row')!.querySelector('.toggle-row-title')!.textContent === label)!;
+  return [...host.querySelectorAll<HTMLInputElement>('.settings-checkbox input[type=checkbox]')]
+    .find(input => input.nextElementSibling?.textContent === label)!;
 }
 
 function add(label: string) {
@@ -51,6 +56,42 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 describe('agent settings groups', () => {
+  it('recognizes the original all-skills default after a batch selection is reversed', () => {
+    draft.editing = { id: 'a', owner_id: 'me', skills: null };
+    const set = vi.fn();
+    const mount = () => act(() => root.render(
+      <UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>,
+    ));
+    mount();
+    draft.skills = ['review', 'triage'].map(id => ({ id, owner_id: 'me', name: id }));
+    mount();
+    const group = host.querySelector<HTMLInputElement>('.checkbox-group-header > input')!;
+    expect(group.checked).toBe(true);
+    expect(set.mock.lastCall![1]).toBe(false);
+    act(() => group.click());
+    expect(set.mock.lastCall![1]).toBe(true);
+    act(() => group.click());
+    expect(set.mock.lastCall![1]).toBe(false);
+  });
+
+  it('protects checkbox and segmented drafts, then clears the flag when reverted', () => {
+    const set = vi.fn();
+    act(() => root.render(<UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>));
+    const dirty = () => set.mock.lastCall![1];
+    const option = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent === text)!;
+    expect(host.querySelector('[role=switch]')).toBeNull();
+    expect(dirty()).toBe(false);
+    act(() => toggle('Keep a checklist').click());
+    expect(dirty()).toBe(true);
+    act(() => toggle('Keep a checklist').click());
+    expect(dirty()).toBe(false);
+    act(() => option('Always ask').click());
+    expect(dirty()).toBe(true);
+    act(() => option('Never ask').click());
+    expect(dirty()).toBe(false);
+    expect(draft.save).not.toHaveBeenCalled();
+  });
+
   it('starts with a short form and saves the defaults without opening a group', () => {
     render();
     const fields = host.querySelector('.settings-editor .settings-form > .settings-editor-fields')!;
@@ -159,18 +200,18 @@ describe('agent settings groups', () => {
   it.each([false, true])('includes history with session access without overwriting its own choice (%s)', history => {
     draft.editing = { id: 'a', owner_id: 'me', memory: { history_tools: history } };
     render();
-    const historySwitch = toggle('History tools');
-    historySwitch.closest('.settings-group')!.setAttribute('open', '');
-    historySwitch.closest('details')!.open = true;
+    const historyBox = toggle('History tools');
+    historyBox.closest('.settings-group')!.setAttribute('open', '');
+    historyBox.closest('details')!.open = true;
     act(() => toggle('Session tools').click());
-    expect(historySwitch.disabled).toBe(true);
-    expect(historySwitch.getAttribute('aria-checked')).toBe('true');
-    expect(historySwitch.closest('.toggle-row')!.textContent).toContain('Included with session tools');
+    expect(historyBox.matches(':disabled')).toBe(true);
+    expect(historyBox.checked).toBe(true);
+    expect(historyBox.closest('.settings-checkbox')!.textContent).toContain('Included with session tools');
     save();
     expect(draft.save.mock.calls[0][0]).toMatchObject({ session: { session_tools: true }, memory: { history_tools: history } });
     act(() => toggle('Session tools').click());
-    expect(historySwitch.disabled).toBe(false);
-    expect(historySwitch.getAttribute('aria-checked')).toBe(String(history));
+    expect(historyBox.matches(':disabled')).toBe(false);
+    expect(historyBox.checked).toBe(history);
   });
 
   it('selects guardrails without dropping unlisted rules or losing the raw editor', () => {
@@ -251,10 +292,10 @@ describe('agent settings groups', () => {
     render();
     const mode = host.querySelector<HTMLSelectElement>('[name=compaction_mode]')!;
     const group = mode.closest('details')!;
-    expect(toggle('History tools').disabled).toBe(true);
-    expect(toggle('Memory tools').disabled).toBe(true);
+    expect(toggle('History tools').matches(':disabled')).toBe(true);
+    expect(toggle('Memory tools').matches(':disabled')).toBe(true);
     group.open = true;
-    act(() => mode.closest('.form-group')!.querySelector<HTMLButtonElement>('[role=switch]')!.click());
+    act(() => mode.closest('.form-group')!.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
     group.open = false;
     save();
     expect(draft.save).not.toHaveBeenCalled();
@@ -263,21 +304,21 @@ describe('agent settings groups', () => {
     expect(mode.value).toBe('hybrid');
   });
 
-  it('can fix an invalid policy after turning retries off without changing the switch', () => {
+  it('can fix an invalid policy after turning retries off without changing the checkbox', () => {
     draft.editing = { id: 'a', owner_id: 'me', resilience: { retry_enabled: true } };
     render();
     const policy = () => host.querySelector<HTMLInputElement>('[data-field=retry_policy] input');
     const group = policy()!.closest('details')!;
     group.open = true;
     type(policy()!, '{');
-    const toggle = policy()!.closest('.form-group')!.querySelector<HTMLButtonElement>('[role=switch]')!;
+    const toggle = policy()!.closest('.form-group')!.querySelector<HTMLInputElement>('input[type=checkbox]')!;
     act(() => toggle.click());
     expect(policy()).toBeNull();
     group.open = false;
     save();
     expect(group.open).toBe(true);
     expect(document.activeElement).toBe(policy());
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.checked).toBe(false);
     type(policy()!, '{}');
     save();
     expect(draft.save.mock.calls[0][0].resilience).toMatchObject({ retry_enabled: false, retry_policy: '{}' });

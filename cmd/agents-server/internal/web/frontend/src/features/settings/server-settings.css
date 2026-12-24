@@ -11,7 +11,8 @@
 }
 
 .server-fields > * + *,
-.server-fields > * + .toggle-row {
+.server-fields > * + .toggle-row,
+.server-storage .settings-checkbox {
   border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
   padding-top: var(--base-size-12);
 }

@@ -35,11 +35,7 @@ export function AvatarPicker({ name, value, onChange }: { name: string; value: s
   const [cursor, setCursor] = useState<number | null>(null);
   const selected = choices.findIndex(a => a.path === value);
   const pick = (path: string) => {
-    if (path !== value) {
-      onChange(path);
-      // A button click alone doesn't mark the surrounding UnsavedForm dirty.
-      trigger.current?.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    if (path !== value) onChange(path);
     setCursor(null);
   };
   return (
