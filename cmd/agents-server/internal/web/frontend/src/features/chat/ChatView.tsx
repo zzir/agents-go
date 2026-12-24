@@ -684,8 +684,9 @@ export function ChatView({
           : undefined;
         return (
           <TurnBlock
-            key={keys[i]}
+            key={sessionId + '/' + keys[i]}
             parts={m.parts}
+            reading={isLive && !isSticky}
             displayText={imView?.reply(m.runId || (isLive ? live?.id : undefined))}
             streaming={isLive ? streaming : null}
             reasoning={isLive ? reasoning : null}

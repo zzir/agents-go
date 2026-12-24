@@ -418,8 +418,8 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
                     case 'tools':
                       // A foreign transcript: approvals still route by call id, but the
                       // task offers (inspect/retry) belong to the parent's cards only.
-                      return part.toolCalls.map(tc => (
-                        <ToolCallCard key={(tc.approval_id || '') + '/' + tc.tool_call_id} toolCall={tc} live={live}
+                      return part.toolCalls.map((tc, index) => (
+                        <ToolCallCard key={tc.tool_call_id + '/' + index} toolCall={tc} live={live}
                           stale={tc.tool_name === CHECKLIST_TOOL && !!taskChecklist && tc.tool_call_id !== taskChecklist.callId} />
                       ));
                     case 'error':

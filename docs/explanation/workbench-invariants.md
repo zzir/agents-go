@@ -763,3 +763,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      Resolve saved references by configuration ID before claiming the
      pause. Accept older names only when unambiguous. An unresolved
      reference leaves the approval pending (§5.148).
+132. **Long tool output shares the transcript's scroll area.** Preview
+     the live tail or both ends of the result. Keep the call and its
+     steps open for a reader through completion and history sync. An
+     explicit view of earlier progress stays a snapshot until dismissed.
+     Copy includes hidden text. Approval inputs stay intact (§5.150).

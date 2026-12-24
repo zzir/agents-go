@@ -3217,3 +3217,25 @@ title. A drag-only collapse control is hard to discover.
 title reveals it in full. Touch targets reduce the number of rows in view.
 
 See [workbench invariants 68, 86 and 125](workbench-invariants.md).
+
+### 5.150 Bound the text rendered by a tool card
+
+**Decision.** Batch progress by run and call each animation frame. Keep
+the received text for copying and review. Render up to 40 lines and 8,192
+UTF-16 code units, taken from the tail during execution and split between
+the two ends of a result. Share that budget across text parts. Reveal more
+in batches of up to 1,024 lines and 65,536 units. Leave approvals intact.
+
+Keep a turn's React key stable as its stored message ID arrives. Reading
+back keeps the step group and card open. Asking for earlier progress holds
+a snapshot so even a shorter final result cannot move the reader. The
+result still replaces progress in the timeline.
+
+**Rejected.** Clipping a full text node still makes the browser lay it out
+on each update. An inner vertical scroller interrupts trackpad gestures
+at its edges. A windowed list complicates text selection and wrapped lines.
+
+**Cost accepted.** The client retains progress in memory during execution.
+An open snapshot can outlive the run. Browser search sees only revealed text.
+
+See [workbench invariants 18 and 132](workbench-invariants.md).

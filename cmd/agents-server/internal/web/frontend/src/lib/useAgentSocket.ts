@@ -20,7 +20,7 @@ import type { Drafts } from '@/lib/drafts';
 import { ME_RELOAD } from '@/lib/me';
 import {
   createTaskRouter, mergeTaskRows, seedTaskRows, withPendingTaskApprovals,
-  type TaskState, type TaskViewState, type TaskRouter,
+  type TaskState, type TaskViewState, type TaskRouter, type TaskWatch, type ToolProgress,
 } from '@/lib/taskEvents';
 
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
@@ -264,8 +264,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     return true;
   }, [setQueued]);
 
-  // Coalesce delta updates (run.step / run.reasoning) to one setState per animation
-  // frame per key; the buffers accumulate in refs, so only renders are batched.
+  // Coalesce streaming updates to one render per animation frame. Each
+  // handler buffers its deltas before scheduling the flush.
   const rafPendingRef = useRef<Map<string, () => void>>(new Map());
   const rafIdRef = useRef(0);
   const scheduleFrame = useCallback((key: string, flush: () => void) => {
@@ -496,9 +496,30 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       toast.error('Session expired — please sign in again');
     };
 
+    // Keep only this frame's deltas. A closed or replaced Inspector watch
+    // must never receive progress queued for the previous view.
+    const progress = new Map<string, { watch: TaskWatch | null; calls: Map<string, ToolProgress> }>();
+    const flushProgress = () => {
+      for (const [runId, batch] of progress) {
+        if (batch.watch !== tasks.watching(runId)) continue;
+        for (const p of batch.calls.values()) {
+          if (tasks.toolProgress(p)) continue;
+          const sid = runMapRef.current[runId];
+          if (!sid) continue;
+          updateSS(sid, s => {
+            if (s.liveRunId !== runId) return s;
+            const msgs = appendToolProgress(s.messages, p.call_id, p.delta, p.renderer);
+            return msgs ? { ...s, messages: msgs } : s;
+          });
+        }
+      }
+      progress.clear();
+    };
+
     const pending = acknowledgements.current;
     ws.onStatus = connected => {
       setConnected(connected);
+      if (!connected) flushProgress();
       if (!connected && pending.size) {
         toast.error('Connection lost. Check the conversation before sending again.');
         pending.forEach(finish => finish(false));
@@ -509,6 +530,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     // refs it never acquired).
     const dropRunRefs = (runId: string) => {
       const sid = runMapRef.current[runId];
+      progress.delete(runId);
       delete streamBufsRef.current[runId];
       delete reasoningBufsRef.current[runId];
       delete appendedItemsRef.current[runId];
@@ -809,19 +831,33 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       });
     });
 
-    // Live output of a tool still running; it accumulates on the card until
-    // run.tool_result replaces it.
-    ws.on(EV.runToolProgress, (p: { run_id: string; call_id: string; delta: string; renderer?: string }) => {
-      if (tasks.toolProgress(p)) return;
-      const sid = runMapRef.current[p.run_id];
-      if (!sid) return;
-      updateSS(sid, s => {
-        const msgs = appendToolProgress(s.messages, p.call_id, p.delta, p.renderer);
-        return msgs ? { ...s, messages: msgs } : s;
-      });
+    ws.on(EV.runToolProgress, (p: ToolProgress) => {
+      const watch = tasks.watching(p.run_id);
+      if (!p.delta || (!watch && !runMapRef.current[p.run_id])) return;
+      let batch = progress.get(p.run_id);
+      if (!batch || batch.watch !== watch) {
+        batch = { watch, calls: new Map() };
+        progress.set(p.run_id, batch);
+      }
+      const call = batch.calls.get(p.call_id);
+      if (call) {
+        call.delta += p.delta;
+        if (p.renderer) call.renderer = p.renderer;
+        return;
+      }
+      batch.calls.set(p.call_id, { ...p });
+      scheduleFrame('tool-progress', flushProgress);
     });
 
     ws.on(EV.runToolResult, (p: { run_id: string; tool_call_id: string; output: string; title?: string; summary?: string; renderer?: string; is_error?: boolean; extra?: DisplayExtra }) => {
+      // The result replaces the text, but inherits the last renderer hint
+      // even if it beats the progress frame.
+      const batch = progress.get(p.run_id);
+      if (batch && batch.watch === tasks.watching(p.run_id)) {
+        const renderer = batch.calls.get(p.tool_call_id)?.renderer;
+        if (renderer && !p.renderer) p = { ...p, renderer };
+        batch.calls.delete(p.tool_call_id);
+      }
       if (tasks.toolResult(p)) return;
       const sid = runMapRef.current[p.run_id];
       if (!sid) return;
@@ -835,6 +871,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     // (reloads merge the paused turn from the durable approvals). The mappings
     // stay: the decision resumes the SAME run id.
     ws.on(EV.runInterrupted, (p: { run_id: string }) => {
+      progress.delete(p.run_id);
       if (tasks.interrupted(p)) return;
       const sid = runMapRef.current[p.run_id];
       if (!sid) return;

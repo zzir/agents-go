@@ -542,14 +542,10 @@
     margin-inline-start: 0;
     padding-inline-start: var(--base-size-8);
   }
-  .process-timeline .ToolCallCard .disclosure-label { flex-wrap: wrap; }
-  .process-timeline .ToolCallCard-name { max-width: 100%; overflow-wrap: anywhere; }
-  /* A clipped fragment of the command adds nothing beside the full preview. */
-  .process-timeline .disclosure-header[aria-disabled="true"] .ToolCallCard-tasktitle { display: none; }
 }
 @media (max-width: 767px) {
   .process-group:not(:has(.process-timeline)) + .turn-text { margin-top: var(--base-size-2); }
-  .process-timeline .ToolCallCard > .disclosure-header { min-height: 44px; }
+  .ToolCallCard > .disclosure-header { min-height: 44px; }
   .process-timeline .ToolCallCard-approval { row-gap: 0; }
 }
 
@@ -724,18 +720,35 @@
   position: relative;
 }
 
-/* ToolCall card */
-/* ToolCallCard — content styles (shell is Disclosure) */
-.ToolCallCard { margin: var(--base-size-4) 0; }
+/* A task's Inspect and Retry controls sit outside the disclosure button. */
+.ToolCallCard {
+  margin: var(--base-size-4) 0;
+  container: tool-card / inline-size;
+}
+.ToolCallCard > .disclosure-header:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
+.ToolCallCard .disclosure-chevron,
+.ToolCallCard .disclosure-icon { color: var(--fgColor-muted); }
+.ToolCallCard--complete .disclosure-icon { color: var(--fgColor-success); }
+.ToolCallCard--error .disclosure-icon { color: var(--fgColor-danger); }
+.ToolCallCard--pending .disclosure-icon { color: var(--fgColor-attention); }
+.ToolCallCard-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--base-size-8);
+  flex: 1;
+  min-width: 0;
+}
 .ToolCallCard-name {
   font-weight: var(--base-text-weight-semibold);
   font-size: var(--base-text-size-xs);
   font-family: var(--fontStack-sansSerif);
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
+  flex: none;
+  max-width: 100%;
 }
-/* summary beside the tool name (spawn label / patched file / MCP tool / arg
-   summary): sits left next to the name and truncates before it can crowd the
-   trailing group — the spacer below is what pushes that group to the right. */
 .ToolCallCard-tasktitle {
   flex: 0 1 auto;
   min-width: 0;
@@ -748,21 +761,26 @@
 }
 /* paths / commands render in the code font; prose titles (labels, queries) don't */
 .ToolCallCard-tasktitle--mono { font-family: var(--fontStack-monospace); }
-/* Flexible gap: the single flex-grow element in the header, so the trailing
-   group (MCP label / task status / inspect / approval status) lands at the
-   right edge on every card — with or without a summary. */
-.ToolCallCard-spacer { flex: 1; }
-.ToolCallCard-output { margin-top: var(--base-size-8); }
-.ToolCallCard-output-label {
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  margin-bottom: var(--base-size-4);
+.ToolCallCard-meta {
+  display: flex;
+  gap: var(--base-size-4);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 52%;
 }
-.ToolCallCard-output pre { color: var(--fgColor-default); }
-/* A multimodal result: its parts stacked; an image sized to the card, the
-   overlay shows it 1:1. */
-.ToolCallCard-content { display: flex; flex-direction: column; align-items: flex-start; gap: var(--base-size-8); }
-.ToolCallCard-content pre { align-self: stretch; }
+.ToolCallCard-meta:empty { display: none; }
+.ToolCallCard-meta > span { white-space: normal; overflow-wrap: anywhere; }
+@container tool-card (max-width: 560px) {
+  .ToolCallCard .disclosure-label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--base-size-4);
+  }
+  .ToolCallCard-title { flex-direction: column; gap: var(--base-size-2); }
+  .ToolCallCard-tasktitle { max-width: 100%; }
+  .ToolCallCard-meta { max-width: none; justify-content: flex-start; }
+  .ToolCallCard > .disclosure-header { padding-inline: var(--base-size-8); }
+}
 .ToolCallCard-image {
   display: block;
   max-width: 100%;
@@ -1217,26 +1235,6 @@
 .task-view-thinking {}
 .task-view-error { color: var(--fgColor-danger); font-size: var(--base-text-size-xs); }
 .task-view-handoff { color: var(--fgColor-muted); font-size: var(--base-text-size-xs); }
-
-/* Live tool output, replaced by the result when it lands. Dimmed and
-   monospaced so it reads as work in progress rather than an answer. */
-.ToolCallCard-output--live pre {
-  opacity: 0.75;
-}
-.ToolCallCard-output--live .ToolCallCard-output-label::after {
-  content: '';
-  display: inline-block;
-  width: 0.4em;
-  height: 0.4em;
-  margin-left: 0.4em;
-  border-radius: var(--borderRadius-full);
-  background: currentColor;
-  animation: ToolCallCard-pulse 1.2s ease-in-out infinite;
-}
-@keyframes ToolCallCard-pulse {
-  0%, 100% { opacity: 0.25; }
-  50%      { opacity: 1; }
-}
 
 /* Attempt switcher on a turn that was regenerated. */
 .branch-switcher {

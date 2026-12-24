@@ -24,7 +24,7 @@ import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { EV, ERR } from '@/lib/protocol';
 import { useAgentSocket, defaultSS, type SessionEvents, type SessionState } from '@/lib/useAgentSocket';
-import type { TurnEntry } from '@/lib/timeline';
+import { findToolCall, type TurnEntry } from '@/lib/timeline';
 
 // The socket the hook opens: the test drives open/auth/events/drop by hand.
 class FakeSocket {
@@ -84,11 +84,11 @@ const userRow = (sid: string, text: string) => ({ id: sid + '-u', run_id: RUN, k
 // Mounts the hook against a plain store; `events` is what the app would pass.
 async function mount(active: () => string | null) {
   const store: Record<string, SessionState> = {};
-  const updateSS = (sid: string, fn: (s: SessionState) => SessionState) => {
+  const updateSS = vi.fn((sid: string, fn: (s: SessionState) => SessionState) => {
     const cur = store[sid] || defaultSS();
     const next = fn(cur);
     if (next !== cur) store[sid] = next;
-  };
+  });
   const events: SessionEvents = { activeSession: active, onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
   function Probe() { hook = useAgentSocket(updateSS, events, drafts); return null; }
@@ -97,7 +97,7 @@ async function mount(active: () => string | null) {
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
   await act(async () => { sock().up(); });
   return {
-    store, events, sock,
+    store, events, sock, updateSS,
     hook: () => hook,
     // Drops the socket and lets the client reconnect; the new socket comes up authenticated.
     reconnect: async () => {
@@ -172,6 +172,104 @@ describe('useAgentSocket reconnect', () => {
     // Once repaired, a later visibility flip does nothing.
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(apiMock.sessions.messages).toHaveBeenCalledTimes(2);
+    await t.unmount();
+  });
+});
+
+describe('tool progress frames', () => {
+  const call = { run_id: RUN, tool_call_id: 'c', tool_name: 'exec_command', arguments: '{}' };
+  const chunk = { run_id: RUN, call_id: 'c', delta: 'a' };
+  let frame: FrameRequestCallback;
+  beforeEach(() => {
+    const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { frame = cb; return 1; });
+    return () => { raf.mockRestore(); };
+  });
+
+  it('writes once per run and call with all deltas and the last renderer hint', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    ws.receive(EV.runToolCall, call);
+    ws.receive(EV.runToolCall, { ...call, tool_call_id: 'other' });
+    ws.receive(EV.runStarted, { session_id: S2, run_id: 'second' });
+    ws.receive(EV.runToolCall, { ...call, run_id: 'second' });
+    t.updateSS.mockClear();
+    ws.receive(EV.runToolProgress, { ...chunk, renderer: 'plain' });
+    ws.receive(EV.runToolProgress, { ...chunk, run_id: 'second', delta: 'other session' });
+    ws.receive(EV.runToolProgress, { ...chunk, delta: 'b', renderer: 'terminal' });
+    ws.receive(EV.runToolProgress, { ...chunk, call_id: 'other', delta: 'other call' });
+    ws.receive(EV.runToolProgress, chunk);
+    expect(t.updateSS).not.toHaveBeenCalled();
+    frame(0);
+    expect(t.updateSS).toHaveBeenCalledTimes(3);
+    expect(findToolCall(t.store[S1].messages, 'c')).toMatchObject({ progress: 'aba', renderer: 'terminal' });
+    expect(findToolCall(t.store[S1].messages, 'other')?.progress).toBe('other call');
+    expect(findToolCall(t.store[S2].messages, 'c')?.progress).toBe('other session');
+    ws.receive(EV.runToolProgress, chunk);
+    frame(1);
+    expect(findToolCall(t.store[S1].messages, 'c')?.progress).toBe('abaa');
+    await t.unmount();
+  });
+
+  it('keeps a final result over pending and late deltas', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    ws.receive(EV.runToolCall, call);
+    ws.receive(EV.runToolProgress, { ...chunk, renderer: 'terminal' });
+    ws.receive(EV.runToolResult, { run_id: RUN, tool_call_id: 'c', output: 'done' });
+    ws.receive(EV.runToolProgress, chunk);
+    frame(0);
+    expect(findToolCall(t.store[S1].messages, 'c')).toMatchObject({ output: 'done', renderer: 'terminal' });
+    expect(findToolCall(t.store[S1].messages, 'c')?.progress).toBeFalsy();
+    await t.unmount();
+  });
+
+  it('does not append to a newer run reusing the same call id', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    ws.receive(EV.runToolCall, call);
+    ws.receive(EV.runToolProgress, chunk);
+    ws.receive(EV.runStarted, { session_id: S1, run_id: 'next' });
+    ws.receive(EV.runToolCall, { ...call, run_id: 'next' });
+    frame(0);
+    expect(findToolCall(t.store[S1].messages, 'c')?.progress).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('flushes a dropped connection once before accepting new progress', async () => {
+    const t = await mount(() => null);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    t.sock().receive(EV.runToolCall, call);
+    t.sock().receive(EV.runToolProgress, chunk);
+    await t.reconnect();
+    expect(findToolCall(t.store[S1].messages, 'c')?.progress).toBe('a');
+    t.sock().receive(EV.runToolProgress, { ...chunk, delta: 'b' });
+    frame(0);
+    expect(findToolCall(t.store[S1].messages, 'c')?.progress).toBe('ab');
+    await t.unmount();
+  });
+
+  it('batches child output only for the same Inspector watch', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    const watch = () => act(async () => { t.hook().watchTask(S1, 'task', S2); });
+    await watch();
+    ws.receive(EV.runStarted, { parent_session_id: S1, task_id: 'task', session_id: S2, run_id: RUN });
+    ws.receive(EV.runToolCall, call);
+    ws.receive(EV.runToolProgress, chunk);
+    t.hook().unwatchTask(S1);
+    await watch();
+    ws.receive(EV.runToolCall, call);
+    t.updateSS.mockClear();
+    ws.receive(EV.runToolProgress, { ...chunk, delta: 'b' });
+    ws.receive(EV.runToolProgress, { ...chunk, delta: 'c' });
+    expect(t.updateSS).not.toHaveBeenCalled();
+    frame(0);
+    expect(t.updateSS).toHaveBeenCalledTimes(1);
+    expect(findToolCall(t.store[S1].taskView!.messages, 'c')?.progress).toBe('bc');
+    expect(t.store[S1].messages).toEqual([]);
     await t.unmount();
   });
 });

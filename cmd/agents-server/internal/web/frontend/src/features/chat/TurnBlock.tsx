@@ -143,6 +143,7 @@ interface TurnBlockProps {
   streaming: string | null;
   reasoning: string | null;
   isLive: boolean;
+  reading?: boolean;
   // The user message this turn answers, or null. Regenerating branches back to
   // its ENTRY id (not a row id) and runs again.
   prompt: { entryId?: string; content?: string } | null;
@@ -160,7 +161,7 @@ interface TurnBlockProps {
   runId?: string;
 }
 
-export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming, reasoning, isLive, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
+export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming, reasoning, isLive, reading, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
@@ -213,6 +214,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
               key={'seg-' + i}
               parts={seg.parts}
               live={i === activeIdx}
+              reading={i === activeIdx && reading}
               reasoning={i === activeIdx ? reasoning : null}
               textStreaming={i === activeIdx && !!streaming}
             />
