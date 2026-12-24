@@ -41,7 +41,7 @@ type Def struct {
 	// AuthModes lists auth_mode values beyond "" (API key) this backend
 	// accepts. Validation rejects any other combination.
 	AuthModes []string
-	build     func([]option.RequestOption, *ChatGPTCredentials) agents.ModelProvider
+	build     func(string, []option.RequestOption, *ChatGPTCredentials) agents.ModelProvider
 	// RetryIf and RetryAfter interpret this backend's wrapped SDK errors.
 	RetryIf    func(error) bool
 	RetryAfter func(error) (time.Duration, bool)
@@ -70,8 +70,8 @@ var providerDefs = []Def{
 	},
 	{
 		Type: TypeChatCompletions,
-		build: func(opts []option.RequestOption, _ *ChatGPTCredentials) agents.ModelProvider {
-			return openaiProvider.NewChatCompletionsProvider(opts...)
+		build: func(id string, opts []option.RequestOption, _ *ChatGPTCredentials) agents.ModelProvider {
+			return openaiProvider.NewChatCompletionsProvider(opts...).WithProviderID(id)
 		},
 		RetryIf:      openaiProvider.RetryableError,
 		RetryAfter:   openaiProvider.RetryAfter,
@@ -118,14 +118,10 @@ func listOpenAIModels(ctx context.Context, apiKey, baseURL string) ([]ModelInfo,
 
 // BuildForProvider keeps reasoning scoped to the saved provider across rebuilds.
 func (d Def) BuildForProvider(id, apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
-	provider := d.build(openaiOptions(apiKey, baseURL), creds)
-	if chat, ok := provider.(*openaiProvider.ChatCompletionsProvider); ok {
-		chat.WithProviderID(id)
-	}
-	return provider
+	return d.build(id, openaiOptions(apiKey, baseURL), creds)
 }
 
-func openAIWithOptions(opts []option.RequestOption, creds *ChatGPTCredentials) agents.ModelProvider {
+func openAIWithOptions(_ string, opts []option.RequestOption, creds *ChatGPTCredentials) agents.ModelProvider {
 	if creds != nil {
 		opts = append(opts, option.WithMiddleware(newChatGPTMiddleware(creds.AccountID)))
 	}
@@ -139,13 +135,13 @@ func openAIWithOptions(opts []option.RequestOption, creds *ChatGPTCredentials) a
 
 // BuildForImage keeps private request bodies on the owner's verified
 // endpoint. The SDK's ordinary redirect policy can resend a whole POST.
-func (d Def) BuildForImage(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
+func (d Def) BuildForImage(id, apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if baseURL == "" {
 		baseURL = "https://api.openai.com/v1"
 	}
 	opts := append(openaiOptions(apiKey, baseURL), option.WithHTTPClient(client))
-	return d.build(opts, creds)
+	return d.build(id, opts, creds)
 }
 
 // NormalizeType maps the empty provider selector to its meaning ("openai"),

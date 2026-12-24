@@ -67,7 +67,12 @@ func TestChatProviderReplayAfterRebuild(t *testing.T) {
 	}
 	tool := agents.NewTool("lookup", "read", func(context.Context, *agents.ToolContext, struct{}) (string, error) { return "ok", nil })
 	for i, id := range []string{"one", "one", "two", "one"} {
-		provider := def.BuildForProvider(id, "test", srv.URL+"/v1", nil)
+		// Image and text transports share the same history across provider switches.
+		build := def.BuildForProvider
+		if i == 0 || i == 2 {
+			build = def.BuildForImage
+		}
+		provider := build(id, "test", srv.URL+"/v1", nil)
 		a := &agents.Agent{Name: "test", Model: "actual", Tools: []*agents.Tool{tool}}
 		if i == 0 {
 			a.Model = "previous"

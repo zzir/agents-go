@@ -3151,7 +3151,8 @@ and paired tool results remain available across switches.
 
 The endpoint includes scheme, host, port and path. The SDK accepts a
 stable caller ID via `WithProviderID`. The workbench supplies the provider
-row ID. An explicit fallback model takes precedence over the primary's
+row ID on both ordinary requests and verified Slack image requests.
+An explicit fallback model takes precedence over the primary's
 `extra_body.model` for that attempt alone.
 
 **Rejected.** Model names can repeat across providers. A configured alias

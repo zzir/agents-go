@@ -81,7 +81,7 @@ func TestImageProvidersNeverRedirectPosts(t *testing.T) {
 			old := http.DefaultTransport
 			http.DefaultTransport = primary.Client().Transport
 			defer func() { http.DefaultTransport = old }()
-			model, err := def.BuildForImage("key", primary.URL, nil).Model("test")
+			model, err := def.BuildForImage("primary", "key", primary.URL, nil).Model("test")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -134,7 +134,7 @@ func imageProvider(ctx context.Context, deps *AgentDeps, pv store.Provider) (age
 	if pv.APIKey == "" {
 		return nil, ErrIMVision
 	}
-	p := def.BuildForImage(pv.APIKey, pv.BaseURL, creds)
+	p := def.BuildForImage(pv.ID, pv.APIKey, pv.BaseURL, creds)
 	if p == nil {
 		return nil, ErrIMVision
 	}

@@ -643,7 +643,9 @@ override on the server. Slack image requests with a blank base URL use
 ChatGPT login uses its own endpoint and rejects custom URLs.
 
 Chat reasoning replay requires the same provider row, endpoint and model
-name sent on that attempt. Rotating a key preserves this association.
+name sent on that attempt. The same rule applies when a Slack conversation
+switches between text and image requests. Rotating a key preserves this
+association.
 A fallback with an explicit model uses that model even if the primary
 sets `extra_body.model`. An unpinned fallback inherits the override. Other
 body fields survive both paths. See [reasoning replay](../howto/models.md#replaying-reasoning-across-tool-calls).
