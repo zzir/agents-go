@@ -219,13 +219,19 @@
   /* Keep a third of the transcript usable, including room for Jump. Leave
      the two-line minimum, tools and one notice even on short screens. */
   --attachment-height: 0px;
-  --dock-limit: max(144px + var(--attachment-height), 65cqh);
+  --hint-height: 0px;
+  --composer-min: calc(116px + var(--attachment-height) + var(--hint-height));
+  --dock-limit: max(var(--composer-min) + 32px, 65cqh);
   max-height: var(--dock-limit);
   display: flex;
   flex-direction: column;
   margin: 0 auto;
   background: var(--bgColor-default);
   pointer-events: auto;
+}
+.composer-dock-col:has(.chat-input-hint) {
+  /* A two-line approval or queue hint and its top padding. */
+  --hint-height: 40px;
 }
 .composer-dock-col:has(.chat-attachment-strip) {
   /* At least one row of 50px thumbnails and its top padding. */
@@ -238,7 +244,7 @@
 .composer-dock-extras {
   /* The queue and notices scroll separately from the draft and toolbar. */
   flex: none;
-  max-height: min(24cqh, var(--dock-limit) - var(--attachment-height) - 112px);
+  max-height: min(24cqh, var(--dock-limit) - var(--composer-min));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -586,18 +592,19 @@
 .composer-dock .chat-input-box {
   width: 100%;
   min-height: 0;
-  grid-template-rows: auto minmax(60px, 1fr) auto;
+  grid-template-rows: auto auto minmax(60px, 1fr) auto;
 }
 .chat-input-box {
+  --input-inset: var(--base-size-16);
   /* The slash popup is positioned off this box. */
   position: relative;
   max-width: var(--composer-max-width);
   margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "att att" "text text" "tools send";
+  grid-template-areas: "hint hint" "att att" "text text" "tools send";
   border: 1px solid var(--borderColor-default);
-  border-radius: 16px;
+  border-radius: var(--base-size-12);
   background: var(--bgColor-default);
   transition: border-color var(--base-duration-200), box-shadow var(--base-duration-200);
   box-shadow: var(--shadow-resting-xsmall);
@@ -632,13 +639,20 @@
   border-color: var(--fgColor-accent);
   box-shadow: inset 0 0 0 1px var(--fgColor-accent);
 }
+.chat-input-hint {
+  grid-area: hint;
+  padding: var(--base-size-8) var(--input-inset) 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
 .chat-input-box textarea {
   grid-area: text;
   width: 100%;
   border: none;
   outline: none;
   resize: none;
-  padding: var(--base-size-12) var(--base-size-16) var(--base-size-4);
+  padding: var(--base-size-12) var(--input-inset) var(--base-size-4);
   font-size: var(--base-text-size-sm);
   font-family: var(--fontStack-sansSerif);
   background: transparent;
@@ -661,30 +675,42 @@
   padding: var(--base-size-4) var(--base-size-4) var(--base-size-6) var(--base-size-6);
   gap: var(--base-size-4);
 }
-.chat-input-toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-2);
-  margin-left: auto;
+/* Let the name yield to the menu arrow and the fixed send cell. */
+.chat-input-agent { min-width: 0; }
+.chat-input-agent > button {
+  min-width: 0;
+  max-width: 100%;
 }
+.chat-input-agent [data-component="buttonContent"] {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.chat-input-agent [data-component="text"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-input-agents [data-component="ActionList.Item.Label"] { overflow-wrap: anywhere; }
 .chat-input-toolbar-send {
   grid-area: send;
   align-self: end;
   display: flex;
   align-items: center;
+  gap: var(--base-size-4);
   padding: var(--base-size-4) var(--base-size-6) var(--base-size-6) 0;
-}
-.chat-input-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--borderColor-muted);
-  margin: 0 var(--base-size-4);
-  flex-shrink: 0;
 }
 .chat-input-toolbar-warn {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-danger);
   padding: 0 var(--base-size-8);
+}
+@container (max-width: 480px) {
+  .chat-input-toolbar .im-agent {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    font-size: var(--text-caption-size);
+    line-height: var(--base-size-16);
+  }
 }
 
 /* Chat layout with trace drawer */
@@ -1006,6 +1032,15 @@
   .chat-messages { padding: var(--base-size-8) var(--base-size-16); }
   .chat-input-container { padding: var(--base-size-8) var(--base-size-16) var(--base-size-4); }
   .composer-dock .chat-input-container { padding: 0 0 var(--base-size-4); }
+  .chat-input-box { --input-inset: var(--base-size-8); }
+  .chat-input-box textarea {
+    font-size: var(--base-size-16);
+    line-height: 22px;
+  }
+  .chat-input-toolbar, .chat-input-toolbar-send {
+    gap: 0;
+    padding: var(--base-size-2) var(--base-size-4) var(--base-size-4);
+  }
 }
 
 .task-group-title {
@@ -1249,7 +1284,36 @@
   object-fit: contain;
   display: block;
 }
-.chat-attachment-chip.is-error { border-color: var(--borderColor-danger-emphasis); }
+.chat-attachment-error {
+  display: flex;
+  align-items: center;
+  flex-basis: 100%;
+  min-width: 0;
+  min-height: 50px;
+  gap: var(--base-size-4);
+  padding: var(--base-size-2) var(--base-size-4);
+  border: 1px solid var(--borderColor-danger-muted);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-danger-muted);
+}
+.chat-attachment-error img {
+  width: var(--base-size-32);
+  height: var(--base-size-32);
+  object-fit: contain;
+}
+.chat-attachment-info {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--base-size-4);
+  font-size: var(--text-caption-size);
+}
+.chat-attachment-info bdi {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-attachment-info span { color: var(--fgColor-danger); }
 .chat-attachment-chip .chat-attachment-busy {
   position: absolute;
   inset: 0;
@@ -1258,14 +1322,12 @@
   justify-content: center;
   background: color-mix(in srgb, var(--bgColor-default) 60%, transparent);
 }
-.chat-attachment-chip .chat-attachment-remove,
-.chat-attachment-chip .chat-attachment-retry {
+.chat-attachment-chip button.chat-attachment-remove[data-size] {
   position: absolute;
   top: 1px;
+  right: 1px;
   background: color-mix(in srgb, var(--bgColor-default) 80%, transparent);
 }
-.chat-attachment-chip .chat-attachment-remove { right: 1px; }
-.chat-attachment-chip .chat-attachment-retry { left: 1px; }
 
 /* Sent message: thumbnail grid above the bubble text. */
 .message-attachments {

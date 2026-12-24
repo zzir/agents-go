@@ -68,10 +68,12 @@ can stay closed. Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
 
-That is enough to talk. **New** (the sidebar's + button) opens an empty
-composer; pick the agent, type, and your first message makes the session
-as the reply streams in. It appears in the sidebar, and its `…` menu pins,
-renames, forks or deletes it.
+Choose **New** in the sidebar to open an empty composer. Pick the agent
+at the bottom left. Open the picker to read a shortened name in full.
+Use **+** beside it to add [images](../howto/attachments.md) or choose a
+workspace when available. Type a message and press Enter or select **Send**
+on the right. The first message creates the session in the sidebar, where
+the `…` menu pins, renames, forks or deletes it.
 
 Open **All sessions** above the list to show only **Chat sessions** or
 **IM sessions**. Search matches titles and first messages within that choice,
@@ -129,10 +131,11 @@ return focus to the corresponding button in the session header.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
-In a long chat, start a multiline draft and scroll up to reread an earlier
-reply. The composer keeps its height, and the toolbar and any checklist
-button stay in view. Click **Jump to latest** to return to the bottom. It shows
-dots while the agent is responding.
+In a long chat, use Shift+Enter to start a new line in a draft. Opening or
+resizing the Inspector rewraps the draft and adjusts its height. Scroll up
+to reread an earlier reply and the composer keeps its height, with the
+toolbar and any checklist button in view. Click **Jump to latest** to
+return to the bottom. It shows dots while the agent is responding.
 
 Two commands live in the composer, listed when you type `/`: `/plan <message>`
 runs that message in plan mode — the agent reads and proposes, and its
@@ -144,9 +147,10 @@ message (`/workflow <name>` joins them once you have
 [workflows](#automate-it)). **Stop** aborts the run at once; Shift-click it,
 or open the menu beside it, to let the current turn finish first.
 
-You do not have to wait for a run to finish to say more. While one is going,
-Enter queues what you typed: the agent reads it after its current step and
-changes course. **Send after this run**, in the same menu as the stops, queues
+While the agent is working, the hint above your draft stays visible as
+you type. Press Enter or choose **Queue after this step** to let the agent
+read your message after its current step and change course.
+**Send after this run**, in the menu beside **Stop**, queues
 it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
@@ -169,9 +173,9 @@ sandbox. This chapter and the ones after it are optional.
    write a prompt or choose **Insert working agreement** for a starting point.
    After saving, select the sandbox name to edit it or choose
    **… → Test sandbox** on its row to run a health check.
-2. In a session, the composer's **Workspace** picker creates a workspace on
-   that sandbox — one user's working tree, mounted at `/workspace`. The first
-   run binds the session to it for good.
+2. In a session, choose **+ → Workspace → New workspace…** in the composer
+   to create a working tree on that sandbox, mounted at `/workspace`.
+   The first run binds the session to it for good.
 
 Now the agent has `read_file`, `write_file`, `list_files`, `apply_patch` and
 `exec_command`. Set the agent's **Approvals** to **Ask before changes** and
@@ -181,7 +185,9 @@ command for the session, or trust every command. **Reject** can carry a
 reason, which the model reads as that call's result. Under **Never ask**,
 only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
 `y` approves this call and `n` opens the reason box; a turn waiting on a
-decision offers no fork or regenerate until it is made. A session waiting on you is marked in the
+decision offers no fork or regenerate until it is made. Sending a
+new message skips the pending call. The reminder above the draft stays
+visible while you type. A session waiting on you is marked in the
 sidebar of every tab and counted in the page title; the account menu's
 **Desktop notifications** adds one while the page is in the background. The top
 bar's workspace menu opens a **terminal** into the same container, sets the

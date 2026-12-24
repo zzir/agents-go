@@ -51,7 +51,11 @@ With both settings enabled, PNG or JPEG images pasted into the composer or picke
 through **+ → Image…** queue on a thumbnail strip (up to 8 per message,
 10 MiB each; GIFs are refused — providers read one frame at best). If a setting
 is missing, the menu item explains what to enable. There is
-no drag-and-drop.
+no drag-and-drop. A failed upload shows the filename with separate
+**Retry upload** and **Remove image** buttons. Retry before sending if
+the agent needs that image. Only successfully uploaded images go with
+the message.
+
 Images are downscaled in the browser to 1568px on the longest side before
 uploading; the original file is discarded — the workbench stores what the
 model sees.

@@ -551,12 +551,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     Back restores the row and scroll position. Closing returns focus to
     the corresponding session header button (decisions §5.92, §5.138).
 95. **Scrolling through the transcript leaves the composer's height unchanged.**
-    The draft grows within the available height. On short screens the draft
-    and queued items scroll independently, leaving the toolbar and any
-    checklist chip visible. The transcript reserves the current height (`--dock-h`) of the
-    floating `ComposerDock` (decisions §5.94). More than a third of a view
-    from the bottom, Jump to latest appears and stays until following resumes.
-    Its arrow turns to dots while a run is active.
+    Refit the draft when the column width changes, even without an edit.
+    The draft and queue scroll independently, keeping tools and the checklist
+    visible. Reserve the floating `ComposerDock` height (`--dock-h`, decisions §5.94).
+    More than a third of a view from the bottom, Jump to latest appears until
+    following resumes. Its arrow turns to dots while a run is active.
 96. **A background command is a task of kind `command` on the exec_command
     call's card.** `exec_command` with `background: true` spawns the row
     (`Kind` command, `ToolCallID` the call's); the launcher runs it on the

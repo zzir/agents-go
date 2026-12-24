@@ -79,7 +79,7 @@ function flashMessage(el: Element) {
 
 // What the composer says while the session's own run waits on a decision: a
 // new message wins over the pause (invariant 19), and that should not surprise.
-const PENDING_HINT = 'Sending skips the pending call — or use Reject with reason';
+const PENDING_HINT = 'Sending skips the pending call.';
 
 // ChatViewActions is what the view can ask the app to do. Every member is a
 // stable callback, so the object is memoized once and the memo'd view holds.
@@ -621,16 +621,16 @@ export function ChatView({
         />
       )}
       {envDialog}
-      <div className="chat-input-toolbar-right">
+      <div className="chat-input-agent">
         {agentConfigs && agentConfigs.length > 0 ? (
           <ActionMenu>
             {/* Text-only: at composer size an avatar reads as clutter; the
                 dropdown rows carry the avatars. */}
-            <ActionMenu.Button size="small" variant="invisible">
+            <ActionMenu.Button size="small" variant="invisible" title={selectedAgentLabel}>
               {selectedAgentLabel}
             </ActionMenu.Button>
             <ActionMenu.Overlay>
-              <ActionList selectionVariant="single">
+              <ActionList selectionVariant="single" className="chat-input-agents">
                 {agentConfigs.map(a => (
                   <ActionList.Item key={a.id} selected={agentConfigId === a.id} onSelect={() => pickAgent(a.id)}>
                     <ActionList.LeadingVisual>
