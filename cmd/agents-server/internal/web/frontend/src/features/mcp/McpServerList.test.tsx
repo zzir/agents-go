@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import '@/features/agents/agentPanelMocks';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import { api } from '@/lib/api';
+import { invalidate } from '@/lib/apiCache';
+import { UnsavedContext } from '@/lib/unsaved';
+import { McpServerPanel } from './McpServerPanel';
+
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('applies a list toggle once and waits for the refreshed state before allowing edits', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue({ ...server, enabled: false });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    const control = host.querySelector<HTMLButtonElement>('[role=switch]')!;
+    let finish!: () => void;
+    list.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve([{ ...server, status: 'disabled', enabled: false }]);
+    }));
+    await act(async () => control.click());
+    expect(control.disabled).toBe(true);
+    expect(host.querySelector('.resource-row-title button')).toBeNull();
+    await act(async () => control.click());
+    expect(update).toHaveBeenCalledExactlyOnceWith('docs', { ...server, enabled: false });
+    await act(async () => finish());
+    expect(control.disabled).toBe(false);
+    expect(control.getAttribute('aria-checked')).toBe('false');
+    expect(host.querySelector('.resource-row-title button')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('tracks a bulk tool selection and preserves a newer enabled state on an unrelated save', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue(server);
+  vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);
+  const set = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<UnsavedContext value={{ set, any: () => false }}><McpServerPanel /></UnsavedContext>));
+    await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
+    expect(set.mock.lastCall![1]).toBe(false);
+    const button = (start: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(start))!;
+    act(() => button('Select the ones').click());
+    expect(set.mock.lastCall![1]).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    list.mockResolvedValue([{ ...server, status: 'disabled', enabled: false }]);
+    await act(async () => invalidate('mcp-servers'));
+    await act(async () => button('Save changes').click());
+    expect(update).toHaveBeenCalledWith('docs', expect.objectContaining({
+      enabled: false, config: expect.objectContaining({ read_only_tools: ['read'] }),
+    }));
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('shows a shared server’s planning tools and header names without exposing credentials', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  vi.stubGlobal('fetch', async () => Response.json([{
+    id: 'shared', name: 'Shared', status: 'connected', owner_id: 'other', scope: 'global',
+    config: { auth_mode: 'header', headers: { Authorization: 'private-value' }, read_only_tools: ['search', 'fetch'] },
+  }]));
+  vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'shared__update', original_name: 'update', description: 'Update a file' }]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
+    const details = host.querySelector('dl')!;
+    expect(details.textContent).toContain('Authorization');
+    expect(details.textContent).toContain('search, fetch');
+    expect(details.textContent).toContain('Update a file');
+    expect(host.innerHTML).not.toContain('private-value');
+    expect(host.querySelector('input, textarea, select, [role=switch]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('shows each MCP state in text and keeps connection actions separate from the switch and row menu', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const statuses = ['connected', 'connecting', 'authorizing', 'needs_auth', 'disconnected', 'disabled'];
+  const rows = statuses.map(status => ({
+    id: status, name: status, status, enabled: status !== 'disabled', owner_id: 'me',
+  }));
+  vi.spyOn(api.mcpServers, 'list').mockResolvedValue([
+    ...rows, { id: 'shared', name: 'Shared', status: 'disconnected', owner_id: 'other', scope: 'global' },
+  ]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    const items = [...host.querySelectorAll('li.resource-row')];
+    expect(items.map(el => el.querySelector('.resource-row-meta > :first-child')?.textContent)).toEqual([
+      'Connected', 'Connecting…', 'Authorizing…', 'Needs authorization', 'Disconnected', 'Disabled', 'Disconnected',
+    ]);
+    expect(items.map(el => el.querySelector('.resource-row-connection button')?.textContent)).toEqual([
+      undefined, undefined, 'Retry', 'Authorize', 'Connect', undefined, undefined,
+    ]);
+    expect(items[2].querySelector('button[aria-label="Retry authorization"]')).not.toBeNull();
+    for (const item of items.slice(0, statuses.length)) {
+      const controls = item.querySelector('.resource-row-actions')!;
+      expect(controls.querySelector('[role=switch]')).not.toBeNull();
+      expect(controls.querySelector('[aria-label^="Actions for"]')).not.toBeNull();
+    }
+    const shared = items[statuses.length];
+    expect(shared.textContent).toContain('Waiting for an admin to reconnect');
+    expect(shared.querySelector('[role=switch]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});

@@ -4,64 +4,64 @@
 .chat-main.trace-open {
   flex-direction: row;
 }
-/* Traces list — one row per exchange; the card shape is .lens-row (chat.css). */
+/* The question has its own line, leaving the full width for the figures. */
 .trace-row {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-6);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-2);
   font-size: var(--base-text-size-xs);
 }
-.trace-row-label {
-  flex: 1;
+.trace-row-label,
+.trace-row-source > :not(time) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.trace-row-tokens {
-  font-family: var(--fontStack-monospace);
-  color: var(--fgColor-muted);
-  white-space: nowrap;
-}
-
-.trace-row-im {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--base-size-4);
+.trace-row:focus-visible :is(.trace-row-label, .trace-row-source > :not(time)) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .trace-row-question,
 .trace-row-meta,
-.trace-row-figures {
+.trace-row-tags {
   display: flex;
   align-items: center;
-  gap: var(--base-size-6);
+  gap: var(--base-size-4) var(--base-size-8);
 }
 .trace-row-question {
   font-size: var(--base-text-size-sm);
   font-weight: var(--base-text-weight-medium);
 }
-.trace-row-question .task-status-dot-working {
+.trace-row-im .task-status-dot-working {
   background: var(--fgColor-severe);
+}
+.trace-row-meta, .trace-row-tags {
+  flex-wrap: wrap;
 }
 .trace-row-meta {
   color: var(--fgColor-muted);
-  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
-.trace-row-source {
-  flex: 1 1 64px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.trace-row-tags {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+.trace-row-source { flex: 1 1 auto; }
+.trace-row-source time { white-space: nowrap; }
+.trace-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  font-weight: var(--base-text-weight-medium);
   white-space: nowrap;
 }
-.trace-row-figures {
-  margin-left: auto;
-}
+.trace-outcome-danger { color: var(--fgColor-danger); }
+.trace-outcome-attention { color: var(--fgColor-attention); }
 
 /* One detail can hold a chain of runs (the user's run + the wake-up runs its
    tasks triggered); each segment keeps its own waterfall timeline, with a
    small gap between them. */
-/* Every row of a segment is the same three columns: label, duration, time. */
-.trace-run-segment { --trace-cols: minmax(0, 1fr) 60px clamp(120px, 44%, 360px); container-type: inline-size; }
 .trace-run-segment + .trace-run-segment { margin-top: var(--base-size-8); }
 /* Optional segment heading — the task panel names each attempt of a retried
    task with it. Muted, small: a divider with a name, not a second header. */
@@ -79,7 +79,9 @@
 
 /* Shared bits for span rows and payload entries */
 .trace-ev-icon {
-  flex-shrink: 0;
+  position: absolute;
+  inset-inline-start: var(--indent);
+  top: 0;
   width: 14px;
   text-align: center;
   font-size: var(--base-text-size-xs);
@@ -94,20 +96,11 @@
   color: var(--fgColor-muted);
   white-space: nowrap;
 }
-.trace-ev-tag-span {
-  background: var(--bgColor-success-muted);
-  color: var(--fgColor-success);
-}
 .trace-ev-tokens {
-  font-size: var(--base-text-size-xs);
-  font-family: var(--fontStack-monospace);
+  font-variant-numeric: tabular-nums;
   color: var(--fgColor-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
 }
-.trace-ev-tokens > span + span { margin-left: var(--base-size-6); }
+.trace-ev-tokens > span + span { margin-inline-start: var(--base-size-4); }
 /* An input figure part served from cache: the count is in its tooltip. */
 .trace-ev-tokens-cached { text-decoration: underline dotted; text-underline-offset: 2px; }
 /* Span tree + waterfall */
@@ -132,28 +125,66 @@
 }
 .trace-span {
   display: grid;
-  grid-template-columns: var(--trace-cols);
+  /* Give names and token counts room before growing the shared time axis. */
+  grid-template-columns: minmax(0, 1fr) clamp(80px, 100% - 260px, 32%) 56px;
+  gap: var(--base-size-4);
   align-items: center;
-  padding: var(--base-size-4) var(--base-size-4);
+  min-height: var(--base-size-32);
+  padding-inline: var(--base-size-4);
   border-radius: var(--borderRadius-small);
   font-size: var(--base-text-size-xs);
   line-height: 1.5;
   min-width: 0;
 }
-.trace-span:hover { background: var(--bgColor-neutral-muted); }
+.trace-span-clickable:hover { background: var(--bgColor-neutral-muted); }
 .trace-span-clickable { cursor: pointer; }
+.trace-span-clickable:focus-visible,
+.trace-identifiers > .disclosure-header:focus-visible,
+.trace-payload-line:focus-visible,
+.trace-payload-zoom:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
 /* The span the trace was opened on from a turn: its last model call. */
 .trace-span-focus { background: var(--bgColor-accent-muted); }
-/* A tight column clips the label's tail (tokens, tags) and keeps the name. */
-.trace-span-label {
+/* Only the name is indented. Every bar in an episode uses the same axis. */
+.trace-span-label,
+.trace-span-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--base-size-4);
+  gap: var(--base-size-2) var(--base-size-4);
   min-width: 0;
-  overflow: hidden;
-  padding-left: calc(var(--d, 0) * 12px);
 }
-/* "mcp" after a tool's name: the name gives way, the hint stays whole. */
+.trace-span-label {
+  --indent: calc(var(--d, 0) * 12px);
+  position: relative;
+  padding-inline-start: calc(var(--indent) + 18px);
+  overflow-wrap: anywhere;
+}
+.trace-span-label .trace-ev-tag {
+  white-space: normal;
+  font-family: inherit;
+  padding: 0;
+  background: none;
+}
+/* Keep the outcome with the name. Show secondary figures only as a complete
+   group on the first line, then reveal all lines when the row opens. */
+.trace-span:not([aria-expanded="true"]) .trace-span-label {
+  max-height: 1lh;
+  overflow: hidden;
+  align-content: flex-start;
+}
+.trace-span:not([aria-expanded="true"]) .trace-span-title { flex-wrap: nowrap; }
+.trace-span-title .trace-ev-tag {
+  flex: none;
+  white-space: nowrap;
+}
+.trace-span:not([aria-expanded="true"]) .trace-span-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .trace-span-hint {
   flex-shrink: 0;
   font-size: var(--base-text-size-xs);
@@ -162,19 +193,13 @@
 .trace-span-name {
   font-weight: var(--base-text-weight-medium);
   color: var(--fgColor-default);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 1;
-  min-width: 3ch;
 }
 .trace-span-duration {
   font-size: var(--base-text-size-xs);
   font-family: var(--fontStack-monospace);
   color: var(--fgColor-muted);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   text-align: right;
-  padding-right: var(--base-size-8);
 }
 /* The time column: bars over faint lines one axis tick apart. */
 .trace-span-track {
@@ -183,31 +208,47 @@
   overflow: hidden;
   background: linear-gradient(to right, var(--borderColor-muted) 1px, transparent 1px) 0 0 / var(--trace-step, 100%) 100% repeat-x;
 }
-.trace-span-bar {
+.trace-span-bar, .trace-span-seg {
   position: absolute;
-  top: calc(50% - 4px);
-  height: 8px;
+  top: calc(50% - 3px);
+  height: var(--base-size-6);
   min-width: 4px;
+}
+.trace-span-bar {
   border-radius: var(--borderRadius-small);
   opacity: 0.75;
 }
-.trace-span-seg {
-  position: absolute;
-  top: calc(50% - 4px);
-  height: 8px;
-  min-width: 4px;
-  opacity: 0.85;
+.trace-span-seg { opacity: 0.85; }
+@container inspector (width >= 640px) {
+  .trace-span {
+    grid-template-columns: minmax(0, 1fr) min(40%, 360px) 72px;
+    gap: var(--base-size-8);
+  }
+  .trace-ev-tokens { font-family: var(--fontStack-monospace); }
 }
-/* A narrow panel drops the time column altogether, and the label and
-   duration get the width. */
-@container (max-width: 360px) {
-  .trace-span { grid-template-columns: minmax(0, 1fr) 60px; }
-  .trace-span-track { display: none; }
+@container inspector (width < 360px) {
+  .trace-span {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: var(--base-size-4) var(--base-size-8);
+    padding-block: var(--base-size-6);
+  }
+  .trace-span-duration { grid-area: 1 / 2; }
+  .trace-span-track {
+    grid-column: 1 / -1;
+    height: var(--base-size-8);
+  }
+  .trace-span-track:empty { display: none; }
+}
+@container inspector (width >= 360px) {
+  .trace-span[aria-expanded="true"] .trace-span-label { margin-block: var(--base-size-6); }
 }
 /* A span under 1% of the range is a tick: a full-color 2px line. */
 .trace-span-bar.tick,
 .trace-span-seg.tick {
   width: 2px;
+  /* Center a tick on its time so a live span at 100% stays visible. */
+  margin-inline-start: -1px;
   min-width: 0;
   border-radius: 1px;
   opacity: 1;
@@ -227,9 +268,6 @@
 .trace-ev-detail {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 100%;
 }
 
@@ -255,249 +293,9 @@
   50% { opacity: 0.3; }
 }
 
-/* Replay dialog: a two-pane playground — editable request on the left,
-   replay + original response on the right. Chrome and controls are Primer;
-   this is pure layout. */
-.trace-replay {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-8);
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.trace-replay-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-8);
-  flex-shrink: 0;
-  /* Everything parameterizing the call lives on this row (model, sampling
-     knobs, tool surface); it wraps rather than overflowing when narrow. */
-  flex-wrap: wrap;
-}
-.trace-replay-agent {
-  min-width: 140px;
-  max-width: 240px;
-}
-.trace-replay-tools-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--base-size-6);
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.trace-replay-run {
-  margin-left: auto;
-}
-/* The secondary call controls sit inline in the toolbar on desktop; the
-   wrapper only becomes a real box on narrow (the Options panel). */
-.trace-replay-secondary {
-  display: contents;
-}
-.trace-replay-cols {
-  display: flex;
-  gap: var(--base-size-16);
-  flex: 1;
-  min-height: 0;
-}
-.trace-replay-col {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-4);
-}
-/* Section headers share the trace-section-label look but lay out inline
-   extras: validation state, run meta, the Format action. */
-.trace-replay-sec {
-  display: flex;
-  align-items: baseline;
-  gap: var(--base-size-8);
-  font-size: var(--base-text-size-xs);
-  font-weight: var(--base-text-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--fgColor-muted);
-  padding-top: var(--base-size-2);
-  flex-shrink: 0;
-  min-width: 0;
-}
-.trace-replay-hint {
-  font-size: var(--base-text-size-xs);
-  font-weight: var(--base-text-weight-normal);
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--fgColor-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-/* A hint that reports a parse error — the modifier on .trace-replay-hint. */
-.trace-replay-invalid {
-  color: var(--fgColor-danger);
-}
-.trace-replay-format {
-  margin-left: auto;
-  flex-shrink: 0;
-  font-size: var(--base-text-size-xs);
-  font-weight: var(--base-text-weight-normal);
-  text-transform: none;
-  letter-spacing: 0;
-}
-/* Prose instructions stay sans, but match the sibling editors' size. */
-.trace-replay-instructions textarea {
-  font-size: var(--base-text-size-xs);
-}
-.trace-replay-settings textarea {
-  font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
-}
-.trace-replay-fill {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.trace-replay-fill > * {
-  flex: 1;
-  display: flex;
-}
-.trace-replay-fill textarea {
-  height: 100%;
-  font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
-}
-.trace-replay-error {
-  flex-shrink: 0;
-}
-.trace-replay-outbox {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  padding: var(--base-size-4);
-}
-
-/* Common sampling parameters, inline in the toolbar next to the model —
-   they parameterize the same call. Label + control on one line; the toolbar
-   wraps as a whole when the dialog narrows. */
-.trace-replay-knob {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--base-size-4);
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.trace-replay-knob input {
-  font-size: var(--base-text-size-xs);
-}
-.trace-replay-knob > span:has(input) {
-  width: 76px;
-  min-width: 76px;
-}
-.trace-replay-knob select {
-  font-size: var(--base-text-size-xs);
-}
-
-/* The picker rows mark tools absent from the traced request */
-.trace-replay-nottraced {
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-}
-
-/* Input items List view: the outbox fills the column like the textarea does,
-   keeping the shared payload grid (the generic fill child rule would force
-   display:flex and break the tag column alignment). */
-.trace-replay-fill > .trace-replay-outbox {
-  display: grid;
-  overflow-y: auto;
-}
-.trace-replay-itemsview {
-  margin-left: auto;
-}
-
-/* Attempt switcher + Output/Diff toggle above the replay output */
-.trace-replay-resultbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--base-size-8);
-  flex-shrink: 0;
-}
-
-/* Live stream while a replay runs */
-.trace-replay-live {
-  padding: var(--base-size-4);
-}
-.trace-replay-live pre {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
-}
-.trace-replay-live-reasoning {
-  color: var(--fgColor-muted);
-  font-style: italic;
-  margin-bottom: var(--base-size-8);
-}
-
-/* Replay vs original diff */
-.trace-replay-diff {
-  font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
-}
-
-/* Narrow (mobile): the dialog goes fullscreen (Dialog position prop), the two
-   panes become a Request/Response tab switch, and the request knobs and tool
-   pickers collapse behind the Options toggle. */
-@media (max-width: 767px) {
-  .trace-replay-optsbtn {
-    flex-shrink: 0;
-  }
-  .trace-replay-secondary {
-    display: none;
-    flex-basis: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--base-size-8);
-    margin-top: var(--base-size-4);
-    padding: var(--base-size-8);
-    border: 1px solid var(--borderColor-default);
-    border-radius: var(--borderRadius-medium);
-  }
-  .trace-replay-secondary.open {
-    display: flex;
-  }
-  .trace-replay-secondary .trace-replay-knob {
-    justify-content: space-between;
-  }
-  .trace-replay-paneseg {
-    flex-shrink: 0;
-  }
-  .trace-replay-cols {
-    flex-direction: column;
-  }
-  .trace-replay-cols[data-pane="request"] .trace-replay-col-response,
-  .trace-replay-cols[data-pane="response"] .trace-replay-col-request {
-    display: none;
-  }
-}
-
-/* Failed spans: red name, error tag, and the expanded error message */
-.trace-span-failed {
-  color: var(--fgColor-danger);
-}
-.trace-ev-tag-error {
-  color: var(--fgColor-danger);
-  background: var(--bgColor-danger-muted);
-}
+.trace-span-failure { display: inline-flex; flex-shrink: 0; }
+.trace-span-failure,
+.trace-span-name:has(+ .trace-span-failure) { color: var(--fgColor-danger); }
 .trace-span-error {
   padding: var(--base-size-4) var(--base-size-8);
   margin: var(--base-size-2) 0 var(--base-size-4);
@@ -507,6 +305,7 @@
   background: var(--bgColor-danger-muted);
   border-radius: var(--borderRadius-small);
   word-break: break-word;
+  white-space: pre-wrap;
 }
 
 /* An opened row's payload on its way (the listing left it out), or not there. */
@@ -521,26 +320,58 @@
 /* Generation span payload: the exact model request/response. Spacing, hover
    and type treatments mirror the span rows above it (Primer tokens). */
 .trace-payload {
+  container: payload / inline-size;
   margin: var(--base-size-2) var(--base-size-4) var(--base-size-8);
   padding: var(--base-size-2) 0 var(--base-size-4) var(--base-size-8);
 }
 .trace-payload-meta {
   display: flex;
   align-items: center;
-  gap: var(--base-size-6);
+  justify-content: flex-end;
+  gap: var(--base-size-8);
   font-size: var(--base-text-size-xs);
-  font-family: var(--fontStack-monospace);
   color: var(--fgColor-muted);
   padding: var(--base-size-2) 0;
-  min-width: 0;
 }
-.trace-payload-meta-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.trace-payload-heading { flex: 1; }
+.trace-payload-heading strong {
+  font-family: var(--fontStack-monospace);
+  color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
 }
+.trace-metrics, .trace-identifiers dl {
+  display: grid;
+  gap: var(--base-size-6) var(--base-size-8);
+  margin: var(--base-size-4) 0;
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+  overflow-wrap: anywhere;
+}
+.trace-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Replay labels include the token unit and need a little more room. */
+@container payload (width < 336px) {
+  .trace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container replay (width < 384px) {
+  .trace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.trace-metrics dd, .trace-identifiers dd {
+  margin: 0;
+  color: var(--fgColor-default);
+}
+.trace-metrics dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--base-text-weight-medium);
+}
+.trace-identifiers {
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+}
+.trace-identifiers > .disclosure-header {
+  min-height: var(--base-size-24);
+  border-radius: var(--borderRadius-small);
+}
+.trace-identifiers > .disclosure-header:hover { color: var(--fgColor-accent); }
 .trace-payload-item {
   margin: 1px 0;
 }
@@ -561,7 +392,7 @@
    row box (line) is kept as a real element for hover/click. */
 .trace-payload-list {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
   /* Rows pack at the top even when the list sits in a taller box (the
      replay dialog's response panes); stretch would space them apart. */
   align-content: start;
@@ -579,18 +410,26 @@
 }
 .trace-payload-list .trace-ev-tag {
   justify-self: start;
-  width: calc(20ch + 8px);
+  min-width: 0;
+  max-width: 100%;
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.trace-payload-line:is([aria-expanded="true"], :focus-visible) .trace-ev-tag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container payload (width < 320px) {
+  .trace-payload-list { grid-template-columns: minmax(0, 1fr); }
+  .trace-payload-list .trace-payload-line { row-gap: var(--base-size-2); }
+  .trace-payload-list .trace-ev-tag { white-space: normal; overflow-wrap: anywhere; }
 }
 .trace-payload-list .trace-payload-full {
   grid-column: 1 / -1;
 }
 .trace-payload-list > .trace-empty,
-.trace-payload-list > .trace-payload-preview,
-.trace-payload-list > .trace-section-label,
-.trace-payload-list > .trace-empty {
+.trace-payload-list > .trace-section-label {
   grid-column: 1 / -1;
 }
 /* Role variants for payload tags, following Primer Label colors */
@@ -631,12 +470,20 @@
   gap: var(--base-size-8);
   margin: var(--base-size-4) 0;
 }
+.trace-payload-zoom {
+  display: flex;
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--borderRadius-medium);
+  cursor: zoom-in;
+}
 .trace-payload-image {
   max-height: 160px;
   max-width: 100%;
   border: 1px solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
-  cursor: zoom-in;
 }
 .trace-payload-image-missing {
   display: inline-flex;
@@ -662,18 +509,13 @@
   max-height: 320px;
   overflow-y: auto;
 }
-
-/* A run on a branch the session has moved away from — its answer was
-   regenerated. Listed because the work happened, muted because it is not the
-   conversation as it currently stands. */
-.trace-run-stale {
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  border: 1px solid var(--borderColor-muted);
-  border-radius: var(--borderRadius-full);
-  padding: 0 var(--base-size-6);
-  line-height: 16px;
-  white-space: nowrap;
+@media (max-width: 767px) {
+  .trace-span,
+  .trace-identifiers > .disclosure-header,
+  .trace-payload-line {
+    min-height: 44px;
+  }
+  .trace-payload-line { align-content: center; }
 }
 
 /* A queued input the run read mid-way: a row between the spans it fell

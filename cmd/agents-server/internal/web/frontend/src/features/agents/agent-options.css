@@ -17,18 +17,31 @@
 
 .agent-json[open] > summary { margin-bottom: var(--base-size-8); }
 
-/* One border per main group. Inside it, related switches share plain rows. */
+/* One border per main group. Keep dependent options under the parent label. */
 .agent-form .settings-group-body {
   padding-block: var(--base-size-8);
 }
 
-.agent-form .settings-group-body .toggle-row {
-  padding: var(--base-size-8) 0;
-  border: 0;
-  background: transparent;
+.agent-capabilities,
+.agent-dependent-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-12);
 }
 
-.agent-capabilities > .toggle-row + .toggle-row,
+.agent-capabilities,
+.agent-form .settings-group-body > .settings-checkbox {
+  padding: var(--base-size-8) 0;
+}
+
+.agent-dependent-options {
+  padding-inline-start: var(--base-size-24);
+}
+
+.agent-dependent-options:empty {
+  display: none;
+}
+
 .agent-option-section {
   border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
@@ -63,6 +76,8 @@
 
 .agent-option-summary {
   margin-left: auto;
+  justify-content: flex-end;
+  column-gap: var(--base-size-12);
   color: var(--fgColor-muted);
   text-align: right;
   font-weight: var(--base-text-weight-normal);
@@ -71,23 +86,23 @@
 
 .agent-option-section > .form-group {
   margin: 0 0 var(--base-size-12);
+  padding-inline-start: calc(14px + var(--base-size-8));
 }
 
 .agent-option-section > .form-group > * + * {
   margin-top: var(--base-size-12);
 }
 
-.agent-option-section > .form-group > .toggle-row + .toggle-row {
-  margin-top: 0;
-}
-
 @media (max-width: 479px) {
+  .agent-option-section > .form-group { padding-inline-start: 0; }
+
   .agent-option-section > summary {
     flex-wrap: wrap;
     row-gap: var(--base-size-4);
   }
   .agent-option-summary {
     flex-basis: 100%;
+    justify-content: flex-start;
     padding-left: calc(14px + var(--base-size-8));
     text-align: left;
   }

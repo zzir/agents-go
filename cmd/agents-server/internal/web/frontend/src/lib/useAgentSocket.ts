@@ -50,6 +50,7 @@ export interface SessionState {
   // tracesLoaded is set once the stored spans have been asked for — what
   // tells a run deep link "not here yet" from "not here".
   tracesLoaded: boolean;
+  tracesError?: string;
   liveRunId: string | null;
   liveIM?: IMRun;
   loaded: boolean;
@@ -127,6 +128,24 @@ function groupTraceRows(rows: TraceRow[] | null): Record<string, TraceEvent[]> {
   for (const row of rows || []) {
     if (row.kind !== 'span') continue;
     (runs[row.run_id || 'unknown'] ||= []).push(traceEventFromRow(row));
+  }
+  return runs;
+}
+
+// A refresh may finish a pending span. Keep expanded payloads and spans
+// received on the socket while the summary was in flight.
+function refreshTraces(previous: SessionState['traceRuns'], stored: SessionState['traceRuns']) {
+  const runs = { ...stored };
+  for (const [id, prior] of Object.entries(previous)) {
+    const spans = stored[id];
+    if (!spans) { runs[id] = prior; continue; }
+    const byId = new Map(prior.map(ev => [ev.span_id, ev]));
+    const refreshed = spans.map(ev => {
+      const existing = ev.span_id && byId.get(ev.span_id);
+      byId.delete(ev.span_id);
+      return existing && existing.ended_at && ev.payloadOmitted && !existing.payloadOmitted ? existing : ev;
+    });
+    runs[id] = refreshed.concat(Array.from(byId.values()));
   }
   return runs;
 }
@@ -218,8 +237,9 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   // from which cursor, so a range the ring has evicted is asked for once.
   const gapResyncRef = useRef<Record<string, GapResync>>({});
   const loadedRef = useRef<Set<string>>(new Set());
-  // Sessions whose persisted traces have been pulled (see loadTraces).
-  const tracesLoadedRef = useRef<Set<string>>(new Set());
+  // A reconnect or deletion supersedes outstanding Inspector reads.
+  const traceReads = useRef(new Map<string, symbol>());
+  const taskReads = useRef(new Map<string, symbol>());
   // Per-session timeline generation, bumped by forgetLoaded (a branch move): a fetch
   // launched before the bump describes an abandoned path and is dropped.
   const timelineGenRef = useRef<Record<string, number>>({});
@@ -373,18 +393,19 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
 
   // loadTasks seeds the task list from the durable rows; live task-run events win per
   // task id. A failure is the list's own state — invariant 79.
-  const loadTasks = useCallback((sid: string): void => {
+  const loadTasks = useCallback((sid: string, resync = false): void => {
+    const read = Symbol();
+    taskReads.current.set(sid, read);
     (api.sessions.tasks(sid) as Promise<TaskRow[]>)
       .then(rows => {
-        if (!rows || rows.length === 0) {
-          updateSS(sid, s => s.tasksLoaded && !s.tasksError ? s : { ...s, tasksLoaded: true, tasksError: undefined });
-          return;
-        }
-        updateSS(sid, s => ({ ...seedTaskRows(s, rows), tasksError: undefined }));
-      }).catch((e: { status?: number; message?: string }) => {
-        if (deletedRef.current.has(sid) || e?.status === 404) return;
-        // Loaded-with-error, not loaded-empty: the panel must not read it as
-        // "no tasks".
+        if (taskReads.current.get(sid) !== read) return;
+        updateSS(sid, s => {
+          const apply = resync || s.tasksError ? mergeTaskRows : seedTaskRows;
+          const next = rows?.length ? apply(s, rows) : s;
+          return next.tasksLoaded && !next.tasksError ? next : { ...next, tasksLoaded: true, tasksError: undefined };
+        });
+      }).catch((e: Error) => {
+        if (taskReads.current.get(sid) !== read) return;
         updateSS(sid, s => ({ ...s, tasksLoaded: true, tasksError: e?.message || 'request failed' }));
       });
   }, [updateSS]);
@@ -403,20 +424,26 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   // loadSpanPayload). Per run id the live group wins unless fetchedWins (a
   // resync after an outage).
   const fetchTraces = useCallback((sid: string, fetchedWins: boolean) => {
+    const read = Symbol();
+    traceReads.current.set(sid, read);
     (api.sessions.traces(sid, { summary: true }) as Promise<TraceRow[] | null>).then(rows => {
+      if (traceReads.current.get(sid) !== read) return;
       const runs = groupTraceRows(rows);
-      updateSS(sid, s => ({ ...s, tracesLoaded: true, traceRuns: fetchedWins ? { ...s.traceRuns, ...runs } : { ...runs, ...s.traceRuns } }));
-    }).catch(() => {
-      // Roll back the mark so the next lens open retries.
-      tracesLoadedRef.current.delete(sid);
+      updateSS(sid, s => {
+        const traceRuns = fetchedWins || s.tracesError ? refreshTraces(s.traceRuns, runs) : { ...runs, ...s.traceRuns };
+        return { ...s, tracesLoaded: true, tracesError: undefined, traceRuns };
+      });
+    }).catch((e: Error) => {
+      if (traceReads.current.get(sid) !== read) return;
+      traceReads.current.delete(sid);
+      updateSS(sid, s => ({ ...s, tracesLoaded: true, tracesError: e?.message || 'request failed' }));
     });
   }, [updateSS]);
 
   // loadTraces backfills a session's traces once, on load: the chat labels each turn
   // with its run span's duration, so the data cannot wait for a lens to open.
   const loadTraces = useCallback((sid: string) => {
-    if (!sid || tracesLoadedRef.current.has(sid)) return;
-    tracesLoadedRef.current.add(sid);
+    if (!sid || traceReads.current.has(sid)) return;
     fetchTraces(sid, false);
   }, [fetchTraces]);
 
@@ -440,7 +467,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   const deleteSession = useCallback((deletedId: string) => {
     deletedRef.current.add(deletedId);
     loadedRef.current.delete(deletedId);
-    tracesLoadedRef.current.delete(deletedId);
+    traceReads.current.delete(deletedId);
+    taskReads.current.delete(deletedId);
     for (const [runId, sid] of Object.entries(runMapRef.current)) {
       if (sid !== deletedId) continue;
       delete runMapRef.current[runId];
@@ -920,16 +948,14 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       invalidate(/^im:/);
       eventsRef.current.onIMChanged?.();
       loadedRef.current.clear();
-      tracesLoadedRef.current.clear();
+      traceReads.current.clear();
+      taskReads.current.clear();
       eventsRef.current.onStatus(null);
       invalidate(SESSION_LISTS);
       const sid = eventsRef.current.activeSession();
       if (!sid || deletedRef.current.has(sid)) return;
       loadTimeline(sid).catch(() => toast.error('Could not refresh the session — reopen it to retry'));
-      (api.sessions.tasks(sid) as Promise<TaskRow[]>)
-        .then(rows => { if (rows && rows.length > 0) updateSS(sid, s => mergeTaskRows(s, rows)); })
-        .catch(() => undefined);
-      tracesLoadedRef.current.add(sid);
+      loadTasks(sid, true);
       fetchTraces(sid, true);
     };
 
@@ -974,36 +1000,36 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       }
       rafPending.clear();
     };
-  }, [updateSS, reloadMessages, scheduleFrame, tasks, loadTimeline, fetchTraces, setQueued, drafts]);
+  }, [updateSS, reloadMessages, scheduleFrame, tasks, loadTimeline, loadTasks, fetchTraces, setQueued, drafts]);
 
   // watchTask opens the Inspector's live view of a task: snapshot the child
   // session's transcript + traces, then the router streams the live tail in.
   // unwatchTask drops everything.
+  const viewRead = useRef(0);
   const watchTask = useCallback((sid: string, taskId: string, childSessionId: string) => {
-    tasks.watch(sid, taskId, childSessionId);
-    updateSS(sid, s => ({ ...s, taskView: { taskId, childSessionId, messages: [], streaming: '', reasoning: '', traceRuns: {}, loaded: false } }));
-    Promise.all([
-      // fetchTimeline, not raw messages: its pending-approval merge is what
-      // puts a paused task's card in the view.
+    const read = ++viewRead.current;
+    const current = tasks.watching();
+    if (current?.sid !== sid || current.taskId !== taskId || current.childSessionId !== childSessionId) {
+      tasks.watch(sid, taskId, childSessionId);
+      updateSS(sid, s => ({ ...s, taskView: { taskId, childSessionId, messages: [], streaming: '', reasoning: '', traceRuns: {}, loaded: false } }));
+    }
+    const watch = tasks.watching();
+    Promise.allSettled([
+      // fetchTimeline merges a paused task's pending approval into its turn.
       fetchTimeline(childSessionId),
-      (api.sessions.traces(childSessionId, { summary: true }) as Promise<TraceRow[] | null>).catch(() => [] as TraceRow[]),
-    ]).then(([{ timeline }, traceRows]) => {
-      if (tasks.watching()?.taskId !== taskId) return; // switched away meanwhile
-      // One group per attempt, like the chat's load.
-      const traceRuns = groupTraceRows(traceRows);
+      api.sessions.traces(childSessionId, { summary: true }) as Promise<TraceRow[] | null>,
+    ]).then(([transcript, traces]) => {
+      if (read !== viewRead.current || tasks.watching() !== watch) return;
       updateSS(sid, s => {
-        if (!s.taskView || s.taskView.taskId !== taskId) return s;
-        // Live spans that raced the fetch win; a live-only run keeps its group.
-        for (const [rid, liveEvents] of Object.entries(s.taskView.traceRuns)) {
-          traceRuns[rid] = liveEvents.reduce(upsertSpan, traceRuns[rid] || []);
-        }
-        // Snapshot wins: the child rows share the live turn's runId, so
-        // mergeLiveTail would drop the in-flight turn; terminal events refetch
-        // (refetchTaskView), closing the gap.
-        return { ...s, taskView: { ...s.taskView, messages: timeline, traceRuns, loaded: true } };
+        const view = s.taskView;
+        if (!view || view.taskId !== taskId) return s;
+        const traceRuns = traces.status === 'fulfilled' ? refreshTraces(view.traceRuns, groupTraceRows(traces.value)) : view.traceRuns;
+        return { ...s, taskView: { ...view, traceRuns, loaded: true,
+          messages: transcript.status === 'fulfilled' ? transcript.value.timeline : view.messages,
+          transcriptError: transcript.status === 'rejected' ? transcript.reason?.message || 'request failed' : undefined,
+          tracesError: traces.status === 'rejected' ? traces.reason?.message || 'request failed' : undefined,
+        } };
       });
-    }).catch(() => {
-      updateSS(sid, s => (s.taskView && s.taskView.taskId === taskId ? { ...s, taskView: { ...s.taskView, loaded: true } } : s));
     });
   }, [updateSS, fetchTimeline, tasks]);
 

@@ -169,7 +169,8 @@ export function MermaidBlock({ source }: { source: string }) {
       <div className="code-block-actions">
         {svg && !failed && (
           <button
-            className="btn-octicon btn-toggle-mermaid"
+            type="button"
+            className="btn-octicon tooltipped tooltipped-nw"
             aria-label={mode === 'svg' ? 'Show code' : 'Show diagram'}
             onClick={() => setMode(m => m === 'svg' ? 'code' : 'svg')}
           >
@@ -177,8 +178,9 @@ export function MermaidBlock({ source }: { source: string }) {
           </button>
         )}
         <button
-          className={'btn-octicon btn-copy-react' + (copied ? ' copied' : '')}
-          aria-label={copied ? 'Copied!' : 'Copy'}
+          type="button"
+          className={'btn-octicon tooltipped tooltipped-nw' + (copied ? ' copied' : '')}
+          aria-label={copied ? 'Copied!' : 'Copy code'}
           onClick={handleCopy}
         >
           {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}

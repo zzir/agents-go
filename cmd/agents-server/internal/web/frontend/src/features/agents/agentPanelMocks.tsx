@@ -5,6 +5,8 @@ import type { ComponentProps, ReactNode } from 'react';
 // selection and menu events for tests that exercise the real settings panels.
 vi.mock('@primer/react', () => {
   const Box = ({ children, className }: { children?: ReactNode; className?: string }) => <div className={className}>{children}</div>;
+  const Control = ({ children, className, disabled }: ComponentProps<'fieldset'>) =>
+    <fieldset className={className} disabled={disabled}>{children}</fieldset>;
   const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>;
   const Input = ({ ref, name, type, value, onChange, onBlur, onFocus, onClick, onKeyDown, list, placeholder,
@@ -14,14 +16,15 @@ vi.mock('@primer/react', () => {
       onFocus={onFocus} onClick={onClick} onKeyDown={onKeyDown} placeholder={placeholder}
       role={role} aria-label={label} aria-expanded={expanded} aria-activedescendant={active} />{trailingAction}</>;
   const List = ({ id, role, children }: ComponentProps<'div'>) => <div id={id} role={role}>{children}</div>;
-  const Item = ({ id, role, children, onSelect }: { id?: string; role?: string; children: ReactNode; onSelect: () => void }) =>
+  const Item = ({ id, role = 'menuitem', children, onSelect }: { id?: string; role?: string; children: ReactNode; onSelect: () => void }) =>
     <button type="button" id={id} role={role} onClick={onSelect}>{children}</button>;
   return {
     Stack: Box, Link: Button, Button, IconButton: Button, Label: Box, Flash: Box, Tooltip: Box,
     useConfirm: () => async () => true,
-    ActionList: Object.assign(List, { Item, Description: Box }), ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box }),
-    PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, Description: Box, Actions: Box }),
-    FormControl: Object.assign(Box, { Label: Box, Caption: Box, Validation: Box }),
+    ActionList: Object.assign(List, { Item, Description: Box }),
+    ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
+    PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, Description: Box, Actions: Box }),
+    FormControl: Object.assign(Control, { Label: Box, Caption: Box, Validation: Box }),
     TextInput: Object.assign(Input, { Action: Button }), TextInputWithTokens: Input,
     Textarea: ({ value, onChange, placeholder }: ComponentProps<'textarea'>) =>
       <textarea value={value} onChange={onChange} placeholder={placeholder} />,
@@ -34,7 +37,42 @@ vi.mock('@primer/react', () => {
       <button type="button" role="switch" aria-checked={checked} onClick={onClick} disabled={disabled} />,
   };
 });
-vi.mock('@primer/react/experimental', () => ({ Blankslate: Object.assign(() => null, { Description: () => null }) }));
+vi.mock('@primer/react/experimental', () => {
+  type Row = { id?: string };
+  type Rows = {
+    'aria-labelledby': string;
+    data: Row[];
+    getRowId?: (row: Row) => string;
+    columns: { header: string; rowHeader?: boolean; renderCell: (row: Row) => ReactNode }[];
+  };
+  return {
+    Blankslate: Object.assign(() => null, { Description: () => null }),
+    Table: { Container: 'div', Skeleton: () => null },
+    DataTable: ({ data, columns, getRowId, 'aria-labelledby': label }: Rows) => (
+      <table aria-labelledby={label}>
+        <thead><tr>{columns.map(c => <th key={c.header} scope="col">{c.header}</th>)}</tr></thead>
+        <tbody>{data.map(row => (
+          <tr key={getRowId ? getRowId(row) : row.id}>{columns.map(c => {
+            const value = c.renderCell(row);
+            return c.rowHeader ? <th key={c.header} scope="row">{value}</th> : <td key={c.header}>{value}</td>;
+          })}</tr>
+        ))}</tbody>
+      </table>
+    ),
+  };
+});
 vi.mock('@/features/agents/AvatarPicker', () => ({ AvatarPicker: () => null }));
 vi.mock('@/components/Loading', () => ({ Loading: () => null }));
 vi.mock('@/components/TransferDialog', () => ({ useTransfer: () => ({ dialog: null }) }));
+
+export function mockPanelWidth() {
+  let measure!: (width: number) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+      measure = width => callback([{ contentRect: { width } }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  return (width: number) => measure(width);
+}

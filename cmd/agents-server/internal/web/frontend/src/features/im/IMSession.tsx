@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ActionList, Button, Dialog, Link, Stack } from '@primer/react';
+import { ActionList, Dialog, IconButton, Link, Stack } from '@primer/react';
 import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, InfoIcon } from '@primer/octicons-react';
+import { InlineMeta } from '@/components/InlineMeta';
+import { StopButton } from '@/components/StopButton';
 import { api, type ApiSchemas } from '@/lib/api';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
@@ -65,12 +67,12 @@ function RunHistory({ history }: { history: IMHistory }) {
                 <ChevronRightIcon />
                 <span className="im-main">
                   <strong>{route(r)}</strong>
-                  <span className="im-caption">
+                  <InlineMeta className="im-caption">
                     {r.created_at && <time dateTime={r.created_at}>{formatTime(r.created_at, 'long')}</time>}
                     {r.image_status && <span><ImageIcon size={12} /> {imageStatus(r.image_status, true)}</span>}
                     {unknown && <span className="im-status-attention">Verify delivery</span>}
                     {failed && <span className="im-error">Delivery failed</span>}
-                  </span>
+                  </InlineMeta>
                 </span>
                 <IMRunStatus status={r.status} />
               </summary>
@@ -92,7 +94,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                 </details>}
                 {r.injections?.map(i => (
                   <details key={i.id}>
-                    <summary>Workbench · {i.initiator} · {i.queue} requested</summary>
+                    <summary><bdi>{i.initiator}</bdi> requested {i.queue} in the workbench</summary>
                     <div className="im-original">{i.original}</div>
                   </details>
                 ))}
@@ -128,7 +130,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
 }) {
   const [expanded, setExpanded] = useState(false);
   const [followup, setFollowup] = useState<ApiSchemas['handler.IMScheduleView']>();
-  if (detached) return <div className="im-banner im-banner-attention">Slack · Read-only history. This connection has been deleted.</div>;
+  if (detached) return <div className="im-banner im-banner-attention">Read-only history. This Slack connection has been deleted.</div>;
   const account = accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
   const thread = history?.conversation;
   const destination = history?.place;
@@ -153,19 +155,22 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
     || account?.status === 'error' || account?.status === 'disabled';
   return (
     <div className={attention ? 'im-banner im-banner-attention' : 'im-banner'}>
-      <div className="im-line">
-        <span className="im-place" title={subtitle}>
-          {agent && <><bdi className="im-place-agent">{agent}</bdi> · </>}
-          <span className="im-place-platform">Slack · </span>
+      <div className="im-line im-source-bar mobile-actions">
+        <InlineMeta className="im-place" title={subtitle}>
+          {agent && <bdi className="im-place-agent">{agent}</bdi>}
+          <span className="im-place-platform">Slack</span>
           <bdi>{place}</bdi>
-          {scheduledOrigin && ' · Scheduled'}
-        </span>
+          {scheduledOrigin && <span className="im-place-scheduled">
+            <ClockIcon size={14} aria-label="Scheduled" />
+            <span>Scheduled</span>
+          </span>}
+        </InlineMeta>
         {account?.status !== 'connected' && <IMStatusLabel status={account?.status} />}
         <div className="im-actions">
-          {onStop && <Button size="small" variant="danger" onClick={onStop}>Stop run</Button>}
+          {onStop && <StopButton label="Stop run" onClick={onStop} />}
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
-            : history && <Button className="im-history-button" size="small" variant="invisible" aria-haspopup="dialog" aria-label="Sources and deliveries"
-              leadingVisual={HistoryIcon} onClick={() => setExpanded(true)}>Sources and deliveries</Button>}
+            : history && <IconButton icon={HistoryIcon} size="small" variant="invisible" aria-haspopup="dialog"
+              aria-label="Sources and deliveries" tooltipDirection="sw" onClick={() => setExpanded(true)} />}
           {canSchedule && <IMMenu name="Slack thread">
             <ActionList.Item onSelect={() => setFollowup({
               account_id: account.id, session_id: thread.session_id, session_gen: thread.session_gen, thread_ts: thread.thread_ts,
@@ -181,10 +186,10 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
           </IMMenu>}
         </div>
       </div>
-      {scheduled ? <div>Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>
-        : task ? <div>Background task. Results go back to the conversation that started it.</div>
-        : derived && <div>Workbench only. This conversation keeps the same Slack permissions and chat memory. {derivedFrom && <DerivedSource id={derivedFrom} />}</div>}
-      <div role="status">
+      {scheduled ? <div className="im-session-note">Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>
+        : task ? <div className="im-session-note">Background task. Results go back to the conversation that started it.</div>
+        : derived && <div className="im-session-note">Workbench only. This conversation keeps the same Slack permissions and chat memory. {derivedFrom && <DerivedSource id={derivedFrom} />}</div>}
+      <div className="im-session-note" role="status">
         {latest && (latest.status === 'running' || latest.status === 'paused') && <div>{route(latest)}</div>}
         {approvalExpires ? <div>Approval expires <time dateTime={approvalExpires}>{formatTime(approvalExpires, 'long')}</time>.</div>
           : awaiting ? <div>Awaiting approval.</div> : expired && <div>Approval expired.</div>}
@@ -198,7 +203,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
       {followup && account && <IMFollowUp initial={followup} account={account} onClose={() => setFollowup(undefined)}
         stale={!canSchedule || account.id !== followup.account_id || thread?.session_gen !== followup.session_gen || thread?.session_id !== followup.session_id} />}
       {expanded && history && !error && (
-        <Dialog title="Sources and deliveries" subtitle={subtitle}
+        <Dialog className="mobile-actions" title="Sources and deliveries" subtitle={subtitle}
           width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>
           <RunHistory history={history} />
         </Dialog>

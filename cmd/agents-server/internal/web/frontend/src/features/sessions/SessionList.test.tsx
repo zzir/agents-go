@@ -97,13 +97,28 @@ async function mount(props: Partial<Parameters<typeof SessionList>[0]> = {}) {
   document.body.appendChild(host);
   const root = createRoot(host);
   const render = (next: typeof props = {}) => act(async () => {
-    root.render(<SessionList activeId={null} onSelect={noop} onNew={noop} onOpenHub={noop} {...props} {...next} />);
+    root.render(<SessionList activeId={null} onSelect={noop} onNew={noop} {...props} {...next} />);
   });
   await render();
   return { host, render, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 describe('SessionList', () => {
+  it('adds Workflows between Search and New only for the mobile drawer', async () => {
+    rows.value = [];
+    const onOpenHub = vi.fn();
+    const { host, render, unmount } = await mount();
+    const labels = () => Array.from(host.querySelectorAll('.sidebar-actions button[aria-label]'), el => el.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Search', 'New']);
+    await render({ onOpenHub });
+    expect(labels()).toEqual(['Search', 'Workflows', 'New']);
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Workflows"]')!.click());
+    expect(onOpenHub).toHaveBeenCalledOnce();
+    await render();
+    expect(labels()).toEqual(['Search', 'New']);
+    unmount();
+  });
+
   it('calls an empty list what it is', async () => {
     rows.value = [];
     const { host, unmount } = await mount();

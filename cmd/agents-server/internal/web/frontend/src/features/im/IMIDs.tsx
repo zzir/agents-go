@@ -20,7 +20,7 @@ export function IMIDs({ id, value, onChange, label, placeholder }: {
   const commit = (text: string) => update(slackIDs([...ids, text].join(' ')));
   return (
     <TextInputWithTokens
-      block id={id} aria-label={label} aria-describedby={id && id + '-caption'} autoComplete="off" spellCheck={false}
+      block size="large" id={id} aria-label={label} aria-describedby={id && id + '-caption'} autoComplete="off" spellCheck={false}
       placeholder={ids.length ? undefined : placeholder}
       tokens={ids.map(text => ({ id: text, text }))}
       onTokenRemove={id => update(ids.filter(text => text !== id), draft)}

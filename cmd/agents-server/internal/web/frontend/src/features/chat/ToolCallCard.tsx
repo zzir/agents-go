@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Label } from '@primer/react';
+import { Button, IconButton, Label } from '@primer/react';
 import { StatusLabel } from '@/lib/status';
 import { ToolsIcon, StackIcon, SyncIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
@@ -134,7 +134,7 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
         if (typeof p.path === 'string' && p.path) {
           return { text: toolName === 'memory_move' && typeof p.to === 'string' ? p.path + ' → ' + p.to : p.path, mono: true };
         }
-        return typeof p.key === 'string' && p.key ? { text: (typeof p.scope === 'string' && p.scope ? p.scope + ' · ' : '') + p.key, mono: true } : null;
+        return typeof p.key === 'string' && p.key ? { text: (typeof p.scope === 'string' && p.scope ? p.scope + '/' : '') + p.key, mono: true } : null;
       case 'memory_search':
         return typeof p.query === 'string' && p.query ? { text: p.query, mono: false } : null;
       case 'multi_tool_use.parallel': {
@@ -327,24 +327,22 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       {/* Only on a card whose task is FAILED: a retry needs something to
           resume, and the badge above is the card's own word on that. */}
       {task?.status === 'failed' && taskRetryable && inspectTaskId && onRetryTask && (
-        <button
-          className="ToolCallCard-inspect"
-          title="Retry task"
+        <IconButton
+          icon={SyncIcon}
+          variant="invisible"
+          size="small"
           aria-label="Retry task"
           onClick={e => { e.stopPropagation(); onRetryTask(inspectTaskId); }}
-        >
-          <SyncIcon size={14} />
-        </button>
+        />
       )}
       {inspectTaskId && onInspectTask && (
-        <button
-          className="ToolCallCard-inspect"
-          title="Inspect task"
+        <IconButton
+          icon={StackIcon}
+          variant="invisible"
+          size="small"
           aria-label="Inspect task"
           onClick={e => { e.stopPropagation(); onInspectTask(inspectTaskId); }}
-        >
-          <StackIcon size={14} />
-        </button>
+        />
       )}
       {showStatus && <Label variant={statusVariant}>{statusLabel}</Label>}
     </>

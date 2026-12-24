@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Primer's pieces as plain elements: the switch is a checkbox the test clicks.
+// Keep native checkbox behavior in the editor.
 vi.mock('@primer/react', () => ({
   Button: ({ children, onClick, disabled }: { children?: ReactNode; onClick?: () => void; disabled?: boolean }) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>,
   TextInput: (p: Record<string, unknown>) => <input {...(p as object)} />,
@@ -14,10 +14,10 @@ vi.mock('@primer/react', () => ({
     { Option: ({ children, ...p }: { children?: ReactNode }) => <option {...(p as object)}>{children}</option> },
   ),
   Stack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  ToggleSwitch: ({ checked, onClick, 'aria-labelledby': by }: { checked?: boolean; onClick?: () => void; 'aria-labelledby'?: string }) => <input type="checkbox" checked={!!checked} onChange={() => {}} onClick={onClick} aria-labelledby={by} />,
+  Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
+  FormControl: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Label: 'label', Caption: 'span' }),
   useConfirm: () => async () => false,
 }));
-vi.mock('@primer/octicons-react', () => new Proxy({}, { get: () => () => null }));
 // The field wrappers (lib/form) render as plain boxes.
 vi.mock('@/lib/form', () => ({
   fc: (_label: string, control: ReactNode, caption?: ReactNode) => <div>{control}{caption}</div>,
@@ -69,8 +69,6 @@ describe('plan-mode allowance of an MCP server', () => {
     ])).toEqual(['search', 'fetch']);
   });
 
-  // A connected server's tools are listed as switches; a switch names the
-  // tool in the save, and the button takes the server's hints wholesale.
   it('lists a connected server\'s tools, saves the picked ones', async () => {
     toolsOf.value = [
       { name: 'd__search', original_name: 'search', read_only_hint: true, description: 'find' },
@@ -84,17 +82,18 @@ describe('plan-mode allowance of an MCP server', () => {
       root.render(<McpForm initial={{ id: 'm1', name: 'docs', enabled: true, status: 'connected', config: { endpoint: 'http://x' } }} onSave={onSave} />);
     });
     await act(async () => {});
-    const labels = [...host.querySelectorAll('.toggle-row-title')].map(e => e.textContent);
-    expect(labels).toContain('search');
-    expect(labels).toContain('write');
-    const switchFor = (name: string) => {
-      const title = [...host.querySelectorAll('.toggle-row-title')].find(e => e.textContent === name)!;
-      return title.closest('.toggle-row')!.querySelector('input[type=checkbox]') as HTMLInputElement;
-    };
-    await act(async () => { switchFor('write').click(); });
+    const checkbox = (name: string) => [...host.querySelectorAll('label')].find(e => e.textContent === name)!
+      .parentElement!.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    expect(checkbox('search').checked).toBe(false);
+    await act(async () => { checkbox('write').click(); });
+    await act(async () => { checkbox('Enabled').click(); });
+    await act(async () => { checkbox('Use structured content').click(); });
+    expect(onSave).not.toHaveBeenCalled();
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0].config.read_only_tools).toEqual(['write']);
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      enabled: false, config: { read_only_tools: ['write'], use_structured_content: true },
+    });
     // The hints, adopted on purpose.
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Select the ones'))!.click(); });
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });

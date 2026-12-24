@@ -82,6 +82,8 @@
 }
 .terminal-tab-name {
   max-width: 160px;
+}
+.terminal-tab-name > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }

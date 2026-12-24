@@ -6,21 +6,22 @@ message with `input_image` parts was always valid SDK input; what the server
 adds is storage, upload, and the resolution of stored references at the model
 boundary ([workbench invariants 56–58](../explanation/workbench-invariants.md)).
 
-Two switches gate it, both off by default:
+Image input requires two settings. Both start disabled.
 
-1. Under **Settings → Administration → Site settings → Image uploads**,
+1. Under **Settings → Administration → Server settings → Image uploads**,
    configure an S3-compatible bucket for image storage. Without it the upload
    endpoint answers 503 and the composer shows no image affordances.
-2. In the agent editor, enable **Tools & access → Accept image input**
-   for a model that supports vision. A run carrying images on an agent
-   without it fails its pre-flight with a config error.
+2. In the agent editor, check **Tools & access → Accept image input**
+   for a model that supports vision and save the agent. A run carrying images
+   without this option fails its pre-flight with a config error.
 
 ## Configuring the bucket
 
 The bucket must allow **anonymous public reads** — the URLs are stable and
 unsigned by design, so anyone holding a link can read the image
 ([decisions §5.42](../explanation/decisions.md#542-image-attachments-live-in-an-s3-bucket-as-stable-public-urls)).
-**Save** checks the bucket end to end before storing a non-empty configuration
+**Save** applies **Path-style addressing** together with the other bucket fields.
+It checks the bucket end to end before storing a non-empty configuration
 and identifies the stage that failed. Open the arrow next to **Save** to
 **Test** without saving or **Clear** the configuration after confirmation
 ([invariant 58](../explanation/workbench-invariants.md)).
@@ -46,11 +47,19 @@ server's rows, not the bucket, are the source of truth for what is alive.
 
 ## Using it
 
-With both switches on, png or jpeg images pasted into the composer or picked
+With both settings enabled, PNG or JPEG images pasted into the composer or picked
 through **+ → Image…** queue on a thumbnail strip (up to 8 per message,
-10 MiB each; GIFs are refused — providers read one frame at best). With a
-switch off the menu item is disabled and names the missing switch. There is
-no drag-and-drop.
+10 MiB each; GIFs are refused — providers read one frame at best). If a setting
+is missing, the menu item explains what to enable. There is
+no drag-and-drop. A failed upload shows the filename with separate
+**Retry upload** and **Remove image** buttons. Retry before sending if
+the agent needs that image. Only successfully uploaded images go with
+the message.
+
+Select a thumbnail in the transcript or focus it and press Enter to
+enlarge it. Escape returns focus to the thumbnail. An image-only message
+has no text to copy.
+
 Images are downscaled in the browser to 1568px on the longest side before
 uploading; the original file is discarded — the workbench stores what the
 model sees.

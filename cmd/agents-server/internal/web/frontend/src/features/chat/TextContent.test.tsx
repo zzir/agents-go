@@ -3,10 +3,44 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { slackText } from '@/lib/imText';
+import markdownCss from '@/theme/markdown.css?raw';
 import { StreamingMarkdown } from './StreamingMarkdown';
 import { TextContent } from './TextContent';
 
 vi.mock('./MermaidBlock', () => ({ MermaidBlock: () => null }));
+
+it('keeps Copy outside the scrolling code and exposes the original source only after streaming', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = markdownCss;
+  const el = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(el);
+  const source = 'printf "%s" "@U1 <a> & b" ' + 'long'.repeat(50);
+  const content = '```sh\n' + source + '\n```';
+  const display = slackText(new Map([['U1', 'Analyst']]), {}).plain;
+  try {
+    await act(async () => root.render(<StreamingMarkdown text={content} />));
+    expect(getComputedStyle(el.querySelector('.btn-copy')!).display).toBe('none');
+    await act(async () => root.render(<TextContent content={content} displayText={display} />));
+    const copy = el.querySelector<HTMLButtonElement>('button[aria-label="Copy code"]')!;
+    const code = el.querySelector('pre')!;
+    expect(copy.dataset.code).toBe(source);
+    expect(code.textContent).toBe(source);
+    expect(copy.parentElement).toBe(code.parentElement);
+    expect(getComputedStyle(code.parentElement!).display).toBe('grid');
+    expect(getComputedStyle(code).overflowX).toBe('auto');
+    expect(getComputedStyle(code).gridColumn).toBe('1');
+    expect(getComputedStyle(copy).gridArea).toBe('1 / 2');
+    copy.focus();
+    expect(document.activeElement).toBe(copy);
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    act(() => root.unmount());
+    el.remove();
+    style.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each(['settled', 'streaming'])('preserves a selection in a %s IM reply when names refresh', async mode => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

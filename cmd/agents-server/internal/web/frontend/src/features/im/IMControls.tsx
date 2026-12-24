@@ -1,17 +1,6 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, CounterLabel, Flash, IconButton, Label, PageHeader, Select } from '@primer/react';
+import type { ReactNode } from 'react';
+import { ActionList, ActionMenu, Button, CounterLabel, IconButton, Label, PageHeader, Select } from '@primer/react';
 import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon } from '@primer/octicons-react';
-import { FormActions } from '@/components/FormActions';
-
-export function IMSaveBar({ error, ...actions }: ComponentProps<typeof FormActions> & { error: string }) {
-  return (
-    <div className="hub-save-bar">
-      {error && <Flash variant="danger" role="alert">{error}</Flash>}
-      <FormActions {...actions} />
-      <span className="im-caption">Changes apply on save.</span>
-    </div>
-  );
-}
 
 export function IMMenu({ name, disabled, children }: { name: string; disabled?: boolean; children: ReactNode }) {
   return (

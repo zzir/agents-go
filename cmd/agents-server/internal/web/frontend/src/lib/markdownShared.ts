@@ -80,9 +80,10 @@ export function createMarked(hooks: RenderHooks): Marked {
         const collapsed = lineCount > CODE_COLLAPSE_LINES;
         const wrapCls = 'code-block-wrapper' + (collapsed ? ' code-collapsed' : '');
         const expandBtn = collapsed
-          ? `<button class="btn-code-expand">Show all ${lineCount} lines</button>`
+          ? `<button type="button" class="btn-code-expand">Show all ${lineCount} lines</button>`
           : '';
-        return `<div class="${wrapCls}"><button class="btn-octicon btn-copy" data-code="${escaped}" aria-label="Copy">${COPY_ICON}</button><pre class="hljs-code-block"><code class="hljs">${highlighted}</code></pre>${expandBtn}</div>`;
+        const copyBtn = `<button type="button" class="btn-octicon btn-copy tooltipped tooltipped-nw" data-code="${escaped}" aria-label="Copy code">${COPY_ICON}</button>`;
+        return `<div class="${wrapCls}">${copyBtn}<pre class="hljs-code-block"><code class="hljs">${highlighted}</code></pre>${expandBtn}</div>`;
       },
       codespan({ text }: { text: string }) {
         return `<code class="inline-code">${text}</code>`;

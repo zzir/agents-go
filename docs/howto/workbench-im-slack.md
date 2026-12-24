@@ -8,9 +8,11 @@ request deletion.
 
 ## Install the Slack app
 
-Open **IM** with the robot button beside your account at the foot of the
-sidebar, or in the top bar on a phone. Its badge counts disconnected agents,
-pending approvals and deliveries to verify, even when the list shows only Chat.
+Open **IM** using the two speech bubbles to the right of **Workflows** at
+the bottom of the desktop sidebar. On the collapsed rail, **IM** sits
+below **Workflows**. On a phone, look in the top bar. The badge counts
+disconnected agents, pending approvals and deliveries to verify, even
+when the list shows only Chat.
 
 1. Open **IM → Agents → New agent**. Enter a name (up to 35 characters) and a
    description (up to 300). Select any required file options before choosing
@@ -27,7 +29,17 @@ pending approvals and deliveries to verify, even when the list shows only Chat.
    Keep both tokens out of messages, logs and manifests.
 4. Invite the bot to each internal channel you want to use. Start with a
    private test channel and one listed member. Leave **Enable connection**
-   off to save a draft.
+   unchecked and choose **Create IM agent** to save a draft.
+
+Search **Agents** by name and select the Slack agent to edit it. The
+**Agents** and **Scheduled** lists switch from tables to compact rows as
+the pane narrows. You can [bookmark either tab](../tutorial/workbench.md#bookmark-a-view).
+If IM connections fail to load, choose **Retry** on the current tab.
+A failed refresh keeps the last loaded data and any open draft.
+
+Checkboxes in the editor take effect when you create the item or choose
+**Save changes**. **Cancel** and the button back to the list
+ask before discarding changes.
 
 [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
 uses outbound HTTPS and WebSocket connections. Allow them through your
@@ -65,11 +77,11 @@ them again from their original threads after the connection is ready.
 
 ## Send a long answer as a file
 
-Under **Slack connection**, turn on **Send long replies as files** for
-the intended bot. Include `files:write` in its Bot Token Scopes and
+Under **Slack connection**, select **Send long replies as files** for
+the intended bot and save. Include `files:write` in its Bot Token Scopes and
 [reinstall the app](https://docs.slack.dev/app-management/distribution/)
-to grant the new scope. Reconnect and check the permission label. A local
-toggle does not revoke an installed Slack grant.
+to grant the new scope. Reconnect and check the permission label. Clearing
+the checkbox leaves the installed Slack grant in place.
 
 An ordinary DM or channel mention still receives up to four messages.
 If splitting would cut off the answer, the bot can share the **entire**
@@ -90,9 +102,9 @@ share cannot be resent. Use **Abandon** to close it without confirmation.
 1. Choose a primary model with image support. In the agent's **Behavior**
    settings, enable **Accept image input**.
 2. Add `files:read` to the bot's Slack scopes and reinstall it in the
-   intended workspace. Under **Slack connection**, turn on **Read images**.
+   intended workspace. Under **Slack connection**, select **Read images**.
    Check the model, provider and permission label. File uploads and image
-   reading have independent permissions and switches.
+   reading have independent permissions and checkboxes.
 3. Select **Verify the image model on save**. Saving sends a generated
    color test to the primary provider, which may charge for the request.
    The model must correctly identify the colors. After changing the
@@ -145,7 +157,7 @@ who can review requests in this app's conversations. They need access to the
 original conversation. In a DM this list allows only the participant
 to decide in their own thread. Manage permission to ask questions separately under **Who can ask**.
 Paste one or more IDs separated by spaces, commas or newlines. Remove any
-unwanted IDs and select **Save** to apply your changes.
+unwanted IDs and select **Save changes**.
 
 Keep **Interactivity** enabled in the Slack app. Test with a harmless tool
 request that needs approval. The card in the thread offers **Approve** and
@@ -191,7 +203,8 @@ If the notification fails, review the session in the workbench. Check
 Relays require Slack to send an [app mention](https://docs.slack.dev/concepts/agent-design/).
 Plain references, quoted requests, code and DMs do not start a relay.
 The default limit is six handoffs per thread after a human mention.
-Under **Agents → Site-wide IM settings**, set **Slack relay limit** to zero to turn off relays.
+Open **Site-wide IM settings** with the gear beside **Slack agents**.
+Set **Slack relay limit** to zero and choose **Save** to turn off relays.
 Stopping a relay closes the current chain. Only the app handling the stop
 can acknowledge it. A new member mention can start another chain.
 
@@ -216,14 +229,16 @@ can acknowledge it. A new member mention can start another chain.
    scheduled relays** off unless this schedule may ask other apps for help
    without a member initiating the request. Each receiving app also needs
    to allow the sender and enable **Accept scheduled relays**.
-4. Enable the schedule, save and select **… → Run now** to test it. This can
-   post to Slack immediately. If the response is interrupted, use **Retry
-   request** to check the same execution. A fresh **Run now** starts another
-   execution. Manual runs leave the cron clock unchanged.
+4. Select **Enable schedule**, choose **Create schedule** and use
+   **… → Run now** to test it. This can post to Slack immediately.
+   If the response is interrupted, use **Retry request** to check the same
+   execution. A fresh **Run now** starts another execution. Manual runs
+   leave the cron clock unchanged.
 
 In **Scheduled**, search or filter by agent and enabled state. The last run
 shows what happened even if the schedule is now disabled. Select a schedule
 name to open **Run history**. Its status filter applies to the current page.
+On a narrow pane, use the envelope icon for **Deliveries** on routine runs.
 Use **Back to schedules** to return to your place in the list. Before the
 first post, the connection owner can open **Scheduled approvals → Review**
 from either IM tab. The first confirmed fragment starts a Slack thread and
@@ -242,11 +257,12 @@ Unpublished conversations expire seven days after resolution.
 Editing or disabling a schedule cancels queued starts. Work already running
 keeps its original destination. After downtime, the clock makes up at most
 one missed tick per enabled schedule. To stop proactive posting site-wide,
-open **Scheduled → Site-wide pause settings** (the gear) and turn on
-**Pause proactive Slack messages**. This requests a stop for active
-proactive runs and their tasks, closing associated approvals. New ticks
-are skipped and unsent work stays withheld after the pause ends. Check **Run history** for
-messages that were already in flight. Members can still ask questions.
+open **Site-wide pause settings** with the gear beside **Scheduled messages**.
+The **Pause proactive Slack messages** switch applies immediately. Turning
+it on requests a stop for active proactive runs and their tasks, closing
+associated approvals. New ticks are skipped and unsent work stays withheld
+after the pause ends. Check **Run history** for messages that were already
+in flight. Members can still ask questions.
 
 ## Follow up once in an existing thread
 
@@ -255,7 +271,9 @@ choose **… → Schedule follow-up** beside **Sources and deliveries**. Review
 the destination, choose a time and time zone, and describe what to check.
 Schedule a future minute within 30 days. If daylight saving time repeats
 that minute, choose the UTC offset. The agent checks the conversation again
-at run time. Only the original thread can receive the result.
+at run time. Only the original thread can receive the result. Closing an
+edited follow-up with **Cancel**, the close button or Escape asks before
+discarding the draft. Cancel the prompt to continue editing.
 
 Find **Once** entries under **Scheduled**. Until the agent starts, you can
 edit or cancel a check. For a queued check, choose **… → Reschedule follow-up**.
@@ -312,10 +330,20 @@ copies the displayed question without earlier messages. Select the question
 in **Traces** and expand a model call to see the original **Request**,
 including any Slack context.
 
-Open **Sources and deliveries** to see where each run started and where its
-reply went. Expand a run for its original request, workbench guidance and
-Slack receipts. In **IM → Agents → Deliveries**, select a row to see its
-timestamps and copy full IDs. The conversation icon opens the matching chat.
+The source row below the conversation title stays in place while history
+loads. In narrow conversations a clock marks a scheduled source. Each
+message groups its author, origin and time above the text when available.
+Delivery warnings and approval deadlines appear below the source row. During
+an active scheduled run, the square stop icon (**Stop run**) cancels it.
+If the history request fails, choose **Retry delivery history** in the row.
+
+Select the history icon (**Sources and deliveries**) to see where each run
+started and where its reply went. Expand a run for its original request,
+workbench guidance and Slack receipts. In **IM → Agents**, choose
+**… → Deliveries** on the agent.
+When receipts need attention, use **Verify** directly on the row. Expand a
+delivery to see its timestamps and copy full IDs. The conversation icon
+opens the matching chat.
 
 If a finished run still shows as running in **IM**, check the server log
 for `IM outcome pending recovery` and the run ID. Restore database access

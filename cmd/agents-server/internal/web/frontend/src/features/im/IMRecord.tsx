@@ -2,12 +2,14 @@ import type { ReactNode } from 'react';
 import { Button, IconButton, RelativeTime } from '@primer/react';
 import { CommentDiscussionIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
+import { InlineMeta } from '@/components/InlineMeta';
 import { IMRunStatus } from './IMRunStatus';
 
 export function IMRecord({ title, caption, status, timestamp, onOpen, review, actions, notice, children }: {
   title: ReactNode; caption: ReactNode; status?: string; timestamp?: string; onOpen?: () => void;
   review?: boolean; actions?: ReactNode; notice?: ReactNode; children: ReactNode;
 }) {
+  const attention = review || (actions && (status === 'unknown' || status === 'failed'));
   return (
     <div className="Box-row im-account im-record">
       <div className="im-record-row">
@@ -17,15 +19,15 @@ export function IMRecord({ title, caption, status, timestamp, onOpen, review, ac
               <strong>{title}</strong>
               <IMRunStatus status={status} />
             </span>
-            <span className="im-caption">
+            <InlineMeta className="im-caption">
               {caption}
               {timestamp && <RelativeTime datetime={timestamp} />}
-            </span>
+            </InlineMeta>
           </span>
         }>
           {children}
         </Disclosure>
-        {(onOpen || actions) && <div className="im-actions">
+        {(onOpen || actions) && <div className={attention ? 'im-actions im-record-attention' : 'im-actions'}>
           {actions}
           {onOpen && (review
             ? <Button size="small" variant="primary" onClick={onOpen}>Review approval</Button>

@@ -3,6 +3,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { diffLines } from '@/lib/diff';
 import { DiffLines } from '@/components/DiffLines';
+import { InlineMeta } from '@/components/InlineMeta';
 import { EdgeGraph, type Workflow } from '@/features/workflows/graph';
 import { canonicalWorkflowText, specFromStored, specSteps, stepFlags, type WorkflowSpec } from '@/lib/workflowArgs';
 
@@ -30,7 +31,7 @@ export function WorkflowSpecBody({ spec, pending }: { spec: WorkflowSpec; pendin
         ))}
       </ol>
       {spec.steps.length > 0 && <EdgeGraph steps={specSteps(spec)} always />}
-      {bounds.length > 0 && <div className="ToolCallCard-wf-budget">Budget per run: {bounds.join(' · ')}</div>}
+      {bounds.length > 0 && <InlineMeta as="div" className="ToolCallCard-wf-budget"><span>Budget per run</span>{bounds}</InlineMeta>}
     </div>
   );
 }
@@ -64,7 +65,7 @@ function WorkflowSaveReview({ spec }: { spec: WorkflowSpec }) {
     <div className="ToolCallCard-wf-review">
       <div className="ToolCallCard-wf-review-head">
         <Label variant="attention" size="small">replaces {existing.name}</Label>
-        <span>{from === spec.steps.length ? `${from} steps` : `${from} → ${spec.steps.length} steps`}{changed ? '' : ' · no change'}</span>
+        <span>{from === spec.steps.length ? `${from} steps` : `${from} → ${spec.steps.length} steps`}{!changed && ' (no change)'}</span>
       </div>
       {changed && (
         <div className="ToolCallCard-wf-diff"><DiffLines lines={diff} /></div>

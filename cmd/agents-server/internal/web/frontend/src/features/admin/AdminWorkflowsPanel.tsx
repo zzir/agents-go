@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { useApi } from '@/lib/hooks';
 import { AdminListPage } from '@/features/admin/AdminListPage';
+import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { useOwnerLabels } from '@/lib/owners';
 import { scopeFlipPrompt } from '@/lib/scopeFlipPrompt';
@@ -74,12 +75,17 @@ export function AdminWorkflowsPanel() {
     <AdminListPage
       titleId="admin-workflows-title"
       title="Workflows"
-      description="Every member's workflow definitions. Publishing shares one with the team; steps are re-validated on a transfer."
+      description="Publish workflows for the team or transfer ownership."
       what="workflows"
       rows={rows}
       error={error}
       onRetry={reload}
       columns={columns}
+      compact={r => <InlineMeta>
+        <bdi>{ownerLabel(labelFor, r.owner_id)}</bdi>
+        {r.scope === 'global' ? 'Global' : 'Private'}
+        {r.detail}
+      </InlineMeta>}
       match={(r, q) => `${r.name} ${ownerLabel(labelFor, r.owner_id)} ${r.detail}`.toLowerCase().includes(q)}
       empty={{ icon: GearIcon, heading: 'No workflows', text: 'Rows list here as members create them.' }}
     >

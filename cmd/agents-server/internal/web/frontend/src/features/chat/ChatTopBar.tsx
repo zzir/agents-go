@@ -132,12 +132,13 @@ export function ChatTopBar({
           </ActionMenu>
         )}
       </div>
-      <div className="chat-topbar-actions">
+      <div className="chat-topbar-actions mobile-actions">
         <IconButton
           icon={StackIcon}
           variant="invisible"
           size="small"
           aria-label="Tasks"
+          data-lens-trigger="tasks"
           // Same gate as the other lenses: an empty session opens to its
           // empty state, not a greyed-out button.
           disabled={!sessionId}
@@ -148,6 +149,7 @@ export function ChatTopBar({
           variant="invisible"
           size="small"
           aria-label="Traces"
+          data-lens-trigger="trace"
           // Not gated on spans in memory: they load when this panel first
           // opens, so a count gate would lock the door that loads them.
           disabled={!sessionId}
@@ -158,6 +160,7 @@ export function ChatTopBar({
           variant="invisible"
           size="small"
           aria-label="Context"
+          data-lens-trigger="context"
           disabled={!sessionId}
           onClick={() => onPanelChange(panel?.kind === 'context' ? null : { kind: 'context' })}
         />

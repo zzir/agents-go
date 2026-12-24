@@ -13,6 +13,9 @@ vi.mock('@primer/react', () => ({ useConfirm: () => confirm }));
 
 let root: Root;
 let navigate: ReturnType<typeof useHubNavigation>['navigate'];
+let openWorkflows: () => void;
+let openIM: () => void;
+const onSelect = vi.fn();
 
 function DialogDraft() {
   const { registry } = useUnsavedRegistry('dialog');
@@ -20,8 +23,8 @@ function DialogDraft() {
 }
 
 function Probe({ tab, dirty = true, settings = null, dialog }: { tab: Hub; dirty?: boolean; settings?: string | null; dialog?: boolean }) {
-  const nav = useHubNavigation(tab, settings);
-  navigate = nav.navigate;
+  const nav = useHubNavigation(tab, settings, onSelect);
+  ({ navigate, openWorkflows, openIM } = nav);
   return <UnsavedContext value={nav.registry}>
     {dialog && <DialogDraft />}
     <div hidden><UnsavedForm dirty={dirty}><input /></UnsavedForm></div>
@@ -32,6 +35,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   root = createRoot(document.createElement('div'));
   confirm.mockReset().mockResolvedValue(false);
+  onSelect.mockClear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -40,6 +44,27 @@ afterEach(() => {
 });
 
 describe('hub navigation', () => {
+  it.each([
+    ['runs', 'definitions'],
+    ['triggers', 'definitions'],
+    ['im/scheduled', 'im'],
+  ] as const)('returns from %s to the first tab on a repeated entry click', (tab, home) => {
+    act(() => root.render(<Probe tab={tab} />));
+    act(() => home === 'im' ? openIM() : openWorkflows());
+    expect(onSelect).toHaveBeenCalledWith(home);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('checks dialog drafts before returning to the first tab', async () => {
+    act(() => root.render(<Probe tab="triggers" dialog />));
+    await act(async () => openWorkflows());
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    await act(async () => openWorkflows());
+    expect(onSelect).toHaveBeenCalledWith('definitions');
+  });
+
   it.each([
     ['definitions', 'triggers', 'im'],
     ['runs', 'definitions', 'im/scheduled'],
@@ -62,7 +87,7 @@ describe('hub navigation', () => {
 
   it('restores the current view on canceled Back and asks once for a pair of browser events', async () => {
     act(() => root.render(<Probe tab="runs" settings="general" />));
-    history.replaceState(null, '', '#/session/s/task/t');
+    history.replaceState(null, '', '#/session/s/tasks/t');
     const move = vi.fn();
     await act(async () => {
       navigate(null, move);
@@ -72,10 +97,10 @@ describe('hub navigation', () => {
     expect(move).not.toHaveBeenCalled();
     expect(location.hash).toBe('#/workflows/runs?settings=general');
     confirm.mockResolvedValueOnce(true);
-    history.replaceState(null, '', '#/session/s/task/t');
+    history.replaceState(null, '', '#/session/s/tasks/t');
     await act(async () => navigate(null, move));
     expect(move).toHaveBeenCalledOnce();
-    expect(location.hash).toBe('#/session/s/task/t');
+    expect(location.hash).toBe('#/session/s/tasks/t');
   });
 
   it('guards only a portal draft on Back to another tab, retaining page edits', async () => {

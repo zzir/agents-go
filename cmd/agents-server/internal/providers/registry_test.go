@@ -30,6 +30,9 @@ func TestProviderRegistryInvariants(t *testing.T) {
 		if d.Build == nil {
 			t.Errorf("%s: nil constructor", d.Type)
 		}
+		if d.RetryIf == nil || d.RetryAfter == nil {
+			t.Errorf("%s: missing retry classifier or delay reader", d.Type)
+		}
 	}
 }
 

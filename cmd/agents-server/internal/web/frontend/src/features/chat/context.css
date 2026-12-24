@@ -1,146 +1,101 @@
-/* Context panel (right panel) — the drawer chrome is the generic .side-panel*
-   in globals.css. Three blocks, numbers and bars with one line of words each:
-   the overview (meter, sparkline, totals), the window's composition as grouped
-   rows, the session memory. */
+/* Context shares the Inspector's inset and adds one gutter for the figures. */
 .ctx-body {
-  padding: var(--base-size-4) var(--base-size-8) var(--base-size-12);
+  padding: 0 var(--base-size-8);
   font-size: var(--base-text-size-xs);
+  overflow-wrap: anywhere;
 }
-.ctx-sec {
-  padding: var(--base-size-12) 0;
-  border-bottom: 1px solid var(--borderColor-muted);
-}
-.ctx-sec:last-child {
-  border-bottom: 0;
-}
+.ctx-sec { padding-block: var(--base-size-12); }
+.ctx-sec:first-child { padding-top: var(--base-size-4); }
+.ctx-sec + .ctx-sec { border-top: 1px solid var(--borderColor-muted); }
 .ctx-mono {
   font-family: var(--fontStack-monospace);
   font-variant-numeric: tabular-nums;
-  font-size: var(--base-text-size-xs);
 }
-.ctx-muted { color: var(--fgColor-muted); }
-
-/* A section's one line of words: the caption, and a figure at the far end. */
-.ctx-cap {
+.ctx-cap, .ctx-line, .ctx-totals {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--base-size-8);
-  margin-bottom: var(--base-size-8);
-  font-weight: var(--base-text-weight-medium);
+  gap: var(--base-size-4) var(--base-size-8);
   color: var(--fgColor-muted);
 }
-.ctx-cap .ctx-mono { font-weight: var(--base-text-weight-normal); }
-
-/* The headline: the last call's input over the window, the model and the
-   compaction control at the far end. */
-.ctx-big {
-  display: flex;
-  align-items: baseline;
-  gap: var(--base-size-6);
-  margin-bottom: var(--base-size-8);
+.ctx-cap { margin-bottom: var(--base-size-8); }
+.ctx-cap h3 {
+  margin: 0 auto 0 0;
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-default);
 }
+.ctx-line {
+  justify-content: space-between;
+  margin-top: var(--base-size-8);
+}
+.ctx-line span.ctx-mono, .ctx-totals { color: var(--fgColor-default); }
 .ctx-num {
   font-size: 20px;
   font-weight: var(--base-text-weight-semibold);
-  letter-spacing: -0.01em;
   line-height: 1.2;
 }
-.ctx-of { color: var(--fgColor-muted); }
-.ctx-big-end {
-  margin-left: auto;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
+.ctx-stats {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--base-size-8);
-  flex-shrink: 0;
+  margin: 0;
 }
-.ctx-compact-btn {
-  white-space: nowrap;
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-small);
-  background: none;
-  padding: 0 var(--base-size-6);
-  font-size: var(--base-text-size-xs);
-  line-height: 18px;
-  color: var(--fgColor-muted);
-  cursor: pointer;
-}
-.ctx-compact-btn:hover:not(:disabled) {
-  color: var(--fgColor-accent);
-  border-color: var(--fgColor-accent);
-}
-.ctx-compact-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+.ctx-stats > div { flex: 1 0 max-content; max-width: 100%; }
+.ctx-stats dt { font-weight: normal; color: var(--fgColor-muted); }
+.ctx-stats dd { margin: 0; font-size: var(--base-text-size-sm); }
 
-/* The meter: fill and track from one ramp. The cached share is the solid
-   part, the fresh remainder lighter behind a surface gap; the fold point is a
-   tick the fill passes under, its figures in the title. */
+/* Only the marker crosses the provider's scale. The fallback meter uses
+   the pass's own token count and threshold when the window is unknown. */
 .ctx-meter {
   position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--bgColor-accent-muted);
+  height: var(--base-size-8);
+  margin-block: var(--base-size-12);
+  background: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-full);
 }
 .ctx-meter-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.ctx-meter-fill, .ctx-sw-fresh {
+  background: color-mix(in srgb, var(--bgColor-accent-emphasis) 48%, var(--bgColor-default));
+}
+.ctx-meter-cached {
+  display: block;
+  height: 100%;
   background: var(--bgColor-accent-emphasis);
 }
-.ctx-meter-fresh {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: var(--bgColor-accent-emphasis);
-  opacity: 0.45;
-  border-radius: 0 4px 4px 0;
-  border-left: 2px solid var(--bgColor-default);
-}
-/* No window declared: the compaction meter is the only scale there is. */
-.ctx-meter-fold { background: var(--bgColor-attention-muted); }
 .ctx-meter-fold .ctx-meter-fill { background: var(--bgColor-attention-emphasis); }
-.ctx-tick {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
+.ctx-tick, .ctx-threshold {
+  display: inline-block;
   width: 2px;
-  margin-left: -1px;
+  height: var(--base-size-12);
   border-radius: 1px;
   background: var(--fgColor-attention);
 }
-
-/* A line of figures under a mark; the last one sits at the far end. */
-.ctx-line {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-12);
-  margin-top: var(--base-size-6);
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fgColor-muted);
-  white-space: nowrap;
+.ctx-tick {
+  position: absolute;
+  top: -2px;
+  margin-left: -1px;
 }
-.ctx-line-end { margin-left: auto; }
 .ctx-sw {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: var(--base-size-8);
+  height: var(--base-size-8);
   border-radius: 2px;
-  background: var(--bgColor-accent-emphasis);
+}
+.ctx-sw:not(.ctx-sw-fresh) { background: var(--bgColor-accent-emphasis); }
+.ctx-sw, .ctx-threshold {
   margin-right: var(--base-size-4);
   vertical-align: -1px;
 }
-.ctx-sw-fresh { opacity: 0.45; }
 
-/* The sparkline: a 2px line over a 10% wash, the latest call an 8px dot with
-   a surface ring. */
 .ctx-spark {
-  width: 100%;
+  position: relative;
   height: 40px;
-  display: block;
   margin-top: var(--base-size-8);
 }
 .ctx-spark-area { fill: var(--fgColor-accent); fill-opacity: 0.1; }
@@ -153,71 +108,108 @@
   vector-effect: non-scaling-stroke;
 }
 .ctx-spark-dot {
-  fill: var(--fgColor-accent);
-  stroke: var(--bgColor-default);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
+  position: absolute;
+  left: 99%; /* The last point at x=396 in the 400-unit viewBox. */
+  transform: translate(-50%, -50%);
+  width: var(--base-size-8);
+  height: var(--base-size-8);
+  background: var(--fgColor-accent);
+  border: var(--borderWidth-thin) solid var(--bgColor-default);
+  border-radius: 50%;
 }
 
-/* Composition rows: label | bar | share, one line each. A group row opens
-   its layers under it, indented and lighter. */
+/* Keep every estimate visible, including on touch screens without tooltips. */
 .ctx-rows {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-2);
 }
 .ctx-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 44px;
+  grid-template-columns: minmax(0, 1fr) 24% 6em 3em;
+  grid-template-areas: "name bar value percent";
   align-items: center;
-  gap: var(--base-size-8);
-  padding: 3px var(--base-size-2);
-  border-radius: var(--borderRadius-small);
+  gap: var(--base-size-4) var(--base-size-8);
+  min-height: var(--base-size-32);
+  padding: var(--base-size-4);
 }
 .ctx-row[hidden] { display: none; }
-.ctx-row:hover { background: var(--bgColor-muted); }
-.ctx-row-group { cursor: pointer; }
+.ctx-row-group {
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  border: none;
+  border-radius: var(--borderRadius-medium);
+  background: none;
+  cursor: pointer;
+}
+.ctx-row-group:hover { background: var(--bgColor-muted); }
+.ctx-body :is(button, pre):focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
 .ctx-row-name {
-  min-width: 0;
+  grid-area: name;
   display: flex;
   align-items: center;
   gap: var(--base-size-4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.ctx-chev {
-  display: inline-flex;
+.ctx-row-name svg { flex: none; color: var(--fgColor-muted); }
+.ctx-row-name bdi { color: var(--fgColor-default); }
+.ctx-row-name .inline-meta-stack {
   color: var(--fgColor-muted);
-  transition: transform var(--base-duration-100) var(--base-easing-ease);
+  text-wrap: pretty;
 }
-.ctx-row-open .ctx-chev { transform: rotate(90deg); }
-.ctx-row-sub { padding-left: 18px; color: var(--fgColor-muted); }
-.ctx-row-name.ctx-memory-layer { white-space: normal; overflow-wrap: anywhere; }
-.ctx-row-sub .ctx-row-fill { opacity: 0.45; }
+.ctx-row-group[aria-expanded="true"] svg { transform: rotate(90deg); }
+.ctx-row-sub { color: var(--fgColor-muted); }
+.ctx-row-sub .ctx-row-name { padding-inline-start: var(--base-size-16); }
+.ctx-row-sub .ctx-row-bar span { opacity: 0.55; }
 .ctx-row-bar {
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
+  grid-area: bar;
+  height: var(--base-size-6);
+  border-radius: var(--borderRadius-full);
   background: var(--bgColor-accent-muted);
-  overflow: hidden;
 }
-.ctx-row-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 3px;
+.ctx-row-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
   background: var(--bgColor-accent-emphasis);
 }
-.ctx-row-pct { text-align: right; }
-
+.ctx-row-value { grid-area: value; text-align: end; color: var(--fgColor-muted); }
+.ctx-row-pct { grid-area: percent; text-align: end; }
 .ctx-mem-text {
   margin: var(--base-size-2) 0 var(--base-size-6);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   font-size: var(--base-text-size-xs);
   max-height: 240px;
   overflow: auto;
+}
+
+@container inspector (width < 400px) {
+  .ctx-body { padding-inline: var(--base-size-4); }
+  .ctx-row {
+    grid-template-columns: minmax(0, 1fr) auto 3em;
+    grid-template-areas: "name value percent" "bar bar bar";
+    padding-block: var(--base-size-6);
+  }
+}
+@container inspector (width < 340px) {
+  .ctx-memory-cap {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 0;
+  }
+  .ctx-memory-cap button { grid-area: 1 / 2 / 3; }
+  .ctx-body .memory-node:has(> span) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .ctx-body .memory-node span { grid-column: 2; }
+}
+@media (max-width: 767px) {
+  .ctx-body :is(.ctx-row-group, .memory-node) { min-height: 44px; }
 }

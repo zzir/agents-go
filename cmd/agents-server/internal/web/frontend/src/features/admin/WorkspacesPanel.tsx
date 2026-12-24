@@ -8,13 +8,13 @@ import { useApi } from '@/lib/hooks';
 import { useOwnerLabels } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 
 type WorkspaceRow = Omit<ApiSchemas['store.Workspace'], 'id'> & { id: string; sandbox: string; rebuildable: boolean };
 
-// The Storage column shows only the docker volume name (empty where the sandbox
-// IS the storage); the full hint still backs the delete confirmation.
+// Shorten Docker hints to their volume name. Other sandboxes supply an instance reference.
 const volumeOf = (hint?: string) => hint?.match(/^docker volume (\S+) on /)?.[1] ?? '';
 
 // Every owner's workspaces joined with the sandbox each runs on.
@@ -62,9 +62,7 @@ export function WorkspacesPanel() {
   const remove = useCallback(async (p: WorkspaceRow) => {
     if (!(await confirm({
       title: `Delete “${p.name}”?`,
-      content: p.storage_hint
-        ? `This DESTROYS its working tree — ${p.storage_hint} — which is in nobody's backup. Refused while sessions are still bound to it.`
-        : 'This DESTROYS its working tree, which is in nobody\'s backup. Refused while sessions are still bound to it.',
+      content: `This permanently deletes the working tree${p.storage_hint ? ` (${p.storage_hint})` : ''}. There is no backup. Deletion is blocked while sessions are linked.`,
       confirmButtonContent: 'Delete',
       confirmButtonType: 'danger',
     }))) return;
@@ -80,7 +78,7 @@ export function WorkspacesPanel() {
     { header: 'Workspace', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 120, renderCell: p => <span className="list-clip" title={p.name}>{p.name}</span> },
     { header: 'Owner', id: 'owner', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: p => <OwnerCell ownerId={p.owner_id} ownerOf={ownerOf} labelFor={labelFor} /> },
     { header: 'Sandbox', id: 'sandbox', width: 'growCollapse', minWidth: 90, maxWidth: 180, renderCell: p => <span className="list-clip" title={p.sandbox}>{p.sandbox}</span> },
-    { header: 'Storage', id: 'storage', width: 'growCollapse', minWidth: 140, renderCell: p => <span className="list-clip" title={p.storage_hint}>{volumeOf(p.storage_hint)}</span> },
+    { header: 'Storage', id: 'storage', width: 'growCollapse', minWidth: 140, renderCell: p => <span className="list-clip" title={p.storage_hint}>{volumeOf(p.storage_hint) || p.storage_hint || '—'}</span> },
     { header: 'Sessions', id: 'sessions', width: 'auto', minWidth: 90, renderCell: p => <span className="list-nowrap">{p.session_count ?? 0}</span> },
     // The list is newest first, so the date it sorts on is on the row.
     { header: 'Created', id: 'created', width: 'auto', minWidth: 130, renderCell: p => <span className="list-nowrap">{p.created_at ? formatTime(p.created_at) : ''}</span> },
@@ -101,12 +99,16 @@ export function WorkspacesPanel() {
     <AdminListPage
       titleId="admin-workspaces-title"
       title="Workspaces"
-      description="Every owner's working trees and where their files live. Deleting a row DESTROYS that storage — the volume or sandbox holding it."
+      description="Deleting a workspace permanently deletes its files and the volume or sandbox that stores them."
       what="workspaces"
       rows={workspaces}
       error={error}
       onRetry={reload}
       columns={columns}
+      compact={p => <InlineMeta mode="dot">
+        <bdi>{ownerLabel(labelFor, p.owner_id)}</bdi>
+        {p.sandbox && <bdi>{p.sandbox}</bdi>}
+      </InlineMeta>}
       match={(p, q) => `${p.name || ''} ${ownerLabel(labelFor, p.owner_id)} ${p.sandbox} ${p.storage_hint || ''}`.toLowerCase().includes(q)}
       empty={{ icon: FileDirectoryIcon, heading: 'No workspaces', text: 'Working trees list here as members create them.' }}
     />

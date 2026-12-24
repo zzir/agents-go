@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/openai/openai-go/v4/packages/param"
@@ -227,16 +228,23 @@ const (
 	ReasoningItemIDOmit
 )
 
-// applyReasoningItemIDPolicy strips reasoning ids under ReasoningItemIDOmit on
-// a copy of each param; openai-go always serializes "id", so it goes out empty.
+// openai-go serializes a required id even when empty. Omit it on the
+// request copy without changing the stored item or its extra fields.
 func applyReasoningItemIDPolicy(items []InputItem, policy ReasoningItemIDPolicy) []InputItem {
 	if policy != ReasoningItemIDOmit {
 		return items
 	}
 	for i := range items {
-		if r := items[i].OfReasoning; r != nil && r.ID != "" {
+		if r := items[i].OfReasoning; r != nil {
+			if _, overridden := r.Overrides(); overridden {
+				continue
+			}
 			cp := *r
 			cp.ID = ""
+			extra := make(map[string]any, len(r.ExtraFields())+1)
+			maps.Copy(extra, r.ExtraFields())
+			extra["id"] = param.Omit
+			cp.SetExtraFields(extra)
 			items[i].OfReasoning = &cp
 		}
 	}

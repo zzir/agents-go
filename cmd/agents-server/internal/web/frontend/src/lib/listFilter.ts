@@ -6,11 +6,13 @@ export interface ListFilter {
   query: string;
 }
 
-// filterRows applies a list's toolbar: the owner filter, then a
-// case-insensitive substring match over the text a row is searched by.
+// Search only the displayed fields, never the entire config.
+export function searchRows<T>(rows: T[], query: string, text: (row: T) => string): T[] {
+  const q = query.trim().toLowerCase();
+  return q ? rows.filter(r => text(r).toLowerCase().includes(q)) : rows;
+}
+
 export function filterRows<T extends ScopedRow>(rows: T[], f: ListFilter, text: (row: T) => string): T[] {
-  const q = f.query.trim().toLowerCase();
-  return rows.filter(r =>
-    (!f.mine || (!!f.meId && r.owner_id === f.meId))
-    && (!q || text(r).toLowerCase().includes(q)));
+  const visible = f.mine ? rows.filter(r => !!f.meId && r.owner_id === f.meId) : rows;
+  return searchRows(visible, f.query, text);
 }

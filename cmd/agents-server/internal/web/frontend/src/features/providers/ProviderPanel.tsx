@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { ActionList, Button, TextInput, Label, Link, Stack } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
+import { DetailList } from '@/components/DetailList';
 import { FormActions } from '@/components/FormActions';
+import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
@@ -10,6 +12,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference }
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
+import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { useApi, useCrud } from '@/lib/hooks';
 import { fc, seg } from '@/lib/form';
@@ -107,7 +110,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
     `Leave blank to use ${meta.defaultBaseURL}.`);
 
   return (
-    <>
+    <SettingsForm draft={form}>
       <Stack gap="normal" className="settings-editor-fields">
         {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)}
           placeholder={`e.g. My ${meta.badge} account`} />)}
@@ -143,10 +146,23 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
           </div>
         )}
       </Stack>
-      <FormActions layout="editor" saveLabel={providerId ? 'Save changes' : 'Create provider'}
+      <FormActions saveLabel={providerId ? 'Save changes' : 'Create provider'}
         saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
-    </>
+    </SettingsForm>
   );
+}
+
+function ProviderDetails({ provider }: { provider: Provider }) {
+  const meta = providerMeta(provider.type ?? '');
+  const chatgpt = provider.auth_mode === 'chatgpt_login';
+  return <DetailList values={{
+    Name: provider.name,
+    Backend: meta.label,
+    Authentication: chatgpt ? 'ChatGPT sign-in' : 'API key',
+    'Sign-in status': chatgpt ? (provider.chatgpt_logged_in ? 'Signed in' : 'Signed out') : null,
+    'API key': !chatgpt && provider.api_key ? SECRET_MASK : null,
+    'Base URL': chatgpt ? null : provider.base_url || meta.defaultBaseURL,
+  }} />;
 }
 
 export function ProviderPanel() {
@@ -225,11 +241,13 @@ export function ProviderPanel() {
       setQuery('');
       if (f.auth_mode === 'chatgpt_login') toast.info('Sign in to ChatGPT to use this provider.');
       else if (!f.api_key || f.api_key === SECRET_MASK) toast.info('Add an API key to use this provider.');
-      else toast.success('Provider saved. Choose Create agent to use it.');
+      else toast.success('Provider saved. Open its actions menu and choose New agent.');
     }
     return ok;
   };
-  const form = adding ? <ProviderForm saving={saving} onSave={saveAndHint} onCancel={cancel} providerTypes={providerTypes} />
+  const readOnly = !!editing && !rowEditable(editing);
+  const form = readOnly && editing ? <ProviderDetails provider={editing} />
+    : adding ? <ProviderForm saving={saving} onSave={saveAndHint} onCancel={cancel} providerTypes={providerTypes} />
     : editing ? (
       <ProviderForm saving={saving}
         initial={toForm(editing)}
@@ -241,18 +259,15 @@ export function ProviderPanel() {
       />
     ) : null;
 
-  const readOnly = !!editing && !rowEditable(editing);
   const title = adding ? 'New provider' : readOnly ? 'Provider details' : editing ? 'Edit provider' : 'Providers';
   return (
-    // Scoped rows: the form is a disabled view exactly when the opened row is
-    // not the caller's to edit (canEditRow), not for every member.
     <ReadOnlyContext value={readOnly}>
       <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search providers' }}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
-        {...listEmpty({ noun: 'providers', total: providers.length, query, mine: !!scopeFilter?.mine,
-          hint: 'A provider gives agents access to models.', addHint: 'Choose + Add to use an API key or sign in to ChatGPT.' })}>
+        {...listEmpty({ noun: 'providers', addLabel: 'New provider', total: providers.length, query, mine: !!scopeFilter?.mine,
+          hint: 'A provider gives agents access to models.', addHint: 'Choose New provider to use an API key or sign in to ChatGPT.' })}>
         {rows.map(p => {
           const meta = providerMeta(p.type || '');
           const chatgpt = p.auth_mode === 'chatgpt_login';
@@ -262,44 +277,43 @@ export function ProviderPanel() {
             (chatgpt ? p.chatgpt_logged_in : !!p.api_key);
           return (
             <ResourceRow key={p.id}
-              /* Login state is STATUS, so it is the dot the MCP list uses, not
-                 a Label; the Sign in/out action names the next move. */
-              status={chatgpt && <span
-                className="form-status-dot"
-                style={{ background: p.chatgpt_logged_in ? 'var(--fgColor-success)' : 'var(--fgColor-attention)' }}
-                title={p.chatgpt_logged_in ? 'ChatGPT signed in' : 'ChatGPT not signed in'}
-              />}
-              title={p.name}
-              badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={meta.badgeVariant}>{meta.badge}</Label></>}
-              sub={chatgpt ? 'ChatGPT sign-in' : p.base_url || meta.defaultBaseURL}
+              status={chatgpt ? {
+                color: p.chatgpt_logged_in ? 'var(--fgColor-success)' : 'var(--fgColor-attention)',
+                label: p.chatgpt_logged_in ? 'Signed in to ChatGPT' : 'Not signed in to ChatGPT',
+              } : undefined}
+              title={p.name} onOpen={() => startEdit(p)}
+              badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={BADGE.type}>{meta.badge}</Label></>}
+              sub={!chatgpt && (p.base_url || meta.defaultBaseURL)}
+              connectionAction={chatgpt && rowEditable(p) && !p.chatgpt_logged_in && !awaiting[p.id] &&
+                <Button size="small" onClick={() => handleLogin(p.id)}>Sign in</Button>}
               actions={<>
-                {canUse && <Button size="small" variant="invisible" aria-label={`Create agent with ${p.name}`}
-                  onClick={() => createAgent(p.id)}>Create agent</Button>}
-                {chatgpt && rowEditable(p) && !p.chatgpt_logged_in && (awaiting[p.id]
-                    ? <Stack direction="horizontal" gap="condensed" align="center">
-                        <TextInput size="small" className="provider-paste-input"
-                          aria-label="Paste the ChatGPT callback URL"
-                          placeholder="Paste callback URL from popup…"
-                          value={pasteURL[p.id] || ''}
-                          onChange={e => setPasteURL(prev => ({ ...prev, [p.id]: e.target.value }))}
-                          onKeyDown={e => { if (e.key === 'Enter') handleComplete(p.id); }} />
-                        <Button size="small" variant="primary" loading={!!completing[p.id]}
-                          onClick={() => handleComplete(p.id)}>Complete</Button>
-                        <Button size="small" variant="invisible"
-                          onClick={() => setAwaiting(prev => ({ ...prev, [p.id]: false }))}>Cancel</Button>
-                        {authorizeURL[p.id] && (
-                          <Link href={authorizeURL[p.id]} target="_blank" rel="noopener">Open sign-in page</Link>
-                        )}
-                      </Stack>
-                    : <Button onClick={() => handleLogin(p.id)} size="small" variant="invisible">Sign in</Button>)}
                 <RowActionsMenu name={p.name} editReadOnly={!rowEditable(p)} onEdit={() => startEdit(p)}
+                  firstAction={canUse && <ActionList.Item onSelect={() => createAgent(p.id)}>New agent</ActionList.Item>}
                   onTransfer={isAdmin ? () => transfer.start(p) : undefined}
                   scope={{ row: p, setScope: api.providers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, p), onDone: reload }}>
                   {chatgpt && rowEditable(p) && p.chatgpt_logged_in &&
                     <ActionList.Item onSelect={() => void handleLogout(p.id)}>Sign out</ActionList.Item>}
                 </RowActionsMenu>
               </>}
-            />
+            >
+              {chatgpt && rowEditable(p) && !p.chatgpt_logged_in && awaiting[p.id] && (
+                <div className="provider-sign-in">
+                  <TextInput size="small" className="provider-paste-input"
+                    aria-label="Paste the ChatGPT callback URL"
+                    placeholder="Paste callback URL from popup…"
+                    value={pasteURL[p.id] || ''}
+                    onChange={e => setPasteURL(prev => ({ ...prev, [p.id]: e.target.value }))}
+                    onKeyDown={e => { if (e.key === 'Enter' && !completing[p.id]) handleComplete(p.id); }} />
+                  <Button size="small" variant="primary" loading={!!completing[p.id]}
+                    onClick={() => handleComplete(p.id)}>Complete</Button>
+                  <Button size="small" variant="invisible"
+                    onClick={() => setAwaiting(prev => ({ ...prev, [p.id]: false }))}>Cancel</Button>
+                  {authorizeURL[p.id] && (
+                    <Link href={authorizeURL[p.id]} target="_blank" rel="noopener">Open sign-in page</Link>
+                  )}
+                </div>
+              )}
+            </ResourceRow>
           );
         })}
       </CrudPanel>

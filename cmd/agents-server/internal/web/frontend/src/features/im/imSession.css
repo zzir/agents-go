@@ -7,26 +7,42 @@
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
   overflow-wrap: anywhere;
 }
-.im-banner-attention { background: var(--bgColor-attention-muted); }
-.im-banner .im-line { gap: var(--base-size-4) var(--base-size-8); }
+.im-banner:has(.im-source-bar) { padding: 0; border-bottom: 0; }
+.im-banner:not(:has(.im-source-bar)) {
+  min-height: var(--detail-bar-height);
+  align-content: center;
+}
+.im-banner-attention:not(:has(.im-source-bar)), .im-banner-attention .im-session-note { background: var(--bgColor-attention-muted); }
+.im-banner .im-source-bar {
+  height: var(--detail-bar-height);
+  flex-wrap: nowrap;
+  gap: var(--base-size-8);
+  padding-inline: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.im-session-note:not(:empty) {
+  padding: var(--base-size-6) var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
 .im-place {
   flex: 1 1 120px;
-  min-width: 0;
+  flex-wrap: nowrap;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--fgColor-muted);
 }
-.im-place-agent {
-  display: inline-block;
-  vertical-align: bottom;
-  max-width: 45%;
+.im-place > * {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.im-place-agent {
+  max-width: 45%;
   font-weight: var(--base-text-weight-medium);
   color: var(--fgColor-default);
 }
-.im-banner .im-actions { margin-inline-start: auto; }
+.im-place-platform, .im-place-scheduled { flex: none; }
+.im-place-scheduled svg { display: none; }
+.im-source-bar .im-actions { margin-inline-start: auto; flex-wrap: nowrap; flex-shrink: 0; gap: var(--base-size-4); }
 .im-reply-notice {
   display: flex;
   align-items: baseline;
@@ -36,7 +52,15 @@
   font-size: var(--text-caption-size);
 }
 .im-reply-notice svg { flex-shrink: 0; align-self: center; }
-.im-agent { color: var(--fgColor-muted); font-size: var(--base-text-size-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-inline: var(--base-size-8); }
+.im-agent {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-sm);
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  padding-inline: var(--base-size-8);
+}
+.im-agent > bdi { overflow: hidden; text-overflow: ellipsis; }
+.im-agent > span { flex: none; }
 
 .im-runs { font-size: var(--base-text-size-sm); overflow-wrap: anywhere; }
 .im-runs > details + details { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
@@ -55,21 +79,18 @@
 .im-runs .im-run-status { font-size: var(--text-caption-size); }
 .im-source-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--base-size-8); padding: 0 var(--base-size-16) var(--base-size-12) var(--base-size-40); }
 .im-source-detail summary { font-size: var(--text-caption-size); color: var(--fgColor-muted); }
-/* The sidebar and Inspector both resize the conversation independently of
-   the viewport. Keep the action and its accessible name at every width. */
-@container (max-width: 520px) {
-  .im-banner .im-history-button [data-component="text"] { display: none; }
-  .im-banner .im-history-button { width: var(--base-size-28); padding-inline: 0; }
+/* Both side panels resize the conversation independently of the viewport. */
+@container (max-width: 552px) {
   .im-banner .im-actions { gap: 0; }
 }
-@container (max-width: 380px) {
+@container (max-width: 412px) {
   .im-place:has(.im-place-agent) .im-place-platform { display: none; }
+  .im-place-scheduled span { display: none; }
+  .im-place-scheduled svg { display: block; }
   .im-banner .im-place { flex-basis: 80px; }
 }
 @media (max-width: 767px) {
-  .im-banner:has(.im-line) { padding-block: 0; }
-  .im-banner .im-actions > button { min-width: 44px; min-height: 44px; }
-  .im-banner > div:not(.im-line):not(:empty) { padding-bottom: var(--base-size-8); }
+  .im-source-bar .im-actions > button:not([data-size]) { min-height: 44px; }
   .im-runs > details > summary { padding-inline: var(--base-size-12); }
   .im-source-detail { padding-inline: var(--base-size-12); }
   .im-source-detail summary { padding-block: var(--base-size-12); }

@@ -244,8 +244,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     derives from it.** `internal/settings` names every key, kind, default and
     presentation; the backend reads through `settings.Reader` (no reader has
     its own fallback), masking is `Kind == secret`, the panel renders the
-    served table, and every bool is one switch with a registered default,
-    stored on click (`SettingsPanel.tsx`); no env fallback (invariant 54).
+    served table. Standalone switches save individually. Image uploads save
+    together (invariant 58). Defaults come from the registry (invariant 54).
 41. **A destructive action confirms once, in one place.** Every Delete (sessions,
     skills, tasks, triggers, unrecognized settings), clearing a settings section
     and a scope flip (`lib/scopeFlipPrompt.ts`) go through `useCrud.remove` or
@@ -295,16 +295,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     protocol carries the config id beside it, and pickers use `AgentPicker`.
     Avatars are 20px inline, 32px on a two-line row and 80px on the agent form.
     In the picker, each picture fills its tile with the name overlaid near the bottom.
-51. **Tabbed dialogs (Settings, Admin) and the Workflows and IM hubs keep each
-    panel mounted once visited and switch by visibility — never by remount.** A
-    remount re-runs `useApi` from empty and flashes a skeleton. Inactive
-    panels are `hidden`, the `:has(.settings-form)` narrowing is scoped per
-    panel, each panel scrolls itself with `scrollbar-gutter: stable`, and a
-    hidden view stands its live work down (`RunsView`'s ticker; `PanelDialog`).
-    Switching tabs within a hub keeps drafts. Leaving for another hub or
-    a session checks for edits even in hidden tabs and asks once before
-    discarding them (invariant 41). Cancelling browser Back or Forward
-    restores the current URL (`lib/useHubNavigation.ts`).
+51. **Settings and the Workflows and IM hubs keep visited panels mounted.**
+    Each panel keeps its scroll position and drafts. Hidden panels pause
+    live updates. A tab switch checks the open dialog for edits. Leaving a
+    hub checks all tabs and asks once (invariant 41). Cancelling browser
+    navigation restores the current URL. Expanding Settings preserves
+    the same dialog and drafts (§5.136, §5.137).
 52. **A workspace-bound session transfers only to the workspace's owner.**
     `PUT /sessions/{id}/owner` refuses any other target with 409: the
     session's runs execute in the bound workspace's container, working tree
@@ -360,11 +356,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `tx.RunInTx`, so a refused row is that row's skip; on PostgreSQL a failed
     statement otherwise aborts the whole transaction (`25P02`).
 61. **Settings uses one `PanelDialog` for personal sections, Resources and
-    Administration.** Narrow screens open a directory. Members see Site settings
+    Administration.** Narrow screens open a directory. Members see Server settings
     directly. Team admins can filter each shared list by owner, starting on Mine.
     All includes every member's rows. Token mode hides the filter and Members.
-    Opening Settings pushes `?settings=<tab>` on the current view's URL so Back
-    closes it and reload reopens it over the same view (`layout/PanelDialog.tsx`).
+    Opening Settings pushes one history entry over the current view. Selecting
+    a section or returning to the directory replaces it (`layout/PanelDialog.tsx`).
 62. **A span's payload is content-addressed per session, and lives and dies
     with the session's trace.** Payload elements are stored once per session
     in `trace_blobs` under their sha256, so delete, fork and retention are
@@ -389,23 +385,24 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     `resetPass` (`compaction_adapter.go`), which never calls the summary
     model for the fold and supersedes the last reset. The mode is the
     agent's, needs compaction enabled, and turns the memory and history tools on.
-66. **A single boolean in a settings form is a `ToggleRow`.** Name and
-    caption on the left, the On/Off switch on the right, one bordered row
-    (`components/ToggleRow.tsx`), disabled by itself in a read-only dialog. A
-    checkbox is for picking several of a list (stages, skills, handoffs) and a
-    segmented control for one of several values — neither stands in for on/off.
+66. **Switches apply immediately. Checkboxes belong to a draft.**
+    Settings, Workflows and IM editors compare the draft with its initial
+    values, including button selections and defaults for omitted fields.
+    Reverting edits clears the discard prompt. Enabling sensitive trace or
+    debug logging requires confirmation. Read-only details show values as
+    text (§5.136, §5.137).
 67. **The `system_prompt` setting wraps an agent's instructions unless the
     agent overrides it.** `behavior.override_system_prompt` sends the agent's
     own text alone, empty included (`layerInstructions`, `bridge/agent.go`),
     and the Context panel then lists no System prompt layer. Memories, the
     sandbox prompt, the skills index, the plan preamble while planning and a
     background run's suffix are other layers, unaffected and listed by the panel — decisions §5.65.
-68. **The sidebar has two shapes and one divider.** Dragged well inside its
-    260px minimum it snaps to a 48px rail (Expand, Search, Workflows, New,
-    IM for admins and the account menu) and snaps back only past a wider point, so the edge never
-    jitters. The list stays mounted under the rail; only the snap animates, a
-    pointer-tracking resize never. `useResizablePane` (`lib/hooks.ts`) and
-    `AppShell.tsx`; the narrow layout's drawer has no rail.
+68. **The sidebar has two shapes and one divider.** Dragging well past its
+    260px minimum snaps it to a 48px rail. It expands at a wider threshold.
+    Only the snap animates. The session list stays mounted. Both desktop
+    layouts keep Search and New at the top and Workflows, IM (admins only)
+    and the account menu at the bottom. The narrow drawer has no rail
+    (`AppShell.tsx`, `useResizablePane` in `lib/hooks.ts`).
 69. **A session is made by its first message, never by New.** The
     sidebar's and the rail's New open an empty composer; the send that follows
     creates the session (`app.tsx` handleSend, `/workflow` alike). A form
@@ -464,11 +461,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     either is stripped first) and a workflow's `<workflow>: <brief>`; the form
     that names a session ahead of its start mirrors it (`lib/sessionTitle.ts`).
     A fork's base is clipped so its `(fork N)` suffix fits a rename's 256.
-79. **A list that failed to load says so and offers Retry above its rows; it
-    never renders the empty state for a failed read.** `CrudPanel` takes
-    `useCrud`'s `error` and `reload` and shows `LoadError` over the rows a
-    cache still holds — a stale list under a line, never a "No X yet" that
-    reads as none, and never a toast for a read (`components/LoadError.tsx`).
+79. **A failed list read shows the error and Retry on the visible page.**
+    Use `LoadError` above cached rows. Reserve empty states for successful
+    reads and toasts for writes. A shared dependency such as IM connections
+    must offer the same recovery on each affected tab. Keep open drafts
+    mounted across refresh failures.
 80. **A numeric form field holds a string while editing and parses on save;
     empty means the server's zero value, never a literal 0 in the box.**
     `numberDraft` seeds it; `parseWholeNumber` reads it back — an empty box is
@@ -513,12 +510,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     The model cannot change, delete or move this key or target it with a
     move. A later approval replaces it (`bridge/approvals.go`,
     `store/run_memory.go`).
-88. **Another model's reasoning replays within its backend family and is
-    dropped across.** `EntryStore.SetBackend` names the run's provider type;
-    on a model switch a reasoning item whose `encrypted_content` carries the
-    Anthropic prefixes replays to an Anthropic backend and a Responses-format
-    one to a Responses backend, never the other way; with no backend set every
-    switch drops it (`store/item_json.go`).
+88. **Replay drops foreign Responses reasoning.** A change of model or
+    recorded provider removes provider-assigned item IDs and reasoning
+    from the model's view. Tool call IDs survive. Only the Anthropic adapter
+    can carry signed thinking across models on the same provider. Older
+    entries compare model names. Forks preserve provider IDs (§5.134).
 89. **An MCP tool is usable while planning only when its server's config
     names it.** `HTTPMcpConfig.ReadOnlyTools` lists the tool's own name; the
     build prefixes each with the server's name and adds them to `Plan`'s
@@ -548,19 +544,18 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     (`measureMCPTools`, bounded) and a server that did not answer is
     `unavailable`, never zero. What a server exposes now is the MCP settings'
     own listing — see decisions §5.91.
-94. **A lens's chrome has fixed slots.** The panel header is the lens — icon,
-    name, the list's count — never the item. A detail lens's head (`LensHead`)
-    is one row: back, status dot, kind mark, id, tags, activity on the left;
-    figures and the item's buttons on the right; a tab row comes second. The
-    item's label is the list row's and the transcript's, never the head's. A
-    live mark is the 8px status dot, leading, everywhere — see decisions §5.92.
+94. **The Inspector keeps the lens icon, name and count in its header.**
+    The detail back row and the IM source row share a height and bottom rule.
+    Keep the 8px live dot, kind, ID and figures on the back row. Actions,
+    extra tags, tabs and notices flow below. Item labels stay in the list or transcript.
+    Back restores the row and scroll position. Closing returns focus to
+    the corresponding session header button (decisions §5.92, §5.138).
 95. **Scrolling through the transcript leaves the composer's height unchanged.**
-    The draft grows within the available height. On short screens the draft
-    and queued items scroll independently, leaving the toolbar and any
-    checklist chip visible. The transcript reserves the current height (`--dock-h`) of the
-    floating `ComposerDock` (decisions §5.94). More than a third of a view
-    from the bottom, Jump to latest appears and stays until following resumes.
-    Its arrow turns to dots while a run is active.
+    Refit the draft when the column width changes, even without an edit.
+    The draft and queue scroll independently, keeping tools and the checklist
+    visible. Reserve the floating `ComposerDock` height (`--dock-h`, decisions §5.94).
+    More than a third of a view from the bottom, Jump to latest appears until
+    following resumes. Its arrow turns to dots while a run is active.
 96. **A background command is a task of kind `command` on the exec_command
     call's card.** `exec_command` with `background: true` spawns the row
     (`Kind` command, `ToolCallID` the call's); the launcher runs it on the
@@ -733,3 +728,21 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      the exact eligible call IDs. Check the restored interruptions and
      claim the same persisted calls. A late reply may update only cards
      from that pause (§5.133).
+124. **Model retries follow the resolved adapter.** When enabled, the
+     primary provider uses its classifier and delay hints. An ordinary
+     invalid request fails on the first attempt. The SDK's attempt and
+     streaming limits still apply (§5.135).
+125. **Mobile actions keep distinct tap targets.** At viewport widths up
+     to 767px, Inspector, Workflow and IM action buttons are 32px high.
+     Icon buttons are 32px wide. Reserve at least 44px in each direction
+     for each target, including each half of a split button. Keep the IM
+     source row and the detail back row at 44px plus the border (§5.139).
+126. **Keep auxiliary fields distinct in the UI.** Use spacing for fields
+     that can wrap. Reserve decorative middle dots for compact, single-line
+     pairs. Keep actions separate and show long explanations on their own
+     lines. Preserve zero values, user punctuation and wire formats (§5.140).
+127. **A workbench link identifies the visible view.** Hub buttons open the
+     default tab at the hub root. Inspector details append an ID to the list
+     path. Only a recognized view or `#/` can host Settings. Use `?settings`
+     for the mobile directory or `?settings=<tab>` for a section. See
+     `lib/route.ts` (§5.141) and the [bookmark examples](../tutorial/workbench.md#bookmark-a-view).

@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Dialog, Flash, Link, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { ClockIcon, LinkExternalIcon } from '@primer/octicons-react';
-import { ToggleRow } from '@/components/ToggleRow';
+import { CheckboxRow } from '@/components/CheckboxRow';
+import { InlineMeta } from '@/components/InlineMeta';
+import { UnsavedForm } from '@/components/UnsavedForm';
 import { api, type ApiSchemas } from '@/lib/api';
 import { fc } from '@/lib/form';
 import { invalidate, useApi, useNowTicker } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { slackPlace } from '@/lib/im';
+import { UnsavedContext } from '@/lib/unsaved';
+import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { requestId, wallTime, wallTimeChoices } from './imTiming';
 
 type Schedule = ApiSchemas['handler.IMScheduleView'];
@@ -45,7 +49,8 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [silent, setSilent] = useState(!!initial.silent);
   const { data: settings } = useApi(api.settings.list, [], 'settings');
   const paused = settings?.some(s => s.key === 'im_pause_proactive' && s.value === 'true');
-  const [{ zone, time, choice }, setTiming] = useState(() => initialTiming(initial));
+  const [baseline] = useState(() => initialTiming(initial));
+  const [{ zone, time, choice }, setTiming] = useState(baseline);
   const options = useMemo(() => wallTimeChoices(time, zone), [time, zone]);
   const selected = options.length === 1 ? options[0] : options.find(o => String(o.at) === choice);
   const now = useNowTicker(true);
@@ -56,9 +61,14 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Schedule>();
-  const close = () => { if (!saving) onClose(); };
+  const { registry, guardedClose } = useUnsavedRegistry('dialog');
+  const dirty = !!pending || name !== (initial.name || '') || brief !== (initial.brief || '') || silent !== !!initial.silent
+    || time !== baseline.time || zone !== baseline.zone || (options.length > 1 && choice !== baseline.choice);
+  const close = () => { if (!saving) void guardedClose(onClose); };
+  // A queued run already has a new proposed time when the dialog opens.
+  const saveDisabled = saving || stale || (!queued && !dirty) || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError);
   const save = async () => {
-    if (!selected || saving) return;
+    if (saveDisabled || !selected) return;
     const data: Schedule = pending || {
       account_id: account.id, session_id: initial.session_id, session_gen: initial.session_gen,
       name: name.trim(), brief: brief.trim(), silent, enabled: true,
@@ -90,50 +100,61 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
     .map(v => encodeURIComponent(v!)).join('/');
   return (
     <Dialog title={queued ? 'Reschedule follow-up' : initial.id ? 'Edit follow-up' : 'Schedule follow-up'} onClose={close}
-      width="large" position={{ narrow: 'fullscreen', regular: 'center' }}
+      className="mobile-actions" width="large" position={{ narrow: 'fullscreen', regular: 'center' }}
       footerButtons={[
         { content: 'Cancel', onClick: close, disabled: saving },
         {
           content: saving ? 'Saving…' : pending ? 'Retry request' : initial.id ? 'Save changes' : 'Schedule',
           buttonType: 'primary', onClick: () => void save(),
-          disabled: saving || stale || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError),
+          disabled: saveDisabled,
         },
       ]}>
       <Stack gap="normal">
         <div className="im-followup-target">
           <div className="im-title">
-            <strong><bdi>{account.name}</bdi></strong> · <bdi>{place}</bdi>
+            <strong><bdi>{account.name}</bdi></strong>
+            <span>→&nbsp;<bdi>{place}</bdi></span>
             <Link href={thread} target="_blank" rel="noreferrer">Slack thread <LinkExternalIcon size={12} /></Link>
           </div>
-          <p className="im-caption">Workspace {account.team_id} · {initial.dm
-            ? 'Replies stay in this direct message thread.' : 'Everyone in the channel can see the reply.'}</p>
+          <InlineMeta className="im-caption">
+            {account.team_id && <span>Workspace {account.team_id}</span>}
+            {initial.dm ? 'Replies stay in this direct message thread.' : 'Everyone in the channel can see the reply.'}
+          </InlineMeta>
         </div>
         {queued && !stale && <Flash variant="warning">This check is queued and may start before you save. Once it starts, you can no longer reschedule it.</Flash>}
         {paused && <Flash variant="warning">Proactive messages are paused site-wide. This check will be skipped if the pause is still on when it is due.</Flash>}
-        <fieldset className="im-form im-followup-fields" disabled={saving || !!pending || stale}>
-          {fc('Name', <TextInput block maxLength={256} value={name} placeholder="Check CI status" onChange={e => setName(e.target.value)} />)}
-          <div>
-            <div className="im-followup-timing">
-              {fc('Date and time', <TextInput block type="datetime-local" value={time}
-                onChange={e => setTiming({ zone, time: e.target.value, choice: '' })} />)}
-              <TimeZones zone={zone} onChange={zone => setTiming({ zone, time, choice: '' })} />
-            </div>
-            {options.length > 1 && fc('UTC offset', <Select block value={choice}
-              onChange={e => setTiming({ zone, time, choice: e.target.value })}>
-              <Select.Option value="">This time occurs twice. Choose an offset…</Select.Option>
-              {options.map(o => <Select.Option key={o.at} value={String(o.at)}>{o.label}</Select.Option>)}
-            </Select>)}
-            <p className="im-caption im-followup-time" role="status">
-              {timeError ? <span className="im-error">{timeError}</span> : selected && <>
-                <ClockIcon /><span>Once · {time.replace('T', ' ')} ({selected.label}) · Skips if over 15 minutes late.</span>
-              </>}
-            </p>
-          </div>
-          {fc('Brief', <Textarea block value={brief} rows={4} placeholder="What should the agent check in this thread?"
-            onChange={e => setBrief(e.target.value)} />, 'The agent runs once using this conversation. Review approvals in the workbench.')}
-          <ToggleRow label="Skip empty reports" description={<>Only an exact <code>NOTHING_TO_REPORT</code> reply skips posting.</>}
-            checked={silent} onChange={setSilent} disabled={saving || !!pending || stale} />
-        </fieldset>
+        <UnsavedContext value={registry}>
+          <UnsavedForm dirty={dirty} className="im-form im-followup">
+            <fieldset className="im-followup-fields" disabled={saving || !!pending || stale}>
+              {fc('Name', <TextInput block maxLength={256} value={name} placeholder="Check CI status" onChange={e => setName(e.target.value)} />)}
+              <div>
+                <div className="hub-field-pair">
+                  {fc('Date and time', <TextInput block type="datetime-local" value={time}
+                    onChange={e => setTiming({ zone, time: e.target.value, choice: '' })} />)}
+                  <TimeZones zone={zone} onChange={zone => setTiming({ zone, time, choice: '' })} />
+                </div>
+                {options.length > 1 && fc('UTC offset', <Select block value={choice}
+                  onChange={e => setTiming({ zone, time, choice: e.target.value })}>
+                  <Select.Option value="">This time occurs twice. Choose an offset…</Select.Option>
+                  {options.map(o => <Select.Option key={o.at} value={String(o.at)}>{o.label}</Select.Option>)}
+                </Select>)}
+                <p className="im-caption im-followup-time" role="status">
+                  {timeError ? <span className="im-error">{timeError}</span> : selected && <>
+                    <ClockIcon />
+                    <InlineMeta mode="stack">
+                      <time dateTime={new Date(selected.at).toISOString()}>Once on {time.replace('T', ' ')} ({selected.label})</time>
+                      <span>Skips if over 15 minutes late.</span>
+                    </InlineMeta>
+                  </>}
+                </p>
+              </div>
+              {fc('Brief', <Textarea block value={brief} rows={4} placeholder="What should the agent check in this thread?"
+                onChange={e => setBrief(e.target.value)} />, 'The agent runs once using this conversation. Review approvals in the workbench.')}
+              <CheckboxRow label="Skip empty reports" description={<>Only an exact <code>NOTHING_TO_REPORT</code> reply skips posting.</>}
+                checked={silent} onChange={setSilent} disabled={saving || !!pending || stale} />
+            </fieldset>
+          </UnsavedForm>
+        </UnsavedContext>
         {(stale || error) && <Flash variant="danger" role="alert">{stale
           ? (initial.id ? 'This follow-up has changed. Reopen it from Scheduled.' : 'This conversation has changed. Reopen the original Slack thread.') : error}</Flash>}
       </Stack>

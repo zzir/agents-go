@@ -28,8 +28,8 @@ vi.mock('@primer/react', async () => {
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
     FormControl: Object.assign(Box, { Label: Box, Caption: Box, Validation: Box }),
     SelectPanel: ({ renderAnchor }: { renderAnchor: (props: object) => ReactNode }) => renderAnchor({}),
-    Dialog: ({ title, children }: { title: string; children: ReactNode }) =>
-      <div role="dialog" aria-label={title}>{children}</div>,
+    Dialog: ({ title, children, className }: { title: string; children: ReactNode; className?: string }) =>
+      <div role="dialog" className={className} aria-label={title}>{children}</div>,
     ActionMenu: Object.assign(Box, { Button, Anchor: Box, Overlay: Box }),
     ActionList: Object.assign(Box, {
       LeadingVisual: () => null,
@@ -43,7 +43,8 @@ vi.mock('@primer/react/experimental', () => ({
     { Visual: 'div', Heading: 'h3', Description: 'p' }),
   SkeletonText: () => null,
 }));
-vi.mock('@/features/chat/MermaidBlock', () => ({ useMermaidSvg: () => ({ svg: null, failed: true }) }));
+const renderGraph = vi.hoisted(() => vi.fn((): { svg: string | null; failed: boolean } => ({ svg: null, failed: true })));
+vi.mock('@/features/chat/MermaidBlock', () => ({ useMermaidSvg: renderGraph }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' }, loading: false }) }));
 const { list, listFor, run, create, update } = vi.hoisted(() => ({
   list: vi.fn<() => Promise<Workflow[]>>(), listFor: vi.fn(async () => []), run: vi.fn(),
@@ -69,7 +70,7 @@ const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 const render = async (workflows: Workflow[]) => {
   list.mockResolvedValue(workflows);
-  await act(async () => { root.render(<WorkflowPanel sessionId="s" />); });
+  await act(async () => { root.render(<WorkflowPanel sessionId="s" hidden={false} />); });
 };
 const button = (label: string, container: Element = host) =>
   [...container.querySelectorAll('button')].find(b => b.textContent === label)!;
@@ -80,6 +81,18 @@ const enter = (el: HTMLInputElement, text: string) => act(() => {
 });
 const search = (text: string) => enter(input()!, text);
 const names = () => [...host.querySelectorAll('.resource-row-title')].map(el => el.textContent);
+
+function observePane(width: number) {
+  let measure!: (width: number) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: (entries: { contentRect: { width: number } }[]) => void) {
+      measure = width => cb([{ contentRect: { width } }]);
+    }
+    observe() { measure(width); }
+    disconnect() {}
+  });
+  return (next: number) => act(() => { width = next; measure(width); });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -109,9 +122,9 @@ describe('Workflow definitions', () => {
     expect(host.textContent).toContain('No workflows yet');
   });
 
-  it('offers search above five rows and keeps an active filter clearable when the list shrinks', async () => {
+  it('keeps search and New together for short lists and an active filter clearable after a refresh', async () => {
     await render(rows(5));
-    expect(input()).toBeNull();
+    expect(input()?.closest('.list-toolbar')).toBe(button('New workflow').closest('.list-toolbar'));
     list.mockResolvedValue([...rows(5), review]);
     await act(async () => invalidate('workflows'));
     search('review');
@@ -121,7 +134,7 @@ describe('Workflow definitions', () => {
     expect(input()?.value).toBe('review');
     expect(host.textContent).toContain('No matching workflows');
     act(() => button('Clear search').click());
-    expect(input()).toBeNull();
+    expect(input()?.value).toBe('');
     expect(names()).toHaveLength(5);
   });
 
@@ -158,7 +171,9 @@ describe('Workflow definitions', () => {
 
   it('expands the description and draws the same step labels as the summary', async () => {
     await render([review]);
-    expect(host.querySelector('.resource-row-sub')?.textContent).toBe('2 steps · Researcher → Summarize');
+    const summary = host.querySelector('.wf-sequence')!;
+    expect(summary.firstElementChild?.textContent).toBe('2 steps');
+    expect(summary.querySelector('bdi')?.textContent).toBe('Researcher → Summarize');
     const header = host.querySelector<HTMLElement>('[aria-expanded]')!;
     expect(host.textContent).not.toContain(review.description);
     act(() => header.click());
@@ -169,10 +184,55 @@ describe('Workflow definitions', () => {
     expect(header.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('keeps authored punctuation in step names and omits an empty sequence', async () => {
+    await render([...rows(1), { ...review, steps: [{ ...review.steps[0], name: 'Check · test' }] }]);
+    const [empty, named] = host.querySelectorAll('.wf-sequence');
+    expect(empty.textContent).toBe('0 steps');
+    expect(empty.children).toHaveLength(1);
+    expect(named.firstElementChild?.textContent).toBe('1 step');
+    expect(named.querySelector('bdi')?.title).toBe('Check · test');
+  });
+
+  it('keeps branch details without rendering a diagram in a narrow pane', async () => {
+    const resize = observePane(340);
+    await render([review, { ...review, id: 'check', steps: [{ ...review.steps[0], gate: {} }] }]);
+    const [linear, branching] = host.querySelectorAll<HTMLElement>('.wf-definition');
+    act(() => { for (const row of [linear, branching]) row.querySelector<HTMLElement>('.disclosure-header')!.click(); });
+    expect(linear.textContent).toContain('Researcher → Summarize');
+    expect(linear.querySelector('.wf-edge-summary')).toBeNull();
+    expect([...branching.querySelectorAll('.wf-edge-summary .inline-meta > span')].map(el => el.textContent))
+      .toEqual(['PASS → end', 'FAIL → stop, failed']);
+    expect(renderGraph).not.toHaveBeenCalled();
+    resize(560);
+    expect(renderGraph).toHaveBeenCalled();
+    expect(linear.querySelector('.wf-edge-summary')?.textContent).toContain('Researcher → Summarize → end');
+    renderGraph.mockClear();
+    resize(559);
+    expect(renderGraph).not.toHaveBeenCalled();
+    expect(linear.querySelector('.wf-edge-summary')).toBeNull();
+    expect(list).toHaveBeenCalledOnce();
+  });
+
+  it.each([['Edit', 'me'], ['View', 'other']])('responds to pane width in the %s view', async (action, owner) => {
+    const resize = observePane(340);
+    await render([{ ...review, owner_id: owner, scope: 'global', steps: [{ ...review.steps[0], gate: {} }] }]);
+    act(() => button(action).click());
+    const detail = host.querySelector('.hub-detail')!;
+    expect(detail.querySelector('.wf-edge-summary')?.textContent).toContain('PASS → end');
+    expect(renderGraph).not.toHaveBeenCalled();
+    renderGraph.mockReturnValueOnce({ svg: '<svg></svg>', failed: false });
+    resize(700);
+    expect(detail.querySelector('.wf-edge-graph svg')).not.toBeNull();
+    expect(detail.querySelector('.wf-edge-summary')).toBeNull();
+    resize(340);
+    expect(detail.querySelector('.wf-edge-graph')).toBeNull();
+    expect(detail.querySelector('.wf-edge-summary')).not.toBeNull();
+  });
+
   it('opens Run with the current session without expanding the row or starting a run', async () => {
     await render([review]);
     await act(async () => button('Run').click());
-    expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Run "Code review"');
+    expect(host.querySelector('[role="dialog"].mobile-actions')?.getAttribute('aria-label')).toBe('Run "Code review"');
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Engineering');
     expect(host.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
     expect(run).not.toHaveBeenCalled();
@@ -183,16 +243,96 @@ describe('Workflow definitions', () => {
     const actions = host.querySelector('[aria-label="Actions for Code review"]')!.closest('.resource-row-actions')!;
     await act(async () => button('Triggers', actions).click());
     expect(listFor).toHaveBeenCalledWith(review.id);
-    expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Triggers · Code review');
+    expect(host.querySelector('[role="dialog"].mobile-actions')?.getAttribute('aria-label')).toBe('Triggers · Code review');
     expect(host.querySelector('[aria-expanded="true"]')).toBeNull();
   });
 });
 
 describe('Workflow editor', () => {
   const steps = () => [...host.querySelectorAll('.wf-step')];
-  const stepNames = () => steps().map(step => step.querySelector<HTMLInputElement>('.wf-step-head input')!.value);
+  const stepNames = () => steps().map(step => step.querySelector<HTMLInputElement>('[aria-label$=" name"]')!.value);
   const stepButton = (index: number, label: string) =>
     steps()[index].querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+
+  it('keeps read-only instructions, branches and limits in keyboard-accessible detail groups', async () => {
+    await render([{ ...review, owner_id: 'other', scope: 'global', budget: { max_tokens: 3000, max_laps: 2 }, steps: [
+      { ...review.steps[0], id: 'check', compact_before: true, pause_before: true, gate: { pass: 'OK' }, on_failure: 'retry' },
+      { ...review.steps[0], id: 'retry', name: 'Repair', pause_before: true, on_success: 'check' },
+    ] }]);
+    act(() => button('View').click());
+    const detail = host.querySelector('.hub-detail')!;
+    expect(detail.textContent).toContain('Read-only');
+    expect(detail.textContent).toContain(review.description);
+    expect(detail.querySelector('input,textarea,select,fieldset,.hub-save-bar')).toBeNull();
+    const [first, second, limits] = detail.querySelectorAll('details');
+    expect(first.querySelector('summary')?.textContent).toContain('Researcher');
+    expect(first.open).toBe(false);
+    first.querySelector('summary')!.click();
+    expect(first.open).toBe(true);
+    for (const value of ['Inspect the patch', 'Compact the session', 'OK', 'FAIL', 'Repair']) {
+      expect(first.querySelector('dl')?.textContent).toContain(value);
+    }
+    expect(second.textContent).toContain('Ask for approval');
+    expect([...first.querySelectorAll('dd .inline-meta-stack > span')].map(el => el.textContent))
+      .toEqual(['Compact the session', 'Ask for approval']);
+    expect([...limits.querySelectorAll('summary .inline-meta > span')].map(el => el.textContent))
+      .toEqual(['3000 tokens', '2 laps']);
+    expect(limits.textContent).toContain('Max tokens3000');
+    expect(limits.textContent).toContain('Max minutesUnlimited');
+    await act(async () => button('Definitions').click());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(host.querySelector('.hub-detail')).toBeNull();
+  });
+
+  it('clears dirty state when optional fields return to omitted defaults', async () => {
+    await render([{ ...review, steps: [review.steps[0]] }]);
+    act(() => button('Edit').click());
+    const first = steps()[0];
+    const pair = first.querySelector('.hub-field-pair')!;
+    const name = pair.querySelector<HTMLInputElement>('[aria-label="Step 1 name"]')!;
+    expect(pair.querySelector('[aria-label="Step 1 agent"]')).not.toBeNull();
+    expect(pair.querySelector('textarea')).toBeNull();
+    enter(name, 'Check');
+    expect(button('Save changes').disabled).toBe(false);
+    enter(name, '');
+    expect(button('Save changes').disabled).toBe(true);
+    act(() => button('Advanced options', first).click());
+    const checks = first.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(checks).toHaveLength(3);
+    for (const check of checks) {
+      act(() => check.click());
+      expect(button('Save changes').disabled).toBe(false);
+      act(() => check.click());
+      expect(button('Save changes').disabled).toBe(true);
+    }
+    const destination = first.querySelector('select')!;
+    for (const value of ['end', '']) {
+      act(() => {
+        destination.value = value;
+        destination.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(button('Save changes').disabled).toBe(!value);
+    }
+    await act(async () => button('Cancel').click());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('restores custom gate words when the gate is re-enabled', async () => {
+    await render([{ ...review, steps: [{ ...review.steps[0], gate: { pass: 'GOOD' } }] }]);
+    act(() => button('Edit').click());
+    const check = steps()[0].querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[2];
+    act(() => check.click());
+    expect(button('Save changes').disabled).toBe(false);
+    act(() => check.click());
+    const words = steps()[0].querySelectorAll<HTMLInputElement>('.disclosure-body .hub-field-pair input');
+    expect(words[0].value).toBe('GOOD');
+    expect(button('Save changes').disabled).toBe(true);
+    enter(words[1], 'BAD');
+    expect(button('Save changes').disabled).toBe(false);
+    enter(words[1], '');
+    expect(button('Save changes').disabled).toBe(true);
+  });
 
   it('creates the review → fix loop with stable step ids and a numeric budget after collapsing the options', async () => {
     await render([]);

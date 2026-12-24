@@ -48,7 +48,9 @@ func resolveProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig
 		return nil, def.Type, prefixBound, nil
 	}
 	if ac.Resilience.RetryEnabled {
-		provider = agents.NewRetryProvider(provider, spec.RetryPolicy)
+		policy := spec.RetryPolicy
+		policy.RetryIf, policy.RetryAfter = def.RetryIf, def.RetryAfter
+		provider = agents.NewRetryProvider(provider, policy)
 	}
 	// An entry without provider_id names an endpoint, resolved here.
 	if len(ac.Resilience.FallbackModels) > 0 {

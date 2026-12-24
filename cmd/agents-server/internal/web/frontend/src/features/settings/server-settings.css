@@ -1,0 +1,145 @@
+.server-fields,
+.server-metadata {
+  container-type: inline-size;
+}
+
+.server-fields > .toggle-row {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.server-fields > * + *,
+.server-fields > * + .toggle-row,
+.server-storage .settings-checkbox {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  padding-top: var(--base-size-12);
+}
+
+.server-fields > * + * {
+  margin-top: var(--base-size-12);
+}
+
+/* Keep the action column in place while a draft becomes dirty or saves. */
+.server-fields .server-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem;
+  grid-template-areas: "label save" "input input" "caption caption";
+  align-items: center;
+  gap: var(--base-size-4) var(--base-size-8);
+}
+
+.server-fields .server-setting > * {
+  grid-area: input;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.server-fields .server-setting > label {
+  grid-area: label;
+  line-height: var(--base-size-28);
+}
+
+.server-fields .server-setting > [data-component="FormControl.Caption"] {
+  grid-area: caption;
+}
+
+.server-fields .server-setting > button {
+  grid-area: save;
+  justify-self: stretch;
+}
+
+.server-fields .server-setting-number {
+  --settings-number-width: 100%;
+  grid-template-areas: "label label" "input save" "caption caption";
+}
+
+.server-fields .server-setting-number > label {
+  line-height: inherit;
+}
+
+@container (min-width: 520px) {
+  .server-fields .server-setting-number {
+    grid-template-columns: minmax(0, 1fr) 7rem 4.5rem;
+    grid-template-areas: "label input save" "caption caption caption";
+  }
+
+  .server-fields .server-setting-number > [data-component="TextInput"] {
+    align-self: center;
+  }
+}
+
+@container (min-width: 720px) {
+  .server-fields .server-setting-number {
+    grid-template-areas: "label input save" "caption input save";
+  }
+}
+
+.server-policies {
+  margin: 0;
+  font-size: var(--base-text-size-sm);
+}
+
+.server-policies > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--base-size-4) var(--base-size-12);
+}
+
+.server-policies > div + div {
+  margin-top: var(--base-size-8);
+}
+
+.server-policies dt {
+  color: var(--fgColor-muted);
+}
+
+.server-policies dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.server-policy-text dd {
+  width: 100%;
+  white-space: pre-wrap;
+}
+
+.server-info {
+  display: grid;
+  margin: 0;
+  padding: var(--base-size-12) var(--base-size-16);
+  gap: var(--base-size-12);
+  overflow-wrap: anywhere;
+}
+
+.server-info > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--base-size-4) var(--base-size-8);
+}
+
+@container (min-width: 520px) {
+  .server-info {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .server-info > div {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.server-info dt {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+}
+
+.server-info dd {
+  margin: 0;
+  font-size: var(--base-text-size-sm);
+}

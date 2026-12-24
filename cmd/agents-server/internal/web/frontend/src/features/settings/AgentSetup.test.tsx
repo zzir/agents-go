@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import '@/features/agents/agentPanelMocks';
+import { mockPanelWidth } from '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { api } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { AgentConfigPanel } from '@/features/agents/AgentConfigPanel';
@@ -30,8 +31,11 @@ const render = async (withAgents = true) => act(async () => root.render(
     {withAgents && <section><AgentConfigPanel /></section>}
   </AgentSetup>,
 ));
-const create = async (name: string) => act(async () =>
-  host.querySelector<HTMLButtonElement>(`[aria-label="Create agent with ${name}"]`)!.click());
+const newAgentItem = (name: string) => {
+  const row = host.querySelector(`li [aria-label="Actions for ${name}"]`)!.closest('li')!;
+  return [...row.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === 'New agent');
+};
+const create = async (name: string) => act(async () => newAgentItem(name)!.click());
 const action = async (name: string) => act(async () =>
   [...host.querySelectorAll<HTMLButtonElement>('section button')].find(b => b.textContent === name)!.click());
 const provider = () => host.querySelector<HTMLSelectElement>('section [name=provider_id]')!;
@@ -75,14 +79,60 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe('Provider to agent setup', () => {
+  it('searches providers without matching credentials and keeps one agent menu across layouts', async () => {
+    const resize = mockPanelWidth();
+    await render();
+    const table = () => host.querySelector<HTMLTableElement>('section table');
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!;
+    type(search, '********');
+    expect(table()).toBeNull();
+    type(search, 'tEaM');
+    const titleId = table()!.getAttribute('aria-labelledby')!;
+    expect(document.getElementById(titleId)?.textContent).toBe('Agents');
+    const headers = table()!.querySelectorAll('thead th[scope="col"]');
+    expect([...headers].map(h => h.textContent)).toEqual(['Agent', 'Model', 'Provider', '']);
+    const row = table()!.tBodies[0].rows[0];
+    expect(row.querySelector('th[scope="row"] button')?.textContent).toBe('Writer');
+    expect(row.cells[1].textContent).toBe('example');
+    expect(row.cells[2].textContent).toBe('Team');
+    expect(row.cells[3].querySelector('button[aria-label="Actions for Writer"]')).not.toBeNull();
+    act(() => resize(380));
+    expect(table()).toBeNull();
+    expect(host.querySelector('section ul')?.getAttribute('aria-labelledby')).toBe(titleId);
+    const item = host.querySelector('section ul > li')!;
+    expect(item.textContent).toContain('example · Team');
+    expect(item.querySelector('.resource-summary [aria-hidden="true"]')?.textContent?.trim()).toBe('·');
+    expect(item.querySelectorAll('[aria-label="Actions for Writer"]')).toHaveLength(1);
+    expect(search.value).toBe('tEaM');
+    await action('Make a copy');
+    expect(nameField().value).toBe('Writer-fork');
+  });
+
+  it('shows every matching agent without pagination at either width', async () => {
+    const resize = mockPanelWidth();
+    vi.spyOn(api.agents, 'list').mockResolvedValueOnce(Array.from({ length: 51 }, (_, i) => ({
+      ...sharedAgent, id: String(i), name: 'Writer ' + i, description: 'Drafts copy',
+    })));
+    await render();
+    type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'writer');
+    expect(host.querySelectorAll('section tbody tr')).toHaveLength(51);
+    expect(host.querySelector('section tbody')!.textContent).toContain('Drafts copy');
+    expect(host.querySelector('section nav')).toBeNull();
+    act(() => resize(380));
+    expect(host.querySelectorAll('section ul > li')).toHaveLength(51);
+    expect(host.querySelector('section ul')!.textContent).not.toContain('Drafts copy');
+    expect(host.querySelector('section nav')).toBeNull();
+  });
+
   it('offers ready, referenceable providers and carries the choice across a lazy tab load', async () => {
     await render(false);
-    const actions = [...host.querySelectorAll('button[aria-label^="Create agent with"]')];
-    expect(actions.map(b => b.getAttribute('aria-label'))).toEqual(['Create agent with Team', 'Create agent with Mine']);
+    expect(providers.map(p => p.name).filter(newAgentItem)).toEqual(['Team', 'Mine']);
+    expect(host.textContent).not.toContain('Create agent');
     await create('Mine');
     expect(location.hash).toBe('#/session/s?settings=agents');
     await render();
@@ -93,13 +143,13 @@ describe('Provider to agent setup', () => {
       provider_id: 'mine', model: '', skills: [], approval: { approval_mode: 'never' },
       behavior: { max_tool_concurrency: 8, subagents: true },
     }]);
-    await action('+ Add');
+    await action('New agent');
     expect(endpoint()).toBe('');
   });
 
   it('fills an empty endpoint in a draft but never replaces an existing choice', async () => {
     await render();
-    await action('+ Add');
+    await action('New agent');
     type(nameField(), 'My draft');
     await create('Mine');
     expect(endpoint()).toBe('mine');
@@ -118,6 +168,9 @@ describe('Provider to agent setup', () => {
     expect(endpoint()).toBe('team');
     await action('Cancel');
     expect(host.querySelector('section')!.textContent).not.toContain('Fork');
+    const copy = [...host.querySelectorAll('section tr button')].filter(b => b.textContent === 'Make a copy');
+    expect(copy).toHaveLength(1);
+    expect(copy[0].getAttribute('role')).toBe('menuitem');
     await action('Make a copy');
     expect(nameField().value).toBe('Writer-fork');
     expect(writes).toHaveLength(0);
@@ -128,7 +181,7 @@ describe('Provider to agent setup', () => {
 
   it('keeps an incompatible tier visible after a provider change until it is cleared', async () => {
     await render();
-    await action('+ Add');
+    await action('New agent');
     const tier = () => host.querySelector<HTMLSelectElement>('section [name=service_tier]');
     const setTier = (value: string) => act(() => {
       const field = tier()!;
@@ -148,7 +201,7 @@ describe('Provider to agent setup', () => {
 
   it('requests only the selected provider, filters by display name and applies the chosen model capabilities', async () => {
     await render();
-    await action('+ Add');
+    await action('New agent');
     expect(modelRequests).toEqual([]);
     await chooseProvider('team');
     expect(modelRequests).toEqual(['/api/v1/providers/team/models']);

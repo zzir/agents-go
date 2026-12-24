@@ -6,7 +6,7 @@ import { ListTable } from '@/components/ListTable';
 
 // AdminListPage is an admin tab that is one searchable table: its heading and
 // one-line description, the rows, and whatever dialogs the tab opens.
-export function AdminListPage<T extends UniqueRow>({ titleId, title, description, what, rows, error, onRetry, columns, match, empty, children }: {
+export function AdminListPage<T extends UniqueRow>({ titleId, title, description, what, rows, error, onRetry, columns, compact, match, empty, children }: {
   // The heading's id, which labels the table.
   titleId: string;
   title: string;
@@ -18,6 +18,7 @@ export function AdminListPage<T extends UniqueRow>({ titleId, title, description
   error: string | null;
   onRetry: () => void;
   columns: Column<T>[];
+  compact: (row: T) => ReactNode;
   match: (row: T, q: string) => boolean;
   empty: { icon: Icon; heading: string; text: ReactNode };
   children?: ReactNode;
@@ -34,6 +35,7 @@ export function AdminListPage<T extends UniqueRow>({ titleId, title, description
         labelledBy={titleId}
         rows={rows ?? []}
         columns={columns}
+        compact={compact}
         loading={rows === null}
         what={what}
         error={error}

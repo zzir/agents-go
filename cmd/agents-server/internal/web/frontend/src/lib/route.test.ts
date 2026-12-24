@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { consumeAuthFragment, readHash, restoreReturnHash, settingsHash, stashReturnHash, writeHash } from '@/lib/route';
+import { consumeAuthFragment, currentViewHash, readHash, restoreReturnHash, settingsHash, stashReturnHash, writeHash } from '@/lib/route';
 
 beforeEach(() => {
   history.replaceState(null, '', '/');
@@ -8,50 +8,52 @@ beforeEach(() => {
 });
 
 describe('readHash', () => {
-  it('names a conversation, its lens, or the hub', () => {
-    window.location.hash = '#/session/abc-1/trace';
-    expect(readHash()).toEqual({ sessionId: 'abc-1', panel: { kind: 'trace' }, hub: null, settings: null });
-    window.location.hash = '#/session/abc-1/task/t9';
-    expect(readHash()).toEqual({ sessionId: 'abc-1', panel: { kind: 'task', taskId: 't9' }, hub: null, settings: null });
-    window.location.hash = '#/session/abc-1/trace/r7';
-    expect(readHash()).toEqual({ sessionId: 'abc-1', panel: { kind: 'run', runId: 'r7' }, hub: null, settings: null });
-    window.location.hash = '#/workflows';
-    expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'definitions', settings: null });
-    window.location.hash = '#/workflows/runs';
-    expect(readHash().hub).toBe('runs');
+  it.each([
+    ['', null],
+    ['/tasks', { kind: 'tasks' }],
+    ['/tasks/t9', { kind: 'task', taskId: 't9' }],
+    ['/traces', { kind: 'trace' }],
+    ['/traces/r7', { kind: 'run', runId: 'r7' }],
+    ['/context', { kind: 'context' }],
+  ] as const)('round trips a session%s under Settings', (path, panel) => {
+    writeHash('abc-1', panel, null, 'agents', false);
+    expect(location.hash).toBe(`#/session/abc-1${path}?settings=agents`);
+    expect(currentViewHash()).toBe(`#/session/abc-1${path}`);
+    expect(readHash()).toEqual({ sessionId: 'abc-1', panel, hub: null, settings: 'agents' });
   });
-  it('round trips the IM hub and settings without retaining a previous session or lens', () => {
-    writeHash('previous', { kind: 'trace' }, 'im', 'agents', true);
-    expect(window.location.hash).toBe('#/im?settings=agents');
-    expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'im', settings: 'agents' });
-    writeHash(null, null, 'im', null, false);
-    expect(window.location.hash).toBe('#/im');
-    writeHash(null, null, 'im/scheduled', null, true);
-    expect(window.location.hash).toBe('#/im/scheduled');
-    expect(readHash().hub).toBe('im/scheduled');
+
+  it.each([
+    ['definitions', '#/workflows'],
+    ['triggers', '#/workflows/triggers'],
+    ['runs', '#/workflows/runs'],
+    ['im', '#/im'],
+    ['im/scheduled', '#/im/scheduled'],
+  ] as const)('round trips %s without retaining a previous session or lens', (hub, hash) => {
+    writeHash('previous', { kind: 'trace' }, hub, null, true);
+    expect(location.hash).toBe(hash);
+    expect(readHash()).toEqual({ sessionId: null, panel: null, hub, settings: null });
+    writeHash(null, null, hub, 'agents', true);
+    expect(location.hash).toBe(hash + '?settings=agents');
+    expect(readHash()).toEqual({ sessionId: null, panel: null, hub, settings: 'agents' });
   });
 
   it('reads Settings as a parameter over the view it covers', () => {
-    window.location.hash = '#/session/abc-1/trace?settings=agents';
-    expect(readHash()).toEqual({ sessionId: 'abc-1', panel: { kind: 'trace' }, hub: null, settings: 'agents' });
     window.location.hash = '#/workflows/runs?settings';
     expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'runs', settings: '' });
     window.location.hash = '#/?settings=general';
     expect(readHash()).toEqual({ sessionId: null, panel: null, hub: null, settings: 'general' });
   });
-  it('still reads the older #/settings/:tab link, and rewrites it in place', () => {
-    window.location.hash = '#/settings/agents';
-    const entries = history.length;
-    expect(readHash()).toEqual({ sessionId: null, panel: null, hub: null, settings: 'agents' });
-    expect(window.location.hash).toBe('#/?settings=agents');
-    expect(history.length).toBe(entries);
-    window.location.hash = '#/settings';
-    expect(readHash().settings).toBe('');
-    expect(window.location.hash).toBe('#/?settings');
-  });
-  it('reads nothing from an unknown or empty fragment', () => {
-    window.location.hash = '#auth_code=x';
+  it.each([
+    '', '#auth_code=x', '#/workflows/definitions', '#/im/agents', '#/settings', '#/settings/agents',
+    '#/session/s/task/t', '#/session/s/trace', '#/session/s/trace/r', '#/session/s/context/id',
+    '#/session/s/tasks/', '#/session/s/traces/r/extra',
+    '#/workflows/definitions?settings=agents', '#/session/s/trace/r?settings', '#/unknown?settings=general',
+    '#/session/s/context/id?settings=account', '#/im?settings=agents?settings=account', '#/im?settings=',
+  ])('ignores unsupported fragments without rewriting them: %s', hash => {
+    history.replaceState(null, '', '/' + hash);
     expect(readHash()).toEqual({ sessionId: null, panel: null, hub: null, settings: null });
+    expect(currentViewHash()).toBe('');
+    expect(location.hash).toBe(hash);
   });
 });
 
@@ -76,11 +78,11 @@ describe('consumeAuthFragment', () => {
 
 describe('return hash', () => {
   it('stashes the view a sign-in started from and restores it once', () => {
-    window.location.hash = '#/session/abc/trace';
+    window.location.hash = '#/session/abc/traces';
     stashReturnHash();
     window.location.hash = '';
     restoreReturnHash();
-    expect(window.location.hash).toBe('#/session/abc/trace');
+    expect(window.location.hash).toBe('#/session/abc/traces');
     window.location.hash = '';
     restoreReturnHash();
     expect(window.location.hash).toBe('');
@@ -105,12 +107,21 @@ describe('writeHash', () => {
     writeHash('b', { kind: 'trace' }, null, null, false);
     expect(push).toHaveBeenCalledTimes(1);
     expect(replace).toHaveBeenCalledTimes(2);
-    expect(window.location.hash).toBe('#/session/b/trace');
+    expect(window.location.hash).toBe('#/session/b/traces');
     // What the URL already says is not written again.
     writeHash('b', { kind: 'trace' }, null, null, true);
     expect(push).toHaveBeenCalledTimes(1);
     push.mockRestore();
     replace.mockRestore();
+  });
+  it('replaces a Settings page with its directory over the same view', () => {
+    writeHash(null, null, 'definitions', 'account', true);
+    const entries = history.length;
+    expect(location.hash).toBe('#/workflows?settings=account');
+    writeHash(null, null, 'definitions', '', false);
+    expect(location.hash).toBe('#/workflows?settings');
+    expect(readHash()).toEqual({ sessionId: null, panel: null, hub: 'definitions', settings: '' });
+    expect(history.length).toBe(entries);
   });
   it('writes Settings over the view, the empty view included', () => {
     writeHash('a', null, null, 'agents', true);

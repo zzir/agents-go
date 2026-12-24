@@ -15,12 +15,17 @@ vi.mock('@primer/react', () => {
     });
   };
   const names = ['Button', 'Checkbox', 'CounterLabel', 'Dialog', 'Flash', 'IconButton', 'Link', 'SegmentedControl', 'Select', 'SelectPanel', 'Textarea', 'TextInput'];
-  return Object.fromEntries(names.map(n => [n, stub()]));
+  return {
+    ...Object.fromEntries(names.map(n => [n, stub()])),
+    Tooltip: ({ children }: { children: ReactNode }) => children,
+    Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+  };
 });
 // The run lens's loading state reaches Primer's experimental bundle, which ships CSS too.
 vi.mock('@/components/Loading', () => ({ Loading: () => null }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { TraceDetail, type TraceEventData } from '@/features/chat/TracePanel';
+import traceStyles from './trace.css?raw';
 import type { TraceMarker } from '@/lib/queuedInputs';
 
 const g = globalThis as Record<string, unknown>;
@@ -37,12 +42,12 @@ const noop = () => {};
 const resolve = async () => {};
 const session: ChatSessionState = { sessionId: 's1', running: false, compacting: false, agentAvatars: {} };
 
-function Harness({ events, loadSpan, markers }: { events: TraceEventData[]; loadSpan: ChatActions['loadSpan']; markers?: TraceMarker[] }) {
+function Harness({ events, loadSpan, markers = [] }: { events: TraceEventData[]; loadSpan: ChatActions['loadSpan']; markers?: TraceMarker[] }) {
   const actions: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve, loadSpan };
   const tasks = useDerivedChatTasks({});
   return (
     <ChatSessionProvider session={session} actions={actions} tasks={tasks}>
-      <TraceDetail segments={[{ runId: 'r1', events }]} markers={markers} />
+      <TraceDetail segments={[{ runId: 'r1', events }]} markers={markers} isLive={false} />
     </ChatSessionProvider>
   );
 }
@@ -51,6 +56,80 @@ function Harness({ events, loadSpan, markers }: { events: TraceEventData[]; load
 // loading, asks once for exactly this span of this run in this session, and
 // renders the payload once the parent has swapped the whole span in.
 describe('TraceDetail', () => {
+  it('only offers to expand a payload-free span while its label is clipped', () => {
+    let measure: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const load = vi.fn();
+    try {
+      const event = { name: 'function:a_very_long_function_name', span_id: 's', type: 'function' };
+      act(() => root.render(<Harness events={[event]} loadSpan={load} />));
+      const row = container.querySelector<HTMLElement>('.trace-span')!;
+      const name = row.querySelector('.trace-span-name')!;
+      expect(row.hasAttribute('tabindex')).toBe(false);
+      Object.defineProperty(name, 'scrollWidth', { value: 240 });
+      act(() => measure());
+      expect(row.getAttribute('role')).toBe('button');
+      act(() => row.click());
+      expect(row.getAttribute('aria-expanded')).toBe('true');
+      act(() => row.click());
+      Object.defineProperty(name, 'clientWidth', { value: 240 });
+      act(() => measure());
+      expect(row.hasAttribute('tabindex')).toBe(false);
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the waterfall between the label and duration except in the narrowest panels', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const style = document.createElement('style');
+    document.head.append(style);
+    document.body.append(container);
+    const event = {
+      name: 'function:' + 'spawn_task'.repeat(15), span_id: 'sp1', type: 'function',
+      started_at: '2026-08-19T00:00:00.000Z', ended_at: '2026-08-19T00:00:00.025Z',
+      duration: '25ms', data: { input: '{}' },
+    };
+    try {
+      act(() => root.render(<Harness events={[event]} loadSpan={resolve} />));
+      const row = container.querySelector<HTMLElement>('.trace-span')!;
+      const name = row.querySelector('.trace-span-name')!;
+      const track = row.querySelector('.trace-span-track')!;
+      expect(track.previousElementSibling).toBe(name.closest('.trace-span-label'));
+      expect(track.nextElementSibling?.textContent).toBe('25ms');
+      style.textContent = traceStyles;
+      expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
+      expect(getComputedStyle(track).gridColumn).toBe('auto');
+      act(() => row.click());
+      expect(getComputedStyle(name).whiteSpace).toBe('normal');
+      expect(name.textContent).toBe(event.name.slice('function:'.length));
+
+      // jsdom parses container and media rules but does not perform layout.
+      const rules = Array.from(style.sheet!.cssRules);
+      const narrow = rules.find(r => r instanceof CSSContainerRule && r.conditionText === 'inspector (width < 360px)');
+      expect(narrow).toBeInstanceOf(CSSContainerRule);
+      const phone = rules.filter(r => r instanceof CSSMediaRule && r.conditionText === '(max-width: 767px)');
+      for (const rule of [narrow, ...phone]) {
+        style.textContent += Array.from((rule as CSSGroupingRule).cssRules, r => r.cssText).join('\n');
+      }
+      expect(getComputedStyle(track).gridColumn).toBe('1 / -1');
+      expect(getComputedStyle(row).minHeight).toBe('44px');
+    } finally {
+      act(() => root.unmount());
+      style.remove();
+      container.remove();
+    }
+  });
+
   it('fetches an opened span\'s payload once and renders it when it lands', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -161,6 +240,8 @@ describe('TraceDetail', () => {
     expect(container.querySelector('.trace-ev-tokens-cached')?.getAttribute('title')).toBe('3 cached input tokens');
     act(() => { (container.querySelector('.trace-span-clickable') as HTMLElement).click(); });
     expect(container.querySelector('img.trace-payload-thumb')?.getAttribute('src')).toBe('https://cdn.example/a.png');
+    act(() => container.querySelector<HTMLElement>('.trace-payload-line')!.click());
+    expect(container.querySelector('button[aria-label="Zoom image 1"] img')?.getAttribute('src')).toBe('https://cdn.example/a.png');
     expect(container.textContent).toContain('what is this');
     expect(container.textContent).not.toContain('agents-attachment:');
     act(() => { root.unmount(); });
@@ -179,7 +260,7 @@ describe('TraceDetail', () => {
     ];
     act(() => { root.render(<Harness events={events} loadSpan={resolve} />); });
     // The failed row's tag; the run's own is the lens head's, not the waterfall's.
-    expect(container.querySelectorAll('.trace-ev-tag-error')).toHaveLength(1);
+    expect(container.querySelectorAll('.trace-span-failure')).toHaveLength(1);
     expect(container.querySelector('[title="awaiting approval: exec_command"]')?.textContent).toBe('paused');
     const segs = container.querySelectorAll('.trace-run-segment');
     expect(segs).toHaveLength(2);
@@ -222,6 +303,82 @@ describe('TraceDetail', () => {
     await act(async () => { (container.querySelector('.trace-span-clickable') as HTMLElement).click(); });
     expect(container.textContent).toContain('not stored yet');
     act(() => { root.unmount(); });
+  });
+
+  it('can retry a completed span without closing it or hiding its failure', async () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const summary: TraceEventData = { name: 'function:check', type: 'function', span_id: 'sp2', payloadOmitted: true,
+      ended_at: '2026-09-09T00:00:01.000Z', error: 'The check failed' };
+    const loadSpan = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(undefined);
+    act(() => { root.render(<Harness events={[summary]} loadSpan={loadSpan} />); });
+    await act(async () => { container.querySelector<HTMLElement>('.trace-span')!.click(); });
+    expect(container.textContent).toContain('Could not load the payload: timeout');
+    expect(container.textContent).not.toContain('not stored yet');
+    await act(async () => { container.querySelector('button')!.click(); });
+    expect(loadSpan).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.trace-span')?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('.trace-span-error')?.textContent).toBe(summary.error);
+    act(() => root.unmount());
+  });
+
+  it('keeps model changes and incomplete status visible above metrics and optional IDs', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const data = {
+      model: 'alias', model_used: 'actual', input: [], status: 'incomplete', incomplete_reason: 'length', fallback_index: 0,
+      time_to_first_token_ms: 0, cached_tokens: 21452, cache_write_tokens: 0, reasoning_tokens: 4096,
+      request_id: 'req_1', previous_response_id: 'resp_2', conversation_id: 'conv_3',
+    };
+    const generation = { name: 'generation', type: 'generation', span_id: 'sp', data };
+    act(() => root.render(<Harness events={[generation]} loadSpan={resolve} />));
+    act(() => container.querySelector<HTMLElement>('.trace-span')!.click());
+    const heading = container.querySelector('.trace-payload-heading')!;
+    expect(heading.querySelector('strong')?.textContent).toBe('alias → actual');
+    expect(heading.textContent).toContain('incomplete (length)');
+    expect(heading.textContent).toContain('Fallback #0');
+    expect(Array.from(container.querySelectorAll('.trace-metrics dt'), el => el.textContent)).toEqual([
+      'TTFT', 'Cached', 'Cache write', 'Reasoning',
+    ]);
+    expect(Array.from(container.querySelectorAll('.trace-metrics dd'), el => el.textContent)).toEqual([
+      '0 ms', (21452).toLocaleString(), '0', (4096).toLocaleString(),
+    ]);
+    const toggle = container.querySelector<HTMLButtonElement>('.trace-identifiers button')!;
+    expect(toggle.textContent).toBe('Identifiers (3)');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.textContent).not.toContain(data.request_id);
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(Array.from(container.querySelectorAll('.trace-identifiers dd'), el => el.textContent)).toEqual([
+      data.request_id, data.previous_response_id, data.conversation_id,
+    ]);
+    act(() => toggle.click());
+    expect(container.textContent).not.toContain(data.request_id);
+    expect(container.querySelector('.trace-span')?.getAttribute('aria-expanded')).toBe('true');
+    act(() => root.unmount());
+  });
+
+  it('opens full string payloads from the keyboard and shows the metadata and token counts', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const input = 'question '.repeat(80);
+    const output = 'answer '.repeat(80);
+    const data = { input, output, model: 'long-model-name', request_id: 'x'.repeat(120), input_tokens: 51345, output_tokens: 4512 };
+    const generation = { name: 'generation', type: 'generation', span_id: 'sp3', data };
+    act(() => { root.render(<Harness events={[generation]} loadSpan={resolve} />); });
+    const row = container.querySelector<HTMLElement>('.trace-span')!;
+    expect(row.textContent).toContain((51345).toLocaleString());
+    expect(row.textContent).toContain((4512).toLocaleString());
+    act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(container.querySelector('.trace-payload-heading')?.textContent).toBe(data.model);
+    expect(container.querySelector('.trace-metrics')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.trace-identifiers button')!.click());
+    expect(container.querySelector('.trace-identifiers code')?.textContent).toBe(data.request_id);
+    const lines = container.querySelectorAll('.trace-payload-line');
+    expect(lines).toHaveLength(2);
+    act(() => { lines.forEach(line => line.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))); });
+    expect(Array.from(container.querySelectorAll('.trace-payload-full')).map(e => e.textContent)).toEqual([input, output]);
+    act(() => root.unmount());
   });
 
   // A queued input the run read mid-way is a row between the spans it fell

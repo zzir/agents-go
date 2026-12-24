@@ -19,6 +19,13 @@ import (
 	"github.com/zzir/agents-go/agents/session"
 )
 
+// storedEntry keeps the workbench's provider id outside the SDK item. Older
+// entries carry only source_model on the row.
+type storedEntry struct {
+	session.Entry
+	SourceProviderID string `json:"source_provider_id,omitempty"`
+}
+
 // entryRow is one session entry: the whole entry as JSON, with only the
 // columns the queries need lifted out.
 type entryRow struct {
@@ -80,12 +87,8 @@ type EntryStore struct {
 	db    *bun.DB
 	ref   session.Ref
 	runID string
-	// model is what this run targets. Entries produced by a different model are
-	// adapted on the way out; see load.
-	model string
-	// backend is the family the model runs on ("anthropic", else a
-	// Responses-format one); reasoning replays within its family (invariant 88).
-	backend string
+	// The run's replay target (invariant 88). A model name can occur on several providers.
+	model, backend, providerID string
 }
 
 // NewEntryStoreFor returns storage addressed by ref; the generation is never
@@ -191,9 +194,11 @@ func (s *EntryStore) SetRunID(runID string) { s.runID = runID }
 // adapted on load.
 func (s *EntryStore) SetModel(model string) { s.model = model }
 
-// SetBackend records the model's backend type (providers.TypeAnthropic or a
-// Responses-format one) — invariant 88. Unset, every model switch drops reasoning.
+// SetBackend records the adapter that will consume the history.
 func (s *EntryStore) SetBackend(providerType string) { s.backend = providerType }
+
+// SetProviderID distinguishes providers that serve the same model name.
+func (s *EntryStore) SetProviderID(id string) { s.providerID = id }
 
 // Append implements session.Storage. The append point is read and written
 // under the session row's lock (lockSessionIn) — spec §2.5e2.
@@ -222,7 +227,11 @@ func (s *EntryStore) appendTo(ctx context.Context, db bun.IDB, entries ...sessio
 
 	rows := make([]entryRow, 0, len(prepared))
 	for i := range prepared {
-		raw, err := json.Marshal(prepared[i])
+		entry := storedEntry{Entry: prepared[i]}
+		if entry.Kind == session.EntryKindItem {
+			entry.SourceProviderID = s.providerID
+		}
+		raw, err := json.Marshal(entry)
 		if err != nil {
 			return fmt.Errorf("encoding entry %q: %w", prepared[i].ID, err)
 		}
@@ -417,49 +426,66 @@ func (s *EntryStore) loadIn(ctx context.Context, db bun.IDB, includeCompacted, s
 			return nil, err
 		}
 	}
-	// skipped remaps a dropped id onto its own parent so the survivors close the gap.
+	// Parents precede children. Map each skipped id straight to its nearest
+	// visible ancestor, including when a leaf move targets it.
 	skipped := map[string]string{}
 	resolve := func(id string) string {
-		for {
-			next, ok := skipped[id]
-			if !ok {
-				return id
-			}
-			id = next
+		if target, ok := skipped[id]; ok {
+			return target
 		}
+		return id
 	}
 
 	out := make([]session.Entry, 0, len(rows))
 	for i := range rows {
 		if dropped[rows[i].EntryID] {
 			// Out of the model's view, its parent link closed over it.
-			skipped[rows[i].EntryID] = rows[i].ParentID
+			skipped[rows[i].EntryID] = resolve(rows[i].ParentID)
 			continue
 		}
-		var e session.Entry
-		if err := json.Unmarshal([]byte(rows[i].Entry), &e); err != nil {
+		var stored storedEntry
+		if err := json.Unmarshal([]byte(rows[i].Entry), &stored); err != nil {
 			if strict {
 				// A REMOVAL cannot be decided on a view with a hole in it.
 				return nil, fmt.Errorf("entry %q cannot be decoded: %w", rows[i].EntryID, err)
 			}
 			// One unreadable row must not make the whole session unloadable.
-			skipped[rows[i].EntryID] = rows[i].ParentID
+			skipped[rows[i].EntryID] = resolve(rows[i].ParentID)
 			continue
 		}
-		// Another model's item is adapted for this backend, or dropped.
-		if e.Kind == session.EntryKindItem && s.model != "" &&
-			rows[i].SourceModel != "" && rows[i].SourceModel != s.model {
-			adapted := adaptForeignItemJSON(e.Item, s.backend)
+		e := stored.Entry
+		foreignProvider := s.providerID != "" && stored.SourceProviderID != "" && stored.SourceProviderID != s.providerID
+		foreignModel := rows[i].SourceModel != "" && rows[i].SourceModel != s.model
+		if e.Kind == session.EntryKindItem && s.model != "" && (foreignModel || foreignProvider) {
+			backend := s.backend
+			if foreignProvider {
+				backend = "" // Never pass another provider's opaque reasoning.
+			}
+			adapted := adaptForeignItemJSON(e.Item, backend)
 			if adapted == nil {
-				skipped[e.ID] = e.ParentID
+				skipped[e.ID] = resolve(e.ParentID)
 				continue
 			}
 			e.Item = adapted
 		}
 		e.ParentID = resolve(e.ParentID)
+		remapLeafTarget(&e, skipped)
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// A branch move names its target in the payload rather than ParentID.
+func remapLeafTarget(e *session.Entry, remap map[string]string) {
+	if e.Kind != session.EntryKindLeaf {
+		return
+	}
+	if p, err := e.LeafPayload(); err == nil {
+		if target, ok := remap[p.TargetID]; ok {
+			leaf, _ := session.NewLeafEntry(target)
+			e.Payload = leaf.Payload
+		}
+	}
 }
 
 // dropFoldedIn names the rows the model's view leaves out, and reads back the
@@ -976,7 +1002,7 @@ func forkEntriesTx(ctx context.Context, tx bun.Tx, src, dst session.Ref, upToID 
 	// The fork's own numbering, from the shared allocator.
 	seq := session.SeqFor(session.AppendPoint{})
 	for i := range rows {
-		var e session.Entry
+		var e storedEntry
 		if err := json.Unmarshal([]byte(rows[i].Entry), &e); err != nil {
 			// Its children link past it, to the nearest ancestor copied.
 			remap[rows[i].EntryID] = remap[rows[i].ParentID]
@@ -991,10 +1017,11 @@ func forkEntriesTx(ctx context.Context, tx bun.Tx, src, dst session.Ref, upToID 
 		renamed[rows[i].EntryID] = newID
 		e.ID = newID
 		e.ParentID = remap[e.ParentID] // "" for a root maps to "" — the zero value
+		remapLeafTarget(&e.Entry, remap)
 		e.Seq = seq
 		seq++
 		if e.Kind == session.EntryKindCompaction {
-			if err := renameFolded(&e, renamed); err != nil {
+			if err := renameFolded(&e.Entry, renamed); err != nil {
 				return nil, fmt.Errorf("fork checkpoint %s: %w", rows[i].EntryID, err)
 			}
 		}

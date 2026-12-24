@@ -1,10 +1,15 @@
-import { Fragment, useEffect, useState, useMemo, memo } from 'react';
-import { Button, useConfirm } from '@primer/react';
-import { StackIcon, TerminalIcon, WorkflowIcon } from '@primer/octicons-react';
+import { Fragment, useEffect, useId, useRef, useState, useMemo, memo, type ReactNode } from 'react';
+import { ActionList, Button, CounterLabel, IconButton, Tooltip, useConfirm } from '@primer/react';
+import {
+  CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, DotFillIcon, SkipIcon,
+  StackIcon, SyncIcon, TerminalIcon, WorkflowIcon, XCircleFillIcon,
+} from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LensHead } from '@/layout/LensHead';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
+import { RowMenu } from '@/components/ListTable';
+import { StopButton } from '@/components/StopButton';
 import { ToolCallCard } from '@/features/chat/ToolCallCard';
 import { CHECKLIST_KEY, CHECKLIST_TOOL, latestChecklist } from '@/lib/checklist';
 import { queuedInputMarkers } from '@/lib/queuedInputs';
@@ -21,11 +26,10 @@ import { AgentAvatar } from '@/components/AgentAvatar';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
-import { statusDot } from '@/lib/status';
+import { statusDot, statusText } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
-import { requestedBy } from '@/lib/background';
-import { activates } from '@/lib/activation';
 import { useNowTicker } from '@/lib/hooks';
+import { errorSummary } from './errorSummary';
 
 // The panel behind the top bar's Tasks button: spawned tasks and workflow
 // executions in one list, under the one word "Tasks" — invariant 36.
@@ -33,75 +37,112 @@ import { useNowTicker } from '@/lib/hooks';
 // The list's group order: live work first, then terminal states by kind.
 const GROUPS: Array<{ title: string; match: (s: BackgroundItem['status']) => boolean }> = [
   { title: 'Active', match: isLive },
-  { title: 'Completed', match: s => s === 'completed' },
   { title: 'Failed', match: s => s === 'failed' },
+  { title: 'Completed', match: s => s === 'completed' },
   { title: 'Cancelled', match: s => s === 'cancelled' },
 ];
 
-// BackgroundListPanel is the Inspector's "tasks" lens: background work grouped
-// by state (Active first, then terminal kinds), newest first in each group; the
-// right-hand label is the duration, ticking while live. Rows open the detail lens.
-export function BackgroundListPanel({ onClose }: { onClose: () => void }) {
+const STATUS_ICONS = {
+  working: DotFillIcon,
+  input_required: ClockIcon,
+  failed: XCircleFillIcon,
+  completed: CheckCircleIcon,
+  cancelled: SkipIcon,
+};
+
+// The disclosure and Retry share a line, outside the button that opens the task.
+function TaskFailure({ message, children }: { message?: string; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <div className="task-row-actions">
+        {message && (
+          <Tooltip text={open ? '' : errorSummary(message)} direction="ne">
+            <Button size="small" variant="invisible" className="task-error-toggle"
+              aria-expanded={open} aria-controls={open ? id : undefined}
+              trailingVisual={open ? ChevronUpIcon : ChevronDownIcon} onClick={() => setOpen(!open)}>
+              Error details
+            </Button>
+          </Tooltip>
+        )}
+        {children}
+      </div>
+      {message && open && <div id={id} className="task-reason task-view-error">{message}</div>}
+    </>
+  );
+}
+
+function TaskErrorNotice({ message }: { message: string }) {
+  return errorSummary(message) === message
+    ? <div className="task-reason task-view-error">{message}</div>
+    : <TaskFailure message={message} />;
+}
+
+export function BackgroundListPanel({ onClose, loading }: { onClose: () => void; loading: boolean }) {
   const items = useChatBackground();
   const { tasksError, agentNames, im } = useChatSession();
   const { approve: onApprove, reject: onReject, inspectTask: onOpen, stopTask, retryTask, retryTasks } = useChatActions();
   const { held, decide } = useDecisionHold();
-  const hasActive = items.some(it => isLive(it.status));
-  // Live durations tick once a second while anything is active.
-  const now = useNowTicker(hasActive);
+  const now = useNowTicker(items.some(it => isLive(it.status)));
   const groups = useMemo(() => GROUPS
     .map(g => ({ title: g.title, items: items.filter(it => g.match(it.status)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) }))
     .filter(g => g.items.length > 0), [items]);
 
   return (
     <SidePanel icon={StackIcon} title="Tasks" count={items.length} onClose={onClose}>
-      {/* A failed read says so above whatever rows live events brought in;
-          the empty state is for a list that loaded empty (invariant 79). */}
       {tasksError && <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />}
-      {items.length === 0 && !tasksError && <div className="trace-empty">No background work in this session.</div>}
-      {/* One line per row by default; live rows add an action line (activity or
-          Approve/Reject left, Stop right), and failed alone keeps a second
-          line for its error excerpt. */}
+      {items.length === 0 && !tasksError && (loading ? <Loading kind="list" /> : <div className="trace-empty">No background work in this session.</div>)}
       {groups.map(g => (
-        <div key={g.title} className="task-group">
-          <div className="task-group-title">{g.title}</div>
-          {g.items.map(it => (
-            <div key={it.id} className="lens-row" onClick={() => onOpen(it.id)} role="button" tabIndex={0}
-              onKeyDown={e => { if (activates(e)) { e.preventDefault(); onOpen(it.id); } }}>
-              <div className="task-row-head">
-                {statusDot(it.status)}
-                {/* A sequence and a command are marked; a task is the unmarked default. */}
-                {it.kind === 'workflow' && <WorkflowIcon size={12} className="task-row-kind" />}
-                {it.kind === 'command' && <TerminalIcon size={12} className="task-row-kind" />}
-                <span className="task-row-label">{it.label}</span>
-                {itemDuration(it, now) && <span className="task-row-duration">{itemDuration(it, now)}</span>}
-              </div>
-              {it.status === 'failed' && it.error && <div className="task-row-error">{it.error}</div>}
-              {it.status === 'failed' && ((it.attempt || 1) > 1 || it.retryable) && (
-                <div className="task-row-actions" onClick={e => e.stopPropagation()}>
-                  {(it.attempt || 1) > 1 && <span className="task-row-activity">attempt {it.attempt}</span>}
-                  {/* Derived from the ceiling the server sends, so the offer
-                      follows the status: an exhausted task shows nothing. */}
-                  {it.retryable && <Button size="small" className="task-row-stop" onClick={() => retryTask(it.id)}>Retry</Button>}
-                </div>
-              )}
-              {isLive(it.status) && (
-                <div className="task-row-actions" onClick={e => e.stopPropagation()}>
-                  {it.status === 'input_required' && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
-                  {it.status === 'input_required' && !im && it.pendingCallId && onApprove && onReject && (
-                    <>
-                      <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
-                      <RejectButton kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
-                      <span className="task-row-activity">{requestedBy(it, agentNames)}</span>
-                    </>
+        <section key={g.title} className="task-group">
+          <h3 className="task-group-title">{g.title} <CounterLabel>{g.items.length}</CounterLabel></h3>
+          <div className="lens-list">
+            {g.items.map(it => {
+              const agent = it.requestedBy && (agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8));
+              const pending = it.status === 'input_required';
+              const elapsed = itemDuration(it, now);
+              const StatusIcon = STATUS_ICONS[it.status];
+              const showAttempt = (it.attempt || 1) > 1 || it.retryable;
+              return (
+                <div key={it.id} className="lens-row task-row">
+                  <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}>
+                    <span className="task-row-head">
+                      <StatusIcon size={16} className={'task-row-status task-row-status-' + it.status} aria-label={statusText(it.status)} />
+                      <span className="task-row-label">
+                        {it.label}
+                        {it.kind === 'workflow' && <WorkflowIcon size={16} className="task-row-kind" aria-label="Workflow" />}
+                        {it.kind === 'command' && <TerminalIcon size={16} className="task-row-kind" aria-label="Command" />}
+                      </span>
+                      {elapsed && <span className="task-row-duration">{elapsed}</span>}
+                    </span>
+                    {pending && it.activity && <span className="task-row-activity">{it.activity}</span>}
+                    {pending && <span className="task-row-approval">Approval requested{agent && <> by <bdi>{agent}</bdi></>}</span>}
+                  </button>
+                  {it.status === 'failed' && (it.error || showAttempt) && (
+                    <TaskFailure message={it.error}>
+                      {showAttempt && <span className="task-row-activity">Attempt {it.attempt || 1}{it.maxAttempts ? ' of ' + it.maxAttempts : ''}</span>}
+                      {it.retryable && <IconButton icon={SyncIcon} size="small" variant="invisible"
+                        aria-label="Retry task" tooltipDirection="sw" onClick={() => retryTask(it.id)} />}
+                    </TaskFailure>
                   )}
-                  {it.activity && <span className="task-row-activity">{it.activity}</span>}
-                  <Button size="small" className="task-row-stop" onClick={() => stopTask(it.id)}>Stop</Button>
+                  {isLive(it.status) && (
+                    <div className="task-row-actions">
+                      {pending && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
+                      {pending && !im && it.pendingCallId && onApprove && onReject && (
+                        <>
+                          <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
+                          <RejectButton key={it.pendingCallId} kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
+                        </>
+                      )}
+                      {!pending && <span className="task-row-activity">{it.activity || 'Running'}</span>}
+                      <StopButton label="Stop task" className="task-row-stop" onClick={() => stopTask(it.id)} />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       ))}
     </SidePanel>
   );
@@ -134,6 +175,7 @@ interface BackgroundDetailPanelProps {
   view: TaskViewState | null;
   onBack: () => void;
   onClose: () => void;
+  onRetryView?: () => void;
 }
 
 // BackgroundMissingPanel stands in for the detail lens while a deep-linked task
@@ -141,32 +183,47 @@ interface BackgroundDetailPanelProps {
 // never carried by a fork's copy): it says so and leads back to the list.
 export function BackgroundMissingPanel({ taskId, loading, onBack, onClose }: { taskId: string; loading: boolean; onBack: () => void; onClose: () => void }) {
   const count = useChatBackground().length;
+  const { tasksError } = useChatSession();
+  const { retryTasks } = useChatActions();
   return (
     <SidePanel icon={StackIcon} title="Tasks" count={count} onClose={onClose}>
       <LensHead onBack={onBack} backLabel="Back to tasks" id={taskId} />
-      {loading
+      {tasksError
+        ? <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />
+        : loading
         ? <Loading kind="inline" />
-        : <div className="trace-empty">This task is not in the session's list — it may have been removed, belong to another session, or the list could not be loaded (open Tasks to retry).</div>}
+        : <div className="trace-empty">This task is not in this session. It may have been removed or belong to another session.</div>}
     </SidePanel>
   );
 }
 
+type TaskTab = 'steps' | 'transcript' | 'trace';
+
 // BackgroundDetailPanel is the Inspector's "task" lens: the child session's
 // transcript (read-only, live-tailing while the work runs) and its trace; a
 // workflow's steps share that session, so its transcript is every step in order.
-export function BackgroundDetailPanel({ item, view, onBack, onClose }: BackgroundDetailPanelProps) {
-  const { approve: onApprove, reject: onReject, stopTask, retryTask } = useChatActions();
-  const { sessionId, im } = useChatSession();
+export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView }: BackgroundDetailPanelProps) {
+  const { approve: onApprove, reject: onReject, stopTask, retryTask, retryTasks } = useChatActions();
+  const { sessionId, im, tasksError } = useChatSession();
   // Tool approvals must show the child card, including its arguments and
   // the server's memory preview. Only a step gate has no such card.
   const reviewInTranscript = im && item.status === 'input_required' && item.pendingToolName !== STEP_APPROVAL_TOOL;
   const confirm = useConfirm();
+  const workflowMenu = useRef<HTMLButtonElement>(null);
   // Run again starts a NEW execution with the same brief (side effects happen
   // again, hence the confirmation); a retry resumes this one where it stopped.
   const rerunnable = !im && item.kind === 'workflow' && !isLive(item.status) && !!item.state?.workflow_id && !!sessionId;
   const runAgain = async () => {
     if (!item.state?.workflow_id || !sessionId) return;
-    if (!await confirm({ title: 'Run again?', content: 'A new execution starts from the first step, with the same brief. Whatever the steps do — files, commands, sends — happens again.', confirmButtonContent: 'Run again' })) return;
+    const confirmed = await confirm({
+      className: 'mobile-actions',
+      title: 'Run again?',
+      content: 'A new execution starts from the first step, with the same brief. Whatever the steps do — files, commands, sends — happens again.',
+      confirmButtonContent: 'Run again',
+    });
+    // The menu item that opened the dialog has already unmounted.
+    workflowMenu.current?.focus({ preventScroll: true });
+    if (!confirmed) return;
     try {
       await api.workflows.run(item.state.workflow_id, { session_id: sessionId, input: item.state.input || '' });
       toast.success(`Started "${item.label}" again`);
@@ -176,7 +233,8 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
   };
   // A workflow opens on its steps: how far it got and what each cost is the
   // question a sequence gets asked; a task's only shape is its transcript.
-  const [tab, setTab] = useState<'steps' | 'transcript' | 'trace'>(!reviewInTranscript && item.kind === 'workflow' ? 'steps' : 'transcript');
+  const [tab, setTab] = useState<TaskTab>(!reviewInTranscript && item.kind === 'workflow' ? 'steps' : 'transcript');
+  const panelId = useId();
   const { held, decide } = useDecisionHold();
   const live = isLive(item.status);
   const items = useChatBackground();
@@ -215,20 +273,34 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
     return () => { alive = false; };
   }, [childSessionId, transcriptLen, item.status]);
 
-  // The title row's buttons: the decision while one is asked, Stop while
-  // live, and the ways to run again — a retry resumes the transcript below.
+  // Keep retry in view. Starting over is a separate, confirmed menu action.
   const actions = [
     reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
     item.status === 'input_required' && !reviewInTranscript && (!im || item.pendingDecision) && item.pendingCallId && onApprove && onReject && (
-      <Fragment key="decide">
+      <Fragment key={'decide-' + item.pendingCallId}>
         <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => onApprove(item.pendingCallId!, 'once', item.pendingDecision))}>Approve</Button>
         <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => onReject(item.pendingCallId!, reason, item.pendingDecision))} />
       </Fragment>
     ),
-    live && <Button key="stop" size="small" onClick={() => stopTask(item.id)}>Stop</Button>,
+    live && <StopButton key="stop" label="Stop task" className="task-row-stop" onClick={() => stopTask(item.id)} />,
     item.retryable && <Button key="retry" size="small" onClick={() => retryTask(item.id)}>Retry</Button>,
-    rerunnable && <Button key="again" size="small" onClick={runAgain}>Run again</Button>,
+    rerunnable && (
+      <RowMenu key="again" label="More workflow actions" anchorRef={workflowMenu}>
+        <ActionList.Item onSelect={runAgain}>Run again</ActionList.Item>
+      </RowMenu>
+    ),
   ].filter(Boolean);
+  const tabs: { id: TaskTab; label: string; count?: number }[] = [
+    { id: 'transcript', label: 'Transcript' },
+    { id: 'trace', label: 'Trace', count: spanTotal },
+  ];
+  if (item.kind === 'workflow') tabs.unshift({ id: 'steps', label: 'Steps', count: steps.length });
+  const tabPanel = { id: panelId, role: 'tabpanel', 'aria-labelledby': panelId + '-' + tab, tabIndex: 0 };
+  const viewError = tab === 'transcript' ? view?.transcriptError : view?.tracesError;
+  const viewFailure = viewError && <LoadError what={tab === 'transcript' ? 'task transcript' : 'task traces'} error={viewError} onRetry={onRetryView} />;
+  const notice = item.error
+    ? <TaskErrorNotice message={item.error} />
+    : item.status === 'cancelled' && item.summary && <div className="task-reason">{item.summary}</div>;
   return (
     <SidePanel icon={StackIcon} title="Tasks" count={items.length} onClose={onClose}>
       <LensHead
@@ -239,23 +311,35 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
         activity={item.activity}
         figures={[itemDuration(item, now)]}
         actions={actions.length > 0 ? actions : undefined}
+        separateActions={actions.length > 1}
       >
         {/* A command has no transcript and no trace: its verdict is the body. */}
         {item.kind !== 'command' && (
-          <div className="lens-tabs">
-            {item.kind === 'workflow' && (
-              <button className={tab === 'steps' ? 'active' : ''} onClick={() => setTab('steps')}>
-                Steps{steps.length > 0 ? ` (${steps.length})` : ''}
+          <div className="lens-tabs" role="tablist" aria-label="Task views">
+            {tabs.map(({ id, label, count }, i) => (
+              <button key={id} type="button" role="tab" id={panelId + '-' + id} aria-controls={panelId}
+                aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+                onKeyDown={e => {
+                  let next: number;
+                  switch (e.key) {
+                    case 'ArrowRight': next = (i + 1) % tabs.length; break;
+                    case 'ArrowLeft': next = (i + tabs.length - 1) % tabs.length; break;
+                    case 'Home': next = 0; break;
+                    case 'End': next = tabs.length - 1; break;
+                    default: return;
+                  }
+                  e.preventDefault();
+                  setTab(tabs[next].id);
+                  e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+                }}>
+                {label}{count ? ` (${count})` : ''}
               </button>
-            )}
-            <button className={tab === 'transcript' ? 'active' : ''} onClick={() => setTab('transcript')}>Transcript</button>
-            <button className={tab === 'trace' ? 'active' : ''} onClick={() => setTab('trace')}>
-              Trace{spanTotal > 0 ? ` (${spanTotal})` : ''}
-            </button>
+            ))}
           </div>
         )}
       </LensHead>
-
+      {tasksError && <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />}
+      {item.kind === 'task' && notice}
       {item.kind === 'command' ? (
         <div className="task-view">
           <pre className="task-view-command">{item.label}</pre>
@@ -264,11 +348,12 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
             : <div className="trace-empty">{live ? 'Running — the output is in the sandbox, under .agents/exec.' : 'No output was recorded.'}</div>}
         </div>
       ) : tab === 'steps' ? (
-        <div className="task-view">
+        <div className="task-view" {...tabPanel}>
+          {viewFailure}
           {steps.length === 0 ? (
-            <div className="trace-empty">No step has started yet.</div>
+            !notice && !viewError && <div className="trace-empty">No step has started yet.</div>
           ) : (
-            <table className="wf-steps">
+            <table className="wf-steps" aria-label="Workflow steps">
               <thead>
                 <tr>
                   <th scope="col" className="wf-steps-index" aria-label="Step number">#</th>
@@ -280,25 +365,32 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
                 </tr>
               </thead>
               <tbody>
-                {steps.map((row, i) => (
-                  <tr key={row.runId} className={i === steps.length - 1 && isLive(item.status) ? 'wf-steps-live' : undefined}>
+                {steps.map(row => (
+                  <tr key={row.runId} className={row.outcome === 'running' ? 'wf-steps-live' : undefined}>
                     <td className="wf-steps-index">{row.index}</td>
-                    <td className="wf-steps-name">{row.name}{row.retry && <span className="wf-steps-retry"> · retry</span>}</td>
-                    <td className="wf-steps-outcome">{row.outcome && <span className={'wf-outcome wf-outcome-' + row.outcome}>{row.outcome}</span>}</td>
-                    <td className="wf-steps-outcome">{row.verdict && <span className={'wf-outcome wf-outcome-' + row.verdict}>{row.verdict}</span>}</td>
+                    <td className="wf-steps-name"><span>{row.name}</span>{row.retry && <span className="wf-steps-retry">Retry</span>}</td>
+                    <td className="wf-steps-outcome">{row.outcome && <span className={'wf-outcome wf-outcome-' + row.outcome}>{statusText(row.outcome)}</span>}</td>
+                    <td className="wf-steps-verdict">{row.verdict && <span className={'wf-outcome wf-outcome-' + row.verdict}>{row.verdict}</span>}</td>
                     <td className="wf-steps-num">{row.durationMs !== undefined ? fmtDuration(row.durationMs) : ''}</td>
-                    <td className="wf-steps-num">{row.tokens ? `↑${row.tokens.input} ↓${row.tokens.output}` : ''}</td>
+                    <td className="wf-steps-num">{row.tokens && <>
+                      <span><span className="sr-only">Input tokens </span>↑{row.tokens.input.toLocaleString()}</span>{' '}
+                      <span><span className="sr-only">Output tokens </span>↓{row.tokens.output.toLocaleString()}</span>
+                    </>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          {notice}
           {item.state?.input && <div className="wf-steps-brief"><span className="wf-steps-brief-label">Brief</span>{item.state.input}</div>}
         </div>
+      ) : !view && !item.childSessionId ? (
+        <div {...tabPanel} className="trace-empty">This task has no child session.</div>
       ) : !view || !view.loaded ? (
-        <Loading kind="panel" />
+        <div {...tabPanel}><Loading kind="panel" /></div>
       ) : tab === 'transcript' ? (
-        <div className="task-view">
+        <div className="task-view" {...tabPanel}>
+          {viewFailure}
           {checklistMd && (
             <div className="task-view-checklist">
               <div className="task-view-checklist-title">Checklist</div>
@@ -331,7 +423,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
                           stale={tc.tool_name === CHECKLIST_TOOL && !!taskChecklist && tc.tool_call_id !== taskChecklist.callId} />
                       ));
                     case 'error':
-                      return <div key={j} className="task-view-error">{part.content}</div>;
+                      return <TaskErrorNotice key={j} message={part.content} />;
                     case 'cancelled':
                       return <div key={j} className="task-view-error">Cancelled</div>;
                     case 'handoff':
@@ -350,13 +442,14 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose }: Backgroun
             </details>
           )}
           {view.streaming && <div className="task-view-turn"><StreamingMarkdown text={view.streaming} /></div>}
-          {view.messages.length === 0 && !view.streaming && !view.reasoning && (
+          {!viewError && view.messages.length === 0 && !view.streaming && !view.reasoning && (
             <div className="trace-empty">No transcript yet.</div>
           )}
         </div>
       ) : (
-        <div className="task-view">
-          <TraceDetail segments={traceSegments} isLive={live} payloadSessionId={view?.childSessionId} markers={taskMarkers} />
+        <div className="task-view" {...tabPanel}>
+          {viewFailure}
+          {(!viewError || spanTotal > 0) && <TraceDetail segments={traceSegments} isLive={live} payloadSessionId={view.childSessionId} markers={taskMarkers} />}
         </div>
       )}
     </SidePanel>

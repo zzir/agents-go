@@ -97,8 +97,8 @@ var defs = []Def{{
 	Kind:        KindInt,
 	Group:       GroupTracing,
 	Label:       "Trace retention (days)",
-	Placeholder: "e.g. 30 — 0 keeps everything",
-	Description: "Trace events older than this are pruned daily; a session left with none loses its payloads too. 0 keeps everything.",
+	Placeholder: "e.g. 30",
+	Description: "Prune traces daily. Payloads expire with the session's last span. 0 keeps all.",
 	Default:     "30",
 	Min:         0,
 }, {
@@ -106,8 +106,8 @@ var defs = []Def{{
 	Kind:        KindInt,
 	Group:       GroupTracing,
 	Label:       "Trace payload retention (days)",
-	Placeholder: "e.g. 7 — unset keeps payloads as long as their spans",
-	Description: "Days after its newest span that a session's request, reply and tool payloads are kept; spans stay. 0 keeps them with the spans.",
+	Placeholder: "e.g. 7",
+	Description: "Days to keep payloads after the last span. Blank or 0 keeps them as long as the spans.",
 	Min:         0,
 }, {
 	// Passed explicitly as Observe.IncludeSensitiveData; the SDK reads no env
@@ -124,7 +124,7 @@ var defs = []Def{{
 	Group:       GroupTracing,
 	Label:       "Stored payload element (KB)",
 	Placeholder: "e.g. 1024",
-	Description: "Cap on one stored payload element (an item, tool arguments or result); past it that element becomes a marker.",
+	Description: "Larger items, tool arguments or results are stored as markers.",
 	Default:     "1024",
 	Min:         1,
 }, {
@@ -155,8 +155,8 @@ var defs = []Def{{
 	Kind:        KindInt,
 	Group:       GroupLimits,
 	Label:       "Approval timeout (minutes)",
-	Placeholder: "e.g. 1440 — 0 disables expiry",
-	Description: "How long a run may await tool approval before it expires, the wait noted in the transcript. 0 disables expiry.",
+	Placeholder: "e.g. 1440",
+	Description: "Tool approval waits appear in the transcript. 0 disables the timeout.",
 	Default:     "1440",
 	Min:         0,
 }, {
@@ -164,7 +164,7 @@ var defs = []Def{{
 	Kind:        KindInt,
 	Group:       GroupLimits,
 	Label:       "Background tasks per session",
-	Description: "Live background tasks one session may run at once — a guard against runaway fan-out, read at each spawn.",
+	Description: "The session checks this limit on concurrent tasks at each launch.",
 	Default:     "6", // mirrors tasks.DefaultMaxConcurrentPerParent
 	Min:         1,
 }, {
@@ -172,15 +172,15 @@ var defs = []Def{{
 	Kind:        KindInt,
 	Group:       GroupLimits,
 	Label:       "Finished task transcripts (days)",
-	Placeholder: "e.g. 30 — 0 keeps them forever",
-	Description: "Days a finished background task keeps its transcript and row; its result stays in the session it reported to. 0 keeps them.",
+	Placeholder: "e.g. 30",
+	Description: "Delete finished tasks and transcripts after this period. Results stay. 0 keeps all.",
 	Min:         0,
 }, {
 	Key:         KeyMaxTerminalsPerSandbox,
 	Kind:        KindInt,
 	Group:       GroupLimits,
 	Label:       "Terminals per sandbox",
-	Description: "Concurrent interactive terminals allowed on one sandbox — a fat-finger guard, not a scheduler.",
+	Description: "Maximum number of interactive terminals open at once in a sandbox.",
 	Default:     "4",
 	Min:         1,
 	Max:         32,
@@ -191,7 +191,7 @@ var defs = []Def{{
 	Label:       "Sandbox idle stop (minutes)",
 	Default:     "30",
 	Min:         0,
-	Description: "Stop a workspace's container after this many minutes with no run or terminal; the next run starts it again. 0 disables.",
+	Description: "Stop containers with no run or terminal until the next run. 0 disables idle stop.",
 }, {
 	Key:         KeyS3Endpoint,
 	Kind:        KindString,

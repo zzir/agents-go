@@ -51,7 +51,7 @@ function workbench(input: string, original: string | undefined, joining: boolean
   const suffix = ' · workbench';
   if (!h?.author.endsWith(suffix)) return;
   return { author: h.author.slice(0, -suffix.length), at: h.at, body: original ?? h.body,
-    source: joining ? 'Workbench · Joined Slack reply' : 'Workbench only' };
+    source: joining ? 'Joined Slack reply from Workbench' : 'Workbench only' };
 }
 
 // The history writer escapes the text, including literal closing tags.
@@ -81,7 +81,7 @@ export function imageStatus(status: string, detailed = false): string {
   const label = imageStates[status] || 'Image status unavailable';
   if (!detailed) return label;
   if (status === 'pending' || status === 'sent') return 'Image input ' + label.toLowerCase();
-  return status === 'failed' || !imageStates[status] ? label : 'Images unread · ' + label;
+  return status === 'failed' || !imageStates[status] ? label : `Images unread (${label})`;
 }
 
 function withAttachments(body: string, run: IMRun, self?: string): Pick<IMMessage, 'body' | 'attachment'> {
@@ -135,7 +135,7 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
       // follow-up prefix here. The authoritative brief replaces it on refresh.
       const body = run.original ?? (context ? context.input.replace(/^\[Scheduled follow-up · workbench owner\]\n/, '') : run.input);
       return { at: run.created_at, body, earlier: context?.earlier, notice: context?.notice,
-        source: run.source === 'schedule' ? 'Scheduled' : run.source === 'followup' ? 'Follow-up' : 'Session tool · Workbench only' };
+        source: run.source === 'schedule' ? 'Scheduled' : run.source === 'followup' ? 'Follow-up' : 'Session tool (Workbench only)' };
     }
     case 'slack':
     case 'peer': {
@@ -151,7 +151,7 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
   }
 }
 
-export interface IMTraceLabel { title: string; meta: string }
+export interface IMTraceLabel extends Pick<IMMessage, 'author' | 'source' | 'at'> { title: string }
 
 function title(message: IMMessage) {
   // Workbench image-only prompts carry attachments outside the IM receipt.
@@ -204,7 +204,7 @@ export function imMessages(history?: IMHistory, live?: IMRun, accounts?: Account
       for (const line of prompt.earlier || []) line.body = display.plain(line.body, true);
       labels[id] = {
         title: title(prompt),
-        meta: [prompt.author, prompt.source, messageTime(prompt.at)].filter(Boolean).join(' · '),
+        author: prompt.author, source: prompt.source, at: prompt.at,
       };
       inputs.set(r.input.trimEnd(), prompt);
     }

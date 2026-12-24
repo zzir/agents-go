@@ -15,11 +15,11 @@ vi.mock('@primer/react', () => {
     <select value={value} disabled={disabled} onChange={onChange}>{children}</select>;
   return {
     Stack: Box, Button, useConfirm: () => async () => true,
-    FormControl: Object.assign(Box, { Label: 'label', Caption: 'span', Validation: 'span' }),
+    FormControl: Object.assign(({ children, disabled }: ComponentProps<'fieldset'>) =>
+      <fieldset disabled={disabled}>{children}</fieldset>, { Label: 'label', Caption: 'span', Validation: 'span' }),
     TextInput: Object.assign(Input, { Action: Button }), Select: Object.assign(Select, { Option: 'option' }),
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
-    ToggleSwitch: ({ disabled, 'aria-labelledby': label }: ComponentProps<'button'>) =>
-      <button role="switch" disabled={disabled} aria-labelledby={label} />,
+    Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
   };
 });
 vi.mock('@/components/CrudPanel', () => ({ CrudPanel: ({ form }: { form: ReactNode }) => form }));
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 const render = () => act(() => root.render(<SandboxPanel />));
-const save = () => act(() => host.querySelector<HTMLButtonElement>('.settings-editor-actions button:last-child')!.click());
+const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions button:last-child')!.click());
 function field(label: string) {
   return [...host.querySelectorAll('label')].find(el => el.textContent === label)?.parentElement
     ?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
@@ -60,6 +60,41 @@ function change(label: string, value: string) {
 }
 
 describe('Sandbox settings', () => {
+  it('stages internet access and expiry choices until Save', () => {
+    render();
+    change('Type', 'e2b');
+    const pause = field('Pause on expiry') as HTMLInputElement;
+    const network = field('Allow outbound network access') as HTMLInputElement;
+    expect(pause.type).toBe('checkbox');
+    expect(pause.checked).toBe(true);
+    expect(network.checked).toBe(false);
+    act(() => pause.click());
+    act(() => network.click());
+    expect(draft.save).not.toHaveBeenCalled();
+    save();
+    expect(draft.save).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'e2b', config: expect.objectContaining({ auto_pause: false, allow_internet: true }),
+    }));
+  });
+
+  it('uses the same two-column layout for related fields on both backends', () => {
+    render();
+    const pairs = () => Array.from(host.querySelectorAll('.settings-field-pair'), row =>
+      Array.from(row.querySelectorAll('label'), label => label.textContent));
+    expect(pairs()).toEqual([['Name', 'Type'], ['Runtime', 'User'], ['Memory limit (MB)', 'CPU limit']]);
+    change('Type', 'e2b');
+    expect(pairs()).toEqual([['Name', 'Type'], ['API URL', 'Sandbox domain'], ['User', 'Lease (seconds)']]);
+  });
+
+  it('keeps each limit together and reflects edits in the closed summary', () => {
+    render();
+    const group = field('CPU limit')!.closest('details')!;
+    const limits = () => Array.from(group.querySelectorAll('.settings-group-summary > *'), item => item.textContent);
+    expect(limits()).toEqual(['4 GiB', '2 CPUs', '8 MiB per read']);
+    change('CPU limit', '1');
+    expect(limits()).toEqual(['4 GiB', '1 CPU', '8 MiB per read']);
+  });
+
   it('shows SSH only for SSH daemons and preserves drafts across backend changes', () => {
     render();
     expect(field('Image')!.closest('details')).toBeNull();
@@ -120,7 +155,7 @@ describe('Sandbox settings', () => {
     const config = type === 'docker' ? { host: 'ssh://dev@box' } : { template_id: 'base' };
     draft.editing = { id: 'used', name: 'Lab', type, config };
     render();
-    const disabled = [...host.querySelectorAll(':disabled')].map(el =>
+    const disabled = [...host.querySelectorAll('input:disabled, select:disabled')].map(el =>
       el.parentElement?.querySelector('label')?.textContent ?? document.getElementById(el.getAttribute('aria-labelledby')!)?.textContent);
     expect(disabled.sort()).toEqual([...locked].sort());
   });

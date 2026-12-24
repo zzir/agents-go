@@ -20,8 +20,8 @@ vi.mock('@primer/react', () => {
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ActionList, ActionMenu, Button: 'button',
-    IconButton: ({ 'aria-label': label, onClick, disabled, type }: { 'aria-label'?: string; onClick?: (e: unknown) => void; disabled?: boolean; type?: 'submit' | 'button' }) => (
-      <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} />
+    IconButton: ({ 'aria-label': label, onClick, disabled, type, variant }: { 'aria-label'?: string; onClick?: (e: unknown) => void; disabled?: boolean; type?: 'submit' | 'button'; variant?: string }) => (
+      <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} data-variant={variant} />
     ),
     Spinner: () => null,
   };
@@ -33,12 +33,12 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
 vi.mock('@/lib/hooks', () => ({ useApi: () => ({ data: null, loading: false, error: null, reload: () => {}, mutateData: () => {} }) }));
-vi.mock('@/lib/attachments', () => ({
-  fetchAttachmentConfig: async () => ({ enabled: false, max_count: 0 }),
-  imageAffordance: () => ({ enabled: false, hint: '' }),
-  isImageFile: () => false,
-  uploadAttachment: async () => { throw new Error('no'); },
+vi.mock('@/lib/attachments', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/attachments')>(),
+  fetchAttachmentConfig: async () => ({ enabled: true, max_count: 4 }),
+  uploadAttachment: vi.fn(),
 }));
+import { uploadAttachment } from '@/lib/attachments';
 import { setToken, TOKEN_KEY } from '@/lib/api';
 import { WSClient } from '@/lib/ws';
 import { EV } from '@/lib/protocol';
@@ -270,23 +270,24 @@ describe('MessageInput keys', () => {
     m.unmount();
   });
 
-  // A hint is something to know before typing: it stands in for the idle
-  // placeholder, and gives way to the reason nothing can be sent at all.
-  it('shows a hint as its placeholder, and the blocked reason over it', () => {
-    const hinted = mount({ hint: 'Sending skips the pending call' });
-    expect(hinted.textarea().placeholder).toBe('Sending skips the pending call');
-    expect(hinted.textarea().disabled).toBe(false);
-    hinted.unmount();
-    const both = mount({ hint: 'Sending skips the pending call', blocked: 'Create an agent first' });
-    expect(both.textarea().placeholder).toBe('Create an agent first');
-    both.unmount();
+  it('keeps the approval hint visible while typing and gives a blocked reason precedence', () => {
+    const hint = 'Sending skips the pending call';
+    const m = mount({ hint });
+    m.type('continue');
+    expect(m.host.querySelector('.chat-input-hint')?.textContent).toBe(hint);
+    expect(m.textarea().getAttribute('aria-description')).toBe(hint);
+    expect(m.textarea().disabled).toBe(false);
+    m.render({ hint, blocked: 'Create an agent first' });
+    expect(m.host.querySelector('.chat-input-hint')?.textContent).toBe('Create an agent first');
+    expect(m.textarea().disabled).toBe(true);
+    m.unmount();
   });
 
   it('offers the graceful stop in a menu while running', () => {
     const m = mount({ running: true });
     expect(m.host.querySelector('button[aria-label="More actions for this run"]')).not.toBeNull();
     // Without a way to queue there is nothing to send while it runs.
-    expect(m.host.querySelector('button[aria-label="Send now"]')).toBeNull();
+    expect(m.host.querySelector('button[type="submit"]')).toBeNull();
     const items = [...m.host.querySelectorAll('li')];
     expect(items.map(li => li.textContent)).toEqual([
       'Stop nowCancels the run where it is.',
@@ -301,6 +302,48 @@ describe('MessageInput keys', () => {
 });
 
 describe('MessageInput layout', () => {
+  it('reflows an untouched draft when the column narrows and widens, ignoring height changes', () => {
+    let notify!: () => void;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb; }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const m = mount();
+    try {
+      const draft = m.textarea();
+      let width = 840;
+      const measure = vi.fn(() => width < 700 ? 100 : 79);
+      Object.defineProperties(draft, {
+        offsetWidth: { get: () => width },
+        scrollHeight: { get: measure },
+      });
+      m.type('a long draft');
+      draft.setSelectionRange(2, 6);
+      draft.scrollTop = 12;
+      expect(observe).toHaveBeenCalledWith(draft, { box: 'border-box' });
+      width = 560;
+      notify();
+      expect(draft.style.getPropertyValue('--draft-height')).toBe('100px');
+      measure.mockClear();
+      notify();
+      expect(measure).not.toHaveBeenCalled();
+      width = 840;
+      notify();
+      expect(draft.style.getPropertyValue('--draft-height')).toBe('79px');
+      expect(draft.value.slice(draft.selectionStart, draft.selectionEnd)).toBe('long');
+      expect(draft.scrollTop).toBe(12);
+    } finally {
+      m.unmount();
+      vi.unstubAllGlobals();
+    }
+    expect(disconnect).toHaveBeenCalled();
+  });
+
   it('keeps the full height of a long draft for CSS to fit to the available space', () => {
     const m = mount();
     const draft = m.textarea();
@@ -328,11 +371,48 @@ describe('MessageInput layout', () => {
     m.unmount();
   });
 
-  it('keeps the send cell out of the tools', () => {
-    const m = mount();
-    expect(m.host.querySelector('.chat-input-box > .chat-input-toolbar-send')).not.toBeNull();
-    expect(m.host.querySelector('.chat-input-toolbar .chat-input-toolbar-send')).toBeNull();
+  it('groups Add with the agent, reserving a separate send cell with the shared mobile targets', () => {
+    const m = mount({ plusItems: <li>Workspace</li>, toolbar: <button>Agent</button> });
+    const tools = m.host.querySelectorAll('.chat-input-toolbar button');
+    expect(tools[0].getAttribute('aria-label')).toBe('Add');
+    expect(tools[1].textContent).toBe('Agent');
+    const send = () => m.host.querySelector('.chat-input-box.mobile-actions > .chat-input-toolbar-send button[type="submit"]');
+    expect(send()?.getAttribute('data-variant')).toBe('invisible');
+    m.type('hello');
+    expect(send()?.getAttribute('data-variant')).toBe('primary');
     m.unmount();
+  });
+
+  it('separates failed uploads from thumbnails and lets each be retried or removed', async () => {
+    const upload = vi.mocked(uploadAttachment);
+    upload.mockRejectedValueOnce(new Error('unavailable')).mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ id: 'success', url: '/uploaded.png' });
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = (file: File) => 'blob:' + file.name;
+      static revokeObjectURL = vi.fn();
+    });
+    const m = mount({ allowAttachments: true });
+    try {
+      await act(async () => {});
+      const input = m.host.querySelector<HTMLInputElement>('input[type=file]')!;
+      const files = ['one.png', 'two.png'].map(name => new File(['image'], name, { type: 'image/png' }));
+      Object.defineProperty(input, 'files', { value: files });
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+      const rows = m.host.querySelectorAll('.chat-attachment-error');
+      expect(Array.from(rows, row => row.textContent)).toEqual(['one.pngUpload failed', 'two.pngUpload failed']);
+      expect(m.host.querySelector('.chat-attachment-chip')).toBeNull();
+      act(() => rows[1].querySelector<HTMLButtonElement>('[aria-label="Remove image"]')!.click());
+      expect(m.host.textContent).not.toContain('two.png');
+      await act(async () => rows[0].querySelector<HTMLButtonElement>('[aria-label="Retry upload"]')!.click());
+      expect(upload).toHaveBeenLastCalledWith(files[0], expect.anything());
+      expect(m.host.querySelector('.chat-attachment-error')).toBeNull();
+      expect(m.host.querySelector('.chat-attachment-chip img')?.getAttribute('src')).toBe('/uploaded.png');
+      expect(m.host.querySelector('[aria-label="Send"]')?.getAttribute('data-variant')).toBe('primary');
+      expect(m.onSend).not.toHaveBeenCalled();
+    } finally {
+      m.unmount();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -347,13 +427,14 @@ describe('MessageInput while a run is live', () => {
     const m = live({ onLocalSend });
     const box = m.textarea();
     expect(box.getAttribute('aria-label')).toBe('Message');
-    expect(box.getAttribute('aria-description')).toBe('Running — Enter queues your message');
+    expect(box.getAttribute('aria-description')).toBe('Enter queues after this step');
 
     m.render({ onLocalSend });
     expect(m.textarea()).toBe(box);
     expect(box.getAttribute('aria-label')).toBe('Message');
     expect(box.hasAttribute('aria-description')).toBe(false);
-    expect(box.placeholder).toBe('type something here…');
+    expect(m.host.querySelector('.chat-input-hint')).toBeNull();
+    expect(box.placeholder).toBe('Ask a question or type / for commands');
     m.type('next local turn');
     m.key('Enter');
     await act(async () => {});
@@ -365,8 +446,8 @@ describe('MessageInput while a run is live', () => {
   // Enter used to do nothing while a run was going, without a word.
   it('queues what is typed as a steer on Enter, and does not send', () => {
     const m = live();
-    expect(m.textarea().placeholder).toBe('Running — Enter queues your message');
     m.type('  use staging instead ');
+    expect(m.host.querySelector('.chat-input-hint')?.textContent).toBe('Enter queues after this step');
     m.key('Enter');
     expect(m.onQueue.mock.calls).toEqual([['use staging instead', 'steer']]);
     expect(m.onSend).not.toHaveBeenCalled();
@@ -388,12 +469,14 @@ describe('MessageInput while a run is live', () => {
     m.unmount();
   });
 
-  it('Send now steers too, and is off while the box is empty', () => {
+  it('Queue after this step steers too, and is off while the box is empty', () => {
     const m = live();
-    const send = () => m.host.querySelector('button[aria-label="Send now"]') as HTMLButtonElement;
+    const send = () => m.host.querySelector('button[aria-label="Queue after this step"]') as HTMLButtonElement;
     expect(send().disabled).toBe(true);
+    expect(send().dataset.variant).toBe('invisible');
     m.type('check the logs first');
     expect(send().disabled).toBe(false);
+    expect(send().dataset.variant).toBe('primary');
     act(() => send().click());
     expect(m.onQueue.mock.calls).toEqual([['check the logs first', 'steer']]);
     m.unmount();

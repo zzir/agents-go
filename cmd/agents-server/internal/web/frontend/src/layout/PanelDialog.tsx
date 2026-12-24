@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Button, Dialog, NavList, Flash } from '@primer/react';
-import { ChevronLeftIcon, LockIcon } from '@primer/octicons-react';
+import { ChevronLeftIcon } from '@primer/octicons-react';
 import type { Icon } from '@primer/octicons-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ScopeFilterContext } from '@/components/ScopeFilter';
+import { useExpandableDialog } from '@/components/useExpandableDialog';
 import { AgentSetup } from '@/features/settings/AgentSetup';
 import { ReadOnlyContext } from '@/lib/access';
 import { useAuthMode } from '@/lib/authMode';
@@ -18,7 +19,7 @@ export interface DialogTab {
   label: string;
   icon: Icon;
   load: () => Promise<{ default: React.ComponentType }>;
-  group?: 'resources' | 'site';
+  group?: 'resources' | 'server';
   // Rows carry their own scope/owner, so a member writes there too — the
   // dialog's blanket read-only applies only to the other tabs.
   scoped?: boolean;
@@ -38,35 +39,54 @@ function TabLoadError() {
 }
 
 // One settings hub (invariant 61), with a directory on narrow screens.
-// Wait for the role before showing a panel so an admin never sees a read-only flash.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTabChange, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focusPanelOnOpen, onTabChange, onClose }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
-  readOnly?: boolean | null;
-  // Which tab opens selected; falls back to the first when unset or unknown.
-  initialTab?: string;
-  // The tab a person selected, for the URL to carry.
-  onTabChange?: (tab: string) => void;
+  readOnly: boolean;
+  activeTab?: string;
+  focusPanelOnOpen?: boolean;
+  // Returning to the phone directory clears the section in the URL.
+  onTabChange: (tab: string | undefined) => void;
   onClose: () => void;
 }) {
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
-  const known = !!initialTab && all.some(t => t.key === initialTab);
   const narrow = useNarrow();
-  const [directory, setDirectory] = useState(narrow && !initialTab);
-  const showDirectory = narrow && directory;
-  const [selected, setSelected] = useState(known ? initialTab : tabs[0].key);
-  const tab = all.some(t => t.key === selected) ? selected : tabs[0].key;
+  const { dialogProps, expanded } = useExpandableDialog({
+    title, label: 'settings', narrow,
+    size: { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' },
+  });
+  // Remember the return focus target only in the phone directory.
+  const [lastSection, setLastSection] = useState<string>();
+  const showDirectory = narrow && !activeTab;
+  const selected = showDirectory ? lastSection : activeTab;
+  const tab = selected && all.some(t => t.key === selected) ? selected : tabs[0].key;
   const nav = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  // A later deep link to another tab selects it while the dialog stays open.
+  const dialogTitle = dialogProps.initialFocusRef;
+  const content = useRef<HTMLDivElement>(null);
+  const openingTab = useRef(focusPanelOnOpen && !showDirectory ? tab : null);
   useEffect(() => {
-    if (known) { setSelected(initialTab); setDirectory(false); }
-  }, [initialTab, known]);
+    const container = content.current;
+    if (!container || openingTab.current !== tab || showDirectory) {
+      openingTab.current = null;
+      return;
+    }
+    // Panels load on demand. Some, like Memory, also fetch data before rendering a title.
+    const observer = new MutationObserver(() => {
+      const heading = container.querySelector<HTMLHeadingElement>('.settings-panel:not([hidden]) h2');
+      if (!heading) return;
+      observer.disconnect();
+      openingTab.current = null;
+      if (document.activeElement !== dialogTitle.current) return;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [tab, showDirectory, dialogTitle]);
   const selectTab = (key: string) => {
-    setSelected(key);
-    setDirectory(false);
-    onTabChange?.(key);
+    onTabChange(key);
     if (narrow) requestAnimationFrame(() => back.current?.focus());
   };
   // Keep-alive (invariant 51): a tab's panel is loaded on first visit and STAYS
@@ -93,10 +113,11 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
     return () => { stale = true; };
   }, [tab, all, loaded]);
 
+  const view = currentViewHash();
   const item = (t: DialogTab) => (
     <NavList.Item
       key={t.key}
-      href={settingsHash(currentViewHash(), t.key)}
+      href={settingsHash(view, t.key)}
       aria-current={tab === t.key ? 'page' : undefined}
       onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -109,7 +130,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
     </NavList.Item>
   );
   const resources = tabs.filter(t => t.group === 'resources');
-  const site = tabs.filter(t => t.group === 'site');
+  const server = tabs.filter(t => t.group === 'server');
   const group = (label: string, entries: DialogTab[]) => narrow ? (
     <NavList.Group title={label}>{entries.map(item)}</NavList.Group>
   ) : (
@@ -121,53 +142,39 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
 
   return (
     <Dialog
-      title={title}
+      {...dialogProps}
+      className="settings-dialog"
       onClose={() => void close()}
-      height="auto"
-      position={{ narrow: 'fullscreen', regular: 'center' }}
-      // Both sides scale with the viewport and cap, so the dialog stays a
-      // landscape box on a large screen; the width cap is the nav plus 1100px
-      // content plus margins.
-      style={narrow ? undefined : { width: 'min(96dvw, clamp(960px, 80dvw, 1360px))', height: 'min(85dvh, 1000px)' }}
       renderBody={({ children }) => (
         <Dialog.Body className="settings-body" style={{ padding: 0 }}>
           {children}
         </Dialog.Body>
       )}
     >
-      <div className="settings-layout">
+      <div className="settings-layout" data-expanded={expanded || undefined}>
         <NavList ref={nav} className="settings-nav" aria-label={`${title} sections`} hidden={narrow && !showDirectory}>
           {tabs.filter(t => !t.group).map(item)}
-          {!narrow && resources.length > 0 && <NavList.Divider />}
           {resources.length > 0 && group('Resources', resources)}
-          {!narrow && resources.length > 0 && <NavList.Divider />}
-          {adminTabs?.length ? group('Administration', [...site, ...adminTabs]) : site.map(item)}
+          {adminTabs?.length ? group('Administration', [...server, ...adminTabs]) : server.map(item)}
         </NavList>
         {narrow && !showDirectory && (
           <div className="settings-back">
             <Button variant="invisible" leadingVisual={ChevronLeftIcon} ref={back} onClick={() => {
-              setDirectory(true);
+              setLastSection(tab);
+              onTabChange(undefined);
               requestAnimationFrame(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus());
             }}>All settings</Button>
           </div>
         )}
         <UnsavedContext value={unsaved}>
-          <div className="settings-content" hidden={showDirectory}>
+          <div ref={content} className="settings-content" hidden={showDirectory}>
             <AgentSetup>
-              {readOnly !== null && all.map(t => {
+              {all.map(t => {
                 const Comp = loaded[t.key];
                 if (!Comp) return null; // never visited → never mounted
-                const shared = !!readOnly && t.key !== 'account' && !t.scoped;
+                const shared = readOnly && t.key !== 'account' && !t.scoped;
                 return (
                   <div key={t.key} className="settings-panel" hidden={t.key !== tab}>
-                    {shared && t.group !== 'site' && (
-                      <Flash variant="default" className="settings-readonly-note">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <LockIcon size={16} />
-                          Read-only. Shared configuration is managed by admins; you can use all of it in your own sessions.
-                        </span>
-                      </Flash>
-                    )}
                     <ReadOnlyContext value={shared}>
                       <ErrorBoundary resetKey={t.key}>{t.scoped ? <ScopedTab><Comp /></ScopedTab> : <Comp />}</ErrorBoundary>
                     </ReadOnlyContext>

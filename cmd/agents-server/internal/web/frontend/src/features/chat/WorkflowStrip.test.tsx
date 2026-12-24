@@ -3,10 +3,11 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { act, useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Primer ships CSS the node loader cannot import; the strip's two Primer
-// pieces are plain elements here.
+// Primer ships CSS the node loader cannot import.
 vi.mock('@primer/react', () => ({
   Button: ({ children, ...p }: { children?: ReactNode } & Record<string, unknown>) => <button {...(p as object)}>{children}</button>,
+  IconButton: ({ 'aria-label': label, disabled, onClick }: { 'aria-label': string; disabled?: boolean; onClick: () => void }) =>
+    <button aria-label={label} disabled={disabled} onClick={onClick} />,
   Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
@@ -59,9 +60,48 @@ describe('WorkflowStrip', () => {
     act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'input_required',
       pendingCallId: 'c', pendingToolName: 'memory_write', pendingDecision: { run_id: 'child', approval_id: 'pause' } } }); });
     expect(container.textContent).not.toContain('Approve');
-    expect(container.querySelector('button')?.textContent).toBe('Review');
-    act(() => container.querySelector('button')!.click());
+    const review = container.querySelector<HTMLButtonElement>('.wf-bar-actions button')!;
+    expect(review.textContent).toBe('Review');
+    act(() => review.click());
     expect(inspectTask).toHaveBeenCalledWith('w');
+    expect(inspectTask).toHaveBeenCalledOnce();
+    act(() => root.unmount());
+  });
+
+  it('shows only the failure reason when a workflow stops', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => root.render(<Harness />));
+    const failed = { taskId: 'w', label: 'build', kind: 'workflow', status: 'failed' } as const;
+    act(() => setTasks({ w: failed }));
+    expect(container.querySelector('.wf-bar-step')).toBeNull();
+    act(() => setTasks({ w: { ...failed, summary: 'Build failed' } }));
+    expect(container.querySelector('.wf-bar-step')?.textContent).toBe('Build failed');
+    act(() => root.unmount());
+  });
+
+  it('keeps stop and dismiss independent from opening a workflow and retrying it', async () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const inspectTask = vi.fn(), stopTask = vi.fn(), retryTask = vi.fn(), dismissTask = vi.fn();
+    act(() => root.render(<Harness actions={{ ...ACTIONS, inspectTask, stopTask, retryTask, dismissTask }} />));
+    act(() => setTasks({
+      a: { taskId: 'a', label: 'build', kind: 'workflow', status: 'working' },
+      b: { taskId: 'b', label: 'test', kind: 'workflow', status: 'failed', attempt: 1, maxAttempts: 2 },
+    }));
+    const click = (selector: string) => act(async () => container.querySelector<HTMLButtonElement>(selector)!.click());
+    await click('.mobile-actions button[aria-label="Stop workflow"]');
+    await click('.mobile-actions button[aria-label="Dismiss workflow notification"]');
+    expect(stopTask).toHaveBeenCalledExactlyOnceWith('a');
+    expect(dismissTask).toHaveBeenCalledExactlyOnceWith('b');
+    expect(inspectTask).not.toHaveBeenCalled();
+    expect(retryTask).not.toHaveBeenCalled();
+    const retry = container.querySelector<HTMLButtonElement>('.wf-bar:last-child .wf-bar-actions button')!;
+    expect(retry.textContent).toBe('Retry from here');
+    await act(async () => retry.click());
+    expect(retryTask).toHaveBeenCalledExactlyOnceWith('b');
+    await click('.wf-bar-open');
+    expect(inspectTask).toHaveBeenCalledExactlyOnceWith('a');
     act(() => root.unmount());
   });
 
@@ -78,6 +118,7 @@ describe('WorkflowStrip', () => {
     act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'working', toolCallId: '' } }); });
     expect(container.querySelector('.wf-bar')).not.toBeNull();
     expect(container.textContent).toContain('build');
+    expect(container.querySelector('.wf-bar-name')?.getAttribute('title')).toBe('build');
 
     act(() => { setTasks({ w: { taskId: 'w', label: 'build', kind: 'workflow', status: 'completed', toolCallId: '' } }); });
     expect(container.querySelector('.wf-bar')).toBeNull();

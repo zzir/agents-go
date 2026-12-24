@@ -2,7 +2,7 @@
 // success/attention/danger are live status only, rendered as the dot beside the
 // title (form-status-dot), never a Label. Row order: scope, type/reference, counts.
 export const BADGE = {
-  /** How many sub-items a row holds, always written "Thing·N" — MCP·2, Steps·3. */
+  /** How many items a row contains. */
   count: 'secondary',
   /** A panel's own type axis — sandbox kind, MCP transport, OAuth. */
   type: 'secondary',

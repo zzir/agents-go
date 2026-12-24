@@ -9,20 +9,39 @@ the verdict parsing and the row shapes are in
 [the wire surface](../reference/protocol.md#workflows--apiv1workflows); this
 page is the doing.
 
+Each step sees earlier messages and tool results. When a step changes
+models or providers, the workbench leaves incompatible reasoning out of
+the request. The original transcript stays available for inspection.
+See [workbench invariant 88](../explanation/workbench-invariants.md).
+
 ## Define one
 
-Sidebar → **Workflows** → **Definitions** → **New workflow**. Give it a
-name and description, then choose an agent and write a prompt for each
-step. Expand a step's **Advanced options** for approvals, checks and
-branching, or **Budget per run** to set limits for the whole workflow.
+Open **Workflows** at the bottom of the desktop sidebar or icon rail.
+On a phone, open the session drawer and tap **Workflows** between **Search**
+and **New**.
+
+Choose **Definitions → New workflow**. Give it a name and description,
+then choose an agent and write a prompt for each step. Expand a step's
+**Advanced options** for approvals, checks and branching, or expand
+**Budget per run** to set limits for the whole workflow.
 Choose **Create workflow**.
 
-Expand a definition to see its description and step diagram. With six or
-more definitions, **Search workflows** matches names, descriptions and
-step labels across all pages. An unnamed step uses its agent's name.
-Use the row's **…** menu to edit a workflow or manage its triggers.
-In the editor, choose **Save changes** or go back to the list without
-saving.
+**Search workflows** matches names, descriptions and step labels across
+all pages. An unnamed step uses its agent's name. Expand a definition to
+see its description and diagram. Use **… → View** on a read-only workflow
+and expand an individual step to inspect its instructions, checks and
+destinations.
+
+When the content column is narrower than 560px, the list, editor and
+read-only view show branches as text without loading a diagram. Widen the
+pane to see the diagram. The text stays available while the diagram loads
+or if it fails to render.
+
+Use the **…** menu to edit a workflow or manage its triggers. In the editor,
+the step name and agent sit together above the instructions. Choose **Save
+changes** at the bottom to apply edits. **Cancel** and the button back to
+**Definitions** ask before discarding a changed draft. Restoring the
+original values clears the prompt, including for checkboxes.
 
 You can also create a workflow over the API.
 
@@ -95,7 +114,12 @@ workflow. A busy session, or one at its background-task cap
 A **trigger** starts work with no session asking. In **Workflows** →
 **Triggers** → **New trigger**, choose a workflow or agent, a schedule or
 webhook, and a session. **New session** makes one when you choose
-**Create trigger**. You can also create a trigger over the API.
+**Create trigger**. Use **Search triggers** to find a target, session,
+schedule or status across pages. The row shows the destination session
+and the outcome of the last attempt to start work. Expand the row to
+inspect the schedule or webhook, the next scheduled time when available
+and the last attempt before using **Run now**. Check **Runs** for the
+workflow's outcome. You can also create a trigger over the API.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -157,17 +181,36 @@ trigger with it.
   The first page updates as work progresses. Use **Refresh runs** to
   refresh an older page.
   Click the workflow name to open its session with the execution in the
-  Inspector. You can also open the link in a new browser tab.
-- In a session, the top bar's **Tasks** lens lists that session's
-  background work; an execution opens to its steps — the launch log with how
-  each step's run ended ([invariant 31](../explanation/workbench-invariants.md)),
-  the brief, and the child session's transcript. A step waiting on
-  `pause_before` is an approval card there and in the session.
-- A failed execution can be retried (**Retry** on the row, `task_retry` from
-  the model, `POST /tasks/:id/retry`) from the step it stopped at, on the
-  same session; completed and cancelled ones cannot
-  ([the wire surface](../reference/protocol.md#workflows--apiv1workflows)).
-  **Stop** cancels the current step's run and ends the execution.
+  Inspector. You can also open the link in a new browser tab or
+  [bookmark the execution](../tutorial/workbench.md#bookmark-a-view).
+- Open **Tasks** in the session header and select an execution. **Steps**
+  shows the launch log, outcomes, any recorded failure or cancellation
+  reason and the brief ([invariant 31](../explanation/workbench-invariants.md)).
+  In a narrow panel the verdict, duration and token counts appear below
+  each step. Use **Transcript** and **Trace** to inspect the child session.
+  With a tab focused, use the arrow keys to switch views.
+- A step waiting on `pause_before` offers approval in the session and in
+  **Tasks**. Choose **Reject with reason…** from the menu next to **Reject**
+  to record a reason. Press Escape to cancel the entry.
+- The square stop icon ends the execution and cancels the current step.
+  On a failed workflow, **Dismiss workflow notification** (×) hides the
+  notification above the composer. The execution stays in **Tasks**.
+- Select **Error details** on the failed row to read the reason without
+  starting another attempt. In **Steps**, short errors appear inline.
+  Select **Error details** to expand a longer diagnostic.
+- To resume at the failed step in the same session, use the circular arrows
+  (**Retry task**) on the row, **Retry** in the detail view or **Retry from
+  here** above the composer. The model can use `task_retry`. The API offers
+  [`POST /tasks/:id/retry`](../reference/protocol.md#workflows--apiv1workflows).
+  Completed and cancelled executions cannot resume.
+- To start over in a regular workbench session, open a finished workflow
+  in **Tasks** and choose **… → Run again**. Confirm to start a new execution
+  with the same brief. Earlier steps can write files, run commands or send
+  messages again. IM sessions omit this action.
+- An agent's **Enable retry** setting applies to individual model requests.
+  A rate limit, server error or interrupted stream before output can trigger
+  another attempt. A normal HTTP 400 ends the attempt immediately. Correct
+  the cause before retrying the failed workflow.
 - The trace panel labels the result's wake-up run by what started it
   (`▶ ship (you)`, `▶ ship (cron @daily)`).
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ActionList, ActionMenu, Button, Dialog, Heading, IconButton, Label, RelativeTime, Select, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
-import { ClockIcon, KebabHorizontalIcon, KeyIcon, PencilIcon, PlayIcon, PlusIcon, StopIcon, TrashIcon, WebhookIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
+import { ClockIcon, KebabHorizontalIcon, KeyIcon, PencilIcon, PlayIcon, StopIcon, TrashIcon, WebhookIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { invalidate, useApi, useCopy } from '@/lib/hooks';
 import { nameOf, type Named } from '@/lib/named';
@@ -13,6 +13,7 @@ import { Disclosure } from '@/components/Disclosure';
 import { FormActions } from '@/components/FormActions';
 import { HubEditor } from '@/components/HubEditor';
 import { HubEmpty } from '@/components/HubEmpty';
+import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -60,6 +61,16 @@ interface TriggerFields {
   schedule: string;
   session_id: string;
   brief: string;
+}
+
+// Switching back to the original target should ignore a pick now hidden.
+function triggerValues(form: TriggerFields) {
+  return {
+    ...form,
+    workflow_id: form.target === 'workflow' ? form.workflow_id : undefined,
+    agent_config_id: form.target === 'agent' ? form.agent_config_id : undefined,
+    schedule: form.kind === 'cron' ? form.schedule : '',
+  };
 }
 
 // SecretBox shows a freshly minted webhook secret, once, with what a caller
@@ -133,7 +144,11 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
     }),
     rotate: (t: Trigger) => run(t.id, async () => { setMinted(await api.triggers.rotateSecret(t.id) as Trigger); }, 'Secret rotated — the old one no longer works'),
     remove: async (t: Trigger) => {
-      if (!await confirm({ title: 'Delete trigger?', content: 'It stops firing at once. Work it already started keeps running.', confirmButtonContent: 'Delete', confirmButtonType: 'danger' })) return;
+      if (!await confirm({
+        className: 'mobile-actions', title: 'Delete trigger?',
+        content: 'It stops firing at once. Work it already started keeps running.',
+        confirmButtonContent: 'Delete', confirmButtonType: 'danger',
+      })) return;
       run(t.id, () => api.triggers.delete(t.id), 'Trigger deleted');
     },
   };
@@ -154,19 +169,29 @@ export function TriggerListState({ loading, error, onRetry, count }: { loading: 
   return null;
 }
 
+export function triggerTiming(t: Trigger, timezone?: string) {
+  if (t.kind === 'webhook') return 'Webhook';
+  const rule = t.schedule || '';
+  const summary = scheduleSummary(rule);
+  if (summary === 'Custom cron') return rule;
+  if (/(^| )@every /.test(rule)) return summary;
+  const zone = zonePrefix(rule).split('=')[1]?.trim() || timezone || 'Server time';
+  return `${summary} ${zone}`;
+}
+
+export function triggerStatus(t: Trigger) {
+  return t.last_error ? 'Last trigger failed' : t.last_fired_at ? 'Triggered' : 'Never triggered';
+}
+
 // The last trigger records whether starting work succeeded. A run can still
 // fail later. Keep its outcome in Runs, separate from this receipt.
 export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone, actions }:
   { t: Trigger; sessionName: string; targetName?: string; targetAvatar?: string; timezone?: string; actions: ReturnType<typeof useTriggerActions> }) {
   const busy = actions.busy(t.id);
-  const started = t.last_started_id ? ` · ${t.target === 'agent' ? 'run' : 'task'} ${t.last_started_id.slice(0, 8)}` : '';
+  const serverZone = t.kind === 'cron' && !zonePrefix(t.schedule || '') && timezone;
   const dot = !t.enabled ? 'var(--fgColor-muted)' : t.last_error ? 'var(--fgColor-danger)' : t.last_fired_at ? 'var(--fgColor-success)' : 'var(--fgColor-muted)';
   const KindIcon = t.kind === 'cron' ? ClockIcon : WebhookIcon;
   const kind = t.kind === 'cron' ? 'Cron' : 'Webhook';
-  const rule = t.schedule || '';
-  const summary = scheduleSummary(rule);
-  const zone = zonePrefix(rule).split('=')[1]?.trim() || timezone || 'Server time';
-  const when = summary === 'Custom cron' ? rule : /(^| )@every /.test(rule) ? summary : `${summary} ${zone}`;
   const ToggleIcon = t.enabled ? StopIcon : PlayIcon;
   return (
     <Disclosure as="div" variant="plain" className="disclosure-row hub-row wf-trigger-row" label={<>
@@ -181,14 +206,17 @@ export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone,
           {targetName && <Label className="wf-trigger-kind" variant={BADGE.type}>{kind}</Label>}
           {!t.enabled && <Label variant="secondary">Disabled</Label>}
         </div>
-        <div className="resource-row-sub wf-trigger-summary">
-          {t.kind === 'cron' && <><span title={rule}>{when}</span> · </>}
-          {targetName && t.kind === 'webhook' && <span className="wf-trigger-webhook">Webhook · </span>}
-          <bdi>{sessionName}</bdi> · <span className={t.last_error ? 'wf-trigger-error' : undefined}>
-            {t.last_error ? 'Last trigger failed' : t.last_fired_at ? 'Triggered' : 'Never triggered'}
+        <InlineMeta className="resource-row-sub wf-trigger-summary">
+          <span className="wf-trigger-context">
+            {t.kind === 'cron' && <span title={t.schedule}>{triggerTiming(t, timezone)} →&nbsp;</span>}
+            {targetName && t.kind === 'webhook' && <span className="wf-trigger-webhook">Webhook →&nbsp;</span>}
+            <bdi title={sessionName}>{sessionName}</bdi>
+          </span>
+          <span className={t.last_error ? 'wf-trigger-error' : undefined}>
+            {triggerStatus(t)}
             {t.last_fired_at && <> <RelativeTime datetime={t.last_fired_at} /></>}
           </span>
-        </div>
+        </InlineMeta>
       </div>
       <div className="resource-row-actions" onClick={e => e.stopPropagation()}>
         <Button size="small" variant="invisible" leadingVisual={PlayIcon} className={!t.enabled ? 'wf-trigger-off' : undefined}
@@ -222,18 +250,20 @@ export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone,
       </div>
     </>}>
       <div className="hub-row-detail wf-trigger-detail">
-        <div className="resource-row-meta">
-          <span><KindIcon size={12} /> <code className="wf-trigger-when">{t.kind === 'cron' ? t.schedule : (t.hook_path || '')}</code></span>
-          {t.kind === 'cron' && timezone && !/^(CRON_)?TZ=/.test(t.schedule || '') && <span>· server time {timezone}</span>}
-          {t.kind === 'cron' && t.enabled && t.next_fire_at && <span>· next {formatTime(t.next_fire_at)}</span>}
-          <span>→ {sessionName}</span>
-          {t.kind === 'webhook' && t.secret_hint && <span>· secret {t.secret_hint}</span>}
-        </div>
+        <InlineMeta className="wf-trigger-meta">
+          <span><KindIcon size={12} /> <code className="wf-trigger-when">{t.kind === 'cron' ? t.schedule : t.hook_path}</code></span>
+          {serverZone && <span>Server time {serverZone}</span>}
+          {t.kind === 'cron' && t.enabled && t.next_fire_at && (
+            <span>Next <time dateTime={t.next_fire_at}>{formatTime(t.next_fire_at)}</time></span>
+          )}
+          {t.kind === 'webhook' && t.secret_hint && <span>Secret <code>{t.secret_hint}</code></span>}
+        </InlineMeta>
         {t.brief && <div className="wf-trigger-brief">{t.brief}</div>}
-        {(t.last_error || t.last_fired_at) && <div className={'wf-trigger-last' + (t.last_error ? ' wf-trigger-error' : '')}>
-          {t.last_fired_at && <time dateTime={t.last_fired_at}>{formatTime(t.last_fired_at, 'long')}{started}</time>}
-          {t.last_error && <div>{t.last_error}</div>}
-        </div>}
+        {t.last_fired_at && <InlineMeta className="wf-trigger-meta">
+          <span>Last attempt <time dateTime={t.last_fired_at}>{formatTime(t.last_fired_at, 'long')}</time></span>
+          {t.last_started_id && <span>{t.target === 'agent' ? 'Run' : 'Task'} <code>{t.last_started_id.slice(0, 8)}</code></span>}
+        </InlineMeta>}
+        {t.last_error && <div className="wf-trigger-meta wf-trigger-error">{t.last_error}</div>}
       </div>
     </Disclosure>
   );
@@ -262,7 +292,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   });
   const [form, setForm] = useState(original);
   // Menu picks and segmented buttons don't dispatch native input events.
-  const dirty = JSON.stringify(form) !== JSON.stringify(original);
+  const dirty = JSON.stringify(triggerValues(form)) !== JSON.stringify(triggerValues(original));
   const set = (patch: Partial<TriggerFields>) => setForm(f => ({ ...f, ...patch }));
 
   const agent = form.target === 'agent';
@@ -279,11 +309,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
     });
     try {
       const saved = await withPickedSession(form.session_id, newSession, sessionId => {
-        const fields = {
-          target: form.target, kind: form.kind, schedule: form.schedule, session_id: sessionId, brief: form.brief,
-          workflow_id: agent ? undefined : form.workflow_id,
-          agent_config_id: agent ? form.agent_config_id : undefined,
-        };
+        const fields = { ...triggerValues(form), session_id: sessionId };
         return (initial
           ? api.triggers.update(initial.id, { ...initial, ...fields })
           : api.triggers.create({ ...fields, enabled: true })) as Promise<Trigger>;
@@ -301,24 +327,18 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
     <>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">Target</Heading>
-        {fixedWorkflow ? (
-          fc('Workflow', <TextInput block disabled value={fixedWorkflow.name || fixedWorkflow.id.slice(0, 8)} />)
-        ) : (
-          <>
-            {seg('Start', form.target, [['workflow', 'Workflow'], ['agent', 'Agent turn']],
-              target => set({ target: target as TriggerFields['target'] }))}
-            <div className="wf-trigger-pick">
-              {agent
-                ? fc('Agent', <AgentPicker block agents={agents || []} value={form.agent_config_id}
-                    onChange={agent_config_id => set({ agent_config_id })} />, 'The agent uses the session’s sandbox.')
-                : fc('Workflow', <Select block value={form.workflow_id} onChange={e => set({ workflow_id: e.target.value })}>
-                    <Select.Option value="">Select a workflow…</Select.Option>
-                    {(workflows || []).map(w => <Select.Option key={w.id} value={w.id}>{w.name || w.id.slice(0, 8)}</Select.Option>)}
-                  </Select>)}
-            </div>
-          </>
-        )}
-        <div className="wf-trigger-pick">
+        {!fixedWorkflow && seg('Start', form.target, [['workflow', 'Workflow'], ['agent', 'Agent turn']],
+          target => set({ target: target as TriggerFields['target'] }))}
+        <div className="hub-field-pair">
+          {fixedWorkflow
+            ? fc('Workflow', <TextInput block disabled value={fixedWorkflow.name || fixedWorkflow.id.slice(0, 8)} />)
+            : agent
+              ? fc('Agent', <AgentPicker block agents={agents || []} value={form.agent_config_id}
+                  onChange={agent_config_id => set({ agent_config_id })} />, 'The agent uses the session’s sandbox.')
+              : fc('Workflow', <Select block value={form.workflow_id} onChange={e => set({ workflow_id: e.target.value })}>
+                  <Select.Option value="">Select a workflow…</Select.Option>
+                  {(workflows || []).map(w => <Select.Option key={w.id} value={w.id}>{w.name || w.id.slice(0, 8)}</Select.Option>)}
+                </Select>)}
           {fc('Session', <SessionPicker value={form.session_id} onChange={session_id => set({ session_id })} />,
             agent ? 'The agent receives the brief as a message in this session.' : 'Each run reports its results to this session.')}
         </div>
@@ -327,14 +347,12 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">Timing</Heading>
         {initial
-          ? fc('Trigger type', <TextInput disabled value={form.kind === 'cron' ? 'Schedule' : 'Webhook'} />,
+          ? fc('Trigger type', <TextInput block disabled value={form.kind === 'cron' ? 'Schedule' : 'Webhook'} />,
               'Create a new trigger to change its type.')
           : seg('Trigger type', form.kind, [['cron', 'Schedule'], ['webhook', 'Webhook']],
               kind => set({ kind: kind as TriggerFields['kind'] }),
               form.kind === 'webhook' ? 'Copy the signing secret after you create this trigger. It appears only once.' : null)}
-        {form.kind === 'cron' && <div className="wf-trigger-pick">
-          <CronField value={form.schedule} timezone={timezone} onChange={schedule => set({ schedule })} />
-        </div>}
+        {form.kind === 'cron' && <CronField value={form.schedule} timezone={timezone} onChange={schedule => set({ schedule })} />}
       </Stack>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">Instructions</Heading>
@@ -349,9 +367,9 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   if (fixedWorkflow) {
     return (
       <UnsavedForm dirty={dirty}>
-        <Stack gap="normal">
+        <Stack gap="normal" className="wf-trigger-dialog">
           {fields}
-          <FormActions {...actions} />
+          <FormActions {...actions} cancelDisabled={busy} saveLabel={initial ? 'Save changes' : 'Create trigger'} />
         </Stack>
       </UnsavedForm>
     );
@@ -383,7 +401,7 @@ export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
   const title = !editing ? 'Triggers' : editing === 'new' ? 'New trigger' : 'Edit trigger';
 
   return (
-    <Dialog title={`${title} · ${workflowName}`} onClose={close} width="xlarge"
+    <Dialog className="mobile-actions" title={`${title} · ${workflowName}`} onClose={close} width="xlarge"
       footerButtons={editing ? undefined : [{ buttonType: 'default', content: 'Close', onClick: close }]}>
       <UnsavedContext value={registry}>
         {editing ? (
@@ -392,7 +410,10 @@ export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
             onCancel={() => actions.setEditing(null)} onSaved={actions.saved} />
         ) : (
           <Stack gap="normal">
-            <div className="wf-run-hint">Start this workflow on a schedule or from a webhook.</div>
+            <div className="wf-trigger-heading">
+              <div className="wf-run-hint">Start this workflow on a schedule or from a webhook.</div>
+              <Button size="small" variant="primary" onClick={() => actions.setEditing('new')}>New trigger</Button>
+            </div>
             {actions.minted && <SecretBox trigger={actions.minted} />}
             <TriggerListState loading={loading} error={error} onRetry={reload} count={list.length} />
             {list.length > 0 && (
@@ -401,7 +422,6 @@ export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
                   timezone={server?.timezone} actions={actions} />)}
               </div>
             )}
-            <div><Button variant="primary" leadingVisual={PlusIcon} onClick={() => actions.setEditing('new')}>New trigger</Button></div>
           </Stack>
         )}
       </UnsavedContext>

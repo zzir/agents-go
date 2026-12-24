@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ActionList, Button, Dialog, Flash, FormControl, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
+import { ActionList, Button, Dialog, Flash, FormControl, Heading, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
 import { Blankslate, type Column } from '@primer/react/experimental';
 import { KeyIcon, XIcon } from '@primer/octicons-react';
 
 import { AppearanceSection } from '@/features/settings/AppearanceSection';
+import { InlineMeta } from '@/components/InlineMeta';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { ListTable, RowMenu, actionsColumn } from '@/components/ListTable';
@@ -36,25 +37,19 @@ export function AccountPanel() {
         {error ? <LoadError what="account details" error={error} onRetry={reload} /> : null}
         {meError ? <Flash variant="danger">Failed to load who is signed in.</Flash> : null}
         {me ? (
-          <div className="account-profile">
+          <div className="Box account-profile">
             <UserAvatar user={me} size={40} />
             <div className="account-profile-text">
               <span className="account-name">{displayName(me)}</span>
-              <span className="account-muted">
-                {me.email}{cfg?.mode === 'token' && (me.email ? ' · Token mode' : 'Token mode')}
-              </span>
+              <InlineMeta className="account-muted">{me.email}{cfg?.mode === 'token' && 'Token mode'}</InlineMeta>
             </div>
             <Label variant={me.role === 'admin' ? 'accent' : 'secondary'}>{me.role}</Label>
           </div>
         ) : null}
       </Stack>
       <Stack gap="normal">
-        <PageHeader>
-          <PageHeader.TitleArea variant="medium">
-            <PageHeader.Title as="h3">This browser</PageHeader.Title>
-          </PageHeader.TitleArea>
-        </PageHeader>
-        <div className="browser-preferences">
+        <Heading as="h3" variant="small">This browser</Heading>
+        <div className="Box browser-preferences">
           <AppearanceSection />
           <ToggleRow label="Desktop notifications" checked={notifications.enabled}
             description={notifications.blocked || 'Notify me when a session fails or needs approval while this tab is in the background.'}
@@ -106,18 +101,10 @@ function PatSection() {
 
   return (
     <Stack gap="normal">
-      <PageHeader role="presentation">
-        <PageHeader.TitleArea variant="medium">
-          <PageHeader.Title as="h3"><span id="pat-title">Personal access tokens</span></PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Actions>
-          <Button size="small" variant="primary" onClick={() => setCreating(true)}>+ Add</Button>
-        </PageHeader.Actions>
-        <PageHeader.Description>
-          A token authenticates like your session, REST/WebSocket/CI.
-          The secret is shown once, at creation.
-        </PageHeader.Description>
-      </PageHeader>
+      <Stack gap="condensed">
+        <Heading as="h3" variant="small" id="pat-title">Personal access tokens</Heading>
+        <span className="account-muted">Tokens grant the same access as your session. Copy each token when you create it. You won’t see it again.</span>
+      </Stack>
       {minted ? (
         <Flash variant="success">
           <Stack direction="horizontal" align="center" gap="condensed">
@@ -132,11 +119,16 @@ function PatSection() {
         labelledBy="pat-title"
         rows={pats ?? []}
         columns={columns}
+        compact={p => <InlineMeta>
+          {p.last_used_at ? `Last used ${formatTime(p.last_used_at)}` : 'Never used'}
+          {p.expires_at ? `Expires ${formatTime(p.expires_at)}` : 'Never expires'}
+        </InlineMeta>}
         loading={pats === null}
         what="tokens"
         error={error}
         onRetry={reload}
         search={{ placeholder: 'Search tokens', match: (p, q) => (p.name || '').toLowerCase().includes(q) }}
+        actions={<Button size="small" variant="primary" onClick={() => setCreating(true)}>New token</Button>}
         empty={(
           <Blankslate>
             <Blankslate.Visual><KeyIcon size={24} /></Blankslate.Visual>

@@ -75,6 +75,8 @@ a:hover {
    chat top bar, and side-panel header — they must sit on the same 48px line. */
 :root {
     --topbar-height: 48px;
+    /* The IM source and Inspector back rows include the same bottom rule. */
+    --detail-bar-height: calc(var(--base-size-40) + var(--borderWidth-thin));
 
     /* The transcript column and the composer above it; the composer is
        deliberately 20px wider so the transcript sits inside its outline. */
@@ -313,7 +315,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Sidebar footer (account menu + IM) */
+/* Sidebar footer */
 .sidebar-footer {
     display: flex;
     align-items: center;
@@ -325,9 +327,15 @@ a:hover {
     min-width: 0;
 }
 
-/* The account menu's trigger: an invisible button holding avatar + name, the
-   height of a small control so the footer lines up with the terminal
-   panel's header across the divider. */
+/* Center full-size hub buttons on the same line as the collapsed terminal. */
+.sidebar-hub-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--base-size-4);
+    height: var(--control-small-size, 28px);
+}
+
 .user-menu-trigger {
     display: inline-flex;
     align-items: center;
@@ -378,13 +386,28 @@ a:hover {
 
 .side-panel {
     position: relative;
+    container: inspector / size;
     flex-shrink: 0;
     height: 100%;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--borderColor-default);
     background: var(--bgColor-default);
     overflow: hidden;
+}
+.side-panel:not(.side-panel-overlay)::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--borderWidth-thin);
+    background: var(--borderColor-default);
+    z-index: 2;
+    pointer-events: none;
+}
+.side-panel-overlay {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    z-index: var(--zIndex-panel);
 }
 
 /* Right side-panel drag handle — positioning only; visuals come from .pane-resize-handle */
@@ -420,10 +443,11 @@ a:hover {
     font-weight: var(--base-text-weight-semibold);
     color: var(--fgColor-default);
 }
-/* A title that is a message excerpt (the run lens) stays one line and gives
-   way before the icon and count; the whole of it is in the tooltip. */
 .side-panel-title > * { flex-shrink: 0; }
+.side-panel-title-text:focus { outline: none; }
 .side-panel-title-text {
+    font: inherit;
+    margin: 0;
     flex-shrink: 1;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -436,7 +460,9 @@ a:hover {
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--panel-inset);
+    padding-bottom: max(var(--panel-inset), env(safe-area-inset-bottom));
 }
+.side-panel-body .load-error { margin-bottom: var(--panel-inset); }
 
 /* Keep the detail header and optional tabs together while scrolling.
    Only the ID row spans the panel. Tabs and content keep the body inset. */
@@ -446,7 +472,7 @@ a:hover {
 .lens-chrome {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 1; /* Stay below the docked panel divider and resize handle. */
     background: var(--bgColor-default);
     padding-bottom: var(--panel-inset);
 }
@@ -457,26 +483,41 @@ a:hover {
     gap: var(--base-size-8);
     min-width: 0;
     margin-inline: calc(-1 * var(--panel-inset));
-    padding: var(--base-size-6) var(--panel-inset); /* Match the IM subtitle. */
+    height: var(--detail-bar-height);
+    padding-inline: var(--panel-inset);
     background: var(--bgColor-muted);
     border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
     font-size: var(--base-text-size-xs);
     color: var(--fgColor-muted);
 }
-/* The id gives way first (the whole of it is in the tooltip), then the
-   activity; marks, figures and buttons stay whole. */
+/* Select the ID to read it and the activity in full. */
 .lens-head > * { flex-shrink: 0; }
 .lens-head-id {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     font-family: var(--fontStack-monospace);
-    flex-shrink: 100;
-    min-width: 24px;
+    flex-shrink: 1;
+    min-width: var(--base-size-40);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.lens-head-id:hover, .lens-head-id[aria-expanded=true] { color: var(--fgColor-accent); text-decoration: underline; }
+.lens-identity {
+    padding: var(--base-size-8);
+    font-size: var(--base-text-size-xs);
+    overflow-wrap: anywhere;
+    max-height: 20dvh;
+    overflow: auto;
+}
 .lens-head-activity {
     font-family: var(--fontStack-monospace);
-    flex-shrink: 1;
+    flex-shrink: 2;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -488,18 +529,37 @@ a:hover {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-.lens-actions {
-    display: inline-flex;
+.lens-actions, .lens-extra-actions, .lens-extra-tags {
+    display: flex;
     align-items: center;
     gap: var(--base-size-4);
 }
+.lens-extra-actions, .lens-extra-tags {
+    flex-wrap: wrap;
+    margin-top: var(--panel-inset);
+    font-size: var(--base-text-size-xs);
+}
+.lens-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--base-size-8);
+}
+.lens-extra-actions {
+    flex: 1 0 auto;
+    max-width: 100%;
+    justify-content: flex-end;
+}
+.lens-extra-actions:has(.reject-reason) { flex-basis: 100%; }
 
 .lens-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--base-size-4);
     margin-top: var(--base-size-8);
 }
 .lens-tabs button {
+    min-height: var(--control-small-size, 28px);
     border: none;
     background: none;
     cursor: pointer;
@@ -508,22 +568,36 @@ a:hover {
     padding: var(--base-size-2) var(--base-size-8);
     border-radius: var(--borderRadius-medium);
 }
-.lens-tabs button.active {
+.lens-tabs button:hover { background: var(--bgColor-muted); color: var(--fgColor-default); }
+.lens-tabs button[aria-selected=true] {
     color: var(--fgColor-default);
     background: var(--bgColor-muted);
     font-weight: var(--base-text-weight-medium);
 }
+.lens-tabs button:focus-visible, .lens-head-id:focus-visible {
+    outline: 2px solid var(--focus-outlineColor);
+    outline-offset: -2px;
+}
+@container inspector (width < 360px) {
+    .lens-head, .lens-tabs { gap: var(--base-size-4); }
+    .lens-tabs button { padding-inline: var(--base-size-6); }
+}
+/* A tall header must not obscure the body on short screens. */
+.lens-chrome:has(.reject-reason) { position: static; }
+@container inspector (height < 420px) {
+    .lens-chrome { position: static; }
+}
 
 @media (max-width: 767px) {
+    :root { --detail-bar-height: calc(44px + var(--borderWidth-thin)); }
     .side-panel {
         position: fixed;
         inset: var(--topbar-height) 0 0;
-        width: 100%;
+        height: auto;
         z-index: var(--zIndex-panel);
     }
-    .lens-head {
-        padding-block: var(--base-size-8);
-    }
+    .side-panel-header { padding-inline: var(--base-size-12) var(--base-size-4); }
+    .lens-head-id { min-height: 44px; }
 }
 
 @media (max-width: 767px) {
@@ -549,6 +623,17 @@ a:hover {
 }
 
 
+.expandable-dialog-header {
+    display: flex;
+    align-items: center;
+    gap: var(--base-size-4);
+}
+
+.expandable-dialog-header h1 {
+    flex: 1;
+    padding: var(--base-size-6) var(--base-size-8);
+}
+
 /* Dialog body: fixed nav | scrollable content */
 .settings-layout {
     display: flex;
@@ -557,13 +642,25 @@ a:hover {
     overflow: hidden;
 }
 
-/* Leave room for indented labels inside Primer's sub-navigation. */
 .settings-nav {
-    width: clamp(216px, 18%, 272px);
+    width: 216px;
     flex-shrink: 0;
     border-right: 1px solid var(--borderColor-muted);
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+
+/* The disclosures group peer destinations. Keep their icon columns aligned. */
+.settings-nav a > span {
+    --subitem-depth: 0;
+}
+
+.settings-nav a [data-component="ActionList.Item.Label"] {
+    font-size: var(--base-text-size-sm);
+}
+
+.settings-nav [data-has-subitem="true"] {
+    margin-top: var(--base-size-12);
 }
 
 .settings-nav-group {
@@ -586,12 +683,14 @@ a:hover {
    gutter reserved so switching to a panel that overflows (or back) never
    blinks a scrollbar in and out — the reflow that read as a flash. */
 .settings-panel {
+    --settings-inset: var(--base-size-24);
+    --settings-gutter: max(var(--settings-inset), calc((100% - 960px) / 2));
     flex: 1;
     min-width: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: var(--base-size-24) 0;
+    padding: var(--settings-inset) 0;
 }
 
 .settings-panel[hidden],
@@ -600,30 +699,19 @@ a:hover {
     display: none;
 }
 
-/* A centered content column, like the Workflows hub's: lists and tables
-   take its width. Side margins (not padding) so the scrollbar sits at the
-   panel's edge. Scoped to the panel — not the shared content box — so a
-   hidden panel showing a form can't narrow the visible one's column. */
+/* Lists and editors share a column. Keep scrollbars at the panel edge. */
 .settings-panel > * {
-    max-width: 1100px;
-    margin-inline: max(var(--base-size-24), calc((100% - 1100px) / 2));
+    margin-inline: var(--settings-gutter);
 }
 
-/* A pure-form page (it renders a .settings-form) narrows the whole column
-   to the form's reading width and keeps it centered — symmetric margins
-   instead of a lopsided gap on the form's right. */
-.settings-panel:has(.settings-form) > * {
-    max-width: 768px;
-    margin-inline: max(var(--base-size-24), calc((100% - 768px) / 2));
+.settings-panel h3[data-variant="small"] {
+    font-size: var(--base-text-size-md);
+    line-height: 1.5;
 }
 
-.settings-readonly-note {
-    margin-bottom: var(--base-size-16);
-}
-
-/* A settings form reads at a column's width; lists and tables take the room. */
-.settings-form {
-    max-width: 768px;
+.settings-panel [data-component="PageHeader.Description"] {
+    color: var(--fgColor-muted);
+    font-size: var(--base-text-size-xs);
 }
 
 /* A list scrolls as a whole. In an editor the title, fields and actions
@@ -636,32 +724,24 @@ a:hover {
     scrollbar-gutter: auto;
 }
 
-/* Keep the shared configuration notice above the editor, in the same column. */
-.settings-panel:has(> .settings-editor) > .settings-readonly-note {
-    margin-block: var(--base-size-16) 0;
-}
-
-.settings-panel:has(.settings-form) > .settings-editor {
-    --editor-gutter: max(var(--base-size-24), calc((100% - 768px) / 2));
+.settings-panel > .settings-editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     flex: 1;
     min-height: 0;
-    max-width: none;
     margin-inline: 0;
 }
 
 .settings-editor > :first-child {
-    padding: var(--base-size-16) var(--editor-gutter) var(--base-size-12);
+    padding: var(--settings-inset) var(--settings-gutter) var(--base-size-12);
 }
 
 .settings-editor > .settings-form {
-    max-width: none;
     min-height: 0;
     min-width: 0;
     overflow: auto;
-    padding-inline: var(--editor-gutter);
+    padding-inline: var(--settings-gutter);
 }
 
 .settings-editor > .settings-form:has(> .settings-editor-fields) {
@@ -672,12 +752,13 @@ a:hover {
     overflow: clip;
 }
 
-.settings-editor .settings-editor-fields {
+/* Primer Stack resets padding. Use the same inset for every scrolling form. */
+.settings-panel .settings-editor .settings-editor-fields {
     min-height: 0;
     min-width: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: var(--base-size-4) var(--editor-gutter) var(--base-size-20);
+    padding: var(--base-size-4) var(--settings-gutter) var(--base-size-20);
     scroll-padding-block: var(--base-size-12);
 }
 
@@ -685,16 +766,69 @@ a:hover {
     flex-shrink: 0;
 }
 
-.settings-editor .settings-editor-actions {
-    justify-content: flex-end;
-    align-items: center;
-    flex-wrap: wrap;
-    padding: var(--base-size-12) var(--editor-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
+.settings-editor .form-actions {
+    padding: var(--base-size-12) var(--settings-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
     margin: 0;
 }
 
-.settings-editor-actions .form-actions-delete:first-child {
-    margin-inline: 0 auto;
+.settings-field-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: var(--base-size-16);
+}
+
+.settings-field-pair > * {
+    min-width: 0;
+}
+
+/* Primer wraps both text fields and selects in the same control. */
+.settings-panel :is(.settings-editor, .settings-groups) [data-component="TextInput"] {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (min-width: 768px) {
+    .settings-layout[data-expanded] .settings-nav {
+        width: clamp(216px, 20vw, 256px);
+    }
+
+    /* Reserve the same space as the list on systems with classic scrollbars. */
+    .settings-editor > :first-child,
+    .settings-editor .form-actions {
+        overflow: hidden;
+        scrollbar-gutter: stable;
+    }
+
+    .settings-editor > .settings-form:not(:has(> .settings-editor-fields)) {
+        scrollbar-gutter: stable;
+    }
+
+    .settings-panel .settings-editor .settings-editor-fields {
+        scrollbar-gutter: stable;
+    }
+
+    .settings-panel {
+        --settings-number-width: 192px;
+    }
+
+    .settings-field-pair {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .settings-field-pair > :only-child {
+        grid-column: 1 / -1;
+    }
+
+    /* Paired inputs take their width from the grid, including a mixed text/number pair. */
+    .settings-panel [data-component="TextInput"]:not(.settings-field-pair *):has(input:is([type="number"], [inputmode="numeric"], [inputmode="decimal"])) {
+        max-width: var(--settings-number-width);
+    }
+}
+
+/* These headings announce the opening context and are outside the Tab order. */
+.expandable-dialog-header h1[tabindex="-1"]:focus,
+.settings-dialog h2[tabindex="-1"]:focus {
+    outline: none;
 }
 
 .settings-body[data-component="Dialog.Body"] {
@@ -728,15 +862,18 @@ a:hover {
     }
 
     .settings-panel {
-        padding-block: var(--base-size-16);
+        --settings-inset: var(--base-size-16);
     }
 
-    .settings-panel > *,
-    .settings-panel:has(.settings-form) > * {
-        margin-inline: var(--base-size-16);
+    /* A responsive SegmentedControl becomes a menu button on phones. */
+    .settings-editor div:has(> div[data-variant-narrow="dropdown"]),
+    .settings-editor div[data-variant-narrow="dropdown"],
+    .settings-editor div[data-variant-narrow="dropdown"] > button {
+        width: 100%;
     }
-    .settings-panel:has(.settings-form) > .settings-editor {
-        --editor-gutter: var(--base-size-16);
+
+    .settings-editor div[data-variant-narrow="dropdown"] [data-component="buttonContent"] {
+        justify-content: start;
     }
 }
 
@@ -787,12 +924,6 @@ a:hover {
 /* Rows of one Box divide like Box-rows do. */
 .Box > .disclosure-row:not(:last-child) {
     border-bottom: 1px solid var(--borderColor-muted);
-}
-
-.resource-row-leading {
-    display: flex;
-    flex-shrink: 0;
-    margin-right: var(--base-size-12);
 }
 
 .resource-row-main {
@@ -883,8 +1014,7 @@ a:hover {
    JSON fields, checkbox groups and standalone captions were rendering flush
    against their neighbors. Adjacent margins collapse, so this composes with
    the title's margin-bottom instead of stacking onto it. */
-.form-group > * + *,
-.advanced-section > * + * {
+.form-group > * + * {
     margin-top: var(--base-size-16);
 }
 
@@ -917,9 +1047,12 @@ a:hover {
     margin-left: var(--base-size-4);
 }
 
-/* Footer action row — set off from the fields above; Delete on the far edge */
+/* Keep Delete at the start of the action row. */
 .form-actions {
     display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
     gap: var(--base-size-8);
     margin-top: var(--base-size-24);
     padding-top: var(--base-size-16);
@@ -927,40 +1060,7 @@ a:hover {
 }
 
 .form-actions .form-actions-delete {
-    margin-left: auto;
-}
-
-/* Advanced disclosure — a plain Disclosure; the header is the ruled toggle */
-.advanced-toggle {
-    margin-top: var(--base-size-28);
-}
-
-.advanced-toggle > .disclosure-header {
-    padding: var(--base-size-16) 0 var(--base-size-4);
-    font-size: var(--base-text-size-xs);
-    font-weight: var(--base-text-weight-semibold);
-    color: var(--fgColor-muted);
-    border-top: 1px solid var(--borderColor-muted);
-}
-
-.advanced-toggle > .disclosure-header:hover {
-    color: var(--fgColor-default);
-}
-
-.advanced-toggle > .disclosure-header:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--bgColor-accent-muted);
-}
-
-/* Advanced body — sits 24px under the toggle, inside its Disclosure */
-.advanced-section {
-    margin-top: var(--base-size-24);
-}
-
-.advanced-section > .form-group:first-child {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: none;
+    margin-inline-end: auto;
 }
 
 /* Caption + checkbox list */
@@ -1007,12 +1107,17 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 
 /* Per-panel controls sized by class, not by an inline pixel count. */
-.provider-paste-input {
-    width: 220px;
+.provider-sign-in {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--base-size-12);
+    gap: var(--base-size-8);
 }
-.mcp-connect-btn {
-    min-width: 90px;
-    color: var(--fgColor-success);
+.provider-paste-input {
+    flex: 1 1 220px;
+    min-width: 0;
 }
 .form-label-note {
     margin-left: var(--base-size-4);
@@ -1022,23 +1127,56 @@ textarea.textarea-grow.textarea-rows-4 {
     color: var(--fgColor-attention);
     margin-bottom: var(--base-size-4);
 }
+.settings-editor-fields:has(> .skill-editor) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.settings-editor-fields .skill-editor,
+.skill-editor textarea {
+    height: 100%;
+    min-height: 0;
+}
+
 .skill-editor textarea {
     font-family: var(--fontStack-monospace);
-    font-size: var(--base-text-size-xs);
+    font-size: var(--base-text-size-sm);
 }
 /* A skill group's heading row: the repo (or Local), its scope, its count. */
+.skills-group + .skills-group {
+    border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
 .skills-group-head {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
     gap: var(--base-size-8);
     background: var(--bgColor-muted);
+}
+.skills-group-head .resource-row-head {
+    min-width: 0;
+    row-gap: var(--base-size-4);
+}
+@container (max-width: 480px) {
+    .skills-group-head {
+        padding-inline: var(--base-size-12);
+    }
+}
+.skills-group-head h3 {
+    font-size: var(--base-text-size-sm);
+    overflow-wrap: anywhere;
+}
+/* Each skill has one action. Extend its name button over the row. */
+.skills-group .resource-row {
+    position: relative;
+}
+.skills-group .resource-row-title button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
 }
 .skills-group-head .resource-row-sub {
     margin-top: 0;
 }
 .skills-group-menu {
-    margin-left: auto;
+    flex-shrink: 0;
 }
 
 /* Loading states (components/Loading): the list skeleton sits where rows
@@ -1125,6 +1263,16 @@ textarea.textarea-grow.textarea-rows-4 {
     overflow: hidden;
 }
 
+:is(.settings-panel, .hub-view) .Box {
+    background: transparent;
+    box-shadow: none;
+}
+
+.settings-panel :is(.resource-list, .list-person, .account-profile) span.user-avatar {
+    background: var(--bgColor-muted);
+    color: var(--fgColor-muted);
+    box-shadow: inset 0 0 0 1px var(--borderColor-muted);
+}
 
 /* Keep filter and Add together when the search needs a full row. */
 .list-toolbar {
@@ -1143,25 +1291,15 @@ textarea.textarea-grow.textarea-rows-4 {
   gap: var(--base-size-8);
   margin-inline-start: auto;
 }
+.list-toolbar-actions:empty {
+  display: none;
+}
 /* Switching to the shorter All label must not move the actions up a row. */
 .list-toolbar-actions .list-owner-filter {
   inline-size: 8rem;
 }
 
-/* ListTable uses Table.Container's filter slot. */
-.list-table-filter {
-  grid-area: filter;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--base-size-8) var(--base-size-16);
-  margin-block: var(--base-size-8);
-}
-.list-table-filter > :first-child {
-  flex: 1 1 240px;
-  max-width: 320px;
-}
-.list-table-filter input {
+.list-toolbar input {
   scroll-margin-top: var(--base-size-16);
 }
 .list-table-status {
@@ -1170,6 +1308,7 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 .list-table-empty {
   grid-area: table;
+  overflow-wrap: anywhere;
 }
 nav.list-pagination {
   margin: 0;
@@ -1222,6 +1361,9 @@ nav.list-pagination {
   min-width: 0;
   line-height: 1.3;
 }
+.list-person-text > .account-muted {
+  font-weight: var(--base-text-weight-normal);
+}
 
 /* A member's view of a settings form: the fieldset disables every control
    in it; the border and padding a fieldset brings by default are not wanted. */
@@ -1253,8 +1395,6 @@ nav.list-pagination {
   align-items: center;
   gap: var(--base-size-12);
   padding: var(--base-size-12) var(--base-size-16);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
 }
 .account-profile-text {
   display: flex;

@@ -39,7 +39,7 @@ describe('IM message presentation', () => {
     const injection = { id: 'i', input: h + '[input i]\n' + body, original: body };
     const view = imMessages({ runs: [{ ...run, injections: [injection] },
       { id: 'local', source: 'workbench', input: h + body, original: body }] });
-    expect(view.find('r', injection.input)).toMatchObject({ author: 'Local', body, source: 'Workbench · Joined Slack reply' });
+    expect(view.find('r', injection.input)).toMatchObject({ author: 'Local', body, source: 'Joined Slack reply from Workbench' });
     expect(view.find('r', h + body)).toBeUndefined();
     expect(view.find('local', h + body)).toMatchObject({ author: 'Local', body, source: 'Workbench only' });
     expect(view.find('r', input)?.author).toBe('Alice');
@@ -192,7 +192,7 @@ describe('IM trace titles', () => {
     const text = '[Alice · ' + stamp + ']\nCheck\n  the release';
     const injected = '[Bob · workbench · ' + stamp + ']\n[input 1]\nReview';
     const v = imMessages({ runs: [{ ...run, input: text, injections: [{ input: injected, original: 'Review' }] }] });
-    expect(v.labels.r).toEqual({ title: 'Check the release', meta: 'Alice · Slack · ' + messageTime(at) });
+    expect(v.labels.r).toEqual({ title: 'Check the release', author: 'Alice', source: 'Slack', at });
     expect(v.preview('r', injected)).toBe('Review');
     expect(v.preview('other', injected)).toBeUndefined();
   });

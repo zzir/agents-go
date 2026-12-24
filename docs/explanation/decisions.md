@@ -1954,13 +1954,11 @@ Rules: invariant 93.
 Decided 2026-10-22.
 
 **Decision.** Every lens keeps the panel header as the lens: icon, name, the
-list's count. A detail lens adds `LensHead` under it: one row with identity
-on the left (back, status dot, kind mark, id, tags, activity) and figures and
-buttons on the right (a task's duration and decisions, a run's jump); a tab
-row comes second. The item's label is not repeated: the list row and the
-transcript show it. Neither the run lens nor the waterfall carries a token
-figure: what a trace cost is read where it was opened from — the Traces row,
-the task's card. One live mark everywhere: the 8px status dot, leading.
+list's count. A detail lens adds `LensHead` below it. Identity, activity
+and a live dot lead the row. A task's duration or a run's outcome sits
+beside its actions. Tabs follow. The list row and transcript show the
+item's label. Read the exchange's token total on the Traces row and the
+individual model call's input and output counts in the waterfall.
 
 **Rejected.** The item's label as the panel title with back in the header,
 and a breadcrumb (`Tasks / label`) in the header — both change the header per
@@ -1970,7 +1968,8 @@ meta line (this decision's first cut) — a row of chrome for the same label.
 **Cost accepted.** On a narrow panel the head's id and activity give way to
 its buttons; the whole id stays in the tooltip.
 
-Rules: invariant 94.
+See [invariant 94](workbench-invariants.md) and §5.138 for the current
+placement of grouped actions and expanded IDs.
 
 ### 5.93 A tool loop is judged by progress, and closes out before it fails
 
@@ -2965,3 +2964,158 @@ must fetch the current calls and ask the person to review them again.
 
 See [workbench invariant 123](workbench-invariants.md) and the
 [approval protocol](../reference/protocol.md).
+
+### 5.134 Keep reasoning with the model that can replay it
+
+**Decision.** The workbench records the configured provider ID alongside
+each new session item in the entry JSON. During replay, a provider change
+or a model change drops Responses reasoning and strips provider-assigned
+item IDs. The Anthropic adapter can reuse signed thinking across models on
+the same provider. The SDK's explicit `ReasoningItemIDOmit` policy uses
+`param.Omit` on a request copy.
+
+**Rejected.** Sharing a wire format cannot establish that one provider
+can consume another's opaque reasoning. Deleting the ID alone lets the
+Go client serialize a required field as an empty string. Fabricating a
+replacement ID would misrepresent the source.
+
+**Cost accepted.** A switch can lose reasoning even when two models could
+have shared it. Older entries have only the model name for comparison.
+The recorded provider is the run's configured provider. It cannot identify
+an individual fallback response. Existing databases need no migration.
+
+See [spec §2.1b](../reference/spec.md#21b-items) and
+[workbench invariant 88](workbench-invariants.md).
+
+### 5.135 Use the adapter's retry classifier in the workbench
+
+**Decision.** When an agent enables retries, bind the resolved provider's
+error classifier and retry delay reader to its retry policy. Keep the
+SDK default and the separate fallback configuration unchanged.
+
+**Rejected.** The general SDK default retries ordinary invalid input.
+Parsing error text duplicates the adapters' typed HTTP error handling.
+
+**Cost accepted.** Each registered backend must provide its own policy
+hooks. An explicit server retry hint can override status-based behavior.
+
+See [§5.22](#522-retry-policy-lives-in-one-layer) and
+[workbench invariant 124](workbench-invariants.md).
+
+### 5.136 Settings controls communicate when edits take effect
+
+**Decision.** Use switches for immediate settings and checkboxes for
+draft options. Resource editors compare editable values to the opening
+draft. Keep Delete at the start of the action row when available, with
+Cancel before the primary action. Expanding Settings resizes the same
+mounted dialog.
+
+**Rejected.** Using a switch for every boolean makes it unclear what
+Cancel will undo. Input events miss button-based edits. A separate
+full-screen route would need to transfer every open draft and scroll position.
+
+**Cost accepted.** Editors must include each editable value in their draft
+comparison. The expanded layout leaves space beside the content on wide screens.
+
+See [workbench invariants 41, 51 and 66](workbench-invariants.md).
+
+### 5.137 Workflows and IM adapt to the available pane
+
+**Decision.** Keep lists, editors and read-only details aligned within
+each hub. Use the pane width to switch comparable rows between a table and
+a compact list. Keep expandable rows for workflows, triggers and records
+with detail to inspect. Measure the visible content column to choose
+between a workflow diagram and its branch text. Follow the Settings draft
+rules in hub editors and register nested dialogs with the hub's navigation
+guard.
+
+**Rejected.** A viewport breakpoint misses a wide sidebar. Independent
+editor widths shift fields when opening a row. Keeping pending requests
+in a row component loses retry state when the table becomes a list.
+
+**Cost accepted.** Each table needs a compact rendering. Both use the same
+actions and request state. Draft comparisons must account for optional
+values the server omits.
+
+See [workbench invariants 41, 51 and 66](workbench-invariants.md).
+
+### 5.138 Keep the Inspector usable beside the conversation
+
+**Decision.** Reserve 360px for chat beside a docked Inspector. Limit the
+displayed width to the space left after the sidebar, preserving the saved
+preference. Use an overlay when a 280px Inspector cannot fit or on mobile.
+Use dividers between tasks and exchanges. Align task titles across kinds
+and keep exchange counts ahead of status messages. Show a short error
+on hover or focus and let the same control reveal the original for copying.
+Keep task retries separate from opening a failure.
+
+At 360px of Inspector width, span names, bars and durations share a row.
+Narrower panels put the bar below the name. At 640px the time axis gets
+more space and workflow steps switch to columns. Expanding a span shows
+its full label and figures without shifting the time axis.
+
+The desktop IM source row and detail back row share a 40px height plus
+one border pixel. Grouped actions, status messages and rejection reasons
+use the space below. Selecting an ID reveals its full value and activity.
+Keep the list position and focus for the return from detail.
+
+**Rejected.** Viewport breakpoints alone miss sidebar resizing. Saving a
+temporary width discards the user's choice. A second line for every bar
+at the default width makes nearby calls harder to compare. A hover-only
+error hides details on touch screens.
+
+**Cost accepted.** The overlay covers chat until dismissed. Expanded
+controls take vertical space in exchange for readable steps and actions.
+
+See [workbench invariants 22, 79 and 94](workbench-invariants.md).
+
+### 5.139 Separate button size from the mobile tap target
+
+**Decision.** Give Inspector, Workflow and IM actions transparent space
+around the visible button. Let the button own that space so taps, keyboard
+activation and disabled states use the same control. Keep the two halves
+of Reject joined and extend the arrow's target away from the shared edge.
+Apply the same sizing to action dialogs rendered outside the panel.
+
+**Rejected.** Enlarging the visible button crowds compact rows. Extending
+the target without reserving space can send a tap to a neighboring action.
+Using panel width would also resize controls on a narrow desktop pane.
+
+**Cost accepted.** The action row still needs room for the entire target.
+Grouped actions can wrap below the tabs on small phones.
+
+See [workbench invariant 125](workbench-invariants.md).
+
+### 5.140 Group auxiliary information by meaning
+
+**Decision.** Use `InlineMeta` for related fields in the workbench.
+Allow independent fields to wrap with a gap, stack longer descriptions
+and use a decorative middle dot between short values that stay together.
+For example, an exchange pairs token and span counts. A generation uses
+a definition list for comparable metrics and a disclosure for long IDs.
+Keep model changes, fallback and incomplete status visible.
+
+**Rejected.** Joining every field into one string leaves punctuation at
+line breaks and prevents independent alignment. Splitting formatted text
+can corrupt names or IM receipt headers that contain the same punctuation.
+
+**Cost accepted.** Stacked summaries use more vertical space. Reading a
+request ID takes an extra action.
+
+See [workbench invariant 126](workbench-invariants.md).
+
+### 5.141 Give each workbench view one address
+
+**Decision.** Use the same destination for a hub button and its first tab.
+Keep the Inspector list path in detail links. Include the mobile Settings
+directory in the URL so reloading returns to the same place. Validate the
+underlying view before applying the Settings parameter.
+
+**Rejected.** Remembering the active tab makes the button's destination
+depend on earlier clicks. Keeping the last section in the URL while the
+directory is visible reopens the wrong panel after a refresh.
+
+**Cost accepted.** People with bookmarks to retired paths need to replace
+them. The server API is unchanged.
+
+See [workbench invariants 61 and 127](workbench-invariants.md).

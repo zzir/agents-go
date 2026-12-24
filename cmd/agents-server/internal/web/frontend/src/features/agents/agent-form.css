@@ -1,3 +1,9 @@
+.agent-detail-name {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
 .agent-form .form-identity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5,15 +11,14 @@
   gap: var(--base-size-16);
 }
 
-.agent-model-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--base-size-16);
-}
-
-.agent-model-row > *,
 .agent-form .form-identity > :first-child {
   min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .agent-form .form-row:has(input[type="number"]) > * {
+    flex: 0 1 var(--settings-number-width);
+  }
 }
 
 .agent-setting-warning {
@@ -33,11 +38,6 @@
 
   .agent-form .settings-group-body {
     overflow-wrap: anywhere;
-  }
-
-  .agent-form .toggle-row {
-    padding-inline: var(--base-size-12);
-    gap: var(--base-size-8);
   }
 
   /* Stack model parameters and keep the remove action beside its fallback. */

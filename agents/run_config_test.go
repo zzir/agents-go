@@ -190,6 +190,49 @@ func TestReasoningItemIDPolicy_Omit(t *testing.T) {
 	if id != "" {
 		t.Errorf("omit: reasoning id = %q, want empty", id)
 	}
+	for _, item := range model.lastReq.Input {
+		if item.OfReasoning == nil {
+			continue
+		}
+		wire, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(wire, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if _, present := fields["id"]; present || !strings.Contains(string(fields["summary"]), "think") {
+			t.Errorf("omit: expected the summary without an id field, got %s", wire)
+		}
+	}
+}
+
+func TestReasoningItemIDOmitPreservesInput(t *testing.T) {
+	for _, id := range []string{"rs_1", ""} {
+		var original InputItem
+		raw := `{"type":"reasoning","id":` + quote(id) + `,"summary":[],"encrypted_content":"opaque"}`
+		if err := json.Unmarshal([]byte(raw), &original); err != nil {
+			t.Fatal(err)
+		}
+		r := original.OfReasoning
+		r.SetExtraFields(map[string]any{"other": "kept"})
+		out := applyReasoningItemIDPolicy([]InputItem{original}, ReasoningItemIDOmit)
+		wire, err := json.Marshal(out[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(wire, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := fields["id"]; ok || fields["other"] != "kept" || fields["encrypted_content"] != "opaque" {
+			t.Errorf("unexpected request for id %q: %s", id, wire)
+		}
+		if r.ID != id || len(r.ExtraFields()) != 1 || r.ExtraFields()["other"] != "kept" {
+			t.Error("omit changed the original input")
+		}
+	}
 }
 
 // The policy round-trips through RunState serialization, and states written

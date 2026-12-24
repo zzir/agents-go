@@ -1,0 +1,28 @@
+:where(.inline-meta) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+:where(.inline-meta-gap) {
+  flex-wrap: wrap;
+  gap: var(--base-size-2) var(--base-size-8);
+}
+
+:where(.inline-meta-dot) {
+  white-space: nowrap;
+  gap: var(--base-size-4);
+}
+
+.inline-meta-dot-separator {
+  flex: none;
+  color: var(--fgColor-muted);
+  white-space: normal;
+}
+
+:where(.inline-meta-stack) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--base-size-2);
+}

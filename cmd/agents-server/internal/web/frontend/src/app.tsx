@@ -1,9 +1,9 @@
 import type { AttachmentMeta } from '@/lib/attachments';
 import React, { useState, useCallback, useEffect, useRef, useMemo, memo } from 'react';
-import { Flash, Button, IconButton, useConfirm } from '@primer/react';
+import { Flash, Button, useConfirm } from '@primer/react';
 import {
   DependabotIcon, McpIcon, ShieldCheckIcon, SparkleIcon, CpuIcon,
-  ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, CommentDiscussionIcon, LogIcon, PlusIcon, WorkflowIcon,
+  ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, CommentDiscussionIcon, LogIcon, WorkflowIcon,
 } from '@primer/octicons-react';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { AppShell } from '@/layout/AppShell';
@@ -56,7 +56,7 @@ const SETTINGS_TABS: DialogTab[] = [
   { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel'), group: 'resources' },
   { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel'), scoped: true, group: 'resources' },
   { key: 'guardrails', label: 'Guardrails',  icon: ShieldCheckIcon, load: () => import('@/features/guardrails/GuardrailPanel'), group: 'resources' },
-  { key: 'general',    label: 'Site settings', icon: GearIcon,      load: () => import('@/features/settings/SettingsPanel'), group: 'site' },
+  { key: 'general',    label: 'Server settings', icon: GearIcon,    load: () => import('@/features/settings/SettingsPanel'), group: 'server' },
 ];
 
 // Administration: people, then what members own, then the record of it all.
@@ -206,19 +206,27 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const drafts = useMemo(() => draftsFor(userId), [userId]);
   const isAdmin = meState.me?.role === 'admin';
   const authMode = useAuthMode();
-  const [activeSession, setActiveSession] = useState<string | null>(() => readHash().sessionId);
+  const [initialRoute] = useState(readHash);
+  const [activeSession, setActiveSession] = useState(initialRoute.sessionId);
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-  const [activePanel, setActivePanel] = useState<InspectorPanel>(() => readHash().panel);
+  const [activePanel, setActivePanel] = useState(initialRoute.panel);
   const confirm = useConfirm();
   // IM or Workflows, when open (null = a conversation).
-  const [hubTab, setHubTab] = useState<Hub | null>(() => readHash().hub);
-  const [settingsOpen, setSettingsOpen] = useState(() => readHash().settings != null);
-  const [settingsTab, setSettingsTab] = useState<string | undefined>(() => readHash().settings || undefined);
-  const { registry: hubEdits, navigate } = useHubNavigation(hubTab, settingsOpen ? (settingsTab ?? '') : null);
+  const [hubTab, setHubTab] = useState(initialRoute.hub);
+  // Opening from a control and restoring a URL can both land on Preferences.
+  const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | null>(initialRoute.settings != null ? 'url' : null);
+  const settingsOpen = settingsOrigin !== null;
+  const [settingsTab, setSettingsTab] = useState(initialRoute.settings || undefined);
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const selectHub = useCallback((tab: Hub) => {
+    setHubTab(tab);
+    setSidebarOpen(false);
+  }, []);
+  const { registry: hubEdits, navigate, selectTab, openWorkflows, openIM } =
+    useHubNavigation(hubTab, settingsOpen ? (settingsTab ?? '') : null, selectHub);
   const sessionList = useRef<SessionListActions>(null);
   const narrow = useNarrow();
   const narrowRef = useRef(narrow);
@@ -287,7 +295,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   }, [activeSession, activePanel, hubTab, settingsOpen, settingsTab]);
 
   const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
+    setSettingsOrigin(null);
     setSettingsTab(undefined);
     settingsOpenRef.current = false;
     refetchAfterSettings();
@@ -307,9 +315,11 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // the handler is idempotent); the settings parameter opens or closes the dialog.
   useEffect(() => {
     const apply = ({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
+      // Normalize an unknown address in place, even when the empty view is already open.
+      if (!sessionId && !hub && settings == null) writeHash(null, null, null, null, false);
       if (settings != null) {
         setSettingsTab(settings || undefined);
-        setSettingsOpen(true);
+        setSettingsOrigin('url');
       } else {
         // Both events fire for one navigation: the ref makes the second a no-op.
         if (settingsOpenRef.current) {
@@ -317,12 +327,12 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
           setSettingsTab(undefined);
           refetchAfterSettings();
         }
-        setSettingsOpen(false);
+        setSettingsOrigin(null);
         settingsPushedRef.current = false;
       }
       setHubTab(hub);
       if (hub) return; // the conversation beside the hub stays as it was
-      setActiveSession(prev => prev === sessionId ? prev : sessionId);
+      setActiveSession(sessionId);
       setActivePanel(prev => panelKey(prev) === panelKey(panel) ? prev : panel);
     };
     const onHash = () => {
@@ -475,6 +485,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const handleRetryTasks = useCallback(() => {
     if (activeSession) loadTasks(activeSession);
   }, [activeSession, loadTasks]);
+  const handleRetryTraces = useCallback(() => {
+    if (activeSession) loadTraces(activeSession);
+  }, [activeSession, loadTraces]);
 
   // reloadTimeline re-reads a session's history after a server-side change no
   // local patch expresses: a branch move, a compaction, a note the server wrote.
@@ -852,7 +865,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // narrow is read through a ref so the callback keeps its identity.
   const handleOpenSettings = useCallback((tab?: string) => {
     setSettingsTab(typeof tab === 'string' ? tab : undefined);
-    setSettingsOpen(true);
+    setSettingsOrigin('control');
     if (narrowRef.current) setSidebarOpen(false);
   }, []);
 
@@ -863,8 +876,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     onSwitchBranch: handleSwitchBranch, onCompact: handleCompact, onRegenerate: handleRegenerate,
     onWatchTask: watchTask, onUnwatchTask: unwatchTask, onPatchTask: patchTask, onLoadSpan: handleLoadSpan,
     onPanelChange: setActivePanel, onTerminalOpen: handleTerminalOpen, onSettingsOpen: handleOpenSettings, onRetryLoad: handleRetryLoad, onRetryTasks: handleRetryTasks,
+    onRetryTraces: handleRetryTraces,
   }), [handleSend, handleLocalSend, handleCancel, handleApprove, handleApproveAll, handleReject, handleInject, handleFork, handleSwitchBranch, handleCompact,
-    handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks]);
+    handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks, handleRetryTraces]);
 
   // A signature that moves with any workflow execution in any session (every
   // connection hears every task.updated), for the hub's Runs view to refetch on.
@@ -905,16 +919,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (!id && reveal === 'chat') focusComposer();
   }), [narrow, navigate, focusComposer]);
 
-  const handleOpenHub = useCallback(() => navigate('definitions', () => {
-    setHubTab(tab => tab && !isIMTab(tab) ? tab : 'definitions');
-    if (narrow) setSidebarOpen(false);
-  }), [narrow, navigate]);
-
-  const handleOpenIM = useCallback(() => navigate('im', () => {
-    setHubTab('im');
-    setSidebarOpen(false);
-  }), [navigate]);
-
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
   const handleNewSession = useCallback(() => {
@@ -942,23 +946,17 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       onRenamed={handleRenamed}
       onNew={handleNewSession}
       statuses={sessionStatuses}
-      onOpenHub={handleOpenHub}
+      onOpenHub={narrow ? openWorkflows : undefined}
     />
-  );
-  const railActions = (
-    <>
-      <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={handleOpenHub} />
-      <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={handleNewSession} />
-    </>
   );
 
   const main = isIMTab(hubTab) ? (
     isAdmin ? <UnsavedContext value={hubEdits}>
-      <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={setHubTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
+      <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={selectTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
     </UnsavedContext> : <Flash variant="warning">Only admins can manage Slack connections.</Flash>
   ) : hubTab ? (
     <UnsavedContext value={hubEdits}>
-      <WorkflowsHub tab={hubTab} onTabChange={setHubTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+      <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
     </UnsavedContext>
   ) : (
     <MemoizedChatView
@@ -983,8 +981,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       <MeContext value={meState}>
         <AttentionSignals announced={sessionStatuses} />
         <AppShell mobileTitle={mobileTitle}
-          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={handleOpenIM} />}
-          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane} railActions={railActions}
+          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
+          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
+          onNewSession={handleNewSession} onOpenHub={openWorkflows}
           onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
           {/* A bad turn payload must not take the sidebar, composer and socket
               down with it; switching session or hub tab retries. */}
@@ -1002,8 +1001,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         {/* The sidebar relists on close: the admin panels delete and reassign
             conversations. */}
         {settingsOpen && (
-          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={!isAdmin} initialTab={settingsTab}
-            onTabChange={setSettingsTab} onClose={closeSettings} />
+          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={!isAdmin} activeTab={settingsTab}
+            focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} onClose={closeSettings} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at
             the moment a send fails. */}

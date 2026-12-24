@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Breadcrumbs, Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, TreeView, useConfirm } from '@primer/react';
-import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { collidingNames } from '@/components/AgentPicker';
 import { FormActions } from '@/components/FormActions';
+import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { SplitButton } from '@/components/SplitButton';
@@ -178,14 +179,15 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
     setCollapsed(false);
   };
   const collisions = collidingNames(scopes.filter(s => s.scope_kind === 'agent').map(s => ({ id: s.scope_id!, name: s.name })));
-  const label = (s: Scope) => {
-    if (s.scope_kind === 'chat') return slackPlace(s);
-    if (s.scope_kind !== 'agent' || !collisions.has(s.name!)) return s.name;
-    const hint = !s.agent_scope ? '' : s.agent_scope === 'global' ? 'Global · ' : 'Private · ';
-    return s.name + ' · ' + hint + s.scope_id!.slice(0, 8);
+  const scopeLabel = (s: Scope) => {
+    const name = s.scope_kind === 'chat' ? slackPlace(s) : s.name;
+    if (s.scope_kind !== 'agent' || !collisions.has(s.name!)) return { name };
+    const hint = !s.agent_scope ? '' : s.agent_scope === 'global' ? 'Global ' : 'Private ';
+    return { name, suffix: hint + s.scope_id!.slice(0, 8) };
   };
   const root = (s: Scope) => {
     const key = scopeKey(s);
+    const { name, suffix } = scopeLabel(s);
     const current = key === scopeKey(active);
     const state = error ? 'error' : loading && !data ? 'loading' : 'done';
     const expand = (expanded: boolean) => {
@@ -197,12 +199,12 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
       }
     };
     return (
-      <TreeView.Item key={key} id={scopeId(key)} aria-label={label(s)} current={current && !file}
+      <TreeView.Item key={key} id={scopeId(key)} aria-label={suffix ? `${name} · ${suffix}` : name} current={current && !file}
         expanded={current && !collapsed} onExpandedChange={expand}>
         <TreeView.LeadingVisual>
           {s.scope_kind === 'agent' ? <AgentAvatar name={s.name} avatar={s.avatar} /> : <TreeView.DirectoryIcon />}
         </TreeView.LeadingVisual>
-        <bdi>{label(s)}</bdi>
+        {suffix ? <InlineMeta mode="dot"><bdi>{name}</bdi>{suffix}</InlineMeta> : <bdi>{name}</bdi>}
         <TreeView.SubTree state={current ? state : 'initial'}>
           {current && files.length > 0 && (
             <MemoryFileItems files={files} selected={selected} onOpen={f => setSelected(f.id)} onDelete={onDelete} />
@@ -230,7 +232,10 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           {kind !== 'chat' ? children.map(root) : [...locations].map(([account, places]) => (
             <TreeView.Item key={account} id={`memory-account-${account}`} defaultExpanded={active.account_id === account}>
               <TreeView.LeadingVisual><TreeView.DirectoryIcon /></TreeView.LeadingVisual>
-              <bdi>{places[0].account_name} · {account.slice(0, 8)}</bdi>
+              <InlineMeta mode="dot">
+                {places[0].account_name && <bdi>{places[0].account_name}</bdi>}
+                {account.slice(0, 8)}
+              </InlineMeta>
               <TreeView.SubTree>{places.map(root)}</TreeView.SubTree>
             </TreeView.Item>
           ))}
@@ -238,10 +243,15 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
       </TreeView.Item>
     );
   };
+  const { name, suffix } = scopeLabel(active);
   const scopeName = (
     <>
       {active.scope_kind === 'agent' && <AgentAvatar name={active.name} avatar={active.avatar} />}
-      <bdi>{active.account_name && active.account_name + ' · '}{label(active)}</bdi>
+      <InlineMeta className="memory-scope">
+        {active.account_name && <bdi>{active.account_name}</bdi>}
+        <bdi>{name}</bdi>
+        {suffix}
+      </InlineMeta>
     </>
   );
   return (
@@ -250,7 +260,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
         <PageHeader.TitleArea><PageHeader.Title>Memory</PageHeader.Title></PageHeader.TitleArea>
         {!edit && <PageHeader.Actions>
           {writable ? (
-            <SplitButton label="New file" leadingVisual={PlusIcon} onClick={() => setEdit({})} menuLabel="More memory actions">
+            <SplitButton label="New file" onClick={() => setEdit({})} menuLabel="More memory actions">
               {!hasIndex && (
                 <ActionList.Item onSelect={() => setEdit({ key: INDEX })}>
                   <ActionList.LeadingVisual><FileIcon /></ActionList.LeadingVisual>
@@ -266,7 +276,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
         </PageHeader.Actions>}
       </PageHeader>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
-      <div className="memory-layout" data-open={!!file || !!edit}>
+      <div className="Box memory-layout" data-open={!!file || !!edit}>
         <div ref={tree} className="memory-folders" inert={!!edit}>
           <TreeView aria-label="Memory files" truncate={false}>
             {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}

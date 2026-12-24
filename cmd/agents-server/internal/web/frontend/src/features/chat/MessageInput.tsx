@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon } from '@primer/octicons-react';
 import type { Drafts } from '@/lib/drafts';
@@ -19,8 +19,7 @@ interface MessageInputProps {
   // blocked disables the textarea itself and says why in its placeholder —
   // nothing can be sent (no agent to send to), so nothing should be typed.
   blocked?: string;
-  // hint replaces the idle placeholder with something the person should know
-  // before typing; blocked, when set, is said instead.
+  // Keep send consequences visible even while editing a nonempty draft.
   hint?: string;
   running: boolean;
   // onQueue, while a run is live, takes the typed text instead of onSend (a
@@ -99,9 +98,7 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
   // While a run is live the box queues text on it; everything a new run
   // would carry waits for one.
   const queueing = running && !!onQueue && !joinSlack;
-  // Chrome can keep the old accessible name when only the placeholder
-  // changes. Give the field a stable name and update the hint separately.
-  const inputHint = blocked || (queueing ? 'Running — Enter queues your message' : hint);
+  const inputHint = blocked || (queueing ? 'Enter queues after this step' : hint);
 
   const addFiles = useCallback((files: File[]) => {
     const cfg = attCfg;
@@ -166,7 +163,24 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
     el.style.setProperty('--draft-height', el.scrollHeight + 'px');
   }, []);
 
-  useEffect(() => { autoResize(); }, [text, autoResize]);
+  useLayoutEffect(autoResize, [text, autoResize]);
+
+  // Opening a panel can rewrap an untouched draft. Ignore height changes
+  // from typing and measure outside the observer's own delivery cycle.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.offsetWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (width === el.offsetWidth) return;
+      width = el.offsetWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(autoResize);
+    });
+    observer.observe(el, { box: 'border-box' });
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [autoResize]);
 
   // Receive text injected from elsewhere in the app (e.g. terminal output
   // quoted via the panel's quote button): append on its own line and focus.
@@ -201,6 +215,9 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
 
   const uploading = atts.some(a => a.status === 'uploading');
   const readyAtts = atts.filter(a => a.status === 'ready' && a.meta).map(a => a.meta!);
+  const sendDisabled = sending || !!blocked || (queueing
+    ? !text.trim()
+    : disabled || uploading || (!text.trim() && readyAtts.length === 0));
   const image = imageAffordance(attCfg, Boolean(allowAttachments));
   const showPlus = image.enabled || plusItems != null;
 
@@ -222,11 +239,9 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
     e.preventDefault();
     // Enter and form submission never opt into a Slack reply, even when a
     // Slack run started while this draft was being typed.
-    if (joinSlack || sending) return;
+    if (joinSlack || sendDisabled) return;
     if (queueing) { queueAs('steer'); return; }
     const trimmed = text.trim();
-    if (disabled || blocked || uploading) return;
-    if (!trimmed && readyAtts.length === 0) return;
     // Only a regular turn carries images. A workflow starts with its brief.
     const images = !onLocalSend && !WORKFLOW_COMMAND.test(trimmed) && readyAtts.length ? readyAtts : undefined;
     setSending(true);
@@ -284,20 +299,30 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
 
   return (
     <div className="chat-input-container">
-      <form onSubmit={handleSubmit} className="chat-input-box">
+      <form onSubmit={handleSubmit} className="chat-input-box mobile-actions">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
+        {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">{inputHint}</div>}
         {atts.length > 0 && (
           <div className="chat-attachment-strip">
             {atts.map(a => (
-              <div key={a.key} className={'chat-attachment-chip' + (a.status === 'error' ? ' is-error' : '')}>
+              <div key={a.key} className={a.status === 'error' ? 'chat-attachment-error' : 'chat-attachment-chip'}>
                 <img src={a.status === 'ready' && a.meta ? a.meta.url : a.localUrl} alt="" />
                 {a.status === 'uploading' && <span className="chat-attachment-busy"><Spinner size="small" /></span>}
                 {a.status === 'error' && attCfg && (
-                  <IconButton className="chat-attachment-retry" icon={SyncIcon} size="small" variant="invisible" aria-label="Retry upload"
-                    onClick={(e) => { e.preventDefault(); setAtts(prev => prev.map(x => x.key === a.key ? { ...x, status: 'uploading' } : x)); startUpload(a, attCfg); }} />
+                  <>
+                    <div className="chat-attachment-info">
+                      <bdi title={a.file.name}>{a.file.name}</bdi>
+                      <span>Upload failed</span>
+                    </div>
+                    <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Retry upload"
+                      onClick={() => {
+                        setAtts(prev => prev.map(x => x.key === a.key ? { ...x, status: 'uploading' } : x));
+                        startUpload(a, attCfg);
+                      }} />
+                  </>
                 )}
                 <IconButton className="chat-attachment-remove" icon={XIcon} size="small" variant="invisible" aria-label="Remove image"
-                  onClick={(e) => { e.preventDefault(); removeAtt(a.key); }} />
+                  onClick={() => removeAtt(a.key)} />
               </div>
             ))}
           </div>
@@ -313,7 +338,7 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
           disabled={!!blocked}
           aria-label="Message"
           aria-description={inputHint}
-          placeholder={inputHint || 'type something here…'}
+          placeholder={blocked || (running ? 'Type a message' : 'Ask a question or type / for commands')}
           rows={2}
           aria-autocomplete="list"
           aria-controls={popupOpen ? 'slash-commands' : undefined}
@@ -359,18 +384,17 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
           ) : toolbar}
         </div>
         <div className="chat-input-toolbar-send">
-          <span className="chat-input-divider" />
-          {running ? (
+          {(!running || queueing) && (
+            <IconButton
+              icon={PaperAirplaneIcon}
+              variant={sendDisabled ? 'invisible' : 'primary'}
+              aria-label={queueing ? 'Queue after this step' : 'Send'}
+              type="submit"
+              disabled={sendDisabled}
+            />
+          )}
+          {running && (
             <>
-              {queueing && (
-                <IconButton
-                  icon={PaperAirplaneIcon}
-                  variant="invisible"
-                  aria-label="Send now"
-                  type="submit"
-                  disabled={!text.trim()}
-                />
-              )}
               <IconButton
                 icon={SquareCircleIcon}
                 variant="invisible"
@@ -397,7 +421,7 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
                     {queueing && (
                       <>
                         <ActionList.Divider />
-                        <ActionList.Item disabled={!text.trim()} onSelect={() => queueAs('follow_up')}>
+                        <ActionList.Item disabled={sendDisabled} onSelect={() => queueAs('follow_up')}>
                           Send after this run
                           <ActionList.Description variant="block">What is typed waits until this run finishes, then gets its own answer.</ActionList.Description>
                         </ActionList.Item>
@@ -407,14 +431,6 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
                 </ActionMenu.Overlay>
               </ActionMenu>
             </>
-          ) : (
-            <IconButton
-              icon={PaperAirplaneIcon}
-              variant="invisible"
-              aria-label="Send"
-              type="submit"
-              disabled={sending || disabled || uploading || (!text.trim() && readyAtts.length === 0)}
-            />
           )}
         </div>
       </form>

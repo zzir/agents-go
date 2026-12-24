@@ -5,16 +5,14 @@ import (
 	"strings"
 )
 
-// The encrypted_content prefixes the Anthropic adapter writes on a reasoning
-// item (models/anthropic); anything else is a Responses-format backend's.
+// The encrypted_content prefixes the Anthropic adapter writes on a reasoning item.
 const (
 	anthropicSignaturePrefix = "thinking_signature:"
 	anthropicRedactedPrefix  = "redacted_thinking:"
 )
 
-// adaptForeignItemJSON adapts another model's item for replay against
-// backend ("" when unknown): a reasoning item is dropped (nil) outside its
-// backend family, and provider-assigned item ids are stripped.
+// Only the Anthropic adapter handles signed thinking across models. Passing
+// an id-less reasoning item to openai-go would put an empty id on the wire.
 func adaptForeignItemJSON(raw []byte, backend string) []byte {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -24,10 +22,8 @@ func adaptForeignItemJSON(raw []byte, backend string) []byte {
 	if t, ok := m["type"]; ok {
 		_ = json.Unmarshal(t, &typ)
 	}
-	if typ == "reasoning" {
-		if backend == "" || reasoningFromAnthropic(m) != (backend == "anthropic") {
-			return nil
-		}
+	if typ == "reasoning" && (backend != "anthropic" || !reasoningFromAnthropic(m)) {
+		return nil
 	}
 	if _, ok := m["id"]; !ok {
 		return raw

@@ -9,6 +9,7 @@ import { LoadError } from '@/components/LoadError';
 import { slackPlace } from '@/lib/im';
 import { formatTime } from '@/lib/time';
 import { HubEmpty } from '@/components/HubEmpty';
+import { InlineMeta } from '@/components/InlineMeta';
 import { IMRecordHeader } from './IMControls';
 import { IMMetadata } from './IMMetadata';
 import { IMRecord } from './IMRecord';
@@ -35,12 +36,14 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
   const valid = /^\d{1,12}\.\d{1,6}$/.test(postedTS.trim());
   const resolve = async (action: 'posted' | 'retry' | 'abandon') => {
     if (action === 'abandon' && !await confirm({
+      className: 'mobile-actions',
       title: 'Abandon this delivery?', content: approvalDM
         ? 'This stops delivery of the notification. You can still review a pending request in the workbench.'
         : 'This stops delivery of this part and the remaining parts of this message. Messages already in Slack stay there.',
       confirmButtonContent: 'Abandon', confirmButtonType: 'danger',
     })) return;
     if (action === 'retry' && uncertain && !await confirm({
+      className: 'mobile-actions',
       title: 'Risk posting a duplicate?', content: 'Slack may already have this message. Check the channel or DM first. Only this part will be sent again.',
       confirmButtonContent: 'Send again', confirmButtonType: 'danger',
     })) return;
@@ -69,7 +72,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
         : 'Check Slack first. A retry could post a duplicate. To confirm delivery, enter the timestamp of this exact message.'}</p>}
       <div className="im-actions">
         {uncertain && <>
-          <TextInput size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
+          <TextInput className="im-posted-time" size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
           <Button size="small" disabled={busy || !valid} onClick={() => void resolve('posted')}>Mark as posted</Button>
         </>}
         {retry && <Button size="small" disabled={busy || !mayRetry} title={mayRetry ? undefined : 'Enable and verify the connection to retry'} onClick={() => void resolve('retry')}>Retry</Button>}
@@ -87,7 +90,7 @@ const kinds: Record<string, string> = {
 function kind(m: Delivery) {
   if (fileDelivery(m)) return 'File reply';
   const name = m.root ? 'Scheduled post' : kinds[m.kind || ''] || m.kind || 'Message';
-  return name + (m.parts && m.parts > 1 ? ` · part ${m.part}/${m.parts}` : '');
+  return name + (m.parts && m.parts > 1 ? ` (part ${m.part}/${m.parts})` : '');
 }
 
 const stages: Record<string, string> = {
@@ -98,22 +101,23 @@ function FileSummary({ message: m }: { message: Delivery }) {
   if (!m.file) return null;
   const file = fileDelivery(m);
   return <>
-    {file?.name && <span><FileIcon size={12} /> <bdi>{file.name}</bdi>{!!file.size && ' · ' + formatBytes(file.size)}</span>}
-    {!file && <span>Text fallback{m.file.reason && ' · ' + m.file.reason}</span>}
+    {file?.name && <span><FileIcon size={12} /> <bdi>{file.name}</bdi></span>}
+    {!!file?.size && <span>{formatBytes(file.size)}</span>}
+    {!file && <span>Text fallback{m.file.reason && ` (${m.file.reason})`}</span>}
     {file && m.status === 'sending' && <span>{stages[file.stage || '']}</span>}
   </>;
 }
 
 export function IMReceipt({ message: m }: { message: Delivery }) {
   return (
-    <div className="im-caption">
+    <InlineMeta as="div" className="im-caption">
       <IMRunStatus status={m.status} />
       <span>{kind(m)}{m.kind === 'approval_dm' && m.target_name && <> to <bdi>{m.target_name}</bdi></>}</span>
       <FileSummary message={m} />
       {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
       {m.posted_ts && <code>{m.posted_ts}</code>}
       {m.error && <span className={m.status === 'unknown' || m.status === 'failed' ? 'im-error' : undefined}>{m.error}</span>}
-    </div>
+    </InlineMeta>
   );
 }
 
@@ -129,7 +133,10 @@ export function IMDeliveries({ account, openSession, onBack }: {
   return (
     <>
       <IMRecordHeader parent="Back to agents" onBack={onBack} title="Recent deliveries"
-        description={<>{account.name} · {mayRetry ? 'Check Slack before resolving an unconfirmed delivery.' : 'Enable and verify this connection before retrying deliveries.'}</>}
+        description={<InlineMeta mode="stack">
+          <bdi>{account.name}</bdi>
+          {mayRetry ? 'Check Slack before resolving an unconfirmed delivery.' : 'Enable and verify this connection before retrying deliveries.'}
+        </InlineMeta>}
         records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload} />
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
@@ -144,7 +151,7 @@ export function IMDeliveries({ account, openSession, onBack }: {
             caption={<>
               <bdi title={m.channel_id}>{slackPlace({ name: m.target_name, channel_id: m.channel_id, dm: m.dm })}</bdi>
               <FileSummary message={m} />
-              {!!m.attempts && m.attempts > 1 && <span>· {m.attempts} attempts</span>}
+              {!!m.attempts && m.attempts > 1 && <span>{m.attempts} attempts</span>}
             </>}
             onOpen={m.session_id && m.kind !== 'approval_dm' ? () => openSession(m.session_id!) : undefined}
             actions={m.kind === 'approval_dm' && m.session_id &&

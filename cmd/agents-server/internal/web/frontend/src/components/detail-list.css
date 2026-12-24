@@ -1,0 +1,51 @@
+.settings-details {
+  container: details / inline-size;
+}
+
+.settings-detail-list {
+  margin: 0;
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-default);
+}
+
+.settings-detail-list > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 25%) minmax(0, 1fr);
+  gap: var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  overflow-wrap: anywhere;
+}
+
+.settings-detail-list > div + div {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.settings-detail-list dt {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.settings-detail-list dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.settings-details > .settings-groups {
+  margin-top: var(--base-size-16);
+}
+
+.settings-details .settings-group-body {
+  padding: 0;
+}
+
+.settings-group-body > .settings-detail-list {
+  border: 0;
+}
+
+@container details (width < 560px) {
+  .settings-detail-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--base-size-4);
+    padding-inline: var(--base-size-12);
+  }
+}

@@ -30,7 +30,7 @@ export function Disclosure({
   const [uncontrolled, setUncontrolled] = useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
   const expanded = forceOpen || (isControlled ? controlledOpen : uncontrolled);
-  const toggle = isControlled ? onToggle : () => setUncontrolled(o => !o);
+  const toggle = forceOpen ? undefined : isControlled ? onToggle : () => setUncontrolled(o => !o);
   const bodyId = useId();
   // Enter/Space toggle a div header, but only when the key lands on the header
   // itself — a control nested in the label handles its own keys.
@@ -41,7 +41,7 @@ export function Disclosure({
   };
   const header = (
     <>
-      <ChevronRightIcon size={14} className="disclosure-chevron" />
+      {!forceOpen && <ChevronRightIcon size={14} className="disclosure-chevron" />}
       {IconCmp && <span className="disclosure-icon"><IconCmp size={14} /></span>}
       <span className="disclosure-label">{label}</span>
     </>
@@ -54,11 +54,13 @@ export function Disclosure({
       className={'disclosure' + (expanded ? ' expanded' : '') + (className ? ' ' + className : '')}
     >
       {as === 'div' ? (
-        <div className="disclosure-header" role="button" tabIndex={0} aria-expanded={expanded} aria-controls={bodyId} onClick={toggle} onKeyDown={onKeyDown}>
+        <div className="disclosure-header" role="button" tabIndex={0} aria-expanded={expanded} aria-controls={bodyId}
+          aria-disabled={forceOpen || undefined} onClick={toggle} onKeyDown={onKeyDown}>
           {header}
         </div>
       ) : (
-        <button type="button" className="disclosure-header" aria-expanded={expanded} aria-controls={bodyId} onClick={toggle}>
+        <button type="button" className="disclosure-header" aria-expanded={expanded} aria-controls={bodyId}
+          aria-disabled={forceOpen || undefined} onClick={toggle}>
           {header}
         </button>
       )}

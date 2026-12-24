@@ -5,6 +5,7 @@ import '@primer/primitives/dist/css/functional/themes/dark.css'
 import '@primer/primitives/dist/css/primitives.css'
 
 import './theme/globals.css'
+import './theme/mobile-actions.css'
 import './theme/markdown.css'
 import './theme/toast.css'
 import './theme/syntax.css'

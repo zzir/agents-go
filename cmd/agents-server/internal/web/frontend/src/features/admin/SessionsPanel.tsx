@@ -10,6 +10,7 @@ import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, useOwnerLabels } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
@@ -60,7 +61,7 @@ export function SessionsPanel() {
   const columns = useMemo<Column<SessionRow>[]>(() => [
     { header: 'Session', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: s => <span className="list-clip" title={s.name}>{s.name}</span> },
     { header: 'Owner', id: 'owner', width: 'growCollapse', minWidth: 120, maxWidth: 260, renderCell: s => <OwnerCell ownerId={s.owner_id} ownerOf={ownerOf} labelFor={labelFor} /> },
-    { header: 'Workspace', id: 'workspace', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: s => <span className="list-clip" title={workspaceOf(s)}>{workspaceOf(s)}</span> },
+    { header: 'Workspace', id: 'workspace', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: s => <span className="list-clip" title={workspaceOf(s)}>{workspaceOf(s) || '—'}</span> },
     { header: 'Updated', id: 'updated', width: 'auto', minWidth: 130, renderCell: s => <span className="list-nowrap">{s.updated_at ? formatTime(s.updated_at) : ''}</span> },
     actionsColumn<SessionRow>(s => (
       <RowMenu label={`Actions for ${s.name}`}>
@@ -74,12 +75,16 @@ export function SessionsPanel() {
     <AdminListPage
       titleId="sessions-title"
       title="Sessions"
-      description="Every owner's sessions, newest first. Content is theirs alone; an admin may delete or reassign one."
+      description="Reassign or delete sessions. Only owners can read their conversations."
       what="sessions"
       rows={sessions}
       error={error}
       onRetry={reload}
       columns={columns}
+      compact={s => <InlineMeta mode="dot">
+        <bdi>{ownerLabel(labelFor, s.owner_id)}</bdi>
+        {s.updated_at && <time dateTime={s.updated_at}>{formatTime(s.updated_at)}</time>}
+      </InlineMeta>}
       match={(s, q) => `${s.name || ''} ${ownerLabel(labelFor, s.owner_id)} ${workspaceOf(s)}`.toLowerCase().includes(q)}
       empty={{ icon: CommentDiscussionIcon, heading: 'No sessions', text: 'Sessions list here as members start them.' }}
     >

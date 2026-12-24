@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invalidate } from '@/lib/apiCache';
 import { PAGE_SIZE } from '@/lib/hooks';
-import { ListTable } from '@/components/ListTable';
+import { actionsColumn, ListTable } from '@/components/ListTable';
 import { AuditPanel } from './AuditPanel';
 
 const audit = vi.hoisted(() => vi.fn());
@@ -14,20 +14,38 @@ vi.mock('@/lib/toast', () => ({ toast: { error: report } }));
 vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Stack: Box, Link: 'button',
+    Stack: Box, Link: 'button', Flash: Box,
     PageHeader: Object.assign(Box, { TitleArea: Box, Title: Box, Description: Box }),
     TextInput: ({ ref, value, onChange }: ComponentProps<'input'>) => <input ref={ref} value={value} onChange={onChange} />,
     Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
   };
 });
 vi.mock('@primer/react/experimental', () => {
+  type Row = { id: string };
+  type TableProps = { data: Row[]; columns: { id: string; renderCell: (row: Row) => ReactNode }[] };
   const Box = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Table: { Container: Box, Skeleton: () => null },
+    Table: { Container: 'div', Skeleton: () => null },
     Blankslate: Object.assign(Box, { Visual: Box, Heading: Box, Description: Box }),
-    DataTable: ({ data }: { data: { id: string }[] }) => data.map(r => <div key={r.id} data-row={r.id} />),
+    DataTable: ({ data, columns }: TableProps) => data.map(r => (
+      <div key={r.id} data-row={r.id}>
+        {columns.map(c => <span key={c.id} data-cell={c.id}>{c.renderCell(r)}</span>)}
+      </div>
+    )),
   };
 });
+
+function mockTableWidth() {
+  let resize!: (width: number) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+      resize = width => callback([{ contentRect: { width } }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  return (width: number) => act(() => resize(width));
+}
 
 let host: HTMLElement;
 let root: Root;
@@ -56,7 +74,7 @@ beforeEach(() => {
   invalidate('admin:audit');
   audit.mockReset();
   report.mockClear();
-  window.history.replaceState(null, '', '#/workflows/definitions?settings=audit');
+  window.history.replaceState(null, '', '#/workflows?settings=audit');
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -64,6 +82,27 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+});
+
+it('keeps the table action beside search on empty, failed and filtered lists', () => {
+  const add = vi.fn();
+  const show = (count: number, error?: string) => act(() => root.render(
+    <ListTable labelledBy="tokens" columns={[]} rows={events(count)} empty="No tokens yet" error={error}
+      search={{ placeholder: 'Search tokens', match: (row, q) => row.action === q }}
+      actions={<button onClick={add}>New token</button>} />,
+  ));
+  show(0);
+  const toolbar = host.querySelector('.list-toolbar')!;
+  expect(toolbar.querySelector('input')).not.toBeNull();
+  expect(host.textContent).toContain('No tokens yet');
+  show(0, 'offline');
+  expect(host.textContent).toContain('offline');
+  expect(host.textContent).not.toContain('No tokens yet');
+  show(1);
+  search('missing');
+  expect(host.textContent).toContain('Nothing matches');
+  act(() => toolbar.querySelector<HTMLButtonElement>('.list-toolbar-actions button')!.click());
+  expect(add).toHaveBeenCalledOnce();
 });
 
 it('pages a settings list without numbers, resets on search and hides the pager on one page', async () => {
@@ -80,6 +119,57 @@ it('pages a settings list without numbers, resets on search and hides the pager 
   expect(rows()).toEqual(['3']);
   search('');
   expect(rows()[0]).toBe('1');
+});
+
+it('keeps row actions beside the compact summary and preserves paging and search across resizes', async () => {
+  const resize = mockTableWidth();
+  const select = vi.fn();
+  const owner = (r: { id: string }) => 'owner-' + r.id;
+  act(() => root.render(
+    <ListTable labelledBy="workspaces" rows={events(PAGE_SIZE + 1)} empty={null}
+      columns={[
+        { id: 'workspace', header: 'Workspace', rowHeader: true, minWidth: 200, renderCell: r => r.action },
+        { id: 'owner', header: 'Owner', minWidth: 150, renderCell: owner },
+        { id: 'storage', header: 'Storage', minWidth: 320, renderCell: r => 'volume-' + r.id },
+        actionsColumn<{ id: string; action: string }>(r => <button onClick={() => select(r.id)}>Actions</button>),
+      ]}
+      compact={owner} search={{ placeholder: 'Search', match: (r, q) => r.action === q }} />,
+  ));
+  await move('next');
+  resize(690);
+  const list = host.querySelector('ul[aria-labelledby="workspaces"]')!;
+  expect(list.children).toHaveLength(1);
+  const id = String(PAGE_SIZE + 1);
+  const summary = list.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+  expect(summary.textContent).toContain('event-' + id);
+  expect(summary.textContent).toContain('owner-' + id);
+  expect(list.textContent).not.toContain('Storage');
+  act(() => list.querySelector<HTMLButtonElement>('li > button')!.click());
+  expect(select).toHaveBeenCalledWith(id);
+  act(() => summary.click());
+  expect(Array.from(list.querySelectorAll('dd'), el => el.textContent)).toEqual(['owner-' + id, 'volume-' + id]);
+  resize(0);
+  expect(list.isConnected).toBe(true);
+  resize(800);
+  expect(rows()).toEqual([id]);
+  search('event-3');
+  resize(320);
+  expect(host.querySelector('li')?.textContent).toContain('event-3');
+  expect(host.querySelector('nav')).toBeNull();
+});
+
+it('keeps the audit table, session links, actor and timestamp at phone widths', async () => {
+  const resize = mockTableWidth();
+  const created = '2026-01-01T00:00:00Z';
+  audit.mockResolvedValue([{ id: '1', action: 'ws.run.create', resource: 'session-123', actor_email: 'team@example.com', created_at: created }]);
+  await act(async () => root.render(<AuditPanel />));
+  expect(host.querySelectorAll('[data-cell]')).toHaveLength(4);
+  resize(340);
+  expect(host.querySelectorAll('[data-cell]')).toHaveLength(2);
+  expect(host.querySelector('[data-cell=event]')?.textContent).toContain('ws.run.create');
+  expect(host.querySelector('[href="#/session/session-123"]')).not.toBeNull();
+  expect(host.querySelector('[data-cell=actor-time]')?.textContent).toContain('team@example.com');
+  expect(host.querySelector('time')?.dateTime).toBe(created);
 });
 
 it('continues from the last displayed event and reuses the results when paging back', async () => {

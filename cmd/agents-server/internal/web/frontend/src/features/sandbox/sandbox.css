@@ -1,7 +1,17 @@
-.sandbox-name {
-  font-weight: var(--base-text-weight-semibold);
-  overflow-wrap: anywhere;
-  text-align: left;
+.sandbox-source {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--base-size-4);
+}
+
+.sandbox-source code {
+  font-family: var(--fontStack-monospace);
+  color: var(--fgColor-default);
+}
+
+.sandbox-testing {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
 }
 
 .sandbox-fields {
@@ -10,14 +20,10 @@
   gap: var(--base-size-16);
 }
 
-.sandbox-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--base-size-16);
-}
-
-.sandbox-pair > * {
-  min-width: 0;
+@media (min-width: 768px) {
+  .sandbox-resource-limits {
+    max-width: calc(2 * var(--settings-number-width) + var(--base-size-16));
+  }
 }
 
 .sandbox-lock-note {

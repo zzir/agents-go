@@ -34,7 +34,8 @@
   user-select: none;
   text-align: left;
 }
-.disclosure-header:hover {
+.disclosure-header[aria-disabled="true"] { cursor: default; }
+.disclosure-header:hover:where(:not([aria-disabled="true"])) {
   background: var(--_headerBgHover);
 }
 /* :where keeps this at one class, so a caller's `.x > .disclosure-header`

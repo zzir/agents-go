@@ -56,21 +56,48 @@
   margin: 0 auto;
 }
 
+/* A search and a single New action fit together even on a 320px phone. */
+.hub-view .list-toolbar-search { flex-basis: 10rem; }
+
 @media (max-width: 767px) {
   .hub .hub-topbar { padding-inline: var(--base-size-16); }
   .hub-view { padding: var(--base-size-16); }
 }
 
-/* Keep the editor lined up with the list but limit line lengths in forms. */
-.hub-editor { max-width: 768px; min-width: 0; }
+/* The list, details and editor share one column. Short forms keep their
+   actions at the same edge as long forms without a second scroll area. */
+.hub-detail > .hub-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.hub-detail-body, .hub-editor, .hub-editor-body {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+.hub-editor { display: flex; flex-direction: column; }
 .hub-editor-section > h3, .hub-editor .wf-budget > .disclosure-header {
   border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
   padding-top: var(--base-size-16);
 }
 .hub-editor-section > h3 { font-size: var(--base-text-size-md); }
 .hub-editor :is(input, select, textarea, [role="group"]) { min-width: 0; max-width: 100%; }
+.hub-editor [data-component="TextInput"] { width: 100%; min-width: 0; }
+
+.hub-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--base-size-16);
+}
+.hub-field-pair > * { min-width: 0; }
+.hub-field-pair > :only-child { grid-column: 1 / -1; }
+@container (width < 560px) {
+  .hub-field-pair { grid-template-columns: minmax(0, 1fr); }
+}
 
 .hub-save-bar {
+  position: sticky;
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -83,18 +110,21 @@
   padding-bottom: max(var(--base-size-12), env(safe-area-inset-bottom));
 }
 .hub-save-bar [role="alert"] { flex-basis: 100%; max-height: 25vh; overflow: auto; overflow-wrap: anywhere; }
-.hub-save-bar .form-actions { margin-top: 0; padding-top: 0; border-top: none; flex-wrap: wrap; min-width: 0; }
-.hub-editor .form-actions { flex: 1; }
-.hub-editor .hub-save-bar { position: sticky; }
+.hub-save-bar .form-actions {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
 .hub-view:has(.hub-editor .hub-save-bar) { padding-bottom: 0; scroll-padding-bottom: 80px; }
 @media (max-width: 767px) {
-  .hub-editor .disclosure-header, .hub-save-bar button { min-height: 44px; }
-  .hub-save-bar { position: sticky; }
+  .hub-editor .disclosure-header { min-height: 44px; }
 }
 
 /* The sidebar is resizable. Fit the row to its actual content width,
    including in a workflow's Triggers dialog. */
-.workflow-hub .hub-view > .hub-content,
+.hub-view > .hub-content,
 .Box:has(> .hub-row) {
   container-type: inline-size;
 }
@@ -127,7 +157,9 @@
   .hub-row .resource-row-main { display: contents; }
   .hub-row .resource-row-sub { grid-column: 1 / -1; margin-top: 0; }
   .hub-row .resource-row-actions { grid-column: 2; grid-row: 1; gap: 0; }
-  .hub-row .resource-row-actions button { min-width: 44px; min-height: 44px; }
+  @media (min-width: 768px) {
+    .hub-row .resource-row-actions button { min-width: 44px; min-height: 44px; }
+  }
 }
 
 /* At phone widths, let an expanded title wrap across the whole row. */
@@ -177,8 +209,7 @@
 }
 
 .hub-run-name,
-.hub-run-status,
-.hub-run-meta {
+.hub-run-status {
   display: flex;
   align-items: center;
   gap: var(--base-size-8);
@@ -239,6 +270,8 @@
   font-size: var(--text-caption-size);
 }
 
+.hub-run-meta { flex-wrap: nowrap; }
 .hub-run-meta relative-time {
+  margin-inline-start: auto;
   flex-shrink: 0;
 }

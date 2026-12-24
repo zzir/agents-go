@@ -19,6 +19,8 @@ function katexWoff2Only(): Plugin {
 export default defineConfig({
   plugins: [react(), katexWoff2Only()],
   test: {
+    // Keep explicit stylesheet fixtures while stubbing ordinary style imports.
+    css: { include: [/\.css\?raw$/] },
     // Node 25+ defines its own localStorage global, which hides jsdom's.
     execArgv: ['--no-experimental-webstorage'],
   },

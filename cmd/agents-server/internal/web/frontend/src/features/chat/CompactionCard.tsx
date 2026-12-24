@@ -33,11 +33,13 @@ export const CompactionCard = memo(function CompactionCard(
 
   return (
     <div className="compaction-card">
-      <div
-        className={'compaction-card-toggle' + (expanded ? ' expanded' : '')}
+      <button
+        type="button"
+        className="compaction-card-toggle"
+        aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        <ChevronRightIcon size={16} className="process-icon" />
+        <ChevronRightIcon size={14} className="process-icon" />
         <span>{reset ? 'Context reset' : 'Compaction'}</span>
         {reset ? (
           folded ? <span className="compaction-card-savings">{folded} {folded === 1 ? 'entry' : 'entries'} folded</span> : null
@@ -46,7 +48,7 @@ export const CompactionCard = memo(function CompactionCard(
             ~{compactTokens(tokensBefore)} → ~{compactTokens(tokensAfter)} tokens
           </span>
         )}
-      </div>
+      </button>
       {expanded && (
         <div className="compaction-card-body">
           <div className="compaction-card-note">

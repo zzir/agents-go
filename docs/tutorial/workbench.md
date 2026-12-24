@@ -47,16 +47,16 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Everything you configure lives in one place: **Settings**, in the account
 menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
-1. Open **Providers → + Add**. Enter an OpenAI or Anthropic API key, choose
+1. Open **Providers → New provider**. Enter an OpenAI or Anthropic API key, choose
    a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
    a Responses-compatible service. Use HTTPS for remote endpoints. HTTP
    works for `localhost` or a loopback IP on the machine running the server.
    Choose **Create provider** and finish
    signing in if prompted. Reopen the provider and choose
    **Test connection** to check that it can list models.
-2. In the provider list, choose **Create agent** to start with that provider
-   selected. You can also start from **Agents → + Add** or use **Make a copy**
-   on a shared agent to create your own private version.
+2. On the provider's row, choose **… → New agent** to start with that
+   provider selected. You can also start from **Agents → New agent** or choose
+   **… → Make a copy** on a shared agent to create your own private version.
 3. Give the agent a name. Select the avatar beside it to choose a picture.
    Search the provider's models or enter a model ID. You can set
    **Reasoning effort** and, where supported, **Service tier** here.
@@ -68,10 +68,12 @@ can stay closed. Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
 
-That is enough to talk. **New** (the sidebar's + button) opens an empty
-composer; pick the agent, type, and your first message makes the session
-as the reply streams in. It appears in the sidebar, and its `…` menu pins,
-renames, forks or deletes it.
+Choose **New** in the sidebar to open an empty composer. Pick the agent
+at the bottom left. Open the picker to read a shortened name in full.
+Use **+** beside it to add [images](../howto/attachments.md) or choose a
+workspace when available. Type a message and press Enter or select **Send**
+on the right. The first message creates the session in the sidebar, where
+the `…` menu pins, renames, forks or deletes it.
 
 Open **All sessions** above the list to show only **Chat sessions** or
 **IM sessions**. Search matches titles and first messages within that choice,
@@ -81,24 +83,68 @@ and any running work alone. This browser remembers each user's choice.
 **New** switches an IM-only list to Chat. Opening a thread from IM management
 switches a Chat-only list to IM.
 
-In the transcript, a reply's **Regenerate**
-answers the same message again as a new branch, and a ◀ 1 / 2 ▶ switcher on
-the reply moves between the attempts. Drag the sidebar's edge inward past its minimum
-and it folds into an icon rail that keeps Search, Workflows and New. Drag it
-back out or click the rail's expand icon to restore the list. The top
-bar's three icons open the Inspector beside the session: **Traces**
-(one row per run; open one for every model call, tool call and handoff with
-tokens and latency — expand a generation span to see exactly what the model
-was sent, and **Replay** it with
-a different prompt or model; a turn's own **Replay…** button opens that
-dialog on the turn's last model call, and a failed turn's card names what
-failed with Retry and the failing span one click away), **Context** (what the
-context window holds and what each part costs) and **Tasks** (background work).
+The transcript shows what the agent is doing while it works. Expand a
+step count to review tool calls and handoffs. A tool error can appear here
+even if the agent recovered and answered.
 
-In a long chat, start a multiline draft and scroll up to reread an earlier
-reply. The composer keeps its height, and the toolbar and any checklist
-button stay in view. Click **Jump to latest** to return to the bottom. It shows
-dots while the agent is responding.
+Use **Copy** below a reply to copy the answer or **Copy code** beside a
+code block for just that block. **Regenerate** answers the same message
+again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
+Choose **… → Fork** to continue in another session. On a workspace, both
+sessions and all attempts share the same files.
+
+If a run fails, use **Retry** beside the summary when available. It starts
+another attempt. Expand **Error details** to read the original message
+and choose **View trace** if the run was recorded.
+
+Drag the desktop sidebar's edge inward past its minimum to fold it into an
+icon rail. **Search** and **New** stay at the top. At the bottom you'll find
+**Workflows**, **IM** (admins only) and your account menu, in that order.
+Drag the edge back out or click the rail's expand icon to restore the list.
+
+Try the three Inspector buttons in the session header.
+
+- **Tasks** shows active work first, followed by failed, completed and
+  cancelled work. For a failed task, hover over **Error details** or
+  focus it for a short preview. Select it to read and copy the full
+  message in place. The circular arrows retry the task separately.
+  Open a task to review its transcript and trace or
+  [inspect workflow steps](../howto/workflows.md#watch-it).
+- **Traces** shows one row per exchange with its token and span counts.
+  **Error** marks a failed run. **Span error** flags a failed call in
+  an exchange that can still succeed.
+  Select a question to compare model calls, tools and handoffs on the
+  waterfall. Each row shows the span name, timing bar and duration.
+  Hover over a failed span or focus it to preview the error. Click,
+  tap or press Enter or Space to expand the row and copy the message.
+  Expand a model call to see the model, request and response. The figures
+  above the request show time to first token (**TTFT**), cache reads and
+  writes, and reasoning tokens when reported. Expand **Identifiers** to
+  read or copy request, previous response and conversation IDs.
+  Select **Replay generation** to [try the call again](#replay-a-model-call).
+  Choose **… → Replay…** below a reply to open its last model call directly.
+- **Context** separates the last measured input from estimates for the
+  next request and its composition. Expand groups to inspect the sources.
+  Memory rows show the scope, what was loaded and any omitted files.
+  Tool counts appear below the name of each source that reported them.
+  Percentages cover known sources only. An unavailable tool source makes
+  the next estimate unknown. The tick is an approximate compaction point.
+  Without a declared window, the bar tracks progress toward the threshold.
+
+Drag the Inspector's left edge or focus it and use the arrow keys.
+Double-click the edge to restore the 440px default. The Inspector overlays
+the conversation on phones and when there is too little room beside it.
+Select a detail's ID to read it in full. The back arrow restores your
+place in the list. Press Escape inside the Inspector to close it and
+return focus to the corresponding button in the session header.
+Choosing **Retry** after a load error reads the data again and leaves
+task execution unchanged.
+
+In a long chat, use Shift+Enter to start a new line in a draft. Opening or
+resizing the Inspector rewraps the draft and adjusts its height. Scroll up
+to reread an earlier reply and the composer keeps its height, with the
+toolbar and any checklist button in view. Click **Jump to latest** to
+return to the bottom. It shows dots while the agent is responding.
 
 Two commands live in the composer, listed when you type `/`: `/plan <message>`
 runs that message in plan mode — the agent reads and proposes, and its
@@ -110,13 +156,35 @@ message (`/workflow <name>` joins them once you have
 [workflows](#automate-it)). **Stop** aborts the run at once; Shift-click it,
 or open the menu beside it, to let the current turn finish first.
 
-You do not have to wait for a run to finish to say more. While one is going,
-Enter queues what you typed: the agent reads it after its current step and
-changes course. **Send after this run**, in the same menu as the stops, queues
+While the agent is working, the hint above your draft stays visible as
+you type. Press Enter or choose **Queue after this step** to let the agent
+read your message after its current step and change course.
+**Send after this run**, in the menu beside **Stop**, queues
 it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
-the run that read it rather than starting one, so **Traces** keeps one card
+the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.
+
+## Replay a model call
+
+Open **Replay generation** from a trace to see the recorded request beside
+the original response. Edit **System instructions** or switch **Input items**
+to **JSON** to change the conversation. The toolbar shows the model to use.
+Choosing another agent loads its model and model settings.
+
+Open **Options** to adjust reasoning effort, the output token limit and
+which tool definitions to include. **Advanced** shows any recorded
+temperature and Top P values. Expand it to edit them or the model settings
+JSON. Leave the JSON blank to use the agent's settings or enter `{}` to clear
+them for this call.
+
+Choose **Run** to [make one model call](../reference/protocol.md#playground--apiv1playground).
+Tools never execute and the session stays unchanged. **Replay** shows the
+latest result. Select an earlier attempt from the menu or choose **Diff**
+to compare the selected result with **Original**.
+On desktop, the button beside Close expands or restores the dialog without
+interrupting the call. On phones the dialog opens full screen and **Run**
+switches from **Request** to **Response**.
 
 ## Give it a sandbox
 
@@ -125,17 +193,19 @@ talks, calls MCP servers and hands off. What it cannot do is touch files or
 run commands: that needs a working tree, and a working tree lives on a
 sandbox. This chapter and the ones after it are optional.
 
-1. Open **Settings → Resources → Sandboxes → + Add** and name the sandbox.
+1. As an admin, open **Settings → Resources → Sandboxes → New sandbox**
+   and name the sandbox.
    For Docker, choose an image and leave **Daemon address** blank to run
    locally. Enter `ssh://user@host` for a remote daemon and expand
    **SSH authentication** to configure access. For an E2B-compatible service,
    enter a template ID and API key. Use **Service connection** for a custom
    endpoint. To describe the environment, open **Agent instructions** and
    write a prompt or choose **Insert working agreement** for a starting point.
-   After saving, click the sandbox name to edit it or **Test** to try it.
-2. In a session, the composer's **Workspace** picker creates a workspace on
-   that sandbox — one user's working tree, mounted at `/workspace`. The first
-   run binds the session to it for good.
+   After saving, select the sandbox name to edit it or choose
+   **… → Test sandbox** on its row to run a health check.
+2. In a session, choose **+ → Workspace → New workspace…** in the composer
+   to create a working tree on that sandbox, mounted at `/workspace`.
+   The first run binds the session to it for good.
 
 Now the agent has `read_file`, `write_file`, `list_files`, `apply_patch` and
 `exec_command`. Set the agent's **Approvals** to **Ask before changes** and
@@ -145,7 +215,9 @@ command for the session, or trust every command. **Reject** can carry a
 reason, which the model reads as that call's result. Under **Never ask**,
 only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
 `y` approves this call and `n` opens the reason box; a turn waiting on a
-decision offers no fork or regenerate until it is made. A session waiting on you is marked in the
+decision keeps its steps open and offers no fork or regenerate. Sending a
+new message skips the pending call. The reminder above the draft stays
+visible while you type. A session waiting on you is marked in the
 sidebar of every tab and counted in the page title; the account menu's
 **Desktop notifications** adds one while the page is in the background. The top
 bar's workspace menu opens a **terminal** into the same container, sets the
@@ -156,33 +228,85 @@ service), and stops or rebuilds the container.
 
 ## The rest of the hub
 
-On narrow screens, use **All settings** to return to the directory.
+On desktop, select **Expand settings** beside **Close** to fill the window.
+**Restore settings** returns to the usual size. Both keep the current tab
+and any drafts. Reopening starts at the usual size. Narrow screens already
+use the full window. Choose **All settings** to return to the directory.
+Reloading now opens the directory over the same view.
 
-- **Preferences** shows your profile and, in OAuth mode, personal access tokens.
+Switches apply immediately. For example, you can enable an MCP server
+from the list. In the editor, check **Enabled** and choose **Save changes**
+to apply it with the other fields. Checkboxes in new resources take effect
+on creation. Closing Settings checks every open draft, including other tabs.
+Reverting all edits clears the discard prompt.
+
+In Agents, Providers, MCP servers, Skills, Sandboxes and Guardrails, use the
+search box to find a resource. Select its name to edit it or view its
+read-only details. Choose **Back** to return from a read-only view.
+**Agents** and **Guardrails** show all matching rows together. On narrow
+screens, the model and provider or the guardrail stages and mode appear
+below each name. Expand a built-in guardrail to read its description.
+
+- **Preferences** shows your profile. In OAuth mode, choose **New token**
+  under **Personal access tokens** to create one.
   Under **This browser**, pick a theme for each mode, enable high contrast
   or switch on desktop notifications. You can also toggle notifications
   from the account menu.
 - **Resources** holds **MCP servers**, **Skills**, **Sandboxes**, **Memory**
-  and **Guardrails**. In **Skills**, choose **+ Add** to write a `SKILL.md`
-  document. To import skills, open the arrow next to **+ Add** and choose
-  **Import from GitHub…**.
-- **Administration → Site settings** groups shared instructions, privacy and
-  tracing, run limits and [image uploads](../howto/attachments.md). Members can
-  review the active policies directly under **Site settings**.
+  and **Guardrails**. In **Skills**, choose **New skill** to write a `SKILL.md`
+  document. To import skills, open the arrow next to **New skill** and choose
+  **Import from GitHub…**. In **Memory**, the file tree and document share
+  the same space in narrow panels. Choose **Files** to return to the tree.
+- Admins use **Administration → Server settings** to configure shared
+  instructions, privacy and tracing, run limits and
+  [image uploads](../howto/attachments.md). Enabling **Trace sensitive data**
+  or **Log sensitive data** asks for confirmation because it affects all
+  users. Members can open **Server settings**
+  directly to review the active policies.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
-next to **+ Add** and select **All** to include other members' rows.
+beside the search box and select **All** to include other members' rows.
 **Administration** also contains Members, Sessions, Workspaces, Workflows
-and Audit logs.
+and Audit logs. On narrow screens, expand a row in the first four sections
+or in **Personal access tokens** to see its other fields. The **…** menu
+stays beside the summary. **Audit logs** pairs each event with its actor
+and time.
 
 ## Automate it
 
-Open **Workflows** in the sidebar. In **Definitions**, choose **New workflow**
+Open **Workflows** at the bottom of the desktop sidebar or from the session
+drawer on a phone. In **Definitions**, choose **New workflow**
 to put together a sequence of steps. Start it with **Run** or type
 `/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
 schedule or from a signed webhook. In **Runs**, click the workflow name to
 follow its steps in the session.
 
-Switching between these tabs keeps your draft. If you open a session or
-switch to **IM**, the workbench asks before discarding unsaved changes.
+In **Workflows** and **IM**, switching tabs keeps full-page drafts. Closing
+an edited dialog, opening a session or leaving the hub asks before
+discarding unsaved changes.
 [Workflows](../howto/workflows.md) walks it end to end.
+
+## Bookmark a view
+
+Open a task or trace and copy the address from the browser. The part
+starting with `#` identifies the view. Selecting the **Workflows** or
+**IM** button again takes you back to the first tab of that hub.
+
+| View | Address fragment |
+|---|---|
+| Workflows → Definitions, Triggers, Runs | `#/workflows`, `#/workflows/triggers`, `#/workflows/runs` |
+| IM → Agents, Scheduled | `#/im`, `#/im/scheduled` |
+| Conversation | `#/session/:id` |
+| Tasks list and task details | `#/session/:id/tasks`, `#/session/:id/tasks/:taskId` |
+| Traces list and run details | `#/session/:id/traces`, `#/session/:id/traces/:runId` |
+| Context | `#/session/:id/context` |
+
+Open **Settings** over any view in the table to include it in the bookmark.
+For example, `#/workflows?settings=agents` opens **Agents** over
+**Definitions**. To open **Agents** without a session or hub, use
+`#/?settings=agents`. An unrecognized path opens the empty view and
+ignores any Settings parameter.
+
+On a phone, **All settings** changes the ending to `?settings`. Reloading
+that link opens the directory on a phone and **Preferences** on desktop.
+Use `?settings=account` to go straight to **Preferences** on either screen.
