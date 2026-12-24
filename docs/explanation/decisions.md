@@ -3037,3 +3037,19 @@ can corrupt names or IM receipt headers that contain the same punctuation.
 request ID takes an extra action.
 
 See [workbench invariant 126](workbench-invariants.md).
+
+### 5.141 Give each workbench view one address
+
+**Decision.** Use the same destination for a hub button and its first tab.
+Keep the Inspector list path in detail links. Include the mobile Settings
+directory in the URL so reloading returns to the same place. Validate the
+underlying view before applying the Settings parameter.
+
+**Rejected.** Remembering the active tab makes the button's destination
+depend on earlier clicks. Keeping the last section in the URL while the
+directory is visible reopens the wrong panel after a refresh.
+
+**Cost accepted.** People with bookmarks to retired paths need to replace
+them. The server API is unchanged.
+
+See [workbench invariants 61 and 127](workbench-invariants.md).

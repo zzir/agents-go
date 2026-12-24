@@ -74,7 +74,7 @@ describe('Workflow runs', () => {
     await act(async () => finish({ total: 0, items: [] }));
     expect(refresh.disabled).toBe(false);
     expect(host.textContent).toContain('No workflow runs yet');
-    act(() => host.querySelector<HTMLAnchorElement>('a[href="#/workflows/definitions"]')!.click());
+    act(() => host.querySelector<HTMLAnchorElement>('a[href="#/workflows"]')!.click());
     expect(onViewDefinitions).toHaveBeenCalledOnce();
   });
 
@@ -150,7 +150,7 @@ describe('Workflow runs', () => {
       expect(host.querySelectorAll('a')).toHaveLength(1);
       const link = rows.querySelector('a')!;
       expect(link.textContent).toBe('Release');
-      expect(link.getAttribute('href')).toBe('#/session/session-1/task/run-1');
+      expect(link.getAttribute('href')).toBe('#/session/session-1/tasks/run-1');
       expect(rows.querySelector('time')?.dateTime).toBe('2026-10-04T08:00:00.000Z');
       for (const value of ['#2', 'Step failed', 'Daily', '3.0s', 'No session']) expect(rows.textContent).toContain(value);
       const ctrlClick = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });

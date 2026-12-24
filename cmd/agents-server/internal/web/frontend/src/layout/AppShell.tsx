@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useRef } from 'react';
 import { IconButton, useOnEscapePress } from '@primer/react';
-import { SearchIcon, SidebarExpandIcon, ThreeBarsIcon } from '@primer/octicons-react';
+import { PlusIcon, SearchIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -17,14 +17,18 @@ interface AppShellProps {
   onSettingsOpen: () => void;
   sidebarPane: ReactNode;
   onSidebarSearch: () => void;
-  railActions: ReactNode;
+  onNewSession: () => void;
+  onOpenHub: () => void;
   imEntry?: ReactNode;
   sidebarOpen: boolean;
   onSidebarToggle: (open: boolean) => void;
   children: ReactNode;
 }
 
-export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSearch, railActions, imEntry, sidebarOpen, onSidebarToggle, children }: AppShellProps) {
+export function AppShell({
+  mobileTitle, onSettingsOpen, sidebarPane, onSidebarSearch, onNewSession, onOpenHub,
+  imEntry, sidebarOpen, onSidebarToggle, children,
+}: AppShellProps) {
   const narrow = useNarrow();
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   // The drawer is a CSS shift with no dialog behind it, so Escape is wired here
@@ -42,6 +46,12 @@ export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSe
   // The rail is a desktop shape; the narrow layout's drawer ignores it.
   const rail = !narrow && collapsed;
   const paneWidth = rail ? RAIL_WIDTH : width;
+  const hubActions = (
+    <>
+      <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" tooltipDirection="ne" onClick={onOpenHub} />
+      {imEntry}
+    </>
+  );
 
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
@@ -71,7 +81,7 @@ export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSe
               {!narrow && !rail && (
                 <div className="sidebar-footer">
                   <UserMenu onSettingsOpen={onSettingsOpen} />
-                  {imEntry}
+                  <div className="sidebar-hub-actions">{hubActions}</div>
                 </div>
               )}
             </div>
@@ -82,9 +92,9 @@ export function AppShell({ mobileTitle, onSettingsOpen, sidebarPane, onSidebarSe
                   expand();
                   requestAnimationFrame(onSidebarSearch);
                 }} />
-                {railActions}
+                <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNewSession} />
                 <div className="sidebar-rail-foot">
-                  {imEntry}
+                  {hubActions}
                   <UserMenu onSettingsOpen={onSettingsOpen} compact />
                 </div>
               </div>

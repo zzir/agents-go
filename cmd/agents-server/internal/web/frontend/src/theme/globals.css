@@ -313,7 +313,7 @@ a:hover {
     min-height: 0;
 }
 
-/* Sidebar footer (account menu + IM) */
+/* Sidebar footer */
 .sidebar-footer {
     display: flex;
     align-items: center;
@@ -325,9 +325,15 @@ a:hover {
     min-width: 0;
 }
 
-/* The account menu's trigger: an invisible button holding avatar + name, the
-   height of a small control so the footer lines up with the terminal
-   panel's header across the divider. */
+/* Center full-size hub buttons on the same line as the collapsed terminal. */
+.sidebar-hub-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--base-size-4);
+    height: var(--control-small-size, 28px);
+}
+
 .user-menu-trigger {
     display: inline-flex;
     align-items: center;

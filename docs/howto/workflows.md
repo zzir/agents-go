@@ -16,10 +16,14 @@ See [workbench invariant 88](../explanation/workbench-invariants.md).
 
 ## Define one
 
-Sidebar → **Workflows** → **Definitions** → **New workflow**. Give it a
-name and description, then choose an agent and write a prompt for each
-step. Expand a step's **Advanced options** for approvals, checks and
-branching, or **Budget per run** to set limits for the whole workflow.
+Open **Workflows** at the bottom of the desktop sidebar or icon rail.
+On a phone, open the session drawer and tap **Workflows** between **Search**
+and **New**.
+
+Choose **Definitions → New workflow**. Give it a name and description,
+then choose an agent and write a prompt for each step. Expand a step's
+**Advanced options** for approvals, checks and branching, or expand
+**Budget per run** to set limits for the whole workflow.
 Choose **Create workflow**.
 
 Expand a definition to see its description and step diagram. With six or

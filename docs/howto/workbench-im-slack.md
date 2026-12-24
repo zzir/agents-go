@@ -8,9 +8,11 @@ request deletion.
 
 ## Install the Slack app
 
-Open **IM** with the robot button beside your account at the foot of the
-sidebar, or in the top bar on a phone. Its badge counts disconnected agents,
-pending approvals and deliveries to verify, even when the list shows only Chat.
+Open **IM** using the two speech bubbles to the right of **Workflows** at
+the bottom of the desktop sidebar. On the collapsed rail, **IM** sits
+below **Workflows**. On a phone, look in the top bar. The badge counts
+disconnected agents, pending approvals and deliveries to verify, even
+when the list shows only Chat.
 
 1. Open **IM → Agents → New agent**. Enter a name (up to 35 characters) and a
    description (up to 300). Select any required file options before choosing

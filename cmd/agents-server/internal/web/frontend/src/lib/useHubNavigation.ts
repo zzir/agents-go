@@ -4,7 +4,7 @@ import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 
 // A tab switch closes only the current dialog. Leaving IM or Workflows
 // entirely also discards page editors, including those on a hidden tab.
-export function useHubNavigation(tab: Hub | null, settings: string | null) {
+export function useHubNavigation(tab: Hub | null, settings: string | null, onSelect: (tab: Hub) => void) {
   const { registry, guardedClose } = useUnsavedRegistry();
   const confirming = useRef(false);
   const navigate = useCallback((next: Hub | null, move: () => void) => {
@@ -24,5 +24,8 @@ export function useHubNavigation(tab: Hub | null, settings: string | null) {
       if (!left) writeHash(null, null, tab, settings, true);
     });
   }, [tab, settings, registry, guardedClose]);
-  return { registry, navigate };
+  const selectTab = useCallback((next: Hub) => navigate(next, () => onSelect(next)), [navigate, onSelect]);
+  const openWorkflows = useCallback(() => selectTab('definitions'), [selectTab]);
+  const openIM = useCallback(() => selectTab('im'), [selectTab]);
+  return { registry, navigate, selectTab, openWorkflows, openIM };
 }

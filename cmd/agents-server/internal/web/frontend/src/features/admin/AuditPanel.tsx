@@ -5,6 +5,7 @@ import { LogIcon } from '@primer/octicons-react';
 import { ListTable } from '@/components/ListTable';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
+import { viewHash } from '@/lib/route';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import './admin.css';
@@ -35,7 +36,7 @@ function ResourceCell({ e }: { e: AuditRow }) {
   if (isSessionAction(e.action)) {
     return (
       <code className="list-code audit-cell" title={e.resource}>
-        <Link href={`#/session/${e.resource}`}>{e.resource.slice(0, 8)}</Link>{detail}
+        <Link href={viewHash(e.resource, null, null)}>{e.resource.slice(0, 8)}</Link>{detail}
       </code>
     );
   }

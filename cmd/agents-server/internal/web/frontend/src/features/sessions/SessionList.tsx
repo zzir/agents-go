@@ -59,7 +59,8 @@ interface SessionRowsProps {
 interface SessionListProps extends SessionRowsProps {
   ref?: Ref<SessionListActions>;
   onNew: () => void;
-  onOpenHub: () => void;
+  // Only the mobile drawer keeps Workflows next to New.
+  onOpenHub?: () => void;
 }
 
 // LinkItem's polymorphic trigger puts both the button and its popover inside
@@ -249,7 +250,7 @@ export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps
         </ActionMenu>
         <IconButton ref={searchButton} icon={SearchIcon} variant="invisible" aria-label="Search"
           aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)} />
-        <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={onOpenHub} />
+        {onOpenHub && <IconButton className="workflow-entry" icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={onOpenHub} />}
         <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNew} />
       </div>
       {searchOpen && (

@@ -297,10 +297,10 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     In the picker, each picture fills its tile with the name overlaid near the bottom.
 51. **Settings and the Workflows and IM hubs keep visited panels mounted.**
     Each panel keeps its scroll position and drafts. Hidden panels pause
-    live updates. Leaving a hub checks all tabs for edits and asks once
-    before discarding them (invariant 41). Cancelling browser Back or Forward
-    restores the current URL (`lib/useHubNavigation.ts`). Expanding or restoring
-    Settings keeps the same mounted dialog and drafts (§5.136).
+    live updates. A tab switch checks the open dialog for edits. Leaving a
+    hub checks all tabs and asks once (invariant 41). Cancelling browser
+    navigation restores the current URL. Expanding Settings preserves
+    the same dialog and drafts (§5.136, §5.137).
 52. **A workspace-bound session transfers only to the workspace's owner.**
     `PUT /sessions/{id}/owner` refuses any other target with 409: the
     session's runs execute in the bound workspace's container, working tree
@@ -359,8 +359,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     Administration.** Narrow screens open a directory. Members see Server settings
     directly. Team admins can filter each shared list by owner, starting on Mine.
     All includes every member's rows. Token mode hides the filter and Members.
-    Opening Settings pushes `?settings=<tab>` on the current view's URL so Back
-    closes it and reload reopens it over the same view (`layout/PanelDialog.tsx`).
+    Opening Settings pushes one history entry over the current view. Selecting
+    a section or returning to the directory replaces it (`layout/PanelDialog.tsx`).
 62. **A span's payload is content-addressed per session, and lives and dies
     with the session's trace.** Payload elements are stored once per session
     in `trace_blobs` under their sha256, so delete, fork and retention are
@@ -396,12 +396,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     and the Context panel then lists no System prompt layer. Memories, the
     sandbox prompt, the skills index, the plan preamble while planning and a
     background run's suffix are other layers, unaffected and listed by the panel — decisions §5.65.
-68. **The sidebar has two shapes and one divider.** Dragged well inside its
-    260px minimum it snaps to a 48px rail (Expand, Search, Workflows, New,
-    IM for admins and the account menu) and snaps back only past a wider point, so the edge never
-    jitters. The list stays mounted under the rail; only the snap animates, a
-    pointer-tracking resize never. `useResizablePane` (`lib/hooks.ts`) and
-    `AppShell.tsx`; the narrow layout's drawer has no rail.
+68. **The sidebar has two shapes and one divider.** Dragging well past its
+    260px minimum snaps it to a 48px rail. It expands at a wider threshold.
+    Only the snap animates. The session list stays mounted. Both desktop
+    layouts keep Search and New at the top and Workflows, IM (admins only)
+    and the account menu at the bottom. The narrow drawer has no rail
+    (`AppShell.tsx`, `useResizablePane` in `lib/hooks.ts`).
 69. **A session is made by its first message, never by New.** The
     sidebar's and the rail's New open an empty composer; the send that follows
     creates the session (`app.tsx` handleSend, `/workflow` alike). A form
@@ -736,3 +736,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      that can wrap. Reserve decorative middle dots for compact, single-line
      pairs. Keep actions separate and show long explanations on their own
      lines. Preserve zero values, user punctuation and wire formats (§5.140).
+127. **A workbench link identifies the visible view.** Hub buttons open the
+     default tab at the hub root. Inspector details append an ID to the list
+     path. Only a recognized view or `#/` can host Settings. Use `?settings`
+     for the mobile directory or `?settings=<tab>` for a section. See
+     `lib/route.ts` (§5.141) and the [bookmark examples](../tutorial/workbench.md#bookmark-a-view).

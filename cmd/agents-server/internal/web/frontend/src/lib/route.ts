@@ -1,55 +1,51 @@
 import type { InspectorPanel } from '@/features/chat/ChatView';
 import type { HubTab } from '@/features/workflows/WorkflowsHub';
 
-// The URL names the view: a session (with its Inspector lens) or the Workflows
-// hub (with its tab; the last session stays in state beside it). settings is the
-// dialog over the view (`?settings=<tab>`, invariant 61): '' first tab, null closed.
+// The URL names a session with its Inspector or a hub tab. Settings overlays
+// either view. An empty tab opens the default view (directory on phones).
 export type IMTab = 'im' | 'im/scheduled';
 export type Hub = HubTab | IMTab;
 export const isIMTab = (tab: Hub | null): tab is IMTab => tab === 'im' || tab === 'im/scheduled';
 export interface HashState { sessionId: string | null; panel: InspectorPanel; hub: Hub | null; settings: string | null }
 
-// splitSettings takes the settings parameter off a fragment. A `#/settings/:tab`
-// bookmark reads as the root view with that tab and is rewritten in the current form.
-function splitSettings(h: string): { view: string; settings: string | null } {
-  const legacy = /^#\/settings(?:\/([a-zA-Z0-9_-]+))?$/.exec(h);
-  if (legacy) {
-    const settings = legacy[1] || '';
-    window.history.replaceState(null, '', settingsHash('', settings));
-    return { view: '', settings };
-  }
-  const m = /^(.*?)\?settings(?:=([a-zA-Z0-9_-]*))?$/.exec(h);
-  if (!m) return { view: h, settings: null };
-  return { view: m[1] === '#/' ? '' : m[1], settings: m[2] || '' };
-}
+const hubHashes: Record<Hub, string> = {
+  definitions: '#/workflows',
+  triggers: '#/workflows/triggers',
+  runs: '#/workflows/runs',
+  im: '#/im',
+  'im/scheduled': '#/im/scheduled',
+};
+const hubTabs = Object.keys(hubHashes) as Hub[];
 
 export function readHash(): HashState {
-  const { view: h, settings } = splitSettings(window.location.hash);
-  if (h === '#/im' || h === '#/im/scheduled') return { sessionId: null, panel: null, hub: h === '#/im' ? 'im' : 'im/scheduled', settings };
-  const hub = /^#\/workflows(?:\/(definitions|triggers|runs))?$/.exec(h);
-  if (hub) return { sessionId: null, panel: null, hub: (hub[1] as HubTab) || 'definitions', settings };
-  const m = /^#\/session\/([a-zA-Z0-9_-]+)(?:\/(trace\/([a-zA-Z0-9_-]+)|trace|tasks|context|task\/([a-zA-Z0-9_-]+)))?$/.exec(h);
-  if (!m) return { sessionId: null, panel: null, hub: null, settings };
+  const hash = window.location.hash;
+  const overlay = /^(#\/[^?]*)\?settings(?:=([a-zA-Z0-9_-]+))?$/.exec(hash);
+  const h = overlay ? overlay[1] : hash;
+  const settings = overlay ? overlay[2] || '' : null;
+  if (h === '#/') return { sessionId: null, panel: null, hub: null, settings };
+  const hub = hubTabs.find(tab => hubHashes[tab] === h);
+  if (hub) return { sessionId: null, panel: null, hub, settings };
+  const m = /^#\/session\/([a-zA-Z0-9_-]+)(?:\/(tasks|traces|context)(?:\/([a-zA-Z0-9_-]+))?)?$/.exec(h);
+  // Settings can only open over a recognized view.
+  if (!m || (m[2] === 'context' && m[3])) return { sessionId: null, panel: null, hub: null, settings: null };
+  const [, sessionId, lens, id] = m;
   let panel: InspectorPanel = null;
-  if (m[3]) panel = { kind: 'run', runId: m[3] };
-  else if (m[2] === 'trace') panel = { kind: 'trace' };
-  else if (m[2] === 'tasks') panel = { kind: 'tasks' };
-  else if (m[2] === 'context') panel = { kind: 'context' };
-  else if (m[4]) panel = { kind: 'task', taskId: m[4] };
-  return { sessionId: m[1], panel, hub: null, settings };
+  if (lens === 'tasks') panel = id ? { kind: 'task', taskId: id } : { kind: 'tasks' };
+  else if (lens === 'traces') panel = id ? { kind: 'run', runId: id } : { kind: 'trace' };
+  else if (lens === 'context') panel = { kind: 'context' };
+  return { sessionId, panel, hub: null, settings };
 }
 
 // viewHash is the fragment naming a view, '' for the empty one.
 export function viewHash(sessionId: string | null, panel: InspectorPanel, hub: Hub | null): string {
-  if (isIMTab(hub)) return '#/' + hub;
-  if (hub) return `#/workflows/${hub}`;
+  if (hub) return hubHashes[hub];
   if (!sessionId) return '';
   let next = `#/session/${sessionId}`;
-  if (panel?.kind === 'trace') next += '/trace';
-  else if (panel?.kind === 'run') next += `/trace/${panel.runId}`;
+  if (panel?.kind === 'trace') next += '/traces';
+  else if (panel?.kind === 'run') next += `/traces/${panel.runId}`;
   else if (panel?.kind === 'tasks') next += '/tasks';
   else if (panel?.kind === 'context') next += '/context';
-  else if (panel?.kind === 'task') next += `/task/${panel.taskId}`;
+  else if (panel?.kind === 'task') next += `/tasks/${panel.taskId}`;
   return next;
 }
 
@@ -60,7 +56,8 @@ export function settingsHash(view: string, tab: string): string {
 
 // currentViewHash is the view part of the fragment on screen, settings aside.
 export function currentViewHash(): string {
-  return splitSettings(window.location.hash).view;
+  const { sessionId, panel, hub } = readHash();
+  return viewHash(sessionId, panel, hub);
 }
 
 // writeHash puts the state in the URL: a new history entry when push (a view

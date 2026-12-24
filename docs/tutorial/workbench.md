@@ -83,10 +83,14 @@ switches a Chat-only list to IM.
 
 In the transcript, a reply's **Regenerate**
 answers the same message again as a new branch, and a ◀ 1 / 2 ▶ switcher on
-the reply moves between the attempts. Drag the sidebar's edge inward past its minimum
-and it folds into an icon rail that keeps Search, Workflows and New. Drag it
-back out or click the rail's expand icon to restore the list. The top
-bar's three icons open the Inspector beside the session: **Traces**
+the reply moves between the attempts.
+
+Drag the desktop sidebar's edge inward past its minimum to fold it into an
+icon rail. **Search** and **New** stay at the top. At the bottom you'll find
+**Workflows**, **IM** (admins only) and your account menu, in that order.
+Drag the edge back out or click the rail's expand icon to restore the list.
+
+The top bar's three icons open the Inspector beside the session: **Traces**
 (one row per run; open one for every model call, tool call and handoff with
 tokens and latency — expand a generation span to see exactly what the model
 was sent, and **Replay** it with
@@ -162,6 +166,7 @@ On desktop, select **Expand settings** beside **Close** to fill the window.
 **Restore settings** returns to the usual size. Both keep the current tab
 and any drafts. Reopening starts at the usual size. Narrow screens already
 use the full window. Choose **All settings** to return to the directory.
+Reloading now opens the directory over the same view.
 
 Switches apply immediately. For example, you can enable an MCP server
 from the list. In the editor, check **Enabled** and choose **Save changes**
@@ -203,12 +208,39 @@ and time.
 
 ## Automate it
 
-Open **Workflows** in the sidebar. In **Definitions**, choose **New workflow**
+Open **Workflows** at the bottom of the desktop sidebar or from the session
+drawer on a phone. In **Definitions**, choose **New workflow**
 to put together a sequence of steps. Start it with **Run** or type
 `/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
 schedule or from a signed webhook. In **Runs**, click the workflow name to
 follow its steps in the session.
 
-Switching between these tabs keeps your draft. If you open a session or
-switch to **IM**, the workbench asks before discarding unsaved changes.
+In **Workflows** and **IM**, switching tabs keeps full-page drafts. Closing
+an edited dialog, opening a session or leaving the hub asks before
+discarding unsaved changes.
 [Workflows](../howto/workflows.md) walks it end to end.
+
+## Bookmark a view
+
+Open a task or trace and copy the address from the browser. The part
+starting with `#` identifies the view. Selecting the **Workflows** or
+**IM** button again takes you back to the first tab of that hub.
+
+| View | Address fragment |
+|---|---|
+| Workflows → Definitions, Triggers, Runs | `#/workflows`, `#/workflows/triggers`, `#/workflows/runs` |
+| IM → Agents, Scheduled | `#/im`, `#/im/scheduled` |
+| Conversation | `#/session/:id` |
+| Tasks list and task details | `#/session/:id/tasks`, `#/session/:id/tasks/:taskId` |
+| Traces list and run details | `#/session/:id/traces`, `#/session/:id/traces/:runId` |
+| Context | `#/session/:id/context` |
+
+Open **Settings** over any view in the table to include it in the bookmark.
+For example, `#/workflows?settings=agents` opens **Agents** over
+**Definitions**. To open **Agents** without a session or hub, use
+`#/?settings=agents`. An unrecognized path opens the empty view and
+ignores any Settings parameter.
+
+On a phone, **All settings** changes the ending to `?settings`. Reloading
+that link opens the directory on a phone and **Preferences** on desktop.
+Use `?settings=account` to go straight to **Preferences** on either screen.

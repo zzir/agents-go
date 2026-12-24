@@ -38,27 +38,25 @@ function TabLoadError() {
 }
 
 // One settings hub (invariant 61), with a directory on narrow screens.
-// Wait for the role before showing a panel so an admin never sees a read-only flash.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focusPanelOnOpen, onTabChange, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focusPanelOnOpen, onTabChange, onClose }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
-  readOnly?: boolean | null;
-  // Which tab opens selected; falls back to the first when unset or unknown.
-  initialTab?: string;
+  readOnly: boolean;
+  activeTab?: string;
   focusPanelOnOpen?: boolean;
-  // The tab a person selected, for the URL to carry.
-  onTabChange?: (tab: string) => void;
+  // Returning to the phone directory clears the section in the URL.
+  onTabChange: (tab: string | undefined) => void;
   onClose: () => void;
 }) {
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
-  const known = !!initialTab && all.some(t => t.key === initialTab);
   const narrow = useNarrow();
   const [expanded, setExpanded] = useState(false);
-  const [directory, setDirectory] = useState(narrow && !initialTab);
-  const showDirectory = narrow && directory;
-  const [selected, setSelected] = useState(known ? initialTab : tabs[0].key);
-  const tab = all.some(t => t.key === selected) ? selected : tabs[0].key;
+  // Remember the return focus target only in the phone directory.
+  const [lastSection, setLastSection] = useState<string>();
+  const showDirectory = narrow && !activeTab;
+  const selected = showDirectory ? lastSection : activeTab;
+  const tab = selected && all.some(t => t.key === selected) ? selected : tabs[0].key;
   const nav = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   // Prime the focus trap with the real dialog title before the lazy panel loads.
@@ -84,14 +82,8 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
     observer.observe(container, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [tab, showDirectory]);
-  // A later deep link to another tab selects it while the dialog stays open.
-  useEffect(() => {
-    if (known) { setSelected(initialTab); setDirectory(false); }
-  }, [initialTab, known]);
   const selectTab = (key: string) => {
-    setSelected(key);
-    setDirectory(false);
-    onTabChange?.(key);
+    onTabChange(key);
     if (narrow) requestAnimationFrame(() => back.current?.focus());
   };
   // Keep-alive (invariant 51): a tab's panel is loaded on first visit and STAYS
@@ -118,10 +110,11 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
     return () => { stale = true; };
   }, [tab, all, loaded]);
 
+  const view = currentViewHash();
   const item = (t: DialogTab) => (
     <NavList.Item
       key={t.key}
-      href={settingsHash(currentViewHash(), t.key)}
+      href={settingsHash(view, t.key)}
       aria-current={tab === t.key ? 'page' : undefined}
       onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -192,7 +185,8 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
         {narrow && !showDirectory && (
           <div className="settings-back">
             <Button variant="invisible" leadingVisual={ChevronLeftIcon} ref={back} onClick={() => {
-              setDirectory(true);
+              setLastSection(tab);
+              onTabChange(undefined);
               requestAnimationFrame(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus());
             }}>All settings</Button>
           </div>
@@ -200,10 +194,10 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focu
         <UnsavedContext value={unsaved}>
           <div ref={content} className="settings-content" hidden={showDirectory}>
             <AgentSetup>
-              {readOnly !== null && all.map(t => {
+              {all.map(t => {
                 const Comp = loaded[t.key];
                 if (!Comp) return null; // never visited → never mounted
-                const shared = !!readOnly && t.key !== 'account' && !t.scoped;
+                const shared = readOnly && t.key !== 'account' && !t.scoped;
                 return (
                   <div key={t.key} className="settings-panel" hidden={t.key !== tab}>
                     <ReadOnlyContext value={shared}>

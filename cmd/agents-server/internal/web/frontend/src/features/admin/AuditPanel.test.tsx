@@ -74,7 +74,7 @@ beforeEach(() => {
   invalidate('admin:audit');
   audit.mockReset();
   report.mockClear();
-  window.history.replaceState(null, '', '#/workflows/definitions?settings=audit');
+  window.history.replaceState(null, '', '#/workflows?settings=audit');
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });

@@ -57,7 +57,7 @@ beforeAll(() => {
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 beforeEach(() => { primer.confirm.mockClear(); primer.answer = true; narrow = false; });
 
-function Panel() { return <UnsavedForm><input aria-label="name" /></UnsavedForm>; }
+function Panel() { return <UnsavedForm><input aria-label="name" readOnly={useReadOnly()} /></UnsavedForm>; }
 const Icon = () => <svg />;
 const tabs = [{ key: 'a', label: 'A', icon: Icon as never, load: async () => ({ default: Panel }) }];
 
@@ -74,11 +74,12 @@ describe('Settings navigation', () => {
   const mount = async (member: boolean, initialTab?: string, focusPanelOnOpen = false, available: DialogTab[] = entries) => {
     const el = document.body.appendChild(document.createElement('div'));
     const root = createRoot(el);
-    const onTabChange = vi.fn();
-    const render = async (initialTab?: string) => act(async () => root.render(
+    const show = (activeTab?: string) => root.render(
       <PanelDialog title="Settings" tabs={available} adminTabs={member ? undefined : admin} focusPanelOnOpen={focusPanelOnOpen}
-        readOnly={member} initialTab={initialTab} onTabChange={onTabChange} onClose={vi.fn()} />,
-    ));
+        readOnly={member} activeTab={activeTab} onTabChange={onTabChange} onClose={vi.fn()} />,
+    );
+    const onTabChange = vi.fn(show);
+    const render = (tab?: string) => act(async () => show(tab));
     await render(initialTab);
     const click = (selector: string) => act(async () => el.querySelector<HTMLElement>(selector)!.click());
     return { el, click, render, onTabChange, unmount: () => act(() => { root.unmount(); el.remove(); }) };
@@ -204,9 +205,10 @@ describe('Settings navigation', () => {
     d.unmount();
   });
 
-  it('keeps personal preferences editable and server policies read-only for members', async () => {
-    const d = await mount(true);
+  it('falls back to editable Preferences for a member opening an admin link and keeps server policies read-only', async () => {
+    const d = await mount(true, 'sessions', true);
     expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Preferences');
+    expect(d.el.querySelector('input')?.readOnly).toBe(false);
     expect(d.el.textContent).not.toMatch(/Read-only|Administration|Sessions/);
     await d.click('a[href$="=general"]');
     expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Server settings');
@@ -241,9 +243,35 @@ describe('Settings navigation', () => {
     const first = d.el.querySelector<HTMLInputElement>('.settings-panel:not([hidden]) input')!;
     first.value = 'Draft';
     await d.click('.settings-back button');
+    expect(d.onTabChange).toHaveBeenLastCalledWith(undefined);
     expect(d.el.querySelector('nav')!.hidden).toBe(false);
+    expect(d.el.querySelector('nav [aria-current]')?.textContent).toBe('Skills');
     await d.click('a[href$="=skills"]');
     expect(d.el.querySelector<HTMLInputElement>('.settings-panel:not([hidden]) input')!.value).toBe('Draft');
+    d.unmount();
+  });
+
+  it('follows a bare Settings link while a phone section is open', async () => {
+    narrow = true;
+    const d = await mount(false, 'skills', true);
+    const first = d.el.querySelector('input')!;
+    await d.render(undefined);
+    expect(d.el.querySelector('nav')!.hidden).toBe(false);
+    expect(d.el.querySelector('.settings-back')).toBeNull();
+    await d.render('skills');
+    expect(d.el.querySelector('nav')!.hidden).toBe(true);
+    expect(d.el.querySelector('.settings-panel:not([hidden]) input')).toBe(first);
+    expect(d.onTabChange).not.toHaveBeenCalled();
+    d.unmount();
+  });
+
+  it('shows Preferences for a bare Settings link on desktop without losing another section', async () => {
+    const d = await mount(false, 'skills', true);
+    const input = d.el.querySelector('input');
+    await d.render(undefined);
+    expect(d.el.querySelector('nav [aria-current]')?.textContent).toBe('Preferences');
+    await d.render('skills');
+    expect(d.el.querySelector('.settings-panel:not([hidden]) input')).toBe(input);
     d.unmount();
   });
 });
@@ -253,7 +281,7 @@ async function open() {
   const el = document.createElement('div');
   document.body.appendChild(el);
   const root = createRoot(el);
-  await act(async () => root.render(<PanelDialog title="Settings" tabs={tabs} readOnly={false} onClose={onClose} />));
+  await act(async () => root.render(<PanelDialog title="Settings" tabs={tabs} readOnly={false} onTabChange={vi.fn()} onClose={onClose} />));
   // The tab's chunk resolves after a microtask.
   await act(async () => { await Promise.resolve(); });
   const gesture = (name: string) => act(async () => { (el.querySelector(`[data-gesture="${name}"]`) as HTMLButtonElement).click(); });
