@@ -7,7 +7,9 @@
     "gen:api": "openapi-typescript ../../docs/swagger.yaml -o src/lib/apiTypes.gen.ts",
     "lint": "eslint .",
     "test": "vitest run",
-    "build": "tsc --noEmit && vitest run && vite build",
+    "check": "tsc --noEmit && vitest run",
+    "bundle": "vite build",
+    "build": "npm run check && npm run bundle",
     "postbuild": "find dist -type f \\( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \\) -exec gzip -9 {} \\;",
     "preview": "vite preview"
   },

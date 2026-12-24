@@ -49,28 +49,59 @@ GOWORK=off go test -race ./...
 (cd cmd/agents-server && GOWORK=off go test -race ./...)
 ```
 
-Run `./scripts/ci.sh` **before each commit**. It disables workspace mode,
-checks module wiring, vets and tests both modules with the race detector,
-builds the frontend, audits production dependencies, checks the release
-binary size and regenerates the REST schema and TypeScript types. Review
+Run `./scripts/ci.sh --strict` **before each commit**. It checks module
+wiring, vets and race-tests both modules, builds and audits the frontend,
+checks release binary size, runs the focused PostgreSQL checks, scans and
+lints both modules and verifies the REST schema and TypeScript types. Review
 `git diff --check` and the final diff, including any regenerated files.
 
+- Put `govulncheck` and `golangci-lint` on PATH. Strict mode starts and
+  removes a disposable PostgreSQL 16 container on a random loopback port
+  unless `AGENTS_PG_TEST_DSN` points to a disposable database. Set
+  `AGENTS_TEST_PG_DSN` to override the SDK database. Both need schema creation.
+- `./scripts/ci.sh postgres` runs just the focused PostgreSQL checks. It runs all SDK
+  `./sessions` tests, workbench `TestPG*` and `TestPostgres*` cases and selected
+  shared tests for SQL behavior, concurrency, bridge, handler and IM.
+  Name new PostgreSQL-specific tests with the `TestPG` prefix. Keep the
+  shared selection in [ci.sh](scripts/ci.sh) and its offline test in sync.
+- `./scripts/ci.sh postgres-full` runs SDK sessions and the complete store,
+  bridge, handler and IM suites, including IM subpackages. Both PostgreSQL
+  commands use the same disposable database setup as strict mode.
+- For an intermediate check, `./scripts/ci.sh` without arguments skips
+  unconfigured PostgreSQL suites and missing scan or lint tools. Report
+  which checks ran, any skips and outstanding failures.
+- Use `./scripts/ci.sh frontend` for the full frontend stage. After installing
+  frontend dependencies, `./scripts/ci.sh generated` checks both API files.
 - The frontend's `npm run build` runs type checking, Vitest, Vite and gzip.
   Use `npm test` for Vitest alone. The lockfile is intentionally ignored.
   For dependency changes also run `npm audit --include=dev` in the frontend
   directory to cover build and test dependencies.
 - In scheduler tests, check the cron entry ID across a tick. Its next fire
   time advances normally. Check a fixed deadline only on a long interval.
-- Set `AGENTS_PG_TEST_DSN` to a disposable PostgreSQL database for local CI.
-  It runs SDK sessions and server store, bridge, handler and IM suites after
-  the SQLite race tests. `AGENTS_TEST_PG_DSN` overrides the SDK database
-  or enables just the SDK PostgreSQL suite. Both require schema creation.
-- Local CI runs `govulncheck` and `golangci-lint` in both modules when available.
-  The workflow also tests the root module against `openai-go/v4@latest`.
-  Report which checks ran, any skips and outstanding failures.
 - For Docker sandbox changes run
   `GOWORK=off go test -race -tags docker_integration ./sandbox/docker` with
   a running Docker daemon and the test images available.
+
+### GitHub Actions
+
+Aim for ordinary PRs to finish within three minutes. The `test` job
+aggregates the checks selected by [ci-scope.sh](scripts/ci-scope.sh).
+New pushes cancel superseded runs on the same PR. Every push to `main`
+runs all standard CI jobs against the module versions in the checkout.
+
+- Documentation changes get a diff check. The generated configuration
+  reference also needs the server tests. Frontend-only PRs run lint,
+  type checking, Vitest, Vite, gzip, audit and API type verification.
+- Go changes run vet, ordinary tests, lint and vulnerability checks for
+  the affected modules. SDK changes also exercise the server. Go jobs
+  share one frontend bundle and verify both generated API files.
+- Database paths add focused PostgreSQL checks. Concurrency-sensitive paths
+  enable the race detector for their module. CI, build, dependency and
+  unrecognized paths run all standard jobs, including the release size check.
+  The [weekly workflow](.github/workflows/postgres.yml) and the
+  [release workflow](.github/workflows/release.yml) run `postgres-full`.
+- When changing selection rules, update and run `./scripts/ci-scope-test.sh`.
+  Run `./scripts/ci-strict-test.sh` for local CI changes. Both run offline.
 
 ## SDK changes
 
@@ -158,8 +189,9 @@ the intended tag.
    against HEAD. Read its output even on exit 0. **The optional `--pg` probe
    empties the supplied database.** Use only a disposable test database.
 2. `./scripts/release-prep.sh "$VERSION"` changes the server's SDK pin.
-   Verify with `./scripts/release-prep.sh --verify "$VERSION"`, then run CI
-   before committing. For a read-only layout check use
+   Verify with `./scripts/release-prep.sh --verify "$VERSION"`, then run strict
+   CI before committing and `./scripts/ci.sh postgres-full` before tagging.
+   For a read-only layout check use
    `./scripts/release-prep.sh --check`.
 3. After publication, `./scripts/consumer-smoke.sh "$VERSION"` checks new
    installs, upgrades from the split modules and documented install commands.

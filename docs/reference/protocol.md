@@ -3,9 +3,9 @@
 What `agents-server` exposes over HTTP and WebSocket, and what each call
 *means* — the semantics a schema cannot state.
 
-**Endpoint and payload schemas are not repeated here.** They are generated from
-the handlers into the OpenAPI document, which CI diffs on every change; a
-running server serves it at `GET /api/v1/openapi.yaml` (unauthenticated — see
+**Endpoint and payload schemas** are generated from the handlers into the
+OpenAPI document. CI verifies it on Go and schema changes. A running server
+serves it at `GET /api/v1/openapi.yaml` (unauthenticated — see
 [OpenAPI](#openapi)). This page carries what that document cannot: which calls
 are refused and why, what a write does to rows it does not name, and how two
 endpoints compose. The panel and handler rules behind those answers are the

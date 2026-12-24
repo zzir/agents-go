@@ -21,7 +21,9 @@ scratch database) and edit under `src/` with hot reload. `go run .` embeds
 `postbuild` hook can gzip the assets. Run `./scripts/frontend-smoke.sh` from
 the repo root to check both commands offline with a fixture.
 
-Run `./scripts/ci.sh` at the repo root for local CI. It also runs
+Run `./scripts/ci.sh --strict` at the repo root for
+[full local CI](../../AGENTS.md#build-and-test). For the frontend alone,
+run `./scripts/ci.sh frontend`. Both run
 `npm run lint` before the build (`tsc --noEmit`, `vitest run`, `vite build`,
 then gzip) and `npm audit --omit=dev --audit-level=high` afterward.
 `package-lock.json` is gitignored, so CI audits the dependency tree it

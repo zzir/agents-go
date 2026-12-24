@@ -162,11 +162,15 @@ ids (`e<seq>`), span ids (`span_<hex>`), a model's `tool_call_id`. "Unset" is
 NULL, never `""`. The token-mode local account has the fixed id
 `00000000-0000-0000-0000-000000000001`. A path id that is not a UUID answers
 404 on both databases; inside a statement PostgreSQL still refuses one that
-SQLite would store as text. CI runs the server store, bridge, handler and IM
-suites on both databases, alongside the SDK's SQL conformance tests.
+SQLite would store as text. [CI on PRs and main](../../AGENTS.md#github-actions) runs
+all SDK session tests and selected workbench tests on PostgreSQL when
+database checks apply. The weekly and release workflows run the complete
+PostgreSQL suites.
 
-To exercise both modules locally, point `AGENTS_PG_TEST_DSN` at a disposable
-PostgreSQL database and run `./scripts/ci.sh`. The test role needs permission
+Run `./scripts/ci.sh postgres` for the focused PostgreSQL checks or
+`./scripts/ci.sh postgres-full` for the complete suites. Both start a
+temporary PostgreSQL container unless you point `AGENTS_PG_TEST_DSN`
+at an existing disposable database. The test role needs permission
 to create schemas. Each fixture uses a fresh schema and drops it on cleanup.
 To run just the SDK SQL suite, set `TEST_DATABASE_URL` to the test database
 URL and run this command from the repository root.

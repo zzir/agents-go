@@ -5,18 +5,125 @@ on:
     branches: [main]
   pull_request:
 
-# CI only reads the repo — no job writes contents, comments on PRs, or publishes
-# packages — so pin GITHUB_TOKEN to read-only for every job.
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOWORK: "off"
 
 jobs:
-  test:
+  changes:
     runs-on: ubuntu-latest
-    # Both modules run their SQL suites in disposable PostgreSQL schemas.
+    outputs:
+      sdk: ${{ steps.scope.outputs.sdk }}
+      server: ${{ steps.scope.outputs.server }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      postgres: ${{ steps.scope.outputs.postgres }}
+      sdk_race: ${{ steps.scope.outputs.sdk_race }}
+      server_race: ${{ steps.scope.outputs.server_race }}
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Select checks
+        id: scope
+        shell: bash
+        run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            # Compare the tested merge commit to its base, including deletions.
+            git diff --check HEAD^1 HEAD
+            git diff --no-renames --name-only -z HEAD^1 HEAD | ./scripts/ci-scope.sh >> "$GITHUB_OUTPUT"
+          else
+            ./scripts/ci-scope.sh --full >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check CI scripts
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          ./scripts/ci-scope-test.sh
+          ./scripts/ci-strict-test.sh
+
+  sdk:
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - run: ./scripts/release-prep.sh --check
+      - run: go vet ./...
+      - name: Build SDK and examples
+        if: needs.changes.outputs.full == 'true'
+        run: go build ./...
+      - run: go test ${{ needs.changes.outputs.sdk_race == 'true' && '-race' || '' }} ./...
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - &node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
+      - name: Lint, type-check and test
+        if: needs.changes.outputs.server == 'true'
+        run: ./scripts/ci.sh frontend-check
+      - name: Frontend-only build, checks and API types
+        if: needs.changes.outputs.server != 'true'
+        run: |
+          ./scripts/ci.sh frontend
+          ./scripts/ci.sh types
+
+  # Server packages embed dist. Start the bundle alongside Vitest and build it once.
+  assets:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - *node
+      - name: Build and audit compressed assets
+        run: ./scripts/ci.sh assets
+      - run: ./scripts/ci.sh types
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: cmd/agents-server/internal/web/frontend/dist
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  server:
+    needs: [changes, assets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - &dist
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: cmd/agents-server/internal/web/frontend/dist
+      - name: Vet and test workbench
+        working-directory: cmd/agents-server
+        run: |
+          go vet ./...
+          go test ${{ needs.changes.outputs.server_race == 'true' && '-race' || '' }} ./...
+      - run: ./scripts/ci.sh openapi
+
+  postgres:
+    needs: changes
+    if: needs.changes.outputs.postgres == 'true'
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
@@ -30,176 +137,76 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27'
-          check-latest: true
-          cache: true
-
-      - name: Release wiring
-        run: ./scripts/release-prep.sh --check
-
-      - name: Vet SDK
-        run: go vet ./...
-
-      - name: Build SDK and examples
-        run: go build ./...
-
-      - name: Test SDK (race)
-        run: go test -race ./...
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          # package-lock.json is gitignored; key the npm cache on package.json instead.
-          cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
-
-      # The server embeds frontend/dist (go:embed), so the frontend must build
-      # before the agents-server module can compile at all.
-      - name: Frontend build
-        run: cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build
-
-      # The lockfile is deliberately not committed, so the installed tree is
-      # what gets audited — high and above fails the build. `npm audit` calls the
-      # registry's bulk advisory endpoint; when that call fails transiently (a
-      # rate-limit right after the install above, or a registry blip) npm quietly
-      # retries the *quick* endpoint, which the registry has retired — it now
-      # 400s with "Invalid package tree" whatever the tree holds. Retry to ride
-      # out a bulk-endpoint blip; a real high+ advisory carries no endpoint error
-      # and fails on the first pass.
-      - name: Frontend audit
-        run: |
-          cd cmd/agents-server/internal/web/frontend
-          for attempt in 1 2 3; do
-            if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
-              printf '%s\n' "$out"; exit 0
-            fi
-            printf '%s\n' "$out"
-            if printf '%s\n' "$out" | grep -q 'audit endpoint returned an error'; then
-              echo "::warning::npm audit bulk endpoint failed (attempt ${attempt}/3); retrying"
-              sleep $((attempt * 5)); continue
-            fi
-            exit 1
-          done
-          echo "::error::npm audit could not reach the bulk advisory endpoint after 3 attempts"
-          exit 1
-
-      - name: Vet and test agents-server (race)
-        run: (cd cmd/agents-server && go vet ./... && go test -race ./...)
-
-      - name: Release binary size
-        run: ./scripts/binary-size.sh
-
-      - name: Test SDK sessions on PostgreSQL
-        env:
-          AGENTS_TEST_PG_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
-        run: go test -count=1 ./sessions
-
-      - name: Test agents-server store, bridge, handler and IM on PostgreSQL
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - name: SDK sessions and focused workbench PostgreSQL tests
         env:
           AGENTS_PG_TEST_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
-        working-directory: cmd/agents-server
-        run: go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
+        run: ./scripts/ci.sh postgres
 
-      # Stale means "regenerating changes the file" — compared by content, so
-      # a fresh-but-uncommitted regeneration passes locally and a clean CI
-      # checkout still catches a forgotten commit.
-      - name: OpenAPI spec up to date
-        run: |
-          cd cmd/agents-server
-          before=$(git hash-object internal/docs/swagger.yaml)
-          go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
-          after=$(git hash-object internal/docs/swagger.yaml)
-          if [ "$before" != "$after" ]; then
-            echo "::error::internal/docs is stale — run 'make openapi' in cmd/agents-server and commit the result."
-            git diff internal/docs
-            exit 1
-          fi
-
-      # The frontend's generated API types must match that spec, by the same rule.
-      - name: Frontend API types up to date
-        run: |
-          cd cmd/agents-server/internal/web/frontend
-          before=$(git hash-object src/lib/apiTypes.gen.ts)
-          npm run --silent gen:api
-          after=$(git hash-object src/lib/apiTypes.gen.ts)
-          if [ "$before" != "$after" ]; then
-            echo "::error::src/lib/apiTypes.gen.ts is stale — run 'npm run gen:api' in the frontend and commit the result."
-            exit 1
-          fi
+  size:
+    needs: [changes, assets]
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - *dist
+      - run: ./scripts/binary-size.sh
 
   vuln:
+    needs: [changes, assets]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27'
-          check-latest: true
-          cache: true
-      - name: govulncheck (SDK)
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
-      # This job needs the embedded files. The test job runs the frontend suite.
-      - name: Build embedded frontend
-        working-directory: cmd/agents-server/internal/web/frontend
-        run: npm install --ignore-scripts && npm exec -- vite build
-      - name: govulncheck (agents-server)
-        working-directory: cmd/agents-server
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - *dist
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - if: needs.changes.outputs.sdk == 'true'
         run: govulncheck ./...
+      - run: govulncheck ./...
+        working-directory: cmd/agents-server
 
-  # Not in scripts/ci.sh: this follows openai-go's @latest, so its result is not
-  # reproducible. It catches a v4 minor that retypes a field the SDK touches.
-  openai-go-latest:
+  sdk-lint:
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27'
-          check-latest: true
-          cache: true
-      - name: Root module against openai-go/v4@latest
-        run: |
-          cp go.mod /tmp/go.latest.mod && cp go.sum /tmp/go.latest.sum
-          go get -modfile=/tmp/go.latest.mod github.com/openai/openai-go/v4@latest
-          go build -modfile=/tmp/go.latest.mod ./...
-          go vet -modfile=/tmp/go.latest.mod ./...
-          go test -modfile=/tmp/go.latest.mod ./...
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27'
-          check-latest: true
-          cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: cmd/agents-server/internal/web/frontend/package.json
-      # Linting agents-server needs the package to compile, and it embeds
-      # frontend/dist — so the frontend builds here too.
-      - name: Frontend build
-        run: cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run build
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v8
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.14
-      - name: golangci-lint (agents-server)
-        uses: golangci/golangci-lint-action@v8
+
+  lint:
+    needs: assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - *dist
+      - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.14
           working-directory: cmd/agents-server
+
+  # Keep a single required result on every PR, including documentation changes.
+  test:
+    if: always()
+    needs: [changes, sdk, frontend, assets, server, postgres, size, vuln, sdk-lint, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all selected jobs to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            .changes.outputs as $scope |
+            .changes.result == "success" and
+            ([.[] | .result] | all(. == "success" or . == "skipped")) and
+            (if $scope.sdk == "true" then (.sdk.result == "success" and .["sdk-lint"].result == "success") else true end) and
+            (if $scope.server == "true" then ([.assets, .server, .vuln, .lint] | all(.result == "success")) else true end) and
+            (if $scope.frontend == "true" then .frontend.result == "success" else true end) and
+            (if $scope.postgres == "true" then .postgres.result == "success" else true end) and
+            (if $scope.full == "true" then .size.result == "success" else true end)
+          ' <<< "$RESULTS"

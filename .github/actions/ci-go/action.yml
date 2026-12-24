@@ -1,0 +1,20 @@
+name: CI Go toolchain
+description: Cache Go modules and compiled packages separately for each Linux job.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      id: go
+      with:
+        go-version: '1.27'
+        check-latest: true
+        cache: false
+    # A short scan must never win the cache save for race or release builds.
+    - uses: actions/cache@v5
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.job }}-${{ hashFiles('go.sum', 'cmd/agents-server/go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.job }}-

@@ -1,0 +1,16 @@
+name: Weekly PostgreSQL
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/ci-go
+      - run: ./scripts/ci.sh postgres-full

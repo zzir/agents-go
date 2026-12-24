@@ -71,6 +71,11 @@ jobs:
       - name: Server SDK requirement matches the release tag
         run: ./scripts/release-prep.sh --verify "$GITHUB_REF_NAME"
 
+      - name: Full PostgreSQL suites
+        env:
+          AGENTS_PG_TEST_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
+        run: ./scripts/ci.sh postgres-full
+
       # One line for the release header; the script exits 0 whatever it finds.
       - name: Workbench schema note
         run: echo "SCHEMA_NOTE=$(./scripts/schema-compat.sh "$PREV_TAG" --pg 'postgres://postgres:test@localhost:5432/agents_test?sslmode=disable')" >> "$GITHUB_ENV"
