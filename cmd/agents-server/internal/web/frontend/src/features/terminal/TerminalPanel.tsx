@@ -2,6 +2,7 @@ import './terminal.css';
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ActionMenu, ActionList, IconButton } from '@primer/react';
 import { ChevronDownIcon, PlusIcon, QuoteIcon, SyncIcon, TerminalIcon, XIcon } from '@primer/octicons-react';
+import { InlineMeta } from '@/components/InlineMeta';
 import { api } from '@/lib/api';
 import { readStoredSize, saveStoredSize, useApi } from '@/lib/hooks';
 import { insertIntoComposer, quoteAsCodeBlock } from '@/lib/composer';
@@ -265,9 +266,9 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateTab(tab.id); } }}
             >
               <TerminalIcon size={12} />
-              <span className="terminal-tab-name" title={tab.workspaceName || undefined}>
-                {tab.targetName ? `${tab.targetName} · ${tab.workspaceName}` : tab.workspaceName}
-              </span>
+              <InlineMeta mode="dot" className="terminal-tab-name" title={tab.workspaceName || undefined}>
+                {tab.targetName}{tab.workspaceName}
+              </InlineMeta>
               {(tab.status === 'exited' || tab.status === 'error') && (
                 <span className="terminal-tab-status">{tab.status === 'exited' ? 'exited' : 'lost'}</span>
               )}

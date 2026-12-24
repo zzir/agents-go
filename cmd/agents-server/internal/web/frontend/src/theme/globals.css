@@ -692,16 +692,9 @@ a:hover {
     flex-shrink: 0;
 }
 
-.settings-editor .settings-editor-actions {
-    justify-content: flex-end;
-    align-items: center;
-    flex-wrap: wrap;
+.settings-editor .form-actions {
     padding: var(--base-size-12) var(--settings-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
     margin: 0;
-}
-
-.settings-editor-actions .form-actions-delete:first-child {
-    margin-inline: 0 auto;
 }
 
 .settings-field-pair {
@@ -727,7 +720,7 @@ a:hover {
 
     /* Reserve the same space as the list on systems with classic scrollbars. */
     .settings-editor > :first-child,
-    .settings-editor .settings-editor-actions {
+    .settings-editor .form-actions {
         overflow: hidden;
         scrollbar-gutter: stable;
     }
@@ -946,8 +939,7 @@ a:hover {
    JSON fields, checkbox groups and standalone captions were rendering flush
    against their neighbors. Adjacent margins collapse, so this composes with
    the title's margin-bottom instead of stacking onto it. */
-.form-group > * + *,
-.advanced-section > * + * {
+.form-group > * + * {
     margin-top: var(--base-size-16);
 }
 
@@ -980,9 +972,12 @@ a:hover {
     margin-left: var(--base-size-4);
 }
 
-/* Footer action row — set off from the fields above; Delete on the far edge */
+/* Keep Delete at the start of the action row. */
 .form-actions {
     display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
     gap: var(--base-size-8);
     margin-top: var(--base-size-24);
     padding-top: var(--base-size-16);
@@ -990,40 +985,7 @@ a:hover {
 }
 
 .form-actions .form-actions-delete {
-    margin-left: auto;
-}
-
-/* Advanced disclosure — a plain Disclosure; the header is the ruled toggle */
-.advanced-toggle {
-    margin-top: var(--base-size-28);
-}
-
-.advanced-toggle > .disclosure-header {
-    padding: var(--base-size-16) 0 var(--base-size-4);
-    font-size: var(--base-text-size-xs);
-    font-weight: var(--base-text-weight-semibold);
-    color: var(--fgColor-muted);
-    border-top: 1px solid var(--borderColor-muted);
-}
-
-.advanced-toggle > .disclosure-header:hover {
-    color: var(--fgColor-default);
-}
-
-.advanced-toggle > .disclosure-header:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--bgColor-accent-muted);
-}
-
-/* Advanced body — sits 24px under the toggle, inside its Disclosure */
-.advanced-section {
-    margin-top: var(--base-size-24);
-}
-
-.advanced-section > .form-group:first-child {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: none;
+    margin-inline-end: auto;
 }
 
 /* Caption + checkbox list */

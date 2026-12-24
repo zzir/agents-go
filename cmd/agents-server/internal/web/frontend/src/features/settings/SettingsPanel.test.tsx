@@ -93,6 +93,18 @@ describe('Server settings', () => {
     expect(storage.querySelectorAll('input[data-block="true"]')).toHaveLength(4);
   });
 
+  it('separates trace retention from payload cleanup and keeps short limits in one wrapping group', async () => {
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'trace_payload_retention_days', value: '1' }]);
+    await mount(false);
+    const [, privacy, limits] = sections();
+    expect(Array.from(privacy.querySelectorAll('summary .inline-meta-stack > *'), el => el.textContent)).toEqual([
+      'New traces include prompts, replies and tool arguments', 'Keep traces for 30 days', 'Clear payloads after 1 idle day',
+    ]);
+    expect(Array.from(limits.querySelectorAll('.settings-group-summary > *'), el => el.textContent)).toEqual([
+      'Approval timeout 24 hr', '6 tasks per session', 'Idle stop after 30 min',
+    ]);
+  });
+
   it('shows members the policies in force and the upload capability without storage keys or disabled forms', async () => {
     vi.mocked(api.settings.list).mockResolvedValue([
       { key: 'system_prompt', value: 'Shared prompt text' },

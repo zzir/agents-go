@@ -344,7 +344,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
           {remote && (
             <SettingsGroup title="SSH authentication" summary={form.ssh_insecure_host_key
               ? <span className="sandbox-warning">Host key verification disabled</span>
-              : sshMethods.filter(Boolean).join(' · ') || 'Connection settings'}>
+              : sshMethods.some(Boolean) ? sshMethods : 'Connection settings'}>
               <Stack gap="normal">
                 {fc('SSH private key file',
                   <TextInput block value={form.ssh_key_file} onChange={e => set('ssh_key_file', e.target.value)} placeholder="~/.ssh/id_ed25519" />,
@@ -367,7 +367,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
           {docker ? <>
             <SettingsGroup title="Container settings" summary={[
               form.runtime || 'Default runtime', form.user || 'root', form.network || 'No network',
-            ].join(' · ')}>
+            ]}>
               <Stack gap="normal">
                 <div className="settings-field-pair">
                   {fc('Runtime',
@@ -388,7 +388,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
             <SettingsGroup title="Resource limits" summary={[
               form.memory_mb ? `${form.memory_mb} MB` : '4 GiB', `${form.cpus || '2'} ${form.cpus === '1' ? 'CPU' : 'CPUs'}`,
               form.max_read_file_bytes ? `${form.max_read_file_bytes} bytes per read` : '8 MiB per read',
-            ].join(' · ')}>
+            ]}>
               <Stack gap="normal">
                 <div className="settings-field-pair sandbox-resource-limits">
                   {fc('Memory limit (MB)',
@@ -406,7 +406,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
           </> : <>
             <SettingsGroup title="Service connection" summary={[
               form.api_url || form.domain ? 'Custom endpoint' : 'api.e2b.app', form.headers.trim() && 'Custom headers',
-            ].filter(Boolean).join(' · ')}>
+            ]}>
               <Stack gap="normal">
                 <div className="settings-field-pair">
                   {fc('API URL',
@@ -435,7 +435,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
             </SettingsGroup>
             <SettingsGroup title="Runtime & access" summary={[
               form.auto_pause ? 'Pause on expiry' : 'Delete on expiry', form.allow_internet ? 'Internet enabled' : 'No internet',
-            ].join(' · ')}>
+            ]}>
               <Stack gap="normal">
                 <div className="settings-field-pair">
                   {fc('User',
@@ -463,7 +463,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
           </SettingsGroup>
         </div>
       </div>
-      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving}
+      <FormActions saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving}
         onSave={save} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );

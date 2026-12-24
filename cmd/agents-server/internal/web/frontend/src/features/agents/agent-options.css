@@ -76,6 +76,8 @@
 
 .agent-option-summary {
   margin-left: auto;
+  justify-content: flex-end;
+  column-gap: var(--base-size-12);
   color: var(--fgColor-muted);
   text-align: right;
   font-weight: var(--base-text-weight-normal);
@@ -100,6 +102,7 @@
   }
   .agent-option-summary {
     flex-basis: 100%;
+    justify-content: flex-start;
     padding-left: calc(14px + var(--base-size-8));
     text-align: left;
   }

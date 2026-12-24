@@ -44,10 +44,10 @@
   gap: var(--base-size-8);
   margin-bottom: var(--base-size-12);
 }
-.memory-toolbar > bdi { font-weight: var(--base-text-weight-semibold); }
+.memory-folders .inline-meta-dot > bdi { overflow: hidden; text-overflow: ellipsis; }
+.memory-toolbar .memory-scope { font-weight: var(--base-text-weight-semibold); }
 .memory-detail:has(> .memory-file-header) { padding: 0; }
-.memory-detail .settings-editor-actions {
-  justify-content: flex-end;
+.memory-detail .form-actions {
   margin-top: 0;
 }
 .memory-file-header {

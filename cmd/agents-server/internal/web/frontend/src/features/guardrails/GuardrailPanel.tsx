@@ -153,7 +153,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
   return (
     <SettingsForm draft={{ ...form, blocking: !!form.blocking, stages: [...stages].sort(), pattern, maxLength }}>
       {fields}
-      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
+      <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
 }

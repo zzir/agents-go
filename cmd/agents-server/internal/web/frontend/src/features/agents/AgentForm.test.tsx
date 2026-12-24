@@ -96,7 +96,7 @@ describe('agent settings groups', () => {
     render();
     const fields = host.querySelector('.settings-editor .settings-form > .settings-editor-fields')!;
     expect(fields.querySelector('.form-actions')).toBeNull();
-    expect(fields.nextElementSibling?.classList.contains('settings-editor-actions')).toBe(true);
+    expect(fields.nextElementSibling?.classList.contains('form-actions')).toBe(true);
     expect(Array.from(fields.nextElementSibling!.querySelectorAll('button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
     expect(host.querySelector('details[open]')).toBeNull();
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),

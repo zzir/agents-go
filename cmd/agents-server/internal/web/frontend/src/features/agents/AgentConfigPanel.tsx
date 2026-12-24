@@ -6,6 +6,7 @@ import { useAgentSetup } from '@/features/settings/AgentSetup';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { TokenListInput } from '@/components/TokenListInput';
 import { FormActions } from '@/components/FormActions';
+import { InlineMeta } from '@/components/InlineMeta';
 import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
 import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
@@ -306,8 +307,9 @@ interface AgentFormProps {
 }
 
 // Keep summaries tied to the current draft, including when groups are closed.
-function summary(...items: (string | false | undefined)[]) {
-  return items.filter(Boolean).join(' · ');
+function summary(...items: (string | string[] | false | undefined)[]) {
+  const fields = items.flat().filter((s): s is string => !!s);
+  return fields.length ? fields : undefined;
 }
 
 function countLabel(n: number, noun: string) {
@@ -349,7 +351,7 @@ function AgentOptionSection({ title, summary, onExpand, children }: {
       <summary>
         <ChevronRightIcon size={14} />
         <span>{title}</span>
-        {summary && <span className="agent-option-summary">{summary}</span>}
+        <InlineMeta className="agent-option-summary">{summary}</InlineMeta>
       </summary>
       <div className="form-group">{children}</div>
     </details>
@@ -636,7 +638,9 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             'Reset tool choice after use': form.tool_choice_reset !== false,
             Retry: form.retry_enabled,
             'Retry policy': form.retry_policy,
-            'Fallback models': fallbacks.map(e => providerName(fallbackProviderId(e)) + ' · ' + (e.model || form.model)).join('\n'),
+            'Fallback models': fallbacks.length ? <InlineMeta mode="stack">
+              {fallbacks.map((e, i) => <InlineMeta key={i}>{providerName(fallbackProviderId(e))}{e.model || form.model}</InlineMeta>)}
+            </InlineMeta> : null,
             Guardrails: form.guardrails,
             'Output schema': form.output_schema,
             'Error handlers': form.error_handlers,
@@ -839,7 +843,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           </div>}
         </SettingsGroup>
         <SettingsGroup title="Advanced" summary={advancedWarning
-          ? <span className="agent-setting-warning">{advancedWarning}</span> : advancedSummary}>
+          ? <InlineMeta mode="stack" className="agent-setting-warning">{advancedWarning}</InlineMeta> : advancedSummary}>
           <CheckboxRow label="Override the system prompt" checked={form.override_system_prompt || false} onChange={v => set('override_system_prompt', v)}
             description="Use only this agent’s instructions, even if they are empty." />
 
@@ -983,7 +987,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       skills: defaultSkills ? null : selectedSkills && [...selectedSkills].sort(),
     }}>
       {fields}
-      <FormActions layout="editor" saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
+      <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
         saving={saving}
         onSave={() => {
           const ms: Record<string, unknown> = { ...preservedMs };

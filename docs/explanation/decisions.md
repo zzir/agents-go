@@ -3007,7 +3007,9 @@ See [§5.22](#522-retry-policy-lives-in-one-layer) and
 
 **Decision.** Use switches for immediate settings and checkboxes for
 draft options. Resource editors compare editable values to the opening
-draft. Expanding Settings resizes the same mounted dialog.
+draft. Keep Delete at the start of the action row when available, with
+Cancel before the primary action. Expanding Settings resizes the same
+mounted dialog.
 
 **Rejected.** Using a switch for every boolean makes it unclear what
 Cancel will undo. Input events miss button-based edits. A separate
@@ -3017,3 +3019,21 @@ full-screen route would need to transfer every open draft and scroll position.
 comparison. The expanded layout leaves space beside the content on wide screens.
 
 See [workbench invariants 41, 51 and 66](workbench-invariants.md).
+
+### 5.140 Group auxiliary information by meaning
+
+**Decision.** Use `InlineMeta` for related fields in the workbench.
+Allow independent fields to wrap with a gap, stack longer descriptions
+and use a decorative middle dot between short values that stay together.
+For example, an exchange pairs token and span counts. A generation uses
+a definition list for comparable metrics and a disclosure for long IDs.
+Keep model changes, fallback and incomplete status visible.
+
+**Rejected.** Joining every field into one string leaves punctuation at
+line breaks and prevents independent alignment. Splitting formatted text
+can corrupt names or IM receipt headers that contain the same punctuation.
+
+**Cost accepted.** Stacked summaries use more vertical space. Reading a
+request ID takes an extra action.
+
+See [workbench invariant 126](workbench-invariants.md).

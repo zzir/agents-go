@@ -1,4 +1,5 @@
 import { DiffLines } from '@/components/DiffLines';
+import { InlineMeta } from '@/components/InlineMeta';
 import { diffLines } from '@/lib/diff';
 import type { MemoryPreview } from '@/lib/protocol';
 
@@ -29,11 +30,10 @@ export function canReviewMemory(tool: string, preview?: MemoryPreview): boolean 
 export function MemoryChange({ tool, preview }: { tool: string; preview: MemoryPreview }) {
   return (
     <div className="ToolCallCard-memory">
-      <div className="ToolCallCard-memory-head">
-        <bdi>{preview.path}</bdi>
-        {preview.destination && <> → <bdi>{preview.destination}</bdi></>}
-        {!preview.error && preview.version && <span> · {preview.version === 'new' ? 'New file' : 'Version ' + preview.version}</span>}
-      </div>
+      <InlineMeta as="div" className="ToolCallCard-memory-head">
+        <span><bdi>{preview.path}</bdi>{preview.destination && <> → <bdi>{preview.destination}</bdi></>}</span>
+        {!preview.error && preview.version && <span>{preview.version === 'new' ? 'New file' : 'Version ' + preview.version}</span>}
+      </InlineMeta>
       {preview.path.startsWith('agent/') && <span>Everyone using this agent can read these files across sessions, including other Slack channels and DMs.</span>}
       {tool === 'memory_delete' ? (
         <>

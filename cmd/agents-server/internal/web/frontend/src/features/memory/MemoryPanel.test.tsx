@@ -123,7 +123,7 @@ describe('MemoryPanel', () => {
     expect(button('New file')).toBeUndefined();
     expect(button('Refresh')).toBeUndefined();
     expect(host.querySelector('.memory-layout')?.getAttribute('data-open')).toBe('true');
-    expect([...host.querySelectorAll('.settings-editor-actions button')].map(b => b.textContent)).toEqual(['Cancel', 'Save']);
+    expect([...host.querySelectorAll('.form-actions button')].map(b => b.textContent)).toEqual(['Cancel', 'Save']);
     expect(host.querySelector('input')!.value).toBe('');
     expect(document.activeElement).toBe(host.querySelector('input'));
   });

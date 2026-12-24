@@ -44,6 +44,15 @@
   text-overflow: ellipsis;
 }
 
+.list-summary-meta .inline-meta {
+  flex-wrap: nowrap;
+}
+
+.list-summary-meta .inline-meta > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .disclosure:not(.expanded) .list-summary:has(> .list-person) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

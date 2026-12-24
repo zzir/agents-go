@@ -76,7 +76,7 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
   return (
     <SettingsForm draft={content}>
       {fields}
-      <FormActions layout="editor" saveLabel={initial === undefined ? 'Create skill' : 'Save changes'}
+      <FormActions saveLabel={initial === undefined ? 'Create skill' : 'Save changes'}
         saving={saving} onSave={() => onSave(content)} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
@@ -201,7 +201,7 @@ export function SkillsPanel() {
           <FormControl.Caption>Enter a public GitHub repository URL or a direct link to a raw SKILL.md file.</FormControl.Caption>
         </FormControl>
       </Stack>
-      <FormActions layout="editor" saveLabel={busy ? 'Importing…' : 'Import'} saving={busy}
+      <FormActions saveLabel={busy ? 'Importing…' : 'Import'} saving={busy}
         saveDisabled={!importUrl.trim()} onSave={handleImport} onCancel={closeImport} />
     </SettingsForm>
   ) : adding ? (

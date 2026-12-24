@@ -55,7 +55,7 @@ describe('Skills add actions', () => {
     const editor = host.querySelector('textarea')!;
     expect(editor.value).toContain('name: my-skill');
     expect(editor.hasAttribute('rows')).toBe(false);
-    expect(editor.closest('.settings-editor-fields')?.nextElementSibling?.classList.contains('settings-editor-actions')).toBe(true);
+    expect(editor.closest('.settings-editor-fields')?.nextElementSibling?.classList.contains('form-actions')).toBe(true);
     expect(document.activeElement).toBe(editor);
     expect(host.querySelector('[role=menu]')).toBeNull();
     expect(importSkill).not.toHaveBeenCalled();

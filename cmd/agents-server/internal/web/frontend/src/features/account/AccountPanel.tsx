@@ -4,6 +4,7 @@ import { Blankslate, type Column } from '@primer/react/experimental';
 import { KeyIcon, XIcon } from '@primer/octicons-react';
 
 import { AppearanceSection } from '@/features/settings/AppearanceSection';
+import { InlineMeta } from '@/components/InlineMeta';
 import { ToggleRow } from '@/components/ToggleRow';
 import { UserAvatar, displayName } from '@/components/UserAvatar';
 import { ListTable, RowMenu, actionsColumn } from '@/components/ListTable';
@@ -40,9 +41,7 @@ export function AccountPanel() {
             <UserAvatar user={me} size={40} />
             <div className="account-profile-text">
               <span className="account-name">{displayName(me)}</span>
-              <span className="account-muted">
-                {me.email}{cfg?.mode === 'token' && (me.email ? ' · Token mode' : 'Token mode')}
-              </span>
+              <InlineMeta className="account-muted">{me.email}{cfg?.mode === 'token' && 'Token mode'}</InlineMeta>
             </div>
             <Label variant={me.role === 'admin' ? 'accent' : 'secondary'}>{me.role}</Label>
           </div>
@@ -120,7 +119,10 @@ function PatSection() {
         labelledBy="pat-title"
         rows={pats ?? []}
         columns={columns}
-        compact={p => <>{p.last_used_at ? `Last used ${formatTime(p.last_used_at)}` : 'Never used'} · {p.expires_at ? `Expires ${formatTime(p.expires_at)}` : 'Never expires'}</>}
+        compact={p => <InlineMeta>
+          {p.last_used_at ? `Last used ${formatTime(p.last_used_at)}` : 'Never used'}
+          {p.expires_at ? `Expires ${formatTime(p.expires_at)}` : 'Never expires'}
+        </InlineMeta>}
         loading={pats === null}
         what="tokens"
         error={error}

@@ -106,6 +106,7 @@ describe('Provider to agent setup', () => {
     expect(host.querySelector('section ul')?.getAttribute('aria-labelledby')).toBe(titleId);
     const item = host.querySelector('section ul > li')!;
     expect(item.textContent).toContain('example · Team');
+    expect(item.querySelector('.resource-summary [aria-hidden="true"]')?.textContent?.trim()).toBe('·');
     expect(item.querySelectorAll('[aria-label="Actions for Writer"]')).toHaveLength(1);
     expect(search.value).toBe('tEaM');
     await action('Make a copy');

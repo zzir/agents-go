@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
 import { ChevronDownIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
+import { InlineMeta } from '@/components/InlineMeta';
 import { Loading } from '@/components/Loading';
 import { useCompactTable } from '@/components/useCompactTable';
 import './resource-row.css';
@@ -31,12 +32,12 @@ export function ResourceTable<T extends UniqueRow & { description?: string }>({
       <div className="resource-row-main">
         {name(row)}
         {compact ? (
-          <div className="resource-summary">
-            {details.map(({ header, renderCell }, i) => {
+          <InlineMeta mode="dot" className="resource-summary">
+            {details.map(({ header, renderCell }) => {
               const text = renderCell(row);
-              return <span key={header} title={text}>{i > 0 && ' · '}{text}</span>;
+              return text && <span key={header} title={text}>{text}</span>;
             })}
-          </div>
+          </InlineMeta>
         ) : row.description && <div className="resource-row-sub">{row.description}</div>}
       </div>
     </div>

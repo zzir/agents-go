@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
 import { ActionList, Button, TextInput, Textarea, FormControl, Heading, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
+import { InlineMeta } from '@/components/InlineMeta';
 import { ResourceRow } from '@/components/ResourceRow';
 import { SecretInput } from '@/components/SecretInput';
 import { SplitButton } from '@/components/SplitButton';
@@ -63,12 +64,12 @@ function groupSummary(group: string, values: Record<string, string>): ReactNode 
     case 'tracing': {
       const days = Number(values.trace_retention_days);
       const payload = Number(values.trace_payload_retention_days);
-      return <>
+      return <InlineMeta mode="stack">
         {values.trace_include_sensitive_data === 'On' ? 'New traces include prompts, replies and tool arguments' : 'New traces show timing and usage only'}
-        {' · '}{days ? `${days} day${days === 1 ? '' : 's'}` : 'Kept indefinitely'}
-        {payload > 0 && ` · Payloads cleared after ${payload} idle day${payload === 1 ? '' : 's'}`}
-        {values.log_sensitive_data === 'On' && <> <Label variant="attention">Sensitive debug logs on</Label></>}
-      </>;
+        {days ? `Keep traces for ${days} day${days === 1 ? '' : 's'}` : 'Kept indefinitely'}
+        {payload > 0 && `Clear payloads after ${payload} idle day${payload === 1 ? '' : 's'}`}
+        {values.log_sensitive_data === 'On' && <span><Label variant="attention">Sensitive debug logs on</Label></span>}
+      </InlineMeta>;
     }
     case 'limits': {
       const timeout = Number(values.approval_ttl_minutes);
@@ -77,7 +78,7 @@ function groupSummary(group: string, values: Record<string, string>): ReactNode 
         timeout ? `Approval timeout ${duration(timeout)}` : 'No approval timeout',
         `${values.max_tasks_per_session} task${values.max_tasks_per_session === '1' ? '' : 's'} per session`,
         idle ? `Idle stop after ${duration(idle)}` : 'Idle stop off',
-      ].join(' · ');
+      ];
     }
     default:
       return null;

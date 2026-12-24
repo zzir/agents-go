@@ -10,6 +10,7 @@ import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, useOwnerLabels } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
@@ -80,7 +81,10 @@ export function SessionsPanel() {
       error={error}
       onRetry={reload}
       columns={columns}
-      compact={s => <>{ownerLabel(labelFor, s.owner_id)}{s.updated_at && ` · ${formatTime(s.updated_at)}`}</>}
+      compact={s => <InlineMeta mode="dot">
+        <bdi>{ownerLabel(labelFor, s.owner_id)}</bdi>
+        {s.updated_at && <time dateTime={s.updated_at}>{formatTime(s.updated_at)}</time>}
+      </InlineMeta>}
       match={(s, q) => `${s.name || ''} ${ownerLabel(labelFor, s.owner_id)} ${workspaceOf(s)}`.toLowerCase().includes(q)}
       empty={{ icon: CommentDiscussionIcon, heading: 'No sessions', text: 'Sessions list here as members start them.' }}
     >

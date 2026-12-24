@@ -42,6 +42,8 @@
 }
 
 .settings-group-summary {
+  justify-content: flex-end;
+  column-gap: var(--base-size-12);
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
   text-align: right;
@@ -70,6 +72,7 @@
     padding-inline: var(--base-size-12);
   }
   .settings-group-summary {
+    justify-content: flex-start;
     grid-column: 1;
     text-align: left;
   }

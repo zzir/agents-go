@@ -65,23 +65,11 @@
 }
 
 .resource-row .resource-row-meta {
-  flex-wrap: wrap;
   gap: var(--base-size-2) var(--base-size-16);
-  /* Hide a separator that wraps to the start of a line, keeping focus rings visible. */
-  overflow: clip;
-  overflow-clip-margin: var(--base-size-4);
 }
 
 .resource-row .resource-row-meta > * {
   min-width: 0;
-  position: relative;
-}
-
-.resource-row .resource-row-meta > * + *::before {
-  content: '·';
-  color: var(--fgColor-muted);
-  position: absolute;
-  margin-inline-start: calc(var(--base-size-20) / -2);
 }
 
 .resource-row .resource-row-meta svg {
@@ -130,15 +118,14 @@
   line-height: 1.5;
 }
 
-.resource-summary span,
+.resource-summary > span[title],
 .resource-compact .resource-row-title button {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.resource-summary span:last-child {
-  white-space: pre;
+.resource-summary > span:last-child:not(:only-child) {
   flex-shrink: 0;
   max-width: 45%;
 }

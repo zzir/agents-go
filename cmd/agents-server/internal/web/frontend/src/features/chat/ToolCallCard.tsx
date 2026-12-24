@@ -134,7 +134,7 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
         if (typeof p.path === 'string' && p.path) {
           return { text: toolName === 'memory_move' && typeof p.to === 'string' ? p.path + ' → ' + p.to : p.path, mono: true };
         }
-        return typeof p.key === 'string' && p.key ? { text: (typeof p.scope === 'string' && p.scope ? p.scope + ' · ' : '') + p.key, mono: true } : null;
+        return typeof p.key === 'string' && p.key ? { text: (typeof p.scope === 'string' && p.scope ? p.scope + '/' : '') + p.key, mono: true } : null;
       case 'memory_search':
         return typeof p.query === 'string' && p.query ? { text: p.query, mono: false } : null;
       case 'multi_tool_use.parallel': {

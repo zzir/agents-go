@@ -8,6 +8,7 @@ import { useApi } from '@/lib/hooks';
 import { useOwnerLabels } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import { InlineMeta } from '@/components/InlineMeta';
 import { OwnerCell, ownerLabel } from '@/features/admin/OwnerCell';
 import { AdminListPage } from '@/features/admin/AdminListPage';
 
@@ -104,7 +105,10 @@ export function WorkspacesPanel() {
       error={error}
       onRetry={reload}
       columns={columns}
-      compact={p => <>{ownerLabel(labelFor, p.owner_id)}{p.sandbox && ` · ${p.sandbox}`}</>}
+      compact={p => <InlineMeta mode="dot">
+        <bdi>{ownerLabel(labelFor, p.owner_id)}</bdi>
+        {p.sandbox && <bdi>{p.sandbox}</bdi>}
+      </InlineMeta>}
       match={(p, q) => `${p.name || ''} ${ownerLabel(labelFor, p.owner_id)} ${p.sandbox} ${p.storage_hint || ''}`.toLowerCase().includes(q)}
       empty={{ icon: FileDirectoryIcon, heading: 'No workspaces', text: 'Working trees list here as members create them.' }}
     />

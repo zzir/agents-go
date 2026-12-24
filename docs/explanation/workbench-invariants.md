@@ -732,3 +732,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      primary provider uses its classifier and delay hints. An ordinary
      invalid request fails on the first attempt. The SDK's attempt and
      streaming limits still apply (§5.135).
+126. **Keep auxiliary fields distinct in the UI.** Use spacing for fields
+     that can wrap. Reserve decorative middle dots for compact, single-line
+     pairs. Keep actions separate and show long explanations on their own
+     lines. Preserve zero values, user punctuation and wire formats (§5.140).

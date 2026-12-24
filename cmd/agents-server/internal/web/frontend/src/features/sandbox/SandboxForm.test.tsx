@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 const render = () => act(() => root.render(<SandboxPanel />));
-const save = () => act(() => host.querySelector<HTMLButtonElement>('.settings-editor-actions button:last-child')!.click());
+const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions button:last-child')!.click());
 function field(label: string) {
   return [...host.querySelectorAll('label')].find(el => el.textContent === label)?.parentElement
     ?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
@@ -84,6 +84,15 @@ describe('Sandbox settings', () => {
     expect(pairs()).toEqual([['Name', 'Type'], ['Runtime', 'User'], ['Memory limit (MB)', 'CPU limit']]);
     change('Type', 'e2b');
     expect(pairs()).toEqual([['Name', 'Type'], ['API URL', 'Sandbox domain'], ['User', 'Lease (seconds)']]);
+  });
+
+  it('keeps each limit together and reflects edits in the closed summary', () => {
+    render();
+    const group = field('CPU limit')!.closest('details')!;
+    const limits = () => Array.from(group.querySelectorAll('.settings-group-summary > *'), item => item.textContent);
+    expect(limits()).toEqual(['4 GiB', '2 CPUs', '8 MiB per read']);
+    change('CPU limit', '1');
+    expect(limits()).toEqual(['4 GiB', '1 CPU', '8 MiB per read']);
   });
 
   it('shows SSH only for SSH daemons and preserves drafts across backend changes', () => {

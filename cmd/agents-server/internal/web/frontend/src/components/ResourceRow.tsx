@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from '@primer/react';
+import { InlineMeta } from './InlineMeta';
 import './resource-row.css';
 
 interface ResourceNameProps {
@@ -34,10 +35,10 @@ export function ResourceRow({ sub, meta, connectionAction, actions, children, ..
       <div className="resource-row-main">
         <ResourceName {...name} />
         {sub && <div className="resource-row-sub">{sub}</div>}
-        {(name.status || meta) && <div className="resource-row-meta">
+        {(name.status || meta) && <InlineMeta as="div" className="resource-row-meta">
           {name.status && <div>{name.status.label}</div>}
           {meta}
-        </div>}
+        </InlineMeta>}
       </div>
       {connectionAction && <div className="resource-row-connection">{connectionAction}</div>}
       {actions && <div className="resource-row-actions">{actions}</div>}

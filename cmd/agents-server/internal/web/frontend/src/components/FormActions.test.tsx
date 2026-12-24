@@ -32,7 +32,15 @@ async function clickCancel(dirty: boolean) {
   return onCancel;
 }
 
-describe('FormActions Cancel', () => {
+describe('FormActions', () => {
+  it('puts Delete first and Save last when all actions are present', () => {
+    const el = document.createElement('div');
+    const root = createRoot(el);
+    act(() => root.render(<FormActions onDelete={vi.fn()} onCancel={vi.fn()} onSave={vi.fn()} />));
+    expect([...el.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Delete', 'Cancel', 'Save']);
+    act(() => root.unmount());
+  });
+
   it('asks before discarding an edited form, and keeps it on no', async () => {
     primer.answer = false;
     const onCancel = await clickCancel(true);

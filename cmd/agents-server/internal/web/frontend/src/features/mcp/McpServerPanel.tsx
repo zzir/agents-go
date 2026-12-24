@@ -260,7 +260,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
   return (
     <SettingsForm draft={{ ...form, read_only_tools: [...form.read_only_tools].sort() }}>
       {fields}
-      <FormActions layout="editor" saveLabel={initial ? 'Save changes' : 'Create MCP server'}
+      <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
         onSave={() => {
           let packed: Partial<McpServer>;
