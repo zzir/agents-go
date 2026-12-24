@@ -159,6 +159,7 @@ agent is running. An amber alert means it needs your approval. Hover over
 a shortened title or focus it with the keyboard to read it in full.
 Open **…** to pin, rename, fork or delete a session. On a phone, open the
 sidebar and tap **…** beside any title without switching conversations.
+Tap **Close sidebar** at the top left to return to the open conversation.
 
 Open **All sessions** to show only **Chat sessions** or **IM sessions**.
 On a phone, the button reads **All**, **Chat** or **IM**. **Search**

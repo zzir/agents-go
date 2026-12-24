@@ -130,7 +130,7 @@ it('keeps IM in the phone header even when the desktop rail was collapsed', () =
   expect(button('Collapse sidebar')).toBeNull();
 });
 
-it('traps focus only in the open drawer and restores the opener on Escape or backdrop click', () => {
+it('keeps a close action inside the modal drawer and restores the opener for every dismissal', () => {
   mount(true, true);
   const opener = button('Open sidebar');
   const pane = host.querySelector('.app-sidebar-pane')!;
@@ -138,7 +138,7 @@ it('traps focus only in the open drawer and restores the opener on Escape or bac
   expect(trap().disabled).toBe(true);
   expect(trap().returnFocusRef).toBeUndefined();
   expect(pane.hasAttribute('inert')).toBe(true);
-  for (const close of ['Escape', 'backdrop']) {
+  for (const close of ['button', 'Escape', 'backdrop']) {
     click('Open sidebar');
     expect(pane.getAttribute('aria-modal')).toBe('true');
     expect(pane.hasAttribute('inert')).toBe(false);
@@ -146,8 +146,10 @@ it('traps focus only in the open drawer and restores the opener on Escape or bac
     expect(trap().disabled).toBe(false);
     expect(trap().containerRef?.current).toBe(pane);
     expect(trap().returnFocusRef?.current).toBe(opener);
+    expect(pane.querySelector('button')).toBe(button('Close sidebar'));
     act(() => {
-      if (close === 'Escape') primer.useOnEscapePress.mock.lastCall![0](new KeyboardEvent('keydown', { key: 'Escape' }));
+      if (close === 'button') button('Close sidebar').click();
+      else if (close === 'Escape') primer.useOnEscapePress.mock.lastCall![0](new KeyboardEvent('keydown', { key: 'Escape' }));
       else host.querySelector<HTMLElement>('.sidebar-backdrop')!.click();
     });
     expect(trap().disabled).toBe(true);

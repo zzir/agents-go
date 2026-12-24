@@ -117,8 +117,8 @@ describe('SessionList', () => {
     const labels = () => Array.from(host.querySelectorAll('.sidebar-actions button[aria-label]'), el => el.getAttribute('aria-label'));
     await render({ collapseButton: <button aria-label="Collapse sidebar" /> });
     expect(labels()).toEqual(['Collapse sidebar', 'All sessions', 'Search', 'New']);
-    await render({ onOpenHub });
-    expect(labels()).toEqual(['All sessions', 'Search', 'Workflows', 'New']);
+    await render({ onOpenHub, collapseButton: <button aria-label="Close sidebar" /> });
+    expect(labels()).toEqual(['Close sidebar', 'All sessions', 'Search', 'Workflows', 'New']);
     expect(host.querySelector('.sidebar-actions.mobile-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Workflows"]')!.click());
     expect(onOpenHub).toHaveBeenCalledOnce();

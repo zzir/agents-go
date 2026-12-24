@@ -59,7 +59,8 @@
     translate: 0 -6px;
   }
 
-  /* A 320px phone has only 256px for the scope and three action targets. */
+  /* Four 44px icon targets leave 71px for the scope in a 256px drawer. */
+  .sidebar-actions { gap: 0; padding-inline: var(--base-size-4); }
   .sidebar-actions .sidebar-origin-suffix { display: none; }
   .sidebar-actions .sidebar-origin { min-width: 44px; }
   .mobile-header-actions { gap: var(--base-size-4); }

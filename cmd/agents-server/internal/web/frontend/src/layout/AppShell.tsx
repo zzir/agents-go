@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
 import { IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
-import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon } from '@primer/octicons-react';
+import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -55,11 +55,18 @@ export function AppShell({
     focusToggle.current = false;
     button.focus({ preventScroll: true });
   }, []);
-  const collapseButton = useMemo(() => narrow || rail ? undefined : (
-    <IconButton ref={toggleRef} className="sidebar-collapse" icon={SidebarCollapseIcon} variant="invisible"
-      aria-label="Collapse sidebar" aria-controls={sidebarId} aria-expanded={true} tooltipDirection="se"
-      onClick={() => { focusToggle.current = true; collapse(); }} />
-  ), [narrow, rail, toggleRef, sidebarId, collapse]);
+  const collapseButton = useMemo(() => {
+    if (rail) return;
+    // This button receives initial focus. A tooltip would cover the first row and intercept taps.
+    if (narrow) return (
+      <IconButton icon={XIcon} variant="invisible" aria-label="Close sidebar" unsafeDisableTooltip onClick={closeSidebar} />
+    );
+    return (
+      <IconButton ref={toggleRef} className="sidebar-collapse" icon={SidebarCollapseIcon} variant="invisible"
+        aria-label="Collapse sidebar" aria-controls={sidebarId} aria-expanded={true} tooltipDirection="se"
+        onClick={() => { focusToggle.current = true; collapse(); }} />
+    );
+  }, [narrow, rail, closeSidebar, toggleRef, sidebarId, collapse]);
   const hubActions = (
     <>
       <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" tooltipDirection={rail ? 'e' : 'ne'} onClick={onOpenHub} />

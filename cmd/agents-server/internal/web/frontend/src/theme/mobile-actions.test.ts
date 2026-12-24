@@ -60,11 +60,13 @@ it('reserves separate phone targets for sidebar controls and keeps the scope sho
   document.body.innerHTML = `<header class="mobile-header mobile-actions">
     ${action('IconButton')}<button class="user-menu-compact"><span class="target"></span></button>
   </header><div class="sidebar-actions mobile-actions">
+    ${action('IconButton')}
     <button class="sidebar-origin" data-size="medium" data-variant="invisible">All<span class="sidebar-origin-suffix"> sessions</span><span class="target"></span></button>
     ${action('IconButton')}${action('IconButton')}${action('IconButton')}
   </div><div class="sidebar-search mobile-actions">${action('IconButton')}</div>
   <button class="sidebar-more-button"><span class="target"></span></button>`;
   expect(style('.sidebar-origin-suffix').display).toBe('none');
+  expect(style('.sidebar-actions').gap).toBe('0px');
   for (const b of document.querySelectorAll('button')) {
     expect(getComputedStyle(b).height).toBe('32px');
     const target = getComputedStyle(b.querySelector('.target')!);
