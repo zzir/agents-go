@@ -498,12 +498,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     its closing tag escaped, followed by a fixed not-the-person line; a task's
     notification closes with the same statement. No tool the model can call
     resolves an approval. Delimiting is mitigation, not defense (decisions §5.80).
-86. **What tells a person a session needs them renders the server's status and
-    derives none.** The sidebar's bars, the page title's count, the spoken
-    line and the opt-in desktop notification all read the list's rows under
-    what `session.status` announced since (invariant 3). A notification is
-    this browser's choice, asked for on a click, shown only while the page is
-    hidden (`lib/attention.ts`, `AttentionSignals.tsx`).
+86. **Session status is independent of selection.** Row icons, the page
+    title count, spoken updates and desktop notifications use listed statuses
+    with later `session.status` events taking precedence (invariant 3).
+    Notifications require a click to opt in per browser and a hidden page
+    (`lib/attention.ts`, `AttentionSignals.tsx`, §5.142).
 87. **An approved plan is the session's `approved-plan.md`.** The approval
     that unlocks the run writes the plan into session memory under that key,
     marked `plan_approval`; a failed write is logged and the unlock stands.
@@ -732,8 +731,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      primary provider uses its classifier and delay hints. An ordinary
      invalid request fails on the first attempt. The SDK's attempt and
      streaming limits still apply (§5.135).
-125. **Mobile actions keep distinct tap targets.** At viewport widths up
-     to 767px, Inspector, Workflow and IM action buttons are 32px high.
+125. **Mobile actions keep distinct tap targets.** Up to 767px wide,
+     sidebar, Inspector, Workflow and IM action buttons are 32px high.
      Icon buttons are 32px wide. Reserve at least 44px in each direction
      for each target, including each half of a split button. Keep the IM
      source row and the detail back row at 44px plus the border (§5.139).

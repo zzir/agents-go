@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { act, Children, createRef, isValidElement, useEffect, useState, type ReactNode, type ComponentProps, type ElementType } from 'react';
+import { act, Children, cloneElement, createRef, isValidElement, useEffect, useState, type ReactElement, type ReactNode, type ComponentProps, type ElementType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import type { IMSessionSource } from '@/lib/im';
@@ -16,21 +16,16 @@ vi.mock('@primer/react', () => {
   ActionList.GroupHeading = ({ children }: { children?: ReactNode }) => <h3>{children}</h3>;
   ActionList.TrailingAction = ({ label, onClick }: { label?: string; onClick?: () => void }) =>
     <button type="button" aria-label={label} onClick={onClick} />;
-  ActionList.LinkItem = ({ as: Trigger, className, children, topic, source, onClick }: {
-    as: ElementType; className: string; children: ReactNode; topic: string; source: string; onClick: () => void;
+  ActionList.LinkItem = ({ as: Trigger, className, children, active, ...props }: {
+    as: ElementType; className: string; children: ReactNode; active: boolean;
   }) => {
     const trailing = (child: ReactNode) => isValidElement(child) && child.type === ActionList.TrailingAction;
     const content = Children.toArray(children);
-    // Primer's LinkItem creates a new wrapper component on every render.
-    // All its contents except the trailing action are remounted with it.
-    const Wrapper = () => (
-      <Trigger topic={topic} source={source} onClick={onClick}
+    return <li className={className} data-active={active || undefined}>
+      <Trigger {...props}
         onKeyPress={(e: KeyboardEvent) => { if (e.key === ' ') e.preventDefault(); }}>
         {content.filter(c => !trailing(c))}
       </Trigger>
-    );
-    return <li className={className}>
-      <Wrapper />
       {content.filter(trailing)}
     </li>;
   };
@@ -38,15 +33,17 @@ vi.mock('@primer/react', () => {
   ActionList.Divider = () => <hr />;
   const ActionMenu = ({ children, anchorRef, open }: { children?: ReactNode; anchorRef?: unknown; open?: boolean }) =>
     anchorRef ? open && createPortal(<div role="menu">{children}</div>, document.body) : <>{children}</>;
-  ActionMenu.Button = ({ children }: { children?: ReactNode }) => <button>{children}</button>;
+  ActionMenu.Button = (props: ComponentProps<'button'>) => <button {...props} />;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <>{children}</>;
   const TextInput = ({ value, ref, onChange, onKeyDown, placeholder }: ComponentProps<'input'>) =>
     <input ref={ref} value={value} onChange={onChange} onKeyDown={onKeyDown} placeholder={placeholder} />;
   TextInput.Action = () => null;
   return {
     ActionList, ActionMenu, TextInput,
-    Tooltip: ({ text, children, 'aria-label': label }: { text: string; children: ReactNode; 'aria-label': string }) =>
-      <>{children}<span role="tooltip" aria-label={label}>{text}</span></>,
+    Tooltip: ({ text, children, ref, 'aria-label': label }: {
+      text: string; children: ReactElement<ComponentProps<'button'>>; ref: ComponentProps<'button'>['ref']; 'aria-label'?: string;
+    }) => <>{cloneElement(children, { ref })}{text && <span role="tooltip" aria-label={label}>{text}</span>}</>,
+    Spinner: () => null,
     Dialog: () => null,
     FormControl: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     IconButton: ({ 'aria-label': label, onClick, ref }: ComponentProps<'button'>) =>
@@ -55,7 +52,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
+  ['AlertIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
     .map(n => [n, () => null]),
 ));
 type ListOptions = { limit?: number; q?: string; origin?: string };
@@ -90,7 +87,7 @@ const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const noop = () => {};
 
@@ -118,13 +115,14 @@ describe('SessionList', () => {
     const onOpenHub = vi.fn();
     const { host, render, unmount } = await mount();
     const labels = () => Array.from(host.querySelectorAll('.sidebar-actions button[aria-label]'), el => el.getAttribute('aria-label'));
-    expect(labels()).toEqual(['Search', 'New']);
+    expect(labels()).toEqual(['All sessions', 'Search', 'New']);
     await render({ onOpenHub });
-    expect(labels()).toEqual(['Search', 'Workflows', 'New']);
+    expect(labels()).toEqual(['All sessions', 'Search', 'Workflows', 'New']);
+    expect(host.querySelector('.sidebar-actions.mobile-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Workflows"]')!.click());
     expect(onOpenHub).toHaveBeenCalledOnce();
     await render();
-    expect(labels()).toEqual(['Search', 'New']);
+    expect(labels()).toEqual(['All sessions', 'Search', 'New']);
     unmount();
   });
 
@@ -156,20 +154,71 @@ describe('SessionList', () => {
     unmount();
   });
 
-  it('keeps titles on their own and distinguishes same-named IM sessions in the tooltip', async () => {
+  it('keeps selection independent of activity as statuses arrive', async () => {
+    rows.value = [
+      { id: 'a', name: 'Alpha', pinned: true, status: 'running' },
+      { id: 'b', name: 'Beta', pinned: false, status: 'requires_action' },
+    ];
+    const { host, render, unmount } = await mount({ activeId: 'a' });
+    const current = () => host.querySelectorAll('.session-row[data-active] > [aria-current="page"]');
+    expect(current()).toHaveLength(1);
+    expect(current()[0].querySelector('.session-running')).not.toBeNull();
+    expect(host.querySelector('.session-row:not([data-active]) .session-awaiting')).not.toBeNull();
+    await render({ statuses: { a: 'requires_action', b: 'running' } });
+    expect(current()).toHaveLength(1);
+    expect(current()[0].querySelector('.session-awaiting')).not.toBeNull();
+    expect(host.querySelector('.session-row:not([data-active]) .session-running')).not.toBeNull();
+    await render({ activeId: null });
+    expect(host.querySelector('[data-active], [aria-current]')).toBeNull();
+    unmount();
+  });
+
+  it('only shows a plain title tooltip while clipped and preserves focus on resize', async () => {
+    let measure!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    rows.value = [{ id: 'x', name: 'Long name', pinned: false }];
+    const { host, unmount } = await mount();
+    const title = host.querySelector('.session-title')!;
+    const button = host.querySelector<HTMLButtonElement>('.session-row > button')!;
+    button.focus();
+    Object.defineProperty(title, 'scrollWidth', { value: 200 });
+    Object.defineProperty(title, 'clientWidth', { value: 100, configurable: true });
+    act(measure);
+    expect(host.querySelector('[role="tooltip"]')?.textContent).toBe('Long name');
+    Object.defineProperty(title, 'clientWidth', { value: 210 });
+    act(measure);
+    expect(host.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('shows a short source only on duplicate IM titles and keeps the full tooltip', async () => {
     rows.value = [
       { id: 'a', name: 'Review', pinned: true, origin: 'im', im_source: { agent: 'Scout', place: '#team' } },
       { id: 'b', name: 'Review', pinned: false, origin: 'im', im_source: { agent: 'Scout', dm: true, place: 'Taylor' }, status: 'requires_action' },
       { id: 'c', name: 'Review', pinned: false, origin: 'chat' },
+      { id: 'd', name: 'Only one', pinned: false, origin: 'im', im_source: { agent: 'Scout', place: 'news' } },
     ];
     const onSelect = vi.fn();
     const { host, unmount } = await mount({ onSelect });
-    const [channel, dm, chat] = host.querySelectorAll('.session-row');
-    expect(channel.querySelector('button')?.textContent).toBe('Review');
+    const [channel, dm, chat, unique] = host.querySelectorAll('.session-row');
+    expect(channel.querySelector('.session-title')?.textContent).toBe('Review');
+    expect(channel.querySelector('.session-source-hint')?.textContent).toBe('#team');
+    expect(channel.querySelector('[aria-label="Actions for Review (#team)"]')).not.toBeNull();
     expect(channel.querySelector('[role="tooltip"]')?.textContent).toBe('Review\nScout · Slack · #team');
-    expect(dm.querySelector('button')?.textContent).toBe('Review — awaiting your approval');
+    expect(dm.querySelector('.session-source-hint')?.textContent).toBe('DM with Taylor');
+    expect(dm.querySelector('.sr-only')?.textContent).toBe(' — awaiting your approval');
     expect(dm.querySelector('[role="tooltip"]')?.getAttribute('aria-label')).toBe('Scout · Slack · DM with Taylor');
     expect(chat.querySelector('[role="tooltip"]')).toBeNull();
+    expect(chat.querySelector('.session-source-hint')).toBeNull();
+    expect(unique.querySelector('.session-source-hint')).toBeNull();
+    expect(unique.querySelector('[role="tooltip"]')?.textContent).toBe('Only one\nScout · Slack · #news');
     expect(host.querySelector('button button')).toBeNull();
     const trigger = dm.querySelector('button')!;
     // LinkItem normally prevents Space. Keep the native button activation
@@ -262,9 +311,7 @@ describe('SessionList', () => {
     unmount();
   });
 
-  // The running and awaiting bars are color alone; the row's text carries the
-  // words for a screen reader. Both come from the status the server derived —
-  // the list row's — with nothing of the conversation loaded.
+  // The icons have a text equivalent even before opening the conversation.
   it('says in words which sessions run and which wait for approval', async () => {
     rows.value = [
       { id: 'a', name: 'Alpha', pinned: false, status: 'running' },
@@ -273,7 +320,7 @@ describe('SessionList', () => {
       { id: 'd', name: 'Delta', pinned: false },
     ];
     const { host, unmount } = await mount();
-    const text = (name: string) => [...host.querySelectorAll('li')].find(li => li.textContent?.startsWith(name))?.textContent;
+    const text = (name: string) => [...host.querySelectorAll('.session-row > button')].find(b => b.textContent?.startsWith(name))?.textContent;
     expect(text('Alpha')).toBe('Alpha — running');
     expect(text('Beta')).toBe('Beta — awaiting your approval');
     // A failed or idle conversation carries no marker.
@@ -293,7 +340,7 @@ describe('SessionList', () => {
       { id: 'b', name: 'Beta', pinned: false, status: 'idle' },
     ];
     const { host, unmount } = await mount({ statuses: { a: 'idle', b: 'requires_action' } });
-    const text = (name: string) => [...host.querySelectorAll('li')].find(li => li.textContent?.startsWith(name))?.textContent;
+    const text = (name: string) => [...host.querySelectorAll('.session-row > button')].find(b => b.textContent?.startsWith(name))?.textContent;
     expect(text('Alpha')).toBe('Alpha');
     expect(text('Beta')).toBe('Beta — awaiting your approval');
     unmount();

@@ -3119,3 +3119,18 @@ directory is visible reopens the wrong panel after a refresh.
 them. The server API is unchanged.
 
 See [workbench invariants 61 and 127](workbench-invariants.md).
+
+### 5.142 Keep session selection and activity separate
+
+**Decision.** Reserve the sidebar's leading bar for the current session.
+Put run and approval icons beside the title, with separate space for the
+row menu. Keep that menu visible on touch screens.
+
+**Rejected.** Recoloring the leading bar for a run obscures which session
+is open. Making room for the menu on hover changes the visible part of the
+title.
+
+**Cost accepted.** Titles truncate sooner. Hovering or focusing a shortened
+title reveals it in full. Touch targets reduce the number of rows in view.
+
+See [workbench invariants 86 and 125](workbench-invariants.md).

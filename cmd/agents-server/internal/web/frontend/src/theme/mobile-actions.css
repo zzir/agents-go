@@ -3,7 +3,8 @@
    including menu anchors and dialog controls. Leave full rows and switches alone. */
 @media (max-width: 767px) {
   :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant]),
-  button.workflow-entry,
+  .mobile-header .user-menu-compact,
+  .sidebar-more-button,
   .lens-tabs button,
   .ctx-body .memory-remove {
     position: relative;
@@ -24,7 +25,7 @@
   }
 
   :is(.side-panel, .hub-view, .mobile-actions) button:is([data-component="IconButton"], [data-component="Dialog.CloseButton"]),
-  button.workflow-entry,
+  .mobile-header .user-menu-compact,
   .ctx-body .memory-remove {
     width: 32px;
     min-width: 32px;
@@ -36,7 +37,8 @@
      the button, so a tap in the margin follows the same native click path. */
   :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant])::after,
   :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] > button::before,
-  button.workflow-entry::after,
+  .mobile-header .user-menu-compact::after,
+  .sidebar-more-button::after,
   .lens-tabs button::after,
   .ctx-body .memory-remove::after {
     content: "";
@@ -50,12 +52,21 @@
   }
 
   /* Keep Primer's tooltip and its hover bridge outside the tap area. */
-  :is(.side-panel, .hub-view, .mobile-actions, .sidebar-actions) [popover][data-direction^="s"] {
+  :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="s"] {
     translate: 0 6px;
   }
-  :is(.side-panel, .hub-view, .mobile-actions, .sidebar-actions) [popover][data-direction^="n"] {
+  :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="n"] {
     translate: 0 -6px;
   }
+
+  /* A 320px phone has only 256px for the scope and three action targets. */
+  .sidebar-actions .sidebar-origin-suffix { display: none; }
+  .sidebar-actions .sidebar-origin { min-width: 44px; }
+  .mobile-header-actions { gap: var(--base-size-4); }
+  .sidebar-search { padding-bottom: var(--base-size-8); }
+  /* The input clips its contents inside the border. Leave 44px for Clear. */
+  .sidebar-search .TextInput-wrapper { min-height: calc(44px + 2 * var(--borderWidth-thin)); }
+  .sidebar-search input { font-size: 16px; }
 
   /* Stop stays at the far edge, separated from the approval controls. */
   .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: 6px; }

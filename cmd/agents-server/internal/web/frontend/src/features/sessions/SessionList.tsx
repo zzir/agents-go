@@ -1,8 +1,8 @@
 import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
-import { ActionList, ActionMenu, Dialog, FormControl, IconButton, TextInput, Tooltip, useConfirm } from '@primer/react';
-import { KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
-import { IM_DELETE, IM_FORK, imSessionSource, type IMSessionSource } from '@/lib/im';
+import { ActionList, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
+import { AlertIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { IM_DELETE, IM_FORK, imSessionSource, slackPlace, type IMSessionSource } from '@/lib/im';
 import { LoadError } from '@/components/LoadError';
 import { api } from '@/lib/api';
 import { invalidate, useApi, useDebouncedValue } from '@/lib/hooks';
@@ -27,6 +27,7 @@ interface Session {
 
 interface SessionItemProps {
   s: Session;
+  sourceHint?: string;
   activeId: string | null;
   isRunning: boolean;
   isAwaiting: boolean;
@@ -65,19 +66,31 @@ interface SessionListProps extends SessionRowsProps {
 
 // LinkItem's polymorphic trigger puts both the button and its popover inside
 // the li, alongside the kebab. Native buttons already handle Enter and Space.
-function IMSessionButton({ ref, topic, source, onKeyPress: _onKeyPress, ...props }: ComponentProps<'button'> & { topic: string; source: string }) {
-  // Tooltip reads its trigger via .current; LinkItem supplies a callback ref.
+function SessionButton({ ref, topic, source, status, onKeyPress: _onKeyPress, ...props }: ComponentProps<'button'> & { topic: string; source?: string; status: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   useImperativeHandle(ref, () => trigger.current!, []);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    if (source || status || typeof ResizeObserver === 'undefined') return;
+    const title = trigger.current?.querySelector('.session-title');
+    if (!title) return;
+    const observer = new ResizeObserver(() => setClipped(title.scrollWidth > title.clientWidth));
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, [topic, source, status]);
+
+  const label = topic + status;
+  const text = source ? label + '\n' + source : label;
+  // An empty tooltip keeps the focused button mounted as the pane resizes.
   return (
-    <Tooltip ref={trigger} className="session-source-tip" type="description" direction="e" delay="medium"
-      text={topic + '\n' + source} aria-label={source}>
+    <Tooltip ref={trigger} className="session-source-tip" type={source ? 'description' : 'label'} direction="e" delay="medium"
+      text={source || status || clipped ? text : ''} aria-label={source}>
       <button type="button" {...props} />
     </Tooltip>
   );
 }
 
-interface SessionRowProps extends Pick<SessionItemProps, 'isRunning' | 'isAwaiting' | 'onSelect'> {
+interface SessionRowProps extends Pick<SessionItemProps, 'isRunning' | 'isAwaiting' | 'onSelect' | 'sourceHint'> {
   id: string;
   name: string;
   source?: string;
@@ -87,53 +100,44 @@ interface SessionRowProps extends Pick<SessionItemProps, 'isRunning' | 'isAwaiti
   setMenuOpen: (value: boolean) => void;
 }
 
-// LinkItem recreates its trigger on render. Don't disturb the focused title
-// when other rows change, and keep the menu outside this subtree altogether.
-const SessionRow = memo(function SessionRow({ id, name, source, isActive, isRunning, isAwaiting, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
-  const active = isActive || isRunning || isAwaiting;
-  const select = () => onSelect(id);
-  const title = (
-    <>
-      {/* Awaiting approval (red) takes precedence over running (orange): a
-          paused run is still "running" live, but the red bar is the signal that
-          needs the user's attention, so the markers are mutually exclusive. */}
-      {isAwaiting && <span className="session-awaiting" hidden />}
-      {isRunning && !isAwaiting && <span className="session-running" hidden />}
-      {isActive && <span className="session-selected" hidden />}
-      {name}
-      {/* The bars are color alone; the words reach a screen reader here. */}
-      {isAwaiting && <span className="sr-only"> — awaiting your approval</span>}
-      {isRunning && !isAwaiting && <span className="sr-only"> — running</span>}
-    </>
+// Keep the focused title and its menu stable when other rows change.
+const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isActive, isRunning, isAwaiting, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
+  const status = isAwaiting ? ' — awaiting your approval' : isRunning ? ' — running' : '';
+  return (
+    <ActionList.LinkItem as={SessionButton} topic={name} source={source} status={status}
+      className="session-row" active={isActive} aria-current={isActive ? 'page' : undefined} onClick={() => onSelect(id)}>
+      <span className="session-title">{name}</span>
+      {sourceHint && <span className="session-source-hint" aria-hidden="true">{sourceHint}</span>}
+      {status && <>
+        <span className={isAwaiting ? 'session-awaiting' : 'session-running'} aria-hidden="true">
+          {isAwaiting ? <AlertIcon /> : <Spinner size="small" srText={null} />}
+        </span>
+        <span className="sr-only">{status}</span>
+      </>}
+      <ActionList.TrailingAction
+        ref={anchorRef}
+        className="session-kebab"
+        icon={KebabHorizontalIcon}
+        label={sourceHint ? `Actions for ${name} (${sourceHint})` : `Actions for ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen(!menuOpen)}
+      />
+    </ActionList.LinkItem>
   );
-  // TrailingAction is a sibling of the title button inside the li.
-  const actions = (
-    <ActionList.TrailingAction
-      ref={anchorRef}
-      className="session-kebab"
-      icon={KebabHorizontalIcon}
-      label={`Actions for ${name}`}
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      onClick={() => setMenuOpen(!menuOpen)}
-    />
-  );
-  return source
-    ? <ActionList.LinkItem as={IMSessionButton} topic={name} source={source} className="session-row" active={active} onClick={select}>{title}{actions}</ActionList.LinkItem>
-    : <ActionList.Item className="session-row" active={active} onSelect={select}>{title}{actions}</ActionList.Item>;
 });
 
-function SessionItem({ s, activeId, isRunning, isAwaiting, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
+function SessionItem({ s, sourceHint, activeId, isRunning, isAwaiting, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <SessionRow id={s.id} name={s.name} source={s.origin === 'im' && s.im_source ? imSessionSource(s.im_source) : undefined}
+      <SessionRow id={s.id} name={s.name} sourceHint={sourceHint} source={s.origin === 'im' && s.im_source ? imSessionSource(s.im_source) : undefined}
         isActive={s.id === activeId} isRunning={isRunning} isAwaiting={isAwaiting} onSelect={onSelect}
         anchorRef={anchorRef} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
         <ActionMenu.Overlay>
-          <ActionList>
+          <ActionList className="session-actions-menu">
             {s.im_kind !== 'detached' && <>
               <ActionList.Item onSelect={() => onPin(s.id, !s.pinned)}>
                 <ActionList.LeadingVisual>
@@ -181,6 +185,7 @@ function RenameDialog({ session, onClose, onRenamed }: { session: Session; onClo
   };
   return (
     <Dialog
+      className="mobile-actions"
       title="Rename session"
       onClose={onClose}
       width="medium"
@@ -200,7 +205,7 @@ function RenameDialog({ session, onClose, onRenamed }: { session: Session; onClo
   );
 }
 
-const originLabels = { all: 'All sessions', chat: 'Chat sessions', im: 'IM sessions' };
+const originLabels = { all: 'All', chat: 'Chat', im: 'IM' };
 
 export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps): ReactElement {
   const [origin, setOrigin] = useState(() => readSessionOrigin(rows.userId));
@@ -235,14 +240,16 @@ export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps
 
   return (
     <>
-      <div className="sidebar-actions">
+      <div className="sidebar-actions mobile-actions">
         <ActionMenu>
-          <ActionMenu.Button className="sidebar-origin" variant="invisible">{originLabels[origin]}</ActionMenu.Button>
+          <ActionMenu.Button className="sidebar-origin" variant="invisible" aria-label={originLabels[origin] + ' sessions'}>
+            {originLabels[origin]}<span className="sidebar-origin-suffix"> sessions</span>
+          </ActionMenu.Button>
           <ActionMenu.Overlay align="start">
-            <ActionList selectionVariant="single">
+            <ActionList className="session-actions-menu" selectionVariant="single">
               {(['all', 'chat', 'im'] as const).map(value => (
                 <ActionList.Item key={value} selected={origin === value} onSelect={() => chooseOrigin(value)}>
-                  {originLabels[value]}
+                  {originLabels[value]} sessions
                 </ActionList.Item>
               ))}
             </ActionList>
@@ -250,11 +257,11 @@ export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps
         </ActionMenu>
         <IconButton ref={searchButton} icon={SearchIcon} variant="invisible" aria-label="Search"
           aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)} />
-        {onOpenHub && <IconButton className="workflow-entry" icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={onOpenHub} />}
+        {onOpenHub && <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={onOpenHub} />}
         <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNew} />
       </div>
       {searchOpen && (
-        <div className="sidebar-search">
+        <div className="sidebar-search mobile-actions">
           <TextInput
             ref={searchRef}
             block
@@ -312,6 +319,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
     const row = sessions?.find(s => s.id === id);
     const name = row?.name || id.slice(0, 8);
     const ok = await confirmDialog({
+      className: 'mobile-actions',
       title: `Delete “${name}”?`,
       content: row?.im_kind === 'thread' ? IM_DELETE : 'The session is removed with its messages, traces and tasks. This cannot be undone.',
       confirmButtonContent: 'Delete',
@@ -333,7 +341,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   const handleFork = async (id: string) => {
     const row = sessions?.find(s => s.id === id);
     if (!row || row.im_kind === 'detached') return;
-    if (row.origin === 'im' && !await confirmDialog(IM_FORK)) return;
+    if (row.origin === 'im' && !await confirmDialog({ ...IM_FORK, className: 'mobile-actions' })) return;
     try {
       const forked = await api.sessions.fork(id) as Session;
       onSelect(forked.id, 'chat');
@@ -367,15 +375,19 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   const visible = filtering ? filterSessionsByName(sessions || [], query) : sessions || [];
   const pinned = visible.filter(s => s.pinned);
   const recents = visible.filter(s => !s.pinned);
+  const names = new Map<string, number>();
+  for (const { name } of visible) names.set(name, (names.get(name) ?? 0) + 1);
   const pending = filtering || loading;
   const emptyText = query ? 'No matching sessions' : origin === 'im' ? 'No IM sessions yet' : 'No sessions yet';
 
   const renderItem = (s: Session) => {
     const status = statuses?.[s.id] ?? s.status;
+    const source = s.origin === 'im' && (names.get(s.name) ?? 0) > 1 ? s.im_source : undefined;
     return (
       <SessionItem
         key={s.id}
         s={s}
+        sourceHint={source && (slackPlace({ name: source.place, dm: source.dm }) || source.agent || 'Slack')}
         activeId={activeId}
         isRunning={status === 'running'}
         isAwaiting={status === 'requires_action'}

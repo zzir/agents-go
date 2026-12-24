@@ -56,7 +56,7 @@ export function AppShell({
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
       {narrow && (
-        <header className="mobile-header">
+        <header className="mobile-header mobile-actions">
           <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">

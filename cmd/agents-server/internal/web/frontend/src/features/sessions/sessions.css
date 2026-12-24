@@ -1,71 +1,69 @@
-/* Row-state anchoring — READ THIS BEFORE CHANGING A SELECTOR BELOW.
-
-   Every selector that reacts to a single session row's state (selected /
-   running / awaiting / hover / focus) is anchored to `.session-row`, the class
-   we put on each ActionList.Item's <li> (see SessionList.tsx). Never anchor
-   these on a bare `li`.
-
-   Why: when pinned sessions exist the list is split into ActionList.Groups, so
-   every row's <li data-component="ActionList.Item"> is nested inside a wrapper
-   <li data-component="ActionList.Group">. `:has()` matches ANY descendant, so a
-   bare `li:has(.session-selected)` also matches that Group wrapper — and its
-   descendant `.session-kebab`s are the WHOLE group's kebabs, lighting every one
-   of them up when a single row is selected. `.session-row` lives only on the
-   row itself, so `:has()` cannot leak up to the group. */
-
-/* The kebab is an ActionList.TrailingAction — a sibling of the row's button
-   inside the flex li (valid HTML, unlike nesting a button in TrailingVisual).
-   Collapse it by default so the session name uses the full row width; reveal
-   on hover, keyboard focus, or the selected row (marker span via :has()). */
+/* Reserve the action column even when the button is hidden. Scope the
+   visibility rule to one row, never the parent Pinned or Recents group. */
 .sidebar-scroll .session-kebab {
-  width: 0;
-  opacity: 0;
+  flex: 0 0 32px;
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .sidebar-scroll .session-row:not([data-active], :hover, :focus-within) .session-kebab:not(:has([aria-expanded="true"])) {
+    opacity: 0;
+  }
+}
+
+.session-row > button { min-width: 0; }
+.session-row [data-component="ActionList.Item.Label"] {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+.session-title,
+.session-source-hint {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sidebar-scroll .session-row:hover .session-kebab,
-.sidebar-scroll .session-row:focus-within .session-kebab,
-.sidebar-scroll .session-row .session-kebab:has([aria-expanded="true"]),
-.sidebar-scroll .session-row:has(.session-selected) .session-kebab {
-  width: auto;
-  opacity: 1;
-  overflow: visible;
+.session-source-hint {
+  flex: none;
+  max-width: 35%;
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
 }
+.session-running,
+.session-awaiting {
+  display: flex;
+  flex: none;
+  margin-inline-start: auto;
+}
+.session-running { color: var(--fgColor-accent); }
+.session-awaiting { color: var(--fgColor-attention); }
 
-/* Running state — orange indicator bar (li::after), always visible while running.
-   Primer's ActionList active indicator is a 4px ::after bar controlled by
-   data-active on the li. We set active={isActive || isRunning} in React so
-   Primer renders the bar, then override its color here.
-   States:
-     selected + running  → orange bar + Primer active background (default)
-     running only        → orange bar + transparent background
-     running + hover     → orange bar + muted background
-     selected only       → blue bar + Primer active background (untouched)  */
-.sidebar-scroll .session-row:has(.session-running)::after {
-  background-color: var(--bgColor-severe-emphasis) !important;
-}
-.sidebar-scroll .session-row:has(.session-running):not(:has(.session-selected)) {
-  background: transparent !important;
-}
-.sidebar-scroll .session-row:has(.session-running):not(:has(.session-selected)):hover,
-.sidebar-scroll .session-row:has(.session-running):not(:has(.session-selected)):focus-within,
-.sidebar-scroll .session-row:has(.session-running):not(:has(.session-selected)):active {
-  background: var(--bgColor-muted) !important;
-}
-
-/* Awaiting approval — red indicator bar. Same ::after mechanism as running,
-   but Primer's danger color, because a paused run needs the user's attention.
-   The marker is mutually exclusive with .session-running (set in React), so
-   the red bar always wins over the orange one for a paused run. */
-.sidebar-scroll .session-row:has(.session-awaiting)::after {
-  background-color: var(--bgColor-danger-emphasis) !important;
-}
-.sidebar-scroll .session-row:has(.session-awaiting):not(:has(.session-selected)) {
-  background: transparent !important;
-}
-.sidebar-scroll .session-row:has(.session-awaiting):not(:has(.session-selected)):hover,
-.sidebar-scroll .session-row:has(.session-awaiting):not(:has(.session-selected)):focus-within,
-.sidebar-scroll .session-row:has(.session-awaiting):not(:has(.session-selected)):active {
-  background: var(--bgColor-muted) !important;
+@media (max-width: 767px), (pointer: coarse) {
+  .session-actions-menu {
+    --control-medium-paddingBlock: var(--base-size-12);
+  }
+  .session-row > button {
+    min-height: 44px;
+    align-content: center;
+  }
+  .sidebar-scroll .session-kebab {
+    flex-basis: 44px;
+    display: grid;
+    place-items: center;
+    position: relative;
+  }
+  .session-kebab button {
+    position: static;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--borderRadius-medium);
+  }
+  /* Fill the reserved column without overlapping the title's tap target. */
+  .session-kebab button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
 }
 
 /* Empty state — muted centered hint inside the sidebar */
@@ -74,27 +72,6 @@
   text-align: center;
   color: var(--fgColor-muted);
   font-size: var(--base-text-size-xs);
-}
-
-/* Session name: single line, fade at trailing edge */
-.sidebar-scroll [data-component="ActionList.Item.Label"] {
-  overflow: hidden;
-  white-space: nowrap;
-  mask-image: linear-gradient(to right, black 90%, transparent);
-  -webkit-mask-image: linear-gradient(to right, black 90%, transparent);
-}
-
-/* When kebab is visible the grid cell is already narrower — drop the fade */
-.sidebar-scroll .session-row:hover [data-component="ActionList.Item.Label"],
-.sidebar-scroll .session-row:has(.session-kebab [aria-expanded="true"]) [data-component="ActionList.Item.Label"],
-.sidebar-scroll .session-row:has(.session-selected) [data-component="ActionList.Item.Label"],
-.sidebar-scroll .session-row:focus-within [data-component="ActionList.Item.Label"] {
-  mask-image: none;
-  -webkit-mask-image: none;
-}
-
-.sidebar-scroll .session-row:has(.session-selected) [data-component="ActionList.Item.Label"] {
-  font-weight: var(--base-text-weight-normal);
 }
 
 /* SessionPicker (the Conversation SelectPanel in forms) */

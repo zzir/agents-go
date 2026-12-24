@@ -72,17 +72,8 @@ Choose **New** in the sidebar to open an empty composer. Pick the agent
 at the bottom left. Open the picker to read a shortened name in full.
 Use **+** beside it to add [images](../howto/attachments.md) or choose a
 workspace when available. Type a message and press Enter or select **Send**
-on the right. The first message creates the session in the sidebar, where
-the `…` menu pins, renames, forks or deletes it.
-
-Open **All sessions** above the list to show only **Chat sessions** or
-**IM sessions**. Search matches titles and first messages within that choice,
-including pinned conversations. If only pinned sessions match, the list omits
-**Recents**. Press Escape to close search. For IM you can also search by
-assistant, channel or DM partner. Switching lists leaves the open conversation
-and any running work alone. This browser remembers each user's choice.
-**New** switches an IM-only list to Chat. Opening a thread from IM management
-switches a Chat-only list to IM.
+on the right. The first message creates the session in the
+[sidebar](#find-a-conversation).
 
 The transcript shows what the agent is doing while it works. Expand a
 step count to review tool calls and handoffs. A tool error can appear here
@@ -97,11 +88,6 @@ sessions and all attempts share the same files.
 If a run fails, use **Retry** beside the summary when available. It starts
 another attempt. Expand **Error details** to read the original message
 and choose **View trace** if the run was recorded.
-
-Drag the desktop sidebar's edge inward past its minimum to fold it into an
-icon rail. **Search** and **New** stay at the top. At the bottom you'll find
-**Workflows**, **IM** (admins only) and your account menu, in that order.
-Drag the edge back out or click the rail's expand icon to restore the list.
 
 Try the three Inspector buttons in the session header.
 
@@ -166,6 +152,31 @@ until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.
 
+## Find a conversation
+
+The blue bar marks the open session. A ring beside a title means the
+agent is running. An amber alert means it needs your approval. Hover over
+a shortened title or focus it with the keyboard to read it in full.
+Open **…** to pin, rename, fork or delete a session. On a phone, open the
+sidebar and tap **…** beside any title without switching conversations.
+
+Open **All sessions** to show only **Chat sessions** or **IM sessions**.
+On a phone, the button reads **All**, **Chat** or **IM**. **Search**
+matches titles and first messages within that choice. For IM you can also
+search by [assistant, channel or DM partner](../howto/workbench-im-slack.md#manage-conversations-and-delivery).
+Pinned matches appear first. If only pinned sessions match, the list omits
+**Recents**. Press Escape to close search.
+
+Switching lists leaves the open conversation and any running work alone.
+This browser remembers each user's choice. **New** switches an IM-only
+list to Chat. Opening a thread from IM management switches a Chat-only
+list to IM.
+
+Drag the desktop sidebar's edge inward past its minimum to fold it into an
+icon rail. **Search** and **New** stay at the top. At the bottom you'll find
+**Workflows**, **IM** (admins only) and your account menu, in that order.
+Drag the edge back out or click the rail's expand icon to restore the list.
+
 ## Replay a model call
 
 Open **Replay generation** from a trace to see the recorded request beside
@@ -218,10 +229,11 @@ only the tools listed using **Require approval for specific tools** pause. With 
 `y` approves this call and `n` opens the reason box; a turn waiting on a
 decision keeps its steps open and offers no fork or regenerate. Sending a
 new message skips the pending call. The reminder above the draft stays
-visible while you type. A session waiting on you is marked in the
-sidebar of every tab and counted in the page title; the account menu's
-**Desktop notifications** adds one while the page is in the background. The top
-bar's workspace menu opens a **terminal** into the same container, sets the
+visible while you type. Each tab counts sessions awaiting approval in its
+page title. Turn on **Desktop notifications** in the account menu to get
+an alert while the page is in the background.
+
+The top bar's workspace menu opens a **terminal** into the same container, sets the
 workspace's **Environment…** (the variables its container is created with;
 write-only, like every credential), exports the working tree as a tar, shows
 the **Public URL…** of a sandbox whose ports are public (an E2B-compatible
