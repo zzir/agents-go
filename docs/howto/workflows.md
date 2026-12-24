@@ -181,17 +181,32 @@ trigger with it.
   The first page updates as work progresses. Use **Refresh runs** to
   refresh an older page.
   Click the workflow name to open its session with the execution in the
-  Inspector. You can also open the link in a new browser tab.
-- In a session, the top bar's **Tasks** lens lists that session's
-  background work; an execution opens to its steps — the launch log with how
-  each step's run ended ([invariant 31](../explanation/workbench-invariants.md)),
-  the brief, and the child session's transcript. A step waiting on
-  `pause_before` is an approval card there and in the session.
-- A failed execution can be retried (**Retry** on the row, `task_retry` from
-  the model, `POST /tasks/:id/retry`) from the step it stopped at, on the
-  same session; completed and cancelled ones cannot
-  ([the wire surface](../reference/protocol.md#workflows--apiv1workflows)).
-  **Stop** cancels the current step's run and ends the execution.
+  Inspector. You can also open the link in a new browser tab or
+  [bookmark the execution](../tutorial/workbench.md#bookmark-a-view).
+- Open **Tasks** in the session header and select an execution. **Steps**
+  shows the launch log, outcomes, any recorded failure or cancellation
+  reason and the brief ([invariant 31](../explanation/workbench-invariants.md)).
+  In a narrow panel the verdict, duration and token counts appear below
+  each step. Use **Transcript** and **Trace** to inspect the child session.
+  With a tab focused, use the arrow keys to switch views.
+- A step waiting on `pause_before` offers approval in the session and in
+  **Tasks**. Choose **Reject with reason…** from the menu next to **Reject**
+  to record a reason. Press Escape to cancel the entry.
+- The square stop icon ends the execution and cancels the current step.
+  On a failed workflow, **Dismiss workflow notification** (×) hides the
+  notification above the composer. The execution stays in **Tasks**.
+- Select **Error details** on the failed row to read the reason without
+  starting another attempt. In **Steps**, short errors appear inline.
+  Select **Error details** to expand a longer diagnostic.
+- To resume at the failed step in the same session, use the circular arrows
+  (**Retry task**) on the row, **Retry** in the detail view or **Retry from
+  here** above the composer. The model can use `task_retry`. The API offers
+  [`POST /tasks/:id/retry`](../reference/protocol.md#workflows--apiv1workflows).
+  Completed and cancelled executions cannot resume.
+- To start over in a regular workbench session, open a finished workflow
+  in **Tasks** and choose **… → Run again**. Confirm to start a new execution
+  with the same brief. Earlier steps can write files, run commands or send
+  messages again. IM sessions omit this action.
 - An agent's **Enable retry** setting applies to individual model requests.
   A rate limit, server error or interrupted stream before output can trigger
   another attempt. A normal HTTP 400 ends the attempt immediately. Correct

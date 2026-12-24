@@ -108,6 +108,7 @@ describe('ChatTopBar', () => {
     const host = render();
     const labels = [...host.querySelectorAll('button[aria-label]')].map(b => b.getAttribute('aria-label'));
     expect(labels).toEqual(['Actions for ws', 'Tasks', 'Traces', 'Context']);
+    expect([...host.querySelectorAll('.mobile-actions button')].map(b => b.getAttribute('aria-label'))).toEqual(['Tasks', 'Traces', 'Context']);
   });
 
   it('disables the terminal item when no sandbox can serve one', () => {

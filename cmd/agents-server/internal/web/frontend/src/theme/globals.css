@@ -386,13 +386,28 @@ a:hover {
 
 .side-panel {
     position: relative;
+    container: inspector / size;
     flex-shrink: 0;
     height: 100%;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--borderColor-default);
     background: var(--bgColor-default);
     overflow: hidden;
+}
+.side-panel:not(.side-panel-overlay)::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--borderWidth-thin);
+    background: var(--borderColor-default);
+    z-index: 2;
+    pointer-events: none;
+}
+.side-panel-overlay {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    z-index: var(--zIndex-panel);
 }
 
 /* Right side-panel drag handle — positioning only; visuals come from .pane-resize-handle */
@@ -428,10 +443,11 @@ a:hover {
     font-weight: var(--base-text-weight-semibold);
     color: var(--fgColor-default);
 }
-/* A title that is a message excerpt (the run lens) stays one line and gives
-   way before the icon and count; the whole of it is in the tooltip. */
 .side-panel-title > * { flex-shrink: 0; }
+.side-panel-title-text:focus { outline: none; }
 .side-panel-title-text {
+    font: inherit;
+    margin: 0;
     flex-shrink: 1;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -444,7 +460,9 @@ a:hover {
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--panel-inset);
+    padding-bottom: max(var(--panel-inset), env(safe-area-inset-bottom));
 }
+.side-panel-body .load-error { margin-bottom: var(--panel-inset); }
 
 /* Keep the detail header and optional tabs together while scrolling.
    Only the ID row spans the panel. Tabs and content keep the body inset. */
@@ -454,7 +472,7 @@ a:hover {
 .lens-chrome {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 1; /* Stay below the docked panel divider and resize handle. */
     background: var(--bgColor-default);
     padding-bottom: var(--panel-inset);
 }
@@ -465,26 +483,41 @@ a:hover {
     gap: var(--base-size-8);
     min-width: 0;
     margin-inline: calc(-1 * var(--panel-inset));
-    padding: var(--base-size-6) var(--panel-inset); /* Match the IM subtitle. */
+    height: var(--detail-bar-height);
+    padding-inline: var(--panel-inset);
     background: var(--bgColor-muted);
     border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
     font-size: var(--base-text-size-xs);
     color: var(--fgColor-muted);
 }
-/* The id gives way first (the whole of it is in the tooltip), then the
-   activity; marks, figures and buttons stay whole. */
+/* Select the ID to read it and the activity in full. */
 .lens-head > * { flex-shrink: 0; }
 .lens-head-id {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     font-family: var(--fontStack-monospace);
-    flex-shrink: 100;
-    min-width: 24px;
+    flex-shrink: 1;
+    min-width: var(--base-size-40);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.lens-head-id:hover, .lens-head-id[aria-expanded=true] { color: var(--fgColor-accent); text-decoration: underline; }
+.lens-identity {
+    padding: var(--base-size-8);
+    font-size: var(--base-text-size-xs);
+    overflow-wrap: anywhere;
+    max-height: 20dvh;
+    overflow: auto;
+}
 .lens-head-activity {
     font-family: var(--fontStack-monospace);
-    flex-shrink: 1;
+    flex-shrink: 2;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -496,18 +529,37 @@ a:hover {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-.lens-actions {
-    display: inline-flex;
+.lens-actions, .lens-extra-actions, .lens-extra-tags {
+    display: flex;
     align-items: center;
     gap: var(--base-size-4);
 }
+.lens-extra-actions, .lens-extra-tags {
+    flex-wrap: wrap;
+    margin-top: var(--panel-inset);
+    font-size: var(--base-text-size-xs);
+}
+.lens-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--base-size-8);
+}
+.lens-extra-actions {
+    flex: 1 0 auto;
+    max-width: 100%;
+    justify-content: flex-end;
+}
+.lens-extra-actions:has(.reject-reason) { flex-basis: 100%; }
 
 .lens-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--base-size-4);
     margin-top: var(--base-size-8);
 }
 .lens-tabs button {
+    min-height: var(--control-small-size, 28px);
     border: none;
     background: none;
     cursor: pointer;
@@ -516,22 +568,36 @@ a:hover {
     padding: var(--base-size-2) var(--base-size-8);
     border-radius: var(--borderRadius-medium);
 }
-.lens-tabs button.active {
+.lens-tabs button:hover { background: var(--bgColor-muted); color: var(--fgColor-default); }
+.lens-tabs button[aria-selected=true] {
     color: var(--fgColor-default);
     background: var(--bgColor-muted);
     font-weight: var(--base-text-weight-medium);
 }
+.lens-tabs button:focus-visible, .lens-head-id:focus-visible {
+    outline: 2px solid var(--focus-outlineColor);
+    outline-offset: -2px;
+}
+@container inspector (width < 360px) {
+    .lens-head, .lens-tabs { gap: var(--base-size-4); }
+    .lens-tabs button { padding-inline: var(--base-size-6); }
+}
+/* A tall header must not obscure the body on short screens. */
+.lens-chrome:has(.reject-reason) { position: static; }
+@container inspector (height < 420px) {
+    .lens-chrome { position: static; }
+}
 
 @media (max-width: 767px) {
+    :root { --detail-bar-height: calc(44px + var(--borderWidth-thin)); }
     .side-panel {
         position: fixed;
         inset: var(--topbar-height) 0 0;
-        width: 100%;
+        height: auto;
         z-index: var(--zIndex-panel);
     }
-    .lens-head {
-        padding-block: var(--base-size-8);
-    }
+    .side-panel-header { padding-inline: var(--base-size-12) var(--base-size-4); }
+    .lens-head-id { min-height: 44px; }
 }
 
 @media (max-width: 767px) {

@@ -1954,13 +1954,11 @@ Rules: invariant 93.
 Decided 2026-10-22.
 
 **Decision.** Every lens keeps the panel header as the lens: icon, name, the
-list's count. A detail lens adds `LensHead` under it: one row with identity
-on the left (back, status dot, kind mark, id, tags, activity) and figures and
-buttons on the right (a task's duration and decisions, a run's jump); a tab
-row comes second. The item's label is not repeated: the list row and the
-transcript show it. Neither the run lens nor the waterfall carries a token
-figure: what a trace cost is read where it was opened from — the Traces row,
-the task's card. One live mark everywhere: the 8px status dot, leading.
+list's count. A detail lens adds `LensHead` below it. Identity, activity
+and a live dot lead the row. A task's duration or a run's outcome sits
+beside its actions. Tabs follow. The list row and transcript show the
+item's label. Read the exchange's token total on the Traces row and the
+individual model call's input and output counts in the waterfall.
 
 **Rejected.** The item's label as the panel title with back in the header,
 and a breadcrumb (`Tasks / label`) in the header — both change the header per
@@ -1970,7 +1968,8 @@ meta line (this decision's first cut) — a row of chrome for the same label.
 **Cost accepted.** On a narrow panel the head's id and activity give way to
 its buttons; the whole id stays in the tooltip.
 
-Rules: invariant 94.
+See [invariant 94](workbench-invariants.md) and §5.138 for the current
+placement of grouped actions and expanded IDs.
 
 ### 5.93 A tool loop is judged by progress, and closes out before it fails
 
@@ -3039,6 +3038,36 @@ actions and request state. Draft comparisons must account for optional
 values the server omits.
 
 See [workbench invariants 41, 51 and 66](workbench-invariants.md).
+
+### 5.138 Keep the Inspector usable beside the conversation
+
+**Decision.** Reserve 360px for chat beside a docked Inspector. Limit the
+displayed width to the space left after the sidebar, preserving the saved
+preference. Use an overlay when a 280px Inspector cannot fit or on mobile.
+Use dividers between tasks and exchanges. Align task titles across kinds
+and keep exchange counts ahead of status messages. Show a short error
+on hover or focus and let the same control reveal the original for copying.
+Keep task retries separate from opening a failure.
+
+At 360px of Inspector width, span names, bars and durations share a row.
+Narrower panels put the bar below the name. At 640px the time axis gets
+more space and workflow steps switch to columns. Expanding a span shows
+its full label and figures without shifting the time axis.
+
+The desktop IM source row and detail back row share a 40px height plus
+one border pixel. Grouped actions, status messages and rejection reasons
+use the space below. Selecting an ID reveals its full value and activity.
+Keep the list position and focus for the return from detail.
+
+**Rejected.** Viewport breakpoints alone miss sidebar resizing. Saving a
+temporary width discards the user's choice. A second line for every bar
+at the default width makes nearby calls harder to compare. A hover-only
+error hides details on touch screens.
+
+**Cost accepted.** The overlay covers chat until dismissed. Expanded
+controls take vertical space in exchange for readable steps and actions.
+
+See [workbench invariants 22, 79 and 94](workbench-invariants.md).
 
 ### 5.139 Separate button size from the mobile tap target
 

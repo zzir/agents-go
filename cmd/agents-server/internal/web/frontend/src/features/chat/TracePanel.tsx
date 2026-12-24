@@ -1,24 +1,29 @@
 import './trace.css';
 import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { CounterLabel, IconButton, Label, Link } from '@primer/react';
+import { IconButton, Tooltip } from '@primer/react';
 import {
+  AlertIcon, CircleSlashIcon, ClockIcon, XCircleFillIcon, XCircleIcon,
   PulseIcon, ToolsIcon, ArrowSwitchIcon, DiamondIcon,
   DependabotIcon, CpuIcon, ShieldCheckIcon,
-  CommentIcon, PlugIcon, TerminalIcon, SyncIcon,
+  CommentIcon, PlayIcon, PlugIcon, TerminalIcon, SyncIcon,
 } from '@primer/octicons-react';
 import type { Icon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LensHead } from '@/layout/LensHead';
 import { statusDot } from '@/lib/status';
+import { Disclosure } from '@/components/Disclosure';
+import { InlineMeta } from '@/components/InlineMeta';
 import { Loading } from '@/components/Loading';
+import { LoadError } from '@/components/LoadError';
 import { activates } from '@/lib/activation';
 import { useChatActions, useChatSession } from '@/features/chat/ChatSessionContext';
+import { errorSummary } from './errorSummary';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
-import { PayloadItem, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
+import { PayloadItem, TraceMetrics, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
 import { fmtDuration } from '@/lib/background';
 import type { AttachmentMeta } from '@/lib/attachments';
 import type { IMRun } from '@/lib/im';
-import type { IMTraceLabel } from '@/lib/imMessages';
+import { messageTime, messageTimestamp, type IMTraceLabel } from '@/lib/imMessages';
 import type { TraceMarker } from '@/lib/queuedInputs';
 
 export interface TraceEventData {
@@ -107,31 +112,45 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
   const promptVersion = prompt ? String(prompt.version ?? prompt.Version ?? '') : '';
   const partial = typeof data.partial_text === 'string' ? data.partial_text : '';
   const str = (k: string) => (typeof data[k] === 'string' ? data[k] as string : '');
-  const num = (k: string) => (typeof data[k] === 'number' ? data[k] as number : null);
   // The model that answered when it is not the one asked for: an alias
   // resolved, or a fallback taken.
   const model = str('model'), used = str('model_used'), status = str('status');
-  const meta = [
-    used && used !== model ? (model ? model + ' → ' + used : used) : model || null,
-    num('time_to_first_token_ms') !== null ? 'ttft ' + num('time_to_first_token_ms') + 'ms' : null,
-    num('cached_tokens') !== null ? 'cached ' + num('cached_tokens') : null,
-    num('cache_write_tokens') !== null ? 'cache write ' + num('cache_write_tokens') : null,
-    num('reasoning_tokens') !== null ? 'reasoning ' + num('reasoning_tokens') : null,
-    status && status !== 'completed' ? status + (str('incomplete_reason') ? ' (' + str('incomplete_reason') + ')' : '') : null,
-    num('fallback_index') !== null ? 'fallback #' + num('fallback_index') : null,
-    str('request_id') ? 'req: ' + str('request_id') : null,
-    str('previous_response_id') ? 'prev: ' + str('previous_response_id') : null,
-    str('conversation_id') ? 'conv: ' + str('conversation_id') : null,
-  ].filter(Boolean).join(' · ');
+  const modelLabel = model && used && model !== used ? model + ' → ' + used : used || model;
+  const reason = str('incomplete_reason');
+  const ids = [
+    ['Request ID', str('request_id')],
+    ['Previous response ID', str('previous_response_id')],
+    ['Conversation ID', str('conversation_id')],
+  ].filter(([, value]) => value);
 
   return (
     <div className="trace-payload" style={{ marginLeft: indent }}>
       <div className="trace-payload-meta">
-        <span className="trace-payload-meta-text" title={meta}>{meta}</span>
-        <Link as="button" onClick={() => setReplayOpen(true)} style={{ flexShrink: 0, fontSize: 'var(--base-text-size-xs)' }}>
-          Replay
-        </Link>
+        <InlineMeta className="trace-payload-heading">
+          {modelLabel && <strong>{modelLabel}</strong>}
+          {status && status !== 'completed' && (
+            <span className="trace-outcome-attention">{status}{reason && ' (' + reason + ')'}</span>
+          )}
+          {typeof data.fallback_index === 'number' && <span>Fallback #{data.fallback_index}</span>}
+        </InlineMeta>
+        <IconButton icon={PlayIcon} variant="invisible" size="small" aria-label="Replay generation"
+          aria-haspopup="dialog" tooltipDirection="sw" onClick={() => setReplayOpen(true)} />
       </div>
+      <TraceMetrics values={[
+        ['TTFT', data.time_to_first_token_ms, 'ms'],
+        ['Cached', data.cached_tokens],
+        ['Cache write', data.cache_write_tokens],
+        ['Reasoning', data.reasoning_tokens],
+      ]} />
+      {ids.length > 0 && (
+        <Disclosure variant="plain" className="trace-identifiers" label={`Identifiers (${ids.length})`}>
+          <dl>
+            {ids.map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>
+            ))}
+          </dl>
+        </Disclosure>
+      )}
       {replayOpen && <ReplayDialog data={data} attachments={attachments} onClose={() => setReplayOpen(false)} />}
       {/* One shared grid for both sections so the tag column width (and thus
           the preview start) is identical across Request and Response. */}
@@ -160,11 +179,11 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
           <PayloadItem tag="output_schema" text={String(outputSchema.name || 'schema')} full={JSON.stringify(outputSchema, null, 2)} />
         )}
         {input.map((item, i) => <PayloadItem key={'in-' + i} {...payloadEntry(item, attachments)} />)}
-        {typeof data.input === 'string' && <div className="trace-payload-preview">{String(data.input)}</div>}
+        {typeof data.input === 'string' && <PayloadItem tag="input" text={data.input} full={data.input} />}
         <div className="trace-section-label">Response</div>
         {output.map((item, i) => <PayloadItem key={'out-' + i} {...payloadEntry(item)} />)}
         {partial && <PayloadItem tag="partial" text={partial} full={partial} />}
-        {typeof data.output === 'string' && <div className="trace-payload-preview">{String(data.output)}</div>}
+        {typeof data.output === 'string' && <PayloadItem tag="output" text={data.output} full={data.output} />}
       </div>
     </div>
   );
@@ -259,8 +278,24 @@ function tickStep(total: number): number {
   return TICK_STEPS.find(step => total / step <= 6) ?? TICK_STEPS[TICK_STEPS.length - 1];
 }
 
-// spanHasDetails reports whether a span row can expand: any data at all (the
-// server strips content-free data), a payload left out of the listing, or an error.
+// A span without a payload can still have a long name. Only make it
+// interactive when opening the row would actually reveal more text.
+function useClippedLabel(measure: boolean, name: string) {
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const label = labelRef.current;
+    if (!measure || !label || typeof ResizeObserver === 'undefined') return;
+    const title = label.querySelector<HTMLElement>('.trace-span-name')!;
+    const observer = new ResizeObserver(() => {
+      setClipped(title.scrollWidth > title.clientWidth || label.scrollHeight > label.clientHeight);
+    });
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [measure, name]);
+  return { labelRef, clipped };
+}
+
 function spanHasDetails(s: TraceEventData): boolean {
   return !!s.error || !!s.payloadOmitted || !!(s.data && Object.keys(s.data).length > 0);
 }
@@ -275,10 +310,11 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
     setOpen(true);
     rowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focused]);
-  // The payload fetch of an opened row: pending, done, or failed (a live span
-  // has no stored row yet). Reset on close so reopening asks again; never twice
-  // while open.
-  const [payload, setPayload] = useState<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  // Load once per opening unless the user requests a retry.
+  const [payload, setPayload] = useState<'idle' | 'loading' | 'loaded' | { error: string }>('idle');
+  // Cap visual indentation while preserving arbitrarily deep span trees.
+  const level = Math.min(depth, 3);
+  const indent = 14 + level * 12;
   const s = node.span;
   const failed = !!s.error;
   const running = !s.ended_at;
@@ -292,18 +328,22 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
   const folded = node.children.filter(transport);
   const shown = open ? node.children : node.children.filter(c => !transport(c));
   const hasData = spanHasDetails(s) || folded.length > 0;
+  const { labelRef, clipped } = useClippedLabel(!hasData && !open, s.name);
+  const expandable = hasData || clipped;
 
   const spanId = s.span_id;
   const omitted = !!s.payloadOmitted;
   useEffect(() => {
     if (!open || !omitted || !loadSpan || !spanId || payload !== 'idle') return;
     setPayload('loading');
-    loadSpan(spanId).then(() => setPayload('loaded'), () => setPayload('failed'));
+    loadSpan(spanId).then(() => setPayload('loaded'), e => setPayload({ error: e?.message || 'request failed' }));
   }, [open, omitted, spanId, loadSpan, payload]);
   const toggle = () => { setOpen(o => !o); setPayload('idle'); };
 
   const d = s.data || {};
   const num = (k: string) => (typeof d[k] === 'number' ? d[k] as number : null);
+  const input = num('input_tokens'), output = num('output_tokens');
+  const cached = num('cached_tokens') ?? 0;
   const str = (k: string) => (typeof d[k] === 'string' ? d[k] as string : '');
   // A guardrail span's verdicts: the names it consulted, and the one that ruled.
   const verdicts = s.type === 'guardrail' ? payloadItems(d.guardrails) : [];
@@ -321,76 +361,85 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
       })
     : [];
 
-  return (
-    <>
-      <div
-        ref={rowRef}
-        className={'trace-span' + (hasData ? ' trace-span-clickable' : '') + (focused ? ' trace-span-focus' : '')}
-        style={{ '--d': depth } as CSSProperties}
-        role={hasData ? 'button' : undefined}
-        tabIndex={hasData ? 0 : undefined}
-        aria-expanded={hasData ? open : undefined}
-        onClick={hasData ? toggle : undefined}
-        onKeyDown={hasData ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } : undefined}
-      >
-        <span className="trace-span-label">
-          <span className="trace-ev-icon" style={{ color: iconColor }}><SpanIcon size={12} /></span>
-          <span className={'trace-span-name' + (failed ? ' trace-span-failed' : '')} title={s.name}>{displayName}</span>
-          {s.type && (s.type === 'agent' || !SPAN_META[s.type]) && <span className="trace-ev-tag trace-ev-tag-span">{s.type}</span>}
-          {failed && <span className="trace-ev-tag trace-ev-tag-error">error</span>}
-          {s.type === 'generation' && d.input_tokens !== undefined && (
-            <span className="trace-ev-tokens">
-              {(num('cached_tokens') ?? 0) > 0
-                ? <span className="trace-ev-tokens-cached" title={num('cached_tokens') + ' cached input tokens'}>{'↑' + Number(d.input_tokens || 0)}</span>
-                : <span>{'↑' + Number(d.input_tokens || 0)}</span>}
-              <span>{'↓' + Number(d.output_tokens || 0)}</span>
-            </span>
-          )}
+  const row = (
+    <div
+      ref={rowRef}
+      className={'trace-span' + (expandable ? ' trace-span-clickable' : '') + (focused ? ' trace-span-focus' : '')}
+      style={{ '--d': level } as CSSProperties}
+      role={expandable ? 'button' : undefined}
+      tabIndex={expandable ? 0 : undefined}
+      aria-expanded={expandable ? open : undefined}
+      onClick={expandable ? toggle : undefined}
+      onKeyDown={expandable ? e => { if (activates(e)) { e.preventDefault(); toggle(); } } : undefined}
+    >
+      <span className="trace-span-label" ref={labelRef}>
+        <span className="trace-ev-icon" style={{ color: iconColor }}><SpanIcon size={12} /></span>
+        <span className="trace-span-title">
+          <span className="trace-span-name" title={failed ? undefined : s.name}>{displayName}</span>
+          {failed && <span className="trace-span-failure"><XCircleFillIcon size={14} /><span className="sr-only">Error</span></span>}
+          {running && <span className="trace-span-live-dot" />}
           {s.type === 'generation' && str('status') === 'incomplete' && (
             <span className="trace-ev-tag trace-ev-tag-attention" title={str('incomplete_reason')}>incomplete</span>
           )}
           {s.type === 'generation' && num('fallback_index') !== null && <span className="trace-ev-tag trace-ev-tag-attention">fallback</span>}
-          {s.type === 'compaction' && d.before_items !== undefined && (
-            <span className="trace-ev-detail">{Number(d.before_items) + '→' + Number(d.after_items) + ' items'}</span>
-          )}
           {s.type === 'compaction' && d.reset === true && <span className="trace-ev-tag trace-ev-tag-attention">reset</span>}
-          {s.type === 'handoff' && str('to_agent') && <span className="trace-ev-detail">{'→ ' + str('to_agent')}</span>}
-          {s.type === 'sandbox' && num('exit_code') !== null && (
-            <span className={'trace-ev-detail' + (num('exit_code') ? ' trace-ev-detail-danger' : '')}>{'exit ' + num('exit_code')}</span>
-          )}
-          {s.type === 'model_retry' && num('attempt') !== null && (
-            <span className="trace-ev-detail">{'attempt ' + num('attempt') + (num('max_attempts') !== null ? '/' + num('max_attempts') : '')}</span>
-          )}
-          {verdicts.length > 0 && <span className="trace-ev-detail">{verdicts.map(v => String(v.name || '')).join(', ')}</span>}
           {ruled && <span className="trace-ev-tag trace-ev-tag-attention">{ruled.action === 'trip' ? 'tripped' : 'replaced'}</span>}
           {s.type === 'agent' && str('ended_by') === 'interruption' && (
             <span className="trace-ev-tag trace-ev-tag-attention" title={'awaiting approval' + (pendingTools ? ': ' + pendingTools : '')}>paused</span>
           )}
           {s.type === 'agent' && (str('ended_by') === 'stop' || d.stopped_early === true) && <span className="trace-ev-tag">stopped</span>}
           {folded.length > 0 && <span className="trace-span-hint">mcp</span>}
-          {running && <span className="trace-span-live-dot" />}
         </span>
-        <span className="trace-span-duration">{s.duration}</span>
-        <span className="trace-span-track">
-          {bar && <span className={'trace-span-bar' + (running ? ' live' : '') + (segments.length ? ' covered' : '') + (bar.tick ? ' tick' : '')} style={{ left: bar.left, width: bar.width, background: iconColor }} />}
-          {bar && segments.map(g => <span key={g.key} className={'trace-span-seg' + (g.tick ? ' tick' : '')} style={{ left: g.left, width: g.width, background: g.color }} />)}
-        </span>
-      </div>
+        {s.type && (s.type === 'agent' || !SPAN_META[s.type]) && <span className="trace-ev-tag trace-ev-tag-span">{s.type}</span>}
+        {s.type === 'generation' && (input !== null || output !== null) && (
+          <span className="trace-ev-tokens">
+            {input !== null && <span className={cached > 0 ? 'trace-ev-tokens-cached' : undefined}
+              title={cached > 0 && (!failed || open) ? cached + ' cached input tokens' : undefined}>
+              <span className="sr-only">Input tokens </span>↑{input.toLocaleString()}
+            </span>}
+            {output !== null && <span><span className="sr-only">Output tokens </span>↓{output.toLocaleString()}</span>}
+          </span>
+        )}
+        {s.type === 'compaction' && d.before_items !== undefined && (
+          <span className="trace-ev-detail">{Number(d.before_items) + '→' + Number(d.after_items) + ' items'}</span>
+        )}
+        {s.type === 'handoff' && str('to_agent') && <span className="trace-ev-detail">{'→ ' + str('to_agent')}</span>}
+        {s.type === 'sandbox' && num('exit_code') !== null && (
+          <span className={'trace-ev-detail' + (num('exit_code') ? ' trace-ev-detail-danger' : '')}>{'exit ' + num('exit_code')}</span>
+        )}
+        {s.type === 'model_retry' && num('attempt') !== null && (
+          <span className="trace-ev-detail">{'attempt ' + num('attempt') + (num('max_attempts') !== null ? '/' + num('max_attempts') : '')}</span>
+        )}
+        {verdicts.length > 0 && <span className="trace-ev-detail">{verdicts.map(v => String(v.name || '')).join(', ')}</span>}
+      </span>
+      <span className="trace-span-track">
+        {bar && <span className={'trace-span-bar' + (running ? ' live' : '') + (segments.length ? ' covered' : '') + (bar.tick ? ' tick' : '')} style={{ left: bar.left, width: bar.width, background: iconColor }} />}
+        {bar && segments.map(g => <span key={g.key} className={'trace-span-seg' + (g.tick ? ' tick' : '')} style={{ left: g.left, width: g.width, background: g.color }} />)}
+      </span>
+      <span className="trace-span-duration">{s.duration}</span>
+    </div>
+  );
+  return (
+    <>
+      {s.error
+        ? <Tooltip text={open ? '' : errorSummary(s.error)} direction="n" delay="medium">{row}</Tooltip>
+        : row}
       {open && failed && (
-        <div className="trace-span-error" style={{ marginLeft: 14 + depth * 12 }}>{s.error}</div>
+        <div className="trace-span-error" style={{ marginLeft: indent }}>{s.error}</div>
       )}
       {open && omitted && payload === 'loading' && (
-        <div className="trace-span-note" style={{ marginLeft: 14 + depth * 12 }}>Loading the payload…</div>
+        <div className="trace-span-note" role="status" style={{ marginLeft: indent }}>Loading the payload…</div>
       )}
-      {open && omitted && payload === 'failed' && (
-        <div className="trace-span-note" style={{ marginLeft: 14 + depth * 12 }}>The payload is not stored yet — a span still running has no row; reopen once it ends.</div>
+      {open && omitted && typeof payload === 'object' && (
+        <LoadError what="the payload" error={running ? 'A running span is not stored yet. Retry when it ends.' : payload.error}
+          onRetry={() => setPayload('idle')} />
       )}
       {open && s.data && extraData && !(omitted && payload === 'loading') && (
         s.type === 'generation' && (s.data.input !== undefined || s.data.output !== undefined)
-          ? <GenerationPayload data={s.data} attachments={s.attachments} indent={14 + depth * 12} />
+          ? <GenerationPayload data={s.data} attachments={s.attachments} indent={indent} />
           : s.type === 'function' && (s.data.input !== undefined || s.data.output !== undefined)
-            ? <FunctionPayload data={s.data} indent={14 + depth * 12} />
-            : <pre className="trace-span-data" style={{ marginLeft: 14 + depth * 12 }}>
+            ? <FunctionPayload data={s.data} indent={indent} />
+            : <pre className="trace-span-data" style={{ marginLeft: indent }}>
                 {JSON.stringify(s.data, null, 2)}
               </pre>
       )}
@@ -417,8 +466,7 @@ interface WaterfallRow { node?: SpanNode; marker?: TraceMarker }
 
 // markersForPart gives each marker to the first stretch that ends after it;
 // one past every stretch, or without a time, goes to the last.
-function markersForPart(markers: TraceMarker[] | undefined, parts: { range: TimeRange | null }[], index: number): TraceMarker[] {
-  if (!markers?.length) return [];
+function markersForPart(markers: TraceMarker[], parts: { range: TimeRange | null }[], index: number): TraceMarker[] {
   return markers.filter(m => {
     let home = parts.length - 1;
     if (m.at !== undefined) {
@@ -462,15 +510,15 @@ function MarkerRow({ marker, range, depth = 0 }: { marker: TraceMarker; range: T
         tabIndex={0}
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(v => !v); } }}
+        onKeyDown={e => { if (activates(e)) { e.preventDefault(); setOpen(v => !v); } }}
       >
         <span className="trace-span-label">
           <span className="trace-ev-icon trace-marker-icon"><CommentIcon size={12} /></span>
           <span className="trace-span-name">Queued input</span>
           <span className="trace-ev-tag trace-ev-tag-span">input</span>
         </span>
-        <span className="trace-span-duration" />
         <span className="trace-span-track"><span className="trace-marker-tick" style={{ left }} /></span>
+        <span className="trace-span-duration" />
       </div>
       {open && <div className="trace-span-data" style={{ marginLeft: 14 + depth * 12 }}>{marker.text}</div>}
     </>
@@ -479,23 +527,26 @@ function MarkerRow({ marker, range, depth = 0 }: { marker: TraceMarker; range: T
 
 type IMRuns = Record<string, IMRun>;
 
+const runError = { status: 'failed', text: 'Error', variant: 'danger', icon: XCircleIcon } as const;
+const spanWarning = { text: 'Span error', variant: 'attention', icon: AlertIcon };
 const imTags = [
-  { status: 'paused', text: 'Awaiting approval', variant: 'attention' },
-  { status: 'failed', text: 'Error', variant: 'danger' },
-  { status: 'interrupted', text: 'Interrupted', variant: 'danger' },
-  { status: 'expired', text: 'Approval expired', variant: 'attention' },
-  { status: 'cancelled', text: 'Cancelled', variant: 'secondary' },
+  { status: 'paused', text: 'Awaiting approval', variant: 'attention', icon: ClockIcon },
+  runError,
+  { status: 'interrupted', text: 'Interrupted', variant: 'danger', icon: XCircleIcon },
+  { status: 'expired', text: 'Approval expired', variant: 'attention', icon: AlertIcon },
+  { status: 'cancelled', text: 'Cancelled', variant: 'secondary', icon: CircleSlashIcon },
 ] as const;
 
-export interface TraceSummary {
+interface TraceSummary {
   tokens: { input: number; output: number } | null;
   spanCount: number;
   failed: boolean;
+  spanError: boolean;
   imTag?: typeof imTags[number];
 }
 
-export function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummary {
-  let inp = 0, out = 0, count = 0, failed = false;
+function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummary {
+  let inp = 0, out = 0, count = 0, failed = false, spanError = false;
   const outcomes = imRuns && new Set<string>();
   for (const seg of segments) {
     const status = imRuns?.[seg.runId]?.status;
@@ -510,38 +561,40 @@ export function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): Trac
       // A cancelled IM run can leave an agent error span. Use the recorded
       // outcome per segment, so a failed wake-up still marks the exchange.
       if (!status && ev.type === 'agent' && ev.error) failed = true;
+      if (ev.type !== 'agent' && ev.error) spanError = true;
     }
   }
   if (failed) outcomes?.add('failed');
   const imTag = outcomes && imTags.find(tag => outcomes.has(tag.status));
-  return { tokens: inp > 0 ? { input: inp, output: out } : null, spanCount: count, failed, imTag };
+  return { tokens: inp > 0 || out > 0 ? { input: inp, output: out } : null, spanCount: count, failed, spanError, imTag };
 }
 
 function tokenText(tokens: { input: number; output: number }): string {
-  return (tokens.input + tokens.output).toLocaleString() + ' tok';
+  const n = tokens.input + tokens.output;
+  return n.toLocaleString() + (n === 1 ? ' token' : ' tokens');
 }
 
 function spanText(n: number): string {
   return n + (n === 1 ? ' span' : ' spans');
 }
 
-// TraceTags marks a run: failed, inputs read from its queue, replaced by a
-// regeneration — the same set on a list row and a detail's meta line.
-function TraceTags({ summary, markers, stale }: { summary: TraceSummary; markers?: TraceMarker[]; stale?: boolean }) {
-  return (
-    <>
-      {summary.imTag
-        ? <Label variant={summary.imTag.variant}>{summary.imTag.text}</Label>
-        : summary.failed && <span className="trace-ev-tag trace-ev-tag-error">error</span>}
-      {!!markers?.length && <span className="trace-ev-tag" title="Inputs the run read from its queue">{markers.length + ' queued'}</span>}
-      {stale && <span className="trace-run-stale" title="This answer was regenerated; the session is on another attempt">replaced</span>}
-    </>
+// A tool or model call can fail and the run can still succeed.
+function traceTags(summary: TraceSummary, markers: TraceMarker[], stale: boolean) {
+  const tags = [];
+  const outcome = summary.imTag ?? (summary.failed ? runError : summary.spanError ? spanWarning : null);
+  if (outcome) tags.push(
+    <span key="status" className={'trace-outcome trace-outcome-' + outcome.variant}>
+      <outcome.icon size={16} />{outcome.text}
+    </span>,
   );
+  if (markers.length) tags.push(<span key="queue" title="Inputs the run read from its queue">{markers.length + ' queued'}</span>);
+  if (stale) tags.push(<span key="stale" className="trace-run-stale" title="This answer was regenerated; the session is on another attempt">replaced</span>);
+  return tags;
 }
 
 interface TraceDetailProps {
   segments: TraceRunSegment[];
-  isLive?: boolean;
+  isLive: boolean;
   // payloadSessionId is the session whose stored rows hold these spans' payload:
   // the chat's own by default, an inspected task's child session in the task lens.
   payloadSessionId?: string;
@@ -549,17 +602,14 @@ interface TraceDetailProps {
   focusSpanId?: string;
   // The inputs the run read from its queue, placed on the waterfall by time
   // (lib/queuedInputs.ts); they are the transcript's, not spans.
-  markers?: TraceMarker[];
+  markers: TraceMarker[];
 }
 
-// TraceDetail is one run's trace in full: the waterfall of its spans, one
-// timeline per stretch the run ran in. What the run cost and its tags are the
-// lens head's, not the waterfall's.
+// The waterfall has one timeline for each uninterrupted stretch of the run.
 export function TraceDetail({ segments, isLive, payloadSessionId, focusSpanId, markers }: TraceDetailProps) {
   const { loadSpan } = useChatActions();
   const { sessionId } = useChatSession();
   const payloadSession = payloadSessionId || sessionId;
-  const summary = useMemo(() => traceSummary(segments), [segments]);
   const parts = useMemo(() => segments.flatMap(seg => {
     const load = loadSpan && payloadSession ? (spanId: string) => loadSpan(payloadSession, seg.runId, spanId) : undefined;
     let prevEnd: number | undefined;
@@ -576,7 +626,7 @@ export function TraceDetail({ segments, isLive, payloadSessionId, focusSpanId, m
     });
   }), [segments, loadSpan, payloadSession]);
 
-  if (summary.spanCount === 0) return <div className="trace-empty">{isLive ? 'No trace events yet.' : 'No trace events.'}</div>;
+  if (parts.length === 0) return <div className="trace-empty">{isLive ? 'No trace events yet.' : 'No trace events.'}</div>;
   return (
     <div className="trace-detail">
       {parts.map((p, pi) => {
@@ -606,18 +656,22 @@ function runLabel(labels: Record<string, string>, rootId: string): string {
   return labels[rootId] || rootId.slice(0, 8);
 }
 
-function groupMarkers(markers: Record<string, TraceMarker[]> | undefined, group: TraceGroupView): TraceMarker[] | undefined {
-  return markers ? group.segments.flatMap(s => markers[s.runId] || []) : undefined;
+function groupMarkers(markers: Record<string, TraceMarker[]>, group: TraceGroupView) {
+  return group.segments.flatMap(s => markers[s.runId] || []);
 }
 
-// What both lenses read off the session: which run is live, each run's label,
-// the branched-away runs, and per run the inputs it read from its queue.
-interface TraceLensContext {
+interface TraceLoadState {
+  error?: string;
+  onRetry: () => void;
+}
+
+// Both lenses read the same live run, labels, branch and queue markers.
+interface TraceLensContext extends TraceLoadState {
   liveRunId: string | null;
   imRuns?: IMRuns;
   runLabels: Record<string, string>;
-  staleRuns?: Set<string>;
-  markers?: Record<string, TraceMarker[]>;
+  staleRuns: Set<string>;
+  markers: Record<string, TraceMarker[]>;
 }
 
 function groupLive(group: TraceGroupView, liveRunId: string | null, imRuns?: IMRuns) {
@@ -632,45 +686,48 @@ interface TraceRowProps {
   label: string;
   imLabel?: IMTraceLabel;
   imRuns?: IMRuns;
-  stale?: boolean;
+  stale: boolean;
   isLive: boolean;
-  markers?: TraceMarker[];
+  markers: TraceMarker[];
   onOpen: (rootId: string) => void;
 }
 
 function TraceRow({ group, label, imLabel, imRuns, stale, isLive, markers, onOpen }: TraceRowProps) {
   const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
-  const spanCountText = spanText(summary.spanCount);
-  const question = (
-    <>
-      {isLive && statusDot('working')}
-      <span className="trace-row-label" title={imLabel?.title}>{imLabel?.title || label}</span>
-    </>
-  );
-  const tags = <TraceTags summary={summary} markers={markers} stale={stale} />;
-  const figures = (
-    <>
-      {summary.tokens && <span className="trace-row-tokens">{tokenText(summary.tokens)}</span>}
-      <CounterLabel title={spanCountText} aria-label={spanCountText}>{summary.spanCount}</CounterLabel>
-    </>
-  );
+  const question = imLabel?.title || label;
+  const time = messageTime(imLabel?.at);
+  const tags = traceTags(summary, markers, stale);
   return (
-    <div className={'lens-row trace-row' + (imLabel ? ' trace-row-im' : '')} role="button" tabIndex={0} onClick={() => onOpen(group.rootId)}
+    <div className={'lens-row trace-row' + (imLabel ? ' trace-row-im' : '')} data-lens-item={group.rootId}
+      role="button" tabIndex={0} onClick={() => onOpen(group.rootId)}
       onKeyDown={e => { if (activates(e)) { e.preventDefault(); onOpen(group.rootId); } }}>
-      {imLabel ? <>
-        <div className="trace-row-question">{question}</div>
-        <div className="trace-row-meta">
-          <span className="trace-row-source" title={imLabel.meta}>{imLabel.meta}</span>
-          {tags}
-          <span className="trace-row-figures">{figures}</span>
-        </div>
-      </> : <>{question}{tags}{figures}</>}
+      <div className="trace-row-question">
+        {isLive && statusDot('working')}
+        <span className="trace-row-label" title={question}>{question}</span>
+      </div>
+      <div className="trace-row-meta">
+        <InlineMeta mode="dot" className="trace-row-counts">
+          {summary.tokens && <span className="trace-row-tokens">{tokenText(summary.tokens)}</span>}
+          <span>{spanText(summary.spanCount)}</span>
+        </InlineMeta>
+        {imLabel && (
+          <InlineMeta className="trace-row-source">
+            {imLabel.author && <bdi title={imLabel.author}>{imLabel.author}</bdi>}
+            <span title={imLabel.source}>{imLabel.source}</span>
+            {imLabel.at && time && <time dateTime={imLabel.at} title={messageTimestamp(imLabel.at)}>{time}</time>}
+          </InlineMeta>
+        )}
+        {(isLive || tags.length > 0) && (
+          <span className="trace-row-tags">{isLive && <span>Running</span>}{tags}</span>
+        )}
+      </div>
     </div>
   );
 }
 
 interface TraceDrawerProps extends TraceLensContext {
   groups: TraceGroupView[];
+  loading: boolean;
   imLabels?: Record<string, IMTraceLabel>;
   onOpen: (rootId: string) => void;
   onClose: () => void;
@@ -678,23 +735,28 @@ interface TraceDrawerProps extends TraceLensContext {
 
 // TraceDrawer is the Inspector's "trace" lens: one row per exchange, oldest
 // first, with what it cost and how many spans it left; a row opens the run lens.
-export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, staleRuns, markers, onOpen, onClose }: TraceDrawerProps) {
+export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, staleRuns, markers, loading, error, onRetry, onOpen, onClose }: TraceDrawerProps) {
   return (
     <SidePanel icon={PulseIcon} title="Traces" count={groups.length} onClose={onClose}>
-      {groups.length === 0 && <div className="trace-empty">No traces yet.</div>}
-      {groups.map(group => (
-        <TraceRow
-          key={group.rootId}
-          group={group}
-          label={runLabel(runLabels, group.rootId)}
-          imLabel={imLabels?.[group.rootId]}
-          imRuns={imRuns}
-          stale={staleRuns?.has(group.rootId)}
-          isLive={groupLive(group, liveRunId, imRuns)}
-          markers={groupMarkers(markers, group)}
-          onOpen={onOpen}
-        />
-      ))}
+      {error && <LoadError what="traces" error={error} onRetry={onRetry} />}
+      {!error && groups.length === 0 && (loading ? <Loading kind="list" /> : <div className="trace-empty">No traces yet.</div>)}
+      {groups.length > 0 && (
+        <div className="lens-list">
+          {groups.map(group => (
+            <TraceRow
+              key={group.rootId}
+              group={group}
+              label={runLabel(runLabels, group.rootId)}
+              imLabel={imLabels?.[group.rootId]}
+              imRuns={imRuns}
+              stale={staleRuns.has(group.rootId)}
+              isLive={groupLive(group, liveRunId, imRuns)}
+              markers={groupMarkers(markers, group)}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
+      )}
     </SidePanel>
   );
 }
@@ -713,15 +775,13 @@ interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
   onClose: () => void;
 }
 
-// TraceRunPanel is the Inspector's "run" lens: one exchange's trace under a
-// one-row head — back, the run id, its tags, the jump to its message. The
-// panel header stays the list's; the run's label (its message) is the
-// transcript's to show, and what it cost is the Traces row's.
-export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, onJump, onBack, onClose }: TraceRunPanelProps) {
+// The run shares the list header. Its question and totals stay on the list.
+export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, error, onRetry, onJump, onBack, onClose }: TraceRunPanelProps) {
   const isLive = groupLive(group, liveRunId, imRuns);
   const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
-  const stale = staleRuns?.has(group.rootId);
+  const stale = staleRuns.has(group.rootId);
   const runMarkers = groupMarkers(markers, group);
+  const tags = traceTags(summary, runMarkers, stale);
   return (
     <SidePanel icon={PulseIcon} title="Traces" count={total} onClose={onClose}>
       <LensHead
@@ -729,9 +789,11 @@ export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, mark
         backLabel="Back to traces"
         marks={isLive && statusDot('working')}
         id={group.rootId}
-        tags={<TraceTags summary={summary} markers={runMarkers} stale={stale} />}
+        tags={tags.length ? tags : undefined}
+        separateTags={tags.length > 1}
         actions={onJump && <IconButton icon={CommentIcon} variant="invisible" size="small" aria-label="Jump to message" tooltipDirection="sw" onClick={onJump} />}
       />
+      {error && <LoadError what="traces" error={error} onRetry={onRetry} />}
       <TraceDetail
         segments={group.segments}
         isLive={isLive}
@@ -742,14 +804,20 @@ export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, mark
   );
 }
 
-// TraceRunMissingPanel stands in for the run lens while a deep-linked run has
-// no trace in the session (still loading, pruned, or another session's): it
-// says so and leads back to the list.
-export function TraceRunMissingPanel({ runId, total, loading, onBack, onClose }: { runId: string; total: number; loading: boolean; onBack: () => void; onClose: () => void }) {
+interface TraceRunMissingPanelProps extends TraceLoadState {
+  runId: string;
+  total: number;
+  loading: boolean;
+  onBack: () => void;
+  onClose: () => void;
+}
+
+// Keep the way back available while resolving a deep link or retrying a read.
+export function TraceRunMissingPanel({ runId, total, loading, error, onRetry, onBack, onClose }: TraceRunMissingPanelProps) {
   return (
     <SidePanel icon={PulseIcon} title="Traces" count={total} onClose={onClose}>
       <LensHead onBack={onBack} backLabel="Back to traces" id={runId} />
-      {loading
+      {error ? <LoadError what="traces" error={error} onRetry={onRetry} /> : loading
         ? <Loading kind="inline" />
         : <div className="trace-empty">This run has no trace in this session — it may belong to another session, or its trace was removed.</div>}
     </SidePanel>

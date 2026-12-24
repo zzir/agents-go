@@ -73,3 +73,36 @@ it('uses the selected agent’s provider to omit none on Anthropic', () => {
   expect(options).toContain('max');
   expect(options).not.toContain('none');
 });
+
+it('renders the replay and original responses alongside input attachments', async () => {
+  const attachment = { id: 'att', url: 'https://cdn.example/photo.png' };
+  const data = {
+    name: 'First',
+    input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'agents-attachment:att' }] }],
+    output: [{ role: 'assistant', content: 'Original' }],
+  };
+  act(() => root.render(<ReplayDialog data={data} attachments={[attachment]} onClose={() => {}} />));
+  generate.mockResolvedValueOnce({ output: [{ role: 'assistant', content: 'Replayed' }] });
+  await act(async () => host.querySelector('button')!.click());
+  expect(host.querySelector('.trace-payload-thumb')?.getAttribute('src')).toBe(attachment.url);
+  const previews = host.querySelectorAll('.trace-replay-col-response .trace-payload-preview');
+  expect(Array.from(previews, p => p.textContent)).toEqual(['Replayed', 'Original']);
+});
+
+it('shows the selected response metrics without dangling separators or unavailable timings', async () => {
+  effortFor('First');
+  const run = () => act(async () => host.querySelector('button')!.click());
+  generate.mockResolvedValueOnce({
+    output: [], duration_ms: 450, ttft_ms: 0, usage: { input_tokens: 3412, output_tokens: 0 },
+  });
+  await run();
+  expect(Array.from(host.querySelectorAll('.trace-metrics dt'), el => el.textContent)).toEqual([
+    'Duration', 'TTFT', 'Input tokens', 'Output tokens',
+  ]);
+  expect(Array.from(host.querySelectorAll('.trace-metrics dd'), el => el.textContent)).toEqual([
+    '450 ms', '0 ms', (3412).toLocaleString(), '0',
+  ]);
+  generate.mockResolvedValueOnce({ output: [], duration_ms: 83, ttft_ms: -1 });
+  await run();
+  expect(host.querySelector('.trace-metrics')?.textContent).toBe('Duration83 ms');
+});

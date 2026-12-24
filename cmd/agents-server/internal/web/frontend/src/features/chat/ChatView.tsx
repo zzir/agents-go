@@ -15,6 +15,7 @@ import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskS
 import type { SessionState, TaskState } from '@/lib/useAgentSocket';
 import { ChatSessionProvider, useDerivedChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import { BackgroundListPanel, BackgroundDetailPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
+import { InlineMeta } from '@/components/InlineMeta';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { Loading } from '@/components/Loading';
@@ -39,6 +40,7 @@ import { groupTraceRuns } from '@/lib/traceGroups';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
 import { ContextPanel } from '@/features/chat/ContextPanel';
 import { ChatTopBar } from '@/features/chat/ChatTopBar';
+import { useInspectorNavigation } from './useInspectorNavigation';
 import { NewWorkspaceDialog, useWorkspaceMenu } from '@/features/chat/WorkspaceControls';
 import { FileDirectoryIcon } from '@primer/octicons-react';
 import { toast } from '@/lib/toast';
@@ -113,6 +115,7 @@ export interface ChatViewActions {
   onRetryLoad: () => void;
   // Fetches the session's task list again after it failed to load.
   onRetryTasks: () => void;
+  onRetryTraces: () => void;
   onPanelChange: (panel: InspectorPanel) => void;
   // Opens the global terminal panel (open-only; it closes on the panel itself)
   // with the bound session's workspace, so a fresh panel starts a terminal in the
@@ -153,12 +156,13 @@ export function ChatView({
   const messages = state.messages;
   const {
     entries, loaded, loadError, streaming, reasoning, running, compacting, diagnostics, traceRuns,
-    liveRunId, tracesLoaded, tasks, tasksLoaded, tasksError, taskView, queued,
+    liveRunId, tracesLoaded, tracesError, tasks, tasksLoaded, tasksError, taskView, queued,
   } = state;
   const {
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
-    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks,
+    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onRetryTraces,
   } = actions;
+  const { chat, remember } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
   const im = !!imKind;
   const detached = imKind === 'detached';
   const scheduled = imKind === 'schedule';
@@ -401,8 +405,9 @@ export function ChatView({
   const compact = useCallback(() => { void onCompact(); }, [onCompact]);
 
   const inspectTask = useCallback((taskId: string) => {
+    remember('tasks', taskId);
     onPanelChange({ kind: 'task', taskId });
-  }, [onPanelChange]);
+  }, [onPanelChange, remember]);
 
   // The task context: the socket's task state (seeded by the durable rows, kept
   // current by task.updated) as the list the strip/panel/top bar read, plus
@@ -477,9 +482,10 @@ export function ChatView({
   const jumpToRun = useCallback((runId: string) => {
     const el = document.querySelector(`.chat-messages [data-run-id="${CSS.escape(runId)}"]`);
     if (!el) return;
+    if (chat.current?.querySelector('.side-panel-overlay')) onPanelChange(null);
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     flashMessage(el);
-  }, []);
+  }, [chat, onPanelChange]);
 
   // TOC rail: one entry per user prompt; click scrolls to the message. The upward
   // smooth scroll reads as moved-up intent to the scroll hook, so following pauses.
@@ -592,7 +598,10 @@ export function ChatView({
   ) : null;
 
   const inputToolbar: ReactNode = im ? (
-    <><AgentAvatar name={selectedAgentLabel} avatar={selectedAgent?.avatar} /><span className="im-agent">{selectedAgentLabel} · Workbench only</span></>
+    <>
+      <AgentAvatar name={selectedAgentLabel} avatar={selectedAgent?.avatar} />
+      <InlineMeta className="im-agent"><bdi title={selectedAgentLabel}>{selectedAgentLabel}</bdi><span>Workbench only</span></InlineMeta>
+    </>
   ) : (
     <>
       {newWorkspace && sandboxDefs && (
@@ -722,6 +731,9 @@ export function ChatView({
     <>
       {panel?.kind === 'trace' && (
         <TraceDrawer
+          loading={!tracesLoaded}
+          error={tracesError}
+          onRetry={onRetryTraces}
           groups={traceGroups}
           liveRunId={liveRunId}
           runLabels={runLabels}
@@ -730,12 +742,15 @@ export function ChatView({
           staleRuns={staleRuns}
           markers={traceMarkers}
           // Opened from the list, a run has no span to land on.
-          onOpen={rid => { setTraceActiveRun(null); onPanelChange({ kind: 'run', runId: rid }); }}
+          onOpen={rid => { remember('trace', rid); setTraceActiveRun(null); onPanelChange({ kind: 'run', runId: rid }); }}
           onClose={() => onPanelChange(null)}
         />
       )}
       {panel?.kind === 'run' && inspectedGroup && (
         <TraceRunPanel
+          key={inspectedGroup.rootId}
+          error={tracesError}
+          onRetry={onRetryTraces}
           group={inspectedGroup}
           total={traceGroups.length}
           liveRunId={liveRunId}
@@ -750,6 +765,8 @@ export function ChatView({
       )}
       {panel?.kind === 'run' && !inspectedGroup && (
         <TraceRunMissingPanel
+          error={tracesError}
+          onRetry={onRetryTraces}
           runId={panel.runId}
           total={traceGroups.length}
           loading={!tracesLoaded}
@@ -770,10 +787,12 @@ export function ChatView({
         />
       )}
       {panel?.kind === 'tasks' && (
-        <BackgroundListPanel onClose={() => onPanelChange(null)} />
+        <BackgroundListPanel loading={!tasksLoaded} onClose={() => onPanelChange(null)} />
       )}
       {panel?.kind === 'task' && inspectedItem && (
         <BackgroundDetailPanel
+          key={inspectedItem.id}
+          onRetryView={sessionId && inspectedChild ? () => onWatchTask(sessionId, inspectedItem.id, inspectedChild) : undefined}
           item={inspectedItem}
           view={taskView && taskView.taskId === inspectedItem.id ? taskView : null}
           onBack={() => onPanelChange({ kind: 'tasks' })}
@@ -815,7 +834,7 @@ export function ChatView({
   // session creates one (app-level handleSend).
   if (!sessionId || (isEmpty && !im)) {
     return scoped(
-      <div className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
+      <div ref={chat} className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
         <div className="chat-content">
           {topBar}
           <div className="chat-content chat-content-centered">
@@ -846,7 +865,7 @@ export function ChatView({
   }
 
   return scoped(
-    <div className={'chat-main' + (panel ? ' trace-open' : '')}>
+    <div ref={chat} className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
         {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
@@ -871,7 +890,7 @@ export function ChatView({
               <div className="chat-queued" aria-live="polite">
                 {queued.map(q => (
                   <div key={q.clientMsgId} className="chat-queued-item">
-                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued · sent when this run finishes' : 'Queued · read after the current step'}</span>
+                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued until this run ends' : 'Queued until this step ends'}</span>
                     <span className="chat-queued-text">{q.text}</span>
                   </div>
                 ))}

@@ -108,7 +108,10 @@ interface ResizablePane {
 export function useResizablePane({ storageKey, min, max, defaultWidth, edge, collapsedWidth }: UseResizablePaneOptions): ResizablePane {
   const collapsible = collapsedWidth !== undefined;
   const collapsedKey = storageKey + 'Collapsed';
-  const [width, setWidth] = useState(() => clampPaneWidth(readStoredSize(storageKey, defaultWidth), min, max));
+  // A smaller workspace temporarily limits the displayed width. Start a drag
+  // or key nudge at the visible edge and keep the preference until it moves.
+  const [preferredWidth, setWidth] = useState(() => readStoredSize(storageKey, defaultWidth));
+  const width = clampPaneWidth(preferredWidth, min, max);
   const [collapsed, setCollapsed] = useState(() => collapsible && readStoredFlag(collapsedKey));
   const [snapping, setSnapping] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -185,8 +188,8 @@ export function useResizablePane({ storageKey, min, max, defaultWidth, edge, col
   const onPointerUp = useCallback((e: PointerEvent<HTMLDivElement>) => {
     setDragging(false);
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    saveStoredSize(storageKey, widthRef.current);
-  }, [storageKey]);
+    if (collapsible || widthRef.current !== dragStartWidthRef.current) saveStoredSize(storageKey, widthRef.current);
+  }, [collapsible, storageKey]);
 
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

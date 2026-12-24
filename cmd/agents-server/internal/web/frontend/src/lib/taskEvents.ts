@@ -62,6 +62,8 @@ export interface TaskViewState {
   // run), oldest first — the chat's trace drawer's shape.
   traceRuns: Record<string, TraceEvent[]>;
   loaded: boolean;
+  transcriptError?: string;
+  tracesError?: string;
 }
 
 // taskStateFromRow is a durable task row as the socket state holds it — the
@@ -143,7 +145,10 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
     const status = (row.status || 'working') as TaskStatus;
     if (cur && staleTaskRow(cur, status, row.attempt)) continue;
     tasks[row.task_id] = {
-      ...(cur || { taskId: row.task_id, label: row.label || '', toolCallId: row.tool_call_id }),
+      ...cur, taskId: row.task_id,
+      label: cur?.label || row.label || '',
+      toolCallId: cur?.toolCallId || row.tool_call_id,
+      agentConfigId: cur?.agentConfigId || row.agent_config_id,
       kind: cur?.kind || row.kind,
       state: row.state ?? cur?.state,
       dismissed: row.dismissed,
@@ -287,10 +292,16 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     // Applied against the watch captured HERE: the terminal handlers drop
     // the run's registry entry as they return.
     deps().fetchTimeline(w.childSessionId).then(({ timeline }) => {
+      if (watch !== w) return;
       deps().updateSS(w.sid, s => (s.taskView && s.taskView.taskId === w.taskId
-        ? { ...s, taskView: { ...s.taskView, messages: timeline, streaming: '', reasoning: '', loaded: true } }
+        ? { ...s, taskView: { ...s.taskView, messages: timeline, streaming: '', reasoning: '', loaded: true, transcriptError: undefined } }
         : s));
-    }).catch(() => undefined).finally(() => {
+    }).catch((e: Error) => {
+      if (watch !== w) return;
+      deps().updateSS(w.sid, s => (s.taskView && s.taskView.taskId === w.taskId
+        ? { ...s, taskView: { ...s.taskView, loaded: true, transcriptError: e?.message || 'request failed' } }
+        : s));
+    }).finally(() => {
       // The terminal handler kept the run→task entry alive only for this
       // refetch; a watched task that ended must not leak its routing entry.
       delete runs[runId];

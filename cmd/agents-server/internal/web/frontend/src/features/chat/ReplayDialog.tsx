@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { useApi, useNarrow } from '@/lib/hooks';
 import { diffLines } from '@/lib/diff';
 import { providerMeta } from '@/lib/providers';
-import { PayloadItem, ResponseItems, itemText, payloadEntry, payloadItems, type PayloadRecord } from '@/features/chat/TracePayload';
+import { PayloadItem, ResponseItems, TraceMetrics, itemText, payloadEntry, payloadItems, type PayloadRecord } from '@/features/chat/TracePayload';
 import type { AttachmentMeta } from '@/lib/attachments';
 
 interface AgentOption {
@@ -270,14 +270,6 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   };
 
   const attempt = attempts[selected] || null;
-  const usage = attempt && attempt.usage ? attempt.usage : null;
-  const replayMeta = attempt
-    ? [
-        attempt.durationMs !== undefined ? attempt.durationMs + 'ms' : null,
-        attempt.ttftMs !== undefined && attempt.ttftMs >= 0 ? 'ttft ' + attempt.ttftMs + 'ms' : null,
-        usage ? '↑' + Number(usage.input_tokens || 0) + ' ↓' + Number(usage.output_tokens || 0) + ' tok' : null,
-      ].filter(Boolean).join(' · ')
-    : '';
   const diff = useMemo(() => {
     if (view !== 'diff' || !attempt) return null;
     return diffLines(comparableText(originalOutput), comparableText(attempt.output));
@@ -285,6 +277,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
 
   return (
     <Dialog
+      className="mobile-actions"
       title="Replay generation"
       onClose={onClose}
       // Primer's named sizes cap out below what an editor needs; explicit style
@@ -408,10 +401,13 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
           </div>
           <div className="trace-replay-col trace-replay-col-response">
             {error && <Flash variant="danger" className="trace-replay-error">{error}</Flash>}
-            <div className="trace-replay-sec">
-              Replay response
-              {replayMeta && <span className="trace-replay-hint">{replayMeta}</span>}
-            </div>
+            <div className="trace-replay-sec">Replay response</div>
+            {attempt && <TraceMetrics values={[
+              ['Duration', attempt.durationMs, 'ms'],
+              ['TTFT', attempt.ttftMs, 'ms'],
+              ['Input tokens', attempt.usage?.input_tokens],
+              ['Output tokens', attempt.usage?.output_tokens],
+            ]} />}
             {attempts.length > 0 && (
               <div className="trace-replay-resultbar">
                 <SegmentedControl aria-label="Attempt" size="small" onChange={i => setSelected(i)}>

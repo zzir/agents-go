@@ -90,14 +90,44 @@ icon rail. **Search** and **New** stay at the top. At the bottom you'll find
 **Workflows**, **IM** (admins only) and your account menu, in that order.
 Drag the edge back out or click the rail's expand icon to restore the list.
 
-The top bar's three icons open the Inspector beside the session: **Traces**
-(one row per run; open one for every model call, tool call and handoff with
-tokens and latency — expand a generation span to see exactly what the model
-was sent, and **Replay** it with
-a different prompt or model; a turn's own **Replay…** button opens that
-dialog on the turn's last model call, and a failed turn's card names what
-failed with Retry and the failing span one click away), **Context** (what the
-context window holds and what each part costs) and **Tasks** (background work).
+Try the three Inspector buttons in the session header.
+
+- **Tasks** shows active work first, followed by failed, completed and
+  cancelled work. For a failed task, hover over **Error details** or
+  focus it for a short preview. Select it to read and copy the full
+  message in place. The circular arrows retry the task separately.
+  Open a task to review its transcript and trace or
+  [inspect workflow steps](../howto/workflows.md#watch-it).
+- **Traces** shows one row per exchange with its token and span counts.
+  **Error** marks a failed run. **Span error** flags a failed call in
+  an exchange that can still succeed.
+  Select a question to compare model calls, tools and handoffs on the
+  waterfall. Each row shows the span name, timing bar and duration.
+  Hover over a failed span or focus it to preview the error. Click,
+  tap or press Enter or Space to expand the row and copy the message.
+  Expand a model call to see the model, request and response. The figures
+  above the request show time to first token (**TTFT**), cache reads and
+  writes, and reasoning tokens when reported. Expand **Identifiers** to
+  read or copy request, previous response and conversation IDs.
+  The play icon (**Replay generation**) opens a dialog where you can
+  change the prompt or model before sending. A turn's **Replay…** opens
+  its last model call. A failed turn links to the failing span.
+- **Context** separates the last measured input from estimates for the
+  next request and its composition. Expand groups to inspect the sources.
+  Memory rows show the scope, what was loaded and any omitted files.
+  Tool counts appear below the name of each source that reported them.
+  Percentages cover known sources only. An unavailable tool source makes
+  the next estimate unknown. The tick is an approximate compaction point.
+  Without a declared window, the bar tracks progress toward the threshold.
+
+Drag the Inspector's left edge or focus it and use the arrow keys.
+Double-click the edge to restore the 440px default. The Inspector overlays
+the conversation on phones and when there is too little room beside it.
+Select a detail's ID to read it in full. The back arrow restores your
+place in the list. Press Escape inside the Inspector to close it and
+return focus to the corresponding button in the session header.
+Choosing **Retry** after a load error reads the data again and leaves
+task execution unchanged.
 
 In a long chat, start a multiline draft and scroll up to reread an earlier
 reply. The composer keeps its height, and the toolbar and any checklist
@@ -119,7 +149,7 @@ Enter queues what you typed: the agent reads it after its current step and
 changes course. **Send after this run**, in the same menu as the stops, queues
 it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
-the run that read it rather than starting one, so **Traces** keeps one card
+the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.
 
 ## Give it a sandbox

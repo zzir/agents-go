@@ -51,12 +51,20 @@ describe('taskItem for a workflow', () => {
   it('offers a retry while attempts remain, and carries the reason', () => {
     const failed = taskItem(workflow({ status: 'failed', summary: 'boom' }));
     expect(failed.error).toBe('boom');
+    expect(failed.maxAttempts).toBe(3);
     expect(failed.retryable).toBe(true);
     expect(taskItem(workflow({ status: 'failed', attempt: 3 })).retryable).toBe(false);
     expect(taskItem(workflow({ status: 'completed' })).retryable).toBe(false);
     // An execution its budget or the step ceiling stopped is refused a retry
     // before a run — no button for it.
     expect(taskItem(workflow({ status: 'failed', state: { steps, step_id: 's2', stopped: 'budget' } })).retryable).toBe(false);
+  });
+
+  it('retains a rejected step’s reason without treating it as a failure', () => {
+    const cancelled = taskItem(workflow({ status: 'cancelled', summary: 'step rejected: use staging' }));
+    expect(cancelled.summary).toBe('step rejected: use staging');
+    expect(cancelled.error).toBeUndefined();
+    expect(cancelled.retryable).toBe(false);
   });
 });
 
@@ -73,7 +81,7 @@ describe('stepProgress', () => {
     expect(plain.activity).not.toContain('run');
     // A third run — the sequence came back — is said.
     const looped = stepProgress({ steps, step_id: steps[0].id, step_runs: [run(steps[0].id, 1), run(steps[1].id, 2), run(steps[0].id, 3)] });
-    expect(looped.activity).toContain('· run 3');
+    expect(looped.activity).toContain('(run 3)');
     // A person's retry runs a step again without the sequence looping: not
     // a run count.
     const retried = stepProgress({ steps, step_id: steps[1].id, step_runs: [run(steps[0].id, 1), run(steps[1].id, 2), { ...run(steps[1].id, 3), retry: true }] });
@@ -121,6 +129,11 @@ describe('stepRows', () => {
   it('gives the last run the task\'s own terminal status', () => {
     expect(stepRows(state, 'failed')[1].outcome).toBe('failed');
     expect(stepRows(undefined, 'completed')).toEqual([]);
+  });
+
+  it('distinguishes a paused launch from a step gate before the next launch', () => {
+    expect(stepRows(state, 'input_required')[1].outcome).toBe('input_required');
+    expect(stepRows({ ...state, step_runs: state.step_runs.slice(0, 1) }, 'input_required')[0].outcome).toBe('completed');
   });
 
   // A gate judges a run that completed: the verdict is a second column, so

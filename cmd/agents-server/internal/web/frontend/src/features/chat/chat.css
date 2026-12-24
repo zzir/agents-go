@@ -1,5 +1,6 @@
 /* Chat layout */
 .chat-main {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -170,7 +171,7 @@
 /* A stack of delivery warnings can otherwise use the entire height on
    landscape phones. Let it scroll above the remaining conversation. */
 .chat-content > .im-banner {
-  max-height: max(44px, 100% - var(--topbar-height) - 192px);
+  max-height: max(var(--detail-bar-height), 100% - var(--topbar-height) - 192px);
   overflow-y: auto;
 }
 
@@ -787,11 +788,8 @@
   color: var(--fgColor-default);
 }
 
-/* A rejection's reason box (RejectButton): a line of its own under the
-   buttons of whichever wrapping row holds them. A lens head does not wrap
-   (its id gives way instead), so there the box hangs below it. */
-.reject-reason { flex: 1 0 100%; }
-.lens-head .reject-reason { position: absolute; top: 100%; left: 0; right: 0; z-index: 1; }
+/* Keep Stop with the decision buttons when Reject opens a reason below. */
+.reject-reason { flex: 1 0 100%; min-width: 0; order: 1; }
 
 /* submit_plan review: the plan renders as prose, not JSON */
 .ToolCallCard-plan { margin: 0; font-size: var(--base-text-size-xs); }
@@ -1010,33 +1008,68 @@
   .composer-dock .chat-input-container { padding: 0 0 var(--base-size-4); }
 }
 
-/* State groups: a small muted header per non-empty state bucket. */
 .task-group-title {
-  font-size: var(--base-text-size-xs);
-  font-weight: var(--base-text-weight-medium);
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
   color: var(--fgColor-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: var(--base-size-12) var(--base-size-2) var(--base-size-4);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-semibold);
+  margin: var(--base-size-12) var(--base-size-8) var(--base-size-4);
 }
-.task-group:first-of-type .task-group-title { margin-top: var(--base-size-2); }
+.task-group:first-child .task-group-title { margin-top: var(--base-size-4); }
+.task-group + .task-group {
+  margin-top: var(--base-size-4);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+}
 
-/* A list lens's row (Tasks, Traces): a bordered card that opens the detail lens. */
 .lens-row {
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  padding: var(--base-size-8) var(--base-size-12);
-  margin-bottom: var(--base-size-8);
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--base-size-8);
   cursor: pointer;
 }
+.lens-row + .lens-row { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
 .lens-row:hover { background: var(--bgColor-muted); }
-.task-row-head { display: flex; align-items: center; gap: var(--base-size-8); }
-/* A workflow execution's mark in the list; a task is the unmarked default. */
+.lens-row:focus-visible, .lens-row:has([data-lens-item]:focus-visible) {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
+.task-row {
+  --task-label-inset: var(--base-size-24);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.task-row-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* Extend the open target to the row padding. Actions stay independent. */
+.task-row-open::after { content: ''; position: absolute; inset: 0; }
+.task-row:has(.task-row-open:focus-visible) .task-row-open { outline: none; }
+.task-row-head { display: flex; align-items: baseline; gap: var(--base-size-8); }
+.task-row-status { flex: none; align-self: flex-start; margin-top: var(--base-size-2); color: var(--fgColor-muted); }
+.task-row-status-working { color: var(--fgColor-accent); animation: pulse-live 1.5s ease-in-out infinite; }
+.task-row-status-input_required { color: var(--fgColor-attention); }
+.task-row-status-completed { color: var(--fgColor-success); }
+.task-row-status-failed { color: var(--fgColor-danger); }
+.task-row-label .task-row-kind { margin-inline-start: var(--base-size-6); }
 .task-row-kind { color: var(--fgColor-muted); flex-shrink: 0; }
 .task-row-label {
-  font-size: var(--base-text-size-xs);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-medium);
+  text-wrap: balance;
   flex: 1;
+  min-width: 0;
 }
 /* Right-hand duration: live rows tick, terminal rows are fixed. */
 .task-row-duration {
@@ -1046,27 +1079,48 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* Inline on the action line, next to Stop — truncates, never wraps. */
 .task-row-activity {
-  font-family: var(--fontStack-monospace);
+  display: block;
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  min-width: 0;
 }
-/* failed rows keep a one-line error excerpt; other terminal rows are 1 line. */
-.task-row-error {
+.task-row-open > :not(.task-row-head) {
+  display: block;
+  margin-block-start: var(--base-size-2);
+  margin-inline-start: var(--task-label-inset);
   font-size: var(--base-text-size-xs);
-  color: var(--fgColor-danger);
-  margin-top: var(--base-size-2);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.task-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-4); margin-top: var(--base-size-6); }
+.task-row-approval { color: var(--fgColor-attention); }
+.task-row-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-4) var(--base-size-8);
+  cursor: default;
+  font-size: var(--base-text-size-xs);
+  color: var(--fgColor-muted);
+  overflow-wrap: anywhere;
+}
+.task-row > :is(.task-row-actions, .task-reason) { margin-inline-start: var(--task-label-inset); }
+.task-row:has(.task-row-approval) .task-row-actions { margin-top: var(--base-size-6); }
+.task-row-actions > .task-row-activity { flex: 1; min-width: 0; }
+.task-row-actions button.task-error-toggle {
+  padding-inline: var(--base-size-4);
+  color: var(--fgColor-danger);
+}
+.task-row .task-error-toggle { margin-inline-start: calc(-1 * var(--base-size-4)); }
+.task-error-toggle [data-component="trailingVisual"] { color: inherit; }
+/* Keep the failure text above the task's stretched button for selection. */
+.task-row > .task-reason { position: relative; cursor: text; }
+@media (max-width: 767px) {
+  /* Include the top padding in the title target before the action row. */
+  .task-row-open:not(:only-child) { min-height: calc(44px - var(--base-size-8)); }
+}
 /* Stop sits apart on the right — destructive, away from the primary actions. */
-.task-row-stop { margin-left: auto; }
+.task-row-stop { margin-inline-start: auto; }
 
-/* The status dot every list row and lens head leads with: color + pulse
-   carry the state, the words live in the tooltip/aria-label. */
+/* The smaller status dot in the back bar and live run summaries. */
 .task-status-dot {
   width: 8px; height: 8px;
   border-radius: var(--borderRadius-full);
@@ -1083,7 +1137,17 @@
   50% { opacity: 0.4; }
 }
 
-.task-view { display: flex; flex-direction: column; gap: var(--base-size-8); }
+.task-view { display: flex; flex-direction: column; gap: var(--base-size-8); overflow-wrap: anywhere; }
+.task-reason {
+  margin-block: var(--base-size-4);
+  padding: var(--base-size-8) var(--base-size-12);
+  font-size: var(--base-text-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--borderRadius-medium);
+  background: var(--bgColor-muted);
+}
+.task-reason.task-view-error { background: var(--bgColor-danger-muted); }
 /* A command's lens: the line it ran, then the verdict and the head of its output. */
 .task-view-command, .task-view-result {
   margin: 0;

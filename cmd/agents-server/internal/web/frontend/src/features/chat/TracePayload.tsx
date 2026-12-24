@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ImageIcon } from '@primer/octicons-react';
 import { ZoomOverlay } from '@/features/chat/ZoomOverlay';
+import { activates } from '@/lib/activation';
 import { parseToolContent } from '@/lib/toolContent';
 import type { AttachmentMeta } from '@/lib/attachments';
 
@@ -9,6 +10,20 @@ import type { AttachmentMeta } from '@/lib/attachments';
 // the item carries, and the full text one click away.
 
 export type PayloadRecord = Record<string, unknown>;
+
+// Recorded and replayed generations use the same labels and number formatting.
+export function TraceMetrics({ values }: { values: [label: string, value: unknown, unit?: 'ms'][] }) {
+  const items = values.map(([label, value, unit]) => {
+    if (typeof value !== 'number' || value < 0) return null;
+    return (
+      <div key={label}>
+        <dt title={label === 'TTFT' ? 'Time to first token' : undefined}>{label}</dt>
+        <dd>{value.toLocaleString()}{unit && ' ' + unit}</dd>
+      </div>
+    );
+  });
+  return items.some(Boolean) ? <dl className="trace-metrics">{items}</dl> : null;
+}
 
 // PayloadImage is one picture an item carries, resolved to a URL the browser
 // can show; none when the attachment row is gone or storage is off.
@@ -151,7 +166,9 @@ function PayloadImages({ images }: { images: PayloadImage[] }) {
       {images.map((im, i) => {
         const url = im.url;
         return url
-          ? <img key={i} className="trace-payload-image" src={url} alt="" loading="lazy" onClick={() => setZoomed(url)} />
+          ? <button key={i} type="button" className="trace-payload-zoom" aria-label={`Zoom image ${i + 1}`} onClick={() => setZoomed(url)}>
+              <img className="trace-payload-image" src={url} alt="" loading="lazy" />
+            </button>
           : <span key={i} className="trace-payload-image-missing"><ImageIcon size={14} /> image unavailable</span>;
       })}
       {zoomed && (
@@ -178,7 +195,7 @@ export function PayloadItem({ tag, text, full, images }: { tag: string; text: st
         tabIndex={0}
         aria-expanded={open}
         onClick={toggle}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+        onKeyDown={e => { if (activates(e)) { e.preventDefault(); toggle(); } }}
       >
         <span className={'trace-ev-tag' + tagClass(tag)} title={tag}>{tag}</span>
         <span className="trace-payload-preview">
@@ -208,10 +225,10 @@ export function prettyMaybeJSON(v: unknown): string {
 
 // ResponseItems lists response items with the shared tag + preview +
 // expandable-full treatment.
-export function ResponseItems({ items, prefix, attachments }: { items: PayloadRecord[]; prefix: string; attachments?: AttachmentMeta[] }) {
+export function ResponseItems({ items, prefix }: { items: PayloadRecord[]; prefix: string }) {
   return (
     <>
-      {items.map((item, i) => <PayloadItem key={prefix + i} {...payloadEntry(item, attachments)} />)}
+      {items.map((item, i) => <PayloadItem key={prefix + i} {...payloadEntry(item)} />)}
     </>
   );
 }

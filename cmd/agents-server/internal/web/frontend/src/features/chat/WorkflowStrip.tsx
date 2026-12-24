@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Button, Label } from '@primer/react';
-import { WorkflowIcon } from '@primer/octicons-react';
+import { Button, IconButton, Label } from '@primer/react';
+import { WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { StopButton } from '@/components/StopButton';
 import { useChatActions, useChatBackground, useChatSession } from '@/features/chat/ChatSessionContext';
 import { requestedBy } from '@/lib/background';
 import { useDecisionHold } from '@/features/chat/useDecisionHold';
 import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
-import { activates } from '@/lib/activation';
 import './workflow.css';
 
 // A running step can sit for minutes on a slow model; a live elapsed clock says
@@ -53,18 +53,36 @@ export function WorkflowStrip() {
   return (
     <>
       {live.map(it => (
-        <div key={it.id} className="wf-bar" role="button" tabIndex={0}
-          onClick={() => inspectTask(it.id)}
-          onKeyDown={e => { if (activates(e)) { e.preventDefault(); inspectTask(it.id); } }}>
-          <WorkflowIcon size={14} />
-          <span className="wf-bar-name">{it.label}</span>
-          {it.status === 'failed' ? (
-            <>
-              <Label variant="danger">failed</Label>
-              <span className="wf-bar-step" title={it.error}>
-                {it.activity}{it.error ? ' — ' + it.error : ''}
+        <div key={it.id} className="wf-bar">
+          <button type="button" className="wf-bar-open" onClick={() => inspectTask(it.id)}>
+            <span className="wf-bar-name" title={it.label}><WorkflowIcon size={14} />{it.label}</span>
+            {it.status === 'failed' ? (
+              <>
+                <Label variant="danger">failed</Label>
+                {it.error && <span className="wf-bar-step" title={it.error}>{it.error}</span>}
+              </>
+            ) : it.status === 'input_required' && it.pendingCallId ? (
+              <span className="wf-bar-step" title={requestedBy(it, agentNames)}>
+                {it.pendingToolName === STEP_APPROVAL_TOOL
+                  ? <>{it.activity} is waiting to start — run it?</>
+                  : <>{it.activity} needs your decision: <code>{it.pendingToolName}</code></>}
+                {it.requestedBy && <> (requested by <bdi>{agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8)}</bdi>)</>}
               </span>
-              <span className="wf-bar-actions" onClick={e => e.stopPropagation()}>
+            ) : (
+              <>
+                <span className="wf-bar-step">{it.activity}</span>
+                <span className="wf-bar-track">
+                  <span className="wf-bar-fill" style={{ width: `${(it.progress || 0) * 100}%` }} />
+                </span>
+                {it.status === 'working' && it.createdAt && (
+                  <span className="wf-bar-elapsed" title="Elapsed since this sequence started">{elapsed(nowMs - it.createdAt)}</span>
+                )}
+              </>
+            )}
+          </button>
+          <span className="wf-bar-actions mobile-actions">
+            {it.status === 'failed' ? (
+              <>
                 {/* Only when the server would take it: attempts left, and no
                     bound (budget, step ceiling) that refuses a retry outright. */}
                 {it.retryable && (
@@ -72,44 +90,22 @@ export function WorkflowStrip() {
                     Retry from here
                   </Button>
                 )}
-                <Button size="small" variant="invisible" disabled={busy.has(it.id)} onClick={() => act(it.id, () => dismissTask(it.id))}>
-                  Dismiss
-                </Button>
-              </span>
-            </>
-          ) : it.status === 'input_required' && it.pendingCallId ? (
-            <>
-              <span className="wf-bar-step" title={requestedBy(it, agentNames)}>
-                {it.pendingToolName === STEP_APPROVAL_TOOL
-                  ? <>{it.activity} is waiting to start — run it?</>
-                  : <>{it.activity} needs your decision: <code>{it.pendingToolName}</code></>}
-                {it.requestedBy && <> · {agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8)}</>}
-              </span>
-              <span className="wf-bar-actions" onClick={e => e.stopPropagation()}>
-                {im ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : <>
+                <IconButton icon={XIcon} aria-label="Dismiss workflow notification" tooltipDirection="nw"
+                  size="small" variant="invisible" disabled={busy.has(it.id)} onClick={() => act(it.id, () => dismissTask(it.id))} />
+              </>
+            ) : it.status === 'input_required' && it.pendingCallId ? (
+              im ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : (
+                <>
                   <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
                     onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
                   <Button size="small" variant="danger" disabled={busy.has(it.id) || held(it.pendingCallId)}
                     onClick={() => decide(it.pendingCallId!, () => reject?.(it.pendingCallId!, undefined, it.pendingDecision))}>Reject</Button>
-                </>}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="wf-bar-step">{it.activity}</span>
-              <span className="wf-bar-track">
-                <span className="wf-bar-fill" style={{ width: `${(it.progress || 0) * 100}%` }} />
-              </span>
-              {it.status === 'working' && it.createdAt && (
-                <span className="wf-bar-elapsed" title="Elapsed since this sequence started">{elapsed(nowMs - it.createdAt)}</span>
-              )}
-              <span className="wf-bar-actions" onClick={e => e.stopPropagation()}>
-                <Button size="small" variant="invisible" disabled={busy.has(it.id)} onClick={() => act(it.id, () => stopTask(it.id))}>
-                  Stop
-                </Button>
-              </span>
-            </>
-          )}
+                </>
+              )
+            ) : (
+              <StopButton label="Stop workflow" disabled={busy.has(it.id)} onClick={() => act(it.id, () => stopTask(it.id))} />
+            )}
+          </span>
         </div>
       ))}
     </>

@@ -544,12 +544,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     (`measureMCPTools`, bounded) and a server that did not answer is
     `unavailable`, never zero. What a server exposes now is the MCP settings'
     own listing — see decisions §5.91.
-94. **A lens's chrome has fixed slots.** The panel header is the lens — icon,
-    name, the list's count — never the item. A detail lens's head (`LensHead`)
-    is one row: back, status dot, kind mark, id, tags, activity on the left;
-    figures and the item's buttons on the right; a tab row comes second. The
-    item's label is the list row's and the transcript's, never the head's. A
-    live mark is the 8px status dot, leading, everywhere — see decisions §5.92.
+94. **The Inspector keeps the lens icon, name and count in its header.**
+    The detail back row and the IM source row share a height and bottom rule.
+    Keep the 8px live dot, kind, ID and figures on the back row. Actions,
+    extra tags, tabs and notices flow below. Item labels stay in the list or transcript.
+    Back restores the row and scroll position. Closing returns focus to
+    the corresponding session header button (decisions §5.92, §5.138).
 95. **Scrolling through the transcript leaves the composer's height unchanged.**
     The draft grows within the available height. On short screens the draft
     and queued items scroll independently, leaving the toolbar and any

@@ -196,6 +196,76 @@ it('keeps the same memory preview when a live pause is replayed or reloaded', as
   await t.unmount();
 });
 
+describe('Inspector reads', () => {
+  const span = { kind: 'span', run_id: RUN, span_id: 'sp1', name: 'model' };
+
+  it('keeps a failed summary retryable and retains rows across a failed reconnect', async () => {
+    const t = await mount(() => S1);
+    apiMock.sessions.traces.mockRejectedValueOnce(new Error('traces unavailable'));
+    await act(async () => { t.hook().loadTraces(S1); });
+    expect(t.store[S1]).toMatchObject({ tracesLoaded: true, tracesError: 'traces unavailable' });
+    const summary = { ...span, ended_at: '2026-10-01T00:00:00Z', payload_omitted: true };
+    apiMock.sessions.traces.mockResolvedValueOnce([summary]);
+    await act(async () => { t.hook().loadTraces(S1); t.hook().loadTraces(S1); });
+    expect(apiMock.sessions.traces).toHaveBeenCalledTimes(2);
+    expect(apiMock.sessions.traces).toHaveBeenLastCalledWith(S1, { summary: true });
+    expect(t.store[S1].tracesError).toBeUndefined();
+    apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span, data: JSON.stringify({ input: 'request' }) });
+    await act(async () => { await t.hook().loadSpanPayload(S1, S1, RUN, 'sp1'); });
+    apiMock.sessions.traces.mockRejectedValueOnce(new Error('read failed'));
+    apiMock.sessions.tasks.mockRejectedValueOnce(new Error('tasks failed'));
+    await t.reconnect();
+    expect(t.store[S1]).toMatchObject({ tracesError: 'read failed', tasksError: 'tasks failed' });
+    expect(t.store[S1].traceRuns[RUN][0].name).toBe('model');
+    apiMock.sessions.traces.mockResolvedValueOnce([summary, { ...span, span_id: 'sp2' }]);
+    await act(async () => { t.hook().loadTraces(S1); t.hook().loadTasks(S1); });
+    expect(t.store[S1].traceRuns[RUN]).toHaveLength(2);
+    expect(t.store[S1].traceRuns[RUN][0]).toMatchObject({ data: { input: 'request' }, payloadOmitted: false });
+    expect(t.store[S1].tasksError).toBeUndefined();
+    expect(t.store[S1].tracesError).toBeUndefined();
+    expect(toast.error).not.toHaveBeenCalled();
+    await t.unmount();
+  });
+
+  it('ignores late failures after a reconnect or session deletion', async () => {
+    const t = await mount(() => S1);
+    let reject!: (reason: Error) => void;
+    const stale = new Promise<unknown[]>((_, fail) => { reject = fail; });
+    apiMock.sessions.traces.mockReturnValueOnce(stale).mockReturnValueOnce(stale);
+    apiMock.sessions.tasks.mockReturnValueOnce(stale).mockReturnValueOnce(stale);
+    await act(async () => {
+      for (const id of [S1, S2]) { t.hook().loadTraces(id); t.hook().loadTasks(id); }
+      t.hook().deleteSession(S2);
+    });
+    await t.reconnect();
+    await act(async () => { reject(new Error('too late')); });
+    expect(t.store[S2]).toBeUndefined();
+    expect(t.store[S1].tasksError).toBeUndefined();
+    expect(t.store[S1].tracesError).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('retries the watched task without dropping its successful transcript or trace', async () => {
+    const t = await mount(() => S1);
+    const read = () => act(async () => { t.hook().watchTask(S1, 'task', S2); });
+    apiMock.sessions.messages.mockResolvedValueOnce([userRow(S2, 'child question')]);
+    apiMock.sessions.traces.mockRejectedValueOnce(new Error('spans failed'));
+    await read();
+    expect(t.store[S1].taskView).toMatchObject({ loaded: true, tracesError: 'spans failed', messages: [{ content: 'child question' }] });
+    apiMock.sessions.messages.mockRejectedValueOnce(new Error('transcript failed'));
+    apiMock.sessions.traces.mockResolvedValueOnce([span]);
+    await read();
+    expect(t.store[S1].taskView?.tracesError).toBeUndefined();
+    expect(t.store[S1].taskView).toMatchObject({ transcriptError: 'transcript failed', messages: [{ content: 'child question' }] });
+    apiMock.sessions.messages.mockResolvedValueOnce([userRow(S2, 'updated')]);
+    await read();
+    expect(t.store[S1].taskView?.transcriptError).toBeUndefined();
+    expect(t.store[S1].taskView?.traceRuns[RUN][0].name).toBe('model');
+    expect(t.store[S1].taskView?.messages).toMatchObject([{ content: 'updated' }]);
+    await t.unmount();
+  });
+});
+
 describe('useAgentSocket session status', () => {
   // The sidebar's markers are the server's word (invariant 3): the event is
   // handed on as it came, for a conversation this tab never opened too.

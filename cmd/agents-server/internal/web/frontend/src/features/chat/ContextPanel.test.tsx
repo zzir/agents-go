@@ -1,17 +1,31 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, useEffect, useState, type ReactNode } from 'react';
+import { act, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import; the panel's pieces are plain
 // elements here, and the confirm dialog answers whatever the test decides.
-const { answer, confirmSpy, deleteSpy, fileGet } = vi.hoisted(() => {
+const { answer, confirmSpy, deleteSpy, fileGet, report, context } = vi.hoisted(() => {
   const answer = { value: false };
-  return { answer, fileGet: vi.fn(async () => ({ key: 'notes', content: 'remember this' })), confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null) };
+  const report = {
+    input_tokens: 100, output_tokens: 10, cached_tokens: 0, cache_write_tokens: 0, session_input_tokens: 100, session_output_tokens: 10,
+    compaction_enabled: false, compaction_tokens: 0,
+    prompt: { instructions_chars: 40, memory_chars: 1200, memory_layers: [
+      { scope: 'agent', indexed: true, chars: 400, omitted: 2 },
+      { scope: 'user', indexed: false, chars: 800, omitted: 0 },
+    ], context_guidance_chars: 400, plan_preamble_chars: 640, background_chars: 320 },
+  };
+  return {
+    answer, report, context: vi.fn(async (): Promise<unknown> => report),
+    fileGet: vi.fn(async () => ({ key: 'notes', content: 'remember this' })),
+    confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null),
+  };
 });
 vi.mock('@primer/react', () => ({
   Link: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
-  ProgressBar: () => null,
+  Button: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button disabled={disabled} onClick={onClick}>{children}</button>,
+  IconButton: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button aria-label={props['aria-label']} onClick={props.onClick} disabled={props.disabled} />,
+  Flash: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   useConfirm: () => confirmSpy,
 }));
 vi.mock('@primer/react/experimental', () => {
@@ -24,13 +38,7 @@ vi.mock('@/layout/SidePanel', () => ({ SidePanel: ({ children }: { children?: Re
 vi.mock('@/components/Loading', () => ({ Loading: () => <div>loading</div> }));
 vi.mock('@/lib/api', () => ({
   api: {
-    sessions: {
-      context: async () => ({ input_tokens: 100, output_tokens: 10, cached_tokens: 0, cache_write_tokens: 0, session_input_tokens: 100, session_output_tokens: 10, compaction_enabled: false, compaction_tokens: 0,
-        prompt: { instructions_chars: 40, memory_chars: 1200, memory_layers: [
-          { scope: 'agent', indexed: true, chars: 400, omitted: 2 },
-          { scope: 'user', indexed: false, chars: 800, omitted: 0 },
-        ], context_guidance_chars: 400, plan_preamble_chars: 640, background_chars: 320 } }),
-    },
+    sessions: { context },
     memories: {
       delete: deleteSpy,
       files: async () => ({ can_delete: true, files: [
@@ -41,20 +49,6 @@ vi.mock('@/lib/api', () => ({
     },
   },
 }));
-// The real useApi caches by key and reloads on a subscription bus; what the
-// panel needs here is a fetch that lands in state.
-vi.mock('@/lib/hooks', () => ({
-  useApi: (fetcher: () => Promise<unknown>) => {
-    const [data, setData] = useState<unknown>(null);
-    useEffect(() => {
-      let alive = true;
-      fetcher().then(d => { if (alive) setData(d); });
-      return () => { alive = false; };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-    return { data, loading: data === null, error: null, reload: () => {}, mutateData: () => {} };
-  },
-}));
 import { ContextPanel } from '@/features/chat/ContextPanel';
 
 const g = globalThis as Record<string, unknown>;
@@ -62,15 +56,15 @@ let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
-async function mount(onSettingsOpen?: (tab?: string) => void) {
+async function mount(onSettingsOpen: (tab: string) => void = vi.fn(), onCompact?: () => Promise<void>) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => {
-    root.render(<ContextPanel sessionId="s1" running={false} onClose={() => {}} onSettingsOpen={onSettingsOpen} />);
+  const render = (sessionId = 's1', running = false) => act(async () => {
+    root.render(<ContextPanel sessionId={sessionId} running={running} onClose={() => {}} onSettingsOpen={onSettingsOpen} onCompact={onCompact} />);
   });
-  await act(async () => {});
-  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  await render();
+  return { host, render, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 describe('ContextPanel', () => {
@@ -104,12 +98,17 @@ describe('ContextPanel', () => {
     }
     const layers = host.querySelectorAll('.ctx-row-sub');
     expect(layers).toHaveLength(6);
-    expect(text).toContain('Memory · agent/ · index + paths · 2 omitted');
-    expect(text).toContain('Memory · user/ · contents');
+    const memory = [...host.querySelectorAll('.ctx-row-name .inline-meta-stack')];
+    expect(memory.map(row => Array.from(row.children, field => field.textContent))).toEqual([
+      ['Memory agent/', 'Index + paths, 2 omitted'], ['Memory user/', 'Contents'],
+    ]);
+    expect(host.querySelector('.ctx-memory-cap .inline-meta-dot')?.textContent).toBe('2 files · 36 B');
     expect([...layers].every(l => l.hasAttribute('hidden'))).toBe(true);
-    const group = host.querySelector('.ctx-row-group') as HTMLElement;
+    const group = host.querySelector<HTMLButtonElement>('button.ctx-row-group')!;
     expect(group.textContent).toContain('Prompt');
+    expect(group.getAttribute('aria-expanded')).toBe('false');
     await act(async () => { group.click(); });
+    expect(group.getAttribute('aria-expanded')).toBe('true');
     expect([...host.querySelectorAll('.ctx-row-sub')].some(l => l.hasAttribute('hidden'))).toBe(false);
     unmount();
   });
@@ -121,6 +120,96 @@ describe('ContextPanel', () => {
     expect(link).toBeDefined();
     await act(async () => { link!.click(); });
     expect(open).toHaveBeenCalledWith('agents');
+    unmount();
+  });
+
+  it('distinguishes a failed read from a successfully empty report and retries in place', async () => {
+    context.mockRejectedValueOnce(new Error('network unavailable')).mockResolvedValueOnce({ ...report, input_tokens: 0, prompt: undefined });
+    const { host, unmount } = await mount();
+    expect(host.textContent).toContain('Could not load context: network unavailable');
+    expect(host.textContent).not.toContain('Nothing in context yet');
+    const retry = [...host.querySelectorAll('button')].find(b => b.textContent === 'Retry')!;
+    await act(async () => { retry.click(); });
+    expect(host.textContent).not.toContain('Could not load');
+    expect(host.textContent).toContain('Nothing in context yet');
+    unmount();
+  });
+
+  it('retains results after a failed refresh and drops them immediately on a session switch', async () => {
+    context.mockResolvedValueOnce({ ...report, model: 'first-model' })
+      .mockRejectedValueOnce(new Error('refresh failed'))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const { host, render, unmount } = await mount();
+    await render('s1', true);
+    expect(host.textContent).toContain('refresh failed');
+    expect(host.textContent).toContain('first-model');
+    expect(host.textContent).toContain('last available report');
+    await render('s2');
+    expect(host.textContent).toBe('loading');
+    unmount();
+  });
+
+  it('keeps the window, compaction count and character estimates separate even after a drop', async () => {
+    context.mockResolvedValueOnce({
+      ...report, context_window: 500, growth: [300, 100], cached_tokens: 40, compaction_enabled: true,
+      compaction_threshold: 400, compaction_tokens: 125, conversation_tokens: 763, prompt: undefined,
+    });
+    const { host, unmount } = await mount();
+    expect(host.querySelector('.ctx-meter')?.getAttribute('aria-label')).toContain('20% of the context window used');
+    expect(host.querySelector<HTMLElement>('.ctx-tick')?.style.left).toBe('80%');
+    expect([...host.querySelectorAll('.ctx-stats dd')].map(cell => cell.textContent)).toEqual(['40', '60', '400']);
+    expect(host.textContent).toContain('125 / 400');
+    expect(host.textContent).toContain('~760');
+    expect(host.textContent).toContain('-200');
+    expect(host.querySelector('.ctx-spark')?.getAttribute('aria-label')).toContain('from 300 to 100');
+    unmount();
+  });
+
+  it('keeps unavailable MCP sources unknown and uses only known layers for shares', async () => {
+    context.mockResolvedValueOnce({ ...report, conversation_tokens: 60, prompt: { tools: [
+      { source: 'mcp:offline', chars: 0, unavailable: true },
+      { source: 'sandbox', count: 3, chars: 160 },
+      { source: 'mcp:empty', count: 0, chars: 0 },
+    ] } });
+    const { host, unmount } = await mount();
+    const rows = [...host.querySelectorAll('.ctx-row')];
+    const offline = rows.find(row => row.textContent?.includes('mcp:offline'))!;
+    expect(offline.textContent).toContain('unknown');
+    expect(offline.querySelector('.ctx-row-pct')).toBeNull();
+    expect(host.querySelector('.ctx-row-group .ctx-row-pct')?.textContent).toBe('40%');
+    expect(offline.querySelector('.inline-meta-stack')).toBeNull();
+    expect(host.querySelector('.ctx-row-name .inline-meta-stack bdi')?.textContent).toBe('sandbox');
+    expect(host.querySelector('.ctx-row-name .inline-meta-stack span')?.textContent).toBe('3 tools');
+    expect(rows.find(row => row.textContent?.includes('mcp:empty'))?.querySelector('.inline-meta-stack span')?.textContent).toBe('0 tools');
+    expect(host.textContent).toContain('Only known sources');
+    unmount();
+  });
+
+  it('shows a character estimate without inventing a measured call or a free count', async () => {
+    context.mockResolvedValueOnce({ ...report, context_window: 500, input_tokens: 0, conversation_tokens: 198, prompt: undefined });
+    const { host, unmount } = await mount();
+    expect(host.textContent).toContain('No measured input yet');
+    expect(host.textContent).toContain('~200');
+    expect(host.querySelector('.ctx-stats')).toBeNull();
+    expect(host.querySelector('.ctx-meter')).toBeNull();
+    unmount();
+  });
+
+  it.each([
+    ['hybrid', 'Reset now'], ['reset', 'Reset now'], ['summary', 'Compact now'],
+  ])('uses the pass scale without a window and guards the %s action during a run', async (mode, label) => {
+    const data = { ...report, compaction_enabled: true, compaction_mode: mode, compaction_threshold: 400, compaction_tokens: 300 };
+    context.mockResolvedValueOnce(data).mockResolvedValueOnce(data);
+    const compact = vi.fn(async () => {});
+    const { host, render, unmount } = await mount(undefined, compact);
+    expect(host.querySelectorAll('.ctx-meter')).toHaveLength(1);
+    expect(host.querySelector('.ctx-meter')?.getAttribute('aria-label')).toContain('75% of the way');
+    const action = [...host.querySelectorAll('button')].find(b => b.textContent === label)!;
+    await act(async () => { action.click(); });
+    await render('s1', true);
+    expect(action.disabled).toBe(true);
+    await act(async () => { action.click(); });
+    expect(compact).toHaveBeenCalledTimes(1);
     unmount();
   });
 });

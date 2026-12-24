@@ -1,6 +1,7 @@
 /* A background sequence, seen from the conversation that asked for it: as wide
    as the composer it sits above (the dock's column, or the greeting's). */
 .wf-bar {
+  container: workflow-strip / inline-size;
   display: flex;
   align-items: center;
   gap: var(--base-size-8);
@@ -12,29 +13,45 @@
   background: var(--bgColor-muted);
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
-  cursor: pointer;
 }
 .wf-bar:hover { border-color: var(--borderColor-default); }
-/* Pushed to the right edge on the variants that have no progress track (the
-   track's flex:1 already does it on the one that has). */
+.wf-bar-open {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  align-self: stretch;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
 .wf-bar-actions {
   display: flex;
   align-items: center;
   gap: var(--base-size-4);
-  margin-left: auto;
   flex-shrink: 0;
 }
 .chat-content-centered .wf-bar { max-width: var(--content-max-width); }
 .wf-bar-name {
   font-weight: var(--base-text-weight-semibold);
   color: var(--fgColor-default);
-  white-space: nowrap;
 }
-.wf-bar-step {
+.wf-bar-name svg { margin-inline-end: var(--base-size-6); vertical-align: text-bottom; }
+.wf-bar-name, .wf-bar-step {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@container workflow-strip (width < 448px) {
+  .wf-bar-open { flex-wrap: wrap; align-content: center; gap: var(--base-size-2) var(--base-size-4); }
+  .wf-bar-name { flex: 0 0 100%; }
+  .wf-bar-step { flex: 1 1 0; }
 }
 .wf-bar-elapsed {
   flex: none;
@@ -65,23 +82,26 @@
   width: 100%;
   border-collapse: collapse;
   font-size: var(--base-text-size-xs);
+  overflow-wrap: normal;
 }
 .wf-steps td,
 .wf-steps th {
-  padding: var(--base-size-4) var(--base-size-8);
+  padding: var(--base-size-8);
   border-bottom: 1px solid var(--borderColor-muted);
   vertical-align: middle;
-  text-align: left;
+  text-align: start;
 }
 .wf-steps th {
   font-weight: var(--base-text-weight-medium);
   color: var(--fgColor-muted);
 }
-.wf-steps-index { width: 2em; color: var(--fgColor-muted); text-align: right; }
-.wf-steps-name { font-weight: var(--base-text-weight-medium); }
-.wf-steps-retry { font-weight: var(--base-text-weight-normal); color: var(--fgColor-muted); }
-.wf-steps-num { text-align: right; color: var(--fgColor-muted); font-family: var(--fontStack-monospace); white-space: nowrap; }
-.wf-steps-live td { background: var(--bgColor-accent-muted); }
+.wf-steps .wf-steps-index { width: 2em; color: var(--fgColor-muted); text-align: end; }
+.wf-steps-name > :first-child { font-size: var(--base-text-size-sm); font-weight: var(--base-text-weight-medium); }
+.wf-steps-name { min-width: 8em; overflow-wrap: anywhere; }
+.wf-steps-retry { margin-inline-start: var(--base-size-8); color: var(--fgColor-muted); }
+.wf-steps .wf-steps-num { text-align: end; color: var(--fgColor-muted); font-variant-numeric: tabular-nums; }
+.wf-steps-num > span { display: inline-block; }
+.wf-steps-live { background: var(--bgColor-accent-muted); }
 .wf-outcome {
   display: inline-block;
   padding: 0 var(--base-size-6);
@@ -97,8 +117,35 @@
 .wf-outcome-failed, .wf-outcome-fail { background: var(--bgColor-danger-muted); color: var(--fgColor-danger); }
 .wf-outcome-running { background: var(--bgColor-accent-muted); color: var(--fgColor-accent); }
 .wf-outcome-input_required { background: var(--bgColor-attention-muted); color: var(--fgColor-attention); }
+
+/* Keep one launch log. At the default Inspector width the trailing cells
+   move below the name and status, with no placeholders for missing data. */
+@container inspector (width < 640px) {
+  .wf-steps, .wf-steps tbody { display: block; }
+  .wf-steps thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wf-steps tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    position: relative;
+    column-gap: var(--base-size-8);
+    padding: var(--base-size-8) var(--base-size-8) var(--base-size-8) var(--base-size-32);
+    border-bottom: 1px solid var(--borderColor-muted);
+  }
+  .wf-steps td { border: 0; padding: 0; }
+  .wf-steps td:empty { display: none; }
+  .wf-steps .wf-steps-index { position: absolute; inset-inline-start: 0; top: var(--base-size-8); }
+  .wf-steps-name { display: contents; }
+  .wf-steps-name > :first-child { flex: 1; min-width: 0; }
+  .wf-steps tbody tr::after { content: ''; flex-basis: 100%; }
+  .wf-steps-retry, .wf-steps-verdict, .wf-steps .wf-steps-num {
+    order: 1;
+    margin: var(--base-size-4) 0 0;
+    text-align: start;
+  }
+}
 .wf-steps-brief {
-  margin-top: var(--base-size-12);
+  margin-top: var(--base-size-4);
   padding: var(--base-size-8) var(--base-size-12);
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-muted);

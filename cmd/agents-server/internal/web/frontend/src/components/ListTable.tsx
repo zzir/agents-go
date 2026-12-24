@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { ActionList, ActionMenu, IconButton, Link } from '@primer/react';
 import { Blankslate, DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
 import { KebabHorizontalIcon } from '@primer/octicons-react';
@@ -164,9 +164,9 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, comp
 
 // RowMenu is a row's "…" — the actions column's one control, holding the
 // ActionList items the caller passes.
-export function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+export function RowMenu({ label, anchorRef, children }: { label: string; anchorRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
   return (
-    <ActionMenu>
+    <ActionMenu anchorRef={anchorRef}>
       <ActionMenu.Anchor>
         <IconButton icon={KebabHorizontalIcon} variant="invisible" size="small" aria-label={label} />
       </ActionMenu.Anchor>

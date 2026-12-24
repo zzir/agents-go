@@ -17,12 +17,12 @@ export interface BackgroundItem {
   // current step for a workflow.
   activity?: string;
   error?: string;
-  // Command only: the verdict line and the head of the output, the detail
-  // lens's whole body (a command has no transcript).
+  // A command's verdict and output, or the reason a task was cancelled.
   summary?: string;
   // How far a countable sequence has got, 0..1; absent for a task.
   progress?: number;
   attempt?: number;
+  maxAttempts?: number;
   // The approval it is stuck on, answerable from the row, and the agent that
   // asked (the paused run's, else the task's own).
   pendingCallId?: string;
@@ -46,7 +46,7 @@ export function stepProgress(state?: WorkflowState): { activity?: string; progre
   const step = steps[idx];
   const runs = (state?.step_runs || []).filter(r => !r.retry).length;
   return {
-    activity: `step ${idx + 1}/${steps.length}${step?.name ? ' · ' + step.name : ''}${runs > steps.length ? ` · run ${runs}` : ''}`,
+    activity: `step ${idx + 1}/${steps.length}${step?.name ? ' · ' + step.name : ''}${runs > steps.length ? ` (run ${runs})` : ''}`,
     progress: idx / steps.length,
   };
 }
@@ -67,8 +67,9 @@ export function taskItem(t: TaskState): BackgroundItem {
       ? (live ? stepProgress(t.state) : {})
       : { activity: t.status === 'working' ? t.lastTool : undefined }),
     error: t.status === 'failed' ? t.summary : undefined,
-    summary: command ? t.summary : undefined,
+    summary: command || t.status === 'cancelled' ? t.summary : undefined,
     attempt: t.attempt,
+    maxAttempts: t.maxAttempts,
     pendingCallId: t.pendingCallId,
     pendingDecision: t.pendingDecision,
     pendingToolName: t.pendingToolName,
@@ -155,9 +156,8 @@ export function stepRows(state: WorkflowState | undefined, status: TaskStatus, t
     const last = i === runs.length - 1;
     // The log's own stamps stand in for a run whose spans are not loaded.
     const logged = sr.started_at && sr.ended_at ? new Date(sr.ended_at).getTime() - new Date(sr.started_at).getTime() : NaN;
-    // A run still open shows the task's live status; the log records an ending
-    // (the task status stands in for older rows).
-    const loggedOutcome = sr.outcome || (last ? (isLive(status) ? 'running' : status) : '');
+    // A launch has no outcome until it ends. Only the last run can inherit the task status.
+    const loggedOutcome = sr.outcome || (last ? (status === 'working' ? 'running' : status) : '');
     const verdict = loggedOutcome === 'pass' || loggedOutcome === 'fail' ? loggedOutcome : undefined;
     return {
       index: idx >= 0 ? idx + 1 : i + 1,

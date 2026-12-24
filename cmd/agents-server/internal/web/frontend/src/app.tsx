@@ -485,6 +485,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const handleRetryTasks = useCallback(() => {
     if (activeSession) loadTasks(activeSession);
   }, [activeSession, loadTasks]);
+  const handleRetryTraces = useCallback(() => {
+    if (activeSession) loadTraces(activeSession);
+  }, [activeSession, loadTraces]);
 
   // reloadTimeline re-reads a session's history after a server-side change no
   // local patch expresses: a branch move, a compaction, a note the server wrote.
@@ -873,8 +876,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     onSwitchBranch: handleSwitchBranch, onCompact: handleCompact, onRegenerate: handleRegenerate,
     onWatchTask: watchTask, onUnwatchTask: unwatchTask, onPatchTask: patchTask, onLoadSpan: handleLoadSpan,
     onPanelChange: setActivePanel, onTerminalOpen: handleTerminalOpen, onSettingsOpen: handleOpenSettings, onRetryLoad: handleRetryLoad, onRetryTasks: handleRetryTasks,
+    onRetryTraces: handleRetryTraces,
   }), [handleSend, handleLocalSend, handleCancel, handleApprove, handleApproveAll, handleReject, handleInject, handleFork, handleSwitchBranch, handleCompact,
-    handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks]);
+    handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks, handleRetryTraces]);
 
   // A signature that moves with any workflow execution in any session (every
   // connection hears every task.updated), for the hub's Runs view to refetch on.
