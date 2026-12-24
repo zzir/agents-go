@@ -77,8 +77,9 @@ the `…` menu pins, renames, forks or deletes it.
 
 Open **All sessions** above the list to show only **Chat sessions** or
 **IM sessions**. Search matches titles and first messages within that choice,
-including pinned conversations. For IM you can also search by assistant,
-channel or DM partner. Switching lists leaves the open conversation
+including pinned conversations. If only pinned sessions match, the list omits
+**Recents**. Press Escape to close search. For IM you can also search by
+assistant, channel or DM partner. Switching lists leaves the open conversation
 and any running work alone. This browser remembers each user's choice.
 **New** switches an IM-only list to Chat. Opening a thread from IM management
 switches a Chat-only list to IM.

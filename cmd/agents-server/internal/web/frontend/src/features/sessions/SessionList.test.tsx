@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { act, Children, createRef, isValidElement, useEffect, useState, type ReactNode, type ComponentProps, type ElementType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
@@ -60,16 +60,18 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
 ));
 type ListOptions = { limit?: number; q?: string; origin?: string };
 const { rows, listCalls } = vi.hoisted(() => ({
-  rows: { value: [] as { id: string; name: string; pinned: boolean; status?: string; origin?: string; im_source?: IMSessionSource }[] },
+  rows: { value: [] as { id: string; name: string; pinned: boolean; status?: string; origin?: string; im_source?: IMSessionSource; first?: string }[] },
   listCalls: [] as ListOptions[],
 }));
 vi.mock('@/lib/api', () => ({ api: { sessions: { list: async (opts: ListOptions = {}) => {
   listCalls.push(opts);
-  const matches = rows.value.filter(row => opts.origin === 'all' || (row.origin || 'chat') === opts.origin);
+  const matches = rows.value.filter(row => (opts.origin === 'all' || (row.origin || 'chat') === opts.origin) &&
+    (!opts.q || row.name.includes(opts.q) || row.first?.includes(opts.q)));
   return matches.slice(0, opts.limit ? opts.limit + matches.filter(r => r.pinned).length : undefined);
 } } } }));
 vi.mock('@/lib/toast', () => ({ toast: { error: () => {} } }));
-vi.mock('@/lib/hooks', () => ({
+vi.mock('@/lib/hooks', async importOriginal => ({
+  useDebouncedValue: (await importOriginal<typeof import('@/lib/hooks')>()).useDebouncedValue,
   // Re-fetches when the deps move, as the real hook does; no cache.
   useApi: (fetcher: () => Promise<unknown>, deps: unknown[] = []) => {
     const [data, setData] = useState<unknown>(null);
@@ -81,7 +83,6 @@ vi.mock('@/lib/hooks', () => ({
     }, deps);
     return { data, loading: data === null, error: null, reload: () => {}, mutateData: () => {} };
   },
-  useDebouncedValue: <T,>(v: T) => v,
 }));
 import { SessionList, type SessionListActions } from '@/features/sessions/SessionList';
 
@@ -89,8 +90,16 @@ const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
+afterEach(() => { vi.useRealTimers(); });
 
 const noop = () => {};
+
+async function typeQuery(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 
 async function mount(props: Partial<Parameters<typeof SessionList>[0]> = {}) {
   const host = document.createElement('div');
@@ -123,6 +132,27 @@ describe('SessionList', () => {
     rows.value = [];
     const { host, unmount } = await mount();
     expect(host.querySelector('.blankslate')?.textContent).toBe('No sessions yet');
+    unmount();
+  });
+
+  it('omits empty groups and waits for a settled search before reporting no matches', async () => {
+    vi.useFakeTimers();
+    rows.value = [{ id: 'p', name: 'Pinned match', pinned: true }];
+    const { host, unmount } = await mount();
+    const headings = () => [...host.querySelectorAll('h3')].map(h => h.textContent);
+    expect(headings()).toEqual(['Pinned']);
+    expect(host.querySelector('.blankslate')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Search"]')!.click());
+    const input = host.querySelector('input')!;
+    await typeQuery(input, 'match');
+    await act(async () => { vi.advanceTimersByTime(250); });
+    expect(headings()).toEqual(['Pinned']);
+    expect(host.querySelector('.blankslate')).toBeNull();
+    await typeQuery(input, 'missing');
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Searching…');
+    await act(async () => { vi.advanceTimersByTime(250); });
+    expect(headings()).toEqual([]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('No matching sessions');
     unmount();
   });
 
@@ -206,17 +236,17 @@ describe('SessionList', () => {
   });
 
   it('keeps first-message results, scopes a live search and restores focus on Escape', async () => {
-    rows.value = [{ id: 'a', name: 'Unrelated title', pinned: false, origin: 'im' }];
+    vi.useFakeTimers();
+    rows.value = [{ id: 'a', name: 'Unrelated title', pinned: false, origin: 'im', first: 'deploy now' }];
     const ref = createRef<SessionListActions>();
     const { host, unmount } = await mount({ ref });
     const search = host.querySelector<HTMLButtonElement>('[aria-label="Search"]')!;
     await act(async () => search.click());
     const input = host.querySelector('input')!;
     expect(document.activeElement).toBe(input);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'deploy');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await typeQuery(input, 'deploy');
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Searching…');
+    await act(async () => { vi.advanceTimersByTime(250); });
     await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'IM sessions')!.click());
     expect(input.placeholder).toBe('Search IM sessions…');
     expect(listCalls[listCalls.length - 1]).toMatchObject({ q: 'deploy', origin: 'im' });

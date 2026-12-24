@@ -290,7 +290,8 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   const { data: sessions, loading, error, reload, mutateData } = useApi(
     () => api.sessions.list({ limit, q: q || undefined, origin }) as Promise<Session[]>,
     [limit, q, origin], sessionListKey(limit, q, origin, userId));
-  const hasMore = !!sessions && hasMoreSessions(sessions, limit);
+  const filtering = query !== q;
+  const hasMore = !filtering && !!sessions && hasMoreSessions(sessions, limit);
   const showMore = () => { if (hasMore && !loading) setLimit(l => l + SESSION_PAGE); };
   // The end of the list asks for more as it scrolls into view.
   const moreRef = useRef<HTMLDivElement>(null);
@@ -363,11 +364,11 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   };
 
   // Narrow by title and source while typing. The server also matches the first message.
-  const visible = query === q ? sessions || [] : filterSessionsByName(sessions || [], query);
+  const visible = filtering ? filterSessionsByName(sessions || [], query) : sessions || [];
   const pinned = visible.filter(s => s.pinned);
   const recents = visible.filter(s => !s.pinned);
-  const loaded = sessions !== null;
-  const emptyText = query.trim() ? 'No matching sessions' : 'No sessions yet';
+  const pending = filtering || loading;
+  const emptyText = query ? 'No matching sessions' : origin === 'im' ? 'No IM sessions yet' : 'No sessions yet';
 
   const renderItem = (s: Session) => {
     const status = statuses?.[s.id] ?? s.status;
@@ -391,7 +392,12 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
     <>
       <div className="sidebar-scroll">
         {error && <LoadError what="sessions" error={error} onRetry={() => reload()} />}
-        {loaded && (
+        {!error && !visible.length && (
+          <div className="blankslate" role="status">
+            {pending ? (query ? 'Searching…' : 'Loading sessions…') : emptyText}
+          </div>
+        )}
+        {visible.length > 0 && (
           <ActionList>
             {pinned.length > 0 && (
               <ActionList.Group>
@@ -401,19 +407,13 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
                 {pinned.map(renderItem)}
               </ActionList.Group>
             )}
-            {pinned.length > 0 ? (
+            {pinned.length > 0 && recents.length > 0 && (
               <ActionList.Group>
                 <ActionList.GroupHeading as="h3">Recents</ActionList.GroupHeading>
-                {recents.length > 0
-                  ? recents.map(renderItem)
-                  : <div className="blankslate">{emptyText}</div>
-                }
+                {recents.map(renderItem)}
               </ActionList.Group>
-            ) : (
-              recents.length > 0
-                ? recents.map(renderItem)
-                : <div className="blankslate">{emptyText}</div>
             )}
+            {!pinned.length && recents.map(renderItem)}
           </ActionList>
         )}
         {hasMore && (
