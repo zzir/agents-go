@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	antoption "github.com/anthropics/anthropic-sdk-go/option"
@@ -46,6 +47,9 @@ type Def struct {
 	// Build constructs the provider. creds is set only for a chatgpt_login
 	// provider; the fallback-entries path always passes nil.
 	Build func(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider
+	// RetryIf and RetryAfter interpret this backend's wrapped SDK errors.
+	RetryIf    func(error) bool
+	RetryAfter func(error) (time.Duration, bool)
 	// Capabilities is the adapter's own unsupported-feature declaration,
 	// served to config UIs via Types.
 	Capabilities modelkit.Capabilities
@@ -72,6 +76,8 @@ var providerDefs = []Def{
 		Type:         TypeOpenAI,
 		AuthModes:    []string{AuthModeChatGPTLogin},
 		Build:        newOpenAIModelProvider,
+		RetryIf:      openaiProvider.RetryableError,
+		RetryAfter:   openaiProvider.RetryAfter,
 		Capabilities: openaiProvider.Capabilities(),
 		ListModels:   listOpenAIModels,
 	},
@@ -80,6 +86,8 @@ var providerDefs = []Def{
 		Build: func(apiKey, baseURL string, _ *ChatGPTCredentials) agents.ModelProvider {
 			return newAnthropicModelProvider(apiKey, baseURL)
 		},
+		RetryIf:      anthropicProvider.RetryableError,
+		RetryAfter:   anthropicProvider.RetryAfter,
 		Capabilities: anthropicProvider.Capabilities(),
 		ListModels:   listAnthropicModels,
 	},

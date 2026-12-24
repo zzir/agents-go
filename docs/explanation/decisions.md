@@ -2987,3 +2987,18 @@ an individual fallback response. Existing databases need no migration.
 
 See [spec §2.1b](../reference/spec.md#21b-items) and
 [workbench invariant 88](workbench-invariants.md).
+
+### 5.135 Use the adapter's retry classifier in the workbench
+
+**Decision.** When an agent enables retries, bind the resolved provider's
+error classifier and retry delay reader to its retry policy. Keep the
+SDK default and the separate fallback configuration unchanged.
+
+**Rejected.** The general SDK default retries ordinary invalid input.
+Parsing error text duplicates the adapters' typed HTTP error handling.
+
+**Cost accepted.** Each registered backend must provide its own policy
+hooks. An explicit server retry hint can override status-based behavior.
+
+See [§5.22](#522-retry-policy-lives-in-one-layer) and
+[workbench invariant 124](workbench-invariants.md).

@@ -732,3 +732,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      the exact eligible call IDs. Check the restored interruptions and
      claim the same persisted calls. A late reply may update only cards
      from that pause (§5.133).
+
+124. **Model retries follow the resolved adapter.** When enabled, the
+     primary provider uses its classifier and delay hints. An ordinary
+     invalid request fails on the first attempt. The SDK's attempt and
+     streaming limits still apply (§5.135).

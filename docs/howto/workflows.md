@@ -173,6 +173,10 @@ trigger with it.
   same session; completed and cancelled ones cannot
   ([the wire surface](../reference/protocol.md#workflows--apiv1workflows)).
   **Stop** cancels the current step's run and ends the execution.
+- An agent's **Enable retry** setting applies to individual model requests.
+  A rate limit, server error or interrupted stream before output can trigger
+  another attempt. A normal HTTP 400 ends the attempt immediately. Correct
+  the cause before retrying the failed workflow.
 - The trace panel labels the result's wake-up run by what started it
   (`▶ ship (you)`, `▶ ship (cron @daily)`).
 
