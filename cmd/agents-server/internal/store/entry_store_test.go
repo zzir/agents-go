@@ -145,7 +145,6 @@ func TestReplayForeignProviderAfterFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	fork := storeFor(t, db, dst.ID)
-	fork.SetBackend("openai")
 	fork.SetModel("shared-name")
 	fork.SetProviderID("two")
 	items, err := session.NewSession(fork).ContextItems(ctx, session.Cursor{})
@@ -190,45 +189,11 @@ func TestReplayLegacyReasoningOnModelChange(t *testing.T) {
 	seed(t, s, userEntry(t, "go"),
 		rawEntry(t, `{"type":"reasoning","id":"rs_old","summary":[],"encrypted_content":"opaque"}`),
 		rawEntry(t, `{"type":"message","role":"assistant","id":"msg_1","content":[{"type":"output_text","text":"done"}],"status":"completed"}`))
-	s.SetBackend("openai")
 	s.SetProviderID("native")
 	s.SetModel("gpt-test")
 	items, err := session.NewSession(s).ContextItems(t.Context(), session.Cursor{})
 	if err != nil || len(items) != 2 || session.ItemText(items[1]) != "done" {
 		t.Fatalf("legacy history lost its answer or kept foreign reasoning: %v (items %d)", err, len(items))
-	}
-}
-
-func TestEntryStoreReplayKeepsAnthropicThinking(t *testing.T) {
-	ctx := context.Background()
-	db := newTestDB(t)
-	id := ids(t)
-	s := NewEntryStoreFor(db, session.Direct(id("s1")))
-	s.SetRunID(id("r1"))
-	s.SetModel("claude-a")
-	s.SetBackend("anthropic")
-	seed(t, s,
-		userEntry(t, "hi"),
-		rawEntry(t, `{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"think"}],"encrypted_content":"thinking_signature:sig"}`),
-		rawEntry(t, `{"type":"message","role":"assistant","id":"msg_1","content":[{"type":"output_text","text":"hello"}],"status":"completed"}`),
-	)
-	count := func(model, backend string) int {
-		s.SetModel(model)
-		s.SetBackend(backend)
-		items, err := session.NewSession(s).ContextItems(ctx, session.Cursor{})
-		if err != nil {
-			t.Fatalf("context items: %v", err)
-		}
-		return len(items)
-	}
-	if n := count("claude-b", "anthropic"); n != 3 {
-		t.Fatalf("another Claude replays %d items, want 3 (reasoning kept)", n)
-	}
-	if n := count("gpt-x", "openai"); n != 2 {
-		t.Fatalf("an OpenAI model replays %d items, want 2 (reasoning dropped)", n)
-	}
-	if n := count("claude-b", ""); n != 2 {
-		t.Fatalf("with the family unknown %d items replay, want 2", n)
 	}
 }
 

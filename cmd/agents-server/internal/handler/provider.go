@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/gin-gonic/gin"
 	openaisdk "github.com/openai/openai-go/v4"
 
@@ -75,12 +74,12 @@ var errModelListNeedsKey = errors.New("model listing needs an API key")
 // listModels answers the provider's live model list, from the cache when
 // fresh; the error is the backend's, with the key never in it.
 func (h *ProviderHandler) listModels(ctx context.Context, pv *store.Provider) ([]providers.ModelInfo, error) {
+	def, err := providers.DefFor(pv.Type)
+	if err != nil {
+		return nil, err
+	}
 	if pv.AuthMode == providers.AuthModeChatGPTLogin || pv.APIKey == "" {
 		return nil, errModelListNeedsKey
-	}
-	def, err := providers.DefFor(pv.Type)
-	if err != nil || def.ListModels == nil {
-		return nil, fmt.Errorf("provider type %q lists no models", pv.Type)
 	}
 	key := pv.ID + "@" + pv.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	if models, ok := h.models.get(key); ok {
@@ -101,9 +100,6 @@ func providerFailure(err error) error {
 	if oe, ok := errors.AsType[*openaisdk.Error](err); ok && oe.Response != nil {
 		return fmt.Errorf("the provider answered %d %s", oe.Response.StatusCode, http.StatusText(oe.Response.StatusCode))
 	}
-	if ae, ok := errors.AsType[*anthropicsdk.Error](err); ok && ae.Response != nil {
-		return fmt.Errorf("the provider answered %d %s", ae.Response.StatusCode, http.StatusText(ae.Response.StatusCode))
-	}
 	if strings.Contains(strings.ToLower(err.Error()), "context deadline exceeded") {
 		return errors.New("the endpoint did not answer in time")
 	}
@@ -113,7 +109,7 @@ func providerFailure(err error) error {
 // Models answers the provider's live model list.
 //
 //	@Summary		List a provider's models
-//	@Description	Asks the provider which models the stored key may use — its live answer, cached for ten minutes per saved row, never kept in the database. An OpenAI-shaped backend names models only; an Anthropic one adds the context window, the output ceiling and the thinking forms. 409 for a provider with no API key to ask with (a ChatGPT login), 502 when the provider refuses or cannot be reached.
+//	@Description	Returns model IDs from the provider's /models endpoint. The server caches the list for ten minutes per saved row. Returns 409 without an API key and 502 if the provider refuses or cannot be reached.
 //	@Tags			providers
 //	@Produce		json
 //	@Param			id	path		string	true	"Provider ID"
@@ -212,8 +208,10 @@ func (h *ProviderHandler) Test(c *gin.Context) error {
 // providerReq is the request body for Create and Update; the id, the
 // timestamps and the ChatGPT token are the server's.
 type providerReq struct {
-	Name     string `json:"name"`
-	Type     string `json:"type,omitempty"`
+	Name string `json:"name"`
+	// Type selects "openai" (Responses, the default) or "chat_completions".
+	Type string `json:"type,omitempty"`
+	// AuthMode defaults to API key. Only "openai" supports "chatgpt_login".
 	AuthMode string `json:"auth_mode,omitempty"`
 	// APIKey is write-only: the ******** mask keeps the stored key.
 	APIKey  string `json:"api_key,omitempty"`

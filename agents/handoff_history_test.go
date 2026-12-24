@@ -70,6 +70,36 @@ func TestNestHandoffHistory_FlattensPriorSummary(t *testing.T) {
 	}
 }
 
+func TestNestHandoffHistory_OmitsReasoningIncludingEarlierTranscripts(t *testing.T) {
+	const chat = `{"type":"reasoning","id":"agents_chat_a_0","summary":[],"content":[{"type":"reasoning_text","text":"private thought"}],"encrypted_content":"chat_completions:model"}`
+	const legacy = `{"type":"reasoning","id":"rs_legacy","summary":[],"encrypted_content":"thinking_signature:private"}`
+	const native = `{"type":"reasoning","id":"rs_native","summary":[],"encrypted_content":"opaque"}`
+	prior := asstMsg(strings.Join([]string{
+		historySummaryLeadIn, defaultHistoryStartMarker,
+		"1. " + legacy, `2. {"role":"user","content":"earlier"}`, "3. " + native,
+		defaultHistoryEndMarker,
+	}, "\n"))
+	thought, err := session.UnmarshalInputItem([]byte(chat))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := NestHandoffHistory(HandoffInputData{InputHistory: []InputItem{prior, thought, asstMsg("answer")}})
+	text := session.ItemText(got.InputHistory[0])
+	for _, private := range []string{"reasoning", "private", "opaque", "chat_completions:", "thinking_signature:"} {
+		if strings.Contains(text, private) {
+			t.Errorf("summary includes %q: %s", private, text)
+		}
+	}
+	flat := flattenNestedHistory(got.InputHistory)
+	if len(flat) != 2 || session.ItemText(flat[0]) != "earlier" || session.ItemText(flat[1]) != "answer" {
+		t.Fatalf("visible transcript changed: %s", text)
+	}
+	empty := NestHandoffHistory(HandoffInputData{InputHistory: []InputItem{thought}})
+	if !strings.Contains(session.ItemText(empty.InputHistory[0]), historyEmptyPlaceholder) {
+		t.Fatal("reasoning alone should produce the empty history placeholder")
+	}
+}
+
 func TestNestHandoffHistory_EmptyHistory(t *testing.T) {
 	filter := NestHandoffHistory
 	out := filter(HandoffInputData{InputHistory: nil}).InputHistory

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/openai/openai-go/v4/option"
+
+	"github.com/zzir/agents-go/internal/reasoning"
 )
 
 // The ChatGPT codex backend's request shape: the middleware that rewrites a
@@ -47,11 +49,9 @@ func sanitizeChatGPTItem(m map[string]any) (map[string]any, bool) {
 	case "function_call_output":
 		return pick(m, "type", "call_id", "output"), true
 	case "reasoning":
-		// Only a codex-native encrypted_content survives, its content emptied;
-		// another provider's reasoning (no blob, or a thinking_signature: one)
-		// is dropped.
+		// Codex accepts only Responses reasoning with an encrypted payload.
 		enc, _ := m["encrypted_content"].(string)
-		if enc == "" || strings.HasPrefix(enc, "thinking_signature:") {
+		if enc == "" || reasoning.IsForeign(enc) {
 			return nil, false
 		}
 		r := pick(m, "type", "summary", "encrypted_content")

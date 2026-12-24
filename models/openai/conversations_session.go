@@ -14,6 +14,7 @@ import (
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
+	"github.com/zzir/agents-go/internal/reasoning"
 )
 
 // ConversationsSession is a session.Storage backed by the OpenAI Conversations
@@ -247,7 +248,7 @@ var conversationItemTypesWithRequiredID = map[string]bool{
 }
 
 // sanitizeConversationItem strips provider-specific fields before persistence;
-// keep is false for a reasoning item with neither a server id nor encrypted content.
+// reasoning must belong to Responses and have an id or encrypted content.
 func sanitizeConversationItem(item agents.InputItem) (agents.InputItem, bool, error) {
 	raw, err := json.Marshal(item)
 	if err != nil {
@@ -265,7 +266,8 @@ func sanitizeConversationItem(item agents.InputItem) (agents.InputItem, bool, er
 	if typ == "reasoning" {
 		// Reasoning items keep their id (required to remain persistable), but are
 		// dropped when they carry neither an id nor encrypted content.
-		if !isNonEmptyString(m["id"]) && !isNonEmptyString(m["encrypted_content"]) {
+		encrypted, _ := m["encrypted_content"].(string)
+		if reasoning.IsForeign(encrypted) || (!isNonEmptyString(m["id"]) && encrypted == "") {
 			return item, false, nil
 		}
 	} else if !conversationItemTypesWithRequiredID[typ] {

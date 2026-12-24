@@ -247,6 +247,9 @@ type Target struct {
 	// NewModel returns a Model backed by a fake backend primed to answer the
 	// scenario in the adapter's wire format.
 	NewModel func(t *testing.T, s Scenario) agents.Model
+	// WireCallID maps adapter-local call identities back to fixture IDs.
+	// Leave nil for an adapter that uses the provider ID directly.
+	WireCallID func(itemID, callID string) string
 }
 
 // Run executes the golden matrix against the target, each scenario in blocking
@@ -260,18 +263,18 @@ func Run(t *testing.T, target Target) {
 			if err != nil {
 				t.Fatalf("Respond: %v", err)
 			}
-			assertResponse(t, s.Turn, resp)
+			target.assertResponse(t, s.Turn, resp)
 		})
 		t.Run(s.Name+"/streaming", func(t *testing.T) {
 			model := target.NewModel(t, s)
 			resp := consumeStream(t, model, s)
-			assertResponse(t, s.Turn, resp)
+			target.assertResponse(t, s.Turn, resp)
 		})
 	}
 }
 
 // assertResponse checks a final ModelResponse against the turn spec.
-func assertResponse(t *testing.T, spec TurnSpec, resp *agents.ModelResponse) {
+func (target Target) assertResponse(t *testing.T, spec TurnSpec, resp *agents.ModelResponse) {
 	t.Helper()
 	if resp.ResponseID != spec.ResponseID {
 		t.Errorf("ResponseID = %q, want %q", resp.ResponseID, spec.ResponseID)
@@ -301,7 +304,11 @@ func assertResponse(t *testing.T, spec TurnSpec, resp *agents.ModelResponse) {
 			}
 		case "function_call":
 			fc := item.AsFunctionCall()
-			calls = append(calls, ToolCallSpec{CallID: fc.CallID, Name: fc.Name, ArgumentsJSON: fc.Arguments})
+			id := fc.CallID
+			if target.WireCallID != nil {
+				id = target.WireCallID(item.ID, id)
+			}
+			calls = append(calls, ToolCallSpec{CallID: id, Name: fc.Name, ArgumentsJSON: fc.Arguments})
 		case "reasoning":
 			reasonings = append(reasonings, item)
 		default:
@@ -508,7 +515,7 @@ func consumeStream(t *testing.T, model agents.Model, s Scenario) *agents.ModelRe
 			done := event.AsResponseOutputItemDone()
 			// Every finished item was announced at the same index with the same
 			// id, and finishes in index order; the type may only change under a
-			// refusal (decisions §5.49).
+			// refusal (spec §2.15).
 			idx := int(done.OutputIndex)
 			if idx != len(doneItems) {
 				t.Errorf("output_item.done at index %d arrived out of order (want %d)", idx, len(doneItems))
@@ -579,7 +586,7 @@ func consumeStream(t *testing.T, model agents.Model, s Scenario) *agents.ModelRe
 		final.Output = doneItems
 	}
 	// Outside a refusal every announced item finishes, as the type it was
-	// announced with; a refusal may leave announced items unfinished (decisions §5.49).
+	// announced with; a refusal may leave announced items unfinished (spec §2.15).
 	if s.Turn.Refusal == "" {
 		if len(added) != len(doneItems) {
 			t.Errorf("output_item.added count %d != output_item.done count %d", len(added), len(doneItems))

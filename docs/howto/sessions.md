@@ -234,9 +234,7 @@ before that, nothing when neither is known; it rides the input, not the
 instructions, and is never saved
 ([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context)).
 When handoffs cross models, `WindowFor func(*agents.Agent) int` answers the
-active agent's window and `Window` is the fallback. Leave it off on an
-Anthropic backend
-([decisions §5.60](../explanation/decisions.md#560-the-budget-rides-on-the-input-not-the-instructions)).
+active agent's window and `Window` is the fallback.
 A runnable program is [examples/contextmanagement](../../examples/contextmanagement/main.go).
 
 ### Searching what the model no longer sees
@@ -362,7 +360,16 @@ is the counterpart of [`RunState`](human_in_the_loop.md), not a replacement
 - When a run pauses for [tool approval](human_in_the_loop.md), the completed part of the turn is already saved; the pending, output-less tool calls are held back (they would break replay) and saved together with their outputs once the resumed run continues. Pass the same `Session` to `ResumeRun`.
 - [Handoff input filters](handoffs.md#input-filters) do not affect what is saved: the session keeps the unfiltered conversation.
 - Corrections (letting a user edit an earlier question) are a branch, not a deletion: [branch](#branching) from the entry before the question, or append the corrected turn — the projection decides what the model reads.
-- What the model reads out of the loaded history is shaped by [projection](#projection-what-the-model-reads) and [compaction](#run-level-compaction), not by rewriting the load. One knob bounds how much of it a run hands the model: `Conversation.HistoryLimit: 50` keeps the most recent N entries of the active branch; the store is still read whole and the cursor only trims the answer ([spec §2.5c](../reference/spec.md#25c-session-layering)). Anything not positive (the zero value included) means no bound, and the setting is ignored when no `Session` is set.
+- Chat reasoning is [scoped to its original provider and model](models.md#replaying-reasoning-across-tool-calls).
+  Tool result compaction preserves assistant prose in the same turn.
+- Set `Conversation.HistoryLimit: 50` to keep at most 50 recent entries
+  at run start. The store reads the active branch and applies the limit
+  after [compaction](#run-level-compaction). If the boundary cuts a Chat
+  assistant turn, the model sees fewer entries so the retained history
+  contains complete turns. During a run a rebuilt context keeps the
+  latest Chat turn with its tool results even if it exceeds the limit.
+  Nonpositive values leave history unbounded. The setting only applies
+  with a session.
 
 ## Branching
 

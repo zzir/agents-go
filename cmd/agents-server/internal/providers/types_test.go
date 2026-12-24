@@ -22,10 +22,11 @@ func TestValidateProvider(t *testing.T) {
 	}{
 		{"empty defaults to openai", ok("", ""), ""},
 		{"openai", ok("openai", ""), ""},
-		{"anthropic", ok("anthropic", ""), ""},
+		{"chat completions", ok("chat_completions", ""), ""},
+		{"removed type", ok("anthropic", ""), "edit the provider"},
 		{"openai chatgpt_login", ok("openai", "chatgpt_login"), ""},
 		{"empty type chatgpt_login", ok("", "chatgpt_login"), ""},
-		{"anthropic chatgpt_login", ok("anthropic", "chatgpt_login"), "chatgpt_login"},
+		{"chat completions chatgpt_login", ok("chat_completions", "chatgpt_login"), "chatgpt_login"},
 		{"unknown type", ok("gemini", ""), "unknown provider"},
 		// The OAuth token is only ever sent to ChatGPT, so a custom base_url is
 		// refused with chatgpt_login — but fine with a plain API key.

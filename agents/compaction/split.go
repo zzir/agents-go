@@ -39,7 +39,7 @@ func IsSummaryOnly(entries []session.Entry) bool {
 		if e.Kind == session.EntryKindCompaction {
 			continue
 		}
-		if kind, _, _, _ := classify(e); kind == GroupOther {
+		if kind, _, _, thought := classify(e); kind == GroupOther || thought {
 			continue
 		}
 		p := session.ProbeItem(e.Item)

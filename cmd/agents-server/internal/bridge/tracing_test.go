@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
+	"github.com/zzir/agents-go/internal/agentstest"
 	"github.com/zzir/agents-go/tracing"
 )
 
@@ -33,14 +35,143 @@ func endedSpan(spanID string, data map[string]any) *tracing.Span {
 	return &tracing.Span{TraceID: "t1", SpanID: spanID, Name: "generation:x", Type: "generation", StartedAt: now, EndedAt: now, Data: data}
 }
 
+func TestGenerationTraceIdentifiesSameNamedHandoffAgents(t *testing.T) {
+	ctx := t.Context()
+	r := testRunner(ctx, t, testdb.New(t))
+	create := func(scope string, handoffs ...string) string {
+		t.Helper()
+		ac := &store.AgentConfig{OwnerID: store.LocalUserID, Scope: scope, Name: "Helper", Model: "test", Handoffs: handoffs}
+		if err := r.Deps.AgentConfigs.Create(ctx, ac); err != nil {
+			t.Fatal(err)
+		}
+		return ac.ID
+	}
+	target := create(store.ScopeGlobal)
+	entry := create(store.ScopePrivate, target)
+	built, err := r.BuildFullAgent(ctx, entry, "", store.LocalUserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer built.Release()
+	if err := built.PlanPhase.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+
+	var live []protocol.TraceSpan
+	send := func(_ string, v any) {
+		if ts := v.(protocol.TraceSpan); ts.Type == tracing.SpanTypeGeneration {
+			live = append(live, ts)
+		} else if _, ok := ts.Data["agent_config_id"]; ok {
+			t.Errorf("unexpected agent ID on %s", ts.Type)
+		}
+	}
+	sessionID := store.NewID()
+	ctx, tracer := newTracer(ctx, send, r.Deps.Traces, sessionID, store.NewID(), "", 0, nil)
+	model := agentstest.NewResponseBuilder().FunctionCall(built.Agent.Handoffs[0].ToolName, "c1", "{}").NewTurn().Text("done").Build()
+	_, err = agents.RunSync(ctx, built.Agent, "hello", agents.RunOptions{
+		Model:   agents.ModelOptions{Override: model},
+		Observe: agents.ObserveOptions{Tracer: tracer},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 4 {
+		t.Fatalf("got %d generation events, want a start and end for each agent", len(live))
+	}
+	for i, id := range []string{entry, target} {
+		start, end := live[2*i], live[2*i+1]
+		if start.SpanID != end.SpanID || start.Data["agent_config_id"] != id || end.Data["agent_config_id"] != id {
+			t.Fatalf("generation %d live IDs = %v / %v, want %s", i, start.Data["agent_config_id"], end.Data["agent_config_id"], id)
+		}
+		row, err := r.Deps.Traces.GetBySpan(ctx, sessionID, end.SpanID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data map[string]any
+		if err := json.Unmarshal([]byte(row.Data), &data); err != nil || data["agent_config_id"] != id {
+			t.Fatalf("generation %d persisted ID = %v, want %s (%v)", i, data["agent_config_id"], id, err)
+		}
+	}
+}
+
+func TestGenerationTraceKeepsNestedCallsSeparate(t *testing.T) {
+	model := agentstest.NewResponseBuilder()
+	parent := &agents.Agent{Name: "Helper", Model: "parent", OnStart: traceAgent("parent")}
+	for _, name := range []string{"left", "right", "unconfigured"} {
+		child := &agents.Agent{Name: "Helper", Model: name, ModelImpl: agentstest.TextModel("ok")}
+		if name != "unconfigured" {
+			child.OnStart = traceAgent(name)
+		}
+		parent.Tools = append(parent.Tools, child.AsTool(agents.AgentToolConfig{Name: name}))
+		model.FunctionCall(name, "call_"+name, `{"input":"hello"}`)
+	}
+	parent.ModelImpl = model.NewTurn().Text("done").Build()
+
+	var calls atomic.Int32
+	send := func(_ string, v any) {
+		ts := v.(protocol.TraceSpan)
+		if ts.Type != tracing.SpanTypeGeneration || ts.EndedAt == "" {
+			return
+		}
+		calls.Add(1)
+		want := ts.Data["model"]
+		if want == "unconfigured" {
+			want = nil
+		}
+		if id := ts.Data["agent_config_id"]; id != want {
+			t.Errorf("model %v got agent ID %v, want %v", ts.Data["model"], id, want)
+		}
+	}
+	traces := store.NewTraceStore(testdb.New(t))
+	ctx, tracer := newTracer(t.Context(), send, traces, store.NewID(), store.NewID(), "", 0, nil)
+	_, err := agents.RunSync(ctx, parent, "delegate", agents.RunOptions{Observe: agents.ObserveOptions{Tracer: tracer}})
+	if err != nil || calls.Load() != 5 {
+		t.Fatalf("got %d generations, want two parent and three nested calls (%v)", calls.Load(), err)
+	}
+}
+
+func TestReplaySettingsIncludeOnlyBodyOptions(t *testing.T) {
+	ms := agents.ModelSettings{
+		Temperature:  new(0.5),
+		ExtraBody:    map[string]any{"max_completion_tokens": 64},
+		ExtraHeaders: map[string]string{"X-Override": "private-header"},
+		ExtraQuery:   map[string]string{"override": "private-query"},
+	}
+	data := map[string]any{"model_settings": ms}
+	live, omitted := liveSpanData(data)
+	wire, err := json.Marshal(live)
+	if omitted || err != nil {
+		t.Fatalf("live settings omitted=%v, err=%v", omitted, err)
+	}
+	for _, raw := range []string{string(wire), spanDataJSON(data)} {
+		var replay struct {
+			Settings ModelSettings `json:"model_settings"`
+		}
+		if err := json.Unmarshal([]byte(raw), &replay); err != nil {
+			t.Fatal(err)
+		}
+		s := replay.Settings.ForModel()
+		if s.Temperature == nil || *s.Temperature != 0.5 || s.ExtraBody["max_completion_tokens"] != 64.0 || strings.Contains(raw, "private-") {
+			t.Fatalf("unexpected replay settings: %s", raw)
+		}
+	}
+	if raw, err := json.Marshal(data); err != nil || strings.Contains(string(raw), "extra_") {
+		t.Fatalf("SDK settings changed: %s, %v", raw, err)
+	}
+}
+
 // The wire and the row are bounded separately: what the browser cannot hold
 // is whole in the row a Replay reads, minus the redundant name.
 func TestLiveSpanDataIsBoundedAndTheRowIsWhole(t *testing.T) {
 	testdb.SkipOnPostgres(t)
 	data := fatSpanData()
+	data["model_settings"] = agents.ModelSettings{ExtraBody: map[string]any{"prompt": strings.Repeat("y", liveSpanDataJSON)}}
 	live, omitted := liveSpanData(data)
 	if !omitted || live["input"] != liveOmitted {
 		t.Fatalf("a 400KB input must not go over the websocket, got %T", live["input"])
+	}
+	if live["model_settings"] != liveOmitted {
+		t.Fatal("large body options must not go over the websocket")
 	}
 	if _, ok := live["name"]; ok {
 		t.Fatal("name should be dropped: it travels on the envelope")

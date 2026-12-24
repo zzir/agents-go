@@ -28,7 +28,7 @@ func TestFallbackProvidersResolveByIDOrEndpoint(t *testing.T) {
 		return pv
 	}
 	primary := mk("primary", "openai", "", "sk-p", store.ScopePrivate, store.LocalUserID)
-	keyed := mk("anthropic", "anthropic", "", "sk-a", store.ScopeGlobal, store.LocalUserID)
+	keyed := mk("chat", "chat_completions", "", "sk-a", store.ScopeGlobal, store.LocalUserID)
 	foreign := mk("theirs", "openai", "https://x.example/v1", "sk-x", store.ScopePrivate, store.NewID())
 	keyless := mk("keyless", "openai", "https://k.example/v1", "", store.ScopeGlobal, store.LocalUserID)
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "m", ProviderID: primary.ID, Scope: store.ScopePrivate}
@@ -40,10 +40,10 @@ func TestFallbackProvidersResolveByIDOrEndpoint(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, _, _, err = resolveProvider(ctx, deps, ac, spec)
+		_, _, err = resolveProvider(ctx, deps, ac, spec)
 		return err
 	}
-	if err := resolve(store.FallbackModel{ProviderID: keyed.ID, Model: "claude"}); err != nil {
+	if err := resolve(store.FallbackModel{ProviderID: keyed.ID, Model: "deepseek-flash"}); err != nil {
 		t.Fatalf("a visible keyed provider: %v", err)
 	}
 	if err := resolve(store.FallbackModel{ProviderID: foreign.ID}); err == nil || !strings.Contains(err.Error(), "scope") {
@@ -63,46 +63,16 @@ func TestFallbackProvidersResolveByIDOrEndpoint(t *testing.T) {
 	if err := resolve(store.FallbackModel{ProviderType: "openai", BaseURL: "https://x.example/v1/"}); err == nil || !strings.Contains(err.Error(), "no provider at") {
 		t.Fatalf("an endpoint only another user's provider reaches = %v, want a refusal naming the endpoint", err)
 	}
-}
-
-// An anthropic backend anywhere in the chain marks it, a fallback as much as
-// the primary: either one may answer a call (invariant 83).
-func TestProviderChainWithAnthropicIsPrefixBound(t *testing.T) {
-	ctx := context.Background()
-	db := testdb.New(t)
-	providers := store.NewProviderStore(db)
-	runner := testRunner(ctx, t, db)
-	deps := runner.Deps
-	mk := func(name, typ string) *store.Provider {
-		t.Helper()
-		pv := &store.Provider{Name: name, Type: typ, APIKey: "sk-" + name, Scope: store.ScopeGlobal, OwnerID: store.LocalUserID}
-		if err := providers.Create(ctx, pv); err != nil {
-			t.Fatal(err)
+	// Old rows retain their type. Neither a primary nor a fallback may
+	// silently reuse those credentials on a default provider.
+	old := mk("old", "anthropic", "", "sk-legacy", store.ScopeGlobal, store.LocalUserID)
+	for _, e := range []store.FallbackModel{{ProviderID: old.ID}, {ProviderType: old.Type}} {
+		if err := resolve(e); err == nil || !strings.Contains(err.Error(), "unknown provider") {
+			t.Fatalf("removed fallback %v: %v", e, err)
 		}
-		return pv
 	}
-	oai, ant := mk("oai", "openai"), mk("ant", "anthropic")
-	bound := func(primary *store.Provider, fallbacks ...store.FallbackModel) bool {
-		t.Helper()
-		ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "m", ProviderID: primary.ID, Scope: store.ScopePrivate}
-		ac.Resilience.FallbackModels = fallbacks
-		spec, err := DecodeAgentSpec(ac)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _, prefixBound, err := resolveProvider(ctx, deps, ac, spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return prefixBound
-	}
-	if bound(oai) {
-		t.Error("an openai-only chain is not prefix-bound")
-	}
-	if !bound(ant) {
-		t.Error("an anthropic primary is prefix-bound")
-	}
-	if !bound(oai, store.FallbackModel{ProviderID: ant.ID, Model: "claude"}) {
-		t.Error("an anthropic fallback behind an openai primary is prefix-bound")
+	ac.ProviderID = old.ID
+	if err := resolve(); err == nil || !strings.Contains(err.Error(), "edit the provider") {
+		t.Fatalf("removed primary: %v", err)
 	}
 }

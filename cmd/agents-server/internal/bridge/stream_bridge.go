@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	openaisdk "github.com/openai/openai-go/v4"
 
 	"github.com/zzir/agents-go/agents"
@@ -17,7 +16,7 @@ import (
 
 // drainStream forwards a run's events to the hub, buffering unpersisted
 // reasoning, text and injected input for an abort (reset on ItemsPersistedEvent).
-func (r *Runner) drainStream(stream agents.RunStream, runID string, send func(string, any), partial *streamedPartial, agentIDs map[string]string) (res *agents.RunResult, runErr error) {
+func (r *Runner) drainStream(stream agents.RunStream, runID string, send func(string, any), partial *streamedPartial, agentIDs map[*agents.Agent]string) (res *agents.RunResult, runErr error) {
 	text, reasoning := &partial.text, &partial.reasoning
 	for event, err := range stream {
 		if err != nil {
@@ -86,7 +85,7 @@ func runErrorFor(runID string, err error, fallback string) protocol.RunError {
 	} else if fallback == protocol.CodeStreamError || fallback == protocol.CodeResumeError {
 		if agents.DetectContextOverflow(err) {
 			e.Code = protocol.CodeContextOverflow
-		} else if isProviderError(err) {
+		} else if _, ok := errors.AsType[*openaisdk.Error](err); ok {
 			e.Code = protocol.CodeProviderError
 		}
 	}
@@ -97,19 +96,8 @@ func runErrorFor(runID string, err error, fallback string) protocol.RunError {
 	return e
 }
 
-// isProviderError reports an HTTP error answered by one of the two provider
-// SDKs, wrapped as the adapters wrap it.
-func isProviderError(err error) bool {
-	if _, ok := errors.AsType[*openaisdk.Error](err); ok {
-		return true
-	}
-	_, ok := errors.AsType[*anthropicsdk.Error](err)
-	return ok
-}
-
-// agentIDs maps built agent names to config ids (BuildResult.AgentIDs); the
-// events that announce an agent by name carry the id along for its avatar.
-func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send func(string, any), agentIDs map[string]string) {
+// Agent events carry the config ID for the avatar, even when names coincide.
+func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send func(string, any), agentIDs map[*agents.Agent]string) {
 	switch e := event.(type) {
 	case *agents.RawResponsesStreamEvent:
 		if e.Data == nil {
@@ -172,7 +160,7 @@ func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send 
 				send(protocol.EventRunHandoff, protocol.RunHandoff{
 					RunID:  runID,
 					From:   e.Item.Agent.Name,
-					FromID: agentIDs[e.Item.Agent.Name],
+					FromID: agentIDs[e.Item.Agent],
 				})
 			}
 		case agents.ItemInjectedInput:
@@ -190,8 +178,8 @@ func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send 
 					RunID:  runID,
 					From:   e.Item.HandoffFrom.Name,
 					To:     e.Item.HandoffTo.Name,
-					FromID: agentIDs[e.Item.HandoffFrom.Name],
-					ToID:   agentIDs[e.Item.HandoffTo.Name],
+					FromID: agentIDs[e.Item.HandoffFrom],
+					ToID:   agentIDs[e.Item.HandoffTo],
 				})
 			}
 		}
@@ -210,7 +198,7 @@ func (r *Runner) handleStreamEvent(event agents.StreamEvent, runID string, send 
 		send(protocol.EventRunAgentStart, protocol.RunAgentStart{
 			RunID:         runID,
 			AgentName:     e.NewAgent.Name,
-			AgentConfigID: agentIDs[e.NewAgent.Name],
+			AgentConfigID: agentIDs[e.NewAgent],
 		})
 	}
 }

@@ -153,7 +153,11 @@ sub-agent's work is visible with nothing wired.
 
 ### Structured / multimodal output
 
-By default a tool's return value goes back to the model as text (JSON for non-string values). To hand the model **native image or file input** instead, return a `ToolOutputContent` — or a `[]ToolOutputContent` for several parts — which becomes a `function_call_output` content list:
+By default a tool returns text to the model (JSON for non-string values).
+[Chat Completions](models.md#what-the-adapter-translates) requires text tool
+results. With Responses, a tool can return an image or file using
+`ToolOutputContent`. Return `[]ToolOutputContent` for several parts. For
+example, this tool returns a `function_call_output` content list.
 
 ```go
 type chartArgs struct {

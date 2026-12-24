@@ -27,6 +27,10 @@ consumed a second way: embedded in your own Go program, with no dependency on
 or reporting to the workbench ([§1.2](#12-non-goals), last row). Two consumers,
 one core, one dependency edge.
 
+The SDK and workbench support [Responses and Chat Completions](../howto/models.md).
+Both use Responses items and events throughout the runner. The Chat
+Completions adapter translates at the HTTP boundary ([§5.142](decisions.md#5142-chat-completions-is-an-explicit-adapter)).
+
 **The first session is frozen.** It is one process, SQLite by default,
 and no Docker: a downloaded binary, one API key and a browser reach a
 streamed reply with the Inspector open. Sandboxes, PostgreSQL, deployment,
@@ -42,7 +46,6 @@ path, and a change that puts them back is a scope change, not an edit.
 
 | Not doing | Why |
 |---|---|
-| **Chat Completions API** | A second canonical format — [§5.5](decisions.md#55-internal-item-types-are-responses-wire-types), [§5.10](decisions.md#510-non-responses-backends-adapt-at-the-model-boundary). Declined again 2026-07-31 in favor of a native Anthropic adapter; revisit only with a concrete backend nothing else covers. |
 | **Provider-hosted tools** (`web_search`, `file_search`, `code_interpreter`, `computer_use`, …) | Every tool executes locally; a hosted tool binds it to one backend, and there is nothing one could implement ([§5.4](decisions.md#54-a-tool-is-a-struct-not-an-interface)). |
 | **A neutral multi-provider abstraction** | No lowest-common-denominator message model: an adapter translates to the canonical Responses format ([§5.10](decisions.md#510-non-responses-backends-adapt-at-the-model-boundary)); `models/modelkit` is plumbing for writing adapters, not an abstraction layer. |
 | **Model price or capability tables** | They change constantly and do not belong in an SDK. `Usage` exposes raw token counts; pricing is the caller's concern. |
@@ -68,7 +71,7 @@ Beyond the non-goals in [§1.2](#12-non-goals):
 | A free-form request passthrough dict | `ExtraBody` / `ExtraHeaders` / `ExtraQuery` cover it, and they are typed. |
 | Redis / encrypted session backends | Implement `session.Storage` and run `agents/session/sessiontest` against it. The SDK ships in-memory and SQL (SQLite/PostgreSQL). |
 | A pop/undo storage primitive | A run never pops (entries are append-only, spec §2.5b), and a host that wants "undo" has its own deletion primitive against its own store. |
-| The Responses WebSocket transport, and a `Model` connection-lifecycle hook (`Close`) | Only the HTTP Responses transport is implemented; a `Model` has no lifecycle the runner manages. |
+| The Responses WebSocket transport, and a `Model` connection-lifecycle hook (`Close`) | Both providers use HTTP. A `Model` has no lifecycle the runner manages. |
 | A REPL and graph visualization | Not an SDK concern. |
 | A graph / fan-out orchestrator on top of tasks (map over N inputs, join, branch on model choice) | A task's work may span several runs (`Config.Continue`, §2.13): a fixed sequence, a loop until a check passes — one job, one session, one transcript, which is what keeps it cheap and legible. Fanning out into N parallel children with a join is a different thing: N sessions, N transcripts, a merge nobody has designed the semantics of yet, and a step toward the general workflow engine handoffs and tasks were chosen over (§5.1). Parallel work is what `spawn_task` is for; a host that needs a join writes it against the task API. |
 

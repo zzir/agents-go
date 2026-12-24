@@ -51,7 +51,7 @@ func (r *runner) traceIncludeSensitiveData() bool {
 func traceTools(tools []*Tool) []map[string]any {
 	out := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {
-		m := map[string]any{"name": t.Name}
+		m := map[string]any{"name": t.Name, "strict": t.Strict}
 		if t.Description != "" {
 			m["description"] = t.Description
 		}
@@ -71,6 +71,7 @@ func traceHandoffs(handoffs []Handoff) []map[string]any {
 		m := map[string]any{
 			"tool_name":  h.ToolName,
 			"agent_name": h.AgentName,
+			"strict":     true,
 		}
 		if h.ToolDescription != "" {
 			m["description"] = h.ToolDescription

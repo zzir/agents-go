@@ -37,16 +37,18 @@ func summaryMessage(transcript []InputItem) InputItem {
 		historySummaryLeadIn,
 		defaultHistoryStartMarker,
 	)
-	if len(transcript) == 0 {
-		lines = append(lines, historyEmptyPlaceholder)
-	} else {
-		for i, item := range transcript {
-			data, err := session.MarshalInputItem(item)
-			if err != nil {
-				continue
-			}
-			lines = append(lines, strconv.Itoa(i+1)+". "+string(data))
+	// Reasoning rendered as text would bypass the target model's replay rules.
+	n := 0
+	for _, item := range transcript {
+		data, err := session.MarshalInputItem(item)
+		if err != nil || session.ProbeItem(data).Type == "reasoning" {
+			continue
 		}
+		n++
+		lines = append(lines, strconv.Itoa(n)+". "+string(data))
+	}
+	if n == 0 {
+		lines = append(lines, historyEmptyPlaceholder)
 	}
 	lines = append(lines, defaultHistoryEndMarker)
 	return responses.ResponseInputItemParamOfMessage(strings.Join(lines, "\n"), responses.EasyInputMessageRoleAssistant)

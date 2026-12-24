@@ -6,7 +6,7 @@ import { Disclosure } from '@/components/Disclosure';
 import { useExpandableDialog } from '@/components/useExpandableDialog';
 import { api } from '@/lib/api';
 import { useApi, useNarrow } from '@/lib/hooks';
-import { providerMeta } from '@/lib/providers';
+import { extraBodyError, providerMeta } from '@/lib/providers';
 import type { AttachmentMeta } from '@/lib/attachments';
 import { PayloadItem, payloadEntry, payloadItems, type PayloadRecord } from './TracePayload';
 import { ReplayOptions } from './ReplayOptions';
@@ -48,12 +48,23 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   const { data: agentList, error: agentsError } = useApi<AgentOption[]>(() => api.agents.list() as Promise<AgentOption[]>, [], 'agents');
   const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
-  const [agentId, setAgentId] = useState('');
+  const [selectedId, setSelectedId] = useState<string>();
+  // Resolve once. A refresh must not undo a manual selection or silently
+  // redirect a legacy trace when another agent takes the same name.
+  useEffect(() => {
+    if (!agentList || selectedId !== undefined) return;
+    const matches = agentList.filter(a => data.agent_config_id !== undefined
+      ? String(a.id) === data.agent_config_id
+      : !!data.name && a.name === data.name);
+    setSelectedId(matches.length === 1 ? String(matches[0].id) : '');
+  }, [agentList, selectedId, data.agent_config_id, data.name]);
+  const selectedAgent = agents.find(a => String(a.id) === selectedId);
+  const agentId = selectedAgent ? String(selectedAgent.id) : '';
   const [model, setModel] = useState(typeof data.model === 'string' ? data.model : '');
   const [instructions, setInstructions] = useState(typeof data.system_instructions === 'string' ? data.system_instructions : '');
   const [settingsText, setSettingsText] = useState(() => {
     const s = data.model_settings && typeof data.model_settings === 'object' ? data.model_settings as PayloadRecord : null;
-    return s && Object.keys(s).length > 0 ? JSON.stringify(s, null, 2) : '';
+    return s ? JSON.stringify(s, null, 2) : '';
   });
   const [items, setItems] = useState(() => JSON.stringify(Array.isArray(data.input) ? data.input : [], null, 2));
   // Which tools go into the replay, keyed by name — the traced set by default,
@@ -149,6 +160,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
       ? h.description
       : 'Handoff to ' + String(h.agent_name || 'agent'),
     parameters: h.parameters && typeof h.parameters === 'object' ? h.parameters : undefined,
+    strict: h.strict === true,
   })).filter(t => t.name), [handoffs]);
   const outputSchema = useMemo(() => {
     const s = data.output_schema && typeof data.output_schema === 'object' ? data.output_schema as PayloadRecord : null;
@@ -177,27 +189,23 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
     try {
       const v: unknown = JSON.parse(t);
       if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'must be a JSON object' };
-      return { value: v as Record<string, unknown> };
+      const value = v as Record<string, unknown>;
+      const error = extraBodyError(value.extra_body);
+      return error ? { error } : { value };
     } catch (e) {
       return { error: (e as Error).message };
     }
   }, [settingsText]);
 
-  // Initial selection keeps the TRACED model and settings — replay means
-  // the traced request. Only an explicit agent switch reseeds them.
-  useEffect(() => {
-    if (!agentList) return;
-    const match = agentList.find(a => a.name === data.name);
-    setAgentId(String(match ? match.id : (agentList[0] ? agentList[0].id : '')));
-  }, [agentList, data.name]);
-
-  const selectedAgent = useMemo(() => agents.find(a => String(a.id) === agentId), [agents, agentId]);
   const modelName = model.trim() || selectedAgent?.model || 'Agent default';
   const provider = providers?.find(p => p.id === selectedAgent?.provider_id);
-  // Switching agents reseeds model + settings from that agent's config, so
-  // the knobs and JSON reflect what would actually run.
+  const retiredProvider = !!provider && !providerMeta(provider.type);
+  const canRun = !!agentId && !retiredProvider && !itemsParsed.error && !settingsParsed.error;
+  // The first selection keeps the traced request, including explicit {}.
+  // Switching agents after that loads the new agent's defaults.
   const applyAgent = (id: string) => {
-    setAgentId(id);
+    setSelectedId(id);
+    if (!agentId || agentId === id) return;
     const a = agents.find(x => String(x.id) === id);
     if (!a) return;
     setModel(a.model || '');
@@ -207,7 +215,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   };
 
   const run = async () => {
-    if (!itemsParsed.value || settingsParsed.error || !agentId || busy) return;
+    if (busy || !canRun || !itemsParsed.value) return;
     setPane('response');
     setOptsOpen(false);
     setError('');
@@ -279,12 +287,18 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
           variant={busy ? 'danger' : 'primary'}
           leadingVisual={busy ? undefined : PlayIcon}
           onClick={() => busy ? abortRef.current?.abort() : void run()}
-          disabled={!busy && (!agentId || !!itemsParsed.error || !!settingsParsed.error)}
+          disabled={!busy && !canRun}
         >
           {busy ? 'Cancel' : 'Run'}
         </Button>
       </div>
       {agentsError && !agents.length && <div className="trace-replay-warning" role="alert">{agentsError}</div>}
+      {selectedId !== undefined && !agentId && !agentsError && (
+        <div className="trace-replay-warning" role="alert">The original agent is unavailable or its name is ambiguous. Select an agent to replay this request.</div>
+      )}
+      {retiredProvider && (
+        <div className="trace-replay-warning" role="alert">Choose another agent or reconfigure the unsupported backend in Providers.</div>
+      )}
       {settingsParsed.error && !optsOpen && (
         <div className="trace-replay-warning" role="alert">Invalid model settings JSON. Open Options to fix it.</div>
       )}
@@ -292,7 +306,6 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
         <ReplayOptions
           settingsText={settingsText} onSettingsChange={setSettingsText}
           settings={settingsParsed.value} settingsError={settingsParsed.error}
-          effortOptions={providerMeta(provider?.type).effortOptions}
           pickerData={pickerData} enabledTools={enabledTools} onSelect={applyPanelSelection}
           handoffCount={handoffTools.length} includeHandoffs={includeHandoffs} onHandoffsChange={setIncludeHandoffs}
           hasSchema={!!outputSchema} includeSchema={includeSchema} onSchemaChange={setIncludeSchema}

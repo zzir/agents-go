@@ -33,13 +33,13 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import './agent-form.css';
 import './agent-options.css';
 import { type Skill, type SkillGroup, groupSkills, qualifiedName } from '@/lib/skills';
-import { providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // The agent-config REST payload nests these scalar settings under JSON group
 // objects. The form state stays flat, so flattenConfig lifts a loaded config's
 // group keys to the top level and nestConfig folds them back before saving.
 export const CONFIG_GROUPS: Record<string, string[]> = {
-  behavior: ['max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt', 'thinking_mode', 'thinking_binding'],
+  behavior: ['max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt'],
   resilience: ['retry_enabled', 'retry_policy', 'fallback_models'],
   guardrails: ['guardrails', 'output_schema'],
   session: ['history_limit', 'session_tools'],
@@ -57,7 +57,6 @@ const SERVICE_TIERS = [
 ] as const;
 
 const HANDOFF_FILTERS = [['', 'None (default)'], ['nest_history', 'Nest handoff history']] as const;
-const THINKING_MODES = [['', 'Adaptive (default)'], ['budget', 'Token budget']] as const;
 const MISSING_TOOL_MODES = [['', 'Return to model (default)'], ['error', 'End the run']] as const;
 const TOOL_LOOP_MODES = [['', 'Wrap up (default)'], ['abort', 'End the run'], ['off', 'Off']] as const;
 const REASONING_ID_POLICIES = [['', 'Preserve (default)'], ['omit', 'Omit']] as const;
@@ -135,23 +134,6 @@ export function approvalListHint(mode: string): string {
   return `Asked in every mode, on top of it (now: ${label}).`;
 }
 
-// A model as the provider lists it (GET /providers/:id/models).
-export interface ProviderModel { id: string; display_name?: string; context_window?: number; thinking_types?: string[] }
-
-// modelPrefill is what picking a listed model fills in beside the name: the
-// context window when the box is empty, and — on an Anthropic backend — the
-// thinking mode, a budget only for a model that takes no adaptive thinking.
-export function modelPrefill(model: ProviderModel | undefined, form: { context_window: string; thinking_mode: string }, backend: string): Partial<{ context_window: string; thinking_mode: string }> {
-  const out: Partial<{ context_window: string; thinking_mode: string }> = {};
-  if (!model) return out;
-  if (!form.context_window.trim() && model.context_window) out.context_window = String(model.context_window);
-  if (backend === 'anthropic' && model.thinking_types?.length) {
-    const budgetOnly = model.thinking_types.includes('enabled') && !model.thinking_types.includes('adaptive');
-    out.thinking_mode = budgetOnly ? 'budget' : '';
-  }
-  return out;
-}
-
 // danglingRefs returns the selected ids no listed row carries: rows deleted,
 // or no longer referenceable from this agent's scope (invariant 13).
 export function danglingRefs(selected: string[], visibleIds: string[]): string[] {
@@ -182,8 +164,9 @@ export function resolveFallbackEntry(e: FallbackEntry, providers: { id: string; 
 // does: "" and "openai" are one backend, a trailing slash the same host.
 export function legacyFallbackProvider(e: FallbackEntry, providers: { id: string; type?: string; base_url?: string }[]): string | undefined {
   const host = (u?: string) => (u || '').trim().replace(/\/+$/, '');
-  const type = (t?: string) => t || 'openai';
-  return providers.find(p => type(p.type) === type(e.provider_type) && host(p.base_url) === host(e.base_url))?.id;
+  const meta = providerMeta(e.provider_type);
+  if (!meta) return;
+  return providers.find(p => providerMeta(p.type)?.type === meta.type && host(p.base_url) === host(e.base_url))?.id;
 }
 
 const MCP_STATUS_NOTE: Record<string, string> = {
@@ -228,8 +211,6 @@ interface AgentFormData {
   tool_not_found_behavior: string;
   tool_loop: string;
   reasoning_item_id_policy: string;
-  thinking_mode: string;
-  thinking_binding: boolean;
   workflow_authoring: boolean;
   checklist: boolean;
   background_commands: boolean;
@@ -390,7 +371,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       // New agents default to a bounded fan-out; an existing agent keeps its
       // stored value (0 = unlimited) via the spread below.
       handoff_input_filter: '', max_tool_concurrency: initial ? '' : '8',
-      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', thinking_mode: '', thinking_binding: true, workflow_authoring: false, checklist: false, background_commands: false, subagents: true, vision: false, override_system_prompt: false,
+      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', workflow_authoring: false, checklist: false, background_commands: false, subagents: true, vision: false, override_system_prompt: false,
       compaction_enabled: false, compaction_threshold_tokens: '',
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
       memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
@@ -411,7 +392,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   }, [requestedProvider, setRequestedProvider, initial, form.provider_id]);
   const [reasoningEffort, setReasoningEffort] = useState(initMs.reasoning?.effort || '');
   const [serviceTier, setServiceTier] = useState(initMs.service_tier || '');
-  const [extraBody, setExtraBody] = useState(initMs.extra_body ? JSON.stringify(initMs.extra_body) : '');
+  const [extraBody, setExtraBody] = useState(initMs.extra_body != null ? JSON.stringify(initMs.extra_body) : '');
   const [temperature, setTemperature] = useState(initMs.temperature !== undefined ? String(initMs.temperature) : '');
   const [topP, setTopP] = useState(initMs.top_p !== undefined ? String(initMs.top_p) : '');
   const [maxTokens, setMaxTokens] = useState(initMs.max_tokens !== undefined ? String(initMs.max_tokens) : '');
@@ -433,13 +414,6 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   const { data: agentTools } = useApi<AgentToolInfo[]>(
     () => initial?.id && !readOnly ? (api.agents.tools(initial.id) as Promise<AgentToolInfo[]>).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
     [initial?.id, readOnly], initial?.id && !readOnly ? 'agent-tools:' + initial.id : undefined);
-  // The backend's facts follow the REFERENCED provider (wording from the static
-  // table, unsupported features from the server's registry); none = the
-  // built-in openai default.
-  const selectedProvider = (providers || []).find(p => p.id === form.provider_id);
-  const meta = providerMeta(selectedProvider?.type ?? '');
-  const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
-  const supportsTier = !unsupported.includes('service_tier');
   // Every picker offers only what this agent may reference (decisions §5.29); a
   // create (blank or fork seed) lands private and the caller's, an edit keeps
   // the stored pair.
@@ -448,6 +422,14 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     : { scope: 'private', owner_id: meId };
   const refOK = (row: { scope?: string; owner_id?: string }) => canReference(holder, row);
   const visibleProviders = (providers || []).filter(refOK);
+  const selectedProvider = visibleProviders.find(p => p.id === form.provider_id);
+  const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
+  const supportsTier = !unsupported.includes('service_tier');
+  const retired = (id: string) => visibleProviders.some(p => p.id === id && !providerMeta(p.type));
+  const retiredPrimary = retired(form.provider_id);
+  const providerOptions = (selected: string) => visibleProviders.map(p =>
+    providerMeta(p.type) ? <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>
+      : p.id === selected && <Select.Option key={p.id} value={p.id} disabled>{p.name} (unsupported)</Select.Option>);
   // An endpoint-form fallback entry shows and saves as the provider it resolves
   // to; one no provider reaches is read-only and dropped on save.
   const fallbacks = form.fallback_models || [];
@@ -522,10 +504,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     input?.scrollIntoView?.({ block: 'center' });
   }, [failed]);
 
-  const advancedModelOptions = [
-    temperature, topP, maxTokens, extraBody, form.thinking_mode,
-    form.thinking_binding === false, ...Object.keys(preservedMs),
-  ].filter(Boolean).length;
+  const advancedModelOptions = [temperature, topP, maxTokens, extraBody, ...Object.keys(preservedMs)].filter(Boolean).length;
   const modelSummary = summary(
     form.context_window && `${form.context_window} tokens`,
     countLabel(advancedModelOptions, 'custom option'),
@@ -560,6 +539,11 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     form.compaction_enabled && compactionMode,
   );
   const missingFallback = !!providers && fallbacks.some(e => resolveFallbackEntry(e, visibleProviders).unreachable);
+  const retiredFallback = fallbacks.some(e => e.provider_id && retired(e.provider_id));
+  const fallbackWarning = summary(
+    retiredFallback && 'Change or remove the unsupported fallback',
+    missingFallback && 'Saving removes an unavailable fallback',
+  );
   const turnLimit = countLabel(Number(form.max_turns), 'turn');
   const customBehavior = form.stop_at_tools || form.tool_choice_reset === false
     || form.max_tool_concurrency !== '8' || form.tool_loop || form.reasoning_item_id_policy
@@ -574,7 +558,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   ) || 'Model, history and run settings';
   const advancedWarning = summary(
     !form.compaction_enabled && !summaryMode && 'Reset and hybrid require compaction',
-    missingFallback && 'Saving removes an unavailable fallback',
+    fallbackWarning,
   );
 
   if (readOnly) {
@@ -586,7 +570,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         Description: form.description,
         Provider: form.provider_id ? providerName(form.provider_id) : 'No provider',
         Model: form.model || 'No model',
-        'Reasoning effort': reasoningEffort && optionLabel(meta.effortOptions, reasoningEffort),
+        'Reasoning effort': reasoningEffort && optionLabel(EFFORT_OPTIONS, reasoningEffort),
         'Service tier': serviceTier && optionLabel(SERVICE_TIERS, serviceTier),
         Instructions: form.instructions,
         'Approval mode': optionLabel(APPROVAL_MODES, form.approval_mode),
@@ -619,8 +603,6 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             Temperature: temperature,
             'Top-p': topP,
             'Max tokens': maxTokens,
-            'Thinking mode': form.thinking_mode && optionLabel(THINKING_MODES, form.thinking_mode),
-            'Drop unverifiable thinking': meta.type === 'anthropic' || !form.thinking_binding ? form.thinking_binding : null,
             'Extra body': extraBody,
             'Other model options': Object.keys(preservedMs).sort().join(', '),
             'History limit': form.history_limit || 'Full history',
@@ -671,11 +653,10 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                 its pre-flight, so the empty value is a placeholder, not an
                 option that works. */}
             <Select.Option value="">Select a provider…</Select.Option>
-            {visibleProviders.map(p => (
-              <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>
-            ))}
+            {providerOptions(form.provider_id)}
           </Select>
           {initial && !form.provider_id && <FormControl.Validation variant="error">This agent needs a provider to run.</FormControl.Validation>}
+          {retiredPrimary && <FormControl.Validation variant="error">Choose another provider or reconfigure this backend in Providers.</FormControl.Validation>}
           {providers && !!form.provider_id && !visibleProviders.some(p => p.id === form.provider_id) && (
             <FormControl.Validation variant="error">This provider is unavailable.</FormControl.Validation>
           )}
@@ -686,15 +667,15 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           </FormControl.Caption>
         </FormControl>
         {/* Reset stale suggestions on a provider switch, keeping the draft model. */}
-        <ModelPicker key={form.provider_id} providerId={form.provider_id} value={form.model}
-          onChange={(model, picked) => setForm(prev => ({ ...prev, model, ...modelPrefill(picked, prev, meta.type) }))} />
+        <ModelPicker key={form.provider_id} providerId={selectedProvider && !retiredPrimary ? selectedProvider.id : ''}
+          value={form.model} onChange={model => set('model', model)} />
       </div>
 
       <div className="settings-field-pair">
         {fc('Reasoning effort',
           <Select name="reasoning_effort" block value={reasoningEffort} onChange={e => setReasoningEffort(e.target.value)}>
-            {modelOptions(meta.effortOptions, reasoningEffort)}
-          </Select>, meta.effortHint)}
+            {modelOptions(EFFORT_OPTIONS, reasoningEffort)}
+          </Select>, selectedProvider?.type === 'chat_completions' ? 'Leave unset unless your model supports reasoning_effort.' : null)}
         {(supportsTier || serviceTier) && (
           <FormControl>
             <FormControl.Label>Service tier</FormControl.Label>
@@ -864,17 +845,8 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                 {fc('Max tokens', <TextInput name="max_tokens" type="number" step={1} min={1} value={maxTokens} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMaxTokens(e.target.value)} block />)}
               </div>
             </div>
-            {/* Anthropic only; a stored budget mode stays visible on any backend,
-                so switching provider never hides a value the form would save. */}
-            {(meta.type === 'anthropic' || form.thinking_mode) && seg('Thinking mode', form.thinking_mode || '',
-              THINKING_MODES, v => set('thinking_mode', v),
-              'How the effort is sent: adaptive thinking for current models, a token budget for Claude Haiku 4.5 and older', { narrow: 'dropdown' })}
-            {(meta.type === 'anthropic' || form.thinking_binding === false) && (
-              <CheckboxRow label="Drop thinking the API can no longer verify" checked={form.thinking_binding !== false} onChange={v => set('thinking_binding', v)}
-                description="Sent with an effort, under a beta header; turn off for an endpoint that rejects it." />
-            )}
             <div data-field="extra_body">
-              <JsonField label="Extra body (JSON)" value={extraBody} onChange={setExtraBody} placeholder='{"enable_thinking": true, "thinking_budget": 1024}' caption="Provider-specific parameters injected into every API request" />
+              <JsonField label="Extra body (JSON object)" value={extraBody} onChange={setExtraBody} placeholder="{}" caption="Provider-specific parameters injected into every API request" />
             </div>
             {Object.keys(preservedMs).length > 0 && (
               <span className="FormControl-caption">
@@ -924,8 +896,8 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
               description="Clears a pinned tool_choice once a tool has run (the loop guard); off keeps it across turns." />
           </AgentOptionSection>
 
-          <AgentOptionSection title="Retries & fallbacks" summary={missingFallback
-            ? <span className="agent-setting-warning">Saving removes an unavailable fallback</span> : retrySummary || 'Off'}>
+          <AgentOptionSection title="Retries & fallbacks" summary={fallbackWarning
+            ? <span className="agent-setting-warning">{fallbackWarning}</span> : retrySummary || 'Off'}>
             <CheckboxRow label="Enable retry" checked={form.retry_enabled || false} onChange={v => set('retry_enabled', v)}
               description="Retry transient model failures with backoff." />
             {(form.retry_enabled || failed?.key === 'retry_policy') &&
@@ -942,7 +914,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                       <Select value={providerId} disabled={unreachable} aria-label={`Fallback ${i + 1} endpoint`} block
                         onChange={ev => setFallback(i, { provider_id: ev.target.value })}>
                         <Select.Option value="">{unreachable ? `No endpoint for ${e.provider_type || 'openai'} ${e.base_url || ''}`.trim() : 'Select an endpoint…'}</Select.Option>
-                        {visibleProviders.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
+                        {providerOptions(providerId)}
                       </Select>
                       <TextInput value={e.model || ''} disabled={unreachable} aria-label={`Fallback ${i + 1} model`} placeholder="Model (empty = this agent's)" block
                         onChange={(ev: React.ChangeEvent<HTMLInputElement>) => setFallback(i, { model: ev.target.value })} />
@@ -988,7 +960,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     }}>
       {fields}
       <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
-        saving={saving}
+        saving={saving} saveDisabled={retiredPrimary || retiredFallback}
         onSave={() => {
           const ms: Record<string, unknown> = { ...preservedMs };
           const reasoning: Record<string, unknown> = { ...(initMs.reasoning as Record<string, unknown> | undefined) };
@@ -1006,6 +978,8 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             // would lose the user's input without any feedback.
             try { ms.extra_body = JSON.parse(extraBody); }
             catch { invalid('extra_body', 'Extra body is not valid JSON — fix or clear it before saving'); return; }
+            const error = extraBodyError(ms.extra_body);
+            if (error) { invalid('extra_body', error); return; }
           }
           for (const [key, label] of [
             ['retry_policy', 'Retry policy'], ['guardrails', 'Guardrails'],

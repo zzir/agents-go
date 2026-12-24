@@ -97,8 +97,9 @@ type ConversationOptions struct {
 	// Session supplies prior history as input and persists the run's new items.
 	Session *session.Session
 
-	// HistoryLimit caps how many of the Session's most recent entries the run
-	// loads; anything not positive reads the whole history.
+	// HistoryLimit caps recent session entries at run start. A nonpositive
+	// limit is unbounded. A partial Chat turn drops out of the window.
+	// Rebuilding mid-run always keeps the active Chat turn with its results.
 	HistoryLimit int
 
 	// UsePreviousResponseID chains calls via previous_response_id and sends

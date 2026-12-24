@@ -449,3 +449,16 @@ func TestWorkflowStepCarriesTheChecklistWhenOn(t *testing.T) {
 		t.Fatal("the checklist brought plan mode along")
 	}
 }
+
+func TestSpawnToolRejectsAmbiguousDirectTarget(t *testing.T) {
+	r, _, _, _ := newTaskTestRunner(t)
+	first, second := &agents.Agent{Name: "Worker"}, &agents.Agent{Name: "Worker"}
+	entry := &agents.Agent{Name: "Entry", Handoffs: []agents.Handoff{agents.HandoffTo(first), agents.HandoffTo(second)}}
+	built := &BuildResult{Agent: entry, AgentIDs: map[*agents.Agent]string{entry: "entry", first: "private", second: "global"}}
+	tool := r.spawnTool(t.Context(), store.LocalUserID, built)
+	tc := &agents.ToolContext{RunContext: agents.NewRunContext("test"), ToolCallID: "call", Agent: entry}
+	_, err := tool.OnInvoke(t.Context(), tc, `{"agent_name":"Worker","input":"test","label":"test","workflow":""}`)
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("expected ambiguous handoff target, got %v", err)
+	}
+}

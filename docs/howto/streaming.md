@@ -13,9 +13,9 @@ for event, err := range stream {
 	}
 	switch ev := event.(type) {
 	case *agents.RawResponsesStreamEvent:
-		// token-by-token deltas, verbatim from the Responses API
-		if ev.Data.Type == "response.output_text.delta" {
-			fmt.Print(ev.Data.Delta) // union exposes the variant fields flattened
+		// Both providers expose the same Responses events.
+		if ev.Data.Type == agents.EventResponseOutputTextDelta {
+			fmt.Print(ev.Data.AsResponseOutputTextDelta().Delta)
 		}
 	case *agents.RunItemStreamEvent:
 		fmt.Printf("\n[%s]\n", ev.Item.Kind) // e.g. message_output, tool_call, tool_call_output
@@ -58,9 +58,16 @@ different speeds — a server broadcasting to several browsers — put a
 
 ### Raw response events
 
-`*RawResponsesStreamEvent` passes through every OpenAI Responses streaming event
-(`response.created`, `response.output_text.delta`, …). Use these for token-level
-UI streaming. Only `Run` produces them; `RunSync` makes one blocking call.
+`*RawResponsesStreamEvent` carries Responses events for token-level UI
+streaming. The Responses provider passes them through. The
+[Chat Completions adapter](models.md#chat-completions) translates chunks
+into the same events, including text, reasoning and function arguments.
+Only `Run` produces these events.
+
+For Chat tools, the adapter buffers name fragments until arguments start
+or the choice finishes. An added item is provisional. Wait for completion
+before acting on it. Conflicting response IDs, a provider error or caller
+cancellation can still stop a streamed choice after its final argument.
 
 ### Run item events and agent events
 

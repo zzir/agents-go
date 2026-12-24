@@ -18,7 +18,7 @@ var unwrapAPIError = modelkit.UnwrapAs(func(e *oai.Error) (int, http.Header) {
 	return e.StatusCode, e.Response.Header
 })
 
-// RetryableError reports whether err from a Responses API call is transient
+// RetryableError reports whether err from an OpenAI client call is transient
 // and worth retrying, by modelkit.RetryableError's rules.
 //
 // Use it as agents.RetryPolicy.RetryIf:

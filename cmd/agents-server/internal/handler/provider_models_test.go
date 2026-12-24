@@ -23,8 +23,8 @@ import (
 // key, 401 for any other, counting the calls it served.
 func fakeModelsAPI(t *testing.T, goodKey string, calls *atomic.Int32) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/models") {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
@@ -37,6 +37,10 @@ func fakeModelsAPI(t *testing.T, goodKey string, calls *atomic.Int32) *httptest.
 		}
 		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-a","object":"model","created":0,"owned_by":"openai"},{"id":"gpt-b","object":"model","created":0,"owned_by":"openai"}]}`))
 	}))
+	old := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	return srv
 }
 
 // providerEngine mounts the provider routes with the given caller signed in.
@@ -187,5 +191,48 @@ func TestModelListCacheDropsExpired(t *testing.T) {
 	c.put("fresh", nil)
 	if _, kept := c.entries["stale"]; kept || len(c.entries) != 1 {
 		t.Fatalf("entries after a write = %d (stale kept: %v), want only the fresh one", len(c.entries), kept)
+	}
+}
+
+// A retired provider stays readable and editable. Its key cannot be used
+// for model discovery or carried across an API format change.
+func TestProviderMigrationRequiresExplicitCredentials(t *testing.T) {
+	ctx := t.Context()
+	var calls atomic.Int32
+	api := fakeModelsAPI(t, "new-key", &calls)
+	defer api.Close()
+	ps := store.NewProviderStore(testdb.New(t))
+	pv := &store.Provider{OwnerID: store.LocalUserID, Name: "legacy", Type: "anthropic", APIKey: "old-key", BaseURL: api.URL + "/v1"}
+	if err := ps.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	h := NewProviderHandler(ps, nil)
+	e := providerEngine(h, protocol.UserInfo{ID: store.LocalUserID, Role: store.RoleAdmin})
+	e.GET("/providers/:id", wrap(h.Get))
+	e.PUT("/providers/:id", wrap(h.Update))
+	path := "/providers/" + pv.ID
+	rec := doJSON(t, e, http.MethodGet, path, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"type":"anthropic"`) || strings.Contains(rec.Body.String(), pv.APIKey) {
+		t.Fatalf("legacy provider: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, e, http.MethodPost, path+"/test", "")
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "edit the provider") || calls.Load() != 0 {
+		t.Fatalf("legacy test: %d %s, calls = %d", rec.Code, rec.Body.String(), calls.Load())
+	}
+	edit := func(typ, key string) *httptest.ResponseRecorder {
+		return doJSON(t, e, http.MethodPut, path, `{"name":"legacy","type":"`+typ+`","api_key":"`+key+`","base_url":"`+pv.BaseURL+`"}`)
+	}
+	for _, typ := range []string{"anthropic", "", providers.TypeOpenAI, providers.TypeChatCompletions} {
+		if rec := edit(typ, SecretMask); rec.Code != http.StatusBadRequest {
+			t.Fatalf("masked migration to %q: %d %s", typ, rec.Code, rec.Body.String())
+		}
+	}
+	rec = edit(providers.TypeChatCompletions, "new-key")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "new-key") {
+		t.Fatalf("reconfigure provider: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, e, http.MethodGet, path+"/models", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"gpt-a"`) || calls.Load() != 1 {
+		t.Fatalf("new listing: %d %s, calls = %d", rec.Code, rec.Body.String(), calls.Load())
 	}
 }

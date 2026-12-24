@@ -152,19 +152,16 @@ func TestRunOptionsForCarriesTheContextBudget(t *testing.T) {
 	}
 }
 
-// An agent whose provider chain has an anthropic backend gets no notice, on
-// the entry agent and on one a handoff lands on alike (invariant 83).
-func TestContextBudgetSkipsAnthropicAgents(t *testing.T) {
-	built := &BuildResult{PrefixBoundAgents: map[string]bool{"a": true}}
-	opts := runOptionsFor(built, nil, nil, nil, "", nil, agents.ContextBudget{Window: 8000, Occupied: 100})
+func TestContextBudgetAppliesToEntryAndHandoff(t *testing.T) {
+	opts := runOptionsFor(&BuildResult{}, nil, nil, nil, "", nil, agents.ContextBudget{Window: 8000, Occupied: 100})
 	in := agents.ModelInputData{Input: agents.InputItemsFromText("hi")}
-	for name, wantNotice := range map[string]bool{"a": false, "b": true} {
-		got, err := opts.Model.InputFilter(context.Background(), nil, &agents.Agent{Name: name}, in)
+	for _, name := range []string{"entry", "handoff"} {
+		got, err := opts.Model.InputFilter(t.Context(), nil, &agents.Agent{Name: name}, in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if noticed := len(got.Input) == len(in.Input)+1; noticed != wantNotice {
-			t.Errorf("agent %q: notice appended = %v, want %v", name, noticed, wantNotice)
+		if len(got.Input) != len(in.Input)+1 {
+			t.Errorf("agent %q: missing budget notice", name)
 		}
 	}
 }
@@ -195,18 +192,17 @@ func TestContextBudgetReadsTheLastMeasuredCall(t *testing.T) {
 	}
 }
 
-// A handoff target's window comes from the build: every agent the entry
-// build reached is in ContextWindows, and an unknown name falls back to the
-// entry's Window.
+// The entry and a same-named handoff target can have different windows.
 func TestContextBudgetKnowsEveryBuiltAgentsWindow(t *testing.T) {
-	built := &BuildResult{Config: store.AgentConfig{ContextWindow: 8000}, ContextWindows: map[string]int{"entry": 8000, "specialist": 2000}}
+	entry, specialist := &agents.Agent{Name: "Helper"}, &agents.Agent{Name: "Helper"}
+	built := &BuildResult{Config: store.AgentConfig{ContextWindow: 8000}, ContextWindows: map[*agents.Agent]int{entry: 8000, specialist: 2000}}
 	db := testdb.New(t)
 	ref := session.Direct(store.NewID())
 	b := contextBudget(context.Background(), built, store.NewEntryStoreFor(db, ref))
 	if b.Window != 8000 || b.WindowFor == nil {
 		t.Fatalf("budget = %+v", b)
 	}
-	if got := b.WindowFor(&agents.Agent{Name: "specialist"}); got != 2000 {
+	if got := b.WindowFor(specialist); got != 2000 {
 		t.Fatalf("specialist window = %d", got)
 	}
 	if got := b.WindowFor(&agents.Agent{Name: "stranger"}); got != 0 {

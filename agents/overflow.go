@@ -28,7 +28,7 @@ func DetectContextOverflow(err error) bool {
 		"exceeds the context window",
 		"maximum context length",
 		"reduce the length of the messages",
-		// Anthropic's two shapes: a 400, and an adapter-surfaced stop reason.
+		// Some gateways use a prompt error or an explicit stop reason.
 		"prompt is too long",
 		"model_context_window_exceeded",
 	} {
@@ -89,7 +89,7 @@ func (r *runner) abandonRecovery(ctx context.Context, err error) {
 // recoverOverflowViaStorage runs a forced RunCompaction on a CompactionAware
 // storage, then writes the turn and rebuilds from the session — decisions §5.52.
 func (r *runner) recoverOverflowViaStorage(ctx context.Context, sess *session.Session, cs session.CompactionAware) ([]InputItem, bool) {
-	cur := r.historyCursor()
+	cur := session.Cursor{}
 	before, err := sess.ContextEntries(ctx, cur)
 	if err != nil {
 		return nil, false
@@ -101,7 +101,7 @@ func (r *runner) recoverOverflowViaStorage(ctx context.Context, sess *session.Se
 	if err != nil {
 		return nil, false
 	}
-	if contextSize(after) >= contextSize(before) {
+	if contextSize(r.historyWindow(after)) >= contextSize(r.historyWindow(before)) {
 		return nil, false
 	}
 	// The pass landed, so the turn can be written on top of what it produced.
@@ -115,7 +115,7 @@ func (r *runner) recoverOverflowViaStorage(ctx context.Context, sess *session.Se
 	if err != nil {
 		return nil, false
 	}
-	history, err := r.projectHistory(rebuilt)
+	history, err := r.projectHistory(r.historyWindow(rebuilt))
 	if err != nil {
 		return nil, false
 	}

@@ -161,6 +161,15 @@ func (s *ApprovalStore) Reject(item *ToolApprovalItem, always bool, message stri
 	}
 }
 
+// A nested standing choice must leave any exact parent decision intact.
+func (s *ApprovalStore) setStanding(toolName string, decision approvalDecision) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entryFor(toolName)
+	e.approvedAll, e.rejectedAll = decision.approved, !decision.approved
+	e.stickyMessage = decision.message
+}
+
 // decisionFor returns the recorded decision for a call; ok is false when undecided.
 func (s *ApprovalStore) decisionFor(toolName, callID string) (approvalDecision, bool) {
 	s.mu.Lock()
@@ -182,6 +191,19 @@ func (s *ApprovalStore) decisionFor(toolName, callID string) (approvalDecision, 
 		return approvalDecision{message: e.stickyMessage}, true
 	}
 	return approvalDecision{}, false
+}
+
+// A completed call consumes only its exact decision. A later call can
+// reuse the provider's ID after a handoff or a history reset.
+func (s *ApprovalStore) finishCall(toolName, callID string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.entries[toolName]; e != nil {
+		e.forget(callID)
+	}
 }
 
 // snapshot lifts every decision out in serialized form, call-id lists sorted
@@ -225,40 +247,30 @@ func (s *ApprovalStore) restore(entries map[string]serialApprovalEntry) {
 	}
 }
 
-// mirrorInto copies this store's decisions for each item into dst; "always"
-// decisions are copied first so the call's own lands on top.
-func (s *ApprovalStore) mirrorInto(dst *ApprovalStore, items []*ToolApprovalItem) {
-	if dst == nil {
-		return
-	}
+// mirrorInto works on the private stores of a resume before any tools start.
+// Standing choices apply to both runs. An exact choice belongs to one call.
+func (s *ApprovalStore) mirrorInto(dst *ApprovalStore, items []*ToolApprovalItem, parentCalls map[approvalKey]bool) {
 	for _, it := range items {
-		if it == nil {
+		e := s.entries[it.ToolName]
+		if e == nil {
 			continue
 		}
-		s.mu.Lock()
-		e := s.entries[it.ToolName]
-		var apply []func()
-		item := it
-		if e != nil {
-			switch {
-			case e.approvedAll:
-				apply = append(apply, func() { dst.Approve(item, true) })
-			case e.rejectedAll:
-				msg := e.stickyMessage
-				apply = append(apply, func() { dst.Reject(item, true, msg) })
-			}
+		if e.approvedAll || e.rejectedAll {
+			dst.setStanding(it.ToolName, approvalDecision{approved: e.approvedAll, message: e.stickyMessage})
+		}
+		if parentCalls[approvalKey{it.ToolName, it.CallID}] {
+			continue
+		}
+		child := dst.entries[it.ToolName]
+		if child == nil || (!child.approvedIDs[it.CallID] && !child.rejectedIDs[it.CallID]) {
 			switch {
 			case e.approvedIDs[it.CallID]:
-				apply = append(apply, func() { dst.Approve(item, false) })
+				dst.Approve(it, false)
 			case e.rejectedIDs[it.CallID]:
-				msg := e.messages[it.CallID]
-				apply = append(apply, func() { dst.Reject(item, false, msg) })
+				dst.Reject(it, false, e.messages[it.CallID])
 			}
 		}
-		s.mu.Unlock()
-		for _, f := range apply {
-			f()
-		}
+		e.forget(it.CallID)
 	}
 }
 

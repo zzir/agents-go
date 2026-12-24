@@ -48,7 +48,10 @@ func (s *Session) ContextEntries(ctx context.Context, cur Cursor) ([]Entry, erro
 		}
 		path = kept
 	}
-	return PageEntries(path, Cursor{AfterSeq: cur.AfterSeq, Limit: cur.Limit}), nil
+	if cur == (Cursor{}) && len(path) > 0 {
+		return path, nil // ActiveBranchOf already built a fresh slice.
+	}
+	return PageEntries(path, cur), nil
 }
 
 // ContextItems returns the model input the session projects to.

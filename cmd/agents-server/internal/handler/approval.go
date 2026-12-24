@@ -112,7 +112,7 @@ type approvalResultResp struct {
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"
 //	@Failure		404				{object}	ErrorResponse	"call not found or missing or stale approval details"
-//	@Failure		409				{object}	ErrorResponse	"session already has an active run"
+//	@Failure		409				{object}	ErrorResponse	"session already has an active run or the saved approval no longer matches the agents"
 //	@Failure		500				{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/approvals/{tool_call_id}/approve [post]
@@ -140,7 +140,7 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 //	@Success		202				{object}	approvalResultResp
 //	@Failure		400				{object}	ErrorResponse	"body present but not valid JSON"
 //	@Failure		404				{object}	ErrorResponse	"call not found or missing or stale approval details"
-//	@Failure		409				{object}	ErrorResponse	"session already has an active run"
+//	@Failure		409				{object}	ErrorResponse	"session already has an active run or the saved approval no longer matches the agents"
 //	@Failure		500				{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/approvals/{tool_call_id}/reject [post]
@@ -179,7 +179,7 @@ type approveAllResp struct {
 //	@Success		202		{object}	approveAllResp
 //	@Failure		400		{object}	ErrorResponse	"invalid request or no eligible calls"
 //	@Failure		404		{object}	ErrorResponse
-//	@Failure		409		{object}	ErrorResponse	"pause or call set changed, run active, or batch unavailable"
+//	@Failure		409		{object}	ErrorResponse	"pause, agents or call set changed, run active, or batch unavailable"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/approvals/approve-all [post]
@@ -234,6 +234,9 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 }
 
 func (h *ApprovalHandler) resolveError(err error) error {
+	if errors.Is(err, bridge.ErrApprovalAgentConflict) {
+		return conflict(bridge.ErrApprovalAgentConflict.Error())
+	}
 	// Unresumable by version: 409 with the reason; the stale record is already
 	// discarded.
 	if stale, ok := errors.AsType[*bridge.StaleApprovalStateError](err); ok {

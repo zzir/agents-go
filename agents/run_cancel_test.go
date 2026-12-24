@@ -73,3 +73,65 @@ func TestCancelAtTurnBoundaryCarriesProgress(t *testing.T) {
 		t.Errorf("FinalOutput = %v, want nil", runErr.Result.FinalOutput)
 	}
 }
+
+// The model can have buffered a full turn already when the caller cancels.
+func TestCancelBeforeToolDispatch(t *testing.T) {
+	for _, stage := range []string{"response", "tool item"} {
+		t.Run(stage, func(t *testing.T) {
+			model := agentstest.NewResponseBuilder().FunctionCall("write", "c", "{}").Build()
+			tool := agents.NewTool("write", "", func(context.Context, *agents.ToolContext, struct{}) (string, error) {
+				t.Error("tool ran after cancellation")
+				return "", nil
+			})
+			tool.NeedsApprovalFunc = func(context.Context, *agents.RunContext, string, string) (bool, error) {
+				t.Error("approval callback ran after cancellation")
+				return false, nil
+			}
+			a := &agents.Agent{Name: "writer", Tools: []*agents.Tool{tool}, ModelImpl: model}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stream, _ := agents.Run(ctx, a, "go", agents.RunOptions{})
+			var terminal error
+			for ev, err := range stream {
+				if err != nil {
+					terminal = err
+					break
+				}
+				switch e := ev.(type) {
+				case *agents.RawResponsesStreamEvent:
+					if stage == "response" && e.Data.Type == agents.EventResponseCompleted {
+						cancel()
+					}
+				case *agents.RunItemStreamEvent:
+					if stage == "tool item" && e.Item.Kind == agents.ItemToolCall {
+						cancel()
+					}
+				}
+			}
+			if !errors.Is(terminal, context.Canceled) {
+				t.Fatalf("stream error = %v, want cancellation", terminal)
+			}
+			agentstest.AssertModelCalls(t, model, 1)
+		})
+	}
+}
+
+func TestCancelWhileToolQueued(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tool := agents.NewTool("write", "", func(_ context.Context, tc *agents.ToolContext, _ struct{}) (string, error) {
+		if tc.ToolCallID != "first" {
+			t.Error("queued call started after cancellation")
+		}
+		cancel()
+		return "", nil
+	})
+	model := agentstest.NewResponseBuilder().
+		FunctionCall("write", "first", "{}").
+		FunctionCall("write", "second", "{}").Build()
+	a := &agents.Agent{Name: "writer", Tools: []*agents.Tool{tool}, ModelImpl: model}
+	_, err := agents.RunSync(ctx, a, "go", agents.RunOptions{Exec: agents.ExecOptions{MaxToolConcurrency: 1}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("run error = %v, want cancellation", err)
+	}
+}

@@ -95,9 +95,9 @@ the [configuration reference](../reference/configuration.md#runtime-settings).
 - **Traces** show them too: a generation span lists the attachments its input
   references beside the payload, so the user message in the trace renders its
   pictures as the timeline does; a tool result's images render from their own URLs.
-- Anthropic-backed agents work (the adapter translates `input_image` URLs);
-  the `detail` hint is OpenAI-only and fixed at `auto`. The ChatGPT-login
-  (Codex) backend accepts image input and downloads the URL server-side.
+- Pick a model that accepts image URLs. The Chat Completions adapter maps
+  user images to `image_url` parts and requires text-only tool results.
+  The ChatGPT-login (Codex) backend downloads image URLs server-side.
 - If the bucket is down or unreachable from the provider's side, the run
   fails with the provider's download error — check the bucket before the
   model.

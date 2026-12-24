@@ -626,7 +626,7 @@ func TestDetectContextOverflow(t *testing.T) {
 		{errors.New("context_length_exceeded"), true},
 		{errors.New("input exceeds the context window"), true},
 		{errors.New("400: prompt is too long: 210000 tokens > 200000 maximum"), true},
-		{errors.New("anthropic: response stopped: model_context_window_exceeded"), true},
+		{errors.New("gateway: response stopped: model_context_window_exceeded"), true},
 		{errors.New("400: Invalid value for 'temperature'"), false},
 		{errors.New("429 rate limit"), false},
 		{nil, false},

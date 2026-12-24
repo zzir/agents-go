@@ -192,6 +192,7 @@ func tracingAgent(t *testing.T) (*Agent, *recordingProcessor) {
 // each call sent and got back.
 func TestGenerationSpanRecordsRequestAndOutput(t *testing.T) {
 	agent, proc := tracingAgent(t)
+	agent.Handoffs = []Handoff{HandoffTo(&Agent{Name: "next"})}
 	if _, err := RunSync(context.Background(), agent, "hi", RunOptions{Observe: ObserveOptions{Tracer: tracing.NewTracer(proc)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -212,8 +213,12 @@ func TestGenerationSpanRecordsRequestAndOutput(t *testing.T) {
 		t.Fatalf("output not recorded: %#v", d["output"])
 	}
 	tools, ok := d["tools"].([]map[string]any)
-	if !ok || len(tools) != 1 || tools[0]["name"] != "get_weather" || tools[0]["parameters"] == nil {
+	if !ok || len(tools) != 1 || tools[0]["name"] != "get_weather" || tools[0]["parameters"] == nil || tools[0]["strict"] != true {
 		t.Fatalf("tool definitions not recorded: %#v", d["tools"])
+	}
+	handoffs, ok := d["handoffs"].([]map[string]any)
+	if !ok || len(handoffs) != 1 || handoffs[0]["strict"] != true {
+		t.Fatalf("handoff definitions not recorded: %#v", d["handoffs"])
 	}
 	settings, ok := d["model_settings"].(ModelSettings)
 	if !ok || settings.Temperature == nil || *settings.Temperature != 0.5 {
@@ -250,6 +255,7 @@ func TestGenerationSpanRecordsRequestAndOutputStreamed(t *testing.T) {
 // while retaining ids and usage.
 func TestGenerationSpanExcludesSensitiveData(t *testing.T) {
 	agent, proc := tracingAgent(t)
+	agent.ModelSettings.ExtraBody = map[string]any{"prompt": "private"}
 	include := false
 	if _, err := RunSync(context.Background(), agent, "hi", RunOptions{Observe: ObserveOptions{Tracer: tracing.NewTracer(proc), IncludeSensitiveData: &include}}); err != nil {
 		t.Fatal(err)

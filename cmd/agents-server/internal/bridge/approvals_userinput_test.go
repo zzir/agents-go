@@ -34,12 +34,13 @@ func pausedState(t *testing.T) *agents.RunState {
 	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-1","name":"shell","arguments":"{}"}`), &rawCall); err != nil {
 		t.Fatalf("unmarshal raw call: %v", err)
 	}
+	a := &agents.Agent{Name: "a"}
 	return &agents.RunState{
-		CurrentAgent: &agents.Agent{Name: "a"},
+		CurrentAgent: a,
 		Approvals:    agents.NewApprovalStore(),
 		UserInput:    userInputItems(t, `{"role":"user","content":"remove prod"}`),
 		Interruptions: []*agents.ToolApprovalItem{{
-			Agent:    &agents.Agent{Name: "a"},
+			Agent:    a,
 			ToolName: "shell",
 			CallID:   "call-1",
 			Raw:      rawCall,
@@ -61,7 +62,8 @@ func TestPersistInterruptionStoresUserInput(t *testing.T) {
 		Interruptions: []*agents.ToolApprovalItem{{ToolName: "shell", CallID: "call-1"}},
 	}
 
-	if err := runner.persistInterruption(result, runID, store.NewID(), "", "", store.NewID(), nil); err != nil {
+	built := &BuildResult{AgentIDs: map[*agents.Agent]string{result.State.CurrentAgent: "entry"}}
+	if err := runner.persistInterruption(result, runID, store.NewID(), "", store.NewID(), built, nil); err != nil {
 		t.Fatalf("persistInterruption: %v", err)
 	}
 	got, err := approvals.Get(ctx, runID)
@@ -94,7 +96,8 @@ func TestAPauseThatCannotBePersistedIsNeverAnnounced(t *testing.T) {
 	var announced []string
 	send := func(typ string, _ any) { announced = append(announced, typ) }
 	finish := func(res *agents.RunResult) error {
-		_, err := runner.finishResult(res, store.NewID(), store.NewID(), "", "", nil, send)
+		built := &BuildResult{AgentIDs: map[*agents.Agent]string{res.Interruptions[0].Agent: "entry"}}
+		_, err := runner.finishResult(res, store.NewID(), store.NewID(), "", built, send)
 		return err
 	}
 

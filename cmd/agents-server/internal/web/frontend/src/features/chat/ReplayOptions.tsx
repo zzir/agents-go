@@ -3,7 +3,7 @@ import { Button, Checkbox, Select, SelectPanel, Textarea, TextInput, type Select
 import { TriangleDownIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { InlineMeta } from '@/components/InlineMeta';
-import type { ProviderMeta } from '@/lib/providers';
+import { EFFORT_OPTIONS } from '@/lib/providers';
 import './replayOptions.css';
 
 type ToolGroup = { groupId: string; header: { title: string; variant: 'filled' } };
@@ -14,7 +14,6 @@ interface ReplayOptionsProps {
   onSettingsChange: (value: string) => void;
   settings?: Record<string, unknown>;
   settingsError?: string;
-  effortOptions: ProviderMeta['effortOptions'];
   pickerData: {
     builtin: SelectPanelItemInput[];
     mcp: SelectPanelItemInput[];
@@ -32,7 +31,7 @@ interface ReplayOptionsProps {
 }
 
 export const ReplayOptions = memo(function ReplayOptions({
-  settingsText, onSettingsChange, settings = {}, settingsError, effortOptions,
+  settingsText, onSettingsChange, settings = {}, settingsError,
   pickerData, enabledTools, onSelect, handoffCount, includeHandoffs, onHandoffsChange,
   hasSchema, includeSchema, onSchemaChange,
 }: ReplayOptionsProps) {
@@ -46,7 +45,7 @@ export const ReplayOptions = memo(function ReplayOptions({
   const reasoning = settings.reasoning && typeof settings.reasoning === 'object'
     ? settings.reasoning as Record<string, unknown> : {};
   const effort = typeof reasoning.effort === 'string' ? reasoning.effort : '';
-  const choices = effortOptions.some(([v]) => v === effort) ? effortOptions : [...effortOptions, [effort, effort] as const];
+  const choices = EFFORT_OPTIONS.some(([v]) => v === effort) ? EFFORT_OPTIONS : [...EFFORT_OPTIONS, [effort, effort] as const];
   const number = (v: unknown) => typeof v === 'number' ? v : '';
   // An explicit {} clears all overrides. A blank editor would reapply agent settings.
   const update = (key: string, value: unknown) => {

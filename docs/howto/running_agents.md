@@ -62,7 +62,12 @@ Each `Run` is one logical turn of a conversation. To carry history across runs:
 
 1. **Use a [Session](sessions.md)** — history is loaded before the run and saved as each turn completes.
 2. **Thread items manually** — build the next input from the previous result ([Results](results.md#inputs-for-the-next-turn)).
-3. **Let the server keep state** — `UsePreviousResponseID: true` chains calls through the Responses API's `previous_response_id` (requires stored responses, the default); `ConversationID: "conv_..."` attaches the run to an [OpenAI conversation](sessions.md#openai-conversations-server-side). Each sends only new items per turn, and neither combines with a local `Session` — the run errors if you try.
+3. **Use server-side state with Responses.** `UsePreviousResponseID: true`
+   chains calls through `previous_response_id` and requires stored responses.
+   `ConversationID: "conv_..."` attaches the run to an [OpenAI conversation](sessions.md#openai-conversations-server-side).
+   Both send only new items per turn and conflict with a local `Session`.
+
+For [Chat Completions](models.md#chat-completions), use the first or second option.
 
 ## Cancellation and deadlines
 

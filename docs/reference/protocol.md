@@ -331,6 +331,18 @@ run is `409`. Unanswered approvals expire after `approval_ttl_minutes`: the
 record is dropped and an error annotation written to the session, so the
 timeout is visible.
 
+After a handoff, the workbench rebuilds the entry agent and its reachable
+targets with the session owner's access. The paused agent resumes by
+configuration ID, even if it was renamed or shares a name with the entry
+agent. A replacement with the same name has a different ID and cannot
+inherit the decision.
+
+Older pauses require a unique match for each saved name. A recorded
+handoff between namesakes is ambiguous even if only one remains. If the
+rebuilt agents cannot resolve a saved reference, REST returns `409` and
+WebSocket reports `approval_failed`. The approval stays pending. Restore
+the original configuration before retrying, or stop and restart the run.
+
 `GET /approvals` is the caller's inbox: every tool call and workflow step
 waiting on them, across their sessions and those sessions' background tasks,
 oldest first. Each names the session to open (`session_id` — the parent's
@@ -467,8 +479,9 @@ the `system_prompt` setting is not prepended, even when they are empty
 `GET /agents/:id/tools` is the agent's CURRENT surface — the built-ins,
 connected MCP servers' tools (a server whose listing fails is skipped, not
 fatal), the skills reader and the sandbox tools as a bound workspace would add
-them — as a member's own runs would get it, each tool's `read_only` as plan
-mode and `on_change` see it; it backs the Replay dialog's tool picker. An
+them. Replay uses this list for its tool picker. Each tool reports its
+schema's `strict` flag and the `read_only` classification used by plan
+mode and `on_change`. An
 agent body carries no model-API credential — it names a provider, which is
 where the key lives ([providers](#providers--apiv1providers)).
 
@@ -613,27 +626,51 @@ Settings hub's Skills panel in its All view.
 
 ### Providers — `/api/v1/providers`
 
-One configured endpoint and the credential that reaches it; `auth_mode`
-`chatgpt_login` is openai-only. Agents REFERENCE a provider by id; nothing
-else stores a model-API key, so this is the one surface a credential crosses
-(masked on read; a mask round-trips only to the destination it was stored for
-— [Secret handling](#secret-handling)). The ChatGPT OAuth flow lives here for
-the same reason — every agent pointed at the provider shares one login
-([ChatGPT OAuth](#chatgpt-oauth)). `GET /provider-types` (read-only) lists the
-registered backends as machine facts — `type`, `auth_modes`, `unsupported`
-request features — from the registry validation and construction derive from,
-so the UI's capability hints cannot drift from what the build enforces.
+Agents and fallback entries name a provider by ID. The provider stores
+the credential, [masked on read](#secret-handling). Its `type` selects the
+protocol for all agents that reference it.
 
-`GET /providers/:id/models` is the provider's own answer to "which models may
-this key use", asked live and cached for ten minutes per saved row — never a
-table of this project's, never written to the database. An OpenAI-shaped
-backend names models only; an Anthropic one adds the context window, the
-output ceiling and the thinking forms. A provider with no API key to ask with
-(a ChatGPT login) is `409`; a refused key or an unreachable endpoint is `502`.
-`POST /providers/:id/test` runs that listing with the stored key — no tokens
-spent — and answers `{ok, detail, model_count}`, plus `model_found` when the
-body names a `model`; a ChatGPT-login provider answers whether it is logged in.
-Neither detail ever repeats the key, the URL or the provider's response body.
+| `type` | Generation endpoint | `auth_mode` |
+|---|---|---|
+| `openai`, empty or omitted | `/responses` | Empty for API key, or [`chatgpt_login`](#chatgpt-oauth) |
+| `chat_completions` | `/chat/completions` | Empty for API key |
+
+For API-key providers, set `base_url` to the API root, including any path
+prefix. The client appends the operation path. With an empty URL the SDK
+uses its default for ordinary requests, including any `OPENAI_BASE_URL`
+override on the server. Slack image requests with a blank base URL use
+`https://api.openai.com/v1`. Set an explicit URL for other services.
+ChatGPT login uses its own endpoint and rejects custom URLs.
+
+Chat reasoning replay requires the same provider row, endpoint and model
+name sent on that attempt. The same rule applies when a Slack conversation
+switches between text and image requests. Rotating a key preserves this
+association.
+A fallback with an explicit model uses that model even if the primary
+sets `extra_body.model`. An unpinned fallback inherits the override. Other
+body fields survive both paths. See [reasoning replay](../howto/models.md#replaying-reasoning-across-tool-calls).
+
+`GET /provider-types` lists `type`, additional `auth_modes` and `unsupported`
+request features from the registry that validates the provider.
+
+`GET /providers/:id/models` returns a list of `{"id":"…"}` objects from the
+provider's `/models` endpoint, cached for ten minutes per saved revision.
+Missing API keys, including ChatGPT login, give `409`. An upstream failure
+gives `502`. `POST /providers/:id/test` checks the same listing without
+generating tokens and reports `ok`, `detail`, `model_count` and, when the
+body names a `model`, `model_found`. A ChatGPT login reports sign-in status.
+The diagnostic detail omits the credential, URL and upstream response body.
+
+**Migrating a saved Anthropic provider.** The workbench still lists an
+`anthropic` row as unsupported. It cannot run or forward its stored key.
+In **Settings → Providers**, edit the row, choose a supported backend,
+set the destination and replace or clear the key. A masked key cannot
+survive this change. Check the model IDs on all agents and fallback entries
+that use it. Replace legacy endpoint references with `provider_id`. API
+clients should remove `behavior.thinking_mode` and `behavior.thinking_binding`
+from agent configurations. Check `model_settings` for old endpoint options,
+including `extra_body`, and remove [unsupported
+settings](../howto/models.md#what-the-adapter-translates) before running.
 
 ### Workflows — `/api/v1/workflows`
 
@@ -940,6 +977,24 @@ calls that nothing executes. `400` for an agent that cannot be built or a
 model that cannot be resolved, `502` when the model call fails; the body cap
 is 64 MiB, since a replay posts a whole span payload back.
 
+Omit `model_settings` to inherit the agent's settings. A supplied object
+replaces them, including any `extra_body` options. Both the agent editor
+and Replay accept `extra_body` as an object of extra top-level request
+fields. For example, use `{"extra_body":{"max_completion_tokens":2048}}`
+for Chat models that require this limit. Leave `max_tokens` unset.
+
+The workbench records `agent_config_id` on generation spans for configured
+agents. Replay selects that ID. A legacy trace without an ID can select a
+unique exact name match. An unavailable ID or an ambiguous or missing
+name requires an explicit choice before Run is enabled.
+
+Replay starts with the traced settings, including an explicit `{}`, and
+uses `tools[].strict` for both functions and handoffs. A trace recorded
+before these fields were captured cannot restore them automatically.
+Check the selected agent and settings before sending an older request.
+`extra_body.model` takes precedence over the model field on the primary
+Chat request. An explicit [fallback model](#providers--apiv1providers) stays pinned.
+
 ### ChatGPT OAuth
 
 Login, complete, and logout are per-provider, under the provider resource —
@@ -1076,9 +1131,11 @@ what those comments cannot.
 | `session.status`        | A session's derived status may have changed — the fields `GET /sessions` carries; broadcast to every connection of the owner and never replayed, so a reconnect relists |
 | `trace.span`            | A trace span; `payload_omitted` says the 256KB live cap replaced the payload fields, which the stored row still has, and `attachments` resolves the image attachments the span's input references, as `run.started` does for the message's |
 
-Generation spans carry the full model request/response in their `data` — what
-each call sent after compaction and filters, MCP and skill tool definitions
-included. Stored, those payload elements are content-addressed per session
+With sensitive tracing enabled, generation spans record model inputs after
+compaction and filtering, outputs, tool schemas and `model_settings`. The
+workbench includes `extra_body` in this payload and excludes request header
+and query overrides. Keep secrets out of body options. Stored payload
+elements are content-addressed per session
 ([invariant 62](../explanation/workbench-invariants.md), decisions §5.50), so
 the trace panel opens with the SUMMARY listing (`?summary=true`: rows without
 the payload, marked `payload_omitted`) and fetches one span whole

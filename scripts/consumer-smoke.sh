@@ -12,7 +12,10 @@ cd "$(dirname "$0")/.."
 OWN='github.com/zzir/agents-go'
 former=(mcp models/anthropic sandbox/docker sessions skills)
 packages=("$OWN/agents" "$OWN/models/openai")
-for pkg in "${former[@]}"; do packages+=("$OWN/$pkg"); done
+for pkg in "${former[@]}"; do
+  # Drop the retired adapter's old requirement on upgrade, but never import it.
+  if [ "$pkg" != models/anthropic ]; then packages+=("$OWN/$pkg"); fi
+done
 version="${1:-}"
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$ ]]; then
   echo "usage: $0 vX.Y.Z" >&2

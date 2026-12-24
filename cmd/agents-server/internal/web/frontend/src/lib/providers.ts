@@ -16,19 +16,18 @@ export interface ProviderMeta {
   label: string;
   /** Short list-row badge text. */
   badge: string;
-  defaultModel: string;
-  modelPlaceholder: string;
-  keyPlaceholder: string;
-  /** Where an empty base_url sends requests. */
-  defaultBaseURL: string;
-  /** Extra hint under the reasoning-effort select, when the mapping needs explaining. */
-  effortHint?: string;
-  /** Reasoning-effort choices this backend accepts (wire value + label). */
-  effortOptions: ReadonlyArray<readonly [string, string]>;
 }
 
-const EFFORT_UNSET = ['', 'Not set'] as const;
-const EFFORT_LEVELS = [
+export const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+
+// Agent settings and Replay both decode extra_body as an optional map.
+export function extraBodyError(value: unknown): string | undefined {
+  if (value != null && (typeof value !== 'object' || Array.isArray(value))) return 'extra_body must be a JSON object';
+}
+
+// Both API formats carry the effort directly. The model decides which levels it accepts.
+export const EFFORT_OPTIONS = [
+  ['', 'Not set'], ['none', 'None'],
   ['minimal', 'Minimal'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'],
   ['xhigh', 'Extra High'], ['max', 'Max'],
 ] as const;
@@ -39,36 +38,21 @@ export const PROVIDERS: ProviderMeta[] = [
     type: 'openai',
     label: 'OpenAI (Responses API)',
     badge: 'OpenAI',
-    defaultModel: 'gpt-5.5',
-    modelPlaceholder: 'gpt-5.5',
-    keyPlaceholder: 'sk-…',
-    defaultBaseURL: 'https://api.openai.com/v1',
-    effortOptions: [EFFORT_UNSET, ['none', 'None'], ...EFFORT_LEVELS],
   },
   {
-    value: 'anthropic',
-    type: 'anthropic',
-    label: 'Anthropic (Messages API)',
-    badge: 'Anthropic',
-    defaultModel: 'claude-opus-5',
-    modelPlaceholder: 'claude-opus-5',
-    keyPlaceholder: 'sk-ant-…',
-    defaultBaseURL: 'https://api.anthropic.com',
-    effortHint: 'Change thinking mode in Advanced → Model parameters.',
-    effortOptions: [EFFORT_UNSET, ...EFFORT_LEVELS],
+    value: 'chat_completions',
+    type: 'chat_completions',
+    label: 'Chat Completions',
+    badge: 'Chat Completions',
   },
 ];
 
-export function providerMeta(value: string | undefined): ProviderMeta {
-  // Matches the empty default AND the spelled-out type ("openai"), as stored
-  // rows carry either; an unknown value falls back to the default entry (the
-  // backend rejects it at save).
-  const v = value || '';
-  return PROVIDERS.find(p => p.value === v || p.type === v) ?? PROVIDERS[0];
+// Only an empty selector defaults to Responses. Retired backends need an explicit choice.
+export function providerMeta(value: string | undefined): ProviderMeta | undefined {
+  return PROVIDERS.find(p => p.type === (value || 'openai'));
 }
 
 /** The server-reported facts for a provider_type value, once fetched. */
 export function providerFacts(infos: ProviderTypeInfo[] | null | undefined, value: string | undefined): ProviderTypeInfo | undefined {
-  const type = providerMeta(value).type;
-  return (infos || []).find(i => i.type === type);
+  return infos?.find(i => i.type === (value || 'openai'));
 }
