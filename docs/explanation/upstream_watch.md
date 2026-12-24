@@ -67,7 +67,8 @@ when it bears on this project, not a review of every release:
 | 2026-10-02 | openai-agents-python | v0.23.0 | Completed tool results kept when an approval resumes | ported | Already present: spec §2.2 |
 | 2026-10-02 | openai-agents-python | v0.23.0 | Tools resolved after the agent's start hook | ported | Already present: `OnStart` runs before the turn's tools are resolved |
 | 2026-10-02 | openai-agents-python | v0.23.0 | Configurable MCP listing page limit | ported | Already present as a fixed cap: `tools/list` stops at a page limit and on a repeated cursor |
-| — | openai-agents-python | v0.19–v0.23 | Realtime, voice, Chat Completions, LiteLLM, extension sessions, hosted sandbox providers | declined | scope §1.2, §3 |
+| — | openai-agents-python | v0.19–v0.23 | Realtime, voice, LiteLLM, extension sessions, hosted sandbox providers | declined | scope §1.2, §3 |
+| — | openai-agents-python | v0.19–v0.23 | Chat Completions | adapted | Initially declined. Added as an explicit adapter in [§5.142](decisions.md#5142-chat-completions-is-an-explicit-adapter). |
 | 2026-08-31 | openai/codex | a9519cbcd | `update_plan` made opt-in | adapted | The workbench checklist is opt-in per agent (a8c4c127; decisions §5.82) |
 | 2026-09-05 | openai/codex | 531f3836a | `codex mcp-server` removed | — | Matches decisions §5.23 |
 | 2026-09-11 | openai/codex | 68bc5369b | Worktrees on by default | — | — |

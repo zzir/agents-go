@@ -3,6 +3,7 @@ import { act, Children, type ComponentProps, type ReactElement, type ReactNode }
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReplayDialog } from './ReplayDialog';
+import { TraceDetail } from './TracePanel';
 import replayStyles from './replayDialog.css?raw';
 
 const generate = vi.hoisted(() => vi.fn().mockResolvedValue({ output: [] }));
@@ -13,17 +14,23 @@ let narrow = false;
 vi.mock('@/lib/hooks', () => {
   const agents = [
     { id: 'a', name: 'First', model: 'default-model', provider_id: 'oa', model_settings: '{"reasoning":{"effort":"high"}}' },
-    { id: 'b', name: 'Second', model: 'other-model', provider_id: 'ant' },
+    { id: 'b', name: 'Second', model: 'other-model', provider_id: 'chat' },
+    { id: 'c', name: 'Old', provider_id: 'retired' },
+    { id: 'g', name: 'Helper', scope: 'global', provider_id: 'oa' },
+    { id: 'p', name: 'Helper', scope: 'private', provider_id: 'chat' },
   ];
-  const providers = [{ id: 'oa', type: 'openai' }, { id: 'ant', type: 'anthropic' }];
+  const providers = [{ id: 'oa', type: 'openai' }, { id: 'chat', type: 'chat_completions' }, { id: 'retired', type: 'anthropic' }];
   return {
     useApi: (_fetch: unknown, _deps: unknown, key?: string) =>
       ({ data: key === 'agents' ? agents : key === 'providers' ? providers : [] }),
     useNarrow: () => narrow,
   };
 });
+vi.mock('@/components/Loading', () => ({ Loading: () => null }));
+vi.mock('./ChatSessionContext', () => ({ useChatActions: () => ({}), useChatSession: () => ({}) }));
 vi.mock('@/components/AgentPicker', () => ({
-  AgentPicker: ({ className, onChange }: { className: string; onChange: (id: string) => void }) => (
+  AgentPicker: ({ className, value, onChange }: { className: string; value: string; onChange: (id: string) => void }) => (
+    !value ? <button onClick={() => onChange('a')}>Select an agent</button> :
     <button className={className} onClick={() => onChange('b')}>
       <span data-component="buttonContent"><span data-component="text">Second</span></span>
     </button>
@@ -45,7 +52,7 @@ vi.mock('@primer/react', () => {
   const Button = ({ children, onClick, disabled, 'aria-label': label, 'aria-expanded': expanded }: ComponentProps<'button'>) =>
     <button onClick={onClick} disabled={disabled} aria-label={label} aria-expanded={expanded}>{children}</button>;
   return {
-    Dialog, Button, IconButton: Button, CounterLabel: 'span',
+    Dialog, Button, IconButton: Button, CounterLabel: 'span', SelectPanel: () => null,
     Flash: ({ children, role }: ComponentProps<'div'>) => <div role={role}>{children}</div>,
     SegmentedControl: Object.assign(({ children, onChange }: {
       children: ReactElement<{ selected: boolean; children: ReactNode }>[];
@@ -53,8 +60,8 @@ vi.mock('@primer/react', () => {
     }) => Children.map(children, ({ props }, i) => (
       <button aria-pressed={props.selected} onClick={() => onChange(i)}>{props.children}</button>
     )), { Button: 'button' }),
-    Select: Object.assign(({ value, onChange, children, 'aria-label': label }: ComponentProps<'select'>) =>
-      <select value={value} onChange={onChange} aria-label={label}>{children}</select>, { Option: 'option' }),
+    Select: Object.assign(({ value, onChange, disabled, children, 'aria-label': label }: ComponentProps<'select'>) =>
+      <select value={value} disabled={disabled} onChange={onChange} aria-label={label}>{children}</select>, { Option: 'option' }),
     Textarea: ({ value, onChange, 'aria-label': label }: ComponentProps<'textarea'>) =>
       <textarea aria-label={label} value={value} onChange={onChange} />,
     Checkbox: (props: ComponentProps<'input'>) => <input type="checkbox" {...props} />,
@@ -95,8 +102,8 @@ function effortFor(name: string) {
   return host.querySelector<HTMLSelectElement>('[aria-label="reasoning effort"]')!;
 }
 
-it('replays OpenAI none and max, distinguishing Not set from an explicit none', async () => {
-  const effort = effortFor('First');
+it.each(['First', 'Second'])('replays none and max, distinguishing Not set from explicit none (%s)', async name => {
+  const effort = effortFor(name);
   expect(effort.selectedOptions[0].textContent).toBe('Not set');
   expect(Array.from(effort.options, o => o.value)).not.toContain('ultra');
   await click('Run');
@@ -112,10 +119,86 @@ it('replays OpenAI none and max, distinguishing Not set from an explicit none', 
   }
 });
 
-it('uses the selected agent’s provider to omit none on Anthropic', () => {
-  const options = Array.from(effortFor('Second').options, o => o.value);
-  expect(options).toContain('max');
-  expect(options).not.toContain('none');
+function openReplay(name: string, data: Record<string, unknown>) {
+  const events = [{ name: 'generation:' + name, type: 'generation', span_id: 'g', data }];
+  act(() => root.render(<TraceDetail isLive={false} markers={[]} segments={[{ runId: 'r', events }]} />));
+  act(() => host.querySelector<HTMLElement>('.trace-span-clickable')!.click());
+  act(() => host.querySelector<HTMLButtonElement>('.trace-payload-meta button')!.click());
+  return button('Run');
+}
+
+it.each(['Helper', 'Second'])('uses the traced ID even when the name is ambiguous or has changed (%s)', async name => {
+  const run = openReplay(name, { input: [], agent_config_id: 'p' });
+  await act(async () => run.click());
+  expect(generate.mock.lastCall![0].agent_config_id).toBe('p');
+});
+
+it.each([
+  { name: 'Helper' },
+  { name: 'Unknown' },
+  { name: 'First', agent_config_id: 'deleted' },
+])('requires an explicit choice for an unresolved trace ($name)', async trace => {
+  const run = openReplay(trace.name, { ...trace, input: [], model: 'traced', model_settings: {} });
+  expect(run.disabled).toBe(true);
+  await act(async () => run.click());
+  expect(generate).not.toHaveBeenCalled();
+  await click('Select an agent');
+  await act(async () => run.click());
+  expect(generate.mock.lastCall![0]).toMatchObject({ agent_config_id: 'a', model: 'traced' });
+  expect(generate.mock.lastCall![0].model_settings).toEqual({});
+});
+
+it('opens the traced agent with its original body options and strict schemas', async () => {
+  const model_settings = { temperature: 0.5, extra_body: { max_completion_tokens: 64, thinking: { type: 'disabled' } } };
+  const tool = { name: 'lookup', strict: true, parameters: { type: 'object' } };
+  const handoff = { tool_name: 'transfer', description: 'Transfer', strict: true, parameters: { type: 'object' } };
+  const data = { input: [], model_settings, tools: [tool], handoffs: [handoff] };
+  const run = openReplay('Second', data);
+  await act(async () => run.click());
+  expect(generate.mock.lastCall![0]).toMatchObject({
+    agent_config_id: 'b', model_settings,
+    tools: [tool, { name: 'transfer', strict: true, parameters: handoff.parameters }],
+  });
+  const effort = host.querySelector<HTMLSelectElement>('[aria-label="reasoning effort"]')!;
+  act(() => {
+    effort.value = 'high';
+    effort.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => run.click());
+  expect(generate.mock.lastCall![0].model_settings).toEqual({ ...model_settings, reasoning: { effort: 'high' } });
+});
+
+it('preserves empty traced settings when the agent has since acquired defaults', async () => {
+  act(() => root.render(<ReplayDialog data={{ name: 'First', model_settings: {} }} onClose={() => {}} />));
+  await click('Run');
+  expect(generate.mock.lastCall![0].model_settings).toEqual({});
+});
+
+it('blocks replay through a retired backend', () => {
+  effortFor('Old');
+  expect(host.textContent).toContain('reconfigure the unsupported backend');
+  expect(button('Run').disabled).toBe(true);
+});
+
+it('blocks non-object extra_body overrides and forwards valid ones unchanged', async () => {
+  const effort = effortFor('Second');
+  act(() => host.querySelector<HTMLButtonElement>('.replay-options-advanced .disclosure-header')!.click());
+  const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="Model settings JSON"]')!;
+  const run = button('Run');
+  const setBody = (extra_body: unknown) => edit(editor, JSON.stringify({ extra_body }));
+  for (const value of [[], 0, false, '']) {
+    setBody(value);
+    expect(host.textContent).toContain('extra_body must be a JSON object');
+    expect(run.disabled).toBe(true);
+    expect(effort.disabled).toBe(true);
+  }
+  for (const extra_body of [null, {}, { max_completion_tokens: 32, thinking: { type: 'disabled' } }]) {
+    setBody(extra_body);
+    expect(run.disabled).toBe(false);
+    expect(effort.disabled).toBe(false);
+    await act(async () => run.click());
+    expect(generate.mock.lastCall![0].model_settings).toEqual({ extra_body });
+  }
 });
 
 it('allows long agent labels to shrink inside the menu button before Options and Run', () => {
@@ -202,7 +285,7 @@ it('expands in place before Close and preserves a draft and active stream on res
 });
 
 it('keeps the original when a cancelled stream finishes late', async () => {
-  act(() => root.render(<ReplayDialog data={{ output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ name: 'First', output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
   let finish!: () => void;
   generate.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({ output: [{ role: 'assistant', content: 'Cancelled response' }] });

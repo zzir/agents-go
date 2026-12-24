@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,19 +100,55 @@ type RunState struct {
 // call to the tool without a decision of its own. Concurrent calls are safe
 // once Approvals is non-nil, which every SDK-produced state guarantees.
 func (s *RunState) Approve(item *ToolApprovalItem, always bool) {
-	if s.Approvals == nil {
-		s.Approvals = NewApprovalStore()
+	owner := s.approvalStore(item)
+	owner.Approve(item, always)
+	if always && owner != s.Approvals {
+		s.Approvals.setStanding(item.ToolName, approvalDecision{approved: true})
 	}
-	s.Approvals.Approve(item, always)
 }
 
 // Reject records rejection for a pending tool call, with an optional message
 // for the model; always rejects every call to the tool without a decision of its own.
 func (s *RunState) Reject(item *ToolApprovalItem, always bool, message string) {
+	owner := s.approvalStore(item)
+	owner.Reject(item, always, message)
+	if always && owner != s.Approvals {
+		s.Approvals.setStanding(item.ToolName, approvalDecision{message: message})
+	}
+}
+
+// Nested interruptions surface in parent call order, even after a JSON round trip.
+// Their positions distinguish identical calls in concurrent child runs.
+func (s *RunState) approvalStore(item *ToolApprovalItem) *ApprovalStore {
 	if s.Approvals == nil {
 		s.Approvals = NewApprovalStore()
 	}
-	s.Approvals.Reject(item, always, message)
+	if len(s.nestedToolStates) == 0 || s.InterruptedResponse == nil {
+		return s.Approvals
+	}
+	index := slices.Index(s.Interruptions, item)
+	if index < 0 {
+		return s.Approvals
+	}
+	for _, output := range s.InterruptedResponse.Output {
+		if output.Type != "function_call" {
+			continue
+		}
+		child := s.nestedToolStates[output.AsFunctionCall().CallID]
+		if child == nil {
+			continue
+		}
+		if index >= len(child.Interruptions) {
+			index -= len(child.Interruptions)
+			continue
+		}
+		pending := child.Interruptions[index]
+		if pending.Agent != item.Agent || pending.ToolName != item.ToolName || pending.CallID != item.CallID {
+			break
+		}
+		return child.approvalStore(pending)
+	}
+	return s.Approvals
 }
 
 // ResumeRun continues a paused run after approvals are recorded, with Run's
@@ -180,7 +217,8 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 	}
 	rc := NewRunContext(opts.Context)
 	if state.Approvals != nil {
-		rc.Approvals = state.Approvals
+		// Completing a call must leave the caller's pause snapshot intact.
+		rc.Approvals.restore(state.Approvals.snapshot())
 	}
 	rc.contextReset.Store(state.ContextReset)
 	rc.contextFresh.Store(state.ContextFresh)
@@ -189,9 +227,7 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 		u := state.Usage.Snapshot()
 		rc.Usage = &u
 	}
-	// A clone: taking a nested state deletes it, and a second resume needs the
-	// map whole.
-	rc.nestedToolStates = maps.Clone(state.nestedToolStates)
+	rc.nestedToolStates = state.resumeNestedStates(rc.Approvals)
 	rc.inheritedOpts = &opts
 	// Scrubbed like session history: a hand-edited state may carry a dangling call.
 	state.OriginalInput = normalizeStoredInput(state.OriginalInput)
@@ -209,6 +245,46 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 		}
 	}
 	return r, nil
+}
+
+type approvalKey struct {
+	tool, callID string
+}
+
+// Older pauses recorded child decisions on the parent. Transfer an exact
+// decision only when a single child owns the key and no parent call claims it.
+func (s *RunState) resumeNestedStates(parent *ApprovalStore) map[string]*RunState {
+	if len(s.nestedToolStates) == 0 {
+		return nil
+	}
+	parentCalls := make(map[approvalKey]bool)
+	if s.InterruptedResponse != nil {
+		for _, out := range s.InterruptedResponse.Output {
+			if out.Type == "function_call" {
+				call := out.AsFunctionCall()
+				parentCalls[approvalKey{call.Name, call.CallID}] = true
+			}
+		}
+	}
+	seen := make(map[approvalKey]bool)
+	for _, nested := range s.nestedToolStates {
+		for _, it := range nested.Interruptions {
+			key := approvalKey{it.ToolName, it.CallID}
+			if seen[key] && !parentCalls[key] {
+				parent.finishCall(it.ToolName, it.CallID)
+			}
+			seen[key] = true
+		}
+	}
+	states := make(map[string]*RunState, len(s.nestedToolStates))
+	for id, nested := range s.nestedToolStates {
+		child := *nested
+		child.Approvals = NewApprovalStore()
+		child.Approvals.restore(nested.Approvals.snapshot())
+		parent.mirrorInto(child.Approvals, nested.Interruptions, parentCalls)
+		states[id] = &child
+	}
+	return states
 }
 
 // --- Serialization ---
@@ -398,7 +474,49 @@ func reasoningPolicyFromString(s string) ReasoningItemIDPolicy {
 
 // MarshalJSON serializes the run state to JSON for persistence.
 func (s *RunState) MarshalJSON() ([]byte, error) {
+	return s.marshalJSON(nil)
+}
+
+// MarshalJSONWithAgentKeys writes stable registry keys in place of agent names
+// for the current agent, items, interruptions and nested pauses. Pass the same
+// keys to RunStateFromJSON. A non-nil map must cover every referenced agent
+// with a unique, nonempty key. A nil map uses names as MarshalJSON does.
+func (s *RunState) MarshalJSONWithAgentKeys(keys map[*Agent]string) ([]byte, error) {
+	seen := make(map[string]bool, len(keys))
+	for agent, key := range keys {
+		if agent == nil || key == "" {
+			return nil, NewUserError("run state requires non-nil agents and nonempty registry keys")
+		}
+		if seen[key] {
+			return nil, NewUserError("duplicate run state agent key %q", key)
+		}
+		seen[key] = true
+	}
+	return s.marshalJSON(keys)
+}
+
+type stateAgentKeys map[*Agent]string
+
+func (keys stateAgentKeys) key(agent *Agent) (string, error) {
+	if agent == nil {
+		return "", nil
+	}
+	if keys == nil {
+		return agent.Name, nil
+	}
+	if key, ok := keys[agent]; ok {
+		return key, nil
+	}
+	return "", NewUserError("missing run state key for agent %q", agent.Name)
+}
+
+func (s *RunState) marshalJSON(keys stateAgentKeys) ([]byte, error) {
+	current, err := keys.key(s.CurrentAgent)
+	if err != nil {
+		return nil, err
+	}
 	out := serialRunState{
+		CurrentAgent:          current,
 		SchemaVersion:         RunStateSchemaVersion,
 		CurrentTurn:           s.CurrentTurn,
 		MaxTurns:              s.MaxTurns,
@@ -413,9 +531,6 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 		UsagePending:          &s.usagePending,
 		OverflowRetries:       s.overflowRetries,
 	}
-	if s.CurrentAgent != nil {
-		out.CurrentAgent = s.CurrentAgent.Name
-	}
 	if s.toolLoop.Turns > 0 {
 		out.ToolLoop = &s.toolLoop
 	}
@@ -426,14 +541,13 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 	if len(s.nestedToolStates) > 0 {
 		out.NestedToolStates = make(map[string]json.RawMessage, len(s.nestedToolStates))
 		for callID, nested := range s.nestedToolStates {
-			raw, err := json.Marshal(nested)
+			raw, err := nested.marshalJSON(keys)
 			if err != nil {
 				return nil, err
 			}
 			out.NestedToolStates[callID] = raw
 		}
 	}
-	var err error
 	if out.OriginalInput, err = marshalInputItems(s.OriginalInput); err != nil {
 		return nil, err
 	}
@@ -453,10 +567,10 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 		}
 		out.PendingInput = p
 	}
-	if out.GeneratedItems, err = serializeItems(s.GeneratedItems); err != nil {
+	if out.GeneratedItems, err = serializeItems(s.GeneratedItems, keys); err != nil {
 		return nil, err
 	}
-	if out.SessionItems, err = serializeItems(s.SessionItems); err != nil {
+	if out.SessionItems, err = serializeItems(s.SessionItems, keys); err != nil {
 		return nil, err
 	}
 	for _, resp := range s.RawResponses {
@@ -468,12 +582,12 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 	}
 	for _, it := range s.Interruptions {
 		raw := json.RawMessage(it.Raw.RawJSON())
-		agentName := ""
-		if it.Agent != nil {
-			agentName = it.Agent.Name
+		agentKey, err := keys.key(it.Agent)
+		if err != nil {
+			return nil, err
 		}
 		out.Interruptions = append(out.Interruptions, serialInterruption{
-			Agent: agentName, ToolName: it.ToolName, CallID: it.CallID, Arguments: it.Arguments, Raw: raw,
+			Agent: agentKey, ToolName: it.ToolName, CallID: it.CallID, Arguments: it.Arguments, Raw: raw,
 		})
 	}
 	if s.Approvals != nil {
@@ -509,7 +623,7 @@ func unmarshalInputItems(raw []json.RawMessage) ([]InputItem, error) {
 }
 
 // serializeItems converts RunItems to their serialized input-item form.
-func serializeItems(items []*RunItem) ([]serialItem, error) {
+func serializeItems(items []*RunItem, keys stateAgentKeys) ([]serialItem, error) {
 	var out []serialItem
 	for _, it := range items {
 		in, err := it.ToInputItem()
@@ -520,13 +634,13 @@ func serializeItems(items []*RunItem) ([]serialItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		agentName := ""
-		if it.Agent != nil {
-			agentName = it.Agent.Name
+		agentKey, err := keys.key(it.Agent)
+		if err != nil {
+			return nil, err
 		}
 		si := serialItem{
 			Type:    string(it.Kind),
-			Agent:   agentName,
+			Agent:   agentKey,
 			Input:   raw,
 			Source:  it.Source,
 			Display: it.Display(),
@@ -594,8 +708,8 @@ func parseSchemaVersion(v string) (major, minor int, ok bool) {
 }
 
 // RunStateFromJSON rebuilds a RunState from MarshalJSON output of a decodable
-// schema version; registry maps agent names to *Agent and must include every
-// agent that participated in the run.
+// schema version. The registry maps names (or keys from MarshalJSONWithAgentKeys)
+// to every agent that participated in the run.
 func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error) {
 	var in serialRunState
 	if err := json.Unmarshal(data, &in); err != nil {

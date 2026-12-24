@@ -3,17 +3,13 @@ package store
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/zzir/agents-go/internal/reasoning"
 )
 
-// The encrypted_content prefixes the Anthropic adapter writes on a reasoning item.
-const (
-	anthropicSignaturePrefix = "thinking_signature:"
-	anthropicRedactedPrefix  = "redacted_thinking:"
-)
-
-// Only the Anthropic adapter handles signed thinking across models. Passing
-// an id-less reasoning item to openai-go would put an empty id on the wire.
-func adaptForeignItemJSON(raw []byte, backend string) []byte {
+// adaptForeignItemJSON strips remote IDs on a switch. Destination adapters
+// handle scoped Chat items after resolving the actual request (invariant 88).
+func adaptForeignItemJSON(raw []byte) []byte {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return raw
@@ -22,7 +18,19 @@ func adaptForeignItemJSON(raw []byte, backend string) []byte {
 	if t, ok := m["type"]; ok {
 		_ = json.Unmarshal(t, &typ)
 	}
-	if typ == "reasoning" && (backend != "anthropic" || !reasoningFromAnthropic(m)) {
+	// The destination adapter knows the effective model and fallback endpoint.
+	// Keep local Chat turn IDs for call pairing until it builds the wire request.
+	var id string
+	_ = json.Unmarshal(m["id"], &id)
+	if typ != "reasoning" && reasoning.ChatTurn(id) != "" {
+		return raw
+	}
+	if typ == "reasoning" {
+		var enc string
+		_ = json.Unmarshal(m["encrypted_content"], &enc)
+		if strings.HasPrefix(enc, reasoning.ChatPrefix) {
+			return raw
+		}
 		return nil
 	}
 	if _, ok := m["id"]; !ok {
@@ -103,14 +111,4 @@ func itemTextJSON(raw []byte) string {
 		b.WriteString(p.Text)
 	}
 	return b.String()
-}
-
-// reasoningFromAnthropic reports whether a reasoning item carries an Anthropic
-// thinking block, by the prefix its adapter puts on encrypted_content.
-func reasoningFromAnthropic(m map[string]json.RawMessage) bool {
-	var enc string
-	if raw, ok := m["encrypted_content"]; ok {
-		_ = json.Unmarshal(raw, &enc)
-	}
-	return strings.HasPrefix(enc, anthropicSignaturePrefix) || strings.HasPrefix(enc, anthropicRedactedPrefix)
 }

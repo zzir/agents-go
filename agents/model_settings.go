@@ -64,7 +64,7 @@ const (
 	PromptCacheModeExplicit PromptCacheMode = "explicit"
 )
 
-// PromptCacheOptions configures prompt caching for OpenAI Responses API requests.
+// PromptCacheOptions configures prompt caching for OpenAI requests.
 type PromptCacheOptions struct {
 	// Mode is "implicit" (default) or "explicit". Empty leaves it unset.
 	Mode PromptCacheMode `json:"mode,omitempty"`
@@ -163,11 +163,11 @@ type ModelSettings struct {
 	// PromptCacheRetention is "in_memory" or "24h".
 	PromptCacheRetention PromptCacheRetention `json:"prompt_cache_retention,omitempty"`
 
-	// PromptCacheKey is forwarded as the Responses API prompt_cache_key; the
+	// PromptCacheKey is forwarded as prompt_cache_key; the
 	// runner never generates one.
 	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 
-	// PromptCacheOptions configures prompt caching for OpenAI Responses API requests.
+	// PromptCacheOptions configures prompt caching for OpenAI requests.
 	PromptCacheOptions *PromptCacheOptions `json:"prompt_cache_options,omitempty"`
 
 	// ContextManagement configures server-side context management for OpenAI

@@ -39,14 +39,14 @@ func (r *runner) startInput(ctx context.Context) ([]InputItem, error) {
 	}
 	// The active branch minus what compaction folded, projected per kind —
 	// see spec §2.5b.
-	entries, err := sess.ContextEntries(ctx, r.historyCursor())
+	entries, err := sess.ContextEntries(ctx, session.Cursor{})
 	if err != nil {
 		return nil, err
 	}
 	// Compact before projecting: the compactor reasons about entries, and
 	// projection turns whatever survives into model input.
 	entries, _ = r.compactContext(ctx, CompactBeforeRun, entries)
-	history, err := session.ProjectEntries(entries, r.opts.Conversation.Projectors)
+	history, err := session.ProjectEntries(r.historyWindow(entries), r.opts.Conversation.Projectors)
 	if err != nil {
 		return nil, err
 	}

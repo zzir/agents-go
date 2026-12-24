@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
 	openaisdk "github.com/openai/openai-go/v4"
 
 	"github.com/zzir/agents-go/agents"
@@ -18,11 +17,10 @@ import (
 // can tell: the context overflowed, or a provider answered an HTTP error;
 // anything else keeps the transport fallback, and an SDK code stands as is.
 func TestRunErrorClassifiesProviderAndOverflow(t *testing.T) {
-	// The SDK error types dereference their request and response in Error().
+	// The SDK error dereferences the request and response in Error().
 	req := httptest.NewRequest(http.MethodPost, "https://api.example.test/v1/responses", nil)
 	resp := &http.Response{StatusCode: http.StatusUnauthorized}
 	openaiErr := &openaisdk.Error{Request: req, Response: resp}
-	anthropicErr := &anthropicsdk.Error{Request: req, Response: resp}
 
 	cases := []struct {
 		name     string
@@ -31,9 +29,9 @@ func TestRunErrorClassifiesProviderAndOverflow(t *testing.T) {
 		want     string
 	}{
 		{"openai http error, wrapped", fmt.Errorf("openai: %w", openaiErr), protocol.CodeStreamError, protocol.CodeProviderError},
-		{"anthropic http error, on a resume", fmt.Errorf("anthropic: %w", anthropicErr), protocol.CodeResumeError, protocol.CodeProviderError},
+		{"chat completions http error, on a resume", fmt.Errorf("openai chat completions: %w", openaiErr), protocol.CodeResumeError, protocol.CodeProviderError},
 		{"overflow by message", errors.New("400: This model's maximum context length is 128000 tokens"), protocol.CodeStreamError, protocol.CodeContextOverflow},
-		{"overflow outranks the provider shape", fmt.Errorf("prompt is too long: %w", anthropicErr), protocol.CodeStreamError, protocol.CodeContextOverflow},
+		{"overflow outranks the provider shape", fmt.Errorf("prompt is too long: %w", openaiErr), protocol.CodeStreamError, protocol.CodeContextOverflow},
 		{"plain transport failure", errors.New("read tcp: connection reset"), protocol.CodeStreamError, protocol.CodeStreamError},
 		{"a provider error outside a segment keeps the fallback", fmt.Errorf("x: %w", openaiErr), protocol.CodeConfigError, protocol.CodeConfigError},
 		{"an SDK code wins", &agents.MaxTurnsError{MaxTurns: 3}, protocol.CodeStreamError, string(agents.CodeMaxTurns)},

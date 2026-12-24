@@ -20,6 +20,9 @@ type ModelRequest struct {
 	OutputSchema OutputSchema
 	// Handoffs are the handoffs available to the model.
 	Handoffs []Handoff
+	// UsePreviousResponseID signals chaining even on the first request,
+	// before a previous response ID is available.
+	UsePreviousResponseID bool
 	// PreviousResponseID chains to a prior response (Responses API only).
 	PreviousResponseID string
 	// ConversationID references a stored conversation, if any.

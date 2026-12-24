@@ -92,77 +92,6 @@ components:
           description: ToolName is the tool being called, or the handoff tool.
           type: string
       type: object
-    agents.ModelSettings:
-      properties:
-        context_management:
-          description: |-
-            ContextManagement configures server-side context management for OpenAI
-            Responses API requests.
-          items:
-            $ref: '#/components/schemas/agents.ContextManagement'
-          type: array
-          uniqueItems: false
-        max_tokens:
-          description: MaxTokens is the maximum number of output tokens to generate.
-          type: integer
-        metadata:
-          additionalProperties:
-            type: string
-          description: Metadata is included with the model response call.
-          type: object
-        parallel_tool_calls:
-          description: |-
-            ParallelToolCalls controls whether the model may emit several tool calls
-            in one turn.
-          type: boolean
-        prompt_cache_key:
-          description: |-
-            PromptCacheKey is forwarded as the Responses API prompt_cache_key; the
-            runner never generates one.
-          type: string
-        prompt_cache_options:
-          $ref: '#/components/schemas/agents.PromptCacheOptions'
-          description: PromptCacheOptions configures prompt caching for OpenAI Responses
-            API requests.
-        prompt_cache_retention:
-          $ref: '#/components/schemas/agents.PromptCacheRetention'
-          description: PromptCacheRetention is "in_memory" or "24h".
-        reasoning:
-          $ref: '#/components/schemas/agents.Reasoning'
-          description: Reasoning configures reasoning models.
-        response_include:
-          description: ResponseInclude lists additional output data to include in
-            the response.
-          items:
-            type: string
-          type: array
-          uniqueItems: false
-        service_tier:
-          $ref: '#/components/schemas/agents.ServiceTier'
-          description: 'ServiceTier selects the processing tier: "auto", "default",
-            "flex" or "priority".'
-        store:
-          description: Store controls whether the provider stores the response for
-            later retrieval.
-          type: boolean
-        temperature:
-          type: number
-        tool_choice:
-          $ref: '#/components/schemas/agents.ToolChoice'
-          description: ToolChoice controls tool selection. Empty means unset.
-        top_logprobs:
-          description: TopLogprobs requests logprobs for the top N tokens.
-          type: integer
-        top_p:
-          type: number
-        truncation:
-          $ref: '#/components/schemas/agents.Truncation'
-          description: Truncation is "auto" or "disabled". Empty means unset.
-        verbosity:
-          $ref: '#/components/schemas/agents.Verbosity'
-          description: 'Verbosity constrains response verbosity: "low", "medium" or
-            "high".'
-      type: object
     agents.OutputTokensDetails:
       properties:
         reasoning_tokens:
@@ -345,6 +274,80 @@ components:
           type: string
         task_id:
           type: string
+      type: object
+    bridge.ModelSettings:
+      properties:
+        context_management:
+          description: |-
+            ContextManagement configures server-side context management for OpenAI
+            Responses API requests.
+          items:
+            $ref: '#/components/schemas/agents.ContextManagement'
+          type: array
+          uniqueItems: false
+        extra_body:
+          additionalProperties: {}
+          description: ExtraBody adds top-level JSON fields to the provider request.
+          type: object
+        max_tokens:
+          description: MaxTokens is the maximum number of output tokens to generate.
+          type: integer
+        metadata:
+          additionalProperties:
+            type: string
+          description: Metadata is included with the model response call.
+          type: object
+        parallel_tool_calls:
+          description: |-
+            ParallelToolCalls controls whether the model may emit several tool calls
+            in one turn.
+          type: boolean
+        prompt_cache_key:
+          description: |-
+            PromptCacheKey is forwarded as prompt_cache_key; the
+            runner never generates one.
+          type: string
+        prompt_cache_options:
+          $ref: '#/components/schemas/agents.PromptCacheOptions'
+          description: PromptCacheOptions configures prompt caching for OpenAI requests.
+        prompt_cache_retention:
+          $ref: '#/components/schemas/agents.PromptCacheRetention'
+          description: PromptCacheRetention is "in_memory" or "24h".
+        reasoning:
+          $ref: '#/components/schemas/agents.Reasoning'
+          description: Reasoning configures reasoning models.
+        response_include:
+          description: ResponseInclude lists additional output data to include in
+            the response.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        service_tier:
+          $ref: '#/components/schemas/agents.ServiceTier'
+          description: 'ServiceTier selects the processing tier: "auto", "default",
+            "flex" or "priority".'
+        store:
+          description: Store controls whether the provider stores the response for
+            later retrieval.
+          type: boolean
+        temperature:
+          type: number
+        tool_choice:
+          $ref: '#/components/schemas/agents.ToolChoice'
+          description: ToolChoice controls tool selection. Empty means unset.
+        top_logprobs:
+          description: TopLogprobs requests logprobs for the top N tokens.
+          type: integer
+        top_p:
+          type: number
+        truncation:
+          $ref: '#/components/schemas/agents.Truncation'
+          description: Truncation is "auto" or "disabled". Empty means unset.
+        verbosity:
+          $ref: '#/components/schemas/agents.Verbosity'
+          description: 'Verbosity constrains response verbosity: "low", "medium" or
+            "high".'
       type: object
     bridge.PendingCall:
       properties:
@@ -1311,7 +1314,7 @@ components:
           description: Model optionally overrides the agent's model.
           type: string
         model_settings:
-          $ref: '#/components/schemas/agents.ModelSettings'
+          $ref: '#/components/schemas/bridge.ModelSettings'
           description: |-
             ModelSettings, when set, replaces the agent's configured settings — the
             replay dialog seeds it from the traced request so edits take effect.
@@ -1382,6 +1385,10 @@ components:
             Source is where the tool comes from: sandbox, skills, tasks, workflows,
             context, checklist, or mcp:<server>.
           type: string
+        strict:
+          description: Strict enables provider-side validation of the tool arguments
+            against parameters.
+          type: boolean
       type: object
     handler.providerReq:
       properties:
@@ -1389,6 +1396,7 @@ components:
           description: 'APIKey is write-only: the ******** mask keeps the stored key.'
           type: string
         auth_mode:
+          description: AuthMode defaults to API key. Only "openai" supports "chatgpt_login".
           type: string
         base_url:
           type: string
@@ -1400,6 +1408,7 @@ components:
             update never moves it (POST /:id/scope does).
           type: string
         type:
+          description: Type selects "openai" (Responses, the default) or "chat_completions".
           type: string
       type: object
     handler.providerTestReq:
@@ -1906,25 +1915,8 @@ components:
       type: object
     providers.ModelInfo:
       properties:
-        context_window:
-          description: ContextWindow is the model's input context in tokens.
-          type: integer
-        display_name:
-          description: DisplayName is the provider's human-readable name, when it
-            gives one.
-          type: string
         id:
           type: string
-        max_output_tokens:
-          description: MaxOutputTokens is the ceiling of max_tokens for the model.
-          type: integer
-        thinking_types:
-          description: ThinkingTypes lists the thinking forms the model takes ("adaptive",
-            "enabled").
-          items:
-            type: string
-          type: array
-          uniqueItems: false
       type: object
     providers.TypeInfo:
       properties:
@@ -2221,17 +2213,6 @@ components:
           description: Subagents grants the agent's chat runs the task tools; nil/true
             = on.
           type: boolean
-        thinking_binding:
-          description: |-
-            ThinkingBinding asks an Anthropic backend to drop a replayed thinking
-            block it can no longer verify instead of failing the request; nil/true =
-            on.
-          type: boolean
-        thinking_mode:
-          description: |-
-            ThinkingMode is how an Anthropic backend sends the reasoning effort: ""
-            as adaptive thinking, "budget" as a thinking token budget.
-          type: string
         tool_choice_reset:
           description: ToolChoiceReset resets a pinned tool_choice after a tool runs;
             nil/true = on.
@@ -2854,8 +2835,8 @@ components:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
         type:
-          description: Type selects the backend (bridge.ProviderType*); empty means
-            openai.
+          description: Type selects the API format. "openai" (default) uses Responses,
+            "chat_completions" uses Chat Completions.
           type: string
         updated_at:
           type: string
@@ -3577,10 +3558,10 @@ paths:
       - agents
   /agents/{id}/tools:
     get:
-      description: Schema-only definitions (name, description, parameters, read_only,
-        source) of every tool the agent would carry right now; the sandbox tools are
-        listed as a bound workspace would add them. Tools are never executed from
-        here.
+      description: Schema-only definitions (name, description, parameters, strict,
+        read_only, source) of every tool the agent would carry right now; the sandbox
+        tools are listed as a bound workspace would add them. Tools are never executed
+        from here.
       parameters:
       - description: Agent config ID
         in: path
@@ -3702,7 +3683,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: session already has an active run
+          description: session already has an active run or the saved approval no
+            longer matches the agents
         "500":
           content:
             application/json:
@@ -3769,7 +3751,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: session already has an active run
+          description: session already has an active run or the saved approval no
+            longer matches the agents
         "500":
           content:
             application/json:
@@ -5740,8 +5723,9 @@ paths:
       - playground
   /provider-types:
     get:
-      description: The backends agents and fallback entries can select via provider_type.
-        "unsupported" lists request features that fail loudly on that backend.
+      description: Lists the API formats available for a provider's type field. Agents
+        and fallbacks select the saved provider by provider_id. Each entry lists additional
+        auth modes and unsupported request features.
       responses:
         "200":
           content:
@@ -6030,12 +6014,9 @@ paths:
       - providers
   /providers/{id}/models:
     get:
-      description: Asks the provider which models the stored key may use — its live
-        answer, cached for ten minutes per saved row, never kept in the database.
-        An OpenAI-shaped backend names models only; an Anthropic one adds the context
-        window, the output ceiling and the thinking forms. 409 for a provider with
-        no API key to ask with (a ChatGPT login), 502 when the provider refuses or
-        cannot be reached.
+      description: Returns model IDs from the provider's /models endpoint. The server
+        caches the list for ten minutes per saved row. Returns 409 without an API
+        key and 502 if the provider refuses or cannot be reached.
       parameters:
       - description: Provider ID
         in: path
@@ -6895,7 +6876,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: pause or call set changed, run active, or batch unavailable
+          description: pause, agents or call set changed, run active, or batch unavailable
         "500":
           content:
             application/json:

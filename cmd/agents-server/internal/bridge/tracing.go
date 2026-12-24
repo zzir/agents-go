@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"sync"
 	"time"
 
+	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/attachments"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -36,6 +38,9 @@ type wsProcessor struct {
 	// on every span so the trace itself carries it (a fork does not).
 	parentRunID string
 	resolve     attachmentResolver
+	// OnStart registers by enclosing function span ("" at the root).
+	// The new agent span takes the binding for all its generations.
+	agentIDs sync.Map
 }
 
 // newWSProcessor returns the processor of one run; elemCap is the run's
@@ -60,6 +65,11 @@ func cleanSpanData(data map[string]any) map[string]any {
 	cleaned := make(map[string]any, len(data))
 	maps.Copy(cleaned, data)
 	delete(cleaned, "name")
+	// The SDK records settings only when sensitive tracing is enabled.
+	// Replay needs the body options, while HTTP headers and query stay private.
+	if ms, ok := cleaned["model_settings"].(agents.ModelSettings); ok {
+		cleaned["model_settings"] = ModelSettings{ModelSettings: ms, ExtraBody: ms.ExtraBody}
+	}
 	if len(cleaned) == 0 {
 		return nil
 	}
@@ -128,9 +138,19 @@ func (p *wsProcessor) spanMessage(span *tracing.Span) protocol.TraceSpan {
 func (p *wsProcessor) OnTraceStart(*tracing.Trace) {}
 func (p *wsProcessor) OnTraceEnd(*tracing.Trace)   {}
 
-// OnSpanStart pushes the pending span. span.Data is safe to read: the runner
-// annotates the span only after the typed constructor returns.
+// The SDK hands the new span to this processor before returning it to the
+// runner. Stamp the ID once so both live updates and the row agree.
 func (p *wsProcessor) OnSpanStart(span *tracing.Span) {
+	switch span.Type {
+	case tracing.SpanTypeAgent:
+		if id, ok := p.agentIDs.LoadAndDelete(span.ParentID); ok {
+			p.agentIDs.Store(span.SpanID, id)
+		}
+	case tracing.SpanTypeGeneration:
+		if id, ok := p.agentIDs.Load(span.ParentID); ok {
+			span.Data["agent_config_id"] = id
+		}
+	}
 	p.send(protocol.EventTraceSpan, p.spanMessage(span))
 }
 
@@ -138,6 +158,9 @@ func (p *wsProcessor) OnSpanStart(span *tracing.Span) {
 // pending one) and persists it, each bounded on its own; the live event carries
 // its images resolved (invariant 70).
 func (p *wsProcessor) OnSpanEnd(span *tracing.Span) {
+	if span.Type == tracing.SpanTypeAgent {
+		p.agentIDs.Delete(span.SpanID)
+	}
 	ts := p.spanMessage(span)
 	data := spanDataJSON(span.Data)
 	if ids := store.TraceAttachmentIDs(data); len(ids) > 0 {
@@ -164,8 +187,26 @@ func (p *wsProcessor) OnSpanEnd(span *tracing.Span) {
 
 var _ tracing.Processor = (*wsProcessor)(nil)
 
-func newTracer(ctx context.Context, send func(string, any), traces *store.TraceStore, sessionID, runID, parentRunID string, elemCap int, resolve attachmentResolver) *tracing.Tracer {
-	return tracing.NewTracer(newWSProcessor(ctx, send, traces, sessionID, runID, parentRunID, elemCap, resolve))
+type traceAgentKey struct{}
+
+// OnStart precedes the entry agent's and each handoff target's first turn.
+// Agents in different scopes can share a name even in the same run.
+func traceAgent(id string) func(context.Context, *agents.RunContext) error {
+	return func(ctx context.Context, _ *agents.RunContext) error {
+		if ids, ok := ctx.Value(traceAgentKey{}).(*sync.Map); ok {
+			parentID := ""
+			if parent := tracing.SpanFrom(ctx); parent != nil {
+				parentID = parent.Span.SpanID
+			}
+			ids.Store(parentID, id)
+		}
+		return nil
+	}
+}
+
+func newTracer(ctx context.Context, send func(string, any), traces *store.TraceStore, sessionID, runID, parentRunID string, elemCap int, resolve attachmentResolver) (context.Context, *tracing.Tracer) {
+	p := newWSProcessor(ctx, send, traces, sessionID, runID, parentRunID, elemCap, resolve)
+	return context.WithValue(ctx, traceAgentKey{}, &p.agentIDs), tracing.NewTracer(p)
 }
 
 // traceAttachmentRefs is the runs' attachmentResolver: ids to the refs run

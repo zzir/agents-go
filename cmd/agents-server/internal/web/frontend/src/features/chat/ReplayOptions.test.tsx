@@ -3,7 +3,6 @@ import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SelectPanel, SelectPanelItemInput } from '@primer/react';
-import { providerMeta } from '@/lib/providers';
 import { ReplayOptions } from './ReplayOptions';
 
 type ToolPanel = Extract<ComponentProps<typeof SelectPanel>, { selected: SelectPanelItemInput[] }>;
@@ -37,7 +36,7 @@ afterEach(() => {
 function render(settings?: Record<string, unknown>, error?: string, props: Partial<ComponentProps<typeof ReplayOptions>> = {}) {
   act(() => root.render(
     <ReplayOptions settings={settings} settingsError={error} onSettingsChange={change}
-      settingsText={error ? '{' : settings ? JSON.stringify(settings) : ''} effortOptions={providerMeta('openai').effortOptions}
+      settingsText={error ? '{' : settings ? JSON.stringify(settings) : ''}
       pickerData={{ builtin: [], mcp: [], skills: [], mcpGroups: [] }} enabledTools={new Set()} onSelect={vi.fn()}
       handoffCount={0} includeHandoffs onHandoffsChange={vi.fn()} hasSchema={false} includeSchema onSchemaChange={vi.fn()}
       {...props} />,

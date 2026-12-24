@@ -342,8 +342,7 @@ func TestStreamResponseEndsWithoutTerminalEventIsRetryableTruncation(t *testing.
 
 // A transport error AFTER response.completed must not fail the call: the
 // response is complete and already delivered, and failing it now would throw
-// away a valid result over a connection with nothing left to say (same rule
-// as the Anthropic adapter).
+// away a valid result over a connection with nothing left to say.
 func TestStreamResponseTrailingTransportErrorAfterCompletedIsIgnored(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -76,14 +76,10 @@ func (a *Agent) AsTool(cfg AgentToolConfig) *Tool {
 			var res *RunResult
 			var err error
 			resumed := false
-			// On resume, continue the nested run this call paused, mirroring the
-			// parent's approvals into it first.
+			// On resume, continue the nested run this call paused.
 			if tc.RunContext != nil {
 				if paused := tc.takeNestedToolState(tc.ToolCallID); paused != nil {
 					resumed = true
-					if tc.Approvals != nil {
-						tc.Approvals.mirrorInto(paused.Approvals, paused.Interruptions)
-					}
 					resumeOpts := nestedOpts
 					// The serialized state already carries the conversation so far.
 					resumeOpts.Conversation.ConversationID = ""

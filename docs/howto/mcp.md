@@ -86,7 +86,11 @@ r, _ := server.Session().ReadResource(ctx, &mcpsdk.ReadResourceParams{URI: "file
 
 ## Behavior
 
-- Tool call results reach the model as content parts, one per content block: text stays text, image content (an `image` block, or an embedded resource with an `image/*` MIME type) becomes real image input, and everything else is JSON-encoded into a text part. A lone text block still collapses to a plain string. This builds on [structured tool output](tools.md#structured--multimodal-output).
+- Each result block becomes a [tool output part](tools.md#structured--multimodal-output).
+  Text stays text, with a single text block returned as a plain string. An
+  `image` block or embedded `image/*` resource becomes image input. Other
+  blocks become JSON text. For [Chat Completions](models.md#what-the-adapter-translates),
+  use tools that return text only.
 - `Options.UseStructuredContent` instead uses the server's `structuredContent` exclusively, as a single JSON text part, falling back to the content blocks when it is empty. It is off by default because most servers duplicate that data in the blocks.
 - A tool call that fails — including results flagged `isError` — is fed back to the model as the tool output so it can recover, like any function tool failure. Set the produced tool's `FailureErrorFunction` to nil if you want failures to abort the run (advanced).
 - **A caller's cancellation does not cancel the request**: the connection is shared, so a request rides the connection's context and a cancelled caller returns at once while the request finishes in the background ([spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry), [decisions §5.20](../explanation/decisions.md#520-a-shared-connection-is-not-a-callers-to-cancel)).

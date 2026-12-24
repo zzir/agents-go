@@ -22,8 +22,12 @@ type Provider struct {
 // read. The client's own retries are DISABLED (decisions §5.22);
 // option.WithMaxRetries re-enables them.
 func NewProvider(opts ...option.RequestOption) *Provider {
+	return &Provider{client: newClient(opts...)}
+}
+
+func newClient(opts ...option.RequestOption) oai.Client {
 	all := append([]option.RequestOption{option.WithMaxRetries(0)}, opts...)
-	return &Provider{client: oai.NewClient(all...)}
+	return oai.NewClient(all...)
 }
 
 // WithDefaultModel sets the model used when an agent omits a model name. Without

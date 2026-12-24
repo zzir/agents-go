@@ -3,7 +3,7 @@ import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { invalidate } from '@/lib/apiCache';
+import { getCached, invalidate, setCached } from '@/lib/apiCache';
 import { toast } from '@/lib/toast';
 import { ProviderPanel } from './ProviderPanel';
 
@@ -27,7 +27,7 @@ const type = (el: HTMLInputElement, text: string) => act(() => {
 async function render(provider?: object) {
   vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
     if (url.endsWith('/provider-types')) return Response.json([
-      { type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'anthropic', auth_modes: [] },
+      { type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'chat_completions', auth_modes: [] },
     ]);
     if (url.endsWith('/chatgpt/login')) return Response.json({ authorize_url: 'https://auth.example.com/' });
     if (url.endsWith('/test')) return Response.json(provider === chatgpt
@@ -61,7 +61,7 @@ describe('Provider setup', () => {
     const details = host.querySelector('details')!;
     expect(details.open).toBe(false);
     const summary = details.querySelector('summary')!;
-    expect(summary.textContent).toContain('OpenAI default');
+    expect(summary.textContent).toContain('Server default');
     await click(summary);
     const url = field('details input');
     expect(url.placeholder).toBe('https://api.openai.com/v1');
@@ -91,6 +91,7 @@ describe('Provider setup', () => {
     expect(host.textContent).not.toContain('previous destination');
     type(url, 'https://other.example.com');
     expect(host.textContent).toContain('previous destination');
+    expect(button('Save changes').disabled).toBe(true);
     expect(button('Test connection').disabled).toBe(true);
     type(field('input[type=password]'), 'replacement');
     await click('Save changes');
@@ -110,18 +111,85 @@ describe('Provider setup', () => {
     expect(writes).toHaveLength(0);
   });
 
-  it('clears API credentials when switching to ChatGPT and drops sign-in on Anthropic', async () => {
+  it('explains retired shared providers without exposing credentials or enabling actions', async () => {
+    await render({ ...custom, scope: 'global', owner_id: 'other', type: 'anthropic', api_key: 'never-render-this' });
+    expect(button('New agent')).toBeUndefined();
+    await click('View');
+    expect(host.textContent).toContain('Unsupported (anthropic)');
+    expect(host.textContent).toContain('Ask the provider owner');
+    expect(host.innerHTML).not.toContain('never-render-this');
+    expect(host.querySelector('input, select')).toBeNull();
+    expect(host.textContent).not.toContain('Test connection');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('saves a custom Chat Completions API root and key with no login option', async () => {
+    await render();
+    await click('New provider');
+    await click('Chat Completions');
+    expect(host.textContent).not.toContain('ChatGPT sign-in');
+    const url = field('input[placeholder="https://api.openai.com/v1"]');
+    expect(url.closest('details')).toBeNull();
+    expect(host.textContent).toContain('without /chat/completions');
+    type(url, endpoint);
+    type(field('input'), 'Proxy');
+    type(field('input[type=password]'), 'test-key');
+    await click('Create provider');
+    expect(writes).toEqual([{ name: 'Proxy', type: 'chat_completions', auth_mode: '', base_url: endpoint, api_key: 'test-key' }]);
+  });
+
+  it('keeps the current backend intact and resets the destination and model cache when switching', async () => {
+    await render({ ...custom, type: 'openai' });
+    setCached('provider-models:one', { data: ['old-model'], at: Date.now(), inflight: null });
+    await click('Edit');
+    await click('OpenAI (Responses API)');
+    expect(field('input[type=password]').value).toBe('********');
+    expect(field('input[placeholder^="https://"]').value).toBe(endpoint);
+    await click('Chat Completions');
+    expect(field('input[type=password]').value).toBe('');
+    expect(field('input[placeholder^="https://"]').value).toBe('');
+    expect(host.textContent).toContain('removes the stored key');
+    await click('Save changes');
+    expect(writes).toMatchObject([{ type: 'chat_completions', auth_mode: '', base_url: '', api_key: '' }]);
+    expect(getCached('provider-models:one')).toBeUndefined();
+  });
+
+  it('requires a deliberate backend choice and drops credentials from a retired provider', async () => {
+    await render({ ...custom, type: 'anthropic' });
+    expect(host.textContent).toContain('Reconfiguration required');
+    expect(button('New agent')).toBeUndefined();
+    await click('Edit');
+    expect(button('Save changes').disabled).toBe(true);
+    expect(host.textContent).not.toContain('Test connection');
+    expect(host.querySelector('input[type=password]')).toBeNull();
+    const typeField = host.querySelector<HTMLSelectElement>('[name=type]')!;
+    expect(typeField.selectedOptions[0].textContent).toBe('Unsupported (anthropic)');
+    act(() => {
+      typeField.value = 'chat_completions';
+      typeField.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(button('Test connection').disabled).toBe(true);
+    expect(field('input[type=password]').value).toBe('');
+    const url = field('input[placeholder^="https://"]');
+    expect(url.value).toBe('');
+    type(url, 'https://new.example/v1');
+    type(field('input[type=password]'), 'replacement');
+    await click('Save changes');
+    expect(writes).toEqual([{ name: 'Proxy', type: 'chat_completions', auth_mode: '', base_url: 'https://new.example/v1', api_key: 'replacement' }]);
+  });
+
+  it('clears API credentials when switching to ChatGPT and drops sign-in on Chat Completions', async () => {
     await render(custom);
     await click('Edit');
     await click('ChatGPT sign-in');
     expect(host.querySelector('input[type=password],input[placeholder^="https://"]')).toBeNull();
     expect(host.textContent).toContain('choose Sign in');
-    await click('Anthropic (Messages API)');
+    await click('Chat Completions');
     expect(host.textContent).not.toContain('ChatGPT sign-in');
     expect(field('input[type=password]').value).toBe('');
-    expect(field('input[placeholder="https://api.anthropic.com"]').value).toBe('');
+    expect(field('input[placeholder="https://api.openai.com/v1"]').value).toBe('');
     await click('Save changes');
-    expect(writes).toMatchObject([{ type: 'anthropic', auth_mode: '', base_url: '', api_key: '' }]);
+    expect(writes).toMatchObject([{ type: 'chat_completions', auth_mode: '', base_url: '', api_key: '' }]);
   });
 
   it('keeps Sign in outside the menu and accepts the callback with Enter', async () => {

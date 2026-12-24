@@ -39,7 +39,6 @@ func (r *runner) resetContext(ctx context.Context) (input []InputItem, did bool,
 		r.ignoreReset(ctx, "no session")
 		return nil, false, nil
 	}
-	cur := r.historyCursor()
 	var span *tracing.SpanHandle
 	startSpan := func() *tracing.SpanHandle {
 		if span == nil {
@@ -63,7 +62,7 @@ func (r *runner) resetContext(ctx context.Context) (input []InputItem, did bool,
 			RecordDiagnostic(ctx, DiagCompactionFailed, cerr, map[string]any{"point": "reset"})
 			return nil, false, nil
 		}
-		if entries, err = sess.ContextEntries(ctx, cur); err != nil {
+		if entries, err = sess.ContextEntries(ctx, session.Cursor{}); err != nil {
 			return nil, false, err
 		}
 	} else {
@@ -84,8 +83,8 @@ func (r *runner) resetContext(ctx context.Context) (input []InputItem, did bool,
 			RecordDiagnostic(ctx, DiagCompactionFailed, rerr, map[string]any{"point": "reset"})
 			return nil, false, nil
 		}
-		entries = r.historyWindow(entries)
 	}
+	entries = r.historyWindow(entries)
 	history, err := r.projectHistory(entries)
 	if err != nil {
 		return nil, false, err

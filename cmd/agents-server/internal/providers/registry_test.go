@@ -27,8 +27,8 @@ func TestProviderRegistryInvariants(t *testing.T) {
 			t.Errorf("type %q is empty or duplicated", d.Type)
 		}
 		seen[d.Type] = true
-		if d.Build == nil {
-			t.Errorf("%s: nil constructor", d.Type)
+		if d.build == nil || d.ListModels == nil {
+			t.Errorf("%s: missing constructor or model listing", d.Type)
 		}
 		if d.RetryIf == nil || d.RetryAfter == nil {
 			t.Errorf("%s: missing retry classifier or delay reader", d.Type)
@@ -41,11 +41,11 @@ func TestProviderDefFor(t *testing.T) {
 	if err != nil || def.Type != TypeOpenAI {
 		t.Fatalf("empty selector = %q/%v, want openai", def.Type, err)
 	}
-	if _, err := DefFor(TypeAnthropic); err != nil {
+	if _, err := DefFor(TypeChatCompletions); err != nil {
 		t.Fatal(err)
 	}
 	_, err = DefFor("gemini")
-	if err == nil || !strings.Contains(err.Error(), "openai, anthropic") {
+	if err == nil || !strings.Contains(err.Error(), "openai, chat_completions") {
 		t.Fatalf("unknown selector error = %v, want the valid set named", err)
 	}
 }
@@ -69,15 +69,18 @@ func TestImageProvidersNeverRedirectPosts(t *testing.T) {
 	for _, def := range providerDefs {
 		t.Run(def.Type, func(t *testing.T) {
 			var attempts, redirected atomic.Int32
-			other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			other := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				redirected.Add(1)
 			}))
 			defer other.Close()
-			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			primary := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				attempts.Add(1)
 				http.Redirect(w, req, other.URL, http.StatusTemporaryRedirect)
 			}))
 			defer primary.Close()
+			old := http.DefaultTransport
+			http.DefaultTransport = primary.Client().Transport
+			defer func() { http.DefaultTransport = old }()
 			model, err := def.BuildForImage("key", primary.URL, nil).Model("test")
 			if err != nil {
 				t.Fatal(err)
@@ -100,8 +103,8 @@ func TestProviderTypesServesMachineFacts(t *testing.T) {
 	if !slices.Contains(oa.AuthModes, AuthModeChatGPTLogin) {
 		t.Errorf("openai auth_modes = %v, want chatgpt_login listed", oa.AuthModes)
 	}
-	ant := byType[TypeAnthropic]
-	if !slices.Contains(ant.Unsupported, "service_tier") {
-		t.Errorf("anthropic unsupported = %v, want the adapter's declaration (service_tier missing)", ant.Unsupported)
+	chat, ok := byType[TypeChatCompletions]
+	if !ok || chat.AuthModes == nil || len(chat.AuthModes) != 0 || !slices.Contains(chat.Unsupported, "previous_response_id") {
+		t.Errorf("chat completions must advertise API key only and reject Responses state: %+v", chat)
 	}
 }

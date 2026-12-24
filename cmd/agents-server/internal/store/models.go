@@ -162,7 +162,7 @@ type Provider struct {
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
 	Name string `bun:"name,notnull" json:"name"`
-	// Type selects the backend (bridge.ProviderType*); empty means openai.
+	// Type selects the API format. "openai" (default) uses Responses, "chat_completions" uses Chat Completions.
 	Type string `bun:"type"      json:"type,omitempty"`
 	// AuthMode is "" (API key) or a mode the backend offers, validated on save.
 	AuthMode string `bun:"auth_mode" json:"auth_mode,omitempty"`

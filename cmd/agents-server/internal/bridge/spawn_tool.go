@@ -71,8 +71,20 @@ func (r *Runner) spawnTool(ctx context.Context, ownerID string, entry *BuildResu
 			if err != nil {
 				return agents.ToolResult{}, err
 			}
-			// The id the build gave that target, not a name lookup — invariant 75.
-			if id, ok := entry.AgentIDs[target]; ok && target != "" {
+			if target != "" {
+				// Resolve only among the direct targets offered to the model.
+				var id string
+				for _, a := range spawnTargets(entry) {
+					if a.Name == target {
+						if id != "" {
+							return agents.ToolResult{}, fmt.Errorf("spawn_task: ambiguous handoff target %q", target)
+						}
+						id = entry.AgentIDs[a]
+					}
+				}
+				if id == "" {
+					return agents.ToolResult{}, fmt.Errorf("spawn_task: missing handoff target %q", target)
+				}
 				target = id
 			}
 			info, err := r.tasks.Spawn(ctx, tasks.SpawnRequest{

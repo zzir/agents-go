@@ -11,7 +11,7 @@ import (
 
 // PayloadFields are the span data keys held in trace_blobs, not on the row
 // (invariant 62).
-var PayloadFields = []string{"input", "output", "system_instructions", "tools", "handoffs", "output_schema"}
+var PayloadFields = []string{"input", "output", "system_instructions", "tools", "handoffs", "output_schema", "model_settings"}
 
 // The strings a payload element is replaced with: over the per-element cap
 // when written, or gone from trace_blobs when read.

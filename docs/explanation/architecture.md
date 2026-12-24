@@ -122,8 +122,7 @@ Signatures live on
 |---|---|
 | `agents` | Agents, runner, tools, guardrails, sessions, HITL and tracing hooks |
 | `agents/history`, `agents/memory` | The model's history search and memory tools |
-| `models/openai` | OpenAI Responses API model provider (built on `openai-go` v4) |
-| `models/anthropic` | Anthropic Messages API backend (translated to Responses) |
+| `models/openai` | Responses provider and [Chat Completions adapter](../howto/models.md#chat-completions), both using `openai-go` v4 |
 | `models/modelkit` | Shared model adapter toolkit and `conformancetest` suite |
 | `tracing` | Traces, spans, processors and exporters |
 | `sandbox` | `Sandbox` interface, `CodeTool`, `apply_patch` and the local backend |

@@ -525,7 +525,6 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	sa := store.NewEntryStoreFor(r.db, sessionRef)
 	sa.SetRunID(runID)
 	sa.SetModel(agent.Model)
-	sa.SetBackend(built.ProviderType)
 	sa.SetProviderID(built.Config.ProviderID)
 	if spec.fresh {
 		// The SESSION's plan phase (invariant 33), and the unlock this run may
@@ -539,7 +538,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	if err := r.Deps.ContextProfiles.Save(ctx, sessionID, built.SentProfile()); err != nil {
 		log.Warn("failed to record the session's context profile", "error", err)
 	}
-	tracer := newTracer(ctx, sendEvent, r.Deps.Traces, sessionID, runID, spec.wakeParentRunID, r.Deps.SettingReader.SpanDataCap(ctx), r.traceAttachmentRefs)
+	runCtx, tracer := newTracer(ctx, sendEvent, r.Deps.Traces, sessionID, runID, spec.wakeParentRunID, r.Deps.SettingReader.SpanDataCap(ctx), r.traceAttachmentRefs)
 
 	runSession := wrapCompaction(sa, built, provider, sendEvent, runID, r.Deps.Memories, task != nil)
 
@@ -565,7 +564,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, agent.Model, spec.input, provider, sendEvent)
 	}
 
-	stream, ctrl := spec.start(ctx, agent, opts)
+	stream, ctrl := spec.start(runCtx, agent, opts)
 	r.hub.setControl(runID, ctrl)
 	// The stream carries the whole outcome: the result as its terminal event,
 	// or a terminal error.
@@ -575,7 +574,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
 	}
 
-	out, err = r.finishResult(res, runID, sessionID, agentConfigID, workspaceID, built.memoryReviews, sendEvent)
+	out, err = r.finishResult(res, runID, sessionID, workspaceID, built, sendEvent)
 	if err != nil {
 		// The pause could not be made durable (invariant 37): the segment
 		// fails, retryable.
@@ -658,14 +657,15 @@ func (r *Runner) resumeSegment(runID, sessionID, agentConfigID, workspaceID stri
 
 // finishResult turns a finished SDK result into the outcome. A pause is made
 // DURABLE (the approval row) before it is announced; a failed write fails it.
-func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID string, previous memoryReviews, sendEvent func(string, any)) (*RunOutcome, error) {
+func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspaceID string, built *BuildResult, sendEvent func(string, any)) (*RunOutcome, error) {
+	agentConfigID := built.Config.ID
 	if len(res.Interruptions) > 0 {
-		reviews, err := r.prepareReviews(context.Background(), res, sessionID, agentConfigID, previous)
+		reviews, err := r.prepareReviews(context.Background(), res, sessionID, agentConfigID, built.memoryReviews)
 		if err != nil {
 			return nil, err
 		}
 		approvalID := store.NewID()
-		if err := r.persistInterruption(res, runID, sessionID, agentConfigID, workspaceID, approvalID, reviews); err != nil {
+		if err := r.persistInterruption(res, runID, sessionID, workspaceID, approvalID, built, reviews); err != nil {
 			return nil, fmt.Errorf("recording the pending approval: %w", err)
 		}
 		for _, item := range res.Interruptions {

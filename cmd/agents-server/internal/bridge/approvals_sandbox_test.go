@@ -15,7 +15,7 @@ import (
 	"github.com/zzir/agents-go/sandbox"
 )
 
-// buildAgentRegistry's agent is the one the SDK re-runs on approval, so the
+// The rebuilt agent is the one the SDK re-runs on approval, so the
 // registry MUST carry the run's sandbox-backed tools: built with an empty
 // workspace id, the approved call fails with "tool not found on agent".
 func TestBuildAgentRegistryIncludesSandboxTools(t *testing.T) {
@@ -42,7 +42,7 @@ func TestBuildAgentRegistryIncludesSandboxTools(t *testing.T) {
 	}
 
 	hasExec := func(reg map[string]*agents.Agent) bool {
-		a := reg["coder"]
+		a := reg[ac.ID]
 		if a == nil {
 			t.Fatal("registry missing the agent")
 		}
@@ -55,21 +55,23 @@ func TestBuildAgentRegistryIncludesSandboxTools(t *testing.T) {
 	}
 
 	// With the workspace id: the resolved agent must carry exec_command.
-	withSb, _, err := runner.buildAgentRegistry(ctx, ac.ID, ws.ID, false, "", nil)
+	withSb, err := runner.buildForRun(ctx, ac.ID, ws.ID, false, "", nil)
 	if err != nil {
-		t.Fatalf("buildAgentRegistry(workspace, false): %v", err)
+		t.Fatalf("buildForRun(workspace, false): %v", err)
 	}
-	if !hasExec(withSb) {
+	defer withSb.Release()
+	if !hasExec(withSb.approvalRegistry(true)) {
 		t.Error("registry built with a workspace id is missing exec_command")
 	}
 
 	// Without it, exec_command is absent — this is exactly the state that
 	// stranded approvals, so the fix is that ResolveApproval passes the id.
-	noSb, _, err := runner.buildAgentRegistry(ctx, ac.ID, "", false, "", nil)
+	noSb, err := runner.buildForRun(ctx, ac.ID, "", false, "", nil)
 	if err != nil {
-		t.Fatalf("buildAgentRegistry(none, false): %v", err)
+		t.Fatalf("buildForRun(none, false): %v", err)
 	}
-	if hasExec(noSb) {
+	defer noSb.Release()
+	if hasExec(noSb.approvalRegistry(true)) {
 		t.Error("registry built with no workspace id unexpectedly has exec_command")
 	}
 }

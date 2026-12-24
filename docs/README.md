@@ -26,7 +26,7 @@ the Python SDK at [Differences from the Python SDK](explanation/migration_from_p
 | Safety | [Guardrails](howto/guardrails.md) · [Human-in-the-loop](howto/human_in_the_loop.md) — a paused run serializes to JSON and resumes in another process |
 | State | [Sessions](howto/sessions.md) — memory, SQLite/Postgres, or the provider's own store |
 | Streaming | [Streaming](howto/streaming.md) — a run is a range-able iterator you can steer mid-flight |
-| Models | [Models](howto/models.md) — configuring the SDK, providers, settings, retry and fallback |
+| Models | [Models](howto/models.md) — Responses, [Chat Completions](howto/models.md#chat-completions), settings, retry and fallback |
 | Observability | [Tracing](howto/tracing.md) · [Logging and diagnostics](howto/logging.md) |
 | Testing | [Testing your agents](howto/testing.md) — scripted models, no API key |
 | Workbench, power user | None of these are needed for the first session. [Deploying](howto/workbench-deploy.md) · [Authentication](howto/workbench-auth.md) · [Workflows](howto/workflows.md) · [Image input](howto/attachments.md) · [MCP OAuth in the workbench](howto/mcp-oauth-troubleshooting.md) |

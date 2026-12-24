@@ -68,6 +68,13 @@ res, err := agents.RunSync(ctx, agent, input, agents.RunOptions{
 
 If a guardrail rejects the call, its message is returned to the model as the tool output — no approval request is emitted and the tool never runs, sparing the human a pointless round-trip. Calls that pass still re-run the same guardrails immediately before execution after approval, so time-sensitive checks are revalidated on resume.
 
+For an agent used as a tool, pass the specific interruption object to
+`State.Approve` or `State.Reject`. One-time choices stay with the child
+that paused, even if a sibling or parent uses the same tool name and ID.
+After restoring a run, take the interruption from the restored state.
+An older pause can prompt again if a saved decision could belong to
+multiple children.
+
 ## Approvals across processes
 
 `RunState` serializes to JSON, so the approval can happen hours later in another process (a ticket queue, a Slack button, …):
@@ -86,7 +93,44 @@ state.Approve(state.Interruptions[0], false)
 res, err := agents.ResumeRunSync(ctx, state, opts)
 ```
 
-Because Go functions don't serialize, `RunStateFromJSON` needs a **registry** mapping agent names back to your `*Agent` values; the format round-trips within this SDK only. The state round-trips whole — input queued through `RunControl`, deferred tools already disclosed, the server-conversation cursor — so a cross-process resume behaves exactly like an in-process one ([spec §2.11b](../reference/spec.md#211b-run-control)). It also carries the original run's `MaxTurns`, which always wins over `RunOptions.Exec.MaxTurns` on resume (the default applies only when the state carries a zero); on a resumed result, `NewItems` carry their replayed input form — `Kind` and `Display()` survive, `Raw` is nil.
+Rebuild the executable agents in the new process. By default,
+`RunStateFromJSON` uses each saved agent name to look up its `*Agent`.
+Include every agent that participated in the run, including nested tools.
+
+The state also keeps queued input, disclosed tools and the server
+conversation cursor ([spec §2.11b](../reference/spec.md#211b-run-control)).
+The original `MaxTurns` wins over `RunOptions.Exec.MaxTurns` on resume.
+A saved zero selects the default. Restored items retain `Kind` and
+`Display()`. Their `Raw` field is nil.
+
+### Agents with the same name
+
+When two agents share a name, give each a stable registry key. Use the
+actual agent pointers passed to the runner after applying any transforms.
+For example, two agents named `Helper` can use distinct configuration IDs.
+
+```go
+data, err := res.State.MarshalJSONWithAgentKeys(map[*agents.Agent]string{
+    entry:  "team-42",
+    target: "shared-17",
+})
+if err != nil { return err }
+store.Save(runID, data)
+
+// After a restart, use the same keys with the rebuilt agents.
+state, err := agents.RunStateFromJSON(data, map[string]*agents.Agent{
+    "team-42":   rebuiltEntry,
+    "shared-17": rebuiltTarget,
+})
+if err != nil { return err }
+state.Approve(state.Interruptions[0], false)
+```
+
+Use the keyed method at every pause. If a store also holds older
+name-based states, record which registry to use with each pause.
+See the [runnable example](../../examples/hitl/main.go). The
+[workbench](../reference/protocol.md#approvals--apiv1approvals)
+handles configuration IDs automatically.
 
 ### Rebuilding transformed agents
 

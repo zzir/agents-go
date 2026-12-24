@@ -105,7 +105,12 @@ func (r *runner) runFunctionTools(ctx context.Context, agent *Agent, runs []tool
 						fatalErrs[i] = err
 					}
 				}()
-				results[i], err = r.runOneTool(gctx, agent, run, push)
+				// A call may have waited for a concurrency slot. Check the run
+				// context separately from errgroup's sibling cancellation.
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				results[i], err = r.runOneTool(gctx, ctx, agent, run, push)
 				return err
 			})
 		}
@@ -143,7 +148,7 @@ func (r *runner) runFunctionTools(ctx context.Context, agent *Agent, runs []tool
 
 // runOneTool executes one call end to end: input guardrails, the invocation
 // under its span, and the shared tail — a handled failure is an IsError output.
-func (r *runner) runOneTool(ctx context.Context, agent *Agent, run toolRunFunction, push func(*ToolProgressEvent)) (res functionToolResult, err error) {
+func (r *runner) runOneTool(ctx, runCtx context.Context, agent *Agent, run toolRunFunction, push func(*ToolProgressEvent)) (res functionToolResult, err error) {
 	tc := &ToolContext{
 		RunContext: r.rc,
 		ToolName:   run.Call.Name,
@@ -192,6 +197,9 @@ func (r *runner) runOneTool(ctx context.Context, agent *Agent, run toolRunFuncti
 		}, nil
 	}
 
+	if err := runCtx.Err(); err != nil {
+		return functionToolResult{}, err
+	}
 	span := r.trace.StartFunctionSpan(run.Call.Name, r.agentParentID())
 	defer span.Finish() // idempotent
 	if span.Span != nil {
@@ -331,6 +339,9 @@ func (r *runner) partitionByApproval(ctx context.Context, agent *Agent, runs []t
 				}
 				continue
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, nil, err
 		}
 		needs, aerr := run.Tool.needsApproval(ctx, r.rc, run.Call.Arguments, run.Call.CallID)
 		if aerr != nil {

@@ -162,6 +162,10 @@ func processModelResponse(
 // requested and decides the next step; preStep is the model's view before the
 // turn, and a resumed turn skips re-appending its items.
 func (r *runner) executeToolsAndSideEffects(ctx context.Context, call *turnCall, preStep []*RunItem) (*singleStepResult, error) {
+	// A buffered model response can finish even after the caller cancels.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	agent, pr, resp, resumed := r.state.agent, call.processed, call.resp, call.resumed
 	newStepItems := make([]*RunItem, 0, len(pr.NewItems))
 	if !resumed {
@@ -267,6 +271,7 @@ func (r *runner) executeToolsAndSideEffects(ctx context.Context, call *turnCall,
 			continue
 		}
 		if fr.outputItem != nil {
+			r.rc.Approvals.finishCall(fr.call.Name, fr.call.CallID)
 			newStepItems = append(newStepItems, fr.outputItem)
 		}
 	}
@@ -405,7 +410,9 @@ func orderToolResults(callIDs []string, groups ...[]functionToolResult) []functi
 func completedCallIDs(priorItems []*RunItem) map[string]bool {
 	completed := map[string]bool{}
 	for _, it := range priorItems {
-		if id, _, isOutput := runItemCallID(it); isOutput {
+		if id, isCall, isOutput := runItemCallID(it); isCall {
+			delete(completed, id)
+		} else if isOutput {
 			completed[id] = true
 		}
 	}

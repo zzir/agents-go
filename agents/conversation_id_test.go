@@ -103,7 +103,7 @@ func TestPreviousResponseID(t *testing.T) {
 	tool := NewTool("noop", "", func(ctx context.Context, tc *ToolContext, a struct{}) (string, error) {
 		return "ok", nil
 	})
-	model := &fakeModel{responses: []*ModelResponse{
+	model := &recordingModel{responses: []*ModelResponse{
 		modelRespID("resp_1", functionCallOutput(t, "noop", "c1", `{}`)),
 		modelRespID("resp_2", messageOutput(t, "done")),
 	}}
@@ -116,12 +116,18 @@ func TestPreviousResponseID(t *testing.T) {
 	if res.FinalOutputString() != "done" {
 		t.Errorf("final = %q", res.FinalOutputString())
 	}
-	// Turn 2 must chain via previous_response_id and send only the new tool output.
-	if model.lastReq.PreviousResponseID != "resp_1" {
-		t.Errorf("previous_response_id = %q, want resp_1", model.lastReq.PreviousResponseID)
+	if len(model.reqs) != 2 || !model.reqs[0].UsePreviousResponseID || !model.reqs[1].UsePreviousResponseID {
+		t.Fatalf("both requests must signal chaining, got %+v", model.reqs)
 	}
-	if len(model.lastReq.Input) != 1 {
-		t.Errorf("turn-2 input = %d items, want 1 (only the new tool output)", len(model.lastReq.Input))
+	if model.reqs[0].PreviousResponseID != "" {
+		t.Error("the first request cannot reference a previous response")
+	}
+	// Turn 2 must chain via previous_response_id and send only the new tool output.
+	if model.reqs[1].PreviousResponseID != "resp_1" {
+		t.Errorf("previous_response_id = %q, want resp_1", model.reqs[1].PreviousResponseID)
+	}
+	if len(model.reqs[1].Input) != 1 {
+		t.Errorf("turn-2 input = %d items, want 1 (only the new tool output)", len(model.reqs[1].Input))
 	}
 }
 
@@ -139,7 +145,7 @@ func TestPreviousResponseID_Disabled(t *testing.T) {
 	if _, err := RunSync(context.Background(), agent, "go", RunOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if model.lastReq.PreviousResponseID != "" {
+	if model.lastReq.UsePreviousResponseID || model.lastReq.PreviousResponseID != "" {
 		t.Errorf("previous_response_id should be empty when disabled, got %q", model.lastReq.PreviousResponseID)
 	}
 	// Full history: user msg + tool call + tool output = 3.
@@ -167,7 +173,7 @@ func TestPreviousResponseID_Streaming(t *testing.T) {
 	if res.FinalOutputString() != "done" {
 		t.Errorf("final = %q", res.FinalOutputString())
 	}
-	if model.lastReq.PreviousResponseID == "" {
+	if !model.lastReq.UsePreviousResponseID || model.lastReq.PreviousResponseID == "" {
 		t.Error("streaming turn 2 should chain via previous_response_id")
 	}
 	if len(model.lastReq.Input) != 1 {

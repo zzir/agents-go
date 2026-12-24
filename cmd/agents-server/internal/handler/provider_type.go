@@ -12,7 +12,7 @@ import (
 // facts (auth modes, unsupported request features).
 //
 //	@Summary		List provider types
-//	@Description	The backends agents and fallback entries can select via provider_type. "unsupported" lists request features that fail loudly on that backend.
+//	@Description	Lists the API formats available for a provider's type field. Agents and fallbacks select the saved provider by provider_id. Each entry lists additional auth modes and unsupported request features.
 //	@Tags			providers
 //	@Produce		json
 //	@Success		200	{array}	providers.TypeInfo

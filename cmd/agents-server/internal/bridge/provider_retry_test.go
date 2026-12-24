@@ -31,8 +31,10 @@ func TestProviderRetryClassification(t *testing.T) {
 		{"unavailable", "", 503, "", false, 2},
 		{"truncated stream", "", 200, "", false, 2},
 		{"disabled", "", 503, "", true, 1},
-		{"invalid message", providers.TypeAnthropic, 400, "", false, 1},
-		{"overloaded", providers.TypeAnthropic, 529, "", false, 2},
+		{"invalid chat request", providers.TypeChatCompletions, 400, "", false, 1},
+		{"chat unavailable", providers.TypeChatCompletions, 503, "", false, 2},
+		{"chat retry after above cap", providers.TypeChatCompletions, 429, "60", false, 1},
+		{"truncated chat stream", providers.TypeChatCompletions, 200, "", false, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -69,7 +71,7 @@ func TestProviderRetryClassification(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, _, _, err := resolveProvider(t.Context(), deps, ac, spec)
+			p, _, err := resolveProvider(t.Context(), deps, ac, spec)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -418,14 +418,15 @@ func (r *runner) runTurn(ctx context.Context, turn int) (call *turnCall, retry b
 		st.pendingResponse = nil
 	} else {
 		out := r.callModelOnce(ctx, turn, snapshot.Model, ModelRequest{
-			SystemInstructions: snapshot.Instructions,
-			Input:              turnInput,
-			Settings:           settings,
-			Tools:              snapshot.Tools,
-			OutputSchema:       snapshot.OutputSchema,
-			Handoffs:           snapshot.Handoffs,
-			PreviousResponseID: prevID,
-			ConversationID:     r.opts.Conversation.ConversationID,
+			SystemInstructions:    snapshot.Instructions,
+			Input:                 turnInput,
+			Settings:              settings,
+			Tools:                 snapshot.Tools,
+			OutputSchema:          snapshot.OutputSchema,
+			Handoffs:              snapshot.Handoffs,
+			UsePreviousResponseID: r.opts.Conversation.UsePreviousResponseID,
+			PreviousResponseID:    prevID,
+			ConversationID:        r.opts.Conversation.ConversationID,
 		})
 		if out.err != nil {
 			return nil, false, out.err

@@ -158,6 +158,9 @@ type FinalResponse struct {
 	// Model is the model the provider reports having answered with; empty
 	// leaves it off the event.
 	Model string
+	// OmitUsage leaves out the usage block when the provider supplied none.
+	// A present block with zero tokens still counts as one request.
+	OmitUsage bool
 }
 
 // terminalEvent builds response.completed / response.incomplete.
@@ -174,7 +177,9 @@ func terminalEvent(eventType, status string, fr FinalResponse, incompleteReason 
 		"id":     fr.ID,
 		"status": status,
 		"output": items,
-		"usage": map[string]any{
+	}
+	if !fr.OmitUsage {
+		response["usage"] = map[string]any{
 			"input_tokens":  fr.Usage.InputTokens,
 			"output_tokens": fr.Usage.OutputTokens,
 			"total_tokens":  fr.Usage.TotalTokens,
@@ -185,7 +190,7 @@ func terminalEvent(eventType, status string, fr FinalResponse, incompleteReason 
 			"output_tokens_details": map[string]any{
 				"reasoning_tokens": fr.Usage.ReasoningTokens,
 			},
-		},
+		}
 	}
 	if fr.Model != "" {
 		response["model"] = fr.Model

@@ -145,13 +145,9 @@ func (ca *CompactionAdapter) RunCompaction(ctx context.Context, args session.Com
 		if e.Kind != session.EntryKindItem || len(e.Item) == 0 {
 			continue
 		}
-		// Adapted like foreign replay with the family unknown (drop reasoning
-		// items, strip provider-assigned ids): the summary reads content.
-		raw := adaptForeignItemJSON(e.Item, "")
-		if raw == nil {
-			continue
-		}
-		normalized := NormalizeItemJSON(raw)
+		// Keep reasoning and IDs until the split. Only the folded prefix is
+		// rendered for the summary model, without either.
+		normalized := NormalizeItemJSON(e.Item)
 		if _, err := session.UnmarshalInputItem(normalized); err != nil {
 			continue
 		}
@@ -389,7 +385,7 @@ func resetReason(args session.CompactionArgs) string {
 func (ca *CompactionAdapter) recap(ctx context.Context, earlier []string, folded []session.Entry) string {
 	var replayable []session.Entry
 	for _, e := range folded {
-		raw := adaptForeignItemJSON(e.Item, "")
+		raw := adaptForeignItemJSON(e.Item)
 		if raw == nil {
 			continue
 		}
@@ -530,6 +526,8 @@ func renderTranscript(entries []session.Entry) string {
 func renderItemText(raw json.RawMessage) string {
 	p := session.ProbeItem(raw)
 	switch {
+	case p.Type == "reasoning":
+		return ""
 	case p.Type == "function_call":
 		return "[assistant called tool " + p.Name + " with arguments " + p.Args + "]"
 	case p.Type == "function_call_output":

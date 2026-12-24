@@ -14,13 +14,16 @@ vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'admin' } }) 
 vi.mock('@/lib/toast', () => ({ toast: { info: vi.fn() } }));
 
 const providers = [
-  { id: 'team', name: 'Team', type: 'anthropic', scope: 'global', api_key: '********' },
+  { id: 'team', name: 'Team', type: 'chat_completions', scope: 'global', api_key: '********' },
+  { id: 'old', name: 'Old', type: 'anthropic', scope: 'global', api_key: '********' },
   { id: 'mine', name: 'Mine', owner_id: 'me', auth_mode: 'chatgpt_login', chatgpt_logged_in: true },
   { id: 'pending', name: 'Pending', owner_id: 'me', auth_mode: 'chatgpt_login' },
   { id: 'keyless', name: 'Keyless', owner_id: 'me' },
   { id: 'other', name: 'Other', owner_id: 'other', scope: 'private', api_key: '********' },
 ];
 const sharedAgent = { id: 'shared', name: 'Writer', provider_id: 'team', model: 'example', scope: 'global', owner_id: 'other' };
+let agent: Record<string, unknown>;
+let unsupported: string[];
 const writes: Record<string, unknown>[] = [];
 const modelRequests: string[] = [];
 let host: HTMLElement;
@@ -56,16 +59,18 @@ const type = (input: HTMLInputElement, value: string) => act(() => {
 });
 
 beforeEach(() => {
+  agent = sharedAgent;
+  unsupported = ['reasoning.summary', 'response_include'];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
     if (opts.body) writes.push(JSON.parse(String(opts.body)));
     if (url === '/api/v1/providers') return Response.json(providers);
-    if (url === '/api/v1/provider-types') return Response.json([{ type: 'anthropic', unsupported: ['service_tier'] }]);
-    if (url === '/api/v1/agents') return Response.json([sharedAgent]);
+    if (url === '/api/v1/provider-types') return Response.json([{ type: 'chat_completions', unsupported }]);
+    if (url === '/api/v1/agents') return Response.json([agent]);
     if (url.endsWith('/models')) modelRequests.push(url);
     if (url === '/api/v1/providers/team/models') return Response.json([
-      { id: 'example', display_name: 'Standard' },
-      { id: 'fast-v2', display_name: 'Swift', context_window: 4096, thinking_types: ['enabled'] },
+      { id: 'example' },
+      { id: 'deepseek-flash' },
     ]);
     return Response.json([]);
   });
@@ -179,7 +184,31 @@ describe('Provider to agent setup', () => {
     for (const key of ['id', 'scope', 'owner_id']) expect(writes[0]).not.toHaveProperty(key);
   });
 
+  it('requires replacing a retired primary and fallback before saving and skips their model listings', async () => {
+    agent = { ...sharedAgent, provider_id: 'old', resilience: { fallback_models: [{ provider_id: 'old' }] } };
+    await render();
+    await action('Edit');
+    const save = () => [...host.querySelectorAll<HTMLButtonElement>('section button')].find(b => b.textContent === 'Save changes')!;
+    expect(save().disabled).toBe(true);
+    expect(modelRequests).toEqual([]);
+    expect(provider().selectedOptions[0].textContent).toBe('Old (unsupported)');
+    expect(host.textContent).toContain('reconfigure this backend');
+    await chooseProvider('team');
+    expect(save().disabled).toBe(true);
+    expect(host.textContent).toContain('Change or remove the unsupported fallback');
+    expect(Array.from(provider().options, o => o.value)).not.toContain('old');
+    const fallback = host.querySelector<HTMLSelectElement>('[aria-label="Fallback 1 endpoint"]')!;
+    expect(fallback.selectedOptions[0].textContent).toBe('Old (unsupported)');
+    act(() => {
+      fallback.value = 'team';
+      fallback.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await action('Save changes');
+    expect(writes[0]).toMatchObject({ provider_id: 'team', resilience: { fallback_models: [{ provider_id: 'team' }] } });
+  });
+
   it('keeps an incompatible tier visible after a provider change until it is cleared', async () => {
+    unsupported = ['service_tier'];
     await render();
     await action('New agent');
     const tier = () => host.querySelector<HTMLSelectElement>('section [name=service_tier]');
@@ -199,27 +228,38 @@ describe('Provider to agent setup', () => {
     expect(writes[0].model_settings).toBe('');
   });
 
-  it('requests only the selected provider, filters by display name and applies the chosen model capabilities', async () => {
+  it('filters by model ID and keeps user settings for Chat Completions', async () => {
     await render();
     await action('New agent');
     expect(modelRequests).toEqual([]);
     await chooseProvider('team');
     expect(modelRequests).toEqual(['/api/v1/providers/team/models']);
+    expect(host.textContent).toContain('reasoning.summary, response_include');
+    const effort = host.querySelector<HTMLSelectElement>('section [name=reasoning_effort]')!;
+    const tier = host.querySelector<HTMLSelectElement>('section [name=service_tier]')!;
+    act(() => {
+      effort.value = 'high';
+      effort.dispatchEvent(new Event('change', { bubbles: true }));
+      tier.value = 'auto';
+      tier.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    type(host.querySelector<HTMLInputElement>('section [name=context_window]')!, '8192');
     act(() => model().focus());
     expect(model().value).toBe('');
     expect(options()).toHaveLength(2);
-    type(model(), 'WIF');
+    type(model(), 'DEEP');
     expect(options()).toHaveLength(1);
-    expect(options()[0].textContent).toContain('fast-v2');
+    expect(options()[0].textContent).toBe('deepseek-flash');
     press('ArrowDown');
     expect(model().getAttribute('aria-activedescendant')).toBe(options()[0].id);
     press('Enter');
-    expect(model().value).toBe('fast-v2');
+    expect(model().value).toBe('deepseek-flash');
     expect(options()).toHaveLength(0);
     await action('Create agent');
     expect(writes[0]).toMatchObject({
-      provider_id: 'team', model: 'fast-v2', context_window: 4096, behavior: { thinking_mode: 'budget' },
+      provider_id: 'team', model: 'deepseek-flash', context_window: 8192,
     });
+    expect(JSON.parse(String(writes[0].model_settings))).toEqual({ reasoning: { effort: 'high' }, service_tier: 'auto' });
   });
 
   it('shows all alternatives on edit and accepts a custom ID alongside the listed models', async () => {
@@ -258,10 +298,10 @@ describe('Provider to agent setup', () => {
     await render();
     await create('Team');
     expect(model().value).toBe('');
-    type(model(), 'V2');
+    type(model(), 'FLASH');
     expect(options()).toHaveLength(1);
     act(() => options()[0].click());
-    expect(model().value).toBe('fast-v2');
+    expect(model().value).toBe('deepseek-flash');
     expect(writes).toHaveLength(0);
   });
 
@@ -274,7 +314,7 @@ describe('Provider to agent setup', () => {
     act(() => model().focus());
     expect(registry.set).not.toHaveBeenCalledWith(expect.any(String), true);
     act(() => options()[1].click());
-    expect(model().value).toBe('fast-v2');
+    expect(model().value).toBe('deepseek-flash');
     expect(registry.set).toHaveBeenCalledWith(expect.any(String), true);
   });
 });

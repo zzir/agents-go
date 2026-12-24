@@ -219,3 +219,41 @@ func TestStrategies_RespectTheirTrigger(t *testing.T) {
 		})
 	}
 }
+
+func TestToolResultStrategy_ChatTurnRetainsAssistantProse(t *testing.T) {
+	entries := withIDs([]session.Entry{
+		user(t, "read the file"),
+		item(t, `{"type":"function_call","id":"agents_chat_turn_0","call_id":"a","name":"read","arguments":"{}"}`),
+		item(t, `{"type":"reasoning","id":"agents_chat_turn_1","summary":[],"content":[{"type":"reasoning_text","text":"private thought"}],"encrypted_content":"chat_completions:model"}`),
+		item(t, `{"type":"message","role":"assistant","id":"agents_chat_turn_2","content":[{"type":"output_text","text":"Reading a local copy."}]}`),
+		output(t, "a", strings.Repeat("file contents ", 100)),
+		assistant(t, "done"),
+		user(t, "next"),
+	})
+	c := New(&ToolResultStrategy{Trigger: Always()})
+	folded, err := c.Compact(t.Context(), entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folded) != 5 || !folded[1].Equal(entries[3]) {
+		t.Fatalf("expected the original assistant message before the tool summary, got %s", projected(t, c.Index()))
+	}
+	checkpoint, ok, err := c.Checkpoint(entries)
+	if err != nil || !ok {
+		t.Fatalf("checkpoint missing: %v", err)
+	}
+	if strings.Contains(string(checkpoint.Payload), "Reading a local copy.") {
+		t.Error("checkpoint duplicated a retained assistant message")
+	}
+	for _, idx := range []*Index{c.Index(), NewIndex(append(entries, checkpoint))} {
+		got := projected(t, idx)
+		if strings.Count(got, "Reading a local copy.") != 1 || !strings.Contains(got, "read:") {
+			t.Errorf("expected assistant prose and tool summary: %s", got)
+		}
+		for _, private := range []string{"reasoning", "private thought", "chat_completions:", "function_call", strings.Repeat("file contents ", 20)} {
+			if strings.Contains(got, private) {
+				t.Errorf("fold retained %q: %s", private, got)
+			}
+		}
+	}
+}
