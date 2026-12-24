@@ -1,8 +1,8 @@
 # Explanation
 
-For a reader who wants to **understand why**: prose, no steps. Settled
-decisions with the reason each went the way it did — read one before reopening
-the question it answers.
-
-The pages are listed below. The map of all four kinds of documentation is in
-[`docs/`](../).
+Start with the [architecture](architecture.md) and [scope](scope.md).
+For a specific behavior, look up the [decision](decisions.md) by topic or
+number and follow its link to the [SDK spec](../reference/spec.md) or
+[workbench rules](workbench-invariants.md).
+The [documentation map](../README.md#explanation--understand-why) lists
+the remaining design notes.

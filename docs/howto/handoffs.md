@@ -62,20 +62,22 @@ h.InputFilter = func(d agents.HandoffInputData) agents.HandoffInputData {
 
 ### Nesting handoff history
 
-For multi-agent chains, `agents.NestHandoffHistory` is a ready-made filter that folds the prior conversation into one compact summary message for the next agent, cutting tokens and tool-call noise:
+`agents.NestHandoffHistory` sends the prior conversation to the next
+agent as one assistant message. It preserves the transcript as numbered
+JSON lines, so the token count can grow.
 
 ```go
 h := agents.HandoffTo(billing)
 h.InputFilter = agents.NestHandoffHistory
 ```
 
-It folds the transcript into a single assistant message wrapped in fixed `<CONVERSATION HISTORY>` markers. On a later handoff the filter **flattens** any earlier summary back into its transcript before re-folding, so a chain of handoffs yields one flat summary rather than a summary-of-summaries. To fold the transcript your own way (an LLM summary, say), write an `InputFilter`.
+The filter wraps the transcript in `<CONVERSATION HISTORY>` markers
+and flattens earlier transcripts on subsequent handoffs. To shorten
+the history, supply your own `InputFilter`.
 
 The built-in filter leaves reasoning out of the transcript. A custom filter
 that renders history as plain text must also omit reasoning to prevent
 sending it to another model as ordinary assistant text.
-
-The transcript is serialized one JSON item per line, which round-trips through `UnmarshalInputItem` when flattened — a line-delimited format nests reliably, where free text does not.
 
 ## Recommended prompts
 

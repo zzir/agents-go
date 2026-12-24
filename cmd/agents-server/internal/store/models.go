@@ -288,8 +288,8 @@ type Memory struct {
 	bun.BaseModel `bun:"table:memories,alias:mem"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
-	// ScopeKind is global, user, agent or session; ScopeID names the user,
-	// agent or session, empty for global.
+	// ScopeKind is global, user, agent, chat or session.
+	// ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
 	ScopeKind string `bun:"scope_kind,notnull" json:"scope_kind"`
 	ScopeID   string `bun:"scope_id,notnull"   json:"scope_id,omitempty"`
 	// Gen is the session generation a session memory belongs to; empty otherwise.

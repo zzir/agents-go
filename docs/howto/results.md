@@ -2,8 +2,8 @@
 
 `agents.RunSync` returns a `*agents.RunResult`; a stream delivers the same value as its terminal `*RunCompletedEvent`. The fields are on [pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agents#RunResult); what they mean beyond their types:
 
-- `Input` is the first model call's input — history plus the new input, possibly rewritten by a handoff filter — and `NewItems` is everything the run generated after it, in order.
-- `FinalOutput` is typed `any`: a string for plain-text agents, the decoded value for `OutputType` agents ([below](#final-output)).
+- `Input` starts with history and the new input. A handoff filter or mid-run compaction can replace it. `NewItems` keeps the full run log, including items from before that change.
+- [`FinalOutput`](#final-output) holds the value that ended the run.
 - `Usage` is a detached copy, never the live accumulator ([below](#usage)).
 - `GuardrailResults` holds every result across all stages, allowing decisions included ([Guardrails](guardrails.md)).
 - `Interruptions` and `State` are set only on a run paused for approval ([below](#interruptions-and-state)); `Diagnostics` is trouble the run survived ([Logging](logging.md#diagnostics-trouble-a-run-survived)); `StoppedEarly` says the caller stopped it at a turn boundary ([Running agents](running_agents.md#the-turn-hook)).
@@ -16,7 +16,7 @@ For plain-text agents:
 fmt.Println(res.FinalOutputString())
 ```
 
-For agents with an `OutputType`, the value is already decoded and validated:
+When the model completes a structured answer, the runner validates and decodes it.
 
 ```go
 event, ok := agents.FinalOutputAs[CalendarEvent](res)
@@ -25,7 +25,9 @@ if !ok {
 }
 ```
 
-Because handoffs can route to agents with different output types, `FinalOutput` is typed `any` — the type assertion documents which agent you expect to have answered; `FinalOutputAs[T]` is the checked form.
+Check `ok` even when the entry agent declares an `OutputType`. A handoff
+can change the responding agent. An early stop can return a tool value,
+and an output guardrail can replace the result with a string.
 
 ## New items
 
@@ -50,20 +52,21 @@ for _, it := range res.NewItems {
 
 ## Inputs for the next turn
 
-To continue the conversation manually, convert items back to input form and append the next user message:
+For a completed run with manually threaded history, call `ToInputList`
+and append the next user message.
 
 ```go
-next := res.Input
-for _, it := range res.NewItems {
-	in, err := it.ToInputItem()
-	if err != nil { /* handle */ }
-	next = append(next, in)
+next, err := res.ToInputList()
+if err != nil {
+	return err
 }
 next = append(next, agents.InputItemsFromText("And why is that?")...)
 res2, err := agents.RunSync(ctx, res.LastAgent, next, opts)
 ```
 
-(With a [Session](sessions.md) this bookkeeping is automatic.)
+`ToInputList` combines `Input` with every item in `NewItems`. A handoff
+filter can fold earlier items into `Input`, so concatenating them can repeat
+history. With a [session](sessions.md), pass only the new message.
 
 ## Last agent
 
@@ -82,7 +85,9 @@ fmt.Printf("requests=%d input=%d output=%d total=%d cached=%d reasoning=%d\n",
 
 Each `res.RawResponses[i].Usage` is one model call's share; a tool-output item's `NestedUsage` is what that tool spent on model calls of its own, already inside `res.Usage`.
 
-With a [Session](sessions.md), exactly one entry per response carries that response's `Usage` — the last one — so summing `session.Entry.Usage` reproduces the cost, and `Entry.NestedUsage` stays separate ([spec §2.7f](../reference/spec.md#27f-usage-attribution)).
+With a [session](sessions.md), one entry per response carries its `Usage`.
+Include `Entry.NestedUsage` in the total to count nested runs too
+([spec §2.7f](../reference/spec.md#27f-usage-attribution)).
 
 **Mid-run**, the live accumulator is `RunContext.Usage` — parallel agent-as-tool calls fold into it concurrently, so read it through `Snapshot()`:
 

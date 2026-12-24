@@ -312,7 +312,7 @@ type fireReq struct {
 // Fire starts what the trigger names now, by hand — the way to test one.
 //
 //	@Summary		Fire a trigger
-//	@Description	Starts the trigger's workflow into its session, or its agent's turn in it, as a tick or a webhook call would; the optional payload is appended to the brief. 201 with the task (a workflow) or {run_id} (an agent turn). 400 when the workflow cannot start, 404 for an unknown trigger, 409 when the trigger is disabled or the session is at its background-task cap, busy with a run or paused on an approval.
+//	@Description	Starts a workflow task or an agent turn immediately. The optional payload follows the brief as external data. Returns 201 with the task or {run_id}. A disabled trigger returns 409, as does a workflow at the session's task limit or an agent targeting a session that is busy or awaiting approval.
 //	@Tags			triggers
 //	@Accept			json
 //	@Produce		json

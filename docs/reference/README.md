@@ -1,8 +1,7 @@
 # Reference
 
-For a reader who wants to **look a fact up**: accurate, dry, scannable. Section
-numbers here are permanent addresses — code comments cite them (`spec §2.7f`),
-so they are never renumbered and never reused.
+Look up [SDK behavior and defaults](spec.md), the [workbench API](protocol.md)
+or [server configuration](configuration.md).
 
-The pages are listed below. The map of all four kinds of documentation is in
-[`docs/`](../).
+Keep spec section numbers stable. Code comments cite them directly
+(for example, `spec §2.7f`).

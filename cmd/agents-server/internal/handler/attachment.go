@@ -325,7 +325,7 @@ func (h *AttachmentHandler) SaveStorage(c *gin.Context) error {
 // form's Test button.
 //
 //	@Summary		Test attachment storage
-//	@Description	Probes the submitted section (signed upload, anonymous public read through the public base URL, delete) without storing it. 200 when the bucket is usable; 400 with the failing stage otherwise. A masked secret_access_key uses the stored secret.
+//	@Description	Tests a signed upload, anonymous read through the public base URL and deletion without saving settings. A masked secret_access_key uses the stored secret. Success returns 204 with no body. A failed probe returns 400 with the failing stage.
 //	@Tags			attachments
 //	@Accept			json
 //	@Success		204	"bucket verified"

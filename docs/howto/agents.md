@@ -26,7 +26,8 @@ Every field is on [pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agen
 
 ## Dynamic instructions
 
-`Instructions` is a func type, so the system prompt can be computed per run from the [run context](running_agents.md#local-context) — assign a function directly:
+The runner resolves `Instructions` each turn. Assign a function to compute
+the system prompt from the [run context](running_agents.md#local-context).
 
 ```go
 agent.Instructions = func(ctx context.Context, rc *agents.RunContext, a *agents.Agent) (string, error) {

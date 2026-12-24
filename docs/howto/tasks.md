@@ -24,6 +24,9 @@ them. A job of SEVERAL runs is a task too, its runs chained by `Continue`
 
 ## Wiring
 
+For SQL storage, call `sessions.CreateTaskSchema(ctx, db)` before using
+`sessions.NewTaskStore(db)`. The example uses an in-memory task store.
+
 ```go
 import "github.com/zzir/agents-go/agents/tasks"
 
@@ -39,14 +42,18 @@ mgr := tasks.New(tasks.Config{
 	},
 	Stopper: myHub.Cancel, // func(ctx, runID string, graceful bool) (tasks.StopOutcome, error)
 	OnFinished:        func(ctx context.Context, t *tasks.Task) { myWaker.Owe(ctx, t) },    // deliver when YOUR rules allow
-	OnResultDelivered: func(ctx context.Context, t *tasks.Task) { myWaker.Cancel(ctx, t) }, // the model already has it
+	OnResultDelivered: func(ctx context.Context, t *tasks.Task) { myWaker.Cancel(ctx, t) }, // delivered or cancelled
 })
 
+// Configure the parent run with the ID of a session in repo.
+opts.Context = parentSessionID
 agent.Tools = append(agent.Tools, mgr.Tools()...)
 ```
 
-A complete host — agents as a map, launching as a goroutine, waking whenever
-the parent is idle — is [examples/tasks](../../examples/tasks/main.go).
+The built-in tools read the parent session ID as a plain `string` from
+`RunOptions.Context`. Setting `Conversation.Session` alone leaves
+`spawn_task` without an ID. See [examples/tasks](../../examples/tasks/main.go)
+for a host that creates the parent and launches child runs.
 
 If your host assigns runs identifiers, wrap each run's context with
 `tasks.WithParentRunID(ctx, runID)` before starting it: `spawn_task` stamps
@@ -57,9 +64,18 @@ Display-only; skip it if you have no run ids.
 Then call the Manager at three moments:
 
 ```go
-mgr.FailOrphans(ctx)                      // at startup, BEFORE serving requests
-mgr.OnRunFinished(ctx, sessionID, out)    // when a task's run ends
-mgr.StopTree(ctx, sessionID)              // before deleting a session — then delete the tree, see below
+// At startup, before serving requests.
+if err := mgr.FailOrphans(ctx); err != nil {
+	return err
+}
+
+// When a task's run ends.
+mgr.OnRunFinished(ctx, sessionID, out)
+
+// After blocking new runs, for each parent in the tree before deletion.
+if err := mgr.StopTree(ctx, sessionID); err != nil {
+	return err
+}
 ```
 
 `FailOrphans` fails every task recorded as working — a task run does not
@@ -67,9 +83,9 @@ survive the process — and reports each through `OnFinished`. It must complete
 **before** anything can accept a retry: the sweep has no notion of a live run,
 so a retry that got in first would have its fresh run declared dead.
 
-Set `RunOutcome.RunID` if your host identifies its runs. It names the attempt
-that finished, so a task retried while that run was in flight keeps the new
-attempt rather than being overwritten by the old one's outcome.
+Set `RunOutcome.RunID` to the ID from the launch request. This protects
+a new attempt from an older run's outcome. Without a run ID, the manager
+skips `Continue`.
 
 ## The injection points
 
@@ -78,16 +94,12 @@ attempt rather than being overwritten by the old one's outcome.
 | `AgentResolver` | "What is this agent called, and what configuration does it run with?" |
 | `Launcher` | "Start a run." |
 | `Stopper` | "Cancel this run" — see below |
-| `OnFinished` | Report: a terminal state was claimed; the parent has not heard |
-| `OnResultDelivered` | Report: the model pulled this result in-turn |
+| `OnFinished` | A result is ready for the parent. |
+| `OnResultDelivered` | The model received the result or the task was cancelled. Clear the matching wake-up. |
 | `Continue` | "Does this run's ending end the task, or is there a next run?" — see below |
 
-A `Stopper` reports **what it did** — `StopCancelled`, `StopAfterTurn`,
-`StopAlreadyFinished` or `StopUnknownRun` — because answering "fine" for
-having done nothing is how a stop gets reported as accepted while the task
-runs on; what each answer commits the Manager to, and that the `*Task` a
-report hands you is the claimed snapshot rather than a re-read, is
-[spec §2.13](../reference/spec.md#213-background-tasks).
+See [stop outcomes and delivery](../reference/spec.md#endings-stops-and-delivery)
+for how the manager interprets the host's reply.
 
 ## Jobs of several runs
 
@@ -231,16 +243,13 @@ on — and have the UI detect `tasks.NotificationPrefix` to render it as a
 notification card rather than a user bubble. Carry the **summary**, not the
 result, and batch every pending result into ONE turn.
 
-A host whose delivery must survive crashes writes its own debt row atomically
-with `Store.Finalize` / `ReleaseRetryClaim`, drops it inside `RetryClaim`'s
-transition, writes each orphan's debt in its restart sweep, and refuses to wake
-a session it cannot prove is safe to interrupt — "What a durable host owes" in
-[spec §2.13](../reference/spec.md#213-background-tasks).
+For [durable delivery](../reference/spec.md#endings-stops-and-delivery),
+save pending wake-ups in the same transaction as the terminal change.
+Wake the parent only when it is safe to interrupt.
 
-When `OnResultDelivered` fires, the model has received the result in-turn
-(`task_status`, a fast finish, a `task_retry` report). Cancel the wake-up
-matching both `t.ID` and `t.RunID`. Keep it pending when a person reads
-the result through a host API.
+When `OnResultDelivered` fires, cancel the wake-up matching both `t.ID`
+and `t.RunID`. This covers cancellations as well as results reported
+in-turn. Use `List` for human inspection so the wake-up stays pending.
 
 If a custom tool returns the result from `Spawn` or `Retry` to the model,
 pass the same `*tasks.Info` to `mgr.ModelHasResult(ctx, info)`. Rebuilding
@@ -257,20 +266,18 @@ a restart failing what it interrupted — is
 
 ## Deleting a session
 
-`StopTree` stops the tasks; it deletes nothing, and neither does the Manager.
-What must go with a deleted parent is the whole tree — its task rows (a
-survivor owes a wake-up to a session that no longer exists) and the hidden
-sessions its tasks ran in (unreachable forever once left behind). **That
-cascade belongs to the `session.Repo` you pass, on `Delete`**, and only a repo
-that holds both tables can do it:
+Block new runs, then call `StopTree` for each parent before deleting it.
+It stops only that session's direct tasks. The host or repo must also
+remove task rows and hidden child sessions.
 
 | Repo | On `Delete` of a parent |
 |---|---|
 | `sessions.NewRepo(db)` (SQL) | Removes the session, its entries, its task rows in both roles, and every hidden session in the task tree, at any depth — one transaction |
 | `session.NewInMemoryRepo()` | Removes the session and its entries only — it has no task table to look in. With `sessions.NewTaskStore(db)` beside it the rows and the child sessions are yours to remove: `StopTree`, then `ListByParent` and delete each child, then the rows |
 
-The generation columns on the SQL task store make a row that survives a delete
-some other way inert; only the cascade stops it existing.
+SQL generation checks protect sessions backed by rows. Without session
+rows, the task store binds an empty generation. Only deletion removes
+orphaned rows.
 
 ## Updating the card after the fact
 

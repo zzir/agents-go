@@ -1,25 +1,24 @@
 # agents-go docs
 
-The documentation for the **workbench** (`agents-server`) and the **SDK** it
-is built on (the `agents` package), sorted by what you came for. New here?
-Start at [Running the workbench](tutorial/workbench.md); embedding the SDK
-starts at the [Quickstart](tutorial/quickstart.md), and a reader arriving from
-the Python SDK at [Differences from the Python SDK](explanation/migration_from_python.md).
+Start with the **workbench** to run and inspect agents in a browser, or
+use the **Go SDK** to embed the runner in your own program.
+These pages describe the code in this checkout. For a released version,
+select its Git tag before reading the docs.
 
-## Documentation
+## Tutorial — learn by doing
 
-### Tutorial — learn by doing
-
-| Page | |
+| Start here | What you'll do |
 |---|---|
-| [Running the workbench](tutorial/workbench.md) | **Start here.** From a binary to a first session with the Inspector open; a sandbox is the optional second chapter |
-| [Quickstart](tutorial/quickstart.md) | The SDK: build and run your first agent in Go |
-| [Examples](tutorial/examples.md) | Runnable SDK programs, one per capability, and which need more than `OPENAI_API_KEY` |
+| [Running the workbench](tutorial/workbench.md) | Start the binary, chat with an agent and inspect a run |
+| [SDK quickstart](tutorial/quickstart.md) | Build and run your first agent in Go |
+| [Examples](tutorial/examples.md) | Run a sample and check which keys or services it needs |
 
-### How-to — solve one problem
+## How-to — solve one problem
 
 | Area | Pages |
 |---|---|
+| Workbench features | [Memory files](howto/workbench-memory.md) · [Image input](howto/attachments.md) · [Workflows](howto/workflows.md) · [Slack](howto/workbench-im-slack.md) |
+| Workbench administration | [Deployment](howto/workbench-deploy.md) · [Authentication](howto/workbench-auth.md) · [MCP OAuth troubleshooting](howto/mcp-oauth-troubleshooting.md) |
 | Core | [Agents](howto/agents.md) · [Running agents](howto/running_agents.md) · [Results](howto/results.md) |
 | Tools | [Tools](howto/tools.md) — an argument struct becomes the JSON schema, an agent becomes a tool · [MCP](howto/mcp.md) · [Sandbox agents](howto/sandbox.md) · [Skills](howto/skills.md) |
 | Orchestration | [Agent orchestration](howto/multi_agent.md) · [Handoffs](howto/handoffs.md) · [Background tasks](howto/tasks.md) |
@@ -29,24 +28,23 @@ the Python SDK at [Differences from the Python SDK](explanation/migration_from_p
 | Models | [Models](howto/models.md) — Responses, [Chat Completions](howto/models.md#chat-completions), settings, retry and fallback |
 | Observability | [Tracing](howto/tracing.md) · [Logging and diagnostics](howto/logging.md) |
 | Testing | [Testing your agents](howto/testing.md) — scripted models, no API key |
-| Workbench, power user | None of these are needed for the first session. [Deploying](howto/workbench-deploy.md) · [Authentication](howto/workbench-auth.md) · [Workflows](howto/workflows.md) · [Image input](howto/attachments.md) · [MCP OAuth in the workbench](howto/mcp-oauth-troubleshooting.md) |
 
-### Reference — look something up
+## Reference — look something up
 
-| Page | |
+| Page | What it covers |
 |---|---|
-| [Design spec](reference/spec.md) | The behavioral invariants — what is always true |
-| [pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go) | Every exported symbol, always in sync with the code |
-| [The wire surface](reference/protocol.md) | What each workbench REST call means, and the WebSocket protocol |
+| [Design spec](reference/spec.md) | SDK behavior and [defaults](reference/spec.md#4-reference-behavior-you-can-rely-on) |
+| [Go API](https://pkg.go.dev/github.com/zzir/agents-go/agents) | Exported types and functions in the published `agents` package |
+| [Workbench API](reference/protocol.md) | REST endpoints and WebSocket messages |
 | [Configuration](reference/configuration.md) | The workbench's flags, environment variables and runtime settings |
 
-### Explanation — understand why
+## Explanation — understand why
 
-| Page | |
+| Page | What it covers |
 |---|---|
 | [Architecture](explanation/architecture.md) | How the SDK and workbench modules fit together and where to extend the SDK |
-| [Design decisions](explanation/decisions.md) | Settled decisions, each with the reason — read before reopening one |
+| [Design decisions](explanation/decisions.md) | Current choices and trade-offs by topic, with links to the rules |
 | [Scope](explanation/scope.md) | What this is, what it deliberately is not, and the roadmap |
 | [Differences from the Python SDK](explanation/migration_from_python.md) | For readers arriving from `openai-agents-python` |
 | [Upstream watch](explanation/upstream_watch.md) | What was reviewed from the Python SDK, ported or declined |
-| [Workbench design invariants](explanation/workbench-invariants.md) | The rules every workbench panel/handler pair follows |
+| [Workbench design invariants](explanation/workbench-invariants.md) | Numbered rules for the UI, server and storage, grouped by topic |

@@ -8,7 +8,7 @@ Local, one binary, no account. Your own model keys. MIT.
 
 [![Release](https://img.shields.io/github/v/release/zzir/agents-go)](https://github.com/zzir/agents-go/releases)
 [![CI](https://github.com/zzir/agents-go/actions/workflows/ci.yml/badge.svg)](https://github.com/zzir/agents-go/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/zzir/agents-go.svg)](https://pkg.go.dev/github.com/zzir/agents-go)
+[![Go Reference](https://pkg.go.dev/badge/github.com/zzir/agents-go/agents.svg)](https://pkg.go.dev/github.com/zzir/agents-go/agents)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [Get started](#get-started) ·
@@ -28,39 +28,37 @@ Download `agents-server` from [Releases](https://github.com/zzir/agents-go/relea
 ./agents-server
 ```
 
-Open `http://127.0.0.1:9527` and paste the token it printed. In Settings,
-choose **OpenAI (Responses API)** or **Chat Completions** and add your
-API key. **Test connection** checks the model list. Create an agent and
-pick a model or enter its ID. Nothing here needs Docker.
+Open `http://127.0.0.1:9527` and paste the token it printed. The first
+session needs only the binary, a browser and a model provider.
 
-1. **Say something.** The reply streams in. **Context** shows what the model was sent; **Traces** shows every call with
-   tokens and latency.
-2. **Replay it.** Expand a generation in Traces, change the prompt or model, diff the result.
-3. **Or fork it.** Branch the session at any turn. The original stays, either way.
-
-[Running the workbench](docs/tutorial/workbench.md) has the full path, from building from source to sandboxes,
-PostgreSQL and teams.
+1. In **Settings → Providers → New provider**, choose **OpenAI (Responses API)**
+   or **Chat Completions**. Enter a name and API key, then choose **Create provider**.
+2. On the provider's row, choose **… → New agent**. Name the agent, pick a
+   model or enter its ID, then choose **Create agent**.
+3. Choose **New** in the sidebar, select the agent and send a message.
+   Open **Traces** to inspect the request and response. Choose
+   **Replay generation** to edit the prompt and compare the results.
 
 ## What you get
 
-- **Transcript**: an append-only session tree: a cancelled run keeps what finished, a paused one survives a restart. Steer a live run: what you type while it works is read at its next step.
-- **Slack**. [Connect internal Slack apps](docs/howto/workbench-im-slack.md) to agents. Each thread has its own workbench session, with one-use approvals, location memory, authorized peer mentions and a delivery history. [Schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message), review background work and start local sessions from a thread.
-- **Context**: what the model was sent, and what each part cost. The model is told how full its window is, can search what compaction folded away, and keeps memory of its own: a session's notes, and with your approval an agent's facts or what every agent should know about you. [Memory files](docs/howto/workbench-memory.md) are organized by path, with an index for each scope. An agent can run in reset mode, where a full window starts over from that memory instead of a summary.
-- **Traces**: model, tool, handoff and guardrail spans with tokens, latency and errors. No backend to run.
-- **Replay**: re-run a generation with another prompt, model, settings or tools, diffed against the original. No session is touched.
-- **Fork**: regenerate or branch at any turn: the parent kept, the other branch a click away. Workspace files are shared, not copied.
-- **Approvals**: every tool call visible. Per agent: never ask, ask before changes, or always ask; approve a command once, trust that command, or trust the session — or reject with a reason. A session waiting on you is flagged in every tab.
-- **Sandboxes**: a Docker container here or on a remote daemon, or any E2B-compatible service. Optional.
+- **Transcript** keeps completed turns after cancellation and pending approvals across restarts. Queue a message to steer a live run.
+- **Traces** show model calls, tools, handoffs and guardrails with timing, token usage and errors.
+- **[Replay](docs/tutorial/workbench.md#replay-a-model-call)** compares one edited model call with the original. Tools stay idle and the session stays unchanged.
+- **Context** shows measured token usage and estimates the next request. Enable history tools to search compacted turns and [memory files](docs/howto/workbench-memory.md) to keep notes across runs.
+- **Fork** continues a conversation in a new session. **Regenerate** tries another answer in the same session. For regular chats, both share the original workspace files.
+- **Approvals** let you review tool calls and reject them with a reason. For commands, you can approve once or grant trust for the session.
+- **[Sandboxes](docs/tutorial/workbench.md#give-it-a-sandbox)** run commands in Docker on a local or remote daemon, or in an E2B-compatible service.
+- **[Slack](docs/howto/workbench-im-slack.md)** gives each thread a workbench session. Review deliveries and approvals or [schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message).
 
-Also: MCP servers with OAuth, Agent Skills, background tasks, workflows, image
-input, and a team mode with Google or GitHub sign-in. Until the workbench has
-migrations, a release that changes the schema needs the database recreated
-([Deploying](docs/howto/workbench-deploy.md#database)).
+The workbench also supports MCP servers with OAuth, Agent Skills, background
+tasks, [workflows](docs/howto/workflows.md), [images](docs/howto/attachments.md)
+and [team sign-in](docs/howto/workbench-auth.md). Back up your database
+before upgrading. [Incompatible schema changes](docs/howto/workbench-deploy.md#upgrades-and-rollback)
+require a fresh database.
 
 ## Embed the runtime
 
-The workbench is a Go program on top of the `agents` package; anything it does, your own program can do. Nothing above
-needs this.
+Use the same runner in your Go program independently of the workbench.
 
 ```bash
 go get github.com/zzir/agents-go

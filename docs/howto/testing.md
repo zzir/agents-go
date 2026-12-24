@@ -1,19 +1,13 @@
 # Testing your agents
 
-An agent's behavior is mostly your code — which tools it has, what its
-instructions say, what it does with a tool result. None of that needs a real
-model to test, and testing it against one gives you a suite that is slow, costs
-money, and fails for reasons unrelated to your change.
-
-The seam is the `agents.Model` interface: fake the model, run everything else
-for real. Your tools actually execute; what is faked is only the decision to
-call them.
+Use a scripted `agents.Model` to test instructions, tool calls and results
+without an API key. The runner executes the real tools. Replace any tool
+that could cause unwanted side effects in a test.
 
 ## A scripted model
 
-`Model` has two methods, and a test double only needs the one its tests reach —
-`agents.RunSync` calls `Respond`, the streaming entry point calls
-`StreamResponse`:
+Implement both `Model` methods. `agents.RunSync` calls `Respond` and
+`agents.Run` calls `StreamResponse`. This example scripts only `Respond`.
 
 ```go
 type scriptedModel struct {
@@ -45,10 +39,9 @@ res, err := agents.RunSync(context.Background(), newAgent(), "the answer?",
 	agents.RunOptions{Model: agents.ModelOptions{Override: model}})
 ```
 
-`Override` replaces the model for **every** agent in the run, which is what you
-usually want in a test — a handoff target gets the same scripted model without
-being wired up separately. To script one agent only, set `Agent.ModelImpl`
-instead.
+Handoff targets share the override. An explicit `Agent.ModelImpl` takes
+[precedence](models.md#choosing-models-per-agent), so replace or clear
+any real model instances before running an offline test.
 
 Worth asserting beyond the final output: that the script was fully consumed (a
 run that stopped earlier than the test assumed is exactly what a test should

@@ -44,12 +44,16 @@ Every field of [`mcp.Options`](https://pkg.go.dev/github.com/zzir/agents-go/mcp#
 - **`CacheToolsList`**: caches the server's tool list after the first fetch so a multi-turn run does not re-issue `list_tools` each turn. The cache is invalidated automatically when the server sends a `tools/list_changed` notification; call `server.InvalidateToolsCache()` manually only for servers that change tools without notifying. The filter still runs on every call.
 - **`ToolNamePrefix`**: prepends a prefix to each exposed tool name so several servers can expose same-named tools without colliding; the server is still called with the original name.
 - **`RequireApproval`**: decides per call whether a tool needs human approval, routing it through the [HITL](human_in_the_loop.md) flow like any `NeedsApproval` function tool. It receives the run context, the current agent (captured per `ListTools` call, so the predicate names the agent whose turn it is) and the tool's original name. For the common static list, `mcp.ApproveTools("a", "b")` builds the predicate.
-- **`MaxRetryAttempts` / `RetryBackoffBase`**: retry a failed `list_tools` or `call_tool` with exponential backoff (`0` off, `-1` unbounded); only transport failures are retried, never a JSON-RPC error the server answered with; a `call_tool` is retried only when the connection could not be made, so a tool never runs twice ([spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)).
+- **`MaxRetryAttempts` / `RetryBackoffBase`** control [retries](../reference/spec.md#216-mcp-client-shared-connections-and-retry).
+  A list request can retry a transport or server failure. A tool call
+  can retry only after a failed dial. Use `0` for no retries or `-1` for
+  unlimited retries.
 
 Two more behaviors are automatic:
 
 - **Required-argument validation**: before each `call_tool`, the client checks the model's arguments against the tool's schema `required` list. A missing key is a `*agents.UserError` raised *before* the server is touched. Because MCP-bridged tools carry `DefaultToolErrorFunction`, that error is fed back to the model as the tool output so it can retry, rather than aborting the run.
-- **Description fallback**: a tool with an empty `description` is shown to the model using its display `title`, then its `annotations.title`, so it is never presented without a description.
+- For an empty `description`, the client tries `title`, then `annotations.title`.
+  If both are absent, the description stays empty.
 
 ## OAuth
 
@@ -92,9 +96,12 @@ r, _ := server.Session().ReadResource(ctx, &mcpsdk.ReadResourceParams{URI: "file
   blocks become JSON text. For [Chat Completions](models.md#what-the-adapter-translates),
   use tools that return text only.
 - `Options.UseStructuredContent` instead uses the server's `structuredContent` exclusively, as a single JSON text part, falling back to the content blocks when it is empty. It is off by default because most servers duplicate that data in the blocks.
-- A tool call that fails — including results flagged `isError` — is fed back to the model as the tool output so it can recover, like any function tool failure. Set the produced tool's `FailureErrorFunction` to nil if you want failures to abort the run (advanced).
-- **A caller's cancellation does not cancel the request**: the connection is shared, so a request rides the connection's context and a cancelled caller returns at once while the request finishes in the background ([spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry), [decisions §5.20](../explanation/decisions.md#520-a-shared-connection-is-not-a-callers-to-cancel)).
-- **`Options.Redial` makes a connection self-healing**: given a function that rebuilds the transport, a dead session is replaced in place for every holder, `tools/list` is re-issued and the redial reports a failed tool call rather than repeating it ([decisions §5.21](../explanation/decisions.md#521-a-dead-shared-connection-repairs-itself-and-the-redial-never-repeats-a-tool-call)). `Options.Logger` records the death, the redial and why one failed. A caller waits for a heal only as long as its own context, and a failed tool call starts one without waiting. `agents-server` wires both for its streamable HTTP servers from the stored config.
+- A server result flagged `isError` reaches the model as tool output and
+  sets `ToolResult.IsError`. The [tool error handler](tools.md#error-handling)
+  only handles Go errors such as a failed request. Set `FailureErrorFunction`
+  to nil to make those errors abort the run.
+- **A caller's cancellation does not cancel the request**: the connection is shared, so a request rides the connection's context and a cancelled caller returns at once while the request finishes in the background ([spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry), [decisions §5.20](../explanation/decisions.md#520-callers-share-the-mcp-connection)).
+- **`Options.Redial` makes a connection self-healing**: given a function that rebuilds the transport, a dead session is replaced in place for every holder, `tools/list` is re-issued and the redial reports a failed tool call rather than repeating it ([decisions §5.21](../explanation/decisions.md#521-mcp-reconnects-without-repeating-a-tool-call)). `Options.Logger` records the death, the redial and why one failed. A caller waits for a heal only as long as its own context, and a failed tool call starts one without waiting. `agents-server` wires both for its streamable HTTP servers from the stored config.
 - `Options.ProtocolVersion` pins the protocol version the handshake speaks (`mcp.ProtocolVersions()` lists the choices; empty is the latest), for a server that drops the 2026-07-28 subscription stream ([decisions §5.90](../explanation/decisions.md#590-a-connections-protocol-version-is-pinned-per-server)).
 - `Close()` shuts the session down; it is safe to call once finished with the server. It also ends the connection's context, so requests still in flight — including ones their caller has already abandoned — unwind with it.
 

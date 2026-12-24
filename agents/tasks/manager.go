@@ -93,11 +93,11 @@ type Config struct {
 	Logger *slog.Logger
 	// OnTaskUpdate, when set, is called whenever a task's public state changes.
 	OnTaskUpdate func(ctx context.Context, t *Task)
-	// OnFinished, when set, is called once per terminal transition this Manager
-	// claimed, with the claimed snapshot — see spec §2.13.
+	// OnFinished receives the claimed snapshot when this Manager completes
+	// or fails a task, including orphan recovery. See spec §2.13.
 	OnFinished func(ctx context.Context, t *Task)
-	// OnResultDelivered, when set, is called when the MODEL pulled the result
-	// in-turn; a host drops its recorded debt here — see spec §2.13.
+	// OnResultDelivered clears the need to notify the parent when the model
+	// receives a result in-turn or the task is cancelled. See spec §2.13.
 	OnResultDelivered func(ctx context.Context, t *Task)
 
 	// DescribeState, when set, says in one line where a job of kind stands
@@ -1019,8 +1019,8 @@ func (m *Manager) FailOrphans(ctx context.Context) error {
 	return nil
 }
 
-// StopTree cancels every non-terminal task of a session, for a teardown; the
-// caller must already have blocked new runs on the session.
+// StopTree cancels the session's direct non-terminal tasks. Block new runs
+// first and call it for each parent when tearing down a nested task tree.
 func (m *Manager) StopTree(ctx context.Context, sessionID string) error {
 	live, err := m.cfg.Store.ListNonTerminal(ctx, sessionID)
 	if err != nil {

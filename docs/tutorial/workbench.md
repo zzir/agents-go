@@ -1,13 +1,10 @@
 # Running the workbench
 
-`agents-server` is the Go-native agent workbench: one binary, your data, run by
-you. This page takes it from nothing to a first session with the
-Inspector open beside it, and nothing on that path needs Docker. A sandbox is
-the second chapter, and optional. [Deployment](../howto/workbench-deploy.md)
-and [authentication](../howto/workbench-auth.md) take it further; the
-[wire surface](../reference/protocol.md) documents its API; every flag,
-environment variable and runtime setting is in the
-[configuration reference](../reference/configuration.md).
+Run `agents-server` locally, connect a model and inspect your first
+conversation. You can [add a sandbox](#give-it-a-sandbox) later for file
+access and shell commands. For a shared server, see
+[deployment](../howto/workbench-deploy.md) and
+[authentication](../howto/workbench-auth.md).
 
 ## Get a binary
 
@@ -19,19 +16,19 @@ the `agents-server` binary is at the top level.
 ./agents-server
 ```
 
-It listens on `http://127.0.0.1:9527` (`--host 0.0.0.0` for the LAN, `--port`
-to move) and keeps its state in `data.db` in the directory you ran it from
-(`--db`; a `postgres://` DSN uses PostgreSQL instead). On startup it prints an
-auto-generated auth token — open the address in a browser and paste the token
-into the login screen. `agents-server --help` lists every flag.
+Open `http://127.0.0.1:9527` and paste the token printed at startup.
+By default, the server keeps its SQLite database in `data.db` in the
+current directory. See [configuration](../reference/configuration.md)
+to change the address, port or database.
 
 > **macOS.** Gatekeeper refuses the unsigned binary;
 > `xattr -d com.apple.quarantine ./agents-server` clears it.
 
-To build from source instead: the web UI is compiled into the binary via
-`go:embed`, and the built `internal/web/frontend/dist` is not checked in, so a
-source build must build the frontend first. `make build` does both (Node 22
-and npm required — the version CI pins):
+### Build from source
+
+If you downloaded the binary, [skip to setup](#add-a-provider-and-an-agent).
+From the repository root, use Go 1.27, Node.js 22 and npm to build the
+frontend and embed it in the server.
 
 ```bash
 cd cmd/agents-server
@@ -44,8 +41,7 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 
 ## Add a provider and an agent
 
-Everything you configure lives in one place: **Settings**, in the account
-menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
+Open **Settings** from the account menu at the bottom of the sidebar.
 
 1. Open **Providers → New provider**, enter a name and choose **Backend**.
    - **OpenAI (Responses API)** accepts an API key or **ChatGPT sign-in**.
@@ -75,6 +71,8 @@ Leave it blank or enter `0` to remove the limit.
 If an existing provider shows **Unsupported**, follow the
 [provider migration steps](../reference/protocol.md#providers--apiv1providers).
 
+## Start a conversation
+
 Choose **New** in the sidebar to open an empty composer. Pick the agent
 at the bottom left. Open the picker to read a shortened name in full.
 Use **+** beside it to add [images](../howto/attachments.md) or choose a
@@ -97,12 +95,15 @@ including hidden lines. The tool itself may have omitted some output.
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
-Choose **… → Fork** to continue in another session. On a workspace, both
-sessions and all attempts share the same files.
+Choose **… → Fork** to continue in another session. In a regular chat,
+forks and retries share the workspace files. A private fork of a Slack
+thread drops the Slack connection and the workspace binding.
 
 If a run fails, use **Retry** beside the summary when available. It starts
 another attempt. Expand **Error details** to read the original message
 and choose **View trace** if the run was recorded.
+
+## Inspect a run
 
 Try the three Inspector buttons in the session header.
 
@@ -142,21 +143,18 @@ return focus to the corresponding button in the session header.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
-In a long chat, use Shift+Enter to start a new line in a draft. Opening or
-resizing the Inspector rewraps the draft and adjusts its height. Scroll up
-to reread an earlier reply and the composer keeps its height, with the
-toolbar and any checklist button in view. Click **Jump to latest** to
-return to the bottom. It shows dots while the agent is responding.
+## Steer a run
 
-Two commands live in the composer, listed when you type `/`: `/plan <message>`
-runs that message in plan mode — the agent reads and proposes, and its
-`submit_plan` waits for your approval before anything changes. **Keep
-planning…**, beside Reject, sends the plan back with what should change; an
-approved plan is kept in the session's memory as `approved-plan.md`, where it
-survives a compaction. `/plan off <message>` leaves plan mode with that
-message (`/workflow <name>` joins them once you have
-[workflows](#automate-it)). **Stop** aborts the run at once; Shift-click it,
-or open the menu beside it, to let the current turn finish first.
+Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
+to return to the live reply. **Stop** cancels the run immediately.
+Shift-click it or use the adjacent menu to finish the current turn first.
+
+Type `/` to list available commands. Use `/plan <message>` to let the
+agent explore with read-only tools and submit a plan for approval.
+**Keep planning…** sends it back with your feedback. An approved plan
+is saved in session memory as `approved-plan.md`. Use
+`/plan off <message>` to leave plan mode. See [workflows](#automate-it)
+for `/workflow`.
 
 While the agent is working, the hint above your draft stays visible as
 you type. Press Enter or choose **Queue after this step** to let the agent
@@ -218,10 +216,8 @@ switches from **Request** to **Response**.
 
 ## Give it a sandbox
 
-Everything so far ran without Docker, and an agent without a sandbox already
-talks, calls MCP servers and hands off. What it cannot do is touch files or
-run commands: that needs a working tree, and a working tree lives on a
-sandbox. This chapter and the ones after it are optional.
+To give the agent the built-in file and command tools, create a sandbox
+and bind a workspace to the session.
 
 1. As an admin, open **Settings → Resources → Sandboxes → New sandbox**
    and name the sandbox.
@@ -238,24 +234,24 @@ sandbox. This chapter and the ones after it are optional.
    The first run binds the session to it for good.
 
 Now the agent has `read_file`, `write_file`, `list_files`, `apply_patch` and
-`exec_command`. Set the agent's **Approvals** to **Ask before changes** and
-every write pauses for you (reads run freely; **Always ask** pauses those
-too). A command's card offers more: approve this call, trust this exact
-command for the session, or trust every command. **Reject** can carry a
-reason, which the model reads as that call's result. Under **Never ask**,
-only the tools listed using **Require approval for specific tools** pause. With the card focused (Tab reaches it),
-`y` approves this call and `n` opens the reason box; a turn waiting on a
-decision keeps its steps open and offers no fork or regenerate. Sending a
-new message skips the pending call. The reminder above the draft stays
-visible while you type. Each tab counts sessions awaiting approval in its
-page title. Turn on **Desktop notifications** in the account menu to get
-an alert while the page is in the background.
+`exec_command`. Set **Approval mode** to **Ask before changes** to review
+writes and commands, or **Always ask** to review reads too. Under **Never
+ask**, use **Require approval for specific tools** to add exceptions.
+Plan submissions, workflow saves and proposed changes to agent or personal
+[memory](../howto/workbench-memory.md) still require approval.
 
-The top bar's workspace menu opens a **terminal** into the same container, sets the
-workspace's **Environment…** (the variables its container is created with;
-write-only, like every credential), exports the working tree as a tar, shows
-the **Public URL…** of a sandbox whose ports are public (an E2B-compatible
-service), and stops or rebuilds the container.
+For a command, approve once, trust that exact command for this session or
+trust all commands in the session. **Reject** sends the model your reason.
+With the card focused, `y` approves and `n` opens the reason box.
+Sending a new chat message abandons the paused run. Each tab's title
+counts sessions awaiting approval. Enable **Desktop notifications** in
+the account menu for background alerts.
+
+Open the workspace menu in the top bar for **Terminal panel**,
+**Environment…**, **Export as tar…** and **Start sandbox** or **Stop sandbox**.
+Stopping ends background commands and preserves the working tree.
+Docker also offers **Rebuild container**. Once an E2B-compatible sandbox
+exists, **Public URL…** shows how to reach a port.
 
 ## The rest of the hub
 

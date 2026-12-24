@@ -5,13 +5,12 @@ Taking `agents-server` beyond `go run`. Start at
 
 ### Requirements
 
-Only sandboxes need anything beyond the binary: a Docker daemon — this
-machine's, or a remote one over SSH or TCP — or any service speaking the E2B
-API. The server shells out to no binary. Which daemon or service a sandbox
-uses is its config, in
-[Sandboxes](../reference/protocol.md#sandboxes--apiv1sandboxes). A source
-build needs Go 1.27 and Node 22 — the versions CI and the release build pin
-([building it](../tutorial/workbench.md#get-a-binary)).
+The release binary includes the UI and uses SQLite by default.
+[Building from source](../tutorial/workbench.md#build-from-source) needs Go 1.27
+and Node.js 22. Optional [sandboxes](../reference/protocol.md#sandboxes--apiv1sandboxes)
+need a local Docker daemon, a remote daemon over SSH or TCP, or an
+E2B-compatible service. [Image uploads](attachments.md) require an
+S3-compatible bucket.
 
 ### The container image
 
@@ -35,44 +34,37 @@ change it before the first start.
 
 ### Deployment
 
-Standing alone on localhost, no flags are needed. Behind a TLS-terminating
-reverse proxy, two things change:
+The default local setup needs no flags. Behind a reverse proxy, configure
+the public origin and client IP handling.
 
-- **`--base-url` is required for OAuth flows** — MCP server OAuth, and
-  `--auth oauth` refuses to start without it. Every externally visible URL is
-  derived from it, never from `Forwarded` / `X-Forwarded-*`, which a direct
-  client could forge. Only a bare `scheme://host[:port]` is accepted; the app
-  assumes it is mounted at the proxy's root.
-- **`--trusted-proxies` is required behind a proxy.** It names who may set
-  `X-Forwarded-For`, and that header is where the client IP for the rate
-  budgets and the access log comes from. Without it every request arrives
-  from the proxy's address, so the whole team shares one per-IP budget — and
-  the server warns at startup when `--base-url` is set without it. The
-  default trusts no proxy: a direct client could otherwise put any address
-  in the header and dodge the budgets. (This overrides gin's trust-everyone
-  default.)
+- **`--base-url`** sets the public origin for OAuth callbacks. Use
+  `scheme://host[:port]` and serve the app at the root. OAuth sign-in
+  requires this flag at startup. MCP OAuth falls back to the direct
+  request's scheme and host and ignores forwarding headers.
+- **`--trusted-proxies`** lists the proxy IPs or CIDRs allowed to supply
+  `X-Forwarded-For` for rate limits and access logs. The default trusts no
+  proxy, so proxied clients share the proxy's IP limits. Setting
+  `--base-url` alone triggers a startup warning.
 
-The server itself speaks plain HTTP; TLS is the proxy's job, and so is HSTS:
-the server sends the other security headers (CSP, `X-Frame-Options`,
-`X-Content-Type-Options`, `Referrer-Policy`) but never
-`Strict-Transport-Security`, which only the endpoint terminating TLS can
-vouch for. Compression is
-not: API responses go out gzip-compressed from 1 KiB when the client accepts
-it, the UI's assets are pre-compressed at build, and the WebSocket stays
-uncompressed by design — a proxy that compresses on its own gains nothing
-there. Three per-IP
-budgets exist, each answering `429` with code `rate_limited` when exceeded:
+Configure TLS and HSTS on the proxy. The server speaks plain HTTP and
+sets CSP, `X-Frame-Options`, `X-Content-Type-Options` and `Referrer-Policy`.
+It serves precompressed UI assets and gzips API responses from 1 KiB for
+clients that accept gzip. Run events, replay streams and WebSocket traffic
+stay uncompressed.
 
-- **Credential guesses, 10/min.** A failed bearer on any authenticated route
-  or on the WebSocket auth frame, a token login, a code exchange. A bearer
-  that authenticates spends nothing — a signed-in client is never limited,
-  however many tabs it opens — and an IP that has exhausted the budget is
-  refused before its credential is checked.
-- **OAuth flow steps, 60/min** (`oauth/*/start`, `oauth/*/callback`), burst
-  30: they allocate server state per call but guess nothing.
-- **Webhooks, 60/min** (`/hooks/:id`), burst 30.
+Each row below has a separate per-IP limit. Exceeding one returns `429`
+with code `rate_limited`.
 
-`/auth/config` is a static fact and carries no budget.
+| What counts | Per minute | Burst |
+|---|---:|---:|
+| Failed bearer checks across REST and WebSocket authentication | 10 | 10 |
+| All token login and code exchange requests combined | 10 | 10 |
+| OAuth login starts and callbacks combined | 60 | 30 |
+| Webhooks (`/hooks/:id`) | 60 | 30 |
+
+After too many failed bearer checks, the server refuses new authenticated
+requests and WebSocket upgrades from that IP before checking credentials.
+`/auth/config` has no rate limit.
 
 ### Outbound proxy
 
@@ -82,7 +74,7 @@ servers, skill imports, the attachment bucket, sandbox services and the OAuth
 login exchange (decisions §5.89). Set them on the process and restart:
 
 ```bash
-HTTPS_PROXY=http://127.0.0.1:7890 NO_PROXY=localhost,127.0.0.1 agents-server --auth oauth …
+HTTPS_PROXY=http://127.0.0.1:7890 NO_PROXY=localhost,127.0.0.1 ./agents-server
 ```
 
 `socks5://` works too. In a container the proxy must listen on an address the
@@ -95,8 +87,7 @@ MinIO, and a `DOCKER_HOST` reached over TCP. The compose file in
 
 ### Trust boundary
 
-The model is **one team, one trust boundary**. Three consequences an operator
-owns from outside the server:
+The workbench assumes **one team, one trust boundary**.
 
 - **Member-supplied URLs are not SSRF-guarded.** MCP server endpoints, provider
   base URLs and skill imports are outbound requests to addresses a member
@@ -110,9 +101,10 @@ owns from outside the server:
   **Settings → Administration → Server settings** shows whether they are sealed.
 - **Image attachments are world-readable by URL** — the bucket is public-read
   by design (decisions §5.42), the only protection an unguessable key.
-- **A shared sandbox is a shared shell.** Every member who can pick one
-  executes on that host under the credentials the server stores — the
-  single-workspace model, not an oversight.
+- **A sandbox connects to shared infrastructure.** Members can create
+  personal [workspaces](../reference/protocol.md#workspaces--apiv1workspaces)
+  on it using the server's stored credentials. Sessions bound to the same
+  workspace share its files and running environment.
 
 ### Logging
 
@@ -145,7 +137,7 @@ AGENTS_DB='postgres://user:pass@localhost:5432/agents?sslmode=disable' ./agents-
 ```
 
 Run **one instance per database**
-([invariant 63](../explanation/workbench-invariants.md)): on PostgreSQL a
+([invariant 63](../explanation/workbench-invariants.md#startup-and-configuration)): on PostgreSQL a
 startup advisory lock refuses a second, and it lives on one long-held
 connection — leave `idle_session_timeout` off for the workbench's role. On
 SQLite the single-file assumption stands. Horizontal scaling is on the
@@ -190,7 +182,9 @@ Tables are created automatically on startup:
 | `mcp_servers`       | MCP server configurations                                                           |
 | `skills`            | Stored `SKILL.md` documents (name/description denormalized from frontmatter)        |
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
+| `im_session_titles` | Manual renames and original labels for generated Slack conversation titles |
 | `im_approvals`, `im_relays` | One-use card references and shared per-thread relay limits |
+| `im_dm_approvers`, `im_approval_dms` | Designated DM reviewers and the links between private review cards and original approvals |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
 | `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and the original thread and due time for each follow-up |
 | `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply digests, Slack file IDs, sharing stages and text fallback reasons |
@@ -217,17 +211,26 @@ Tables are created automatically on startup:
 | `auth_tokens`       | Session tokens and personal access tokens (hashes only)                             |
 | `triggers`          | Cron and webhook starts filed on a session (see [Workflows](../reference/protocol.md#workflows--apiv1workflows)) |
 
-Upgrading from v0.6.0 requires a fresh database on both SQLite and
-PostgreSQL. Its `sessions` table lacks the IM origin and binding fields.
-Back up the old database and keep the matching application version and
-encryption key for rollback. Stop the old server before starting the new
-one with a different database path or DSN. To roll back, stop the new
-server before reopening the old database with the original version.
-Startup creates missing tables and indexes, including the file and image
-tables. Connections that predate these features have both options off.
-After a restart, review **IM → Agents → Verify** before retrying interrupted sends.
-Run one server per database. A second instance can mistake live sends for
-interrupted deliveries.
+## Upgrades and rollback
+
+**Upgrading from v0.6.0 requires a fresh SQLite or PostgreSQL database.**
+Its `sessions` table lacks the IM origin and binding fields. Startup creates
+missing tables and indexes but refuses incompatible schemas
+([decisions §5.59](../explanation/decisions.md#559-incompatible-schemas-require-a-fresh-database)).
+Check the release notes or run `./scripts/schema-compat.sh <tag>` for a
+checkout. The optional `--pg <DSN>` probe **empties the specified database**.
+Use a disposable database for that probe.
+
+1. Before switching databases, export workspace files with
+   `GET /api/v1/workspaces/:id/export` and save any
+   [memory files](../reference/protocol.md#memories--apiv1memories) you need.
+   Sessions, users, tokens and the audit log have no bulk export.
+2. Stop the old server and back up the database. Keep the matching binary
+   and encryption key for rollback.
+3. Start the new server with a different database path or DSN if a fresh
+   database is required. After a restart, check **IM → Agents → Verify**
+   before retrying interrupted sends. Existing Slack connections start
+   with file replies and image reading off if they predate those options.
 
 **Check pending approvals before a rollback.** A database can have compatible
 tables and still hold pauses the older server cannot read. This build writes
@@ -237,20 +240,7 @@ discards a 1.10 approval when someone tries to resolve it.
 
 Pause new work and finish outstanding approvals with the writing version
 before switching to an older server. If that is impossible, keep the new
-database intact and restore the pre-upgrade backup with its matching binary
-and key. Work since that backup will be absent from the restored database.
-See the [RunState version window](../explanation/decisions.md#518-a-runstate-decodes-across-a-version-window-and-the-window-is-earned).
-
-There is no migration mechanism yet
-([decisions §5.59](../explanation/decisions.md#559-a-schema-change-recreates-the-database)):
-a release that requires a different shape for an existing table or index
-refuses an incompatible database at startup
-([invariant 25](../explanation/workbench-invariants.md)) and the database must
-be recreated. Before upgrading across one, export what you need — workspace
-files with `GET /api/v1/workspaces/:id/export`, memories with
-`GET /api/v1/memories`; sessions, users, tokens and the audit log have no
-export. Back up the database file (or dump the PostgreSQL database) before any
-upgrade. Each release's notes open with whether it refuses the previous
-release's database, on SQLite and PostgreSQL; `./scripts/schema-compat.sh
-<tag> [--pg <DSN>]` answers the same for a checkout (the PostgreSQL database
-named is wiped first, so point it at a throwaway one).
+database intact, stop the new server and restore the pre-upgrade backup
+with its matching binary and key. Work since that backup will be absent
+from the restored database.
+See the [RunState version window](../explanation/decisions.md#518-runstate-compatibility-across-versions).

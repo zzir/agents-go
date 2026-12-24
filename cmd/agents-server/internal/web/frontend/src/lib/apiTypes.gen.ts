@@ -894,7 +894,7 @@ export interface paths {
         put?: never;
         /**
          * Test attachment storage
-         * @description Probes the submitted section (signed upload, anonymous public read through the public base URL, delete) without storing it. 200 when the bucket is usable; 400 with the failing stage otherwise. A masked secret_access_key uses the stored secret.
+         * @description Tests a signed upload, anonymous read through the public base URL and deletion without saving settings. A masked secret_access_key uses the stored secret. Success returns 204 with no body. A failed probe returns 400 with the failing stage.
          */
         post: {
             parameters: {
@@ -3663,7 +3663,7 @@ export interface paths {
                 query: {
                     /** @description global, user, agent, chat or session */
                     scope_kind: string;
-                    /** @description Agent or session ID, or the caller's user ID */
+                    /** @description Agent ID, Slack place ID, session ID or the caller's user ID */
                     scope_id?: string;
                     /** @description Page size, 1 to 200 (default 100) */
                     limit?: number;
@@ -4663,7 +4663,7 @@ export interface paths {
         };
         /**
          * Stream run events (SSE)
-         * @description Server-Sent Events stream. Each event id is the hub sequence number; reconnect with the Last-Event-ID header or from_seq to resume. The stream closes after a final event: run.output, run.error or run.cancelled. run.interrupted (paused for approval) does not close a live stream — deciding via /approvals resumes the SAME run id and its events continue on the open connection; a disconnected client reconnects with Last-Event-ID.
+         * @description The SSE event ID is the hub sequence number. Resume with Last-Event-ID or from_seq. A pause keeps the stream open while the hub retains the run. Approval reuses the run ID. After restart or eviction, reconnect without the old cursor once the run resumes. The stream closes on run.output, run.error, run.cancelled, eviction or shutdown.
          */
         get: {
             parameters: {
@@ -5231,7 +5231,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Session; name defaults to \ */
+            /** @description The name defaults to New Session. Set agent_config_id to bind an agent. */
             requestBody?: {
                 content: {
                     "application/json": components["schemas"]["handler.sessionCreateReq"];
@@ -5657,7 +5657,7 @@ export interface paths {
         put?: never;
         /**
          * Compact session history
-         * @description Folds the session's active branch down to its kept window plus a summary checkpoint, regardless of the threshold — the Context panel's "Compact now". A 200 with compacted=false means there was nothing to fold (the kept window already covers the history). Fails 409 while a run is executing and 400 when the session's agent has compaction disabled or no usable provider.
+         * @description Runs one pass on the active branch using the agent's compaction mode (summary, reset or hybrid), regardless of the token threshold. Returns compacted=false if nothing was folded, 409 during a live run, or 400 if no agent is bound or compaction is unavailable.
          */
         post: {
             parameters: {
@@ -6228,7 +6228,7 @@ export interface paths {
         };
         /**
          * List background tasks
-         * @description The session's background work — sub-agent tasks and workflow executions (kind "workflow", whose state carries the step sequence), both started through spawn_task — newest first. Status is live for running tasks and durable after they end.
+         * @description Lists the session's sub-agent tasks, workflow executions and background commands, newest first. Status is live for running tasks and durable after they end.
          */
         get: {
             parameters: {
@@ -7112,12 +7112,12 @@ export interface paths {
         };
         /**
          * List background tasks across sessions
-         * @description One page of the tasks of every live session, newest first, each with the name of the conversation it belongs to, plus the total. kind narrows to one kind ("workflow" for executions); live=true keeps only working / input_required rows; limit is the page size (500 at most), offset where the page starts.
+         * @description Returns one page of tasks from the caller's visible conversations, newest first, with each conversation's name and the total matching count. Excludes nested tasks whose parent is a hidden task session.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description Task kind: empty for sub-agent tasks and workflows alike, workflow for executions */
+                    /** @description Use workflow for executions or command for background commands. Omit for all kinds, including sub-agent tasks. */
                     kind?: string;
                     /** @description Only still-live tasks (working, input_required) */
                     live?: boolean;
@@ -7583,7 +7583,7 @@ export interface paths {
         put?: never;
         /**
          * Fire a trigger
-         * @description Starts the trigger's workflow into its session, or its agent's turn in it, as a tick or a webhook call would; the optional payload is appended to the brief. 201 with the task (a workflow) or {run_id} (an agent turn). 400 when the workflow cannot start, 404 for an unknown trigger, 409 when the trigger is disabled or the session is at its background-task cap, busy with a run or paused on an approval.
+         * @description Starts a workflow task or an agent turn immediately. The optional payload follows the brief as external data. Returns 201 with the task or {run_id}. A disabled trigger returns 409, as does a workflow at the session's task limit or an agent targeting a session that is busy or awaiting approval.
          */
         post: {
             parameters: {
@@ -8463,7 +8463,7 @@ export interface paths {
         put?: never;
         /**
          * Run a workflow (optionally binding the session's workspace first)
-         * @description Starts an execution as a background task of the given session, with the brief in the body (the workflow's session cannot see the conversation, so the brief is what it works from). The result comes back to the session as a notification, like any task's. 400 when the workflow has no runnable steps or an agent is gone, 404 for an unknown workflow or session, 409 when the session is at its background-task cap or being deleted, 503 while the server shuts down.
+         * @description Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
          */
         post: {
             parameters: {
@@ -8698,7 +8698,7 @@ export interface paths {
         };
         /**
          * Get workspace
-         * @description The one endpoint that returns a workspace's environment — names, with every value masked. Listings never carry it at all. Owner only: an environment is not part of an admin's management reach.
+         * @description Owner only. Create, get and update responses include environment variable names with nonempty values masked. Workspace lists omit the environment.
          */
         get: {
             parameters: {
@@ -9160,7 +9160,7 @@ export interface paths {
         put?: never;
         /**
          * Stop the workspace's sandbox
-         * @description Keeps the working tree. `stopped: false` means a run or terminal is still using it and the stop happens when that ends. Owner or admin.
+         * @description Stops the workspace's background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false and the sandbox stops after the last user releases it. Owner or admin.
          */
         post: {
             parameters: {
@@ -9630,8 +9630,8 @@ export interface components {
             owner_id?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, user, agent or session; ScopeID names the user,
-             *     agent or session, empty for global.
+             * @description ScopeKind is global, user, agent, chat or session.
+             *     ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
              */
             scope_kind?: string;
             updated_at?: string;
@@ -9946,7 +9946,7 @@ export interface components {
             /** @description Key is a relative path of at most 200 characters. */
             key?: string;
             metadata?: string;
-            /** @description ScopeID names the agent or session. Omit it for global or the caller's own memory. */
+            /** @description ScopeID identifies the agent, Slack place or session. Omit it for global or personal memory. */
             scope_id?: string;
             /** @description ScopeKind is global, user, agent, chat or session. */
             scope_kind?: string;
@@ -10798,8 +10798,8 @@ export interface components {
             owner_id?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, user, agent or session; ScopeID names the user,
-             *     agent or session, empty for global.
+             * @description ScopeKind is global, user, agent, chat or session.
+             *     ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
              */
             scope_kind?: string;
             updated_at?: string;

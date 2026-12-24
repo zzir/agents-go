@@ -1,18 +1,13 @@
 # Workflows — the workbench
 
-A workflow is a fixed, ordered sequence of steps run on one session: each step
-names the agent that runs it and the prompt that starts its turn, so plan →
-exec → verify can be three agents on three models. An execution is a
-background task (`kind: "workflow"`) whose runs are the steps
-([invariant 29](../explanation/workbench-invariants.md)). The refusal rules,
-the verdict parsing and the row shapes are in
-[the wire surface](../reference/protocol.md#workflows--apiv1workflows); this
-page is the doing.
+A workflow runs a sequence of steps as a background task. Each step has
+its own agent and prompt, so three different agents can plan, implement
+and verify a change. All steps share one child session.
 
 Each step sees earlier messages and tool results. When a step changes
 models or providers, the workbench leaves incompatible reasoning out of
 the request. The original transcript stays available for inspection.
-See [workbench invariant 88](../explanation/workbench-invariants.md).
+See [workbench invariant 88](../explanation/workbench-invariants.md#providers-and-replay).
 
 ## Define one
 
@@ -43,7 +38,10 @@ changes** at the bottom to apply edits. **Cancel** and the button back to
 **Definitions** ask before discarding a changed draft. Restoring the
 original values clears the prompt, including for checkboxes.
 
-You can also create a workflow over the API.
+To create the same kind of workflow over REST, replace `<coder>`,
+`<tester>` and `<deployer>` with agent IDs from `GET /api/v1/agents`.
+This example loops through fixes until the tests pass, then waits for
+approval before deploying.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -51,12 +49,16 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     "name": "ship",
     "description": "Implement a change, test it, fix until green.",
     "steps": [
-      {"name": "exec",  "agent_config_id": "<coder>",    "prompt": "Implement the brief."},
-      {"name": "test",  "agent_config_id": "<tester>",   "prompt": "Run the tests and report.",
-       "gate": {}, "on_success": "end", "on_failure": "fix"},
-      {"name": "fix",   "agent_config_id": "<coder>",    "prompt": "Fix what the test step found.",
+      {"id": "exec", "name": "Implement", "agent_config_id": "<coder>",
+       "prompt": "Implement the brief."},
+      {"id": "test", "name": "Test", "agent_config_id": "<tester>",
+       "prompt": "Run the tests and report.",
+       "gate": {}, "on_success": "deploy", "on_failure": "fix"},
+      {"id": "fix", "name": "Fix", "agent_config_id": "<coder>",
+       "prompt": "Fix what the test step found.",
        "on_success": "test"},
-      {"name": "deploy","agent_config_id": "<deployer>", "prompt": "Deploy.", "pause_before": true}
+      {"id": "deploy", "name": "Deploy", "agent_config_id": "<deployer>",
+       "prompt": "Deploy.", "pause_before": true}
     ],
     "budget": {"max_steps": 12, "max_minutes": 30, "max_laps": 3}
   }' http://localhost:9527/api/v1/workflows
@@ -64,50 +66,47 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 - `description` is required — it is what an agent matches a request against
   when `spawn_task` lists the workflows on offer.
-- A step is an ordinary run on the execution's session: later steps read what
-  earlier ones did, with no data plumbing between them.
-- `on_success` / `on_failure` name a step or `end`; their empty defaults are
-  the plain list. Naming an earlier step is how a sequence loops.
+- REST uses step IDs for `on_success` and `on_failure`. Use `end` to stop.
+  By default, success advances to the next step and failure ends the
+  execution. The server assigns an ID to any step without one.
 - `gate: {pass?, fail?}` makes a step's verdict choose the edge: end the
   output with `PASS` or `FAIL` (or the words you set), or answer in structured
   output; how a verdict is read, and what a missing one does, is in
   [the wire surface](../reference/protocol.md#workflows--apiv1workflows).
 - `pause_before` holds the sequence until a person approves the step from the
-  session that asked ([invariant 37](../explanation/workbench-invariants.md));
+  session that asked ([invariant 37](../explanation/workbench-invariants.md#approvals-and-planning));
   rejecting cancels the execution.
-- `compact_before` folds the transcript into a summary before the step runs,
-  with the step's own agent's compaction settings.
+- `compact_before` requests the incoming agent's compaction mode before
+  the step. The step can proceed if compaction is disabled or fails.
 - `budget` — `max_steps`, `max_tokens`, `max_minutes` (each `0` = no bound)
   and `max_laps` (`0` = 3); when each is checked is in
   [the wire surface](../reference/protocol.md#workflows--apiv1workflows).
 
-Steps carry stable ids the server assigns, so inserting one above another
-renumbers nothing a run in flight is naming. Editing a workflow never steers
-an execution already running: each snapshots its definition.
+Keep the step IDs when editing a definition. Running executions keep the
+snapshot they started with.
 
 ## Run it from a session
 
-Three ways, all the same start:
+- **In the composer**, type `/workflow ship <brief>`. Type `/` to browse
+  commands with the arrow keys. You can also choose **Run** on a definition
+  to pick an existing session or create one.
+- **The model** calls `spawn_task(workflow="ship", input=<brief>)` and
+  checks the current step with `task_status(task_id)`.
+- **Via REST**, send `POST /workflows/:id/runs` with `session_id`, `input`
+  and an optional `workspace_id`.
 
-- **You**: type `/workflow ship <brief>` in the composer (typing `/` offers
-  the commands; arrow keys walk them), or **Run** on the definition in the
-  hub, into a session of your choice or a new one.
-- **The model**: `spawn_task(workflow="ship", input=<brief>)` — the one tool
-  that starts any background work; the workflow is a parameter, not a fifth
-  tool. It asks after it with `task_status(task_id)`, which reports the step
-  it is on (`progress: step 2/3 (verify)`).
-- **The API**: `POST /workflows/:id/runs {session_id, input, workspace_id?}`.
+Include what the first step needs in the brief (`input`). The child session
+shares the parent's workspace but cannot see its conversation. A step
+can use tools and hand off, but cannot spawn tasks or start another workflow.
+Manual and triggered starts leave a `workflow_started` note on the parent
+session. Results return as task notifications.
 
-The brief (`input`) leads the first step's turn and is what the sequence works
-from — the execution runs off the session that asked
-([invariant 30](../explanation/workbench-invariants.md)), so write what a
-colleague picking up the job would need. A start nobody's run asked for
-leaves a `workflow_started` note on the session; the result comes back as
-a task notification, like any task's.
-
-A step may use tools or hand off, but not spawn tasks or start another
-workflow. A busy session, or one at its background-task cap
-(`max_tasks_per_session`), refuses the start with `409`.
+The API can start a workflow while the parent session is running. In the
+composer, wait for the current run to finish before sending `/workflow`.
+The API returns `409` if the session is being deleted or has reached
+`max_tasks_per_session`.
+For Slack conversations, use [agent delegation](workbench-im-slack.md#allow-background-work)
+instead of a manual start.
 
 ## Run it on a schedule or from a webhook
 
@@ -135,13 +134,11 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   the schedule names its own: `CRON_TZ=Asia/Shanghai 0 9 * * 1-5`. An enabled
   cron trigger reports its `next_fire_at`. A tick that came due while the
   process was down runs once at startup, however many were missed.
-- `target: workflow` (`workflow_id`) starts an execution into `session_id`;
-  `target: agent` (`agent_config_id`) sends the brief as a message of that
-  session instead, run by that agent — the scheduled question, its reply
-  the next turn, with a `trigger_fired` note before it. A turn that finds the
-  session busy or paused on an approval waits, and starts once the run ends
-  or the approval is answered or expires
-  (`approval_ttl_minutes`, [runtime settings](../reference/configuration.md#runtime-settings)).
+- `target: workflow` (`workflow_id`) starts a background execution for
+  `session_id`. Scheduled and webhook starts wait at the session's task cap.
+- `target: agent` (`agent_config_id`) sends the brief as the next turn of
+  `session_id`, preceded by a `trigger_fired` note. Scheduled and webhook
+  turns wait while a run is active or an approval is pending.
 - `kind: webhook` fires on `POST /hooks/<trigger id>` (outside `/api/v1`, no
   token). The create response carries the `secret` **once** — the hub shows it
   in a box with a signing example; **Rotate secret** mints another and retires
@@ -170,7 +167,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 - What a trigger starts does not use the commands you trusted in that
   session: each run it starts asks again until that run's own cards say
   otherwise, and the next fire starts from nothing
-  ([invariant 84](../explanation/workbench-invariants.md)).
+  ([invariant 84](../explanation/workbench-invariants.md#triggers-and-automation)).
 
 Deleting the session, the workflow or the agent a trigger fires deletes the
 trigger with it.
@@ -185,7 +182,7 @@ trigger with it.
   [bookmark the execution](../tutorial/workbench.md#bookmark-a-view).
 - Open **Tasks** in the session header and select an execution. **Steps**
   shows the launch log, outcomes, any recorded failure or cancellation
-  reason and the brief ([invariant 31](../explanation/workbench-invariants.md)).
+  reason and the brief ([invariant 31](../explanation/workbench-invariants.md#tasks-and-workflows)).
   In a narrow panel the verdict, duration and token counts appear below
   each step. Use **Transcript** and **Trace** to inspect the child session.
   With a tab focused, use the arrow keys to switch views.
@@ -229,7 +226,7 @@ The agent can then use two tools in a session.
 Every save is **approved first** — the approval card in the session is the
 review, the definition drawn as in the hub and, on an update, diffed against
 the stored one line by line
-([invariant 39](../explanation/workbench-invariants.md)). Saving under an
+([invariant 39](../explanation/workbench-invariants.md#tasks-and-workflows)). Saving under an
 existing name replaces that definition, and a saved workflow can be started in
 the same turn. Who may save under which name is
 [Authorization](../reference/protocol.md#authorization).

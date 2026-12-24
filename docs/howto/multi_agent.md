@@ -15,7 +15,6 @@ An agent equipped with tools, [handoffs](handoffs.md) and clear instructions can
 4. Use specialist agents that excel at one task over one generalist.
 
 ```go
-research := &agents.Agent{Name: "Researcher", Tools: []*agents.Tool{webLookup}}
 writer := &agents.Agent{Name: "Writer", Instructions: agents.StaticInstructions("Write the final report.")}
 
 planner := &agents.Agent{
@@ -59,11 +58,16 @@ sub.AsTool(agents.AgentToolConfig{
 
 **One input shape.** The tool's arguments are `{input: string}`, validated before the nested run starts — a failure goes back to the calling model as a tool error ([spec §2.7h](../reference/spec.md#27h-schema-validation)) — and the string becomes the nested run's input verbatim. Under a streamed parent the nested agent's messages reach the parent's stream as [tool progress](tools.md#streaming-partial-results).
 
-The nested run inherits the parent's model provider, model override, model settings, tracer and log configuration through the run context, so sub-agents need no provider of their own. Its spans join the parent's trace and its log records carry the sub-agent's name; its usage is tracked separately. If the model calls several agent-tools in one turn they run **concurrently** — like any other function tools.
+The nested run inherits the parent's model configuration, tracer, logging
+and run-level guardrails. Its spans join the parent's trace. Its
+[usage](results.md#usage) counts toward the parent total and is also
+reported on the tool output. Several agent tools can run concurrently.
 
 **State isolation.** The nested run never inherits the parent's conversation state; give it a session of its own — or, explicitly, the parent's — through `ModifyRunOptions` ([spec §2.8](../reference/spec.md#28-nested-agent-as-tool-attribution)).
 
-Without a `CustomOutputExtractor`, the tool result is the nested run's final output — as a string for plain-text agents, or the JSON payload for structured ones. When the final output is empty, it falls back to the last non-empty assistant message, then the last non-empty string tool output.
+Without a `CustomOutputExtractor`, the tool returns the nested run's final
+output as text or structured JSON. For an empty final output it uses the
+most recent nonempty assistant message or string tool output.
 
 **Human-in-the-loop through an agent tool.** If a tool *inside* the sub-agent needs approval ([Human-in-the-loop](human_in_the_loop.md)), the nested run pauses and its approval **surfaces as the orchestrator run's own interruption** — `RunResult.Interruptions` carries the nested tool's approval item. Approve or reject it on `RunResult.State` and `ResumeRun` as usual; the orchestrator continues the paused nested run (applying your decision) instead of restarting it, then finishes the parent turn. The paused nested state is serialized recursively inside the parent's `RunState` JSON, so a state persisted and resumed in another process also continues the nested run mid-approval — provided the agent registry passed to `RunStateFromJSON` contains every agent involved, including the sub-agents.
 

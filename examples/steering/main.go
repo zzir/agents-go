@@ -1,6 +1,5 @@
-// Command steering demonstrates RunControl's three injection queues — Steer
-// (the next model call), NextTurn (the next turn boundary, never extends the
-// run) and FollowUp (after the final output, same run) — see spec §2.11b.
+// Command steering uses FollowUp to continue a run and Pending to inspect
+// input queued after the run finished. See spec §2.11b.
 //
 // Run with: OPENAI_API_KEY=... go run ./examples/steering
 package main

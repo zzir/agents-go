@@ -15,7 +15,7 @@ import (
 const PlanToolName = "submit_plan"
 
 // DefaultReadOnlyTools are the tool names Plan admits while planning when
-// ReadOnlyTools is nil, beside every tool that declares Tool.ReadOnly.
+// ReadOnlyTools is nil. Non-MCP tools can also declare Tool.ReadOnly.
 var DefaultReadOnlyTools = []string{"read_file", "list_files", "task_status"}
 
 // DefaultPlanInstructions is the planning preamble.

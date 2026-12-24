@@ -28,8 +28,8 @@ func NewFallbackModel(primary Model, fallbacks ...Model) *FallbackModel {
 }
 
 // WithShouldFallback replaces the classifier deciding whether a failure moves
-// the chain on (default DefaultRetryIf; openai.RetryableError fails 4xx fast).
-// nil keeps the current one; returns m for chaining.
+// the chain on. The default is DefaultRetryIf. Passing nil keeps the current
+// classifier. The method returns m for chaining.
 func (m *FallbackModel) WithShouldFallback(f func(error) bool) *FallbackModel {
 	if f != nil {
 		m.shouldFallback = f

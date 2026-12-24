@@ -148,7 +148,7 @@ func (h *TaskHandler) Dismiss(c *gin.Context) error {
 // ListBySession responds with the session's background tasks, newest first.
 //
 //	@Summary		List background tasks
-//	@Description	The session's background work — sub-agent tasks and workflow executions (kind "workflow", whose state carries the step sequence), both started through spawn_task — newest first. Status is live for running tasks and durable after they end.
+//	@Description	Lists the session's sub-agent tasks, workflow executions and background commands, newest first. Status is live for running tasks and durable after they end.
 //	@Tags			tasks
 //	@Produce		json
 //	@Param			id	path		string	true	"Session ID"
@@ -179,10 +179,10 @@ type TaskPage struct {
 // the Workflows hub's Runs view.
 //
 //	@Summary		List background tasks across sessions
-//	@Description	One page of the tasks of every live session, newest first, each with the name of the conversation it belongs to, plus the total. kind narrows to one kind ("workflow" for executions); live=true keeps only working / input_required rows; limit is the page size (500 at most), offset where the page starts.
+//	@Description	Returns one page of tasks from the caller's visible conversations, newest first, with each conversation's name and the total matching count. Excludes nested tasks whose parent is a hidden task session.
 //	@Tags			tasks
 //	@Produce		json
-//	@Param			kind	query		string	false	"Task kind: empty for sub-agent tasks and workflows alike, workflow for executions"
+//	@Param			kind	query		string	false	"Use workflow for executions or command for background commands. Omit for all kinds, including sub-agent tasks."
 //	@Param			live	query		bool	false	"Only still-live tasks (working, input_required)"
 //	@Param			limit	query		int		false	"Page size (default and maximum 500)"
 //	@Param			offset	query		int		false	"Rows to skip"

@@ -39,7 +39,7 @@ type RetryPolicy struct {
 	Multiplier float64
 
 	// RetryIf reports whether an error is worth retrying; nil means
-	// DefaultRetryIf (openai.RetryableError retries 429/5xx only).
+	// DefaultRetryIf. Use openai.RetryableError for provider-aware rules.
 	RetryIf func(error) bool
 
 	// RetryAfter extracts a server-suggested delay that replaces the computed

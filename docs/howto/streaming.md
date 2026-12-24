@@ -37,22 +37,19 @@ For the result and nothing else, use `RunSync`:
 res, err := agents.RunSync(ctx, agent, "Tell me 5 jokes.", opts)
 ```
 
-`RunSync` also calls the model **without** streaming — the only behavioral difference between the two entry points — and a stream is **single-use**: ranging it *is* the run, so a second range (including `Collect()` after a `break`) yields a `*UserError` rather than re-executing everything ([spec §2.0](../reference/spec.md#20-entry-points)). If you hold a stream you have not started ranging, `stream.Collect()` folds it to the result; to stop the run, just `break`.
+`RunSync` calls the model without streaming. If you already have an unused
+stream, `stream.Collect()` consumes it and returns the result. Streams are
+**single-use**. A second range, including `Collect()` after a `break`,
+returns a `*UserError` ([spec §2.0](../reference/spec.md#20-entry-points)).
 
 ## The run happens on your goroutine
 
-Ranging the stream *is* the run. There is no producer goroutine and no channel
-between you and the loop.
+Ranging the stream advances the run. A `break` or early `return` stops it
+mid-turn. To finish the turn first, use
+[`StopAfterTurn`](#controlling-a-live-run).
 
-That has one consequence worth stating plainly: **abandoning the stream stops
-the run.** A `break`, an early `return`, a failing assertion — the loop unwinds
-and the run ends where it stood, mid-turn. Nothing leaks, and there is no
-context you have to remember to cancel.
-
-It has a second: **a slow consumer slows the run.** For a single consumer that
-is backpressure working correctly. For one run feeding several consumers at
-different speeds — a server broadcasting to several browsers — put a
-[`Fanout`](#fanning-out-to-many-consumers) between them.
+Slow consumers slow the run. To feed several browsers at different speeds,
+use [`Fanout`](#fanning-out-to-many-consumers).
 
 ## Event types
 
@@ -62,7 +59,7 @@ different speeds — a server broadcasting to several browsers — put a
 streaming. The Responses provider passes them through. The
 [Chat Completions adapter](models.md#chat-completions) translates chunks
 into the same events, including text, reasoning and function arguments.
-Only `Run` produces these events.
+Streaming runs and resumes emit these events for new model calls.
 
 For Chat tools, the adapter buffers name fragments until arguments start
 or the choice finishes. An added item is provisional. Wait for completion
@@ -75,7 +72,7 @@ cancellation can still stop a streamed choice after its final argument.
 call, a tool result) — the right granularity for "Fetching the weather…"-style
 progress, ignoring per-token noise. Branch on `Item.Kind`: `ItemMessage`,
 `ItemToolCall`, `ItemToolCallOutput`, `ItemHandoffCall`, `ItemHandoffOutput`,
-`ItemReasoning`, `ItemInjectedInput`.
+`ItemReasoning`, `ItemInjectedInput` or `ItemUnknown`.
 
 A handoff surfaces **twice**, as an `ItemToolCall` and then as an
 `ItemHandoffCall`: the model called a tool, and that tool was a handoff. The
@@ -123,26 +120,13 @@ ranging.
   consumed stays in `Pending()`. **This is the one that leaves the session
   consistent**: breaking out of the range loop stops mid-turn, and cancelling
   the context does the same, harder.
-- `ctrl.Steer(...)` / `ctrl.NextTurn(...)` / `ctrl.FollowUp(...)` put input into
-  a run that is already going — see
+- `ctrl.Steer(...)`, `ctrl.NextTurn(...)` and `ctrl.FollowUp(...)` share one
+  queue in arrival order. For when each kind of input is consumed, see
   [Steering a run in flight](running_agents.md#steering-a-run-in-flight).
 
-Progress — which agent is up, which turn it is, what the run is doing — is read
-from the stream's own events (`AgentUpdatedStreamEvent`, `RunItemStreamEvent`),
-not from the control handle:
-
-```go
-turns := 0
-for event, err := range stream {
-	if err != nil { log.Fatal(err) }
-	if _, ok := event.(*agents.AgentUpdatedStreamEvent); ok {
-		if turns++; turns >= maxUserTurns {
-			ctrl.StopAfterTurn() // let this turn finish, then stop
-		}
-	}
-	// … handle event …
-}
-```
+An agent can take several turns between `AgentUpdatedStreamEvent`s. Use
+`opts.Exec.MaxTurns` for a hard turn limit or inspect `tr.Turn` in the
+[turn hook](running_agents.md#the-turn-hook) to stop at a save point.
 
 ## Semantics
 
@@ -164,23 +148,32 @@ buffers per subscriber, so a slow one cannot stall the run or its peers, and it
 
 ```go
 f := agents.NewFanout[agents.StreamEvent](agents.FanoutOptions{Replay: 512, Subscriber: 512})
+sub, cancel := f.Subscribe(0)
+defer cancel()
+
 go func() {
 	defer f.Close()
 	for ev, err := range stream {
 		if err != nil {
+			log.Printf("run failed: %v", err)
 			return
 		}
 		f.Publish(ev)
 	}
 }()
 
-sub, cancel := f.Subscribe(0)
-defer cancel()
 for item, err := range sub {
 	var gap *agents.GapError
 	if errors.As(err, &gap) {
-		// This subscriber fell behind. Resync from gap.LastGood.
+		log.Printf("missed %d events after %d", gap.Dropped, gap.LastGood)
+		if item.Seq == 0 {
+			continue // No event accompanies a final gap or a cursor reset.
+		}
 	}
 	render(item.Value)
 }
 ```
+
+Subscribe before starting the producer. Once `Close` runs, new subscribers
+receive an empty stream. An existing subscriber drains its buffer and
+receives any [final gap](../reference/spec.md#211-event-fan-out).
