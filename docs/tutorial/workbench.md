@@ -87,9 +87,9 @@ The transcript shows what the agent is doing while it works. Expand a
 step count to review tool calls and handoffs. A tool error can appear here
 even if the agent recovered and answered.
 
-Use **Copy** below a reply to copy the answer. **Regenerate** answers
-the same message again on a new branch. The ◀ 1 / 2 ▶ switcher moves
-between attempts.
+Use **Copy** below a reply to copy the answer or **Copy code** beside a
+code block for just that block. **Regenerate** answers the same message
+again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
 Choose **… → Fork** to continue in another session. On a workspace, both
 sessions and all attempts share the same files.
 

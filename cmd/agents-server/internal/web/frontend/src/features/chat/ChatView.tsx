@@ -264,11 +264,17 @@ export function ChatView({
     const code = btn.getAttribute('data-code');
     if (!code) return;
     void copy(code).then(ok => {
-      if (!ok) return;
+      if (!ok || btn.classList.contains('copied')) return;
       btn.classList.add('copied');
       const svgContent = btn.innerHTML;
+      const label = btn.ariaLabel;
+      btn.ariaLabel = 'Copied!';
       btn.innerHTML = CHECK_ICON;
-      setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = svgContent; }, 1500);
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.ariaLabel = label;
+        btn.innerHTML = svgContent;
+      }, 1500);
     });
   }, [copy]);
 

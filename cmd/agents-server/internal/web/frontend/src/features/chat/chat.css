@@ -434,6 +434,10 @@
   line-height: 1.5;
   color: var(--fgColor-default);
 }
+/* Settled Markdown segments have an extra wrapper inside .markdown-body.
+   Keep the same outer margins as Primer applies during streaming. */
+.turn-text:not(.streaming) > div:first-child > :first-child { margin-top: 0; }
+.turn-text:not(.streaming) > div:last-child > :last-child { margin-bottom: 0; }
 .turn-text + .process-group,
 .process-group + .turn-text { margin-top: var(--base-size-8); }
 .turn-text + .turn-text { margin-top: var(--base-size-8); }
