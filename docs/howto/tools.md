@@ -85,7 +85,7 @@ opts := agents.RunOptions{Exec: agents.ExecOptions{ToolOutputLimit: 256 << 10}} 
 
 ### Conditionally enabling tools
 
-`IsEnabled` decides per run whether the tool is offered to the model:
+The runner checks `IsEnabled` on each turn when building the agent's tool list.
 
 ```go
 t.IsEnabled = func(ctx context.Context, rc *agents.RunContext, agent *agents.Agent) (bool, error) {
@@ -139,8 +139,11 @@ id and the partial `ToolResult`:
 
 ```go
 for ev, err := range stream {
+	if err != nil {
+		log.Fatal(err)
+	}
 	if p, ok := ev.(*agents.ToolProgressEvent); ok {
-		fmt.Printf("[%s] %s\n", p.ToolName, p.Result.ModelOutput())
+		fmt.Printf("[%s] %s\n", p.ToolName, p.Result.Text())
 	}
 }
 ```
@@ -204,7 +207,10 @@ A tool returning a `string`, a struct, or a `[]ToolOutputContent` is wrapped aut
 
 ### Hand-built tools
 
-`Tool` is an exported struct, so advanced callers can build one directly with a custom `ParamsJSONSchema` and raw-JSON `OnInvoke` (which returns a `ToolResult` — use `agents.TextResult` for the common case):
+`NewRawTool` builds a tool from a runtime schema and returns construction
+errors. You can also set `ParamsJSONSchema` and `OnInvoke` directly.
+Both approaches pass raw JSON to your callback. Validate the arguments
+and apply any defaults there.
 
 ```go
 t := &agents.Tool{
@@ -231,11 +237,8 @@ own session, folded history included:
 
 ## Web search
 
-There is no built-in web-search tool: the SDK deliberately does not model
-provider-hosted search (scope §3), and the workbench's answer is an MCP server
-the operator (or a member) configures ([decisions §5.30](../explanation/decisions.md)). In your own
-embedding, a search tool is an ordinary `NewTool` function that calls
-whichever API you use.
+For web search, wrap your search API with `NewTool` or connect an
+[MCP server](mcp.md). The workbench uses the MCP option.
 
 ## File editing
 
@@ -264,6 +267,9 @@ computes offsets:
 
 - Prefix context lines with a space, removals with `-`, additions with `+`; include enough context to locate each change.
 - Rename a file by putting `*** Move to: new/path` right after its `*** Update File:` line.
-- **Atomic**: new content is computed entirely in memory first, so a hunk that can't be located changes nothing; if a write fails mid-commit, the already-applied files are rolled back from an in-memory snapshot.
+- The tool locates all hunks before writing. If a write fails, it attempts
+  to roll back the changes and reports any that remain. A deletion over
+  the [read limit](sandbox.md#filetools-configuration) uses a temporary
+  rename for rollback.
 
 Editing needs a sandbox with a working directory (`ReadFile`/`WriteFile` fail with `ErrNoWorkDir` otherwise). A runnable example lives in `examples/sandbox`.

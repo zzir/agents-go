@@ -41,7 +41,10 @@ agent := &agents.Agent{
 }
 ```
 
-- **`Parse(data)`** validates one SKILL.md document (`name` 1–64 lowercase letters/digits/hyphens; `description` required, ≤1024 chars; other frontmatter keys such as `license`/`compatibility`/`metadata`/`allowed-tools` are ignored) and returns its metadata.
+- **`Parse(data)`** validates one SKILL.md document. The name must have
+  1–64 lowercase ASCII letters or digits, with optional single hyphens
+  between groups. The length limit includes hyphens. A description is
+  required and may contain up to 1,024 characters. Other keys are ignored.
 - **`RenderIndex(skills)`** builds the discovery section (each skill's name and description, plus how-to-use guidance) to add to an agent's instructions. The skill body is **not** inlined — progressive disclosure keeps the context footprint small. The rendered text names a `read_skill` tool, so pair it with a function tool of that name that takes a skill name and returns the document.
 
 The caller chooses where the documents live and handles storage. The agents-server workbench, for example, stores skills as rows and serves `read_skill` from its database.

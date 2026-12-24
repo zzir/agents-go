@@ -524,9 +524,8 @@ const (
 // errServerClosed marks a call made after Close.
 var errServerClosed = errors.New("server is closed")
 
-// retryable reports whether err is worth another attempt: a transport failure
-// is; an answer the server sent (a "rejected" with no failed dial behind it
-// included), or a call after Close, is not (spec §2.16).
+// retryable allows list retries on transport and server failures, including
+// JSON-RPC internal errors. Tool calls use neverSent instead (spec §2.16).
 func retryable(err error) bool {
 	if errors.Is(err, errServerClosed) {
 		return false

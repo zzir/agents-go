@@ -41,7 +41,7 @@ type runWorkflowReq struct {
 // Run starts an execution of the workflow for a session, with the person's brief.
 //
 //	@Summary		Run a workflow (optionally binding the session's workspace first)
-//	@Description	Starts an execution as a background task of the given session, with the brief in the body (the workflow's session cannot see the conversation, so the brief is what it works from). The result comes back to the session as a notification, like any task's. 400 when the workflow has no runnable steps or an agent is gone, 404 for an unknown workflow or session, 409 when the session is at its background-task cap or being deleted, 503 while the server shuts down.
+//	@Description	Starts a background task in a child session using the supplied brief. The parent conversation receives a notification with the result and may already have a run in progress. Returns 400 for a Slack session, a workflow without steps or a missing step agent, 404 for an unknown workflow or session, 409 at the task limit or during session deletion, and 503 during shutdown.
 //	@Tags			workflows
 //	@Accept			json
 //	@Produce		json

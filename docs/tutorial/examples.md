@@ -10,7 +10,7 @@ go run ./examples/hello
 
 | Example | Shows |
 |---|---|
-| [`examples/hello`](../../examples/hello/main.go) | The minimal agent: provider, instructions, one `Run` |
+| [`examples/hello`](../../examples/hello/main.go) | A provider, instructions and one `RunSync` call |
 | [`examples/tools`](../../examples/tools/main.go) | Typed function tools via `NewTool` |
 | [`examples/toolimage`](../../examples/toolimage/main.go) | A tool returning image content (`ToolOutputImage`) |
 | [`examples/handoffs`](../../examples/handoffs/main.go) | A triage agent delegating to specialists with `HandoffTo` |
@@ -25,7 +25,7 @@ go run ./examples/hello
 | [`examples/fallback`](../../examples/fallback/main.go) | Retry + fallback model decorators, with `WithShouldFallback` classification |
 | [`examples/chatcompletions`](../../examples/chatcompletions/main.go) | Stream a DeepSeek tool call and reply through [Chat Completions](../howto/models.md#chat-completions) |
 | [`examples/toolstream`](../../examples/toolstream/main.go) | `ToolContext.Emit`: a running tool's progress on the stream, and why it is not the answer |
-| [`examples/steering`](../../examples/steering/main.go) | `RunControl`'s three queues: steer, next-turn, follow-up |
+| [`examples/steering`](../../examples/steering/main.go) | Continue a run with `FollowUp` and inspect undelivered input with `Pending` |
 | [`examples/branching`](../../examples/branching/main.go) | A session is a tree: branch from an earlier point without deleting the attempt |
 | [`examples/projector`](../../examples/projector/main.go) | `session.Projector`: deciding what the model gets to read |
 | [`examples/tasks`](../../examples/tasks/main.go) | Background sub-agents: spawn, the wake-up debt, and the parent woken with the result |
@@ -35,6 +35,7 @@ go run ./examples/hello
 | [`examples/contextmanagement`](../../examples/contextmanagement/main.go) | The context levers: the budget notice, `history_search`/`history_read` over folded history, the model's own memory by scope, and a `new_context` reset |
 | [`examples/conversations`](../../examples/conversations/main.go) | `openai.ConversationsSession`: history stored server-side via the Conversations API |
 | [`examples/sandbox`](../../examples/sandbox/main.go) | An agent that writes and runs code in a local sandbox |
+| [`examples/exec_background`](../../examples/exec_background/main.go) | Run a local shell command as a background task and report its result in a later turn |
 | [`sandbox/docker/example`](../../sandbox/docker/example/main.go) | The Docker sandbox backend |
 | [`examples/e2b`](../../examples/e2b/main.go) | The same coding agent inside an E2B-compatible cloud sandbox, with `OnSandboxID` and `Destroy` |
 | [`sessions/example`](../../sessions/example/main.go) | SQLite-backed session persistence |
@@ -42,12 +43,17 @@ go run ./examples/hello
 
 ## Extra setup
 
-Most examples only need `OPENAI_API_KEY`. The exceptions:
+Run `go run ./examples/branching`, `go run ./examples/projector` or
+`go run ./examples/testing` without an API key. The last example also
+includes tests (`go test ./examples/testing`).
+
+Most other examples only need `OPENAI_API_KEY`. Check these exceptions.
 
 - `examples/chatcompletions` — set `DEEPSEEK_API_KEY` and run `go run ./examples/chatcompletions`
-- `examples/sandbox` — the host needs `python3`
+- `examples/sandbox` and `examples/exec_background` run commands directly
+  on the host with [no isolation](../howto/sandbox.md#local-development-only).
+  The Python example also needs `python3`.
 - `examples/e2b` — an E2B-compatible service: `E2B_API_KEY=... E2B_TEMPLATE_ID=base go run ./examples/e2b`
-- `examples/testing` — **no key needed**: `go run ./examples/testing`, `go test ./examples/testing`
 - `sandbox/docker/example` — start the Docker daemon and pull `python:3.12-slim` first.
 - `skills/example` — change into `skills` so the program finds `./example/skills`.
 

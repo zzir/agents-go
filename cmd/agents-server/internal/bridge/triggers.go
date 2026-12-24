@@ -317,10 +317,8 @@ func frameExternal(source, triggerID, payload string) string {
 	return fmt.Sprintf("<external source=%q trigger=%q>\n%s\n</external>\n%s", source, triggerID, payload, externalNote)
 }
 
-// Fire is a person's fire: what the trigger names starts now (its workflow, or
-// a turn of its agent) with its brief and the framed payload when there is
-// one, and the outcome is recorded on the trigger. A disabled trigger does not
-// fire; a session at its cap, busy or paused refuses, and the trigger shows it.
+// Fire starts a manual trigger immediately. A busy or paused session refuses
+// an agent turn. A workflow runs in a child session subject to the task cap.
 func (s *TriggerScheduler) Fire(ctx context.Context, triggerID, payload string) (*Fired, error) {
 	t, err := s.enabled(ctx, triggerID)
 	if err != nil {

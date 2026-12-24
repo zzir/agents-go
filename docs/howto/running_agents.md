@@ -1,36 +1,50 @@
 # Running agents
 
-Run agents with one of three entry points:
-
-- `agents.RunSync(ctx, agent, input, opts)` — runs the loop to completion, returns a `*RunResult`
-- `agents.Run(ctx, agent, input, opts)` — the same loop as a stream you range, plus a control handle ([Streaming](streaming.md))
-- `agents.ResumeRun(ctx, state, opts)` — continues a run paused for tool approval ([Human-in-the-loop](human_in_the_loop.md)); `agents.ResumeRunWith(ctx, state, opts, ctrl)` does the same on a `RunControl` you already hold
-
-`input` is either a `string` (treated as a user message) or a `[]agents.InputItem` — the OpenAI Responses API item list.
+Pass a string for a user message or `[]agents.InputItem` for Responses items.
+Use `RunSync` when you only need the [result](results.md).
 
 ```go
-res, err := agents.RunSync(ctx, agent, "Write a haiku about recursion.", agents.RunOptions{
-	Model: agents.ModelOptions{Provider: provider},
-})
+opts := agents.RunOptions{Model: agents.ModelOptions{Provider: provider}}
+res, err := agents.RunSync(ctx, agent, "Write a haiku about recursion.", opts)
 ```
+
+| To get | Start | [Resume after approval](human_in_the_loop.md) |
+|---|---|---|
+| `*RunResult, error` | `agents.RunSync(ctx, agent, input, opts)` | `agents.ResumeRunSync(ctx, state, opts)` |
+| [`RunStream` and `*RunControl`](streaming.md) | `agents.Run(ctx, agent, input, opts)` | `agents.ResumeRun(ctx, state, opts)` |
+
+Range the stream once to advance the run. To keep the original control and
+its queued input, call `agents.ResumeRunWith(ctx, state, opts, ctrl)`. It
+returns only the stream. [Pass run options again on resume](../reference/spec.md#resuming-a-paused-run).
 
 ## The agent loop
 
-Each turn calls the model for the current agent with the conversation so far, then ends on a final output, switches agent on a handoff, or executes the turn's tool calls (concurrently) and loops ([spec §2.1](../reference/spec.md#21-the-run-loop)). Past the turn budget the run fails with `*agents.MaxTurnsError` — unless a [`MaxTurns` error handler](#error-handlers) recovers it with a fallback final output.
+One [turn](../reference/spec.md#21-the-run-loop) covers a model call and its
+effects. Tool calls and handoffs can lead to more turns. Set `opts.Exec.MaxTurns`
+to bound the run or [return a fallback](#error-handlers) at the limit.
 
 ## Run options
 
-`RunOptions` is grouped by what each field configures, and `Conversation` in particular collects options that constrain each other ([spec §2.0b](../reference/spec.md#20b-option-grouping)). Every field is on [pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agents#RunOptions); where each group is explained:
+Start with the [defaults](../reference/spec.md#4-reference-behavior-you-can-rely-on)
+and set the [`RunOptions` fields](https://pkg.go.dev/github.com/zzir/agents-go/agents#RunOptions)
+you need.
 
-- **`Model`** — provider, override, run-level settings and the per-call `InputFilter`: [Models](models.md). `InputFilter` edits what one model call sends; it changes nothing a session saves and does not fire on a resumed turn. `ContextBudget.InputFilter()` is the ready-made one: it tells the model how full its window is ([Sessions](sessions.md#telling-the-model-its-budget)).
-- **`Conversation`** — the session, its read window, projectors and the server-managed alternatives: [Sessions](sessions.md) and [below](#conversations--chat-threads).
-- **`Exec`** — `MaxTurns` (0 means the default, 10), `MaxToolConcurrency` (unbounded by default — cap it against downstream rate limits), `ToolNotFoundBehavior` (`ToolNotFoundReturnToModel` feeds a hallucinated tool name back as the tool output instead of failing the run), `HandoffInputFilter` (the default for every handoff without its own — [Handoffs](handoffs.md#nesting-handoff-history)), and the safety valves, turn hooks and error handlers below.
-- **`Compaction`** — [Sessions](sessions.md#run-level-compaction). **`Guardrails`** — [Guardrails](guardrails.md). **`Middlewares`** — [below](#middleware). **`Observe`** — [Tracing](tracing.md). **`Log`** — [Logging](logging.md).
-- **`ReasoningItemIDPolicy`** — whether reasoning-item ids survive into later turns' model input; `ReasoningItemIDOmit` is for `store=false` runs that rely on encrypted content. The choice is persisted in `RunState`.
+| To | Set |
+|---|---|
+| Choose and configure a [model](models.md) | `Model.Provider`, `Model.Override` or `Model.Settings` |
+| Edit [one request](../reference/spec.md#23b-turn-snapshots) without changing saved history | `Model.InputFilter`, e.g. [`ContextBudget.InputFilter()`](sessions.md#telling-the-model-its-budget) |
+| Manage [history](#conversations--chat-threads) and [compaction](sessions.md#run-level-compaction) | `Conversation` and `Compaction` |
+| Limit simultaneous tool calls | `Exec.MaxToolConcurrency` |
+| Let the model correct an unknown tool name | `Exec.ToolNotFoundBehavior = agents.ToolNotFoundReturnToModel` |
+| Filter [handoff history](handoffs.md#nesting-handoff-history) unless the handoff has its own filter | `Exec.HandoffInputFilter` |
+| Omit [reasoning IDs](../reference/spec.md#21b-items) when replaying encrypted content with `store=false` | `Exec.ReasoningItemIDPolicy = agents.ReasoningItemIDOmit` |
+| Apply run-wide policies | [`Guardrails`](guardrails.md) or [`Middlewares`](#middleware) |
+| [Trace](tracing.md) or [log](logging.md) a run | `Observe` or `Log` |
 
 ### Local context
 
-Two things called "context" stay separate: cancellation and deadlines ride the `context.Context` passed to `Run` (and through to every tool, guardrail and hook); your own data — the current user, a DB handle — rides `RunOptions.Context`, an `any` the SDK never inspects.
+Pass application data in `opts.Context`. Tools, guardrails, hooks and dynamic
+instructions share the same `*agents.RunContext`.
 
 ```go
 type AppContext struct {
@@ -38,40 +52,34 @@ type AppContext struct {
 	DB     *sql.DB
 }
 
-res, err := agents.RunSync(ctx, agent, input, agents.RunOptions{
-	Context: &AppContext{UserID: "u_123", DB: db},
-	Model:   agents.ModelOptions{Provider: provider},
-})
-```
-
-Every tool, guardrail, hook and dynamic-instructions function receives the same `*agents.RunContext`; type-assert your value back:
-
-```go
+opts.Context = &AppContext{UserID: "u_123", DB: db}
 tool := agents.NewTool("whoami", "Return the current user.",
 	func(ctx context.Context, tc *agents.ToolContext, _ struct{}) (string, error) {
 		app := tc.RunContext.Context.(*AppContext)
 		return app.UserID, nil
 	})
+agent.Tools = append(agent.Tools, tool)
 ```
 
-`RunContext` also carries the run's live `Usage` ([Results](results.md#usage)) and its recorded `Approvals` ([Human-in-the-loop](human_in_the_loop.md)); `ToolContext` embeds it and adds the call's `ToolName` and `ToolCallID`. Tools run concurrently within a turn, so a context value they mutate must be goroutine-safe.
+Protect shared writes when tools run concurrently. Read live [usage](results.md#usage) with
+`tc.RunContext.Usage.Snapshot()`.
 
 ## Conversations / chat threads
 
-Each `Run` is one logical turn of a conversation. To carry history across runs:
+- With Responses or [Chat Completions](models.md#chat-completions), set
+  `opts.Conversation.Session` to [save history](sessions.md) or build
+  the [next input](results.md#inputs-for-the-next-turn) yourself.
+- With Responses, reuse an [OpenAI conversation](sessions.md#openai-conversations-server-side)
+  across runs by setting `opts.Conversation.ConversationID`.
+- To chain stored Responses **within a run**, set
+  `opts.Conversation.UsePreviousResponseID = true`.
 
-1. **Use a [Session](sessions.md)** — history is loaded before the run and saved as each turn completes.
-2. **Thread items manually** — build the next input from the previous result ([Results](results.md#inputs-for-the-next-turn)).
-3. **Use server-side state with Responses.** `UsePreviousResponseID: true`
-   chains calls through `previous_response_id` and requires stored responses.
-   `ConversationID: "conv_..."` attaches the run to an [OpenAI conversation](sessions.md#openai-conversations-server-side).
-   Both send only new items per turn and conflict with a local `Session`.
-
-For [Chat Completions](models.md#chat-completions), use the first or second option.
+Choose [one history mode](../reference/spec.md#20b-option-grouping) per run.
 
 ## Cancellation and deadlines
 
-The `context.Context` you pass governs the whole run: cancel it to abort between turns, mid-stream, and inside tool calls (tools receive the same context).
+Use the Go context for a run-wide deadline. Pass it through to any blocking
+work in your tools. You can also set [per-tool timeouts](tools.md#timeouts).
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -79,65 +87,50 @@ defer cancel()
 res, err := agents.RunSync(ctx, agent, input, opts)
 ```
 
-Per-tool timeouts are a [tool-level setting](tools.md#timeouts).
-
 ## Tool-loop safety valves
 
-`ExecOptions.ToolLoop` bounds a run whose tool calls stop getting anywhere:
+By default the runner warns the model about repeated results or consecutive
+failed tool turns. Set `Abort` to return `*agents.ToolLoopError` as soon as
+either limit is reached. Negative limits disable individual
+[checks](../reference/spec.md#27d-tool-loop-safety-valves).
 
 ```go
 opts.Exec.ToolLoop = agents.ToolLoopPolicy{
-	MaxRepeatedCalls:          3,    // default; -1 disables
-	MaxConsecutiveFailedTurns: 3,    // default; -1 disables
-	Abort:                     true, // off by default
+	MaxRepeatedCalls:          3,
+	MaxConsecutiveFailedTurns: 3,
+	Abort:                     true,
 }
 ```
 
-A valve trips when one call returns the same output for the third time within
-a few tool turns, or after three turns in which no call ran at all. A result
-your tool returns with `IsError` set is not a failure to run: it answered the
-call. By default the first trip appends a notice to what the model reads of
-that output, a second trip soon after gives the model one tool-free turn to
-tell the user where it got to, and the run ends normally with a `tool_loop`
-diagnostic. `Abort` fails the run with a `*ToolLoopError` on the
-first trip instead. The rules are
-[spec §2.7d](../reference/spec.md#27d-tool-loop-safety-valves).
-
 ### Truncated responses
 
-A response cut off at the output-token limit (`status="incomplete"`, reason
-`max_output_tokens`) has none of its tool calls executed or paused for approval:
-each is answered with an explanation so the model resends, and the run
-continues ([spec §2.7e](../reference/spec.md#27e-truncated-responses)).
+If `max_output_tokens` cuts off a response, let the runner
+[ask the model to resend](../reference/spec.md#27e-truncated-responses).
+It skips execution and approval of the incomplete response's calls.
 
 ## Steering a run in flight
 
-`Run` returns a `RunControl` next to the stream. Besides `StopAfterTurn` and
-`Pending`, it has three ways to put input into a run that is already going:
+Queue input before ranging the stream or from another goroutine during the
+run. Use `Steer` to redirect the agent after the current turn, `NextTurn`
+to add input only at a save point, or `FollowUp` to continue after the answer.
 
 ```go
-stream, ctrl := agents.Run(ctx, agent, "research this", opts)
-
-ctrl.Steer("actually, focus on the pricing")   // change course NOW
-ctrl.NextTurn("mention the source when you cite it")  // ride along with the next turn
-ctrl.FollowUp("now summarize it for a customer")      // and then do this
+stream, ctrl := agents.Run(ctx, agent, "Research this product.", opts)
+ctrl.Steer("Focus on pricing.")
+ctrl.NextTurn("Cite your sources.")
+ctrl.FollowUp("Now summarize it for a customer.")
+res, err := stream.Collect()
 ```
 
-`Steer` lands on the next model call and `FollowUp` after the final output —
-both extend a run that was finishing, in the **same** run; `NextTurn` rides
-along with the next turn boundary if there is one, and whatever arrived too
-late is reported by `ctrl.Pending()`. Arrival order, delivery across retries,
-resumes and an [approval pause](human_in_the_loop.md), and the input
-guardrails an injection passes first are
-[spec §2.11b](../reference/spec.md#211b-run-control).
-
-A runnable program is [examples/steering](../../examples/steering/main.go).
+Check `ctrl.Pending()` for undelivered input. Use
+[`StopAfterTurn`](streaming.md#controlling-a-live-run) for a graceful stop.
+See [delivery rules](../reference/spec.md#211b-run-control) and
+[examples/steering](../../examples/steering/main.go).
 
 ## The turn hook
 
-`ExecOptions.ShouldStopAfterTurn` sees each finished turn at the **save
-point**: the moment the turn's message and every tool result are persisted,
-and the next model call has not happened.
+To stop after a specific tool call, inspect the saved turn before the next
+model call. The hook runs on turns that would continue, including handoffs.
 
 ```go
 opts.Exec.ShouldStopAfterTurn = func(ctx context.Context, tr *agents.TurnResult) (bool, error) {
@@ -145,168 +138,116 @@ opts.Exec.ShouldStopAfterTurn = func(ctx context.Context, tr *agents.TurnResult)
 }
 ```
 
-`ShouldStopAfterTurn` is a predicate, not a producer: a run stopped here has
-its full history saved, and its final output is derived from the turn. The
-other two places a run can end early — a tool's own `ToolResult.Terminate`
-([Tools](tools.md#returning-more-than-a-value-toolresult)) and the caller's
-`RunControl.StopAfterTurn` ([Streaming](streaming.md)) — and what each
-reports as the final output are
-[spec §2.3c](../reference/spec.md#23c-stopping-early).
-
-To edit what a model call sends, use `ModelOptions.InputFilter`
-([spec §2.3b](../reference/spec.md#23b-turn-snapshots)).
+Return `true` to use that turn's answer. To stop from inside a tool, use
+[`ToolResult.Terminate`](tools.md#returning-more-than-a-value-toolresult).
+Compare [early stop results](../reference/spec.md#23c-stopping-early).
 
 ## Middleware
 
-`RunOptions.Middlewares` wraps a run, outermost first. It is where optional
-policy lives — logging, retrying, recovering, rewriting input — so the loop does
-not grow a field and a branch for each one.
+Wrap the whole run with `opts.Middlewares`, outermost first. To run code
+for one agent, use [agent callbacks](agents.md#per-agent-callbacks).
 
 ```go
 mw := agents.RunMiddlewareFunc(func(ctx context.Context, next agents.RunFunc, in agents.RunInput) agents.RunStream {
-	in.Opts.Exec.MaxTurns = 5          // adjust the run
-	return next(ctx, in)               // ...or do not call next at all
+	in.Opts.Exec.MaxTurns = 5
+	return next(ctx, in)
 })
-
-agents.RunSync(ctx, agent, "hi", agents.RunOptions{
-	Middlewares: []agents.RunMiddleware{mw},
-})
+opts.Middlewares = []agents.RunMiddleware{mw}
 ```
-
-A middleware that only observes calls `next` and re-yields the stream unchanged;
-one that intervenes can inspect events, replace them, run the loop twice, or
-refuse before the model is ever called.
 
 ### Built-in middleware
 
-`agents/middleware` ships the run-level policies that come up most:
-
-| | What it does |
-|---|---|
-| `middleware.Loop` | Re-runs the agent until an `Evaluator` accepts the answer, feeding each rejected attempt back with the reason |
-| `middleware.Approval` | Answers approval interruptions from a standing `ApprovalPolicy` and resumes, so the caller only sees the pauses the policy declined |
-| `middleware.Plan` | Plan mode: read-only exploration, a plan submitted through `submit_plan` pauses for approval, and approval unlocks the toolset in the same run |
+To evaluate each answer and request revisions, put `Loop` first. Put
+`Approval` inside it to handle routine approvals on each attempt.
+Unresolved pauses go to the caller before evaluation.
 
 ```go
 import "github.com/zzir/agents-go/agents/middleware"
 
 opts.Middlewares = []agents.RunMiddleware{
-	middleware.Approval{Policy: middleware.AllowTools("read_file", "list_files")},
 	middleware.Loop{Evaluate: func(ctx context.Context, res *agents.RunResult) (middleware.Evaluation, error) {
 		if looksRight(res.FinalOutputString()) {
 			return middleware.Stop(), nil
 		}
-		return middleware.Continue("the answer must cite a source"), nil
+		return middleware.Continue("Cite a source for the answer."), nil
 	}},
+	middleware.Approval{Policy: middleware.AllowTools("read_file", "list_files")},
 }
 ```
 
-**Order is behavior.** `Approval` sits *inside* `Loop` — a middleware that
-resolves something about one attempt goes inside one that decides whether to
-make another; the reason, the three-clause stream contract a middleware owes,
-and what is deliberately NOT middleware (handoffs, guardrails, persistence,
-tracing, error handlers) are [spec §2.12](../reference/spec.md#212-middleware).
+Use `middleware.Plan` to require approval of `submit_plan` before enabling
+writes. `plan.ReadOnlySet().Admits(tool, fromMCP)` checks which tools are
+allowed while planning. See [plan mode](../reference/spec.md#plan-mode),
+[examples/middleware](../../examples/middleware/main.go) and
+[examples/planmode](../../examples/planmode/main.go).
 
-**Plan mode** (`middleware.Plan`) splits a run in two: while planning, a tool
-that is not read-only (`Tool.ReadOnly`, or named in `ReadOnlyTools`) stays in
-the toolset but refuses when called, handoffs are hidden, and no approval is
-raised. `plan.ReadOnlySet().Admits(tool, fromMCP)` is that decision as a
-predicate, for a host that wants to show or reuse it (an MCP tool is admitted
-by name only). `submit_plan` is always approval-gated, and that pause IS the plan
-review — `Approve` unlocks the full toolset and the same run continues,
-`Reject`'s message sends the model back to planning. A checklist is an
-ordinary tool of your own, which plan mode refuses like any other write. Plan
-rewrites the entry agent only. Why gating denies rather than hides, and what a
-durable-resume host persists, are
-[spec §2.12](../reference/spec.md#212-middleware); a runnable program with
-plan mode and such a tool is [examples/planmode](../../examples/planmode/main.go).
-
-Retrying is not a middleware: `agents.NewRetryModel` retries one model call and
-the run never notices ([Models](models.md)). With a session attached, `Loop`
-never re-sends what the session already holds
-([spec §2.12](../reference/spec.md#212-middleware)).
-
-For callbacks tied to a specific agent rather than the whole run, see
-[`Agent.OnStart` / `Agent.OnEnd`](agents.md#per-agent-callbacks).
+To [retry one model call](../reference/spec.md#model-retries), wrap the model
+with [`agents.NewRetryModel`](models.md#retries-fallback-and-multiple-providers).
 
 ## Errors
 
-All failures come back as Go errors. The SDK's typed errors —
-`*MaxTurnsError`, `*ModelBehaviorError`, `*ModelRefusalError`, `*UserError`,
-`*ToolTimeoutError`, `*ToolLoopError`, `*GuardrailTripwireError` — carry their
-data as plain fields and are matched with `errors.As`; each is documented on
-[pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agents#MaxTurnsError).
-A run that fails after its loop started returns a `*RunError` carrying the
-partial progress ([Results](results.md#errors)).
+Use `errors.As` to match typed causes such as `*agents.MaxTurnsError`,
+`*agents.ModelBehaviorError`, `*agents.ModelRefusalError`, `*agents.UserError`,
+`*agents.ToolTimeoutError`, `*agents.ToolLoopError` and
+`*agents.GuardrailTripwireError`. For [partial results](results.md#errors)
+inspect `*agents.RunError`.
 
 ### Error codes
 
-For anything that has to *travel* — an HTTP response, a WebSocket frame, a log
-line — match on the code rather than the type. `CodeOf` unwraps `%w` chains, so
-it works on whatever `Run` returned regardless of how the run loop wrapped it:
+For APIs and logs, use [`CodeOf`](../reference/spec.md#210-errors-and-recovery)
+on the wrapped error. Keep a default case for unknown or future
+[codes](https://pkg.go.dev/github.com/zzir/agents-go/agents#ErrorCode).
 
 ```go
 switch agents.CodeOf(err) {
-case agents.CodeMaxTurns:          // "max_turns_exceeded"
-case agents.CodeGuardrailTripwire: // "guardrail_tripwire"
-case agents.CodeToolTimeout:       // "tool_timeout"
-case agents.CodeUnknown:           // not an SDK error, or unclassified
+case agents.CodeMaxTurns:
+	log.Print("Turn limit reached")
+case agents.CodeGuardrailTripwire:
+	log.Print("Guardrail stopped the run")
+case agents.CodeToolTimeout:
+	log.Print("Tool timed out")
+default:
+	log.Printf("Run failed (%s)", agents.CodeOf(err))
 }
 ```
 
-**The set is open.** Handle an unrecognized code generically — the SDK adds
-codes without a breaking change, and a consumer that treats an unknown code as
-impossible breaks on upgrade. The `Code*` constants are on
-[pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agents#ErrorCode). A
-context overflow the run survived is not a code but a diagnostic,
-`context_overflow` ([Logging](logging.md#diagnostics-trouble-a-run-survived)).
-
-To contribute a code from your own tool, `agents.Classify(agents.CodeSandboxExec, err)`
-tags the error without hiding it from `errors.Is` / `errors.As`; an error that
-already carries a code is returned unchanged
-([spec §2.10](../reference/spec.md#210-errors-and-recovery)).
+Tag your own errors with `agents.Classify(agents.CodeSandboxExec, err)`.
+Check [diagnostics](logging.md#diagnostics-trouble-a-run-survived) for
+failures the run recovered from.
 
 ## Error handlers
 
-`RunOptions.Exec.ErrorHandlers` turns selected failures into a normal completion with a fallback final output instead of an error:
-
-- **`MaxTurns`** fires when the run exceeds its turn budget (`*MaxTurnsError`).
-- **`ModelRefusal`** fires when the model refuses to respond (`*ModelRefusalError`).
-- **`InvalidFinalOutput`** fires when an agent with an output type produces a final message that fails schema validation, or no final text at all (`*ModelBehaviorError`). Other model-behavior errors (e.g. an unknown tool call) are not routed here.
-
-A handler receives the error and a `RunErrorData` snapshot (input, items so far, raw responses, last agent) and returns the fallback:
+Set `opts.Exec.ErrorHandlers` to supply a fallback for `MaxTurns`,
+`ModelRefusal` or [invalid or empty structured output](../reference/spec.md#23-deciding-the-final-output)
+(`InvalidFinalOutput`). Inspect `in.Error` and `in.RunData` to decide whether
+to recover. Return `(nil, nil)` to keep the default behavior.
 
 ```go
-res, err := agents.RunSync(ctx, agent, "Analyze this long transcript", agents.RunOptions{
-	Model: agents.ModelOptions{Provider: provider},
-	Exec: agents.ExecOptions{
-		MaxTurns: 3,
-		ErrorHandlers: agents.RunErrorHandlers{
-			MaxTurns: func(ctx context.Context, in agents.RunErrorHandlerInput) (*agents.RunErrorHandlerResult, error) {
-				return &agents.RunErrorHandlerResult{
-					FinalOutput:        "I couldn't finish within the turn limit. Please narrow the request.",
-					ExcludeFromHistory: true,
-				}, nil
-			},
-		},
-	},
-})
+opts.Exec.MaxTurns = 3
+opts.Exec.ErrorHandlers.MaxTurns = func(ctx context.Context, in agents.RunErrorHandlerInput) (*agents.RunErrorHandlerResult, error) {
+	return &agents.RunErrorHandlerResult{
+		FinalOutput:        "I reached the turn limit. Please narrow the request.",
+		ExcludeFromHistory: true,
+	}, nil
+}
+res, err := agents.RunSync(ctx, agent, "Analyze this long transcript.", opts)
 ```
 
-The run then completes normally — the fallback finishes through the same tail as a model-produced answer: `OnEnd`, output guardrails, persistence ([spec §2.10](../reference/spec.md#how-the-safety-valves-compose)) — and `res.FinalOutput` carries it. Unless `ExcludeFromHistory` is set, an assistant message with the fallback is appended to `res.NewItems` and the session; for an agent with an output type, `FinalOutput` must validate against the output schema, or the run fails with a `*UserError`.
-
-Return `(nil, nil)` to decline recovery and keep the original error; a declined or missing `InvalidFinalOutput` handler keeps the empty-output default, under which the runner calls the model again (spec §2.10).
+`ExcludeFromHistory` keeps the fallback out of `res.NewItems` and the session.
+[Final checks](../reference/spec.md#how-the-safety-valves-compose) still apply.
+For structured output, return a value matching the agent's schema. For
+example, a recipe agent can record a refusal in the result.
 
 ```go
-ErrorHandlers: agents.RunErrorHandlers{
-	ModelRefusal: func(ctx context.Context, in agents.RunErrorHandlerInput) (*agents.RunErrorHandlerResult, error) {
-		var refusal *agents.ModelRefusalError
-		errors.As(in.Error, &refusal)
-		return &agents.RunErrorHandlerResult{
-			FinalOutput: Recipe{Ingredients: nil, RefusalReason: refusal.Refusal},
-		}, nil
-	},
-},
+opts.Exec.ErrorHandlers.ModelRefusal = func(ctx context.Context, in agents.RunErrorHandlerInput) (*agents.RunErrorHandlerResult, error) {
+	refusal, ok := errors.AsType[*agents.ModelRefusalError](in.Error)
+	if !ok {
+		return nil, nil
+	}
+	return &agents.RunErrorHandlerResult{
+		FinalOutput: Recipe{Ingredients: []string{}, RefusalReason: refusal.Refusal},
+	}, nil
+}
 ```
 
-A runnable program is [examples/errorhandlers](../../examples/errorhandlers/main.go).
+See [examples/errorhandlers](../../examples/errorhandlers/main.go).

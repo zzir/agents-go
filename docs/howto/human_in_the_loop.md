@@ -22,7 +22,9 @@ deleteRepo.NeedsApprovalFunc = func(ctx context.Context, rc *agents.RunContext, 
 
 ## The interrupt → decide → resume loop
 
-When the model requests an approval-gated tool, `Run` returns **without executing anything from that turn** — so nothing runs twice after resumption:
+A direct approval request pauses the entire batch before any tool runs.
+A [nested agent](../reference/spec.md#28-nested-agent-as-tool-attribution)
+can pause after sibling tools have run. Resume skips those completed calls.
 
 ```go
 res, err := agents.RunSync(ctx, agent, "delete the prod repo", opts)
@@ -66,7 +68,9 @@ res, err := agents.RunSync(ctx, agent, input, agents.RunOptions{
 })
 ```
 
-If a guardrail rejects the call, its message is returned to the model as the tool output — no approval request is emitted and the tool never runs, sparing the human a pointless round-trip. Calls that pass still re-run the same guardrails immediately before execution after approval, so time-sensitive checks are revalidated on resume.
+`Replace` sends the guardrail's message to the model as the tool output,
+skipping approval and execution. `Trip` stops the run. Calls that pass
+repeat the checks immediately before execution after approval.
 
 For an agent used as a tool, pass the specific interruption object to
 `State.Approve` or `State.Reject`. One-time choices stay with the child
@@ -97,7 +101,7 @@ Rebuild the executable agents in the new process. By default,
 `RunStateFromJSON` uses each saved agent name to look up its `*Agent`.
 Include every agent that participated in the run, including nested tools.
 
-The state also keeps queued input, disclosed tools and the server
+The state also keeps queued input and the server
 conversation cursor ([spec §2.11b](../reference/spec.md#211b-run-control)).
 The original `MaxTurns` wins over `RunOptions.Exec.MaxTurns` on resume.
 A saved zero selects the default. Restored items retain `Kind` and

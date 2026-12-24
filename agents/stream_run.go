@@ -59,7 +59,7 @@ func (r *runner) streamOneModelCall(ctx context.Context, span *tracing.SpanHandl
 }
 
 // recordPartialOutput puts what a failed stream had produced on its span — the
-// items that completed, the text of the one in flight — gated like output.
+// completed items and all text deltas received so far, gated like output.
 func (r *runner) recordPartialOutput(span *tracing.SpanHandle, asm *responseAssembler) {
 	if !r.traceIncludeSensitiveData() {
 		return

@@ -1,55 +1,65 @@
 # Sessions
 
-A `Session` persists conversation history across runs, so multi-turn chat needs no manual item threading; when history is read and saved is [below](#session-semantics).
+Reuse a session to [carry history between runs](#session-semantics).
 
 ```go
 sess := session.NewInMemorySession()
-
-res1, _ := agents.RunSync(ctx, agent, "What city is the Golden Gate Bridge in?", agents.RunOptions{Conversation: agents.ConversationOptions{Session: sess}, Model: agents.ModelOptions{Provider: p}})
-// "San Francisco"
-
-res2, _ := agents.RunSync(ctx, agent, "What state is it in?", agents.RunOptions{Conversation: agents.ConversationOptions{Session: sess}, Model: agents.ModelOptions{Provider: p}})
-// "California" — the agent saw the previous turn
+opts := agents.RunOptions{
+	Conversation: agents.ConversationOptions{Session: sess},
+	Model:        agents.ModelOptions{Provider: p},
+}
+for _, question := range []string{"What city is the Golden Gate Bridge in?", "What state is it in?"} {
+	res, err := agents.RunSync(ctx, agent, question, opts)
+	if err != nil {
+		return err
+	}
+	fmt.Println(res.FinalOutputString())
+}
 ```
 
 ## Three layers
 
-`session.Storage` reads and writes entries and knows nothing about meaning;
-`session.Session` (a struct, not an interface) turns entries into what the
-model reads; `session.Repo` owns lifecycles. Why it is split that way is
-[Architecture](../explanation/architecture.md#sessions-are-three-layers) and
-[spec §2.5c](../reference/spec.md#25c-session-layering); the methods are on
-[pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go/agents/session).
+`session.Storage` reads and writes entries. `session.Session` selects the
+active history, and a [projector](#projection-what-the-model-reads) maps
+entries to model input. A separate [`session.Repo`](#managing-many-sessions)
+manages session lifecycles. See the [architecture](../explanation/architecture.md#sessions-are-three-layers)
+and [package reference](https://pkg.go.dev/github.com/zzir/agents-go/agents/session).
 
-A session stores **entries**, not bare items — a Responses item plus what the
-run knew about it, or something that is not a Responses item at all:
+Each entry has a kind that determines how the session uses it.
 
 | Kind | What it holds |
 |---|---|
 | `item` | A Responses item — the conversation itself |
-| `annotation` | For people, not the model: an error, a cancellation notice |
-| `compaction` | A checkpoint: a summary standing in for the entries it folded |
+| `annotation` | A notice for the reader, such as an error or cancellation |
+| `compaction` | A checkpoint identifying folded entries and their replacements |
 | `terminal` | Interactive terminal output |
 | `update` | An amendment to an earlier entry's display ([below](#entries-are-append-only)) |
-
-The vocabulary is open: an unknown kind is ignored, not an error
-([spec §2.5b](../reference/spec.md#25b-session-entries)).
+| `leaf` | A switch to a different [active branch](#branching) |
 
 ## Reading: cursors, not offsets
 
 ```go
-page1, _ := sess.Entries(ctx, session.Cursor{Limit: 50})
-page2, _ := sess.Entries(ctx, session.Cursor{AfterSeq: page1[len(page1)-1].Seq, Limit: 50})
+cursor := session.Cursor{Limit: 50}
+for {
+	page, err := sess.Entries(ctx, cursor)
+	if err != nil {
+		return err
+	}
+	if len(page) == 0 {
+		break
+	}
+	// Process the page before advancing the cursor.
+	cursor.AfterSeq = page[len(page)-1].Seq
+}
 ```
 
-A sequence number does not move under a concurrent append; a **negative** limit
-takes the most recent N. `ContextEntries` is the active branch minus what
-compaction folded ([spec §2.5c](../reference/spec.md#25c-session-layering)).
+Use the last entry's `Seq` as the cursor. [Sequence numbers](../reference/spec.md#sequence-numbers)
+can have gaps. A **negative** limit takes the most recent N entries.
+[`ContextEntries`](../reference/spec.md#25c-session-layering) reads the active
+branch, keeping compaction checkpoints and skipping entries they summarize.
 
-Two smaller reads work on items: `session.ItemText` returns one input item's
-readable text (content arrives as a bare string or an array of parts — the one
-place that knows both shapes) and `session.UserText` joins the user-authored
-text of an input slice, e.g. for a user bubble rebuilt from pending input.
+Use `session.ItemText` to read one input item or `session.UserText` to
+join user-authored text across a slice.
 
 ## Managing many sessions
 
@@ -61,33 +71,22 @@ sess, _ := repo.Create(ctx, session.CreateOptions{Title: "New session"})
 list, _ := repo.List(ctx, session.ListOptions{})  // hidden sessions left out
 ```
 
-A session exists because it was created; `Hidden` marks one that serves another
-(a background task's history) and `ParentID` names which; every backend lists
-newest change first, cut to `ListOptions.Limit` after the hidden filter
-([spec §2.5e](../reference/spec.md#25e-session-lifecycles)). Opening a session
-that does not exist is `session.ErrNotFound`, never an empty session.
+`List` returns the most recently changed sessions first. Set `IncludeHidden`
+to see background sessions and `Limit` to cap the results. Opening a
+[missing session](../reference/spec.md#25e-session-lifecycles) returns
+`session.ErrNotFound`.
 
 ## Optional storage capabilities
 
-`CompactionAware` (compact its own history after a run) is an optional
-interface a store may implement; a wrapper that claims it delivers it or
-refuses ([spec §2.5c](../reference/spec.md#25c-session-layering)). A store of
-your own runs `agents/session/sessiontest` from its tests
-([Testing](testing.md)).
+Implement `CompactionAware` if the store handles its own compaction.
+Verify [storage contracts](../reference/spec.md#25c-session-layering)
+with [`sessiontest`](testing.md).
 
 ## Projection: what the model reads
 
-Recording something and sending it to the model are different acts. A
-`session.Projector` decides, per kind, which entries become model input:
-
-| Kind | Projected by default? |
-|---|---|
-| `item` | Yes — it *is* the conversation |
-| `compaction` | Structurally — its summary renders up front (as a **system** message; nobody said it) and the entries it folded are dropped |
-| everything else | **No** |
-
-Override per kind through `RunOptions.Conversation.Projectors`. The usual reason
-is the opposite of suppression — letting the model see terminal output:
+By default the model sees conversation items and summaries of
+[compacted history](#run-level-compaction). To include terminal commands,
+add a `session.Projector` for terminal entries.
 
 ```go
 opts.Conversation.Projectors = map[session.EntryKind]session.Projector{
@@ -99,34 +98,36 @@ opts.Conversation.Projectors = map[session.EntryKind]session.Projector{
 }
 ```
 
-Mapping a kind to `nil` suppresses it instead. A runnable program is
-[examples/projector](../../examples/projector/main.go).
+Map a kind to `nil` to hide it. Checkpoints and updates have
+[fixed handling](../reference/spec.md#25b-session-entries).
+See [examples/projector](../../examples/projector/main.go).
 
 ## Entries are append-only
 
-Nothing is ever rewritten in place
-([spec §2.5b](../reference/spec.md#25b-session-entries)). A display settled
-after its turn ended — a background task card — is an **update entry** naming
-the one it amends, folded in by `session.FoldUpdates` at read time; an amender
-that knows a tool **call id** but not the entry id names the call instead:
+To update a tool card after a task finishes, append its new display by
+call ID. If you have the entry ID, use `session.NewUpdateEntry` instead.
 
 ```go
-upd, _ := session.NewUpdateEntry(targetEntryID, agents.ItemDisplay{Text: "done"})
-upd, _ = session.NewCallUpdateEntry(callID, agents.ItemDisplay{Text: "done"})
-sess.Append(ctx, upd)
+upd, err := session.NewCallUpdateEntry(callID, agents.ItemDisplay{Text: "done"})
+if err != nil {
+	return err
+}
+if err := sess.Append(ctx, upd); err != nil {
+	return err
+}
 ```
 
-An update may be stored before its target, and one whose target is missing is
-ignored. Compaction never rewrites either — it appends a
-[checkpoint](#run-level-compaction).
+Read with `session.FoldUpdates(entries)`. Updates can arrive before the
+target, and the last update wins per field.
 
 ## Choosing an implementation
 
-The built-ins sit on a spectrum from "zero dependencies" to "full database". They are all `session.Storage` backends behind the same `session.Session` semantics layer (`InMemorySession` is the pre-wrapped convenience), so you can switch later:
+All backends use the same `*session.Session` API. Wrap a `session.Storage`
+with `session.NewSession` or use `session.NewInMemorySession()` directly.
 
 | Implementation | Storage | Dependencies | Package | Use when |
 |---|---|---|---|---|
-| `InMemorySession` | memory | none | `agents/session` | tests, short-lived chats |
+| `InMemoryStorage` | memory | none | `agents/session` | tests, short-lived chats |
 | `sessions` (SQLite) | `.db` file | bun + driver | `sessions` | durable local history in one file |
 | `sessions` (PostgreSQL) | server | bun + driver | `sessions` | concurrent processes, shared/production storage |
 | `openai.ConversationsSession` | OpenAI server | openai-go | `models/openai` | history lives in the OpenAI Conversations API |
@@ -144,20 +145,34 @@ The SDK's `sessions` package backs a `Session` with a SQL database via
 import to resolve the database drivers.
 
 ```go
-import "github.com/zzir/agents-go/sessions"
+import (
+	"github.com/zzir/agents-go/agents/session"
+	"github.com/zzir/agents-go/sessions"
+)
 
-// SQLite — pure-Go (modernc) driver, no CGO:
-db, err := sessions.OpenSQLite("file:/var/data/agents.db")
+// SQLite with the pure-Go driver.
+db, err := sessions.OpenSQLite("file:agents.db")
+if err != nil {
+	return err
+}
 defer db.Close()
 
-// PostgreSQL — bring your own *sql.DB (pgx, lib/pq, or bun's pgdriver):
-db := sessions.OpenPostgres(sqldb)
-
-err = sessions.CreateSchema(ctx, db) // once
-sess := sessions.New(db, "user-123")
+if err := sessions.CreateSchema(ctx, db); err != nil {
+	return err
+}
+opts.Conversation.Session = session.NewSession(sessions.New(db, "user-123"))
 ```
 
-Both store one row per entry in an `agent_entries` table — the whole entry serialized as JSON, with the id, parent and kind lifted into columns. Opening the database and binding a session are separate calls: a single `*bun.DB` serves many session IDs (`sessions.New(db, id)`), a repo and a task store. On SQLite `OpenSQLite`, `New` and `NewRepo` cap its pool at one connection ([spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract)); rows are isolated by `(session_id, gen)`, the generation a repo mints per created session, so a deleted-and-recreated id never reads its predecessor's rows.
+For PostgreSQL, replace the SQLite connection setup with
+`db := sessions.OpenPostgres(sqldb)` and manage the lifetime of your
+`*sql.DB`. Schema creation and session binding are the same. See
+[sessions/example](../../sessions/example/main.go).
+
+One `*bun.DB` can serve many sessions, a repo and a task store. On SQLite,
+`OpenSQLite`, `New` and `NewRepo` cap the pool at one connection. Each
+`agent_entries` row belongs to a `(session_id, gen)` pair. Reopen a
+repo-created session with `repo.Open(ctx, id)` because `sessions.New(db, id)`
+uses a separate [direct scope](../reference/spec.md#25e2-the-entry-lifecycle-contract).
 
 ### OpenAI Conversations (server-side)
 
@@ -171,93 +186,78 @@ conv := openai.NewConversationsSession() // reads OPENAI_API_KEY; or pass option
 // id, _ := conv.ConversationID(ctx)                   // read/create the server-side ID
 sess := session.NewSession(conv)                       // it is a Storage; a run takes a *session.Session
 
-agents.Run(ctx, agent, "remember my name is Ada",
-	agents.RunOptions{Conversation: agents.ConversationOptions{Session: sess}, Model: agents.ModelOptions{Provider: openai.NewProvider()}})
+opts.Conversation.Session = sess
+res, err := agents.RunSync(ctx, agent, "Remember my name is Ada.", opts)
 ```
 
-`Entries`/`Append`/`Clear` proxy the OpenAI Conversations API; messages and function calls/outputs round-trip, exotic server-only item types may not, and `Clear` deletes the conversation (the next use creates a fresh one). Before persistence each item is sanitized for that API: stale top-level `id`s are stripped except on reasoning items and the types whose create-item schema requires one, `provider_data` is dropped, and a reasoning item with neither an `id` nor `encrypted_content` is omitted. A runnable program is [examples/conversations](../../examples/conversations/main.go).
+`Clear` deletes the remote conversation. The next use creates a new one.
+Messages, calls and results round-trip, but server-specific item types
+may not. The adapter strips `provider_data` and optional IDs, keeps
+reasoning IDs and omits reasoning without an ID or `encrypted_content`.
+See [examples/conversations](../../examples/conversations/main.go).
 
 ### Run-level compaction
 
-Compaction is configured on the **run**, not the session — deciding what to
-drop needs the model, the usage numbers and the context window, all three the
-run's ([spec §2.5f](../reference/spec.md#25f-compaction)):
+Set a strategy on the run to shrink the model's input while retaining
+the original entries.
 
 ```go
 strategy := &compaction.PipelineStrategy{Strategies: []compaction.Strategy{
-	&compaction.ToolResultStrategy{Trigger: compaction.TokensExceed(60_000)},  // lossless first
+	&compaction.ToolResultStrategy{Trigger: compaction.TokensExceed(60_000)},  // summarize older tool calls
 	&compaction.TruncationStrategy{Trigger: compaction.TokensExceed(100_000)}, // then whole exchanges
 }}
 opts.Compaction = agents.CompactionOptions{Compactor: compaction.New(strategy)}
 ```
 
-`TruncationStrategy` drops from the oldest end but skips system groups
-whatever their age; set `DropSystem: true` when the instructions are re-sent on
-every run anyway.
-
-Nothing is deleted and a failed pass never fails the run
-([spec §2.5f](../reference/spec.md#25f-compaction)). `CompactionOptions.Points`
-selects which of the three points the run consults, the zero value meaning
-all; the save-point pass is the one that matters for agentic work, since a run
-that calls thirty tools overruns its window inside a single run. A runnable program is
-[examples/runcompaction](../../examples/runcompaction/main.go).
+`TruncationStrategy` drops the oldest groups first and keeps system
+groups unless `DropSystem` is true. Leave `CompactionOptions.Points` at
+zero for all [three compaction points](../reference/spec.md#25f-compaction).
+Keep `CompactAtSavePoint` enabled for long tool loops.
+See [examples/runcompaction](../../examples/runcompaction/main.go).
 
 ### When the estimate is wrong
 
-Compaction predicts. `ExecOptions.Overflow` reacts:
+Allow up to two retries when a model reports context overflow.
 
 ```go
 opts.Exec.Overflow = agents.OverflowPolicy{MaxRetries: 2}
 ```
 
-With this setting, the run can compact and retry up to twice after a context
-overflow. If one retry preceded an approval pause, resuming with the same
-options leaves one retry, even after restoring the state from JSON. Recovery
-is off by default. A retry costs no turn and a compaction that changes nothing
-earns no retry ([spec §2.5g](../reference/spec.md#25g-context-overflow)).
+The [retry budget](../reference/spec.md#25g-context-overflow) spans
+approval pauses. If the run has already retried once, resuming with
+these options leaves one retry. Retries are off by default.
 
 ### Telling the model its budget
 
-Compaction and overflow recovery act for the model. `ContextBudget` lets the
-model see the figure itself:
+Show the model its remaining window without saving a notice in history.
 
 ```go
 opts.Model.InputFilter = agents.ContextBudget{
 	Window:   200_000, // the model's context window, in tokens
-	Occupied: last,    // what the conversation's last call measured; 0 = unknown
+	Occupied: last,    // previous call's token count (int64), 0 = unknown
 }.InputFilter()
 ```
 
-Every call then ends with one system item, `Context budget: about N of W
-tokens in use (P% left).` — the run's own last call once it has one, `Occupied`
-before that, nothing when neither is known; it rides the input, not the
-instructions, and is never saved
-([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context)).
-When handoffs cross models, `WindowFor func(*agents.Agent) int` answers the
-active agent's window and `Window` is the fallback.
-A runnable program is [examples/contextmanagement](../../examples/contextmanagement/main.go).
+For handoffs across models, set `WindowFor` to return the active agent's
+window. `Window` is the fallback. The [notice](../reference/spec.md#budget-and-history)
+requires known usage and window size and local control of the input.
 
 ### Searching what the model no longer sees
 
-`history.Tools` gives the model two read-only tools over its own session:
-`history_search`, a case-insensitive literal substring over messages, tool
-calls and tool outputs, newest first, folded history included; and
-`history_read`, one item in full by id.
+Add read-only tools to retrieve saved history, including compacted turns.
 
 ```go
 agent.Tools = append(agent.Tools, history.Tools(history.For(sess), "")...)
 ```
 
-They read the log, not the projection, so a compaction pass can fold freely:
-a detail it dropped is one call away. The turn in progress is not visible
-until it ends, since the session is written at turn boundaries. A storage
-that leaves folded entries out of `Entries` implements
-`session.HistorySearcher` to answer searches itself
-([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context));
-the workbench's SQLite and PostgreSQL store does. A `history.Resolver` lets a
-host open another session for a named scope, which is how the workbench lets
-a conversation search its background tasks' own transcripts. The same example
-program shows the tools in use.
+1. Use `history_search` to search the active branch, newest first.
+   Omit the query to list recent items. Pass `before` to page back.
+2. Pass a result's `id` to `history_read`. For long items, use `offset`
+   and `limit` to read a character range.
+
+Use `history.Resolver` for other scopes such as background task transcripts.
+Storage that omits folded entries from `Entries` must implement
+`session.HistorySearcher`. See [examples/contextmanagement](../../examples/contextmanagement/main.go).
 
 ### Giving the model a memory
 
@@ -295,7 +295,7 @@ For a versioned review, decode the proposed tool arguments with
 `memory.ParseChange`, capture `memory.TargetVersions` from the reviewed
 listing, then supply that slice as `Change.Expected` in the store's `Apply`.
 A stale proposal returns `memory.ErrConflict`. Check custom stores with
-`memorytest.Run` ([spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context)).
+`memorytest.Run` ([memory contract](../reference/spec.md#memory)).
 
 For dynamic mounts, pass a `memory.Resolver` that opens the appropriate store
 and scope at call time. The [workbench](../reference/protocol.md#memories--apiv1memories)
@@ -304,12 +304,9 @@ uses this to bind notes to the session, agent and person.
 
 ### Letting the model reset its context
 
-`agents.NewContextTool` is `new_context`: the model asks for a fresh window,
-and the run grants it at the turn's save point. A `CompactionAware` storage
-compacts with `CompactionArgs.Reset` set; a run-level `compaction.Compactor`
-implements `ContextResetter` and folds everything but the newest user
-message, carrying `ResetSummary` (the session memory, say) into the fresh
-context:
+Give the model `new_context` to request a reset at the next save point.
+The SDK compactor keeps system groups and the latest visible user message.
+Use `ResetSummary` to carry notes into the new context.
 
 ```go
 compactor := compaction.New(strategy)
@@ -320,75 +317,54 @@ agent.Tools = append(agent.Tools, agents.NewContextTool())
 opts.Compaction = agents.CompactionOptions{Compactor: compactor}
 ```
 
-A compactor with no strategy (`compaction.New(nil)`) folds nothing on
-its own and still records a reset the model asked for; what a session that
-cannot reset does, how a reset crosses an approval pause, and when a second
-reset is refused are
-[spec §2.5i](../reference/spec.md#25i-the-model-manages-its-own-context).
-In the workbench an agent's compaction mode chooses between `summary`
-(the default), `reset` and `hybrid`, and the panel's button becomes
-"Reset now". `hybrid` is a reset whose checkpoint also carries a short recap
-(at most 300 words) the summary model writes; a failed recap degrades to a
-plain reset.
-
+Use `compaction.New(nil)` for resets without automatic compaction.
+Self-compacting stores handle [reset requests](../reference/spec.md#context-resets)
+themselves. For the server's modes, see [workbench compaction](../reference/protocol.md#session-compaction).
 
 ## Recovering from a crash
 
-A process killed between issuing a tool call and recording its output leaves a
-`function_call` with no output. The runner drops such a call when it builds
-input, so the model never learns it was issued. `session.Recover` repairs it:
+If a crash leaves a tool call without a result, run `session.Recover`
+before continuing. For a planned [approval pause](human_in_the_loop.md),
+resume the saved `RunState` instead.
 
 ```go
 report, err := session.Recover(ctx, sess, session.RecoveryPolicy{
 	RetrySafe: agents.RetrySafeNames(agent.Tools),
 })
-if report.NeedsRecovery() {
-	log.Printf("repaired %d interrupted call(s)", len(report.Repaired))
+if err != nil {
+	return err
 }
+log.Printf("repaired %d calls, %d eligible for retry", len(report.Repaired), len(report.Retryable))
 ```
 
-The repair appends a synthesized error output saying the run was interrupted;
-nothing is rewritten. An unfinished call is never retried by default — only a
-tool with `RetrySafe: true` is left dangling for the next run to redo, and the
-caller supplies that set because the stored history holds only a tool name. It
-is the counterpart of [`RunState`](human_in_the_loop.md), not a replacement
-([spec §2.5h](../reference/spec.md#25h-crash-recovery)).
+[Recovery](../reference/spec.md#25h-crash-recovery) appends an error result
+for each interrupted call unless the policy marks it safe to retry.
+It never reruns a tool.
 
 ## Session semantics
 
-- History is loaded once at run start; new items are saved incrementally — the user input just before the first model call, then each turn as it completes — so a cancelled or failed run keeps every completed turn ([spec §2.5](../reference/spec.md#25-session-persistence-boundaries)). A save that leaves nothing behind is announced on the stream as `agents.ItemsPersistedEvent` ([Streaming](streaming.md#the-persistence-event)).
-- When a run pauses for [tool approval](human_in_the_loop.md), the completed part of the turn is already saved; the pending, output-less tool calls are held back (they would break replay) and saved together with their outputs once the resumed run continues. Pass the same `Session` to `ResumeRun`.
-- [Handoff input filters](handoffs.md#input-filters) do not affect what is saved: the session keeps the unfiltered conversation.
-- Corrections (letting a user edit an earlier question) are a branch, not a deletion: [branch](#branching) from the entry before the question, or append the corrected turn — the projection decides what the model reads.
-- Chat reasoning is [scoped to its original provider and model](models.md#replaying-reasoning-across-tool-calls).
-  Tool result compaction preserves assistant prose in the same turn.
-- Set `Conversation.HistoryLimit: 50` to keep at most 50 recent entries
-  at run start. The store reads the active branch and applies the limit
-  after [compaction](#run-level-compaction). If the boundary cuts a Chat
-  assistant turn, the model sees fewer entries so the retained history
-  contains complete turns. During a run a rebuilt context keeps the
-  latest Chat turn with its tool results even if it exceeds the limit.
-  Nonpositive values leave history unbounded. The setting only applies
-  with a session.
+| Task | What to do |
+|---|---|
+| Check what survived cancellation | Read the [saved turns](../reference/spec.md#25-session-persistence-boundaries). On a stream, [`ItemsPersistedEvent`](streaming.md#the-persistence-event) confirms a save. |
+| Resume an approval | Pass the same session to `ResumeRun`. Pending calls are saved with their results. |
+| Change the next agent's input | Use a [handoff filter](handoffs.md#input-filters). The session retains the original conversation. |
+| Limit initial history | Set `Conversation.HistoryLimit` to a positive entry count. The limit applies after compaction and keeps [Chat turns](../reference/spec.md#chat-completions) together. |
+| Edit a question | Branch from its parent entry and send the corrected question. |
 
 ## Branching
 
-A session is a **tree**, not a list
-([spec §2.5d](../reference/spec.md#25d-sessions-are-trees)). Answering the same
-question twice appends a second answer under the same parent, and the session
-records which branch is active:
+To regenerate an answer, branch from the user's message. An empty item
+slice requests a new answer. Passing `""` adds an empty user message.
 
 ```go
-// Go back to the user's message and answer it again.
-sess.Branch(ctx, userEntryID)
-res, _ := agents.RunSync(ctx, agent, []agents.InputItem{}, agents.RunOptions{
-    Conversation: agents.ConversationOptions{Session: sess},
-    Model:        agents.ModelOptions{Provider: provider},
-})
+opts.Conversation.Session = sess
+if err := sess.Branch(ctx, userEntryID); err != nil {
+	return err
+}
+res, err := agents.RunSync(ctx, agent, []agents.InputItem{}, opts)
 ```
 
-An **empty item list** is what makes that a regeneration rather than a repeat —
-`[]agents.InputItem{}`, not `""`, which appends an empty user message.
+To show earlier answers, read the whole log and identify the active branch.
 
 ```go
 all, _ := sess.Entries(ctx, session.Cursor{}) // everything, abandoned attempts included
@@ -396,29 +372,20 @@ leaf := session.LeafOf(all)                   // the active tip
 path := session.ActiveBranchOf(all)           // root → leaf, the active branch only
 ```
 
-The active branch is what the model reads (less what compaction folded);
-`Entries` is the whole log, abandoned attempts included, which is what a UI
-needs to offer the other answers.
-Switching is itself an append (a leaf entry), the walk does not stop at a
-compaction checkpoint, and a missing parent ends it rather than failing. A
-runnable program is [examples/branching](../../examples/branching/main.go).
+A [branch switch](../reference/spec.md#25d-sessions-are-trees) appends a leaf
+entry. Both attempts stay in the session.
+See [examples/branching](../../examples/branching/main.go).
 
 ## Copying a branch into another session
 
-The SDK keeps both attempts in the *same* session and copies none
-([decisions §5.115](../explanation/decisions.md)). A host that wants a
-separate session reads the branch and appends it; entry ids are kept, so an
-update entry still finds its target:
+Choose an entry ID from `Entries` and append the path to a fresh session.
+Preserve entry IDs so display updates still reach their targets.
 
 ```go
 all, _ := src.Entries(ctx, session.Cursor{})
 path := session.PathToLeaf(all, "sess-1-e5") // or session.ActiveBranchOf(all)
 dst.Append(ctx, path...)                     // dst: a fresh session
 ```
-
-The cut point is an **entry id**, not a position: positions shift when
-compaction folds entries away or a branch switch appends a leaf. Ids are
-assigned by storage on append and reported by `Entries` (`e.ID`).
 
 ## Multiple sessions
 

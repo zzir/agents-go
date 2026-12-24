@@ -24,9 +24,9 @@ scanner := agents.Guardrail{
 
 | Stage | When it runs | What it inspects |
 |---|---|---|
-| `StageInput` | First turn, before or alongside the first model call; each steer or follow-up before it is recorded | `p.Input` |
+| `StageInput` | Before or alongside the first model call, then before recording input from `Steer`, `NextTurn` or `FollowUp` | `p.Input` |
 | `StageOutput` | After the final output is produced, before it is persisted | `p.Output` |
-| `StageToolInput` | After arguments are parsed, before the tool runs | `p.ToolName`, `p.Arguments` |
+| `StageToolInput` | Before the tool runs, on the raw argument JSON | `p.ToolName`, `p.Arguments` |
 | `StageToolOutput` | After the tool runs, before its result reaches the model | `p.ToolName`, `p.Output` |
 
 ## Decisions
@@ -37,11 +37,11 @@ scanner := agents.Guardrail{
 | `Replace(msg, info)` | Substitute `msg` for the inspected content and continue. |
 | `Trip(info)` | Halt the run with a `*GuardrailTripwireError`. |
 
-What `Replace` substitutes per stage — a user message for the input, the final
-output, the tool's result in place of running it, the content fed back — and
-when a `Blocking` input replacement reaches the model are in
-[spec §2.6](../reference/spec.md#26-guardrails); for finer input rewriting use
-a model-input filter instead.
+**`Replace` does not redact history.** Replacing initial input changes the
+model's view, including loaded history. The session keeps the original new
+input. An output replacement changes `FinalOutput` while the original message
+remains in the session and `NewItems`. Injected input is screened before
+storage. See [guardrail timing](../reference/spec.md#26-guardrails).
 
 `OutputInfo` rides along on every decision, including `Allow`, so callers can
 read a guardrail's diagnostics whether or not it fired.
@@ -53,8 +53,6 @@ read a guardrail's diagnostics whether or not it fired.
 | `RunOptions.Guardrails` | The whole run, consulted first at every stage. |
 | `Agent.Guardrails` | That agent's turns. Tool stages cover **every** tool the agent exposes. |
 | `Tool.Guardrails` | That tool only. Only its tool stages are consulted. |
-
-Run-level and agent-level guardrails both apply; run-level ones run first.
 
 ## Blocking input guardrails
 
@@ -73,12 +71,15 @@ agents.Guardrail{
 }
 ```
 
-Other stages ignore `Blocking` — they are always sequential relative to the work
-they guard.
+Injected input always waits for its checks before recording. Other stages
+ignore `Blocking`.
 
 ## Ordering
 
-Input and output stages run their guardrails concurrently and fail fast; tool stages run in order and stop at the first `Replace` or `Trip` ([spec §2.6](../reference/spec.md#26-guardrails)).
+The runner lists run-level guardrails before the agent's. Output checks
+and each group of input checks run concurrently and fail fast. Within a
+group the first declared replacement wins. Tool checks run in order and
+stop at the first `Replace` or `Trip` ([spec §2.6](../reference/spec.md#26-guardrails)).
 
 ## Inspecting results
 
@@ -87,6 +88,9 @@ included:
 
 ```go
 res, err := agents.RunSync(ctx, agent, "hi", opts)
+if err != nil {
+    log.Fatal(err)
+}
 for _, g := range res.GuardrailResults {
     fmt.Println(g.Stage, g.Guardrail.Name, g.Decision.Action, g.Decision.OutputInfo)
 }

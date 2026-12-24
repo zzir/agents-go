@@ -252,7 +252,7 @@ func (h *WorkspaceHandler) Create(c *gin.Context) error {
 // Get responds with one of the caller's workspaces, environment masked.
 //
 //	@Summary		Get workspace
-//	@Description	The one endpoint that returns a workspace's environment — names, with every value masked. Listings never carry it at all. Owner only: an environment is not part of an admin's management reach.
+//	@Description	Owner only. Create, get and update responses include environment variable names with nonempty values masked. Workspace lists omit the environment.
 //	@Tags			workspaces
 //	@Produce		json
 //	@Param			id	path		string	true	"Workspace id"
@@ -527,7 +527,7 @@ func (h *WorkspaceHandler) SandboxStart(c *gin.Context) error {
 // SandboxStop releases the compute, keeping the working tree.
 //
 //	@Summary		Stop the workspace's sandbox
-//	@Description	Keeps the working tree. `stopped: false` means a run or terminal is still using it and the stop happens when that ends. Owner or admin.
+//	@Description	Stops the workspace's background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false and the sandbox stops after the last user releases it. Owner or admin.
 //	@Tags			workspaces
 //	@Produce		json
 //	@Param			id	path		string	true	"Workspace id"

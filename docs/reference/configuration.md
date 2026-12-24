@@ -1,38 +1,34 @@
 # Configuring the workbench
 
-Where a configuration value of `agents-server` lives. There are three planes;
-which one a value is on follows a rule, stated with its reasons in workbench
-[invariant 54](../explanation/workbench-invariants.md):
+Configure `agents-server` at startup or while it runs
+([invariant 54](../explanation/workbench-invariants.md#startup-and-configuration)).
 
-| Plane | Set by | Changed by | For |
+| Configuration | Set via | Takes effect | For |
 |---|---|---|---|
-| **Process flags** | `agents-server --flag …` | restart | what must be fixed for the process's life |
-| **Environment** | `AGENTS_* env var` | restart | keeping a secret off the command line |
-| **Runtime settings** | Server settings, IM or API | live, no restart | what an operator tunes while running |
+| **Process flags** | `agents-server --flag …` | At startup | Network, database, authentication and logging |
+| **Environment** | `AGENTS_*` variables | At startup | Keeping secrets off the command line |
+| **Runtime settings** | Server settings, IM or API | Live | Policies, limits and attachment storage |
 
-The SDK the workbench embeds reads no environment variable of its own — its
-own contract, and the vendor libraries' exceptions to it, are
-[spec §2.14](spec.md#214-the-sdk-reads-no-environment-variable)
-([configuring the SDK](../howto/models.md#configuring-the-sdk)).
-
-Authoritative defaults live at the source: `agents-server --help` for the
-flags, and `GET /api/v1/setting-defs` (or
-[`internal/settings/registry.go`](../../cmd/agents-server/internal/settings/registry.go))
-for the runtime settings. The flag tables below are a convenience copy; the
-settings table is generated from the registry (`make settings-doc` in
-`cmd/agents-server`) and the settings tests fail while it is stale.
+Check `agents-server --help` for flag defaults and `GET /api/v1/setting-defs`
+for runtime defaults. The [settings table](#runtime-settings) is generated
+from the [registry](../../cmd/agents-server/internal/settings/registry.go)
+by running `make settings-doc` in `cmd/agents-server`.
+For embedded Go programs, see [Configuring the SDK](../howto/models.md#configuring-the-sdk).
 
 ## Process flags
 
-**Needed before the DB and API exist** (bind, storage, identity bootstrap):
+OAuth login requires `--base-url`, at least one provider's client ID and
+secret, and at least one of `--allowed-domains`, `--allowed-emails` or
+`--bootstrap-admin`. See [OAuth mode](../howto/workbench-auth.md#oauth-mode).
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--host` | `127.0.0.1` | Bind address (`0.0.0.0` for LAN) |
 | `--port` | `9527` | HTTP port |
 | `--db` | `data.db` | SQLite path, or a `postgres://` / `postgresql://` DSN (or env, below) |
-| `--base-url` | — | Public origin of this server (required behind a proxy for OAuth) |
+| `--base-url` | — | Public origin (`scheme://host[:port]`, no path) |
 | `--auth` | `token` | `token` (one static token) or `oauth` (per-user login) |
+| `--token` | auto-generated | Static token for token mode only. An explicit token conflicts with `--auth oauth`. |
 | `--oauth-google-client-id` | — | Enables the Google login provider |
 | `--oauth-google-client-secret` | — | Google secret (or env, below) |
 | `--oauth-github-client-id` | — | Enables the GitHub login provider |
@@ -40,43 +36,35 @@ settings table is generated from the registry (`make settings-doc` in
 | `--allowed-domains` | — | Comma-separated email domains admitted to OAuth |
 | `--allowed-emails` | — | Comma-separated emails admitted to OAuth |
 | `--bootstrap-admin` | — | Email that signs in as admin (the recovery hatch) |
-| `--secret-key-file` | — | File holding the 32-byte key that seals stored credentials (or env, below) |
+| `--secret-key-file` | — | File containing the 32-byte credential-sealing key in base64 or hex |
 | `--log-level` | `info` | `debug` / `info` / `warn` / `error` |
 | `--log-format` | `text` | `text` / `json` |
-
-**Security-load-bearing** — never settable through the running API:
-
-| Flag | Default | Meaning |
-|---|---|---|
-| `--token` | auto-generated | The static auth token (or env, below) |
 | `--trusted-proxies` | none | Proxy IPs/CIDRs whose `X-Forwarded-For` is believed |
 | `--audit-retention-days` | `0` (keep forever) | Prune audit entries older than N days |
 
 ## Environment variables
 
-Each is the fallback of one flag (flag wins), never a standalone knob
-([invariant 54](../explanation/workbench-invariants.md)).
+These variables supply defaults for the corresponding flags.
 
 | Variable | Flag it backs | Holds |
 |---|---|---|
 | `AGENTS_DB` | `--db` | The database path or DSN (keeps a PostgreSQL password off argv) |
-| `AGENTS_TOKEN` | `--token` | The static auth token |
+| `AGENTS_TOKEN` | `--token` | Static token, ignored in OAuth mode |
 | `AGENTS_SECRET_KEY` | `--secret-key-file` | The 32-byte credential-sealing key (base64 or hex) |
 | `AGENTS_OAUTH_GOOGLE_CLIENT_SECRET` | `--oauth-google-client-secret` | The Google OAuth client secret |
 | `AGENTS_OAUTH_GITHUB_CLIENT_SECRET` | `--oauth-github-client-secret` | The GitHub OAuth client secret |
 
-Variables the process does not define but honors, each a convention of the
-Go runtime or of a tool it drives
-([spec §2.14](spec.md#214-the-sdk-reads-no-environment-variable)):
-`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` route every outbound HTTP request —
-model APIs, MCP servers, skill imports, the attachment bucket, sandbox
-services and the OAuth login exchange — through a proxy, and are the only
-proxy configuration there is (decisions §5.89;
-[outbound proxy](../howto/workbench-deploy.md#outbound-proxy)); `TZ` is the
-zone cron triggers tick in unless a schedule carries a `CRON_TZ=` prefix
-(Go's `time.Local`, reported by `GET /api/v1/server`); `DOCKER_HOST` is where
-a docker sandbox with an empty `host` dials; and `SSH_AUTH_SOCK` is the agent
-an `ssh://` sandbox with `ssh_use_agent` authenticates through.
+The runtime and client libraries also honor their own variables
+([spec §2.14](spec.md#214-the-sdk-reads-no-environment-variable)).
+
+- `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` control the
+  [outbound proxy](../howto/workbench-deploy.md#outbound-proxy).
+- `TZ` selects the [server time zone](protocol.md#server-info--apiv1server-read-only)
+  for cron triggers. A schedule can override it with `CRON_TZ=`.
+- `OPENAI_BASE_URL` can affect [providers](protocol.md#providers--apiv1providers)
+  with no explicit API base URL. Slack image requests use a separate default.
+- `DOCKER_HOST` selects the Docker daemon when the sandbox's `host` is empty.
+  `SSH_AUTH_SOCK` supplies the SSH agent for an `ssh://` sandbox with `ssh_use_agent`.
 
 ## Runtime settings
 
@@ -114,21 +102,19 @@ The table groups keys by their entry in the settings registry (invariant 40).
 <!-- settings-table:end -->
 
 `system_prompt`'s per-agent override is
-[invariant 67](../explanation/workbench-invariants.md); the sweep behind
+[invariant 67](../explanation/workbench-invariants.md#memory-and-context); the sweep behind
 `task_session_retention_days` is
-[invariant 72](../explanation/workbench-invariants.md); `max_tasks_per_session`
+[invariant 72](../explanation/workbench-invariants.md#tasks-and-workflows); `max_tasks_per_session`
 backs the SDK's `tasks.Config.MaxConcurrentPerParent` resolver.
 
 The two payload limits decide what Replay can seed from. An element past
 `trace_span_data_kb` (an input or reply item, a tool's arguments or result,
 the system prompt) is stored as a marker, the rest of its span intact, and a
 Replay of that call goes without it; the limit applies to new runs, and the
-browser's live 256KB cap per span is separate
+browser's live 256 KiB cap per span is separate
 ([`trace.span`](protocol.md#server--client)). A session past
 `trace_payload_retention_days` keeps its spans' timing, usage and errors, so
 the trace panel reads as before, but has no payloads to replay.
 
-The seven `storage` keys are **admin-only to read** (a member's
-`GET /settings` leaves them out, `GET /settings/:key` is `403`) and are written
-as one group, never key by key
-([the wire surface](protocol.md#attachments--apiv1attachments)).
+Admins configure the `storage` keys together via
+[attachment storage](protocol.md#attachments--apiv1attachments).

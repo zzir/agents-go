@@ -77,8 +77,7 @@ type ModelOptions struct {
 	// agent sets ModelImpl or Override is set.
 	Provider ModelProvider
 
-	// Override replaces the model for every agent in the run; it beats Provider
-	// lookups.
+	// Override supplies the model for agents without ModelImpl, bypassing Provider.
 	Override Model
 
 	// Settings is a run-level override merged over each agent's own ModelSettings.

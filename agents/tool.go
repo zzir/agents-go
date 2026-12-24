@@ -28,7 +28,7 @@ type Tool struct {
 	// gates; nothing enforces it.
 	ReadOnly bool
 
-	// IsEnabled, when non-nil, hides the tool from the model for a run on false.
+	// IsEnabled, when non-nil, hides the tool for the current turn on false.
 	// Capture it before overwriting to compose — see spec §2.7c.
 	IsEnabled func(ctx context.Context, rc *RunContext, agent *Agent) (bool, error)
 

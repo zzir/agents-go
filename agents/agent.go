@@ -4,7 +4,7 @@ import (
 	"context"
 )
 
-// Instructions produces the system prompt for an agent, computed per run;
+// Instructions produces the agent's system prompt each turn.
 // StaticInstructions wraps a fixed string.
 type Instructions func(ctx context.Context, rc *RunContext, agent *Agent) (string, error)
 

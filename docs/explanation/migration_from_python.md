@@ -1,18 +1,10 @@
 # Coming from the Python SDK
 
-`agents-go` began as a port of [openai-agents-python](https://github.com/openai/openai-agents-python)
-and still shares its core concepts — agents, handoffs, guardrails, sessions, the
-run loop shape, and most names map one-to-one. It **no longer tracks** the Python
-SDK: behavior is specified in [spec.md](../reference/spec.md) and the two evolve independently.
-
-This page is a **migration guide for people arriving from the Python SDK**, not a
-parity report. It maps the concepts, then lists the differences you will notice.
-For what this SDK deliberately does not provide (and why), read
-[scope §1.2 and §3](scope.md); for upstream changes we have reviewed, see
-[upstream_watch.md](upstream_watch.md).
-
-> The comparison below was written against Python SDK **v0.18.2**, the last
-> version this project tracked. Later Python releases are not reflected here.
+Use this guide to port an agent, its tools and its session handling to Go.
+The Python column refers to [openai-agents-python](https://github.com/openai/openai-agents-python)
+**v0.18.2**, the last version this project tracked. The Go column follows
+[the current SDK spec](../reference/spec.md). See [upstream reviews](upstream_watch.md)
+for later Python releases.
 
 ## API mapping
 
@@ -21,7 +13,7 @@ For what this SDK deliberately does not provide (and why), read
 | `Agent(name=..., instructions=...)` | `&agents.Agent{Name: ..., Instructions: agents.StaticInstructions(...)}` |
 | `instructions=` callable | `Agent.Instructions` is a func type: assign `func(ctx, rc, agent) (string, error)` directly |
 | `Runner.run` / `Runner.run_sync` | `agents.RunSync(ctx, agent, input, opts)` (Go has no sync/async split) |
-| `Runner.run_streamed` | `agents.Run(ctx, agent, input, opts)` → `(RunStream, *RunControl)`. `agents.RunSync` is the non-streaming counterpart of `Runner.run` |
+| `Runner.run_streamed` | `agents.Run(ctx, agent, input, opts)` returns `(RunStream, *RunControl)`. Range the stream to execute the run. |
 | `RunItemStreamEvent.name` (`"tool_called"`, `"message_output_created"`, …) | `RunItemStreamEvent.Item.Kind` (`agents.ItemToolCall`, `agents.ItemMessage`, …): the event carries its item, not a name |
 | `run_config` / `Runner.run(...)` kwargs | `agents.RunOptions{...}` |
 | `@function_tool` decorator | `agents.NewTool[Args, Result](name, desc, fn)` |
@@ -33,104 +25,110 @@ For what this SDK deliberately does not provide (and why), read
 | `agent.as_tool(...)` | `agent.AsTool(agents.AgentToolConfig{...})` |
 | `@input_guardrail` / `@output_guardrail` | one `agents.Guardrail` type across all stages: a `Guardrail{Stages: ..., Run: ...}` literal |
 | `RunContextWrapper[T]` | `*agents.RunContext` with `Context any` (type-assert back) |
-| `SQLiteSession` | `sessions.OpenSQLite` + `sessions.New` (the `sessions` package supports SQLite and PostgreSQL) |
-| `SandboxAgent` with a sandbox client (unix-local, Docker, hosted providers), a manifest and workspace snapshots | no agent subtype: a [`sandbox.Sandbox`](../howto/sandbox.md) — local, Docker (local or SSH-reached daemon), any E2B-compatible service — given to any agent as `exec_command`, the file tools and `apply_patch`. No manifest and no workspace snapshot or restore; `ExportTar` exports the tree |
-| the sandbox `Skills` capability | The [`skills`](../howto/skills.md) package parses [Agent Skills](https://github.com/agentskills/agentskills) `SKILL.md` documents. Use `Instructions` and a function tool to serve them without a sandbox ([decisions §5.26](decisions.md#526-a-skill-is-one-skillmd-document)). |
+| `SQLiteSession` | Call `sessions.OpenSQLite` and `sessions.CreateSchema`, then wrap `sessions.New(db, id)` with `session.NewSession` ([SQL sessions](../howto/sessions.md#sql-sessions-sqlite--postgresql)). |
+| `SandboxAgent` | Give any agent [sandbox tools](../howto/sandbox.md) backed by local execution, Docker or E2B. `ExportTar` exports files. There is no manifest or snapshot restore. |
+| Sandbox `Skills` | [`skills`](../howto/skills.md) parses `SKILL.md`. Serve it with instructions and a function tool, even without a sandbox. |
 | `reset_tool_choice=True` (default) | `DisableToolChoiceReset` (zero value = Python's default behavior) |
 | `max_turns=10` | `RunOptions.Exec.MaxTurns` (0 means the same default of 10) |
 | exceptions (`MaxTurnsExceeded`, …) | error values (`*MaxTurnsError`, …) matched with `errors.As` |
 | `RunErrorDetails` on exceptions | `RunError.Result` — a failed run's partial progress as a `*RunResult`, via `errors.AsType[*agents.RunError]` |
 | `set_default_openai_key` / globals | Pass a provider in `RunOptions.Model.Provider` |
 | `OpenAIResponsesModel` / `OpenAIChatCompletionsModel` | Use `openai.NewProvider(...)` / [`openai.NewChatCompletionsProvider(...)`](../howto/models.md#chat-completions). Both return Responses items and events to the runner. |
-| `custom_data_extractor=` (function tools) | `ToolResult.Details` — the tool declares its UI data when it returns, instead of a second extraction pass ([tools](../howto/tools.md#returning-more-than-a-value-toolresult)) |
+| `custom_data_extractor=` (function tools) | Return [`ToolResult.Details`](../howto/tools.md#returning-more-than-a-value-toolresult). |
 | `RunConfig.tool_execution.pre_approval_tool_input_guardrails` | `RunOptions.Exec.PreApprovalToolInputGuardrails` |
-| resume a paused run (state as input to `Runner.run` / `Runner.run_streamed`) | `agents.ResumeRunSync(ctx, state, opts)` / `agents.ResumeRun(ctx, state, opts)`; `agents.ResumeRunWith(ctx, state, opts, ctrl)` resumes on a `RunControl` you already hold |
-| `error_handlers={"max_turns": ..., "model_refusal": ..., "invalid_final_output": ...}` | `RunOptions.Exec.ErrorHandlers` struct (`MaxTurns` / `ModelRefusal` / `InvalidFinalOutput` fields); handlers return `(*RunErrorHandlerResult, error)` — `(nil, nil)` declines like Python's `None`; `include_in_history=True` default becomes the `ExcludeFromHistory` zero value |
+| Resume with state as input to the runner | `agents.ResumeRunSync(ctx, state, opts)` or `agents.ResumeRun(ctx, state, opts)`. Use `agents.ResumeRunWith(ctx, state, opts, ctrl)` to keep a live control. |
+| `error_handlers` | `RunOptions.Exec.ErrorHandlers` has `MaxTurns`, `ModelRefusal` and `InvalidFinalOutput`. Return `(nil, nil)` to decline. History includes recovered output unless `ExcludeFromHistory` is true. |
 
 ## Language-level differences
 
-**Generics and reflection instead of pydantic.** Tool schemas come from struct reflection at construction time (`NewTool[A, R]`), structured outputs from `OutputType[T]()`. Validation on the way back in is full JSON Schema validation (`google/jsonschema-go`, already a dependency for schema generation): nested `required`, nested type mismatches, enums and bounds are all enforced on structured outputs and tool arguments, and errors carry a JSON-pointer path the model can act on. Schema `default` values are applied before decoding. One deliberate relaxation: `additionalProperties: false` is sent to the provider but **not** enforced locally — an unexpected key is dropped by Go decoding and the tool cannot see it, so rejecting the call would turn a harmless extra into a failed turn, while a misspelled key is still caught by `required`. Two schema-shape limits are rejected by the Go reflector rather than becoming API 400s: `any`/`interface{}` fields (no strict-mode schema exists for "anything") and **recursive types** (pydantic emits `$defs`/`$ref` for these). `NewTool` panics on them at construction — the same moment Python raises at decoration time — while `NewRawTool`, whose schema is runtime data, returns an error instead.
-
-**Two contexts instead of one wrapper.** Python's `RunContextWrapper[T]` carries both your data and run state. Go splits them: `context.Context` handles cancellation/deadlines (and is honored mid-run, mid-stream and inside tools), while `RunContext.Context any` carries your data without generics on every type.
-
-**Errors instead of exceptions.** Every failure is a returned `error`. `errors.As` matches the concrete SDK error types even through `%w` wrapping; `agents.CodeOf` gives the transportable classification; a failed run's partial progress rides on `*agents.RunError` as a `*RunResult`.
-
-**Concurrency is explicit.** Tools requested in one turn run concurrently via goroutines (Python interleaves on the event loop). Hooks and shared context values must be goroutine-safe. Streaming uses `iter.Seq2` (`for event, err := range stream`) instead of `async for`, on the consumer's goroutine ([Streaming](../howto/streaming.md#the-run-happens-on-your-goroutine)).
-
-**Structs where Python has unions.** `Tool` and `RunItem` are plain structs — a capability is a field, a run item's variant is its `Kind` ([spec §2.1b](../reference/spec.md#21b-items), [decisions §5.4](decisions.md#54-a-tool-is-a-struct-not-an-interface)). Only `StreamEvent` is an interface you type-switch on.
+- **Schemas.** `NewTool[A, R]` and `OutputType[T]()` derive JSON Schema from Go
+  types. An unsupported strict schema panics at construction. For schemas
+  supplied at runtime, `NewRawTool` and `NewDynamicOutputSchema` return errors.
+  Local validation checks nested fields and relaxes `additionalProperties: false`.
+  Only tool arguments receive [schema defaults](../reference/spec.md#27h-schema-validation).
+- **Context.** Use `context.Context` for cancellation and deadlines. Pass
+  application data in `RunOptions.Context` and read it from `RunContext.Context`.
+- **Errors.** Use `errors.As` to match wrapped SDK errors and `agents.CodeOf`
+  to classify them. For an in-loop failure, `RunError.Result` holds partial progress.
+- **Concurrency.** Tools in one turn can run concurrently. Protect shared
+  state, including data accessed by hooks. [Ranging the stream](../howto/streaming.md#the-run-happens-on-your-goroutine)
+  advances the run on the consumer's goroutine.
+- **Types.** Configure a `*Tool` through its fields. Type-switch on
+  `StreamEvent`, then inspect [`RunItem.Kind`](../reference/spec.md#21b-items)
+  for item events.
 
 ## Behavioral differences
 
-| Area | Python v0.18.2 | Go |
-|---|---|---|
-| `tool_use_behavior` | agent-level: `run_llm_again` / `stop_on_first_tool` / `StopAtTools` / a callable | **not ported.** `stop_on_first_tool` → the tool returns `ToolResult{Terminate: true}` (honored when the whole batch agrees, so a parallel tool's result is never discarded); everything else → `RunOptions.Exec.ShouldStopAfterTurn`, a run-level predicate over the finished `TurnResult`. The final output is derived from the turn rather than supplied by the callback, so it cannot disagree with the saved history |
-| Tool errors | `failure_error_function` default feeds the error to the model | Same default (`DefaultToolErrorFunction`); set the field to `nil` for fatal |
-| Tool timeout | `timeout_seconds` + `timeout_behavior` (`error_as_result` / `raise_exception`) | `Tool.Timeout` → `*ToolTimeoutError`, fed back via `FailureErrorFunction` when set (≈ `error_as_result`), else fatal (≈ `raise_exception`); enforced by the runner, not the tool's cooperation ([Tools](../howto/tools.md#timeouts)) |
-| Tool panics | tool exceptions flow into `failure_error_function` | same: a panicking tool (or guardrail) is recovered and converted to an error instead of crashing the process |
-| HITL interruption scope | tools not needing approval still execute in the interrupted turn; only approval-gated calls pause | **all** tool calls in the turn wait until `ResumeRun` when any of them needs approval (keeps `RunState` free of partial results; side effect: "safe" tools run with post-approval context) |
-| Model refusal | raises `ModelRefusalError` (recoverable via `error_handlers`) | same: `*ModelRefusalError` carrying the refusal, recoverable via `RunOptions.Exec.ErrorHandlers.ModelRefusal` |
-| Handoff input filter | receives `input_history` / `pre_handoff_items` / `new_items` separately | receives one flattened `InputHistory`; the session always keeps the unfiltered conversation. `NestHandoffHistory` ports `nest_handoff_history` (fold + flatten) on top of this |
-| HITL state | `RunState` JSON (Python format) | `RunState` JSON round-trips **Go↔Go only**, and rebuilding needs an agent registry keyed by name or [stable key](../howto/human_in_the_loop.md#agents-with-the-same-name). The state carries `max_turns` so `ResumeRun` continues under the original budget. Resumed `NewItems` carry their replayed input form (`Kind` and `Display()` survive, `Raw` is nil) |
-| Input guardrail timing | parallel with the **whole first turn** (model call + tool execution); a tripwire cancels the in-flight model task (not billed, no `on_llm_end`) | Overlapped with the model call only — tools never start before guardrails pass, and a tripwire cancels the in-flight call; its usage is not recorded, though the provider may already have spent tokens. Both entry points behave identically; `Blocking: true` gates instead of racing |
-| Streamed text items | `message_output_created` fires once per completed message | a `*RunItemStreamEvent` whose item is an `ItemMessage` fires once per completed message (use raw delta events for token-level UI) |
-| Session backends | SQLite / SQLAlchemy / Redis / encrypted / OpenAI Conversations / compaction | `session.NewInMemorySession()` in core; `sessions` package adds SQLite/PostgreSQL via bun; `openai.ConversationsSession` (server-side via the Conversations API); no `responses.compact` decorator — compaction is run-level and append-only ([Sessions](../howto/sessions.md#run-level-compaction)); implement `session.Storage` for anything else |
-| Tracing backend | OpenAI traces dashboard by default | generic tracer → processor → exporter pipeline (`ConsoleExporter`, `CollectingExporter`, or any `FuncExporter` — no HTTP exporter, [tracing](../howto/tracing.md#pipeline)); **not** the OpenAI dashboard wire format. Traces export at start, spans at finish |
-| Sensitive trace data | `RunConfig.trace_include_sensitive_data` (env `OPENAI_AGENTS_TRACE_INCLUDE_SENSITIVE_DATA`) gates span content | `RunOptions.Observe.IncludeSensitiveData *bool`, nil = include, opting out is `new(false)`; **no env var** ([spec §2.14](../reference/spec.md#214-the-sdk-reads-no-environment-variable)). Gates the generation span's request/response keys and the function span's `input`/`output` ([tracing](../howto/tracing.md#sensitive-data)) |
-| Compaction tracing | not traced | Go-only: the runner wraps `RunCompaction` in a `"compaction"` span, opened lazily via `CompactionArgs.StartSpan` so no-op passes emit nothing; sessions annotate before/after item counts |
-| Compaction failure | raises, failing the run | best-effort: the run's items are already saved and the final output produced, so the error is recorded on the compaction span and the run still succeeds |
-| MCP tool errors | an `isError` result's content passes to the model **verbatim** (never aborts); transport errors go through `failure_error_function` | same: an `isError` result's content passes through verbatim, transport errors are fed back via the tool's error function; a tool's input schema is sent as the server gave it, never strict-normalized (Python's `convert_schemas_to_strict` has no counterpart). Duplicate tool names across servers/local tools are a `UserError` on both sides |
-| Server-side conversation state | `previous_response_id` / `conversation_id` parameters | `RunOptions.Conversation.UsePreviousResponseID` / `ConversationID` — deltas only, neither combines with a local Session ([Sessions](../howto/sessions.md#openai-conversations-server-side)) |
-| Default model & implicit settings | agent with no model → `gpt-5.4-mini` (env `OPENAI_DEFAULT_MODEL`); GPT-5 family models get implicit `reasoning.effort` + `verbosity="low"`; a stored-prompt request omits `model` / a named `tool_choice` so the prompt's pinned model applies | **not ported (intentional).** No built-in default model and no implicit settings: name a model per agent (`Agent.Model`) or via `provider.WithDefaultModel(...)`, else `Model` returns a `*UserError`, and set `Agent.ModelSettings` explicitly ([scope §3](scope.md#3-capabilities-deliberately-not-provided)) |
-| Stored prompts | `Agent(prompt=Prompt(id, version, variables))` / `DynamicPromptFunction` | Declined: OpenAI retires reusable prompts on 2026-11-30; put the text in `Instructions` ([decisions §5.3](decisions.md#53-instructions-is-a-func-type)) |
-| Usage of nested `as_tool` runs | accumulated into the parent run's usage (the nested run shares the parent's context wrapper) | same: a completed nested run's usage is folded into the parent run's `Usage`; nested spans also join the parent trace |
-| Final-turn session save vs output guardrails | blocking runs save the final turn **before** output guardrails (a tripped run's session keeps the flagged message); streaming saves after | always after the guardrails pass (= Python's streaming order): a tripped final output is never persisted. `on_agent_end` hooks fire before output guardrails on both sides |
-| Session content while paused for approval | the pending `function_call` items are persisted at the interruption (dangling calls are scrubbed on later reads) | deliberately held back (`safePersistBoundary`): the stored conversation never contains a call without its output; pending calls persist with their outputs after `ResumeRun` |
-| Non-string tool outputs | stringified with Python `str()` (`{'a': 1}`, `True`, `None`) | JSON-encoded (`{"a":1}`, `true`, `""`) — Go has no `repr` equivalent, and JSON is the less ambiguous model-visible form |
-| `RunItem` discriminator strings | `message_output_item`, `tool_call_item`, … (`_item` suffix) | `RunItem.Kind` is `message_output`, `tool_call`, … (`agents.ItemMessage`, `ItemToolCall`, …) — Go names, stable within Go↔Go `RunState` round-trips |
-| Streamed per-item event timing | `tool_called` / `reasoning_item_created` are emitted mid-stream as each `output_item.done` raw event arrives; message/tool-output events after tool execution | all model-output item events are emitted in one batch after the model response completes (before tool execution), side-effect events after |
-| Pending approvals in results | `ToolApprovalItem` is a `RunItem` and appears in `new_items` at an interruption | approvals surface only in `RunResult.Interruptions`; `NewItems` holds just the model/tool items |
-| `RunState` extras | serializes the run-context user data and trace state (a resume re-attaches the same trace) | carries neither: resume takes user data from `RunOptions` and starts a fresh trace (`"<workflow> (resumed)"`) |
-| MCP call cancellation | typed `MCPToolCancellationError` | plain `context.Context` cancellation (`ctx.Err()`) |
-| Session UI metadata | tool-call items may carry `_agents_tool_title`/`_agents_tool_description` keys (stripped before model calls) | sessions store pure API items; SDK-only metadata lives on `RunItem.Extra` (an `ItemToolCallOutput` item, fed by `ToolResult.Details`), never persisted |
-| Trace span granularity | one span per guardrail (named after it, with a `triggered` flag), `mcp_tools` spans per list call, `mcp_data` on function spans | one aggregate span per guardrail stage (`guardrail:input` / `output` / `tool_input` / `tool_output`), `mcp.list_tools` / `mcp.call_tool` spans of their own, no `mcp_data` ([tracing](../howto/tracing.md#what-gets-recorded)) |
-| Generation span usage keys | per-call usage includes cached and cache-write input-token breakdowns | same: `cached_tokens`, `cache_write_tokens` and `reasoning_tokens` beside the totals, recorded only when the provider reports them ([spec §2.11e](../reference/spec.md#211e-span-coverage)) |
-| Prompt cache key | may auto-generate a `prompt_cache_key` (sniffing the endpoint) and carry it across a resumed run | typed `ModelSettings.PromptCacheKey` field only — the runner never auto-generates one, sniffs the endpoint, or persists it in `RunState` ("Option A"); set it explicitly or via `ExtraBody["prompt_cache_key"]` |
-| Stored-prompt variables | prompt variable values may be text or content (image/file) inputs | only string (text) values are supported; a non-string variable is rejected with a `*UserError` rather than silently stringified |
-| Turn input on the run context | `turn_input` attribute | not provided; `ModelOptions.InputFilter` sees exactly what each call sends |
-| Reasoning-item id omit | `reasoning_item_id_policy="omit"` drops the `id` key entirely | `ReasoningItemIDOmit` blanks the reasoning id to `""` (openai-go always marshals the `id` key) rather than dropping it — only the stale value is removed |
-| MCP client-side validation & naming | `_validate_required_parameters` raises; server-name prefix dedup runs through a shared cross-server manager | a missing required argument is a `*UserError` but, because MCP tools carry `DefaultToolErrorFunction`, it is fed back to the model rather than aborting; collisions across servers are avoided with an explicit `ToolNamePrefix` per server (no auto-renaming manager) |
-| Guardrail default name | an unnamed guardrail falls back to the guardrail function's `__name__` | fixed labels `"input_guardrail"` / `"output_guardrail"` — Go has no function-name reflection |
-| Unknown-tool model message | feeds `Tool 'X' not found.` back to the model | **same** — the model-visible text matches upstream verbatim (converged; no longer a wording divergence) |
-| `RunState` schema version | its own state versioning | `agents.RunStateSchemaVersion`; decoding accepts a version window rather than strict equality ([spec §2.1](../reference/spec.md#21-the-run-loop), [decisions §5.18](decisions.md#518-a-runstate-decodes-across-a-version-window-and-the-window-is-earned)) |
-| Guardrail results across resume | `RunState` serializes input/output/tool guardrail results and re-seeds them on resume | same intent — carried on `RunState` and rehydrated so a resumed `RunResult` still reports them — but serialized **lossily**: the guardrail's live `Run` func does not round-trip, so a decoded result carries a name-only stub guardrail plus the output payload (`OutputInfo` via a JSON round-trip) |
+These are the differences most likely to affect a port from Python v0.18.2.
+
+### Models and input
+
+| In Python | In Go |
+|---|---|
+| Default model and family-specific settings | Set `Agent.Model` or `provider.WithDefaultModel` and choose `ModelSettings` explicitly. A missing model returns `*UserError`. |
+| Stored prompts and `DynamicPromptFunction` | Use `StaticInstructions` or render variables in an [instructions function](../howto/agents.md#dynamic-instructions). |
+| `previous_response_id` or `conversation_id` | Use `RunOptions.Conversation.UsePreviousResponseID` or `ConversationID`. Send deltas only. Neither combines with a [local session](../howto/sessions.md#openai-conversations-server-side). |
+| Automatic prompt cache keys | Set `ModelSettings.PromptCacheKey` explicitly and supply it again on resume. |
+| `turn_input` | Inspect the outgoing request in `ModelOptions.InputFilter`. |
+| `reasoning_item_id_policy="omit"` | `agents.ReasoningItemIDOmit` strips the ID from the request copy of typed reasoning items. The stored item keeps it. |
+| `ModelRefusalError` | Recover from `*ModelRefusalError` with `RunOptions.Exec.ErrorHandlers.ModelRefusal`. |
+
+### Tools and guardrails
+
+| In Python | In Go |
+|---|---|
+| `tool_use_behavior` | Return `ToolResult{Terminate: true}` to stop when the whole batch agrees. For a custom stop condition use `RunOptions.Exec.ShouldStopAfterTurn`. The turn determines the [final output](../reference/spec.md#23-deciding-the-final-output). |
+| `failure_error_function`, `timeout_seconds` and `timeout_behavior` | The runner enforces [`Tool.Timeout`](../howto/tools.md#timeouts). Errors, `*ToolTimeoutError` and recovered tool panics go to `FailureErrorFunction`. The default reports them to the model. Set it to nil for fatal errors. |
+| Unknown tools report an error to the model | The run fails by default. Set `ExecOptions.ToolNotFoundBehavior` to `agents.ToolNotFoundReturnToModel` for Python behavior. |
+| `str()` on non-string outputs | Structured values use JSON. A nil result produces an empty string. |
+| `as_tool` parameters, input builder and streaming callbacks | Agent tools accept `{input: string}`. Use `AgentToolConfig` for tool behavior and `ModifyRunOptions` for the nested run. Its messages appear as tool progress. Usage and spans join the parent. |
+| Separate handoff input lists | Filter one `InputHistory`. `NestHandoffHistory` folds and flattens it. The session keeps the original history. |
+| Input checks can overlap the whole first turn | Checks overlap only the model call. A trip cancels it and omits its usage, even if the provider spent tokens. `Blocking: true` runs checks first. |
+| Guardrail function names | Unnamed checks use `"guardrail"`. Read `GuardrailTripwireError.Stage()` for the stage. A guardrail panic aborts the run. |
+| Blocking runs save before output checks | Both Go entry points run `OnEnd` before checks and exclude rejected final messages. See [earlier saves and tool results](../reference/spec.md#25-session-persistence-boundaries). |
+
+### Approvals, sessions and streaming
+
+| In Python | In Go |
+|---|---|
+| Only gated calls pause | The batch waits for all approvals. Completed siblings survive a [nested interruption](../reference/spec.md#22-ordering-within-a-turn). Pending calls enter history with their outputs on resume. |
+| `ToolApprovalItem` in `new_items` | Read `RunResult.Interruptions`. `NewItems` contains the [item log](../reference/spec.md#21b-items). |
+| Serialized run state includes user data and trace state | Go state is Go-only. Restore agents by name or [stable key](../howto/human_in_the_loop.md#agents-with-the-same-name). Pass `RunOptions.Context` again. Use `RunState.Extra` for app JSON. A traced top-level resume starts a new trace. |
+| Python state schema | [Go's version window](../reference/spec.md#resuming-a-paused-run) preserves the turn budget. Replayed items retain `Kind` and `Display()` with nil `Raw`. Guardrail results keep identifiers, decisions and JSON-compatible `OutputInfo`, excluding callbacks and inspected values. |
+| SQLite, SQLAlchemy, Redis, encrypted and Conversations sessions | Choose [in-memory, SQLite, PostgreSQL or OpenAI Conversations](../howto/sessions.md#choosing-an-implementation). Implement `session.Storage` for other backends. |
+| Compaction failure aborts a run | [Run-level compaction](../howto/sessions.md#run-level-compaction) is append-only. An ordinary failed pass records a diagnostic and keeps context. A failed recovery leaves the [overflow error](../reference/spec.md#25g-context-overflow). |
+| Item events can arrive mid-response | Use raw deltas for streaming text. Model items arrive together before tools run, one `ItemMessage` per completed message. Side effects follow. `RunItem.Kind` omits Python's `_item` suffix. |
+| Tool UI metadata on items | `ToolResult.Details` becomes `RunItem.Extra`. It survives in session `Display` and serialized state, separate from [model input](../reference/spec.md#27b-tool-results). |
+
+### MCP and tracing
+
+| In Python | In Go |
+|---|---|
+| Server naming and strict schema conversion | Set `ToolNamePrefix` per server. Duplicate names fail. The bridge passes through each server's schema. |
+| MCP validation, cancellation and `isError` | The default tool error handler reports missing arguments and transport errors to the model. `isError` content passes through unchanged. Cancellation uses `ctx.Err()`. |
+| OpenAI trace dashboard by default | Configure a [tracer and exporter](../howto/tracing.md#pipeline). Traces export at start and spans at finish. The SDK has no built-in dashboard exporter. |
+| `trace_include_sensitive_data` and its environment variable | With tracing enabled, content is included by default. Set `RunOptions.Observe.IncludeSensitiveData` to `new(false)` to [omit payloads](../howto/tracing.md#sensitive-data). |
+| Per-guardrail spans and MCP data on functions | Go groups guardrails by stage. MCP calls, tool listing and compaction have [dedicated spans](../howto/tracing.md#what-gets-recorded). Generation spans include cache and reasoning counts when reported. |
 
 ## In Python, not here
 
-Two kinds of entry are mixed below: **deliberate non-goals** (recorded in
-[scope §1.2 / §3](scope.md) — they will not appear) and **things nobody has
-needed yet** (open to contribution). Each entry says which it is.
-
-- *(non-goal)* **Hosted OpenAI tools**: web search, file search, code interpreter, computer use, image generation, `local_shell`, `apply_patch` — deliberately not modeled; tools are provider-agnostic function tools, and a non-standard `tool_choice` is sent as a function name. (For file editing, Go provides `apply_patch` as a **sandbox-backed** function tool — Codex-style patches applied through the `Sandbox` abstraction, not the hosted OpenAI `apply_patch`; [tools](../howto/tools.md))
-- *(non-goal)* **LiteLLM adapter** — but native multi-provider routing, retry and fallback are supported via `Model` decorators ([models](../howto/models.md#retries-fallback-and-multiple-providers))
-- *(not yet)* **Redis / encrypted / SQLAlchemy session backends** — only SQLite & PostgreSQL are provided (`sessions` package); implement `session.Storage` for others. (`OpenAIConversationsSession` **is** ported, as `openai.ConversationsSession`; `OpenAIResponsesCompactionSession` is not — compaction is run-level and append-only.)
-- *(non-goal)* **Realtime and voice agents**
-- *(non-goal)* **REPL utility (`run_demo_loop`) and visualization (Graphviz)**
-- *(not yet)* **Responses-over-WebSocket transport** (`OpenAIResponsesWSModel`, `use_responses_websocket`) and the `Model.close()` / `ModelProvider.aclose()` / run-scoped `Model._cleanup_on_run_end` (v0.18) lifecycle hooks — HTTP only; a custom Go `Model` manages its own connections
-- *(non-goal)* **Hosted multi-agent beta** (`OpenAIHostedMultiAgentModel`, v0.18.2 experimental) — server-side subagent orchestration over the Responses WebSocket; falls under both the no-hosted-tools and HTTP-only decisions above
-- *(non-goal)* **`agent.as_tool` extras** — `previous_response_id`, `on_stream`, a custom `parameters` type and `input_builder` / `include_input_schema` are not provided: an agent tool takes `{input: string}`, and a streamed parent sees the nested agent's messages as tool progress ([decisions §5.110](decisions.md)). The rest of the surface is on `AgentToolConfig` (`IsEnabled`, `NeedsApproval`/`Func`, `FailureErrorFunction`, `CustomOutputExtractor`); run-level options Python spreads across as_tool parameters (`max_turns`, `session`, `conversation_id`, `run_config`) all go through the one `ModifyRunOptions` channel
-- *(not yet)* **MCP-level `custom_data_extractor`** — Python's MCP servers accept their own custom-data extractors with access to the raw `CallToolResult`; Go's MCP bridge reports `IsError` but does not yet let a caller project the raw result into `ToolResult.Details`
-- *(non-goal)* **`ModelSettings.extra_args`** — the free-form request-passthrough dict is intentionally not ported: `ExtraBody` (with `ExtraHeaders` / `ExtraQuery`) already covers forwarding arbitrary fields to the provider request
+- For hosted tools, hosted multi-agent execution, Realtime, voice, the REPL
+  and graph visualization, see [scope](scope.md). Go offers
+  [sandbox-backed file editing](../howto/sandbox.md).
+- Replace LiteLLM routing with [model decorators](../howto/models.md#retries-fallback-and-multiple-providers).
+  Replace `extra_args` with `ExtraBody`, `ExtraHeaders` and `ExtraQuery`.
+  The built-in adapters use HTTP. Custom models own their connections.
+- The MCP bridge has no `custom_data_extractor` for raw `CallToolResult`.
+  Function tools can return `ToolResult.Details`.
 
 ## Beyond the Python SDK
 
-- **Hooks can veto**: any hook returning an error aborts the run (Python hooks are observe-only)
-- **Session branching** (`Session.Branch`) on any `Storage` backend: regenerate or go back within one session, the abandoned attempt kept; Python's closest is `AdvancedSQLiteSession`'s backend-bound branches ([Sessions](../howto/sessions.md#branching))
-- **Run-level compaction** (`RunOptions.Compaction` + `agents/compaction`): provider-agnostic, grouped, triggered at three points, append-only ([Sessions](../howto/sessions.md#run-level-compaction))
-- **Provider-level decorators**: `NewRetryProvider` / `NewFallbackProvider` wrap a `ModelProvider` so every model it produces retries or falls back ([Models](../howto/models.md#retries-fallback-and-multiple-providers))
-- **Stream-only backend adaptation**: `NewStreamOnlyModel` / `NewStreamOnlyProvider` serve blocking calls via an internal stream ([Models](../howto/models.md#retries-fallback-and-multiple-providers))
-- **`NewDynamicOutputSchema`**: an `OutputSchema` from a runtime JSON Schema map, beside the compile-time `OutputType[T]()` ([Agents](../howto/agents.md#structured-output-types))
-- **`WrapInstructions`**: a prefix and/or suffix applied at resolution time, so per-run inner instructions still compose ([Agents](../howto/agents.md#dynamic-instructions))
-- **Run middleware** (`agents/middleware`): `Loop`, `Approval`, `Plan` ([Running agents](../howto/running_agents.md#middleware))
-- **`RetryPolicy` JSON round-trip**: millisecond-based `base_delay_ms` / `max_delay_ms` / `attempt_timeout_ms` / `idle_timeout_ms` fields, directly loadable from a configuration store
-- **`NewRawTool`**: a `Tool` from a runtime JSON Schema and a raw-JSON callback, returning an error rather than the construction panic `NewTool` reserves for type bugs ([Tools](../howto/tools.md#hand-built-tools))
-- **Enum parse helpers**: `ParseToolNotFoundBehavior(string)` / `ToolNotFoundBehavior.String()` between configuration strings and SDK enum types
+| Goal | Go API |
+|---|---|
+| Abort a run from a hook | Return an error. |
+| Keep alternate histories | [`Session.Branch`](../howto/sessions.md#branching) on a store that retains branches |
+| Wrap a provider | `NewRetryProvider`, `NewFallbackProvider` or `NewStreamOnlyProvider`. `NewStreamOnlyModel` adapts a single model. |
+| Store retry settings as JSON | `RetryPolicy` uses `base_delay_ms`, `max_delay_ms`, `attempt_timeout_ms` and `idle_timeout_ms`. |
+| Use runtime JSON schemas | [`NewRawTool`](../howto/tools.md#hand-built-tools) and [`NewDynamicOutputSchema`](../howto/agents.md#structured-output-types) |
+| Compose instructions or wrap a run | [`WrapInstructions`](../howto/agents.md#dynamic-instructions) and [middleware](../howto/running_agents.md#middleware) (`Loop`, `Approval`, `Plan`) |
+| Convert configured tool behavior | `ParseToolNotFoundBehavior` and `ToolNotFoundBehavior.String` |

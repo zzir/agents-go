@@ -35,20 +35,19 @@ index, permissions and upgrade behavior.
 [Connect Slack](../../docs/howto/workbench-im-slack.md) for DM and channel
 threads, peer relays and scheduled reports. Review [background grants](../../docs/howto/workbench-im-slack.md#allow-background-work)
 and [session tools](../../docs/howto/workbench-im-slack.md#let-an-agent-manage-local-sessions)
-before delegating work. Use a fresh database for this schema. Preserve a
-backup of any existing database before upgrading.
+before delegating work. See [Upgrades and rollback](../../docs/howto/workbench-deploy.md#upgrades-and-rollback)
+for database compatibility and backup steps.
 
 ## In this directory
 
-- **The wire surface.** What the API and the WebSocket mean is
-  [`docs/reference/protocol.md`](../../docs/reference/protocol.md), the two
-  WebSocket changes still open its last section; the live definition is
-  [`internal/protocol/messages.go`](internal/protocol/messages.go), mirrored
-  in [`src/lib/protocol.ts`](internal/web/frontend/src/lib/protocol.ts).
-- **Generated API surface.** A handler annotation change is three commands:
-  `make openapi` here (writes `internal/docs/swagger.yaml`), `npm run gen:api`
-  in `internal/web/frontend` (writes `src/lib/apiTypes.gen.ts`), then commit
-  both. CI fails when either is stale, and lints the frontend. A settings
-  registry change is one more: `make settings-doc` rewrites the runtime
-  settings table of [`docs/reference/configuration.md`](../../docs/reference/configuration.md),
-  and the settings tests fail while it is stale.
+- **WebSocket.** Keep [Go messages](internal/protocol/messages.go),
+  [TypeScript messages](internal/web/frontend/src/lib/protocol.ts) and
+  [protocol semantics](../../docs/reference/protocol.md#websocket-protocol)
+  in sync by hand. See [open changes](../../docs/reference/protocol.md#open-changes)
+  for proposed events.
+- **REST.** After changing handler annotations or API models, run
+  `make openapi` here, then `npm run gen:api` in `internal/web/frontend`.
+  Commit both `internal/docs/swagger.yaml` and
+  `internal/web/frontend/src/lib/apiTypes.gen.ts`. CI checks both files.
+- **Settings.** After changing the registry, run `make settings-doc` here
+  to update the [runtime settings table](../../docs/reference/configuration.md#runtime-settings).

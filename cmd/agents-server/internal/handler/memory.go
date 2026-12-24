@@ -70,7 +70,7 @@ type MemoryPage struct {
 type memoryReq struct {
 	// ScopeKind is global, user, agent, chat or session.
 	ScopeKind string `json:"scope_kind"`
-	// ScopeID names the agent or session. Omit it for global or the caller's own memory.
+	// ScopeID identifies the agent, Slack place or session. Omit it for global or personal memory.
 	ScopeID string `json:"scope_id"`
 	// Key is a relative path of at most 200 characters.
 	Key      string `json:"key"`
@@ -178,7 +178,7 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 //	@Tags		memories
 //	@Produce	json
 //	@Param		scope_kind	query		string	true	"global, user, agent, chat or session"
-//	@Param		scope_id	query		string	false	"Agent or session ID, or the caller's user ID"
+//	@Param		scope_id	query		string	false	"Agent ID, Slack place ID, session ID or the caller's user ID"
 //	@Param		limit		query		int		false	"Page size, 1 to 200 (default 100)"
 //	@Param		after		query		string	false	"Next cursor from the preceding page"
 //	@Success	200			{object}	MemoryPage

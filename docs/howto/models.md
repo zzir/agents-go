@@ -186,7 +186,7 @@ A family of provider-agnostic decorators composes for resilience, multi-backend 
 ```go
 policy := agents.RetryPolicy{
     MaxAttempts:    3,                     // total tries; 1 disables retry
-    RetryIf:        openai.RetryableError, // retry 429/5xx/network, not 4xx or cancel
+    RetryIf:        openai.RetryableError, // e.g. 408, 409, 429, 5xx and network errors
     RetryAfter:     openai.RetryAfter,     // honor a Retry-After header when present
     AttemptTimeout: 60 * time.Second,      // one attempt, until a stream's first output
     IdleTimeout:    30 * time.Second,      // silence between a stream's events
@@ -194,9 +194,20 @@ policy := agents.RetryPolicy{
 model := agents.NewRetryModel(primary, policy)
 ```
 
-Without `RetryIf`, the default (`agents.DefaultRetryIf`) retries every error except context cancellation and deadline expiry (`context.Canceled`, `context.DeadlineExceeded`); `openai.RetryableError` adds OpenAI-aware status-code classification. `openai.RetryAfter` understands both `Retry-After-Ms` (milliseconds, checked first — what OpenAI actually sends on short rate limits) and `Retry-After` (seconds or HTTP-date); a server-suggested delay longer than the policy's `MaxDelay` ends the retries with that attempt's error rather than being clamped to the cap.
+`RetryIf` defaults to `agents.DefaultRetryIf`. Use `openai.RetryableError`
+for [HTTP and network error classification](../reference/spec.md#model-retries).
+`openai.RetryAfter` checks `Retry-After-Ms` first, then `Retry-After` in
+seconds or HTTP-date format.
 
-The two timeouts are the retry layer's own clocks, apart from the caller's `ctx`: an attempt they end is retried whatever `RetryIf` says, and when the attempts run out the error wraps `agents.ErrAttemptTimeout` or `agents.ErrIdleTimeout` — not `context.DeadlineExceeded`, which stays the caller's. A request that chains server-side state (`UsePreviousResponseID`, `ConversationID`) is retried only when the server answered it or the dial failed; a timeout or a connection severed after the send fails the run rather than risk landing the turn twice ([spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)).
+An attempt or idle timeout bypasses `RetryIf`. The resulting error wraps
+`agents.ErrAttemptTimeout` or `agents.ErrIdleTimeout`. The caller's context
+still limits the whole run.
+
+**Server-side state.** `NewRetryModel` avoids replay after an ambiguous
+network failure or timeout if the request contains a previous response ID
+or conversation ID. Setting `UsePreviousResponseID` alone leaves the first
+request eligible for retries. A separate fallback chain can still switch
+backends, so use it only when replay on another backend is safe.
 
 > **One layer of retry.** `openai.NewProvider` and
 > `openai.NewChatCompletionsProvider` set `WithMaxRetries(0)`. Both work
@@ -213,7 +224,9 @@ model := agents.NewFallbackModel(
 agent := &agents.Agent{Name: "assistant", ModelImpl: model}
 ```
 
-By default every error except context cancellation advances the chain. That is wasteful for deterministic failures (an invalid schema fails identically on every backend), so `WithShouldFallback` narrows the classification:
+Fallback uses `agents.DefaultRetryIf` by default, so cancellation and deadline
+expiry stop the chain. Use `WithShouldFallback` to skip deterministic failures
+such as an invalid schema.
 
 ```go
 model := agents.NewFallbackModel(primary, backup).
@@ -238,7 +251,7 @@ res, err := agents.RunSync(ctx, agent, input, agents.RunOptions{
 })
 ```
 
-> **Streaming caveat:** retry and fallback can only switch backends *before the first output event* — a stream that dies early is replaced like a failed blocking call, but once tokens have streamed a later error passes through unchanged ([decisions §5.16](../explanation/decisions.md#516-a-severed-stream-retries-only-before-output-with-the-preamble-held-back)).
+> **Streaming caveat:** retry and fallback can only switch backends *before the first output event* — a stream that dies early is replaced like a failed blocking call, but once tokens have streamed a later error passes through unchanged ([decisions §5.16](../explanation/decisions.md#516-stream-retries-stop-at-visible-output)).
 
 **Stream-only backends** — `agents.NewStreamOnlyModel(inner)` / `agents.NewStreamOnlyProvider(inner)` adapt a backend that rejects non-streaming requests (the ChatGPT Codex backend answers a non-streaming POST with 400): `Respond` runs the request as an internal stream and assembles the final `ModelResponse` from the terminal event; `StreamResponse` passes through. Compose it innermost, directly on the backend it adapts — decorators above it then see blocking-call failures as ordinary `Respond` errors:
 

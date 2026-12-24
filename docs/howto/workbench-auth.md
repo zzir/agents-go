@@ -33,7 +33,7 @@ document. What a schema cannot say about them:
 - A credential the database cannot resolve (an outage) answers `503
   unavailable`, never `401`: the token stays valid, the per-IP guess budget is
   not charged, and open WebSockets stay up
-  ([invariant 71](../explanation/workbench-invariants.md)).
+  ([invariant 71](../explanation/workbench-invariants.md#credentials-and-connections)).
 
 ### OAuth mode
 
@@ -60,7 +60,7 @@ per configured provider.
   The address is the whole check whichever provider signed the person in: a
   GitHub account is admitted by its primary verified address, never by
   organization or handle
-  ([decisions §5.64](../explanation/decisions.md#564-login-admission-is-by-verified-email-whatever-the-provider)).
+  ([decisions §5.64](../explanation/decisions.md#564-oauth-sign-in-requires-a-verified-email)).
 - **Who is the admin is decided one of two ways.** `--bootstrap-admin <email>`
   names them: implicitly admitted, admin on every login (the recovery hatch),
   and with it set nobody else becomes admin by signing in. Without it, the
@@ -75,11 +75,10 @@ per configured provider.
   profile's public email is not consulted, and an unverified primary is
   refused rather than replaced by a verified secondary. A GitHub account
   without a display name is named by its login.
-- **The provider's picture URL rides `/auth/me` as `avatar_url`** and the
-  browser loads it; the CSP's `img-src` admits each configured provider's
-  picture hosts (Google: `https://*.googleusercontent.com`, GitHub:
-  `https://avatars.githubusercontent.com`) and nothing else.
-  No picture shows initials.
+- **Profile pictures.** The browser loads `avatar_url` from `/auth/me` or
+  shows initials when the URL is missing. The CSP includes the picture
+  hosts of configured providers (`https://*.googleusercontent.com` for
+  Google and `https://avatars.githubusercontent.com` for GitHub).
 - **A login belongs to the browser that started it.** `start` sets one
   HttpOnly cookie (`__Host-agents_oauth` on https, `SameSite=Lax`, ten
   minutes) holding a nonce the pending login remembers; the callback must
@@ -148,72 +147,53 @@ data in the browser. This also clears sign-in and browser preferences.
 
 ### Ownership and roles
 
-Roles are `admin` and `member`; the first OAuth account and
-`--bootstrap-admin` sign in as admin, and in token mode the one local account
-is an admin that owns everything, so every check passes. Who may do what to
-which row — the scoped-configuration write matrix, session ownership, the
-host-configuration plane and an admin's manage-never-read reach — is
-[the wire surface's Authorization section](../reference/protocol.md#authorization),
-enforced at `handler/authz.go` ([invariant 42](../explanation/workbench-invariants.md)).
+Token mode signs everyone in as the local admin. In [OAuth mode](#oauth-mode),
+`--bootstrap-admin` designates the admin. Without it, the first account
+created becomes admin. See [Authorization](../reference/protocol.md#authorization)
+for what admins and members can read and change.
 
-The operator's side of it — one team, one trust boundary, a shared sandbox
-being a shared shell — is [deploying: trust boundary](workbench-deploy.md#trust-boundary).
+Review the [deployment trust boundary](workbench-deploy.md#trust-boundary)
+before sharing infrastructure with a team.
 In Settings, admins can filter Agents, Providers, MCP servers and Skills by
 owner. Each list opens on **Show: Mine**. Select **All** in that menu to
 include other members' rows. Team controls are under **Administration**. See
-[invariant 61](../explanation/workbench-invariants.md) and
+[invariant 61](../explanation/workbench-invariants.md#forms-and-navigation) and
 [the tutorial](../tutorial/workbench.md#the-rest-of-the-hub).
 
-**Switching auth modes keeps the data and changes who can reach it.** Every
-session made in token mode belongs to the local account, which OAuth mode
-leaves dormant; every session made in OAuth mode belongs to the person who
-made it, whom token mode cannot sign in as. After a switch the old sessions
-are therefore visible only in the admin's `GET /sessions?all=true` listing —
-the Settings hub's Sessions panel — where they can be reassigned
-(`PUT /sessions/:id/owner`) or deleted.
+**Switching auth modes preserves ownership.** Sessions from the other mode
+stay with accounts that can no longer sign in. Admins can find ordinary
+sessions in the Sessions panel (`GET /sessions?all=true`) and transfer them
+with `PUT /sessions/:id/owner` after all runs and tasks stop. If a workspace
+is bound, the new owner must own it. Slack sessions cannot change owners.
 
 ### Audit log
 
-`audit_events` answers "who did what, to what, when". Two shapes of line:
+Admins can read **Audit logs** in Settings or call `GET /auth/audit`.
+Pass the last event ID as `?before=<id>` for the next page. Set
+`--audit-retention-days` at startup to limit retention. The default of 0
+keeps events indefinitely ([invariant 54](../explanation/workbench-invariants.md#startup-and-configuration)).
 
-- **A request.** Every successful mutating API request (`POST`/`PUT`/`PATCH`/
-  `DELETE` under `/api/v1` answering below 300) leaves `METHOD /route/pattern`
-  as the action, the caller from the credential, and as the resource the
-  path parameter or — for a create, which has none — the id of what was
-  created. A handler annotates a short detail where the route alone cannot
-  say what happened: `role=member disabled=true`, `scope=global` on a
-  publish, `owner=<id>` on a transfer (`owner=<id> scope=global` on a skill
-  group's flip), `tokens=N` on a revoke, `created=N updated=N unchanged=N
-  skipped=N` on a skill import, and on an approval the verdict, the scope and
-  the tool (`approve scope=all tool=exec_command` is the one to notice).
-  Never a request body, never a secret. Failures and reads leave nothing. The line is written on its own
-  goroutine after the response. `POST /auth/login` and `POST /auth/exchange`
-  are requests like any other — no credential precedes them, so the handler
-  names the account that signed in as the actor (`SetAuditActor`).
-- **An act that is not a request**, named by what it is:
+The server records successful `POST`, `PUT`, `PATCH` and `DELETE` requests
+under `/api/v1` as `METHOD /route/pattern` in `audit_events`. Each row
+identifies the actor and client IP. Login and code exchange name the
+account that signed in. The resource is usually the first path parameter
+or the ID created by the request. Details can include an approval verdict,
+scope and tool. Request bodies and secrets stay out of the log.
 
-  | Action          | Who is the actor                        | Resource          | Detail                          |
-  |-----------------|-----------------------------------------|-------------------|---------------------------------|
-  | `ws.run.create` | the connection's user                   | session id        |                                 |
-  | `ws.approval`   | the connection's user                   | tool call id      | verdict, scope, tool            |
-  | `terminal.open` | the connection's user                   | sandbox id        | `workspace <id> (owner <id>)`   |
-  | `workflow.save` | the session's owner (who approved it)   | workflow id       | `tool=save_workflow created`    |
-  | `trigger.fire`  | the owner of the session it fired into  | trigger id        | `source=cron\|webhook started=` |
+The following actions have their own records, including two workspace
+reads. Manual trigger starts use the ordinary API request record.
 
-  A person's manual fire (`POST /triggers/:id/fire`) is the request's line;
-  the clock's and a webhook's have no request, so the scheduler writes
-  theirs. A `save_workflow` is the one configuration write that happens
-  through a tool, so the tool writes it — the approval line alone would read
-  like any other `exec_command`.
+| Action | Actor | Resource | Detail |
+|---|---|---|---|
+| `ws.run.create` | Connection user | Session ID | — |
+| `ws.approval` | Connection user | Tool call ID | Verdict, scope and tool |
+| `terminal.open` | Connection user | Workspace ID | Workspace name and owner ID |
+| `workspace.host`, `workspace.export` | Requesting user | Workspace ID | Workspace name |
+| `workflow.save` | Session owner | Workflow ID | Whether `save_workflow` created or updated it |
+| `trigger.fire` | Session owner | Trigger ID | Source and started run or task ID |
+| `trigger.im.fire` | Schedule owner | Schedule ID | Execution ID and initial status |
 
-Retention is the process's `--audit-retention-days` (default 0 = keep
-forever), deliberately a flag and not a setting — the log of configuration
-changes must not be shortened through the API it records
-([invariant 54](../explanation/workbench-invariants.md)). It carries each
-actor's email and client IP, so deleting the database file is what deletes
-that personal data. Admins read it at `GET /auth/audit` (`&before=<event id>`
-pages older — the id is a UUIDv7, so it orders like the time and never ties)
-and in the Settings hub's Audit logs.
+### Routes without bearer authentication
 
 Exempt from auth: the MCP OAuth redirect callback
 (`GET /api/v1/mcp-servers/oauth/callback` — the browser follows it without an
@@ -222,7 +202,7 @@ Authorization header), the OpenAPI document (`GET /api/v1/openapi.yaml`), the
 The ChatGPT login callback is deliberately absent: its redirect lands on
 `localhost`, never on this server, and the user pastes the resulting URL back
 through the authenticated `/providers/:id/chatgpt/complete` route
-([decisions §5.41](../explanation/decisions.md#541-chatgpt-login-redeems-a-pasted-callback-url-not-a-loopback-listener)).
+([decisions §5.41](../explanation/decisions.md#541-chatgpt-provider-sign-in-uses-a-pasted-callback)).
 Webhook triggers (`POST /hooks/:id`) live outside `/api/` for the same reason a
 callback does — the caller is another system, with no token — and prove
 themselves by HMAC signature instead

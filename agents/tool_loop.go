@@ -249,7 +249,7 @@ func truncatedCallResults(agent *Agent, calls []functionCall) []functionToolResu
 }
 
 // unknownCallResults answers every call naming no tool with a not-found error
-// output — see spec §2.2 step 7.
+// output — see spec §2.2 step 5.
 func unknownCallResults(agent *Agent, calls []functionCall) []functionToolResult {
 	out := make([]functionToolResult, 0, len(calls))
 	for _, call := range calls {

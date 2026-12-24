@@ -4,9 +4,12 @@
 > remove exported identifiers; a patch release never does — pin the minor.
 > Breaking renames are batched, and the
 > [release notes](https://github.com/zzir/agents-go/releases) carry every old
-> spelling beside the new ([decisions §5.8](../explanation/decisions.md#58-public-api-compatibility-begins-at-v100)).
+> spelling beside the new ([decisions §5.8](../explanation/decisions.md#58-breaking-changes-before-v1-require-a-minor-release)).
 
 ## Create a project
+
+Use Go 1.27 or later. If you already use a split SDK release, see the
+[upgrade steps](#upgrading-from-separate-sdk-modules).
 
 ```bash
 mkdir my-agent && cd my-agent
@@ -15,12 +18,129 @@ go get github.com/zzir/agents-go
 export OPENAI_API_KEY=sk-...
 ```
 
-All SDK packages share the [root module](../explanation/architecture.md#module-boundaries).
-Import the packages you need, then run `go mod tidy` once your source files
-are in place. For endpoints that serve `/chat/completions`, see
+## Create your first agent
+
+Save the following as `main.go`. The triage agent uses each tutor's
+`HandoffDescription` to choose a specialist. The provider supplies a
+default model for all three agents. Choose a model your account can use
+with the Responses API. For a `/chat/completions` endpoint, see
 [Chat Completions](../howto/models.md#chat-completions).
 
-### Upgrading from separate SDK modules
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/models/openai"
+)
+
+func main() {
+	ctx := context.Background()
+	provider := openai.NewProvider().WithDefaultModel("gpt-6-luna")
+	opts := agents.RunOptions{Model: agents.ModelOptions{Provider: provider}}
+
+	historyTutor := &agents.Agent{
+		Name:               "History Tutor",
+		HandoffDescription: "Answers historical questions.",
+		Instructions:       agents.StaticInstructions("Explain events in their historical context."),
+	}
+	mathTutor := &agents.Agent{
+		Name:               "Math Tutor",
+		HandoffDescription: "Helps with math problems.",
+		Instructions:       agents.StaticInstructions("Explain how to solve the problem."),
+	}
+	triage := &agents.Agent{
+		Name:         "Triage Agent",
+		Instructions: agents.StaticInstructions("Hand off each question to the appropriate tutor."),
+		Handoffs:     []agents.Handoff{agents.HandoffTo(historyTutor), agents.HandoffTo(mathTutor)},
+	}
+
+	res, err := agents.RunSync(ctx, triage, "What was the French Revolution?", opts)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.LastAgent.Name, res.FinalOutputString())
+}
+```
+
+## Run the agent loop
+
+```bash
+go mod tidy
+go run .
+```
+
+Look for `History Tutor` before the answer. Change the question to
+`What is 15% of 80?` and run it again. The name printed by `res.LastAgent`
+shows which agent answered after any [handoffs](../howto/handoffs.md).
+
+## Return structured output
+
+Try a typed answer from the history tutor. Replace the code from
+`res, err := agents.RunSync(...)` through the print statement inside `main`
+with the following snippet. Keep the call to `triage` so you can check which
+tutor handled the question.
+
+```go
+type answer struct {
+	Summary string   `json:"summary"`
+	Sources []string `json:"sources"`
+}
+
+historyTutor.OutputType = agents.OutputType[answer]()
+
+res, err := agents.RunSync(ctx, triage, "Who built the Colosseum?", opts)
+if err != nil {
+	log.Fatal(err)
+}
+if a, ok := agents.FinalOutputAs[answer](res); ok {
+	fmt.Println(a.Summary, a.Sources)
+} else {
+	fmt.Println(res.LastAgent.Name, res.FinalOutputString())
+}
+```
+
+See [Structured output types](../howto/agents.md#structured-output-types).
+
+## Stream the run
+
+Start again from the original `main.go`. Replace the same lines with the
+loop below. `Run` starts work when you range over the stream. Watch the
+agent change before the answer arrives.
+
+```go
+stream, _ := agents.Run(ctx, triage, "Tell me about the Roman Republic.", opts)
+for event, err := range stream {
+	if err != nil {
+		log.Fatal(err)
+	}
+	switch e := event.(type) {
+	case *agents.AgentUpdatedStreamEvent:
+		fmt.Println("Agent:", e.NewAgent.Name)
+	case *agents.RawResponsesStreamEvent:
+		if e.Data.Type == agents.EventResponseOutputTextDelta {
+			fmt.Print(e.Data.AsResponseOutputTextDelta().Delta)
+		}
+	}
+}
+fmt.Println()
+```
+
+The second return value is a [control handle](../howto/streaming.md#controlling-a-live-run)
+for steering or stopping the run.
+
+## Next steps
+
+- [Add a function tool](../howto/tools.md#function-tools) with a typed argument struct.
+- [Add a guardrail](../howto/guardrails.md#blocking-input-guardrails). Set `Blocking: true` to check input before the first model call.
+- [Pause for approval](../howto/human_in_the_loop.md) and save the paused state to resume in another process.
+- Explore [run options](../howto/running_agents.md#run-options), [results](../howto/results.md) and [runnable examples](examples.md).
+
+## Upgrading from separate SDK modules
 
 If your project uses v0.6.0 or an earlier release with separate SDK modules,
 [replace any Anthropic imports](../howto/models.md#migrating-from-anthropic-messages)
@@ -47,181 +167,3 @@ go test ./...
 The loop removes both direct and indirect requirements from your `go.mod`.
 If an old module returns, use `go mod graph` to find and upgrade the dependency
 that still requires it.
-
-## Create your first agent
-
-An agent is a plain struct: instructions, a name, and optional configuration such as tools or a structured output type.
-
-```go
-import "github.com/zzir/agents-go/agents"
-
-historyTutor := &agents.Agent{
-	Name:               "History Tutor",
-	HandoffDescription: "Specialist agent for historical questions",
-	Instructions:       agents.StaticInstructions("You provide assistance with historical queries. Explain important events and context clearly."),
-}
-```
-
-## Add a few more agents
-
-`HandoffDescription` gives the routing agent extra context for deciding where to hand off.
-
-```go
-mathTutor := &agents.Agent{
-	Name:               "Math Tutor",
-	HandoffDescription: "Specialist agent for math questions",
-	Instructions:       agents.StaticInstructions("You help with math problems. Show your reasoning step by step."),
-}
-```
-
-## Define your handoffs
-
-`Handoffs` lists the agents this agent may delegate to. The model sees each as a `transfer_to_<name>` tool.
-
-```go
-triage := &agents.Agent{
-	Name:         "Triage Agent",
-	Instructions: agents.StaticInstructions("You determine which agent to use based on the user's question."),
-	Handoffs:     []agents.Handoff{agents.HandoffTo(historyTutor), agents.HandoffTo(mathTutor)},
-}
-```
-
-## Run the agent loop
-
-```go
-import (
-	"context"
-	"fmt"
-	"log"
-
-	"github.com/zzir/agents-go/models/openai"
-)
-
-func main() {
-	provider := openai.NewProvider().WithDefaultModel("gpt-6-luna")
-
-	res, err := agents.RunSync(context.Background(), triage, "What is the French Revolution?", agents.RunOptions{
-		Model: agents.ModelOptions{Provider: provider},
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(res.FinalOutputString()) // answered by the History Tutor
-}
-```
-
-## Add a guardrail
-
-Guardrails run alongside the first model call and can stop a run before it
-wastes tokens. One guardrail declares the stages it inspects, so a single value
-can cover the input, the tool arguments and the final output.
-
-```go
-triage.Guardrails = []agents.Guardrail{{
-	Name:   "homework_only",
-	Stages: []agents.GuardrailStage{agents.StageInput},
-	Run: func(ctx context.Context, rc *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
-		// Inspect p.Input (or call a cheap classifier model here).
-		offTopic := false
-		if offTopic {
-			return agents.Trip("not a homework question"), nil
-		}
-		return agents.Allow(nil), nil
-	},
-}}
-```
-
-When a guardrail trips, `Run` returns an `*agents.GuardrailTripwireError`;
-`tw.Stage()` says which stage fired. See [Guardrails](../howto/guardrails.md) for the
-other stages and for substitution.
-
-## Add a function tool
-
-`NewTool` reflects a typed Go function into a strict JSON-schema tool. Struct tags document the parameters.
-
-```go
-type weatherArgs struct {
-	City string `json:"city" jsonschema:"the city to look up"`
-}
-
-weather := agents.NewTool("get_weather", "Look up the current weather for a city.",
-	func(ctx context.Context, tc *agents.ToolContext, args weatherArgs) (string, error) {
-		return "Sunny, 23°C in " + args.City, nil
-	})
-
-mathTutor.Tools = []*agents.Tool{weather}
-```
-
-## Return structured output
-
-Structured output is the same idea in reverse: a Go type on the agent, the
-typed value back out of the result. (From here on, `ctx` and `opts` are the
-context and the `agents.RunOptions` from the run above.)
-
-```go
-type answer struct {
-	Summary string   `json:"summary"`
-	Sources []string `json:"sources"`
-}
-
-historyTutor.OutputType = agents.OutputType[answer]()
-
-res, err := agents.RunSync(ctx, historyTutor, "Who built the Colosseum?", opts)
-if err != nil {
-	log.Fatal(err)
-}
-if a, ok := agents.FinalOutputAs[answer](res); ok {
-	fmt.Println(a.Summary, a.Sources)
-}
-```
-
-See [Structured output types](../howto/agents.md#structured-output-types).
-
-## Stream the run
-
-A run *is* an iterator: `Run` returns one plus a control handle, and abandoning
-the loop stops the run ([Streaming](../howto/streaming.md#the-run-happens-on-your-goroutine)).
-
-```go
-stream, ctrl := agents.Run(ctx, triage, "tell me about the Roman Republic", opts)
-for event, err := range stream {
-	if err != nil {
-		log.Fatal(err)
-	}
-	if e, ok := event.(*agents.RunCompletedEvent); ok {
-		fmt.Println("done:", e.Result.FinalOutputString())
-	}
-}
-```
-
-`ctrl` stops the run after the current turn or steers it mid-flight —
-[Controlling a live run](../howto/streaming.md#controlling-a-live-run); the
-event types are in [Streaming](../howto/streaming.md#event-types).
-
-## Pause for approval
-
-A tool with `NeedsApproval` set pauses the run instead of executing; the paused
-state survives a process restart.
-
-```go
-weather.NeedsApproval = true
-
-res, err := agents.RunSync(ctx, mathTutor, "What's the weather in Rome?", opts)
-for err == nil && len(res.Interruptions) > 0 {
-	for _, item := range res.Interruptions {
-		res.State.Approve(item, false) // or res.State.Reject(item, false, "no")
-	}
-	res, err = agents.ResumeRunSync(ctx, res.State, opts)
-}
-```
-
-The paused state serializes to JSON and rebuilds in another process — see
-[Human-in-the-loop](../howto/human_in_the_loop.md).
-
-## Put it all together
-
-See [examples/handoffs](../../examples/handoffs/main.go) and [examples/tools](../../examples/tools/main.go) for complete runnable programs, and:
-
-- [Running agents](../howto/running_agents.md) for the run loop, max turns and run options
-- [Results](../howto/results.md) for what comes back from a run
-- [Streaming](../howto/streaming.md) to surface events while the run executes

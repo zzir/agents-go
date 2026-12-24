@@ -1,29 +1,25 @@
 # Architecture
 
-How the pieces compose, and where you can get in between them.
-
-The other pages explain each capability on its own. This one is about the
-shape: what a run passes through, which types are the seams, and why the
-boundaries fall where they do. [spec.md](../reference/spec.md) is the authority on
-behavior — where the two disagree, spec.md is right.
+The [workbench](#the-workbenchs-architecture) builds agents from stored
+configuration and runs them through the same SDK you can embed in Go.
+The [design spec](../reference/spec.md) defines the runner's behavior.
 
 ---
 
 ## The core type is a struct
 
-`agents.Agent` is a plain struct, not an interface. It holds instructions,
-tools, handoffs, guardrails and model settings; it has no `Run` method.
-Everything happens in the **runner**, which takes an agent as data.
-
-That is what makes an agent cheap to build per request, safe to copy and
-modify, and trivial to serialize into a config. It also means there is exactly
-one run loop to reason about, rather than one per agent implementation.
+`agents.Agent` holds instructions, tools, handoffs, guardrails and model
+settings. Pass it to the runner with the input and run options.
 
 ```go
 res, err := agents.RunSync(ctx, agent, "hello", agents.RunOptions{
     Model: agents.ModelOptions{Provider: provider},
 })
 ```
+
+`Agent.Clone()` makes a shallow copy. Replace shared slices, maps and
+pointed-to values before changing them. To save configuration, store the
+data needed to rebuild the agent. Its callbacks cannot be encoded as JSON.
 
 ---
 
@@ -40,7 +36,7 @@ Run(ctx, agent, input, opts)
        ├─ budget / cancellation check │
        ├─ resolve model, instructions, tools, handoffs, output schema
        ├─ build model input ←──────── session projection (see below)
-       ├─ input guardrails (first turn, concurrent with the model call)
+       ├─ input guardrails (first turn, blocking or concurrent)
        ├─ CALL THE MODEL ←─────────── retry / fallback / routing decorators
        ├─ classify output ─────────── message · tool call · handoff ·
        │                              reasoning · unknown (kept verbatim)
@@ -49,11 +45,10 @@ Run(ctx, agent, input, opts)
        └─ decide ──────────────────── continue · final output · interrupt
 ```
 
-Two properties to know before building on it: a run executes on the
-consumer's goroutine (ranging the stream advances the loop; abandoning it
-stops the run), and streaming and blocking are one loop, so a change to run
-semantics is written once — [spec §2.0](../reference/spec.md#20-entry-points)
-holds both.
+[`launch`](../../agents/run.go) connects fresh and resumed runs to one loop.
+Ranging the single-use stream advances the run on the consumer's goroutine.
+Stopping iteration stops the run. `RunSync` collects the stream internally
+and uses blocking model calls ([spec §2.0](../reference/spec.md#20-entry-points)).
 
 See [Running agents](../howto/running_agents.md) and [Streaming](../howto/streaming.md).
 
@@ -61,25 +56,18 @@ See [Running agents](../howto/running_agents.md) and [Streaming](../howto/stream
 
 ## Sessions are three layers
 
-This is the part most worth understanding, because it is where the SDK differs
-most from a naive "list of messages".
-
 | Layer | Type | Knows about |
 |---|---|---|
 | Storage | `session.Storage` | Reading and writing entries. Nothing about meaning. |
 | Semantics | `session.Session` (a struct, not an interface) | Turning entries into what the model reads. |
 | Projection | `session.Projector` | Which entry kinds reach the model at all. |
 
-A session stores **entries**, not bare items: the item plus who produced it
-(`Source`), what it looks like to a person (`Display`), what it cost
-(`Usage`), what went wrong (`Diagnostics`), and its place in the tree
-(`ParentID`). Three consequences, each an invariant of its own: entries are
-append-only, a late-settling display being a new update entry folded in at
-read time ([spec §2.5b](../reference/spec.md#25b-session-entries)); a branch is
-a fold, walked from parent links, so an abandoned attempt stays recorded
-([§2.5d](../reference/spec.md#25d-sessions-are-trees)); and compaction appends a
-checkpoint the projection renders up front while the folded entries stay
-([§2.5f](../reference/spec.md#25f-compaction)).
+Each item entry can carry its source, display, usage and diagnostics.
+The session log is append-only.
+
+- [Display updates](../reference/spec.md#25b-session-entries) take effect at read time.
+- [Branches](../reference/spec.md#25d-sessions-are-trees) follow `ParentID` links, preserving earlier attempts.
+- [Compaction checkpoints](../reference/spec.md#25f-compaction) shorten the model's context while keeping the original entries available.
 
 See [Sessions](../howto/sessions.md) and
 [Running agents](../howto/running_agents.md) for context management.
@@ -88,39 +76,39 @@ See [Sessions](../howto/sessions.md) and
 
 ## Extension points
 
-Everything below is an interface you can implement. Nothing else in the SDK is
-meant to be replaced.
-
-| Seam | Interface | Use it to |
+| Area | API | Use it to |
 |---|---|---|
 | Model backend | `Model`, `ModelProvider` | Talk to something other than the OpenAI Responses API |
 | Model behavior | decorators: `NewRetryModel`, `NewFallbackModel`, `RouterProvider`, `NewStreamOnlyModel` | Add retry, failover, per-prefix routing or stream-only adaptation without touching the loop |
 | Tools | `NewTool[Args, Result]` | Give the agent something to do. A tool is a `*Tool` **struct**, not an interface — every tool executes locally |
-| Tool behavior | fields on `Tool` | Add approval, a timeout, guardrails, sequencing — set the field, or copy the struct for a tool you did not build |
+| Tool behavior | fields on `Tool` | Set approval, timeout, guardrails or error handling |
 | Run behavior | `RunMiddleware` | Wrap a whole run: logging, approval policy, retry-the-run |
 | Storage | `session.Storage` (+ optional `session.CompactionAware`) | Persist entries anywhere |
 | Context shaping | `Compactor` (+ optional `CompactionCheckpointer`) | Decide what history the model sees when it gets long |
 | Safety | `Guardrail` | Inspect input, output, tool arguments or tool results — one value can cover several stages |
-| Observability | `Tracer`, `Processor` | Send spans somewhere |
-| Execution | `Sandbox` | Run model-generated commands under isolation |
+| Observability | `tracing.NewTracer`, `tracing.Processor` | Record and export traces and spans |
+| Execution | `sandbox.Sandbox` | Run commands on a local, container or cloud backend |
 
 **The tool seam is a struct on purpose.** A capability is a field, so a
 variant of someone else's tool is `cp := *tool` and nothing can hide a
 capability behind a wrapper — [spec.md §2.7c](../reference/spec.md#27c-tool-capabilities-are-fields)
-states the rule, [decisions §5.4](decisions.md#54-a-tool-is-a-struct-not-an-interface)
+states the rule, [decisions §5.4](decisions.md#54-tools-are-concrete-structs)
 the reasoning.
 
 ---
 
 ## Packages
 
-The table lists SDK package paths relative to `github.com/zzir/agents-go`.
-Signatures live on
-[pkg.go.dev](https://pkg.go.dev/github.com/zzir/agents-go).
+Package paths are relative to `github.com/zzir/agents-go`. See the
+[published runner API](https://pkg.go.dev/github.com/zzir/agents-go/agents)
+for signatures.
 
 | Package | What it is |
 |---|---|
-| `agents` | Agents, runner, tools, guardrails, sessions, HITL and tracing hooks |
+| `agents` | Agents, runner, tools, guardrails, approvals and model decorators |
+| `agents/session`, `agents/compaction` | Session entries, storage contracts, projection and compaction strategies |
+| `agents/middleware` | Approval, planning and evaluation loops |
+| `agents/tasks` | Background work, retries, continuations and parent notifications |
 | `agents/history`, `agents/memory` | The model's history search and memory tools |
 | `models/openai` | Responses provider and [Chat Completions adapter](../howto/models.md#chat-completions), both using `openai-go` v4 |
 | `models/modelkit` | Shared model adapter toolkit and `conformancetest` suite |
@@ -168,16 +156,10 @@ to move to the root module.
 
 ## Where behavior is decided
 
-- **[spec.md](../reference/spec.md)** — the invariants: what is always true.
-  When something is not covered there, the rule is: decide, implement, and add
-  the invariant in the same change.
-- **[decisions.md](decisions.md)** — why each one went the way it did. Read the
-  reason before reopening a decision.
-- **[scope.md](scope.md)** — what the project deliberately does not do.
-- **[upstream_watch.md](upstream_watch.md)** — what has been reviewed from the
-  Python SDK, and what was declined. There is no obligation to match it.
-
----
+See the [SDK spec](../reference/spec.md) and [workbench rules](workbench-invariants.md)
+for behavior, [design decisions](decisions.md) for trade-offs, and
+[scope](scope.md) for boundaries. [Upstream reviews](upstream_watch.md)
+track ideas from other projects.
 
 ## The workbench's architecture
 
@@ -226,22 +208,17 @@ cmd/agents-server/
 
 ### Request flow
 
-1. A client starts a run — `run.create` over WebSocket or `POST /sessions/:id/runs`
-   over REST. Both call `runner.StartRun`, which registers the run in the shared
-   run hub and executes it in the background, independent of the caller's
-   connection.
-2. The runner loads config from the database and calls `BuildFullAgent` to
-   assemble the agent with its provider, MCP tools, sandbox, guardrails,
-   memories, and hooks, then calls the SDK's `agents.Run()` to execute.
-3. Streaming events are published to the hub, which fans them out to every
-   subscriber (WebSocket connections and SSE streams) and buffers them for replay
-   so a reconnecting client can resume from a sequence number.
-4. If a tool requires approval, the run pauses and the pending approval is
-   persisted; it resumes on `approve`/`reject` (over either transport) and
-   survives a server restart.
-5. History is persisted per turn as the run progresses — a cancelled or failed
-   run keeps every completed turn — and the session title is generated in
-   parallel with the first run rather than after it.
+1. For a chat session, WebSocket `run.create` and REST
+   `POST /api/v1/sessions/:id/runs` both call `Runner.StartRun`. The hub
+   reserves the session and the run continues even if the client disconnects.
+2. [`buildForRun`](../../cmd/agents-server/internal/bridge/agent.go) assembles
+   the agent from stored configuration. The bridge ranges the stream from
+   `agents.Run` and publishes events to the hub.
+3. WebSocket and SSE subscribers can resume by sequence number within the
+   hub's replay buffer. The SDK saves completed turns to the session.
+4. A tool approval pauses the run. The bridge saves the pause across restarts.
+   Once the required decisions arrive over REST or WebSocket, the bridge
+   resumes the run under the same ID. See the [protocol](../reference/protocol.md).
 
 ### Slack in the workbench
 

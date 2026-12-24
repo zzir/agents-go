@@ -200,7 +200,7 @@ type sessionCreateReq struct {
 //	@Tags		sessions
 //	@Accept		json
 //	@Produce	json
-//	@Param		session	body		sessionCreateReq	false	"Session; name defaults to \"New	Chat\", agent_config_id optionally binds an agent"
+//	@Param		session	body		sessionCreateReq	false	"The name defaults to New Session. Set agent_config_id to bind an agent."
 //	@Success	201		{object}	store.Session
 //	@Failure	400		{object}	ErrorResponse
 //	@Failure	403		{object}	ErrorResponse	"an admin binding a member's private agent"
@@ -637,7 +637,7 @@ type CompactResponse struct {
 // Compact runs one forced compaction pass on the session, outside any run.
 //
 //	@Summary		Compact session history
-//	@Description	Folds the session's active branch down to its kept window plus a summary checkpoint, regardless of the threshold — the Context panel's "Compact now". A 200 with compacted=false means there was nothing to fold (the kept window already covers the history). Fails 409 while a run is executing and 400 when the session's agent has compaction disabled or no usable provider.
+//	@Description	Runs one pass on the active branch using the agent's compaction mode (summary, reset or hybrid), regardless of the token threshold. Returns compacted=false if nothing was folded, 409 during a live run, or 400 if no agent is bound or compaction is unavailable.
 //	@Tags			sessions
 //	@Produce		json
 //	@Param			id	path		string	true	"Session ID"

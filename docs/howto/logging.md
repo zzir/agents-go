@@ -32,8 +32,8 @@ appears, without them:
 level=DEBUG msg="calling model" component=run agent=support turn=2 input_items=7 tools=3
 ```
 
-With `SensitiveData: true` the same record also carries `instructions=…` and
-tool `arguments=…`.
+With `SensitiveData: true`, `calling model` also carries `instructions=…`
+and `tool started` carries `arguments=…`.
 
 Use the same marker in your own tools. Outside the SDK's opt-in filter — on
 your own `slog.Logger` — a `Sensitive` attribute renders as `«redacted»`, never
@@ -47,18 +47,16 @@ log.LogAttrs(ctx, slog.LevelDebug, "querying",
 
 ## What gets logged
 
-Every record carries `component`, so the SDK's chatter can be filtered by where
-it came from.
+Filter records by their `component` attribute.
 
 | Component | Records |
 |---|---|
-| `run` | run started, turn started, calling model, model responded, handoff, turn budget exhausted, turn persisted |
+| `run` | run started, turn started, calling model, model responded, handoff, tool loop made no progress, turn budget exhausted, turn persisted |
 | `tool` | tool started / finished / failed, waiting for approval, truncated response refused |
 | `compaction` | context compacted, compaction pass failed |
 
-Levels: `Info` for things that change the run's course (start, handoff, budget
-exhausted, compaction), `Debug` for the per-turn detail, `Warn` and `Error` for
-what went wrong.
+Use `Debug` for per-turn details. `Info` covers run start, handoffs, approval
+pauses and compaction. Exhausting the turn budget logs at `Warn`.
 
 ## Relationship to tracing
 
@@ -88,15 +86,15 @@ They record the failures that do **not** fail the run — retries, a fallback, a
 | `stream_error` | A stream broke after emitting, so it could not be retried. Retry and fallback each record one for the same break — `attempt` names the attempt, `used_index` the backend |
 | `tool_panic` | A tool panicked and was recovered |
 | `tool_timeout` | A tool hit its deadline |
+| `tool_loop` | A [loop safeguard](running_agents.md#tool-loop-safety-valves) issued a notice or requested a closing turn |
 | `compaction_failed` | A compaction pass failed; the run continued uncompacted. `details.point` names the moment — a `CompactionPoint`, or `overflow_recovery` for a session write that abandoned an overflow recovery |
 | `response_truncated` | A response was cut off and its tool calls refused |
 | `context_overflow` | A model call did not fit the context window; the run compacted and retried ([overflow recovery](sessions.md)) |
 | `context_reset_ignored` | The model asked for a new context window and the run could not grant it: no session, or one that cannot reset ([sessions](sessions.md#letting-the-model-reset-its-context)) |
 
-With a [Session](sessions.md), each diagnostic is stored on the entry for the
-turn it happened in, so the session explains itself long after any log has
-rotated. A failed run reports them too, on `RunError.Result.Diagnostics` — the
-error is the last straw, the diagnostics are what led to it.
+With a [session](sessions.md), the last entry in each saved batch carries
+the diagnostics collected since the previous save. A failure can leave
+diagnostics unsaved. Check `RunError.Result.Diagnostics` for the full list.
 
 Report your own from a tool or a custom `Model` decorator:
 

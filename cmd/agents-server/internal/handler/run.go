@@ -272,7 +272,7 @@ func (h *RunHandler) Inject(c *gin.Context) error {
 // Last-Event-ID.
 //
 //	@Summary		Stream run events (SSE)
-//	@Description	Server-Sent Events stream. Each event id is the hub sequence number; reconnect with the Last-Event-ID header or from_seq to resume. The stream closes after a final event: run.output, run.error or run.cancelled. run.interrupted (paused for approval) does not close a live stream — deciding via /approvals resumes the SAME run id and its events continue on the open connection; a disconnected client reconnects with Last-Event-ID.
+//	@Description	The SSE event ID is the hub sequence number. Resume with Last-Event-ID or from_seq. A pause keeps the stream open while the hub retains the run. Approval reuses the run ID. After restart or eviction, reconnect without the old cursor once the run resumes. The stream closes on run.output, run.error, run.cancelled, eviction or shutdown.
 //	@Tags			runs
 //	@Produce		text/event-stream
 //	@Param			id			path		string			true	"Run ID"
@@ -297,9 +297,8 @@ func (h *RunHandler) Events(c *gin.Context) error {
 
 	ctx := c.Request.Context()
 
-	// The sink BLOCKS on this buffer; a slow client is dropped in the hub with
-	// a run.gap (invariant 14). Only a FINAL event closes the stream, via its
-	// own channel.
+	// Slow clients can receive run.gap. A separate channel delivers the
+	// final event even when the ordinary event buffer is full.
 	events := make(chan bridge.SeqEnvelope, bridge.EventBufferCap)
 	terminal := make(chan bridge.SeqEnvelope, 1)
 	sink := func(item bridge.SeqEnvelope) {
