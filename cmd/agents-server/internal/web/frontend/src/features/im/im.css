@@ -1,5 +1,6 @@
 .im-entry { position: relative; display: inline-flex; flex-shrink: 0; }
-.im-entry [aria-pressed="true"] { background: var(--bgColor-accent-muted); color: var(--fgColor-accent); }
+/* Center the full-size button without making the footer taller than the collapsed terminal. */
+.sidebar-footer .im-entry { height: var(--control-small-size, 28px); align-items: center; }
 .im-count {
   position: absolute;
   pointer-events: none;
