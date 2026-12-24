@@ -262,23 +262,29 @@ func TestAgentConfigFallbackEntriesNameProviders(t *testing.T) {
 	engine, _, db := newAgentEngineDB(t)
 	ctx := context.Background()
 	providers := store.NewProviderStore(db)
-	pv := &store.Provider{OwnerID: store.LocalUserID, Name: "fb", Type: "anthropic", APIKey: "sk-a"}
+	pv := &store.Provider{OwnerID: store.LocalUserID, Name: "fb", Type: "chat_completions", APIKey: "sk-a"}
 	if err := providers.Create(ctx, pv); err != nil {
 		t.Fatal(err)
 	}
+	old := &store.Provider{OwnerID: store.LocalUserID, Name: "legacy", Type: "anthropic"}
+	if err := providers.Create(ctx, old); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct{ body, want string }{
-		"inline key":     {`{"name":"k","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","api_key":"sk-x"}]}}`, "api_key"},
-		"no provider":    {`{"name":"n","model":"m","resilience":{"fallback_models":[{"model":"m2"}]}}`, "provider_id is required"},
-		"endpoint form":  {`{"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "read-only"},
-		"unknown id":     {`{"name":"u","model":"m","resilience":{"fallback_models":[{"provider_id":"` + store.NewID() + `"}]}}`, "names no provider"},
-		"misspelled key": {`{"name":"s","model":"m","resilience":{"fallback_models":[{"providerId":"` + pv.ID + `"}]}}`, "unknown field"},
+		"removed primary":  {`{"name":"p","model":"m","provider_id":"` + old.ID + `"}`, "edit the provider"},
+		"removed fallback": {`{"name":"f","model":"m","resilience":{"fallback_models":[{"provider_id":"` + old.ID + `"}]}}`, "edit the provider"},
+		"inline key":       {`{"name":"k","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","api_key":"sk-x"}]}}`, "api_key"},
+		"no provider":      {`{"name":"n","model":"m","resilience":{"fallback_models":[{"model":"m2"}]}}`, "provider_id is required"},
+		"endpoint form":    {`{"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "read-only"},
+		"unknown id":       {`{"name":"u","model":"m","resilience":{"fallback_models":[{"provider_id":"` + store.NewID() + `"}]}}`, "names no provider"},
+		"misspelled key":   {`{"name":"s","model":"m","resilience":{"fallback_models":[{"providerId":"` + pv.ID + `"}]}}`, "unknown field"},
 	} {
 		w := doJSON(t, engine, http.MethodPost, "/agents", tc.body)
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
 			t.Errorf("%s: got %d %s, want 400 mentioning %q", name, w.Code, w.Body.String(), tc.want)
 		}
 	}
-	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"ok","model":"m","resilience":{"fallback_models":[{"provider_id":"`+pv.ID+`","model":"claude"}]}}`)
+	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"ok","model":"m","resilience":{"fallback_models":[{"provider_id":"`+pv.ID+`","model":"deepseek-flash"}]}}`)
 	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"provider_id":"`+pv.ID+`"`) {
 		t.Fatalf("a provider the agent may reference: got %d %s", w.Code, w.Body.String())
 	}

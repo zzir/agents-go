@@ -322,3 +322,68 @@ func TestCompactionDetectsSameLengthRewrite(t *testing.T) {
 		t.Error("an in-place edit was reported as no change")
 	}
 }
+
+func TestCompaction_HistoryLimitOmitsPartialChatTurns(t *testing.T) {
+	history := []string{
+		`{"role":"user","content":"original"}`,
+		`{"type":"function_call","id":"agents_chat_t_0","call_id":"a","name":"one","arguments":"{}"}`,
+		`{"type":"function_call","id":"agents_chat_t_1","call_id":"b","name":"two","arguments":"{}"}`,
+		`{"type":"message","role":"assistant","id":"agents_chat_t_2","content":[{"type":"output_text","text":"checking"}]}`,
+		`{"type":"reasoning","id":"agents_chat_t_3","summary":[],"encrypted_content":"chat_completions:m"}`,
+		`{"type":"function_call_output","call_id":"a","output":"first"}`,
+		`{"type":"function_call_output","call_id":"b","output":"second"}`,
+		`{"type":"reasoning","id":"agents_chat_f_0","summary":[],"encrypted_content":"chat_completions:m"}`,
+		`{"type":"message","role":"assistant","id":"agents_chat_f_1","content":[{"type":"output_text","text":"done"}]}`,
+	}
+	for _, compact := range []bool{false, true} {
+		for limit, want := range []int{9, 0, 2, 2, 2, 2, 2, 2, 8, 9} {
+			sess := session.NewInMemorySession()
+			for _, raw := range history {
+				if err := sess.Append(t.Context(), session.Entry{Kind: session.EntryKindItem, Item: []byte(raw)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts := RunOptions{Conversation: ConversationOptions{Session: sess, HistoryLimit: limit}}
+			c := &recordingCompactor{}
+			if compact {
+				opts.Compaction = CompactionOptions{Compactor: c, Points: CompactBeforeRun}
+			}
+			m := &fakeModel{responses: []*ModelResponse{modelResp(messageOutput(t, "ok"))}}
+			if _, err := RunSync(t.Context(), &Agent{Name: "test", ModelImpl: m}, "next", opts); err != nil {
+				t.Fatal(err)
+			}
+			got := m.lastReq.Input
+			if len(got) != want+1 || session.ItemText(got[len(got)-1]) != "next" {
+				t.Errorf("compact=%v, limit=%d: got %d items, want %d plus new input", compact, limit, len(got), want)
+			}
+			if compact && (len(c.calls) != 1 || len(c.calls[0]) != len(history)) {
+				t.Errorf("limit=%d: compactor did not see the full history", limit)
+			}
+		}
+	}
+}
+
+func TestCompaction_HistoryLimitKeepsActiveChatToolTurn(t *testing.T) {
+	tool := NewTool("probe", "", func(context.Context, *ToolContext, struct{}) (string, error) {
+		return "result", nil
+	})
+	turn := modelResp(
+		mustOutputItem(t, `{"type":"reasoning","id":"agents_chat_active_0","summary":[],"encrypted_content":"chat_completions:m"}`),
+		mustOutputItem(t, `{"type":"message","id":"agents_chat_active_1","role":"assistant","content":[{"type":"output_text","text":"checking"}]}`),
+		mustOutputItem(t, `{"type":"function_call","id":"agents_chat_active_2","call_id":"a","name":"probe","arguments":"{}"}`),
+	)
+	m := &fakeModel{responses: []*ModelResponse{turn, modelResp(messageOutput(t, "done"))}}
+	agent := &Agent{Name: "test", ModelImpl: m, Tools: []*Tool{tool}}
+	_, err := RunSync(t.Context(), agent, "now", RunOptions{
+		Conversation: ConversationOptions{Session: seededSession(t, "old"), HistoryLimit: 1},
+		Compaction:   CompactionOptions{Compactor: &recordingCompactor{drop: 1}, Points: CompactAtSavePoint},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.lastReq.Input
+	if len(got) != 4 || got[0].OfReasoning == nil || session.ItemText(got[1]) != "checking" ||
+		got[2].OfFunctionCall == nil || got[3].OfFunctionCallOutput == nil {
+		t.Fatalf("incomplete tool continuation: %+v", got)
+	}
+}

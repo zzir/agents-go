@@ -17,13 +17,13 @@ go run ./examples/hello
 | [`examples/multiagent`](../../examples/multiagent/main.go) | Agent-as-tool orchestration: a manager keeps control while specialists run as nested runs |
 | [`examples/guardrails`](../../examples/guardrails/main.go) | One `Guardrail` across three stages, plus a `Blocking` gate that trips before any tokens are spent |
 | [`examples/streaming`](../../examples/streaming/main.go) | Ranging a `RunStream` |
-| [`examples/hitl`](../../examples/hitl/main.go) | Human-in-the-loop: interrupt, approve/reject, resume |
+| [`examples/hitl`](../../examples/hitl/main.go) | Pause, persist with a stable agent key, restore, approve or reject, and resume |
 | [`examples/errorhandlers`](../../examples/errorhandlers/main.go) | `RunOptions.Exec.ErrorHandlers`: fallback final outputs for max-turns and invalid structured output |
 | [`examples/logging`](../../examples/logging/main.go) | `LogConfig`: the SDK's own logging, and the separate `SensitiveData` switch |
 | [`examples/testing`](../../examples/testing/main.go) | A scripted `Model`: test an agent with no API key — the tools run for real |
 | [`examples/tracing`](../../examples/tracing/main.go) | The tracing pipeline: tracer → batch processor → console exporter, plus `TraceGroupID`/`TraceMetadata` |
 | [`examples/fallback`](../../examples/fallback/main.go) | Retry + fallback model decorators, with `WithShouldFallback` classification |
-| [`examples/anthropic`](../../examples/anthropic/main.go) | Streaming an agent on Claude via the Anthropic Messages provider — tool loop plus token deltas |
+| [`examples/chatcompletions`](../../examples/chatcompletions/main.go) | Stream a DeepSeek tool call and reply through [Chat Completions](../howto/models.md#chat-completions) |
 | [`examples/toolstream`](../../examples/toolstream/main.go) | `ToolContext.Emit`: a running tool's progress on the stream, and why it is not the answer |
 | [`examples/steering`](../../examples/steering/main.go) | `RunControl`'s three queues: steer, next-turn, follow-up |
 | [`examples/branching`](../../examples/branching/main.go) | A session is a tree: branch from an earlier point without deleting the attempt |
@@ -44,7 +44,7 @@ go run ./examples/hello
 
 Most examples only need `OPENAI_API_KEY`. The exceptions:
 
-- `examples/anthropic` — `ANTHROPIC_API_KEY=... go run ./examples/anthropic`
+- `examples/chatcompletions` — set `DEEPSEEK_API_KEY` and run `go run ./examples/chatcompletions`
 - `examples/sandbox` — the host needs `python3`
 - `examples/e2b` — an E2B-compatible service: `E2B_API_KEY=... E2B_TEMPLATE_ID=base go run ./examples/e2b`
 - `examples/testing` — **no key needed**: `go run ./examples/testing`, `go test ./examples/testing`

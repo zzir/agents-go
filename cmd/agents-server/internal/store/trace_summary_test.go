@@ -19,7 +19,7 @@ func TestTraceSummaryListingLeavesThePayloadOut(t *testing.T) {
 	ts := NewTraceStore(db)
 	id := ids(t)
 	gen := &TraceEvent{SessionID: id("s1"), RunID: id("r1"), Kind: "span", SpanID: "sp-gen", Name: "generation", Detail: "generation",
-		Data: `{"model":"gpt-test","input_tokens":12,"output_tokens":3,"input":[{"role":"user","content":"a very long history"}],"output":[{"type":"message"}],"system_instructions":"be brief","tools":[{"name":"t"}]}`}
+		Data: `{"model":"gpt-test","input_tokens":12,"output_tokens":3,"input":[{"role":"user","content":"a very long history"}],"output":[{"type":"message"}],"system_instructions":"be brief","tools":[{"name":"t"}],"model_settings":{"extra_body":{"max_completion_tokens":64}}}`}
 	fn := &TraceEvent{SessionID: id("s1"), RunID: id("r1"), Kind: "span", SpanID: "sp-fn", Name: "function:exec", Detail: "function",
 		Data: `{"input":"{\"cmd\":\"ls\"}","output":"a b c"}`}
 	agent := &TraceEvent{SessionID: id("s1"), RunID: id("r1"), Kind: "span", SpanID: "sp-agent", Name: "agent:coder", Detail: "agent",
@@ -50,7 +50,7 @@ func TestTraceSummaryListingLeavesThePayloadOut(t *testing.T) {
 	if err := json.Unmarshal([]byte(byID["sp-gen"].Data), &genData); err != nil {
 		t.Fatalf("summary data is not JSON: %v (%s)", err, byID["sp-gen"].Data)
 	}
-	for _, gone := range []string{"input", "output", "system_instructions", "tools"} {
+	for _, gone := range []string{"input", "output", "system_instructions", "tools", "model_settings"} {
 		if _, ok := genData[gone]; ok {
 			t.Errorf("summary still carries %q", gone)
 		}

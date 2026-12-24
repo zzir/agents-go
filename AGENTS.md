@@ -80,9 +80,9 @@ binary size and regenerates the REST schema and TypeScript types. Review
   stopping iteration stops the run. Preserve this for both fresh and
   [resumed runs](agents/run_state.go). Use `RunMiddleware` to wrap a run.
 - **Models.** OpenAI Responses types from `openai-go/v4` are the canonical
-  format. Translate other formats inside their adapters, as in
-  `models/anthropic`. Keep retries, fallback and routing in model decorators.
-  Chat Completions and provider-hosted tools are outside the SDK's scope.
+  format. Keep Chat Completions translation inside `models/openai` and
+  retries, fallback and routing in model decorators. Provider-hosted tools
+  are outside the SDK's scope.
 - **Tools.** Use the concrete `*Tool` and `NewTool[Args, Result]`. Preserve
   approval and resume behavior when changing execution. Keep the MCP seam at
   `agents.MCPServer` so the `agents` package stays independent of `mcp`.

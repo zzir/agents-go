@@ -15,7 +15,7 @@ import (
 )
 
 // ResolveApproval's failure modes each keep their own status and reason: the
-// five conflicts all answer 409 but must stay distinguishable, a drain is
+// conflicts all answer 409 but must stay distinguishable, a drain is
 // retryable, a vanished approval is a 404, and anything else is a 500 whose
 // detail stays off the wire. The runner returns these wrapped, so every case
 // is matched through a wrap.
@@ -31,6 +31,7 @@ func TestResolveErrorMapping(t *testing.T) {
 	}{
 		{"draining", bridge.ErrShuttingDown{}, http.StatusServiceUnavailable, "shutting down"},
 		{"session busy", bridge.ErrSessionBusy{RunID: "r1"}, http.StatusConflict, "r1"},
+		{"unresolved agent", bridge.ErrApprovalAgentConflict, http.StatusConflict, "saved approval"},
 		{"stale state", &bridge.StaleApprovalStateError{RunID: "r2", WantVersion: "2"}, http.StatusConflict, "predates"},
 		{"not resumable", bridge.ErrRunNotResumable{RunID: "r3", Status: bridge.RunCompleted}, http.StatusConflict, "cannot be resumed"},
 		{"decision void", &bridge.ApprovalVoidError{TaskID: "t1"}, http.StatusConflict, "void"},

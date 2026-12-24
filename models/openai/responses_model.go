@@ -1,7 +1,9 @@
 package openai
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"net/http"
@@ -10,9 +12,11 @@ import (
 
 	oai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/internal/reasoning"
 	"github.com/zzir/agents-go/models/modelkit"
 )
 
@@ -25,13 +29,70 @@ type ResponsesModel struct {
 
 var _ agents.Model = (*ResponsesModel)(nil)
 
+// A fallback or migrated session can carry reasoning and synthetic item
+// IDs owned by another adapter. Keep call_id to pair tool calls and results.
+func responsesInput(items []agents.InputItem) []agents.InputItem {
+	var out []agents.InputItem
+	for i, item := range items {
+		drop := item.OfReasoning != nil && reasoning.IsForeign(item.OfReasoning.EncryptedContent.Value)
+		if drop || hasChatID(item) {
+			if out == nil {
+				out = make([]agents.InputItem, i, len(items))
+				copy(out, items[:i])
+			}
+			if drop {
+				continue
+			}
+			if f := item.OfFunctionCall; f != nil {
+				clean := *f
+				clean.ID = param.Opt[string]{}
+				item.OfFunctionCall = &clean
+			} else {
+				// OutputToInput may have preserved the assistant message as raw JSON.
+				raw, _ := json.Marshal(item)
+				var msg map[string]json.RawMessage
+				if json.Unmarshal(raw, &msg) == nil {
+					delete(msg, "id")
+					item.OfOutputMessage = new(param.Override[responses.ResponseOutputMessageParam](msg))
+				}
+			}
+		}
+		if out != nil {
+			out = append(out, item)
+		}
+	}
+	if out == nil {
+		return items
+	}
+	return out
+}
+
+func hasChatID(item agents.InputItem) bool {
+	if item.OfOutputMessage == nil && item.OfFunctionCall == nil {
+		return false
+	}
+	if id := item.GetID(); id != nil && strings.HasPrefix(*id, chatItemPrefix) {
+		return true
+	}
+	if msg := item.OfOutputMessage; msg != nil {
+		if v, ok := msg.Overrides(); ok {
+			raw, _ := v.(json.RawMessage)
+			if bytes.Contains(raw, []byte(chatItemPrefix)) {
+				var header struct{ ID string }
+				return json.Unmarshal(raw, &header) == nil && strings.HasPrefix(header.ID, chatItemPrefix)
+			}
+		}
+	}
+	return false
+}
+
 // buildParams assembles the Responses API request from a ModelRequest.
 func (m *ResponsesModel) buildParams(req agents.ModelRequest) responses.ResponseNewParams {
 	tools := convertTools(req.Tools, req.Handoffs)
 
 	params := responses.ResponseNewParams{
 		Model: m.model,
-		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: req.Input},
+		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: responsesInput(req.Input)},
 	}
 	if req.SystemInstructions != "" {
 		params.Instructions = oai.String(req.SystemInstructions)

@@ -83,8 +83,8 @@ somewhere to live, and the coupling in §5.5b.
 
 **Decision.** `InputItem` and friends are **type aliases of `openai-go/v4`
 union types**, so an openai-go major bump breaks this whole API and is the
-merge window for every shelved break (§5.8); within a major the provider SDKs
-(openai-go, anthropic-sdk-go) track their latest release, read from the changelog.
+merge window for every shelved break (§5.8). Within a major we track the
+latest openai-go release and review its changelog.
 
 **Rejected.** Wrapping the wire types behind our own structs — it costs the
 round-trip fidelity §5.5 exists for, plus a conversion layer chasing every
@@ -187,21 +187,19 @@ payload is trimmed — a per-turn copy of every raw response grows quadratically
 
 ### 5.10 Non-Responses backends adapt at the model boundary
 
-**Decision.** The canonical format stays Responses (§5.5) whatever the backend
-speaks: an adapter translates both ways **inside its own package**
-(`models/anthropic`), so nothing outside it learns a second format, and
-`models/modelkit` holds the shared halves plus the conformance suite every adapter runs.
+**Decision.** Responses (§5.5) is the canonical format. Each adapter translates
+requests and results inside its package. `models/modelkit` holds common
+helpers and the conformance suite every adapter runs.
 
-**Rejected.** A second canonical format, or a neutral abstraction both backends
-map onto — a lowest-common-denominator model loses exactly the Responses
-semantics (reasoning ids, encrypted content, strict schemas) the SDK guarantees
-depth on. Chat Completions as the second backend — [scope §1.2](scope.md#12-non-goals).
+**Rejected.** A second canonical format or a neutral abstraction would lose
+Responses semantics such as reasoning IDs, encrypted content and strict
+schemas when passing data between the runner, sessions and tools.
 
-**Cost accepted.** Each adapter re-implements the translation and alone knows
-what its backend cannot express — which is why an unsupported feature must
-fail loudly rather than drop silently.
+**Cost accepted.** Each adapter implements the translation and rejects
+unsupported request features explicitly.
 
-Rules: spec §2.15; the Anthropic mappings are in [Models](../howto/models.md).
+See [spec §2.15](../reference/spec.md#215-the-model-adapter-contract) and
+[§5.142](#5142-chat-completions-is-an-explicit-adapter).
 
 ### 5.11 Construction errors split by data provenance
 
@@ -269,9 +267,9 @@ Rules: spec §2.7t.
 
 ### 5.15 Streaming-only backends adapt with a Model decorator
 
-**Decision.** A backend that refuses non-streaming requests (the ChatGPT Codex
-backend's 400; anthropic-sdk-go's client-side cap on `max_tokens` above 21,333)
-is adapted by `NewStreamOnlyModel` / `NewStreamOnlyProvider`, composed innermost
+**Decision.** A backend that refuses non-streaming requests, such as the
+ChatGPT Codex backend, is adapted by `NewStreamOnlyModel` /
+`NewStreamOnlyProvider`, composed innermost
 so retry, fallback and routing see a severed stream as an ordinary `Respond`
 error.
 
@@ -949,26 +947,7 @@ Rules: spec §2.7s.
 
 ### 5.49 The Anthropic adapter decides its output items at the stop reason
 
-**Decision.** Three translation choices share one reason: the runner reads a
-turn as ONE assistant message and executes its tool calls before it looks for a
-refusal, while the Messages API reports its verdict LAST — so text blocks merge
-into one item, `output_item.done` waits for `message_stop`, and a replayed
-`refusal` part is dropped.
-
-**Rejected.** A message item per text block — the runner keeps only a turn's
-last message, so every text but the last was silently dropped. Per-block done
-events — they leaked a `function_call` done for a response whose stop reason
-turned out to be `refusal`, an item the terminal output rightly did not
-carry, breaking the contract that the two are interchangeable. Replaying a
-refusal part as assistant text — a refusal is not an answer the model gave,
-and replaying it as one teaches the next turn that it was.
-
-**Cost accepted.** Finished items wait for the verdict; text deltas still
-stream live. Under a refusal, the items announced past index 0 get no
-`output_item.done`, and index 0's finished type may differ from the announced one.
-
-Rules: spec §2.15; the mappings and the other lossy translations are in
-[Models](../howto/models.md#what-the-translation-does).
+Retired with the Messages adapter ([§5.142](#5142-chat-completions-is-an-explicit-adapter)).
 
 ### 5.50 Trace payloads are content-addressed per session, not stored per span
 
@@ -1242,9 +1221,7 @@ replays wrong later, and inflates the history it measures.
 
 **Cost accepted.** Roughly two dozen tokens per call. Before the run's first
 call the figure is the host's, so a run right after a manual compaction reports
-the pre-fold number once. Dropping the previous notice makes a prefix-binding
-backend (Anthropic) discard its reasoning, so the workbench sends such an agent
-none (invariant 83).
+the pre-fold number once.
 
 Rules: spec §2.5i
 
@@ -1610,49 +1587,11 @@ Rules: [invariant 84](workbench-invariants.md)
 
 ### 5.76 Anthropic effort maps to adaptive thinking; a thinking budget is an opt-in
 
-Decided 2026-10-03.
-
-**Decision.** The Anthropic adapter sends `Reasoning.Effort` as
-`thinking: {type: adaptive}` plus `output_config.effort`, the form current
-Claude models take; `Provider.WithBudgetThinking(true)` sends it as
-`budget_tokens` for the models that predate it. Unset sends nothing.
-
-**Rejected.** Budgets as the default: current models answer `budget_tokens`
-with a 400. A per-model capability table that picks the form: scope §1.2.
-Falling back on a remote 400 by matching its text. Reading `none` as "send no
-thinking": some models think whatever the request says, so it is refused by
-name. A flat default `max_tokens` for the adaptive path: thinking spends from
-it, so the default keeps growing with the effort.
-
-**Cost accepted.** A caller on Claude Haiku 4.5 or older who sets an effort
-must opt into the budget; `minimal` reads as `low`; past `high` the default
-`max_tokens` stops growing and the caller sets it. Only the budget path keeps the sampling and
-forced-tool-choice prechecks: what adaptive thinking refuses is the API's to say.
-
-Rules: [models how-to](../howto/models.md#anthropic-backend-defaults)
+Retired with the Messages adapter ([§5.142](#5142-chat-completions-is-an-explicit-adapter)).
 
 ### 5.77 A bound reasoning block is dropped, not fatal
 
-Decided 2026-10-03.
-
-**Decision.** A request that already carries a thinking object also carries
-`thinking.block_binding.prefix_mismatch_behavior: "drop_block"` and its beta
-header, so the API drops a replayed block whose prefix changed and the adapter
-reports each drop.
-
-**Rejected.** Stripping blocks client-side from the middle of the history: a
-400, and reasoning lost on every request. Leaving the default `error`: a host
-that edits its prefix (a handoff, a re-rendered instruction layer) fails the
-whole run on an account that enforces the check. Adding a thinking object to
-carry the field: it turns thinking on for models that would not have thought.
-
-**Cost accepted.** An account created before enforcement is opted into the
-check: a mismatched block it used to pass is now dropped. A request with no
-effort set carries no thinking object, so it gets no such protection. Every
-thinking request carries a beta header, which `WithThinkingBinding(false)`
-removes for an endpoint that rejects it.
-
-Rules: spec §2.15
+Retired with the Messages adapter ([§5.142](#5142-chat-completions-is-an-explicit-adapter)).
 
 ### 5.78 Injected input passes the input guardrails before it is recorded
 
@@ -1790,26 +1729,7 @@ Rules: spec §2.16.
 
 ### 5.84 A thinking block remembers the prefix it was bound to
 
-Decided 2026-10-03.
-
-**Decision.** The Anthropic adapter writes a fingerprint of the request prefix
-(system text and tool definitions) into each thinking block's
-`encrypted_content` and on replay leaves out the newest block bound to another
-prefix with every block before it: the host re-renders its instruction layer
-every run, so the prefix moves mid-session as a matter of course.
-
-**Rejected.** Storing the fingerprint on the SDK entry: a field on
-`session.Entry` every provider would carry for one adapter's rule. Hashing the
-whole message prefix: a block is bound to its own turn's history anyway, and
-the system text and tools are what a host edits. A fingerprint on the OpenAI
-side: no failure has been reproduced there.
-
-**Cost accepted.** Blocks written before fingerprints replay no more; the
-first request after the upgrade thinks from scratch. An instruction edit
-costs the conversation its earlier thinking, as the API would have; §5.77's
-`drop_block` remains the net under an account that enforces the binding.
-
-Rules: spec §2.15.
+Retired with the Messages adapter ([§5.142](#5142-chat-completions-is-an-explicit-adapter)).
 
 ### 5.85 An agent's approvals are a mode, not a checklist
 
@@ -1990,9 +1910,9 @@ by tool and arguments alone — re-running tests after an edit, or polling a job
 repeats the call with a new answer. Counting repeats over the whole run — a
 coding agent re-reads an unchanged file across forty turns, and a notice heeded
 twenty turns ago would turn an unrelated repeat into the closing turn.
-Withdrawing the tools from the request — Anthropic refuses a history with tool
-calls and no tool definitions, and the prompt-cache prefix changes. Putting the
-notice in the item a renderer shows — a `json` or `table` output stops parsing.
+Withdrawing the tools from the request would change the prompt-cache prefix.
+Putting the notice in the item a renderer shows would break parsing of a
+`json` or `table` output.
 
 **Cost accepted.** Up to two more model calls than the old abort. Outputs that
 embed a fresh request id or timestamp never repeat, and a loop that alternates
@@ -2141,14 +2061,10 @@ non-strict, so its schema says which are required: `history_search` requires
 none, `history_read` only `id`. The workbench's `todo_write` reads `todos` sent
 as a string holding the array as that array.
 
-**Rejected.** Keeping the history tools strict — strict makes every field
-required, and a model not held to the schema while decoding (Claude, through
-the Anthropic adapter) omits the ones the descriptions call optional: both
-first calls in a real session were refused. Forwarding `strict` to the
-Messages API — it caps strict tools (20), optional parameters (24) and union
-types (16) per request, below what the workbench sends. Repairing either shape
-in the SDK for every tool — one tool each in the logs, and a change to how
-§2.7h validates all of them.
+**Rejected.** Strict history tools require every field. In a real session
+a model without constrained decoding omitted the fields described as
+optional, so both first calls failed. A global repair for either shape
+would change how §2.7h validates every tool.
 
 **Cost accepted.** On OpenAI the history tools lose constrained decoding; their
 arguments are flat strings and integers. Other strict tools with fields
@@ -2970,8 +2886,8 @@ See [workbench invariant 123](workbench-invariants.md) and the
 **Decision.** The workbench records the configured provider ID alongside
 each new session item in the entry JSON. During replay, a provider change
 or a model change drops Responses reasoning and strips provider-assigned
-item IDs. The Anthropic adapter can reuse signed thinking across models on
-the same provider. The SDK's explicit `ReasoningItemIDOmit` policy uses
+item IDs. Chat uses the destination checks in [§5.147](#5147-chat-reasoning-belongs-to-one-destination).
+The SDK's explicit `ReasoningItemIDOmit` policy uses
 `param.Omit` on a request copy.
 
 **Rejected.** Sharing a wire format cannot establish that one provider
@@ -2981,8 +2897,8 @@ replacement ID would misrepresent the source.
 
 **Cost accepted.** A switch can lose reasoning even when two models could
 have shared it. Older entries have only the model name for comparison.
-The recorded provider is the run's configured provider. It cannot identify
-an individual fallback response. Existing databases need no migration.
+The recorded provider is the run's configured provider. For Responses
+it cannot identify an individual fallback response. Existing databases need no migration.
 
 See [spec §2.1b](../reference/spec.md#21b-items) and
 [workbench invariant 88](workbench-invariants.md).
@@ -3120,7 +3036,168 @@ them. The server API is unchanged.
 
 See [workbench invariants 61 and 127](workbench-invariants.md).
 
-### 5.142 Keep session selection and activity separate
+### 5.142 Chat Completions is an explicit adapter
+
+**Decision.** Endpoints such as DeepSeek expose Chat Completions. Use a
+separate constructor in `models/openai` so callers can select the protocol
+while sharing the OpenAI client options and retry policy. Sessions, tools
+and the runner still exchange Responses items and events (§5.10). This
+replaces the earlier exclusion of Chat Completions.
+
+**Rejected.** Inferring the protocol from a model name or base URL is
+ambiguous on gateways that support both. Retrying a failed Responses
+request as Chat could duplicate a call. Keeping Messages alongside both
+protocols would require a third set of tool, streaming and reasoning
+mappings.
+
+**Cost accepted.** Removing `models/anthropic` breaks its importers.
+Applications need a compatible endpoint. Claude's Chat endpoint sacrifices
+native prompt caching and signed thinking replay. Server-side conversation
+chaining requires Responses.
+
+See [spec §2.15](../reference/spec.md#215-the-model-adapter-contract) and
+[the migration guide](../howto/models.md#migrating-from-anthropic-messages).
+
+### 5.143 A workbench provider selects its protocol
+
+**Decision.** Store the protocol on the provider alongside the endpoint and
+credential. An empty type retains the original Responses default. A saved
+provider with a retired type stays visible for repair and cannot make calls.
+
+**Rejected.** Automatically converting a retired provider could send its
+key to a different service. Deleting it would break the references needed
+to find and repair affected agents.
+
+**Cost accepted.** Owners must configure a supported endpoint and check
+models and fallback references before running those agents again.
+
+See [workbench invariants 9 and 128](workbench-invariants.md) and
+[Providers](../reference/protocol.md#providers--apiv1providers).
+
+### 5.144 Chat turns have local identities
+
+**Decision.** Give every Chat response its own local item namespace. Group
+reasoning, text, function calls and their results at history boundaries.
+Exclude reasoning from plain-text handoff and compaction transcripts.
+Assign every call a local ID and restore the original wire ID on both
+the call and its result. Keep assistant prose when folding tool results.
+Store a one-time approval on the child run that owns the interruption
+and consume it with that call's result.
+
+**Rejected.** A gateway can omit or reuse a completion ID. Adjacency alone
+can attach reasoning to an earlier handoff summary. Keeping a tool result
+after trimming its call produces an invalid Chat request. Restoring an
+exact decision by tool name and ID forever confuses distinct calls.
+
+**Cost accepted.** A history window may contain fewer entries. Local call
+IDs differ from wire IDs. A legacy approval with several possible owners
+can prompt again. The adapter buffers out-of-order calls until earlier
+indexes arrive or the choice finishes.
+
+See [spec §2.15](../reference/spec.md#215-the-model-adapter-contract),
+[approvals](../reference/spec.md#approval) and
+[workbench invariant 88](workbench-invariants.md).
+
+### 5.145 Replay captures the request's body options
+
+**Decision.** With sensitive tracing enabled, the workbench stores model
+settings including extra body fields under the same limits and retention
+as other generation payloads. Record strictness with each tool schema.
+Replay sends the edited settings as a replacement, including an explicit
+empty object. Record the agent configuration ID on each generation span.
+Only a unique name can identify an agent for an older span without an ID.
+
+**Rejected.** Choosing the first name match can select a different provider
+after a handoff or parallel child run. Merging current defaults into a
+trace can silently re-enable options the user cleared. Serializing every
+SDK request override would also record HTTP headers and query parameters.
+
+**Cost accepted.** Body options can contain sensitive content. Older or
+pruned traces cannot supply options they no longer hold. A missing
+configuration or ambiguous name requires a manual choice.
+
+See [the Replay contract](../reference/protocol.md#playground--apiv1playground)
+and [workbench invariant 129](workbench-invariants.md).
+
+### 5.146 A Chat finish closes the choice
+
+**Decision.** Require a finish reason before accepting streamed output.
+Keep reading for optional usage and ignore filter annotations without
+choice data. Preserve finished output if the connection breaks during
+that tail. Fail on explicit provider errors, invalid frames, cancellation
+or further choice data. Require one consistent completion ID, including
+on the usage frame. Assemble tool names until arguments or finish.
+Honor named error events and JSON errors even on HTTP 200. Check
+cancellation before dispatch. Distinguish absent usage from reported zeros.
+
+**Rejected.** Stopping at the finish loses trailing token counts. Requiring
+a usage block makes a complete tool request depend on optional accounting.
+Treating every error after the finish as success hides provider failures.
+
+**Cost accepted.** A finished choice can wait for the transport to close.
+A missing usage block leaves the request count at zero, as on the blocking
+path. Use transport metrics to count HTTP attempts.
+
+See [spec §2.15](../reference/spec.md#215-the-model-adapter-contract).
+
+### 5.147 Chat reasoning belongs to one destination
+
+**Decision.** Bind each Chat reasoning item to the provider ID, endpoint
+and exact model in the outgoing JSON after request overrides. Check each
+attempt independently. Store a versioned digest of those fields. Keep
+Chat markers and local turn IDs through history projection so a later
+return to that destination can replay its reasoning. Ordinary messages
+and paired tool results remain available across switches.
+
+The endpoint includes scheme, host, port and path. The SDK accepts a
+stable caller ID via `WithProviderID`. The workbench supplies the provider
+row ID on both ordinary requests and verified Slack image requests.
+An explicit fallback model takes precedence over the primary's
+`extra_body.model` for that attempt alone.
+
+**Rejected.** Model names can repeat across providers. A configured alias
+can resolve to different models and a response name may be a deployment
+alias. Using credentials as identity would tie replay to key rotation.
+Filtering by agent name at load time would discard valid fallback history.
+
+**Cost accepted.** The adapter reads the final JSON before sending it.
+SDK callers sharing an endpoint across accounts must assign distinct IDs.
+Credentials and query parameters do not distinguish accounts. Model-only
+markers cannot be replayed. A provider that requires reasoning for every
+past tool call may need a fresh session after a switch.
+
+See [spec §2.15](../reference/spec.md#215-the-model-adapter-contract),
+[workbench invariants 88 and 130](workbench-invariants.md) and
+[the replay guide](../howto/models.md#replaying-reasoning-across-tool-calls).
+
+### 5.148 Stable agent keys for approval recovery
+
+**Decision.** Let hosts supply stable registry keys when serializing a
+pause. Apply them to the current agent, both item lists, interruptions
+and nested pauses. Default serialization still uses agent names. The
+registry strings have the same role in schema 1.10 with either encoding.
+
+The workbench marks the registry format in `RunState.Extra` and uses
+configuration IDs from the final build, including any plan or checklist
+clones. Keep the entry ID on the approval row. Rebuild with the original
+workspace, owner and task mode, then resolve the saved references within
+that graph before claiming the decision.
+
+**Rejected.** Scope allows a private agent to hand off to a global agent
+with the same name. The first name match can execute the wrong tool and
+send the result to a different provider. Rebuilding the target alone
+would bypass the entry agent's run policy and reachability checks.
+
+**Cost accepted.** Hosts using custom keys must keep them stable. A
+missing target or ambiguous legacy pause can require a fresh run.
+A rename preserves the ID. Changes to settings on the same row still
+take effect when the workbench rebuilds the run.
+
+See [spec §2.1](../reference/spec.md#21-the-run-loop),
+[workbench invariant 131](workbench-invariants.md) and
+[approval recovery](../reference/protocol.md#approvals--apiv1approvals).
+
+### 5.149 Keep session selection and activity separate
 
 **Decision.** Reserve the sidebar's leading bar for the current session.
 Put run and approval icons beside the title, with separate space for the

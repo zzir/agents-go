@@ -26,8 +26,8 @@ Non-goals (§1.2) moved to [scope](../explanation/scope.md#12-non-goals).
 
 ### 1.1 What this is
 
-A Go SDK for building agents on the **OpenAI Responses API**. Other backends are
-supported by translating at the adapter ([decisions
+A Go SDK for building agents with the **OpenAI Responses API** and
+**Chat Completions**. The runner uses Responses types throughout ([decisions
 §5.10](../explanation/decisions.md#510-non-responses-backends-adapt-at-the-model-boundary)).
 It began as a port of openai-agents-python and shares its core concepts —
 agents, handoffs, guardrails, sessions — but evolves independently. See
@@ -207,9 +207,15 @@ works.
 - **A consumer triaging stored states applies the same window through
   `RunStateVersionSupported`**, never string equality against
   `RunStateSchemaVersion`.
-- **The registry must resolve every agent the state names** — the current
-  agent and every agent an item or interruption carries; `RunStateFromJSON`
-  fails with a `*UserError` listing the misses rather than leaving any nil.
+- **The registry must resolve every agent reference.** `RunStateFromJSON`
+  requires the current agent and every agent on an item or interruption,
+  including nested pauses. Unresolved references yield a `*UserError`.
+- **`RunState.MarshalJSONWithAgentKeys` accepts stable registry keys.**
+  A non-nil map must cover all referenced agents. Nil agents in the map,
+  empty keys, duplicate keys and missing mappings yield a `*UserError`.
+- **Custom keys affect only agent references in the saved state.** Use the
+  same keys in the restore registry. Display names and live agents remain
+  unchanged ([§5.148](../explanation/decisions.md#5148-stable-agent-keys-for-approval-recovery)).
 
 — see [decisions
 §5.18](../explanation/decisions.md#518-a-runstate-decodes-across-a-version-window-and-the-window-is-earned)
@@ -233,9 +239,9 @@ stored.
 - **Both survive `RunState` serialization.** A rebuilt item carries `RawInput`
   and its stored display; `Raw` and `Output` are nil — a tool's Go-native
   return value does not round-trip, only its rendered input form does.
-- **An unknown output item is kept, never dropped.** An output type this SDK
-  does not model becomes an `ItemUnknown` carrying the original bytes and goes
-  back on the wire byte for byte on the next turn.
+- **The runner preserves an unknown output item** as an `ItemUnknown` with
+  the original bytes. Responses can replay it verbatim. Chat Completions
+  rejects unsupported item types ([§2.15](#215-the-model-adapter-contract)).
 - **Input normalization drops a dangling tool call and a reasoning item with
   nothing following it**, which the API rejects on a resume or replay. A call
   carrying no `call_id` is KEPT — the server decides rather than the SDK
@@ -382,6 +388,9 @@ three:
 - **`MaxTurns` keeps accumulating across a handoff**; it is not reset.
 - **`InputFilter` may rewrite the history handed to the target agent. The
   session always retains the unfiltered conversation.**
+- **`NestHandoffHistory` omits reasoning before rendering the transcript.**
+  This includes reasoning in previously nested summaries. The stored
+  conversation remains intact.
 - **A handoff `InputFilter` (`NestHandoffHistory` included) under
   `UsePreviousResponseID` / `ConversationID` fails the run with a `*UserError`.**
 - **The acknowledgement the target reads for the transfer call is the marker
@@ -718,13 +727,9 @@ Compaction predicts; overflow recovery reacts where the prediction was wrong.
   windowed read the model is handed. Neither the entry count nor "did anything
   change" decides it: a saturated window hides growth, and an unchanged
   history weighs what it weighed.
-- **Detection matches the provider's message** — a 400 with prose in it; any
-  other 400 is a malformed request, not an overflow. The marker list covers
-  OpenAI's `context_length_exceeded` family and Anthropic's "prompt is too
-  long" / `model_context_window_exceeded`.
-- **A backend may report overflow in a SUCCESS-shaped response** (Anthropic's
-  `stop_reason: model_context_window_exceeded`); the adapter surfaces it as an
-  error carrying the marker ([§2.15](#215-the-model-adapter-contract)).
+- **Detection matches the provider's message.** An error must contain a
+  recognized marker such as `context_length_exceeded` or “prompt is too long”.
+  An HTTP 400 alone does not qualify.
 - **A truncated response is NOT an overflow**
   ([§2.7e](#27e-truncated-responses)): its input fit.
 - A recovered overflow is recorded as a `context_overflow` diagnostic.
@@ -921,8 +926,12 @@ An empty result with no error is a **success with no output**, not a failure.
   `NeedsApproval`), and after it the agent's listing.
 - If **any** call in a turn needs approval, the whole turn pauses
   (step 4 of [§2.2](#22-ordering-within-a-turn)).
-- Approval decisions may be scoped ("this call", "all calls to this tool", …);
-  the caller expresses the scope on the `RunState`.
+- **A tool result consumes that call's exact decision.** A repeated call ID
+  starts a fresh call. Standing decisions continue to apply. Resuming leaves
+  the original pause's decisions intact.
+- **A nested exact decision belongs to the paused child.** A sibling or
+  parent reusing its tool name and call ID needs its own decision. Use
+  the interruption from the current state, including after a JSON restore.
 
 ### 2.7b Tool results
 
@@ -1027,9 +1036,8 @@ A response the provider marks `status="incomplete"` with reason
   incomplete reason still fails the run.
 - **Both model paths report it**: `Status` reaches the loop from the blocking
   call and the stream alike.
-- **A call cut off mid-arguments still surfaces**, as a `function_call`
-  carrying the arguments as generated; an adapter whose backend needs an
-  object on replay (Anthropic) sends `{}` in their place.
+- **A call cut off mid-arguments still surfaces** as a `function_call`
+  carrying the arguments as generated.
 - **None of its tool calls PAUSE, either.** The guard runs before the approval
   partition, and `Status`/`IncompleteReason` survive `RunState` serialization
   so a cross-process resume refuses the same calls.
@@ -1700,9 +1708,8 @@ targets keep their own toolset.
 - **Handoffs ARE hidden while planning** (`Handoff.IsEnabled`). The gate
   composes with the predicate it wraps, so unlocking never resurrects a
   handoff the host itself disabled.
-- **The unlock edits the prefix**: the preamble leaves the system text and
-  `submit_plan` the tool list as the handoffs appear, a change a
-  prefix-binding backend answers by dropping the planning-phase reasoning ([§2.15](#215-the-model-adapter-contract)).
+- **The unlock edits the prefix.** It removes the planning preamble from
+  the system text and `submit_plan` from the tools, then restores handoffs.
 - **A first-party tool's `ReadOnly` is trusted; an MCP tool's is not.** An MCP
   tool is admitted while planning only when the caller named it in
   `ReadOnlyTools` (`DefaultReadOnlyTools` when nil), never on the server's
@@ -1951,29 +1958,70 @@ it.
   informational subsets.
 - **Unsupported request features fail loudly** — a `*agents.UserError` naming
   the feature (`modelkit.Reject`), never a silently dropped setting.
-- **Continuity blobs (thinking signatures, redacted reasoning) ride in the
-  reasoning item's `encrypted_content`**, the one slot that survives
-  `OutputToInput` and session storage. A reasoning item without one is dropped
-  on replay to a backend that requires signatures.
-- **An adapter whose backend binds replayed reasoning to its prefix asks it to
-  drop a mismatched block when the request already enables reasoning**; each
-  drop is a `thinking_dropped` diagnostic naming the block's path and reason.
-- **Such an adapter also drops, oldest first, what it can no longer replay**:
-  each block's `encrypted_content` carries a fingerprint of the system text and
-  tool set it was produced under, and the newest block bound to another prefix
-  ends the replay of every block before it.
+- **Reasoning replay is protocol-specific.** Chat replays `reasoning_content`
+  only for the same provider ID, HTTP endpoint and effective request model.
+  Responses omits reasoning marked for Chat or the retired Messages adapter.
+- **Chat checks each attempt separately.** `WithProviderID` separates callers
+  at one endpoint. The scheme, host, port and path identify the endpoint.
+  Model-only markers are skipped. A response alias does not affect replay.
+- **Chat item IDs are local.** Responses drops synthetic Chat IDs on
+  replay while preserving `call_id` for tool results.
 - **A backend that reports overflow in a success-shaped response surfaces it as
   an error carrying the overflow marker** ([§2.5g](#25g-context-overflow)).
-- **A streaming-only backend is served by `NewStreamOnlyModel`**: `Respond` runs
-  an internal `StreamResponse` and assembles the response from the terminal
-  event with the runner's own `responseAssembler`; the Anthropic adapter's
-  `Respond` is always served this way.
+- **A streaming-only backend is served by `NewStreamOnlyModel`.** `Respond`
+  runs an internal `StreamResponse` and assembles the response from the
+  terminal event with the runner's own `responseAssembler`.
 
-— see [decisions
-§5.10](../explanation/decisions.md#510-non-responses-backends-adapt-at-the-model-boundary),
+**Chat Completions**
+
+- **The constructor selects the protocol.** `openai.NewProvider` uses
+  `/responses`. `openai.NewChatCompletionsProvider` uses `/chat/completions`.
+  Neither infers a protocol from the URL or model name.
+- **Chat uses one assistant choice.** A unique local turn groups reasoning,
+  text and parallel calls even if a gateway repeats or omits its response ID.
+  Handoffs use function tools and structured outputs use JSON Schema.
+- **Every Chat tool call gets a turn-local ID.** Chat restores the original
+  wire ID on the call and result, even after a history filter or handoff.
+  Duplicate IDs within a choice fail. Orphan results stay out of the request.
+- **Tool outputs follow their assistant message.** When Responses interleaves
+  calls and messages, Chat pairs each result within the contiguous exchange.
+  Tool result compaction retains the assistant prose from mixed turns.
+- **A Chat turn stays together.** At run start a history limit drops a
+  partially retained turn. During a run the latest turn and its results
+  survive a compaction split even when they exceed that limit.
+- **User messages accept text, images by URL and files by ID or data.**
+  Unsupported items and non-text tool results fail with `*agents.UserError`.
+- **`openai.ChatCompletionsCapabilities` lists unsupported settings.**
+  These include server-side conversation chaining and reasoning summaries.
+  `ModelRequest.UsePreviousResponseID` flags chaining from the first request.
+- **The output limit is exclusive.** Setting both `MaxTokens` and
+  `ExtraBody["max_completion_tokens"]` fails with `*agents.UserError`.
+- **A `length` finish is an output truncation** on both blocking and
+  streaming paths ([§2.7e](#27e-truncated-responses)).
+- **An explicit refusal replaces the choice's other output.** The final
+  items contain one refusal message and no executable calls.
+- **Streaming requires a finish reason.** Tool calls follow index order
+  even when their first fragments arrive out of order. Metadata and filter
+  annotations alone do not start a choice or reopen a finished one.
+- **A stream has one completion ID.** Conflicting nonempty IDs on choice
+  or usage chunks fail. Tool names accumulate until arguments or finish.
+  Changing a name after its announcement fails.
+- **The adapter reads trailing usage.** A missing usage block counts as
+  zero requests on both paths. A reported all-zero block counts as one.
+- **The runner checks cancellation before tool execution.** A buffered
+  finish cannot authorize a cancelled call. Named SSE errors and HTTP 200
+  JSON error bodies preserve the provider's context overflow signal.
+- **A transport failure after a valid finish preserves the output.** Explicit
+  provider errors, malformed frames and cancellation still fail. EOF before
+  a finish is a truncated stream ([§2.7e](#27e-truncated-responses)).
+
+See [decisions §5.10](../explanation/decisions.md#510-non-responses-backends-adapt-at-the-model-boundary),
 [§5.15](../explanation/decisions.md#515-streaming-only-backends-adapt-with-a-model-decorator),
-[§5.84](../explanation/decisions.md#584-a-thinking-block-remembers-the-prefix-it-was-bound-to);
-the Anthropic mappings are in [howto/models.md](../howto/models.md)
+[§5.142](../explanation/decisions.md#5142-chat-completions-is-an-explicit-adapter),
+[§5.144](../explanation/decisions.md#5144-chat-turns-have-local-identities),
+[§5.146](../explanation/decisions.md#5146-a-chat-finish-closes-the-choice),
+[§5.147](../explanation/decisions.md#5147-chat-reasoning-belongs-to-one-destination)
+and [Chat Completions](../howto/models.md#chat-completions).
 
 ### 2.16 MCP client: shared connections and retry
 
@@ -2021,11 +2069,9 @@ runs, their background tasks, other conversations.
 
 Model-side retry, the counterpart rule:
 
-- **The SDK's one retry layer for models is `agents.NewRetryModel`.**
-  `openai.NewProvider` and `anthropic.NewProvider` build their clients with
-  `WithMaxRetries(0)`; a provider used without `NewRetryModel` performs no
-  retries, and a caller's own `option.WithMaxRetries` is appended after the
-  default and overrides it.
+- **`agents.NewRetryModel` owns model retries.** Both constructors in
+  `models/openai` disable transport retries with `WithMaxRetries(0)`.
+  An explicit `option.WithMaxRetries` overrides this default.
 - **A `Retry-After` longer than `MaxDelay` ends the retries**, returning that
   attempt's wrapped error rather than clamping to the cap and trying again.
 - **`modelkit.RetryableError` is the classifier the adapters share**:
@@ -2059,6 +2105,10 @@ Defaults that callers may depend on:
 
 | Setting | Default | Note |
 |---|---|---|
+| Model selection | No built-in model | Set `Agent.Model` or `WithDefaultModel` on the provider |
+| Chat Completions provider ID | Empty | The SDK uses the endpoint until `WithProviderID` adds a stable identity. |
+| Chat Completions streaming usage | Requested | `stream_options.include_usage` is true. |
+| Chat Completions output limit | Unset | `MaxTokens` sends `max_tokens`. For `max_completion_tokens`, use [`ExtraBody`](../howto/models.md#what-the-adapter-translates) alone. |
 | `MaxTurns` | 10 | `MaxTurnsUnlimited` (-1) disables it |
 | Strict schemas | on | `NewToolNonStrict` / `OutputTypeNonStrict` build the relaxed schema, advertised schema and local validation together; a schema given as data fails its constructor ([§5.11](../explanation/decisions.md#511-construction-errors-split-by-data-provenance)) |
 | Handoff input schemas | strict | Always; an `InputJSONSchema` must be strict-shaped |
@@ -2074,6 +2124,7 @@ Defaults that callers may depend on:
 | Input guardrails | concurrent with the model call | `Blocking: true` makes one a gate; injected input always blocking |
 | Session persistence | after each turn | Final turn is written after output guardrails pass |
 | `Plan.ReadOnlyTools` | `read_file`, `list_files`, `task_status` | `DefaultReadOnlyTools`, when the field is nil; a tool declaring `Tool.ReadOnly` is admitted beside them |
+| Run state registry key | `Agent.Name` | `MarshalJSONWithAgentKeys(nil)` matches `MarshalJSON`. Use [stable keys](../howto/human_in_the_loop.md#agents-with-the-same-name) for duplicate names. |
 | `RunResult.Usage` / `RunState.Usage` | detached snapshot | Never the live accumulator; read without synchronization. Mid-run, `RunContext.Usage` is live — read it via `Snapshot()` |
 | Budget notice | off | `ContextBudget{Window, WindowFor, Occupied}.InputFilter()` appends `Context budget: about N of W tokens in use (P% left).` as the last input item ([§2.5i](#25i-the-model-manages-its-own-context)) |
 | History tools | 20 hits, 2,000-character excerpts, 20,000-character reads, 1,000-character queries | `history.MaxLimit`, `ExcerptChars`, `MaxReadChars`, `MaxQueryChars`; a case-insensitive literal substring, newest first, no ranking ([§2.5i](#25i-the-model-manages-its-own-context)) |

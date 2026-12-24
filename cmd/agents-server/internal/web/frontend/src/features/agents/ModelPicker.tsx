@@ -3,29 +3,29 @@ import { ActionList, FormControl, TextInput } from '@primer/react';
 import { ChevronDownIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
-import type { ProviderModel } from './AgentConfigPanel';
 import './model-picker.css';
 
 interface ModelPickerProps {
   providerId: string;
   value: string;
-  onChange: (name: string, model?: ProviderModel) => void;
+  onChange: (name: string) => void;
 }
 
 // A typed ID is always valid input, even when this provider can't list models.
 // Focusing an existing value shows the full catalog until the user starts typing.
 export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
-  const { data, loading } = useApi<ProviderModel[]>(
-    () => providerId ? (api.providers.models(providerId) as Promise<ProviderModel[]>).catch(() => []) : Promise.resolve([]),
-    [providerId], providerId ? 'provider-models:' + providerId : undefined);
+  const { data, loading } = useApi(async () => {
+    if (!providerId) return [];
+    const models = await api.providers.models(providerId).catch(() => []);
+    return models.flatMap(m => m.id ? [m.id] : []);
+  }, [providerId], providerId ? 'provider-models:' + providerId : undefined);
   const models = data ?? [];
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
   const filter = query?.trim().toLowerCase();
-  const matches = filter ? models.filter(m =>
-    m.id.toLowerCase().includes(filter) || m.display_name?.toLowerCase().includes(filter)) : models;
+  const matches = filter ? models.filter(id => id.toLowerCase().includes(filter)) : models;
   const open = query !== null && matches.length > 0;
   const activeId = open && matches[active] ? `${listId}-${active}` : undefined;
   useEffect(() => {
@@ -36,8 +36,8 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
     setQuery(text);
     setActive(-1);
   }
-  function pick(model: ProviderModel) {
-    onChange(model.id, model);
+  function pick(model: string) {
+    onChange(model);
     search(null);
   }
   function navigate(e: KeyboardEvent<HTMLInputElement>) {
@@ -71,7 +71,7 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
           onChange={e => {
             const name = e.target.value;
             search(name);
-            onChange(name, models.find(m => m.id === name));
+            onChange(name);
           }}
           trailingAction={models.length ? <TextInput.Action icon={ChevronDownIcon} aria-label={open && !query ? 'Hide models' : 'Show all models'}
             tabIndex={-1} onMouseDown={e => e.preventDefault()}
@@ -86,13 +86,10 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
       {open && (
         <div className="agent-model-options" onMouseDown={e => e.preventDefault()}>
           <ActionList id={listId} role="listbox" aria-label="Models" selectionVariant="single" disableFocusZone>
-            {matches.map((m, i) => (
-              <ActionList.Item key={m.id} id={`${listId}-${i}`} role="option" tabIndex={-1}
-                active={i === active} selected={m.id === value} onSelect={() => pick(m)}>
-                {m.display_name || m.id}
-                {m.display_name && m.display_name !== m.id && (
-                  <ActionList.Description variant="block">{m.id}</ActionList.Description>
-                )}
+            {matches.map((id, i) => (
+              <ActionList.Item key={id} id={`${listId}-${i}`} role="option" tabIndex={-1}
+                active={i === active} selected={id === value} onSelect={() => pick(id)}>
+                {id}
               </ActionList.Item>
             ))}
           </ActionList>

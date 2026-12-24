@@ -1,6 +1,5 @@
 // Package openai implements the agents Model interface against the OpenAI
-// Responses API, using the official openai-go SDK. The older Chat Completions
-// API is intentionally not supported.
+// Responses and Chat Completions APIs using openai-go.
 package openai
 
 import (

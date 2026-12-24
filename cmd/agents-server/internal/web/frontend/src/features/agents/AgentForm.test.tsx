@@ -260,6 +260,7 @@ describe('agent settings groups', () => {
     ['[name=max_turns]', '1.5'],
     ['[name=history_limit]', '2.5'],
     ['[data-field=extra_body] input', '{'],
+    ['[data-field=extra_body] input', '[]'],
     ['[data-field=guardrails] input', '['],
   ])('reveals and focuses invalid input in a collapsed group (%s)', (selector, value) => {
     render();
@@ -277,6 +278,22 @@ describe('agent settings groups', () => {
     expect(group.open).toBe(true);
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe(value);
+  });
+
+  it('keeps an invalid saved extra_body visible until it is fixed or cleared', () => {
+    draft.editing = { id: 'a', owner_id: 'me', model_settings: '{"extra_body":false}' };
+    render();
+    const input = host.querySelector<HTMLInputElement>('[data-field=extra_body] input')!;
+    expect(input.value).toBe('false');
+    save();
+    expect(draft.save).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    type(input, '{"max_completion_tokens":32}');
+    save();
+    expect(JSON.parse(draft.save.mock.lastCall![0].model_settings)).toEqual({ extra_body: { max_completion_tokens: 32 } });
+    type(input, '  ');
+    save();
+    expect(draft.save.mock.lastCall![0].model_settings).toBe('');
   });
 
   it('keeps a saved retry policy out of view when retries are off, preserving it on save', () => {

@@ -3,6 +3,7 @@ package compaction
 import (
 	"slices"
 
+	"github.com/zzir/agents-go/agents/internal/history"
 	"github.com/zzir/agents-go/agents/session"
 )
 
@@ -29,6 +30,13 @@ func (idx *Index) Update(entries []session.Entry) {
 	}
 	if start >= len(entries) {
 		return
+	}
+	// A resumed run can add results to a Chat turn indexed before approval.
+	first, _ := history.ChatBoundary(entries, start)
+	for start > first {
+		last := len(idx.Groups) - 1
+		start -= len(idx.Groups[last].Entries)
+		idx.Groups = idx.Groups[:last]
 	}
 	// New entries mean a model call priced in the exclusions so far: settle
 	// them (spec §2.5f).
@@ -58,8 +66,16 @@ func (idx *Index) prefixMatches(entries []session.Entry) (n int, ok bool) {
 func (idx *Index) group(entries []session.Entry) {
 	i := 0
 	for i < len(entries) {
-		e := entries[i]
-		kind, isCall, _, isReasoning := classify(e)
+		if end, calls := history.ChatGroup(entries, i); end > i+1 {
+			kind := GroupAssistantText
+			if calls {
+				kind = GroupToolCall
+			}
+			idx.add(kind, entries[i:end])
+			i = end
+			continue
+		}
+		kind, isCall, _, isReasoning := classify(entries[i])
 
 		// Reasoning followed by a tool call belongs to that call (decisions §5.56).
 		if isReasoning {

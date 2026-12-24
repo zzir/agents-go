@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/zzir/agents-go/agents"
@@ -146,7 +147,7 @@ func (c *Compactor) Checkpoint(seen []session.Entry) (session.Entry, bool, error
 		}
 		var replaces []string
 		for _, e := range g.Entries {
-			if e.ID != "" {
+			if e.ID != "" && !slices.ContainsFunc(g.Replacement, e.Equal) {
 				excluded = append(excluded, e.ID)
 				replaces = append(replaces, e.ID)
 			}
@@ -180,7 +181,8 @@ func foldFor(groups []*Group, i int, replaces []string) (session.CompactionFold,
 	g := groups[i]
 	f := session.CompactionFold{Replaces: replaces}
 	for _, re := range g.Replacement {
-		if len(re.Item) > 0 {
+		// Retained entries still live in the log. Only new items go on the checkpoint.
+		if len(re.Item) > 0 && (re.ID == "" || !slices.ContainsFunc(g.Entries, re.Equal)) {
 			f.Items = append(f.Items, re.Item)
 		}
 	}
@@ -188,11 +190,8 @@ func foldFor(groups []*Group, i int, replaces []string) (session.CompactionFold,
 		return session.CompactionFold{}, false
 	}
 	for _, ng := range groups[i+1:] {
-		if ng.Excluded {
-			continue
-		}
 		for _, e := range ng.Entries {
-			if e.ID != "" {
+			if e.ID != "" && (!ng.Excluded || slices.ContainsFunc(ng.Replacement, e.Equal)) {
 				f.Before = e.ID
 				break
 			}

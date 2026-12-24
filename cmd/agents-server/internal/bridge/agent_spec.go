@@ -8,16 +8,28 @@ import (
 	"strings"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
+
+// ModelSettings is the workbench JSON form shared by agent configuration
+// and Replay. Only body fields can be added to the typed SDK settings.
+type ModelSettings struct {
+	agents.ModelSettings
+	// ExtraBody adds top-level JSON fields to the provider request.
+	ExtraBody map[string]any `json:"extra_body,omitempty"`
+}
+
+// ForModel returns the settings for one model call.
+func (s ModelSettings) ForModel() *agents.ModelSettings {
+	s.ModelSettings.ExtraBody = s.ExtraBody
+	return &s.ModelSettings
+}
 
 // AgentSpec is an agent config's JSON-encoded fields decoded once into typed
 // values, through DecodeAgentSpec at save time and at build time alike; what
 // the config already holds typed is read off the config.
 type AgentSpec struct {
-	// ModelSettings is nil when unset. extra_body (which ModelSettings does not
-	// itself model) is merged in from the same JSON object.
+	// ModelSettings is nil when unset.
 	ModelSettings *agents.ModelSettings
 	// OutputType is nil when no structured-output schema is configured.
 	OutputType agents.OutputSchema
@@ -144,30 +156,13 @@ func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
 	default:
 		return nil, fmt.Errorf("reasoning_item_id_policy %q: use preserve, omit, or leave it unset", ac.Behavior.ReasoningItemIDPolicy)
 	}
-	switch ac.Behavior.ThinkingMode {
-	case "", providers.ThinkingModeBudget:
-	default:
-		return nil, fmt.Errorf("thinking_mode %q: use budget, or leave it unset", ac.Behavior.ThinkingMode)
-	}
 
 	if ac.ModelSettings != "" {
-		var ms agents.ModelSettings
-		// Malformed or wrong-typed model_settings is rejected.
+		var ms ModelSettings
 		if err := json.Unmarshal([]byte(ac.ModelSettings), &ms); err != nil {
 			return nil, fmt.Errorf("model_settings is invalid: %w", err)
 		}
-		// extra_body is not a ModelSettings field; carried over from the same
-		// raw object.
-		var raw map[string]json.RawMessage
-		if json.Unmarshal([]byte(ac.ModelSettings), &raw) == nil {
-			if eb, ok := raw["extra_body"]; ok {
-				var extraBody map[string]any
-				if json.Unmarshal(eb, &extraBody) == nil && len(extraBody) > 0 {
-					ms.ExtraBody = extraBody
-				}
-			}
-		}
-		spec.ModelSettings = &ms
+		spec.ModelSettings = ms.ForModel()
 	}
 
 	if ac.Guardrails.OutputSchema != "" {

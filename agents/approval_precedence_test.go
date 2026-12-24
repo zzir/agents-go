@@ -60,7 +60,7 @@ func TestApprovalMirrorKeepsStandingAndExactDecisions(t *testing.T) {
 	src.Reject(approvalItem("t", "c2"), false, "no")
 
 	dst := NewApprovalStore()
-	src.mirrorInto(dst, []*ToolApprovalItem{approvalItem("t", "c1"), approvalItem("t", "c2")})
+	src.mirrorInto(dst, []*ToolApprovalItem{approvalItem("t", "c1"), approvalItem("t", "c2")}, nil)
 	if !approvedCall(dst, "c1") || !rejectedCall(dst, "c2") || !approvedCall(dst, "c9") {
 		t.Errorf("mirrored: c1 approved=%v, c2 rejected=%v, c9 approved=%v; want all true",
 			approvedCall(dst, "c1"), rejectedCall(dst, "c2"), approvedCall(dst, "c9"))

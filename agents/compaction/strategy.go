@@ -71,16 +71,23 @@ func (s *ToolResultStrategy) Compact(_ context.Context, idx *Index) (bool, error
 		if reachedTarget(s.Target, s.Trigger, idx) {
 			break
 		}
-		summary := formatToolCalls(g)
-		g.Excluded = true
-		g.ExcludeReason = "tool_result"
-		if summary != "" {
+		// Chat may stream assistant prose before or after the calls.
+		var replacement []session.Entry
+		for _, e := range g.Entries {
+			if kind, _, _, thought := classify(e); kind == GroupAssistantText && !thought {
+				replacement = append(replacement, e)
+			}
+		}
+		if summary := formatToolCalls(g); summary != "" {
 			e, err := foldedEntry(summary)
 			if err != nil {
 				return changed, err
 			}
-			g.Replacement = []session.Entry{e}
+			replacement = append(replacement, e)
 		}
+		g.Excluded = true
+		g.ExcludeReason = "tool_result"
+		g.Replacement = replacement
 		changed = true
 	}
 	return changed, nil

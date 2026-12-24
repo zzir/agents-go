@@ -74,28 +74,23 @@ type BuildResult struct {
 	Agent    *agents.Agent
 	Provider agents.ModelProvider
 
-	// AgentIDs maps each built agent's name to its config id, carried on the
-	// events that announce an agent by name. Set only on the entry build.
-	AgentIDs map[string]string
+	// AgentIDs identifies the exact built agents for approvals and live events.
+	// Names can repeat across scopes. Set only on the entry build.
+	AgentIDs map[*agents.Agent]string
 
 	// Config is the agent config this was built from, as stored; runOptionsFor
 	// converts the knobs the SDK takes in another shape.
 	Config store.AgentConfig
 
 	// ProviderType is the normalized backend selector this agent was built
-	// for ("openai" / "anthropic"); handoff wiring refuses a keyless target on another.
+	// for ("openai" / "chat_completions"); handoff wiring refuses a keyless target on another.
 	ProviderType string
 	// ErrorHandlers are the run-level recovery handlers built from the
 	// top-level config's error_handlers field (zero value when unconfigured).
 	ErrorHandlers agents.RunErrorHandlers
 
-	// ContextWindows has every built agent's declared window in tokens by name
-	// (0 = unknown, sends nothing). Set only on the entry build.
-	ContextWindows map[string]int
-	// PrefixBound reports an anthropic backend in the provider chain, whose runs
-	// carry no budget notice (invariant 83); PrefixBoundAgents is every built agent's.
-	PrefixBound       bool
-	PrefixBoundAgents map[string]bool
+	// ContextWindows has each agent's declared token window (0 = unknown).
+	ContextWindows map[*agents.Agent]int
 
 	// TraceIncludeSensitive gates whether generation spans record request and
 	// response content (trace_include_sensitive_data); off, Replay has no seed.
@@ -180,14 +175,6 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	if err == nil {
 		result.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
 		result.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
-		result.AgentIDs = make(map[string]string, len(bc.cache))
-		result.ContextWindows = make(map[string]int, len(bc.cache))
-		result.PrefixBoundAgents = make(map[string]bool, len(bc.cache))
-		for id, r := range bc.cache {
-			result.AgentIDs[r.Agent.Name] = id
-			result.ContextWindows[r.Agent.Name] = r.Config.ContextWindow
-			result.PrefixBoundAgents[r.Agent.Name] = r.PrefixBound
-		}
 	}
 	if err == nil && !background && result.Config.Behavior.SubagentsOn() {
 		// The model's background surface, never for a background run (invariant
@@ -315,6 +302,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 			})
 		}
 	}
+	// Checklist and Plan can replace the entry agent with a clone.
+	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
+	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
+	for id, built := range bc.cache {
+		result.AgentIDs[built.Agent] = id
+		result.ContextWindows[built.Agent] = built.Config.ContextWindow
+	}
 	// The entry agent's MCP tool surface, sized after every attachment so the
 	// buckets read local then remote (invariant 93).
 	if result.Agent != nil {
@@ -431,6 +425,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,
+		OnStart:                traceAgent(ac.ID),
 		Model:                  ac.Model,
 		HandoffDescription:     ac.Behavior.HandoffDescription,
 		DisableToolChoiceReset: !ac.Behavior.ToolChoiceResetOn(),
@@ -469,9 +464,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	// Only the explicitly verified primary may process a Slack image.
 	if bc.im.readsImage() {
 		result.Provider, result.ProviderType, err = resolveIMImage(ctx, deps, ac, bc.im)
-		result.PrefixBound = result.ProviderType == providers.TypeAnthropic
 	} else {
-		result.Provider, result.ProviderType, result.PrefixBound, err = resolveProvider(ctx, deps, ac, spec)
+		result.Provider, result.ProviderType, err = resolveProvider(ctx, deps, ac, spec)
 	}
 	if err != nil {
 		return nil, err

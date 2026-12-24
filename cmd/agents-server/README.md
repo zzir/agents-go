@@ -4,6 +4,8 @@ The workbench's source: the Go server and, under `internal/web/frontend`, the
 SPA it embeds. Its documentation lives with the rest of the project in
 [`docs/`](../../docs/README.md); [Running the workbench](../../docs/tutorial/workbench.md)
 goes from a release binary, or `make build` here, to a first session.
+See [Providers](../../docs/reference/protocol.md#providers--apiv1providers)
+for Responses and Chat Completions configuration and migration.
 
 ![screenshot](screenshot.png)
 

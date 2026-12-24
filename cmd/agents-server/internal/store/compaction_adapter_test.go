@@ -507,3 +507,57 @@ func TestCompactionAdapterScopedToActiveBranch(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactionAdapterKeepsChatReasoningWithItsTurn(t *testing.T) {
+	const thought = `{"type":"reasoning","id":"agents_chat_tools_0","summary":[],"encrypted_content":"chat_completions:m1","content":[{"type":"reasoning_text","text":"private tool thought"}]}`
+	const finalThought = `{"type":"reasoning","id":"agents_chat_reply_0","summary":[],"encrypted_content":"chat_completions:m1","content":[{"type":"reasoning_text","text":"private final thought"}]}`
+	const finalAnswer = `{"type":"message","id":"agents_chat_reply_1","role":"assistant","content":[{"type":"output_text","text":"answer"}]}`
+	for _, tt := range []struct {
+		name        string
+		window      int
+		items       []string
+		keptThought string
+	}{
+		{"call", 2, []string{userItemJSON, thought, callItemJSON, outputItemJSON, assistantItemJSON}, "private tool thought"},
+		{"parallel calls", 2, []string{
+			userItemJSON, thought, "",
+			`{"type":"message","id":"agents_chat_tools_1","role":"assistant","content":[{"type":"output_text","text":"checking"}]}`,
+			`{"type":"function_call","id":"agents_chat_tools_2","call_id":"c1","name":"get_weather","arguments":"{}"}`,
+			`{"type":"function_call","id":"agents_chat_tools_3","call_id":"c2","name":"lookup","arguments":"{}"}`,
+			outputItemJSON, `{"type":"function_call_output","call_id":"c2","output":"rain"}`, assistantItemJSON,
+		}, "private tool thought"},
+		{"final answer", 1, []string{userItemJSON, thought, callItemJSON, outputItemJSON, finalThought, finalAnswer}, "private final thought"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewEntryStoreFor(newTestDB(t), session.Direct(NewID()))
+			insertItemRows(t, s, tt.items)
+			m := &summaryFakeModel{summary: "recap"}
+			ca := NewCompactionAdapter(s, m, 1, tt.window, "", CompactionNotifier{})
+			if err := ca.RunCompaction(t.Context(), session.CompactionArgs{Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			if m.calls != 1 {
+				t.Fatalf("summary calls = %d, want 1", m.calls)
+			}
+			transcript := summaryTranscript(t, m.inputs[0])
+			if !strings.Contains(transcript, "question") || strings.Contains(transcript, "private") || strings.Contains(transcript, "chat_completions:") {
+				t.Errorf("incorrect transcript: %s", transcript)
+			}
+			items, err := session.NewSession(s).ContextItems(t.Context(), session.Cursor{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(items)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), tt.keptThought) || !strings.Contains(string(raw), "answer") {
+				t.Errorf("incomplete turn: %s", raw)
+			}
+			keepCall := tt.keptThought == "private tool thought"
+			if strings.Contains(transcript, "get_weather") == keepCall || strings.Contains(string(raw), "get_weather") != keepCall {
+				t.Errorf("tool call separated from its reasoning: %s / %s", transcript, raw)
+			}
+		})
+	}
+}

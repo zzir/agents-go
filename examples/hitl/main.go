@@ -40,18 +40,27 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Resolve any approval interruptions, then resume.
+	// Use a stable key for the registry when display names can repeat.
+	const agentKey = "ops-team"
 	for len(res.Interruptions) > 0 {
-		for _, item := range res.Interruptions {
+		data, err := res.State.MarshalJSONWithAgentKeys(map[*agents.Agent]string{agent: agentKey})
+		if err != nil {
+			log.Fatal(err)
+		}
+		state, err := agents.RunStateFromJSON(data, map[string]*agents.Agent{agentKey: agent})
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, item := range state.Interruptions {
 			fmt.Printf("Approve tool %q with args %s ? [y/N] ", item.ToolName, item.Arguments)
 			reply, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			if strings.TrimSpace(strings.ToLower(reply)) == "y" {
-				res.State.Approve(item, false)
+				state.Approve(item, false)
 			} else {
-				res.State.Reject(item, false, "User denied the operation.")
+				state.Reject(item, false, "User denied the operation.")
 			}
 		}
-		res, err = agents.ResumeRunSync(ctx, res.State, opts)
+		res, err = agents.ResumeRunSync(ctx, state, opts)
 		if err != nil {
 			log.Fatal(err)
 		}

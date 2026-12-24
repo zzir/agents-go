@@ -88,7 +88,7 @@ type EntryStore struct {
 	ref   session.Ref
 	runID string
 	// The run's replay target (invariant 88). A model name can occur on several providers.
-	model, backend, providerID string
+	model, providerID string
 }
 
 // NewEntryStoreFor returns storage addressed by ref; the generation is never
@@ -193,9 +193,6 @@ func (s *EntryStore) SetRunID(runID string) { s.runID = runID }
 // SetModel records the model this run targets; another model's history is
 // adapted on load.
 func (s *EntryStore) SetModel(model string) { s.model = model }
-
-// SetBackend records the adapter that will consume the history.
-func (s *EntryStore) SetBackend(providerType string) { s.backend = providerType }
 
 // SetProviderID distinguishes providers that serve the same model name.
 func (s *EntryStore) SetProviderID(id string) { s.providerID = id }
@@ -457,11 +454,7 @@ func (s *EntryStore) loadIn(ctx context.Context, db bun.IDB, includeCompacted, s
 		foreignProvider := s.providerID != "" && stored.SourceProviderID != "" && stored.SourceProviderID != s.providerID
 		foreignModel := rows[i].SourceModel != "" && rows[i].SourceModel != s.model
 		if e.Kind == session.EntryKindItem && s.model != "" && (foreignModel || foreignProvider) {
-			backend := s.backend
-			if foreignProvider {
-				backend = "" // Never pass another provider's opaque reasoning.
-			}
-			adapted := adaptForeignItemJSON(e.Item, backend)
+			adapted := adaptForeignItemJSON(e.Item)
 			if adapted == nil {
 				skipped[e.ID] = resolve(e.ParentID)
 				continue

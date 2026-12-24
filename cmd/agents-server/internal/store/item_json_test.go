@@ -2,7 +2,6 @@ package store
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents/session"
@@ -58,10 +57,10 @@ func TestNormalizeItemJSONLeavesOtherShapesAlone(t *testing.T) {
 }
 
 func TestAdaptForeignItemJSON(t *testing.T) {
-	if got := adaptForeignItemJSON([]byte(`{"type":"reasoning","id":"rs_1","summary":[]}`), ""); got != nil {
+	if got := adaptForeignItemJSON([]byte(`{"type":"reasoning","id":"rs_1","summary":[]}`)); got != nil {
 		t.Fatalf("reasoning item not dropped: %s", got)
 	}
-	got := adaptForeignItemJSON([]byte(`{"type":"message","role":"assistant","id":"msg_1","content":[{"type":"output_text","text":"hi"}],"status":"completed"}`), "")
+	got := adaptForeignItemJSON([]byte(`{"type":"message","role":"assistant","id":"msg_1","content":[{"type":"output_text","text":"hi"}],"status":"completed"}`))
 	var m map[string]any
 	if err := json.Unmarshal(got, &m); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -108,37 +107,20 @@ func TestNormalizeItemJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// Sharing the Responses wire format does not make reasoning portable.
+// Only scoped Chat reasoning survives a switch for the final adapter to check.
 func TestAdaptForeignReasoning(t *testing.T) {
-	claude := []byte(`{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"t"}],"encrypted_content":"thinking_signature:abc"}`)
-	redacted := []byte(`{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"redacted_thinking:xyz"}`)
-	gpt := []byte(`{"type":"reasoning","id":"rs_3","summary":[],"encrypted_content":"gAAAAABo"}`)
-	bare := []byte(`{"type":"reasoning","id":"rs_4","summary":[{"type":"summary_text","text":"t"}]}`)
-	cases := []struct {
-		name    string
-		item    []byte
-		backend string
-		kept    bool
-	}{
-		{"claude to claude", claude, "anthropic", true},
-		{"redacted to claude", redacted, "anthropic", true},
-		{"claude to openai", claude, "openai", false},
-		{"gpt to openai", gpt, "openai", false},
-		{"gpt to chatgpt", gpt, "chatgpt", false},
-		{"gpt to claude", gpt, "anthropic", false},
-		{"summary-only to openai", bare, "openai", false},
-		{"summary-only to claude", bare, "anthropic", false},
-		{"claude, family unknown", claude, "", false},
+	for _, marker := range []string{"", "opaque", "thinking_signature:sig", "redacted_thinking:redacted", "chat_completions:model"} {
+		raw := []byte(`{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"` + marker + `"}`)
+		if got := adaptForeignItemJSON(raw); got != nil {
+			t.Errorf("kept foreign reasoning: %s", got)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := adaptForeignItemJSON(tc.item, tc.backend)
-			if (got != nil) != tc.kept {
-				t.Fatalf("kept = %v, want %v (%s)", got != nil, tc.kept, got)
-			}
-			if got != nil && strings.Contains(string(got), `"id"`) {
-				t.Fatalf("a kept item keeps its provider id: %s", got)
-			}
-		})
+	for _, raw := range []string{
+		`{"type":"reasoning","id":"agents_chat_turn_0","summary":[],"encrypted_content":"chat_completions_v2:scope"}`,
+		`{"type":"function_call","id":"agents_chat_turn_1","call_id":"agents_call_turn_c","name":"lookup","arguments":"{}"}`,
+	} {
+		if got := adaptForeignItemJSON([]byte(raw)); string(got) != raw {
+			t.Errorf("lost scoped Chat item or turn ID: %s", got)
+		}
 	}
 }

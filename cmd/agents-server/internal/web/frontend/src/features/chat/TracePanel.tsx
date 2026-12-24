@@ -165,6 +165,7 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
             full={JSON.stringify(tools, null, 2)}
           />
         )}
+        {typeof data.model_settings === 'string' && <div className="trace-payload-preview">Model settings {data.model_settings}</div>}
         {settings && (
           <PayloadItem tag="settings" text={JSON.stringify(settings)} full={JSON.stringify(settings, null, 2)} />
         )}
@@ -436,7 +437,7 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
       )}
       {open && s.data && extraData && !(omitted && payload === 'loading') && (
         s.type === 'generation' && (s.data.input !== undefined || s.data.output !== undefined)
-          ? <GenerationPayload data={s.data} attachments={s.attachments} indent={indent} />
+          ? <GenerationPayload data={{ name: s.name.startsWith('generation:') ? displayName : undefined, ...s.data }} attachments={s.attachments} indent={indent} />
           : s.type === 'function' && (s.data.input !== undefined || s.data.output !== undefined)
             ? <FunctionPayload data={s.data} indent={indent} />
             : <pre className="trace-span-data" style={{ marginLeft: indent }}>

@@ -52,12 +52,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 **Secrets**
 
 9. **Secrets are write-only and go through `handler/secrets.go`.** Reads mask
-   with `********`; writes resolve the sentinel (mask = keep, `""` = clear,
-   else replace) via the shared helpers, with a round-trip test. A mask never
-   survives a destination change (a changed `provider_type`/`base_url` is
-   rejected), and it resolves inside the store's transaction or under the
-   row's `revision` — never by a `Get`. An agent has no secret field: a
-   fallback entry names a provider (decisions §5.69).
+   with `********`. Test the round trip. On write, the mask keeps the secret,
+   `""` clears it and another value replaces it. Resolve the mask in the
+   store transaction or under the row's `revision`, never by a `Get`. Reject
+   a mask across a change to `type` or `base_url`. Agents and fallback entries
+   reference providers (§5.69).
 10. **OAuth-class tokens never leave the server.** Own column with `json:"-"`,
     kept from the stored row on an update, never taken from the request
     (`mcp_server_store.go`, `provider_store.go`), exposed only as a derived
@@ -402,7 +401,7 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     Dragging snaps shut past the minimum and opens farther out. Only snaps animate.
     Keep the list mounted, Search and New above, and Workflows, IM (admins only)
     and the account menu below. The mobile drawer has no rail and keeps focus
-    inside while open (`AppShell.tsx`, `useResizablePane`, §5.142).
+    inside while open (`AppShell.tsx`, `useResizablePane`, §5.149).
 69. **A session is made by its first message, never by New.** The
     sidebar's and the rail's New open an empty composer; the send that follows
     creates the session (`app.tsx` handleSend, `/workflow` alike). A form
@@ -441,8 +440,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
 75. **`spawn_task` uses the target ID offered to the model.** Ordinary chat
     offers the entry agent's handoff graph (`tasks.SpawnTarget`, §5.72).
     IM offers the installation's selected agents and workflows and disables
-    direct handoffs. Resolve names within that set to prevent a same-named
-    private agent from receiving the task (invariant 121).
+    direct handoffs. Resolve names within the offered set. Reject ambiguous
+    direct targets to keep a namesake from receiving the task (invariant 121).
 76. **The sidebar orders by what the session said, not what it is called.**
     `updated_at`, the listing's sort key, moves only when the transcript
     does (a run's per-turn persist, `touchSessionIn`) or the plan phase
@@ -483,10 +482,9 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     inside `Runner.WithSessionTreeFenced`: a live run anywhere in the tree is
     `409`, register and resume refuse the fenced sessions meanwhile, and the
     release drains their wake-ups so a refused debt is paid at once.
-83. **An agent with an Anthropic backend runs without the budget notice.**
-    `runOptionsFor` skips it when any backend in the agent's provider chain,
-    primary or fallback, is anthropic — for the entry agent and a handoff
-    target alike. The Context panel still shows the figure (decisions §5.60).
+83. **The budget notice follows the configured window for both protocols.**
+    The Messages exception is retired. With a positive context window and
+    a measured token count, the notice rides on the input (§5.60).
 84. **Work a trigger started runs on its own grants, not on a person's standing
     trust.** A trigger's turn, the tasks it spawns, a trigger-started
     workflow's steps and the wake-ups that report them each start with none:
@@ -503,18 +501,19 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     use listed statuses with later `session.status` events taking precedence
     (invariant 3). The dot and count include sessions outside the active filter.
     Notifications require a click to opt in per browser and a hidden page
-    (`lib/attention.ts`, `useSessionAttention.ts`, §5.142).
+    (`lib/attention.ts`, `useSessionAttention.ts`, §5.149).
 87. **An approved plan is the session's `approved-plan.md`.** The approval
     that unlocks the run writes the plan into session memory under that key,
     marked `plan_approval`; a failed write is logged and the unlock stands.
     The model cannot change, delete or move this key or target it with a
     move. A later approval replaces it (`bridge/approvals.go`,
     `store/run_memory.go`).
-88. **Replay drops foreign Responses reasoning.** A change of model or
-    recorded provider removes provider-assigned item IDs and reasoning
-    from the model's view. Tool call IDs survive. Only the Anthropic adapter
-    can carry signed thinking across models on the same provider. Older
-    entries compare model names. Forks preserve provider IDs (§5.134).
+88. **Replay follows the destination.** Drop remote item IDs and Responses
+    reasoning on a model or recorded provider change. Forks preserve
+    provider IDs. Keep Chat turn IDs and scoped markers for the adapter to
+    check against the destination provider, endpoint and model. Tool call
+    IDs survive. Omit legacy thinking and model-only markers. Handoff and
+    compaction transcripts omit reasoning (§5.134, §5.147).
 89. **An MCP tool is usable while planning only when its server's config
     names it.** `HTTPMcpConfig.ReadOnlyTools` lists the tool's own name; the
     build prefixes each with the server's name and adds them to `Plan`'s
@@ -746,3 +745,21 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      path. Only a recognized view or `#/` can host Settings. Use `?settings`
      for the mobile directory or `?settings=<tab>` for a section. See
      `lib/route.ts` (§5.141) and the [bookmark examples](../tutorial/workbench.md#bookmark-a-view).
+128. **The provider type selects the protocol.** Only the empty type
+     defaults to `openai`. An unknown type remains visible for repair and
+     cannot make requests. `chat_completions` uses an API key. Only
+     `openai` allows ChatGPT login (§5.143).
+129. **Replay uses the traced generation settings when present.** The
+     sensitive-data switch, payload limits and retention apply to model
+     settings including `extra_body`. HTTP header and query overrides stay
+     out of Replay. An explicit empty object clears defaults. Use the
+     traced agent configuration ID. Only a unique name on a trace without
+     an ID permits automatic selection by name (§5.145).
+130. **A pinned fallback keeps its model.** Omit the primary's
+     `extra_body.model` only for attempts with an explicit fallback model.
+     Keep other options and the original settings intact (§5.147).
+131. **An approval resumes the agent that paused.** Keep the entry ID
+     to rebuild the reachable graph under the session owner's access.
+     Resolve saved references by configuration ID before claiming the
+     pause. Accept older names only when unambiguous. An unresolved
+     reference leaves the approval pending (§5.148).

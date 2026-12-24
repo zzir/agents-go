@@ -46,7 +46,7 @@ type playgroundReq struct {
 	InputItems []json.RawMessage `json:"input_items"`
 	// ModelSettings, when set, replaces the agent's configured settings — the
 	// replay dialog seeds it from the traced request so edits take effect.
-	ModelSettings *agents.ModelSettings `json:"model_settings,omitempty"`
+	ModelSettings *bridge.ModelSettings `json:"model_settings,omitempty"`
 	// Tools are schema-only definitions echoed from the traced request. They
 	// are never executed: a single Respond runs no tool loop.
 	Tools []playgroundTool `json:"tools,omitempty"`
@@ -62,6 +62,8 @@ type playgroundTool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitempty"`
 	Parameters  map[string]any `json:"parameters,omitempty"`
+	// Strict enables provider-side validation of the tool arguments against parameters.
+	Strict bool `json:"strict,omitempty"`
 	// ReadOnly reports a tool plan mode leaves usable, which "ask before
 	// changes" does not ask about.
 	ReadOnly bool `json:"read_only,omitempty"`
@@ -145,7 +147,7 @@ func (h *PlaygroundHandler) Generate(c *gin.Context) error {
 
 	settings := built.Agent.ModelSettings
 	if req.ModelSettings != nil {
-		settings = req.ModelSettings
+		settings = req.ModelSettings.ForModel()
 	}
 	var tools []*agents.Tool
 	for _, t := range req.Tools {
@@ -156,6 +158,7 @@ func (h *PlaygroundHandler) Generate(c *gin.Context) error {
 			Name:             t.Name,
 			Description:      t.Description,
 			ParamsJSONSchema: t.Parameters,
+			Strict:           t.Strict,
 			OnInvoke: func(context.Context, *agents.ToolContext, string) (agents.ToolResult, error) {
 				return agents.ToolResult{}, errors.New("playground tools are not executable")
 			},
@@ -263,8 +266,6 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 				return nil
 			}
 		case "response.reasoning_text.delta":
-			// Raw reasoning deltas — the Anthropic adapter's thinking stream;
-			// OpenAI sends summaries through the case above.
 			stampTTFT()
 			if !writeEvent("reasoning", gin.H{"text": event.AsResponseReasoningTextDelta().Delta}) {
 				return nil
@@ -312,7 +313,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 // definitions, for the Replay tool picker and the agent editor.
 //
 //	@Summary		Agent tool surface
-//	@Description	Schema-only definitions (name, description, parameters, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
+//	@Description	Schema-only definitions (name, description, parameters, strict, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
 //	@Tags			agents
 //	@Produce		json
 //	@Param			id	path		string	true	"Agent config ID"
@@ -351,7 +352,7 @@ func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
 	readOnly := built.ReadOnlySet()
 	describe := func(t *agents.Tool, source string, fromMCP bool) playgroundTool {
 		return playgroundTool{Name: t.Name, Description: t.Description, Parameters: t.ParamsJSONSchema,
-			ReadOnly: readOnly.Admits(t, fromMCP), Source: source}
+			Strict: t.Strict, ReadOnly: readOnly.Admits(t, fromMCP), Source: source}
 	}
 	out := make([]playgroundTool, 0, len(built.Agent.Tools))
 	// No workspace is bound here, so the sandbox tools are described from their

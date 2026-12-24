@@ -53,13 +53,24 @@ func (e *StaleApprovalAttemptError) Error() string {
 		" (now on " + e.CurrentRunID + "); the approval is stale and was discarded"
 }
 
+// Keep registry IDs separate from legacy names, even when their strings coincide.
+const agentRegistryKey = "agent_registry"
+const configIDRegistry = `"config_id"`
+
 // persistInterruption writes an interrupted run's SDK state and pending calls
 // BEFORE the pause is announced; a failure fails the segment instead.
-func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, agentConfigID, workspaceID, approvalID string, reviews memoryReviews) error {
+func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, workspaceID, approvalID string, built *BuildResult, reviews memoryReviews) error {
 	if res.State == nil {
 		return errors.New("the paused run carries no state to resume from")
 	}
-	stateJSON, err := res.State.MarshalJSON()
+	if len(built.AgentIDs) == 0 {
+		return errors.New("the paused run has no agent configuration IDs")
+	}
+	if res.State.Extra == nil {
+		res.State.Extra = make(map[string]json.RawMessage)
+	}
+	res.State.Extra[agentRegistryKey] = json.RawMessage(configIDRegistry)
+	stateJSON, err := res.State.MarshalJSONWithAgentKeys(built.AgentIDs)
 	if err != nil {
 		return fmt.Errorf("serializing run state: %w", err)
 	}
@@ -77,7 +88,7 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 	approval := &store.PendingApproval{
 		RunID:         runID,
 		SessionID:     sessionID,
-		AgentConfigID: agentConfigID,
+		AgentConfigID: built.Config.ID,
 		WorkspaceID:   workspaceID,
 		State:         string(stateJSON),
 		ToolCalls:     callsJSON,
@@ -99,28 +110,48 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, ag
 	return r.Deps.PendingApprovals.Save(context.Background(), approval)
 }
 
-// buildAgentRegistry builds the agent and its reachable handoff targets by name for
-// agents.RunStateFromJSON; pass the run's workspace, or the re-run agent loses its tools.
-func (r *Runner) buildAgentRegistry(ctx context.Context, agentConfigID, workspaceID string, background bool, ownerID string, im *imExecution) (map[string]*agents.Agent, *BuildResult, error) {
-	built, err := r.buildForRun(ctx, agentConfigID, workspaceID, background, ownerID, im)
+// ErrApprovalAgentConflict leaves the decision pending when the rebuilt agents
+// cannot be matched to a saved pause.
+var ErrApprovalAgentConflict = errors.New("cannot match the saved approval to the current agents. Check the handoff configuration or restart the run")
+
+// A legacy pause can resolve only unique names. Leave ambiguous references
+// unresolved so the SDK can reject them before the approval is claimed.
+func (b *BuildResult) approvalRegistry(byID bool) map[string]*agents.Agent {
+	registry := make(map[string]*agents.Agent, len(b.AgentIDs))
+	for agent, id := range b.AgentIDs {
+		if byID {
+			registry[id] = agent
+		} else if _, seen := registry[agent.Name]; seen {
+			registry[agent.Name] = nil
+		} else {
+			registry[agent.Name] = agent
+		}
+	}
+	return registry
+}
+
+func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState, error) {
+	state, err := agents.RunStateFromJSON(data, b.approvalRegistry(byID))
 	if err != nil {
-		return nil, nil, err
-	}
-	registry := map[string]*agents.Agent{}
-	var walk func(a *agents.Agent)
-	walk = func(a *agents.Agent) {
-		if a == nil || registry[a.Name] != nil {
-			return
+		if _, ok := errors.AsType[*agents.UserError](err); ok {
+			return nil, fmt.Errorf("%w: %w", ErrApprovalAgentConflict, err)
 		}
-		registry[a.Name] = a
-		for _, ho := range a.Handoffs {
-			// Target is the static declaration HandoffTo fills; a dynamic
-			// handoff (nil) is skipped.
-			walk(ho.Target)
+		return nil, fmt.Errorf("restoring run state: %w", err)
+	}
+	if !byID {
+		// A same-name handoff is ambiguous even if one endpoint disappeared
+		// between the legacy pause and the rebuild.
+		items := state.SessionItems
+		if items == nil {
+			items = state.GeneratedItems
+		}
+		for _, item := range items {
+			if item.Kind == agents.ItemHandoffOutput && item.Agent != nil && item.Agent.Name == item.Display().Text {
+				return nil, ErrApprovalAgentConflict
+			}
 		}
 	}
-	walk(built.Agent)
-	return registry, built, nil
+	return state, nil
 }
 
 // planUnlockPersistTimeout bounds the marker write, detached from the run's
@@ -377,7 +408,15 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 
 	// A RunState outside the SDK's decode window is discarded; an additive bump
 	// still resumes.
-	if v := pendingStateSchemaVersion(pending.State); !agents.RunStateVersionSupported(v) {
+	var header struct {
+		SchemaVersion string                     `json:"schema_version"`
+		Extra         map[string]json.RawMessage `json:"extra"`
+	}
+	data := []byte(pending.State)
+	if err := json.Unmarshal(data, &header); err != nil {
+		return "", fmt.Errorf("reading pending run state: %w", err)
+	}
+	if v := header.SchemaVersion; !agents.RunStateVersionSupported(v) {
 		if delErr := r.Deps.PendingApprovals.Claim(mctx, pending); delErr != nil {
 			logging.Ctx(ctx).Error("discarding stale pending approval", "error", delErr, "run_id", pending.RunID)
 		} else {
@@ -440,7 +479,11 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			}
 		}
 	}
-	registry, rebuilt, err := r.buildAgentRegistry(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
+	registry, byID := header.Extra[agentRegistryKey]
+	if byID && string(registry) != configIDRegistry {
+		return "", errors.New("unsupported agent registry in pending run state")
+	}
+	rebuilt, err := r.buildForRun(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
 	if err != nil {
 		if im.readsImage() && errors.Is(err, ErrIMVision) {
 			// A revoked model grant cannot be retried on this upload. Claim
@@ -459,9 +502,9 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			rebuilt.Release()
 		}
 	}()
-	state, err := agents.RunStateFromJSON([]byte(pending.State), registry)
+	state, err := rebuilt.restoreApproval(data, byID)
 	if err != nil {
-		return "", fmt.Errorf("restoring run state: %w", err)
+		return "", err
 	}
 	if raw := state.Extra[reviewKey]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &rebuilt.memoryReviews); err != nil {
@@ -671,16 +714,6 @@ func (e *StaleApprovalStateError) Error() string {
 	have = cmp.Or(have, "unknown")
 	return fmt.Sprintf("paused run %s predates the current server version (state schema %s, want %s) and cannot be resumed — re-initiate the run",
 		e.RunID, have, e.WantVersion)
-}
-
-// pendingStateSchemaVersion reads just the schema_version field of a serialized
-// RunState.
-func pendingStateSchemaVersion(stateJSON string) string {
-	var probe struct {
-		SchemaVersion string `json:"schema_version"`
-	}
-	_ = json.Unmarshal([]byte(stateJSON), &probe)
-	return probe.SchemaVersion
 }
 
 // findApprovalItem returns the interruption in state matching callID, or nil.

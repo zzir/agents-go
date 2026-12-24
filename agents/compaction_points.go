@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/zzir/agents-go/agents/internal/history"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/tracing"
 )
@@ -176,15 +177,29 @@ func (r *runner) runStorageCompaction(ctx context.Context, cs session.Compaction
 	return err
 }
 
-// historyCursor reads the newest Conversation.HistoryLimit entries. A negative
-// limit clamps to none: negated, Cursor would read it as the oldest N.
-func (r *runner) historyCursor() session.Cursor {
-	return session.Cursor{Limit: -max(r.opts.Conversation.HistoryLimit, 0)}
-}
-
-// historyWindow applies Conversation.HistoryLimit to entries.
+// historyWindow applies Conversation.HistoryLimit after compaction.
 func (r *runner) historyWindow(entries []session.Entry) []session.Entry {
-	return session.PageEntries(entries, r.historyCursor())
+	limit := r.opts.Conversation.HistoryLimit
+	if limit <= 0 || limit >= len(entries) {
+		return entries
+	}
+	cut := len(entries) - limit
+	// A continuation needs the entire active turn. A steer or a checkpoint
+	// may have landed after its last tool result.
+	if len(r.sessionItems) > 0 {
+		for i, e := range slices.Backward(entries) {
+			if e.Kind != session.EntryKindItem || e.Source.Type == SourceUser {
+				continue
+			}
+			if first, end := history.ChatBoundary(entries, i); first < end && first < cut {
+				return entries[first:]
+			}
+			break
+		}
+	}
+	// Skip a partial older turn to respect the cap.
+	_, start := history.ChatBoundary(entries, cut)
+	return entries[start:]
 }
 
 // CompactionCheckpointer is an optional Compactor capability: describe the

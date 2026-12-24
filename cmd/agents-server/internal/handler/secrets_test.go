@@ -111,7 +111,7 @@ func TestProviderUpdateRejectsMaskedKeyAcrossDestinationChange(t *testing.T) {
 
 	// Backend change.
 	w = doJSON(t, engine, http.MethodPut, "/providers/"+created.ID,
-		`{"name":"glm","type":"anthropic","api_key":"********","base_url":"https://x"}`)
+		`{"name":"glm","type":"chat_completions","api_key":"********","base_url":"https://x"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("masked key across a type switch: got %d, want 400 (body %s)", w.Code, w.Body.String())
 	}

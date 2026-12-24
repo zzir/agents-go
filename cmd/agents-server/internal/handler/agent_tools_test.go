@@ -42,6 +42,9 @@ func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 	for _, tl := range tools {
 		byName[tl.Name] = tl
 	}
+	if !byName["spawn_task"].Strict {
+		t.Error("spawn_task must retain its strict schema in the Replay tool picker")
+	}
 	for name, want := range map[string]playgroundTool{
 		"exec_command": {Source: store.ToolSourceSandbox},
 		"apply_patch":  {Source: store.ToolSourceSandbox},

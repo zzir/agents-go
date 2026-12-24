@@ -17,13 +17,15 @@ export OPENAI_API_KEY=sk-...
 
 All SDK packages share the [root module](../explanation/architecture.md#module-boundaries).
 Import the packages you need, then run `go mod tidy` once your source files
-are in place. This also applies to MCP, Anthropic, Docker, SQL sessions and skills.
+are in place. For endpoints that serve `/chat/completions`, see
+[Chat Completions](../howto/models.md#chat-completions).
 
 ### Upgrading from separate SDK modules
 
 If your project uses v0.6.0 or an earlier release with separate SDK modules,
-keep your `github.com/zzir/agents-go/...` imports. The new root module provides
-the same packages, so retaining an old submodule can cause an
+[replace any Anthropic imports](../howto/models.md#migrating-from-anthropic-messages)
+before upgrading. Keep your other `github.com/zzir/agents-go/...` imports.
+Retaining a submodule that the root module now provides can cause an
 [`ambiguous import` error](https://go.dev/ref/mod#resolve-pkg-mod).
 
 Update any direct [OpenAI Go imports to v4](../howto/models.md#the-openai-provider)

@@ -3,6 +3,8 @@ package bridge
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
@@ -32,20 +34,18 @@ func AgentProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig) 
 }
 
 // resolveProvider builds the agent's model provider with retry and fallback
-// decorators; nil (no error) when no API key is available. prefixBound reports
-// an anthropic backend anywhere in the chain (invariant 83).
-func resolveProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, spec *AgentSpec) (provider agents.ModelProvider, providerType string, prefixBound bool, err error) {
+// decorators. A provider without credentials resolves to nil.
+func resolveProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, spec *AgentSpec) (agents.ModelProvider, string, error) {
 	pv, err := AgentProvider(ctx, deps, ac)
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", err
 	}
 	provider, def, err := buildProvider(ctx, deps, ac, pv)
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", err
 	}
-	prefixBound = def.Type == providers.TypeAnthropic
 	if provider == nil {
-		return nil, def.Type, prefixBound, nil
+		return nil, def.Type, nil
 	}
 	if ac.Resilience.RetryEnabled {
 		policy := spec.RetryPolicy
@@ -54,11 +54,10 @@ func resolveProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig
 	}
 	// An entry without provider_id names an endpoint, resolved here.
 	if len(ac.Resilience.FallbackModels) > 0 {
-		fallbacks, anthropic, err := fallbackProviders(ctx, deps, ac, ac.Resilience.FallbackModels)
+		fallbacks, err := fallbackProviders(ctx, deps, ac, ac.Resilience.FallbackModels)
 		if err != nil {
-			return nil, "", false, err
+			return nil, "", err
 		}
-		prefixBound = prefixBound || anthropic
 		provider = agents.NewFallbackProvider(provider, fallbacks...)
 	}
 	// Outermost: every model, fallbacks included, resolves attachment sentinels
@@ -66,7 +65,7 @@ func resolveProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig
 	provider = hydrateAttachments(provider, deps.Attachments, func(ctx context.Context) string {
 		return deps.SettingReader.S3Config(ctx).PublicBaseURL
 	})
-	return provider, def.Type, prefixBound, nil
+	return provider, def.Type, nil
 }
 
 // buildProvider turns a provider row into a model provider; nil (no error)
@@ -98,34 +97,32 @@ func buildProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, 
 	if chatgptCreds != nil {
 		baseURL = providers.ChatGPTBaseURL
 	}
-	provider := providers.ApplyThinking(def.Build(apiKey, baseURL, chatgptCreds), ac.Behavior.ThinkingMode, ac.Behavior.ThinkingBindingOn())
-	return provider, def, nil
+	return def.BuildForProvider(pv.ID, apiKey, baseURL, chatgptCreds), def, nil
 }
 
 // fallbackProviders resolves each fallback entry to a keyed provider the agent
 // may reference, pinned to the entry's model; an entry that resolves to no
 // such provider fails the build — decisions §5.69.
-func fallbackProviders(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, entries []store.FallbackModel) (fallbacks []agents.ModelProvider, anthropic bool, err error) {
-	fallbacks = make([]agents.ModelProvider, 0, len(entries))
+func fallbackProviders(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, entries []store.FallbackModel) ([]agents.ModelProvider, error) {
+	fallbacks := make([]agents.ModelProvider, 0, len(entries))
 	for i, e := range entries {
 		pv, err := fallbackProvider(ctx, deps, ac, i, e)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		fp, def, err := buildProvider(ctx, deps, ac, pv)
+		fp, _, err := buildProvider(ctx, deps, ac, pv)
 		if err != nil {
-			return nil, false, fmt.Errorf("fallback_models[%d]: %w", i, err)
+			return nil, fmt.Errorf("fallback_models[%d]: %w", i, err)
 		}
 		if fp == nil {
-			return nil, false, fmt.Errorf("agent %q: fallback_models[%d]: provider %q reaches no API key", ac.Name, i, pv.Name)
+			return nil, fmt.Errorf("agent %q: fallback_models[%d]: provider %q reaches no API key", ac.Name, i, pv.Name)
 		}
-		anthropic = anthropic || def.Type == providers.TypeAnthropic
 		if e.Model != "" {
 			fp = fixedModelProvider{inner: fp, model: e.Model}
 		}
 		fallbacks = append(fallbacks, fp)
 	}
-	return fallbacks, anthropic, nil
+	return fallbacks, nil
 }
 
 // fallbackProvider loads the entry's provider row by id, re-checking the
@@ -141,6 +138,9 @@ func fallbackProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfi
 			return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: provider %s is out of the agent's scope — repoint the entry", ac.Name, i, e.ProviderID)
 		}
 		return *pv, nil
+	}
+	if _, err := providers.DefFor(e.ProviderType); err != nil {
+		return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: %w — reselect a provider by ID", ac.Name, i, err)
 	}
 	rows, err := deps.Providers.List(ctx)
 	if err != nil {
@@ -165,5 +165,33 @@ type fixedModelProvider struct {
 }
 
 func (f fixedModelProvider) Model(string) (agents.Model, error) {
-	return f.inner.Model(f.model)
+	m, err := f.inner.Model(f.model)
+	if err != nil || m == nil {
+		return m, err
+	}
+	return fixedModel{inner: m}, nil
+}
+
+type fixedModel struct{ inner agents.Model }
+
+// A body override applies to the primary and unpinned fallbacks only.
+// Other attempts and the generation trace share the caller's settings.
+func fixedModelRequest(req agents.ModelRequest) agents.ModelRequest {
+	if req.Settings != nil {
+		if _, ok := req.Settings.ExtraBody["model"]; ok {
+			settings := *req.Settings
+			settings.ExtraBody = maps.Clone(settings.ExtraBody)
+			delete(settings.ExtraBody, "model")
+			req.Settings = &settings
+		}
+	}
+	return req
+}
+
+func (m fixedModel) Respond(ctx context.Context, req agents.ModelRequest) (*agents.ModelResponse, error) {
+	return m.inner.Respond(ctx, fixedModelRequest(req))
+}
+
+func (m fixedModel) StreamResponse(ctx context.Context, req agents.ModelRequest) iter.Seq2[*agents.ResponseStreamEvent, error] {
+	return m.inner.StreamResponse(ctx, fixedModelRequest(req))
 }

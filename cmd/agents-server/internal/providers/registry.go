@@ -12,41 +12,36 @@ import (
 	"strings"
 	"time"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go"
-	antoption "github.com/anthropics/anthropic-sdk-go/option"
 	openaisdk "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
-	anthropicProvider "github.com/zzir/agents-go/models/anthropic"
 	"github.com/zzir/agents-go/models/modelkit"
 	openaiProvider "github.com/zzir/agents-go/models/openai"
 )
 
-// The provider_type values a provider row (or a legacy fallback entry) may
-// select; empty means openai.
+// Provider types also appear in legacy fallback entries as provider_type.
+// Only an empty type defaults to openai (invariant 128).
 const (
-	TypeOpenAI    = "openai"
-	TypeAnthropic = "anthropic"
+	TypeOpenAI          = "openai"
+	TypeChatCompletions = "chat_completions"
 )
 
 // AuthModeChatGPTLogin is the one auth mode beyond a plain API key, and it is
-// OpenAI-only: its middleware rewrites Responses-shaped request bodies.
+// limited to Responses because its middleware rewrites Responses requests.
 const AuthModeChatGPTLogin = store.AuthModeChatGPTLogin
 
 // Def is one backend the server can build providers for: validation,
 // construction, auth modes and capability metadata all derive from this
 // table. A new backend needs one entry, its SDK adapter and a frontend PROVIDERS row.
 type Def struct {
-	// Type is the provider_type wire value.
+	// Type selects the API format for a provider row.
 	Type string
 	// AuthModes lists auth_mode values beyond "" (API key) this backend
 	// accepts. Validation rejects any other combination.
 	AuthModes []string
-	// Build constructs the provider. creds is set only for a chatgpt_login
-	// provider; the fallback-entries path always passes nil.
-	Build func(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider
+	build     func(string, []option.RequestOption, *ChatGPTCredentials) agents.ModelProvider
 	// RetryIf and RetryAfter interpret this backend's wrapped SDK errors.
 	RetryIf    func(error) bool
 	RetryAfter func(error) (time.Duration, bool)
@@ -58,38 +53,30 @@ type Def struct {
 	ListModels func(ctx context.Context, apiKey, baseURL string) ([]ModelInfo, error)
 }
 
-// ModelInfo is one model a provider lists; what a backend does not report stays zero.
+// ModelInfo identifies one model from the provider's /models endpoint.
 type ModelInfo struct {
 	ID string `json:"id"`
-	// DisplayName is the provider's human-readable name, when it gives one.
-	DisplayName string `json:"display_name,omitempty"`
-	// ContextWindow is the model's input context in tokens.
-	ContextWindow int64 `json:"context_window,omitempty"`
-	// MaxOutputTokens is the ceiling of max_tokens for the model.
-	MaxOutputTokens int64 `json:"max_output_tokens,omitempty"`
-	// ThinkingTypes lists the thinking forms the model takes ("adaptive", "enabled").
-	ThinkingTypes []string `json:"thinking_types,omitempty"`
 }
 
 var providerDefs = []Def{
 	{
 		Type:         TypeOpenAI,
 		AuthModes:    []string{AuthModeChatGPTLogin},
-		Build:        newOpenAIModelProvider,
+		build:        openAIWithOptions,
 		RetryIf:      openaiProvider.RetryableError,
 		RetryAfter:   openaiProvider.RetryAfter,
 		Capabilities: openaiProvider.Capabilities(),
 		ListModels:   listOpenAIModels,
 	},
 	{
-		Type: TypeAnthropic,
-		Build: func(apiKey, baseURL string, _ *ChatGPTCredentials) agents.ModelProvider {
-			return newAnthropicModelProvider(apiKey, baseURL)
+		Type: TypeChatCompletions,
+		build: func(id string, opts []option.RequestOption, _ *ChatGPTCredentials) agents.ModelProvider {
+			return openaiProvider.NewChatCompletionsProvider(opts...).WithProviderID(id)
 		},
-		RetryIf:      anthropicProvider.RetryableError,
-		RetryAfter:   anthropicProvider.RetryAfter,
-		Capabilities: anthropicProvider.Capabilities(),
-		ListModels:   listAnthropicModels,
+		RetryIf:      openaiProvider.RetryableError,
+		RetryAfter:   openaiProvider.RetryAfter,
+		Capabilities: openaiProvider.ChatCompletionsCapabilities(),
+		ListModels:   listOpenAIModels,
 	},
 }
 
@@ -118,19 +105,7 @@ func isLoopbackHTTP(baseURL string) bool {
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
-func anthropicOptions(apiKey, baseURL string) []antoption.RequestOption {
-	var opts []antoption.RequestOption
-	if apiKey != "" {
-		opts = append(opts, antoption.WithAPIKey(apiKey))
-	}
-	if baseURL != "" {
-		opts = append(opts, antoption.WithBaseURL(baseURL))
-	}
-	return opts
-}
-
-// listOpenAIModels reads GET /models; the Responses-shaped listing names
-// models only, so the window and output ceiling stay unknown.
+// listOpenAIModels reads GET /models for both OpenAI API formats.
 func listOpenAIModels(ctx context.Context, apiKey, baseURL string) ([]ModelInfo, error) {
 	client := openaisdk.NewClient(append(openaiOptions(apiKey, baseURL), option.WithMaxRetries(0))...)
 	var out []ModelInfo
@@ -141,31 +116,12 @@ func listOpenAIModels(ctx context.Context, apiKey, baseURL string) ([]ModelInfo,
 	return out, it.Err()
 }
 
-// listAnthropicModels reads GET /v1/models, which carries each model's
-// window, output ceiling and the thinking forms it takes.
-func listAnthropicModels(ctx context.Context, apiKey, baseURL string) ([]ModelInfo, error) {
-	client := anthropicsdk.NewClient(append(anthropicOptions(apiKey, baseURL), antoption.WithMaxRetries(0))...)
-	var out []ModelInfo
-	it := client.Models.ListAutoPaging(ctx, anthropicsdk.ModelListParams{})
-	for it.Next() {
-		m := it.Current()
-		info := ModelInfo{ID: m.ID, DisplayName: m.DisplayName, ContextWindow: m.MaxInputTokens, MaxOutputTokens: m.MaxTokens}
-		if m.Capabilities.Thinking.Types.Adaptive.Supported {
-			info.ThinkingTypes = append(info.ThinkingTypes, "adaptive")
-		}
-		if m.Capabilities.Thinking.Types.Enabled.Supported {
-			info.ThinkingTypes = append(info.ThinkingTypes, "enabled")
-		}
-		out = append(out, info)
-	}
-	return out, it.Err()
+// BuildForProvider keeps reasoning scoped to the saved provider across rebuilds.
+func (d Def) BuildForProvider(id, apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
+	return d.build(id, openaiOptions(apiKey, baseURL), creds)
 }
 
-func newOpenAIModelProvider(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
-	return openAIWithOptions(openaiOptions(apiKey, baseURL), creds)
-}
-
-func openAIWithOptions(opts []option.RequestOption, creds *ChatGPTCredentials) agents.ModelProvider {
+func openAIWithOptions(_ string, opts []option.RequestOption, creds *ChatGPTCredentials) agents.ModelProvider {
 	if creds != nil {
 		opts = append(opts, option.WithMiddleware(newChatGPTMiddleware(creds.AccountID)))
 	}
@@ -177,44 +133,15 @@ func openAIWithOptions(opts []option.RequestOption, creds *ChatGPTCredentials) a
 	return p
 }
 
-func newAnthropicModelProvider(apiKey, baseURL string) agents.ModelProvider {
-	return anthropicProvider.NewProvider(anthropicOptions(apiKey, baseURL)...)
-}
-
 // BuildForImage keeps private request bodies on the owner's verified
 // endpoint. The SDK's ordinary redirect policy can resend a whole POST.
-func (d Def) BuildForImage(apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
+func (d Def) BuildForImage(id, apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	switch d.Type {
-	case TypeOpenAI:
-		if baseURL == "" {
-			baseURL = "https://api.openai.com/v1"
-		}
-		opts := append(openaiOptions(apiKey, baseURL), option.WithHTTPClient(client))
-		return openAIWithOptions(opts, creds)
-	case TypeAnthropic:
-		if baseURL == "" {
-			baseURL = "https://api.anthropic.com"
-		}
-		opts := append(anthropicOptions(apiKey, baseURL), antoption.WithHTTPClient(client))
-		return anthropicProvider.NewProvider(opts...)
-	default:
-		return nil
+	if baseURL == "" {
+		baseURL = "https://api.openai.com/v1"
 	}
-}
-
-// ThinkingModeBudget is the behavior.thinking_mode value that sends an
-// Anthropic backend's reasoning effort as a thinking token budget.
-const ThinkingModeBudget = "budget"
-
-// ApplyThinking sets how an Anthropic provider sends the reasoning effort and
-// whether it asks for mismatched thinking to be dropped; any other provider is
-// returned as it came.
-func ApplyThinking(p agents.ModelProvider, mode string, binding bool) agents.ModelProvider {
-	if ap, ok := p.(*anthropicProvider.Provider); ok {
-		ap.WithBudgetThinking(mode == ThinkingModeBudget).WithThinkingBinding(binding)
-	}
-	return p
+	opts := append(openaiOptions(apiKey, baseURL), option.WithHTTPClient(client))
+	return d.build(id, opts, creds)
 }
 
 // NormalizeType maps the empty provider selector to its meaning ("openai"),
@@ -250,7 +177,7 @@ func DefFor(t string) (Def, error) {
 	for i, d := range providerDefs {
 		types[i] = d.Type
 	}
-	return Def{}, fmt.Errorf("unknown provider %q (valid: %s)", t, strings.Join(types, ", "))
+	return Def{}, fmt.Errorf("unknown provider %q (valid: %s) — edit the provider to choose a supported type and configure its credentials", t, strings.Join(types, ", "))
 }
 
 // Validate checks a provider row's cross-field constraints: a registered

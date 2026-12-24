@@ -58,7 +58,7 @@ func (r *Runner) VerifyIMVision(ctx context.Context, ownerID, agentID string) (*
 	if err != nil {
 		return nil, nil, ErrIMVision
 	}
-	provider, err := imageProvider(ctx, r.Deps, ac, pv)
+	provider, err := imageProvider(ctx, r.Deps, pv)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -75,7 +75,7 @@ func (r *Runner) VerifyIMVision(ctx context.Context, ownerID, agentID string) (*
 	if err != nil {
 		return nil, nil, ErrIMVision
 	}
-	req := agents.ModelRequest{Input: []agents.InputItem{item}, Settings: imageSettings(nil, providers.NormalizeType(pv.Type))}
+	req := agents.ModelRequest{Input: []agents.InputItem{item}, Settings: imageSettings(nil)}
 	var text string
 	for event, err := range model.StreamResponse(ctx, req) {
 		if err != nil || event == nil {
@@ -115,7 +115,7 @@ func visionChallenge() ([]byte, string, error) {
 
 // imageProvider is used both for the test and the actual run. There is no
 // fallback chain or credential substitution on this path.
-func imageProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, pv store.Provider) (agents.ModelProvider, error) {
+func imageProvider(ctx context.Context, deps *AgentDeps, pv store.Provider) (agents.ModelProvider, error) {
 	if providers.Validate(&pv) != nil {
 		return nil, ErrIMVision
 	}
@@ -134,11 +134,11 @@ func imageProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, 
 	if pv.APIKey == "" {
 		return nil, ErrIMVision
 	}
-	p := def.BuildForImage(pv.APIKey, pv.BaseURL, creds)
+	p := def.BuildForImage(pv.ID, pv.APIKey, pv.BaseURL, creds)
 	if p == nil {
 		return nil, ErrIMVision
 	}
-	return providers.ApplyThinking(p, ac.Behavior.ThinkingMode, ac.Behavior.ThinkingBindingOn()), nil
+	return p, nil
 }
 
 func resolveIMImage(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, im *imExecution) (agents.ModelProvider, string, error) {
@@ -147,7 +147,7 @@ func resolveIMImage(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig,
 		im.run.Destination != "thread" || im.run.Proactive || im.run.ParentID != "" || im.run.ScheduleRunID != "" {
 		return nil, "", ErrIMVision
 	}
-	p, err := imageProvider(ctx, deps, ac, pv)
+	p, err := imageProvider(ctx, deps, pv)
 	return p, providers.NormalizeType(pv.Type), err
 }
 
@@ -155,17 +155,14 @@ func imageDataURL(data []byte, mime string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-func imageSettings(original *agents.ModelSettings, backend string) *agents.ModelSettings {
+func imageSettings(original *agents.ModelSettings) *agents.ModelSettings {
 	settings := original.Resolve(nil)
 	// Generic overrides could replace the verified model, destination or
 	// storage options. Keep only the typed settings for this request.
 	settings.ExtraBody, settings.ExtraHeaders, settings.ExtraQuery = nil, nil, nil
 	settings.ResponseInclude, settings.PromptCacheOptions, settings.ContextManagement = nil, nil, nil
 	settings.PromptCacheRetention, settings.PromptCacheKey = "", ""
-	settings.Store = nil
-	if backend == providers.TypeOpenAI {
-		settings.Store = new(false)
-	}
+	settings.Store = new(false)
 	return settings
 }
 
@@ -173,10 +170,9 @@ func imageSettings(original *agents.ModelSettings, backend string) *agents.Model
 // building the independent compaction model. Only its request copy sees
 // the image, never history, approval state, task input or a tracing span.
 type imageModel struct {
-	inner   agents.Model
-	backend string
-	item    agents.InputItem
-	sent    func() error
+	inner agents.Model
+	item  agents.InputItem
+	sent  func() error
 }
 
 func (r *Runner) imImageModel(ctx context.Context, built *BuildResult, im *imExecution) (agents.Model, error) {
@@ -212,7 +208,7 @@ func (r *Runner) imImageModel(ctx context.Context, built *BuildResult, im *imExe
 		}
 		return nil
 	})
-	return imageModel{inner: inner, backend: built.ProviderType, item: item, sent: sent}, nil
+	return imageModel{inner: inner, item: item, sent: sent}, nil
 }
 
 func (m imageModel) request(req agents.ModelRequest) agents.ModelRequest {
@@ -227,7 +223,7 @@ func (m imageModel) request(req agents.ModelRequest) agents.ModelRequest {
 		}
 	}
 	req.Input = slices.Insert(slices.Clip(req.Input), at, m.item)
-	req.Settings = imageSettings(req.Settings, m.backend)
+	req.Settings = imageSettings(req.Settings)
 	return req
 }
 

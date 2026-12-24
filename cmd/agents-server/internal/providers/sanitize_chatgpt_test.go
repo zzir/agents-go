@@ -114,7 +114,7 @@ func TestSanitizeChatGPTInput_ReasoningCrossProviderDropped(t *testing.T) {
 		map[string]any{
 			"type":              "reasoning",
 			"summary":           []any{},
-			"encrypted_content": "thinking_signature:abc123",
+			"encrypted_content": "chat_completions:deepseek-flash",
 			"content":           []any{map[string]any{"type": "reasoning_text", "text": "the user said hello"}},
 			"id":                "msg_x-0",
 		},

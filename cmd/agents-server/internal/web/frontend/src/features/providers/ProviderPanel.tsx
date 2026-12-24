@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActionList, Button, TextInput, Label, Link, Stack } from '@primer/react';
+import { ActionList, Button, TextInput, Label, Link, Select, Stack } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
 import { FormActions } from '@/components/FormActions';
@@ -14,16 +14,16 @@ import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
-import { useApi, useCrud } from '@/lib/hooks';
+import { invalidate, useApi, useCrud } from '@/lib/hooks';
 import { fc, seg } from '@/lib/form';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { useAgentSetup } from '@/features/settings/AgentSetup';
 import { openSettingsTab } from '@/features/settings/settingsLink';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
-import { PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { DEFAULT_BASE_URL, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
-// A configured endpoint and its credential. Agents and provider routes point
+// A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
 interface Provider {
   id: string;
@@ -87,17 +87,20 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   };
 
   const meta = providerMeta(form.type);
-  const authModesFor = (value: string) =>
-    providerFacts(providerTypes, value)?.auth_modes ?? (providerMeta(value).type === 'openai' ? ['chatgpt_login'] : []);
-  const supportsChatGPT = authModesFor(form.type).includes('chatgpt_login');
+  const supportsChatGPT = meta?.type === 'openai' &&
+    (providerFacts(providerTypes, form.type)?.auth_modes?.includes('chatgpt_login') ?? true);
   const chatgpt = supportsChatGPT && form.auth_mode === 'chatgpt_login';
+  const chat = meta?.type === 'chat_completions';
+  const switchBackend = (type: string) => {
+    if (type === meta?.value) return;
+    setForm({ ...EMPTY, name: form.name, type });
+  };
 
   // A stored key belongs to the destination it was stored for; the server refuses
   // the mask across a change of backend or endpoint, so say so before the save fails.
-  const initialType = initial?.type ?? '';
   const initialBaseURL = initial?.base_url ?? '';
-  const destinationChanged = initial !== undefined && initial !== null &&
-    (providerMeta(form.type).type !== providerMeta(initialType).type ||
+  const destinationChanged = initial &&
+    (meta?.type !== providerMeta(initial.type)?.type ||
       form.base_url.trim().replace(/\/+$/, '') !== initialBaseURL.trim().replace(/\/+$/, ''));
   const staleKeyHint = destinationChanged && form.api_key === SECRET_MASK
     ? 'The stored key belongs to the previous destination — enter a new one or clear it'
@@ -106,38 +109,39 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   // Keep an explicit destination in view throughout an edit. For the default
   // endpoint, leave the stored URL empty even after opening the disclosure.
   const baseURL = fc('Base URL', <TextInput block value={form.base_url}
-    onChange={e => set('base_url', e.target.value)} placeholder={meta.defaultBaseURL} />,
-    `Leave blank to use ${meta.defaultBaseURL}.`);
+    onChange={e => set('base_url', e.target.value)} placeholder={DEFAULT_BASE_URL} />,
+    (chat ? 'Enter the API base URL without /chat/completions. ' : '') + 'Leave blank to use the server default.');
 
   return (
     <SettingsForm draft={form}>
       <Stack gap="normal" className="settings-editor-fields">
         {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)}
-          placeholder={`e.g. My ${meta.badge} account`} />)}
-        {seg('Backend', meta.value, PROVIDERS.map(p => [p.value, p.label] as const), v => {
-          // An auth mode the new backend does not offer must not survive the switch.
-          setForm(prev => ({
-            ...prev, type: v, auth_mode: authModesFor(v).includes(prev.auth_mode) ? prev.auth_mode : '',
-          }));
-        }, null, { narrow: 'dropdown' })}
+          placeholder={meta ? `e.g. My ${meta.badge} account` : 'Provider name'} />)}
+        {meta
+          ? seg('Backend', meta.value, PROVIDERS.map(p => [p.value, p.label] as const), switchBackend, null, { narrow: 'dropdown' })
+          : fc('Backend', <Select block name="type" value={form.type} onChange={e => switchBackend(e.target.value)}>
+              <Select.Option value={form.type} disabled>Unsupported ({form.type})</Select.Option>
+              {PROVIDERS.map(p => <Select.Option key={p.type} value={p.value}>{p.label}</Select.Option>)}
+            </Select>, 'Choose a supported backend and configure its credentials. Check the model IDs on agents and fallbacks using this provider.')}
         {supportsChatGPT && seg('Authentication', form.auth_mode,
           [['', 'API key'], ['chatgpt_login', 'ChatGPT sign-in']], mode => {
             // ChatGPT tokens are only sent to ChatGPT. Drop both API-key fields.
             if (mode === 'chatgpt_login') setForm(prev => ({ ...prev, auth_mode: mode, api_key: '', base_url: '' }));
             else set('auth_mode', mode);
           }, chatgpt && initial?.auth_mode !== 'chatgpt_login' ? 'Save this provider, then choose Sign in from the list.' : null)}
-        {!chatgpt && <>
+        {meta && !chatgpt && <>
           {fc('API key', <SecretInput block value={form.api_key}
-            onChange={e => set('api_key', e.target.value)} placeholder={meta.keyPlaceholder} />, staleKeyHint)}
-          {initialBaseURL ? baseURL : (
+            onChange={e => set('api_key', e.target.value)} placeholder="sk-…" />,
+            staleKeyHint ?? (initial?.api_key && !form.api_key ? 'Saving with an empty key removes the stored key.' : null))}
+          {chat || initialBaseURL ? baseURL : (
             <div className="settings-groups">
-              <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || `${meta.badge} default`}>
+              <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || 'Server default'}>
                 {baseURL}
               </SettingsGroup>
             </div>
           )}
         </>}
-        {providerId && (
+        {meta && providerId && (
           <div className="provider-test">
             <Button size="small" onClick={runTest} disabled={testing || dirty}>{testing ? 'Testing…' : 'Test connection'}</Button>
             {dirty
@@ -147,21 +151,22 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
         )}
       </Stack>
       <FormActions saveLabel={providerId ? 'Save changes' : 'Create provider'}
-        saving={saving} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
+        saving={saving} saveDisabled={!meta || !!staleKeyHint} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
 }
 
 function ProviderDetails({ provider }: { provider: Provider }) {
-  const meta = providerMeta(provider.type ?? '');
-  const chatgpt = provider.auth_mode === 'chatgpt_login';
+  const meta = providerMeta(provider.type);
+  const chatgpt = meta?.type === 'openai' && provider.auth_mode === 'chatgpt_login';
   return <DetailList values={{
     Name: provider.name,
-    Backend: meta.label,
-    Authentication: chatgpt ? 'ChatGPT sign-in' : 'API key',
+    Backend: meta?.label ?? `Unsupported (${provider.type})`,
+    'Next step': !meta ? 'Ask the provider owner to choose a supported backend.' : null,
+    Authentication: !meta ? null : chatgpt ? 'ChatGPT sign-in' : 'API key',
     'Sign-in status': chatgpt ? (provider.chatgpt_logged_in ? 'Signed in' : 'Signed out') : null,
-    'API key': !chatgpt && provider.api_key ? SECRET_MASK : null,
-    'Base URL': chatgpt ? null : provider.base_url || meta.defaultBaseURL,
+    'API key': meta && !chatgpt && provider.api_key ? SECRET_MASK : null,
+    'Base URL': chatgpt ? null : provider.base_url || (meta ? 'Server default' : null),
   }} />;
 }
 
@@ -237,6 +242,7 @@ export function ProviderPanel() {
 
   const saveAndHint = async (f: ProviderFormData) => {
     const ok = await save(f);
+    if (ok && editing) invalidate('provider-models:' + editing.id);
     if (ok && adding) {
       setQuery('');
       if (f.auth_mode === 'chatgpt_login') toast.info('Sign in to ChatGPT to use this provider.');
@@ -269,11 +275,11 @@ export function ProviderPanel() {
         {...listEmpty({ noun: 'providers', addLabel: 'New provider', total: providers.length, query, mine: !!scopeFilter?.mine,
           hint: 'A provider gives agents access to models.', addHint: 'Choose New provider to use an API key or sign in to ChatGPT.' })}>
         {rows.map(p => {
-          const meta = providerMeta(p.type || '');
-          const chatgpt = p.auth_mode === 'chatgpt_login';
+          const meta = providerMeta(p.type);
+          const chatgpt = meta?.type === 'openai' && p.auth_mode === 'chatgpt_login';
           // A new agent is private. An admin browsing All can see endpoints
           // belonging to other users that their own agents cannot reference.
-          const canUse = canReference({ scope: 'private', owner_id: me?.id }, p) &&
+          const canUse = !!meta && canReference({ scope: 'private', owner_id: me?.id }, p) &&
             (chatgpt ? p.chatgpt_logged_in : !!p.api_key);
           return (
             <ResourceRow key={p.id}
@@ -282,8 +288,8 @@ export function ProviderPanel() {
                 label: p.chatgpt_logged_in ? 'Signed in to ChatGPT' : 'Not signed in to ChatGPT',
               } : undefined}
               title={p.name} onOpen={() => startEdit(p)}
-              badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={BADGE.type}>{meta.badge}</Label></>}
-              sub={!chatgpt && (p.base_url || meta.defaultBaseURL)}
+              badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={BADGE.type}>{meta?.badge ?? 'Unsupported'}</Label></>}
+              sub={!meta ? 'Reconfiguration required' : !chatgpt && (p.base_url || 'Server default')}
               connectionAction={chatgpt && rowEditable(p) && !p.chatgpt_logged_in && !awaiting[p.id] &&
                 <Button size="small" onClick={() => handleLogin(p.id)}>Sign in</Button>}
               actions={<>

@@ -56,7 +56,7 @@ var featureSet = map[Feature]func(agents.ModelRequest) bool{
 	FeatureContextManagement:    func(r agents.ModelRequest) bool { return r.Settings != nil && len(r.Settings.ContextManagement) > 0 },
 	FeatureResponseInclude:      func(r agents.ModelRequest) bool { return r.Settings != nil && len(r.Settings.ResponseInclude) > 0 },
 	FeatureTopLogprobs:          func(r agents.ModelRequest) bool { return r.Settings != nil && r.Settings.TopLogprobs != nil },
-	FeaturePreviousResponseID:   func(r agents.ModelRequest) bool { return r.PreviousResponseID != "" },
+	FeaturePreviousResponseID:   func(r agents.ModelRequest) bool { return r.UsePreviousResponseID || r.PreviousResponseID != "" },
 	FeatureConversationID:       func(r agents.ModelRequest) bool { return r.ConversationID != "" },
 	FeatureOutputSchema:         func(r agents.ModelRequest) bool { return r.OutputSchema != nil },
 }

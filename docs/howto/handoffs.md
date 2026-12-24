@@ -71,6 +71,10 @@ h.InputFilter = agents.NestHandoffHistory
 
 It folds the transcript into a single assistant message wrapped in fixed `<CONVERSATION HISTORY>` markers. On a later handoff the filter **flattens** any earlier summary back into its transcript before re-folding, so a chain of handoffs yields one flat summary rather than a summary-of-summaries. To fold the transcript your own way (an LLM summary, say), write an `InputFilter`.
 
+The built-in filter leaves reasoning out of the transcript. A custom filter
+that renders history as plain text must also omit reasoning to prevent
+sending it to another model as ordinary assistant text.
+
 The transcript is serialized one JSON item per line, which round-trips through `UnmarshalInputItem` when flattened — a line-delimited format nests reliably, where free text does not.
 
 ## Recommended prompts

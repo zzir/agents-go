@@ -14,6 +14,7 @@ import (
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -132,6 +133,9 @@ func (h *AgentConfigHandler) providerRef(c *gin.Context, ac *store.AgentConfig, 
 		return absent
 	case reason != "":
 		return badRequest(reason)
+	}
+	if err := providers.Validate(pv); err != nil {
+		return badRequest(field + ": " + err.Error())
 	}
 	return nil
 }

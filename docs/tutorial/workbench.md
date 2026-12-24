@@ -47,13 +47,17 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Everything you configure lives in one place: **Settings**, in the account
 menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
-1. Open **Providers → New provider**. Enter an OpenAI or Anthropic API key, choose
-   a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
-   a Responses-compatible service. Use HTTPS for remote endpoints. HTTP
-   works for `localhost` or a loopback IP on the machine running the server.
-   Choose **Create provider** and finish
-   signing in if prompted. Reopen the provider and choose
-   **Test connection** to check that it can list models.
+1. Open **Providers → New provider**, enter a name and choose **Backend**.
+   - **OpenAI (Responses API)** accepts an API key or **ChatGPT sign-in**.
+     With a key, use **Custom endpoint** for another Responses service.
+   - **Chat Completions** uses an API key. For another service, enter its
+     **Base URL** without `/chat/completions`. For example, use
+     `https://api.deepseek.com` and a DeepSeek key for `deepseek-flash`.
+
+   Use HTTPS for remote endpoints. HTTP works for `localhost` or a loopback
+   IP on the server. Choose **Create provider** and finish signing in if
+   prompted. Reopen it and choose **Test connection** to check the model
+   list or sign-in status. A gateway without `/models` needs a manual model ID.
 2. On the provider's row, choose **… → New agent** to start with that
    provider selected. You can also start from **Agents → New agent** or choose
    **… → Make a copy** on a shared agent to create your own private version.
@@ -67,6 +71,9 @@ model parameters, history, limits, retries and guardrails. Both sections
 can stay closed. Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
+
+If an existing provider shows **Unsupported**, follow the
+[provider migration steps](../reference/protocol.md#providers--apiv1providers).
 
 Choose **New** in the sidebar to open an empty composer. Pick the agent
 at the bottom left. Open the picker to read a shortened name in full.
