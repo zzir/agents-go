@@ -396,12 +396,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     and the Context panel then lists no System prompt layer. Memories, the
     sandbox prompt, the skills index, the plan preamble while planning and a
     background run's suffix are other layers, unaffected and listed by the panel — decisions §5.65.
-68. **The sidebar has two shapes and one divider.** Dragging well past its
-    260px minimum snaps it to a 48px rail. It expands at a wider threshold.
-    Only the snap animates. The session list stays mounted. Both desktop
-    layouts keep Search and New at the top and Workflows, IM (admins only)
-    and the account menu at the bottom. The narrow drawer has no rail
-    (`AppShell.tsx`, `useResizablePane` in `lib/hooks.ts`).
+68. **The sidebar has two shapes and one divider.** A button in the 48px
+    desktop header toggles a 260–400px list (default 300px) and a 48px rail.
+    Dragging snaps shut past the minimum and opens farther out. Only snaps animate.
+    Keep the list mounted, Search and New above, and Workflows, IM (admins only)
+    and the account menu below. The mobile drawer has no rail and keeps focus
+    inside while open (`AppShell.tsx`, `useResizablePane`, §5.149).
 69. **A session is made by its first message, never by New.** The
     sidebar's and the rail's New open an empty composer; the send that follows
     creates the session (`app.tsx` handleSend, `/workflow` alike). A form
@@ -496,12 +496,12 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     its closing tag escaped, followed by a fixed not-the-person line; a task's
     notification closes with the same statement. No tool the model can call
     resolves an approval. Delimiting is mitigation, not defense (decisions §5.80).
-86. **What tells a person a session needs them renders the server's status and
-    derives none.** The sidebar's bars, the page title's count, the spoken
-    line and the opt-in desktop notification all read the list's rows under
-    what `session.status` announced since (invariant 3). A notification is
-    this browser's choice, asked for on a click, shown only while the page is
-    hidden (`lib/attention.ts`, `AttentionSignals.tsx`).
+86. **Session status is independent of selection.** Row icons, the rail's
+    approval dot, the page title count, spoken updates and desktop notifications
+    use listed statuses with later `session.status` events taking precedence
+    (invariant 3). The dot and count include sessions outside the active filter.
+    Notifications require a click to opt in per browser and a hidden page
+    (`lib/attention.ts`, `useSessionAttention.ts`, §5.149).
 87. **An approved plan is the session's `approved-plan.md`.** The approval
     that unlocks the run writes the plan into session memory under that key,
     marked `plan_approval`; a failed write is logged and the unlock stands.
@@ -731,8 +731,8 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      primary provider uses its classifier and delay hints. An ordinary
      invalid request fails on the first attempt. The SDK's attempt and
      streaming limits still apply (§5.135).
-125. **Mobile actions keep distinct tap targets.** At viewport widths up
-     to 767px, Inspector, Workflow and IM action buttons are 32px high.
+125. **Mobile actions keep distinct tap targets.** Up to 767px wide,
+     sidebar, Inspector, Workflow and IM action buttons are 32px high.
      Icon buttons are 32px wide. Reserve at least 44px in each direction
      for each target, including each half of a split button. Keep the IM
      source row and the detail back row at 44px plus the border (§5.139).

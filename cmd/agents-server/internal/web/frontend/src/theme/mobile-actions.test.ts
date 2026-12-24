@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import css from './mobile-actions.css?raw';
+import sessionCss from '@/features/sessions/sessions.css?raw';
 
 // jsdom has no viewport layout or pseudo-element styles. Apply the phone
 // rules with a child standing in for the transparent target.
@@ -53,6 +54,47 @@ it('keeps Stop at the far edge of the task row', () => {
     <button data-size="small" data-variant="invisible" data-component="IconButton" class="task-row-stop"></button>
   </div>`;
   expect(style('.task-row-stop').marginInlineStart).toBe('auto');
+});
+
+it('reserves separate phone targets for sidebar controls and keeps the scope short', () => {
+  document.body.innerHTML = `<header class="mobile-header mobile-actions">
+    ${action('IconButton')}<button class="user-menu-compact"><span class="target"></span></button>
+  </header><div class="sidebar-actions mobile-actions">
+    ${action('IconButton')}
+    <button class="sidebar-origin" data-size="medium" data-variant="invisible">All<span class="sidebar-origin-suffix"> sessions</span><span class="target"></span></button>
+    ${action('IconButton')}${action('IconButton')}${action('IconButton')}
+  </div><div class="sidebar-search mobile-actions">${action('IconButton')}</div>
+  <button class="sidebar-more-button"><span class="target"></span></button>`;
+  expect(style('.sidebar-origin-suffix').display).toBe('none');
+  expect(style('.sidebar-actions').gap).toBe('0px');
+  for (const b of document.querySelectorAll('button')) {
+    expect(getComputedStyle(b).height).toBe('32px');
+    const target = getComputedStyle(b.querySelector('.target')!);
+    expect([target.minWidth, target.height]).toEqual(['44px', '44px']);
+  }
+});
+
+it('keeps a fixed menu column beside session titles and expands only its hit area on touch', () => {
+  document.body.innerHTML = `<ul class="sidebar-scroll">
+    <li class="session-row">
+      <button><span class="session-title">Review</span></button>
+      <span class="session-kebab"><button><span class="target"></span></button></span>
+    </li>
+  </ul>`;
+  sheet.textContent = sessionCss;
+  expect(style('.session-title').textOverflow).toBe('ellipsis');
+  expect(style('.session-kebab').flexBasis).toBe('32px');
+  const touch = Array.from(sheet.sheet!.cssRules).find(rule =>
+    rule instanceof CSSMediaRule && rule.conditionText.includes('pointer: coarse')) as CSSMediaRule;
+  expect(touch.conditionText).toContain('max-width: 767px');
+  sheet.textContent += Array.from(touch.cssRules, rule => rule.cssText).join('\n').replace(/::after/g, ' > .target');
+  expect(style('.session-row > button').minHeight).toBe('44px');
+  expect(style('.session-kebab').flexBasis).toBe('44px');
+  expect(style('.session-kebab').position).toBe('relative');
+  const more = style('.session-kebab button');
+  expect([more.width, more.height, more.position]).toEqual(['32px', '32px', 'static']);
+  expect(style('.target').position).toBe('absolute');
+  expect(style('.target').inset).toBe('0px');
 });
 
 it('leaves full rows, switches and unrelated dialogs alone', () => {

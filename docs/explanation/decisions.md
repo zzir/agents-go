@@ -3196,3 +3196,22 @@ take effect when the workbench rebuilds the run.
 See [spec §2.1](../reference/spec.md#21-the-run-loop),
 [workbench invariant 131](workbench-invariants.md) and
 [approval recovery](../reference/protocol.md#approvals--apiv1approvals).
+
+### 5.149 Keep session selection and activity separate
+
+**Decision.** Reserve the sidebar's leading bar for the current session.
+Put run and approval icons beside the title, with separate space for the
+row menu. Keep that menu visible on touch screens. Place the collapse and
+expand buttons in the same spot and pass keyboard focus between them.
+Use the page title's pending approval count for the rail's dot so a filter
+cannot hide a request. The IM badge also counts connection and delivery
+issues, so using it here would overstate the number of approvals.
+
+**Rejected.** Recoloring the leading bar for a run obscures which session
+is open. Making room for the menu on hover changes the visible part of the
+title. A drag-only collapse control is hard to discover.
+
+**Cost accepted.** Titles truncate sooner. Hovering or focusing a shortened
+title reveals it in full. Touch targets reduce the number of rows in view.
+
+See [workbench invariants 68, 86 and 125](workbench-invariants.md).

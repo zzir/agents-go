@@ -310,8 +310,10 @@ even when a second assistant is addressed later. The workbench converts
 common Slack shortcodes to emoji, for example `:crescent_moon:` to 🌙.
 It preserves unrecognized shortcodes, Unicode emoji, code, links and
 locations such as `src/main.go:100:4`.
-Hover over the title or focus it with the keyboard
-to see the assistant and the channel or DM partner. You can search for
+
+When titles repeat, the sidebar shows a short source label beside each IM
+title. Hover over a title or focus it with the keyboard to see the full
+topic, assistant and channel or DM partner. You can search for
 these names too. **Rename** changes the workbench title and leaves the
 Slack thread unchanged. Your choice survives follow-ups and changes to the
 channel or assistant name. A private fork starts with the displayed title

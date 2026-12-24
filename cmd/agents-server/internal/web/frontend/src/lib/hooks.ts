@@ -91,6 +91,7 @@ interface ResizablePane {
   /** True while a pointer drag is in flight — drives the handle's accent
    *  dragging visual (Primer PageLayout.DragHandle parity). */
   dragging: boolean;
+  collapse: () => void;
   expand: () => void;
   handleProps: {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
@@ -220,11 +221,15 @@ export function useResizablePane({ storageKey, min, max, defaultWidth, edge, col
     saveStoredSize(storageKey, defaultWidth);
   }, [defaultWidth, storageKey, snapTo]);
 
+  const collapse = useCallback(() => {
+    if (collapsible && !collapsedRef.current) snapTo(true);
+  }, [collapsible, snapTo]);
+
   const expand = useCallback(() => {
     if (collapsedRef.current) snapTo(false);
   }, [snapTo]);
 
-  return { width, collapsed, snapping, dragging, expand, handleProps: { onPointerDown, onPointerMove, onPointerUp, onLostPointerCapture: onPointerUp, onKeyDown, onDoubleClick } };
+  return { width, collapsed, snapping, dragging, collapse, expand, handleProps: { onPointerDown, onPointerMove, onPointerUp, onLostPointerCapture: onPointerUp, onKeyDown, onDoubleClick } };
 }
 
 interface UseApiResult<T> {
