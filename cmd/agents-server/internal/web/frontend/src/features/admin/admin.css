@@ -3,3 +3,27 @@
   color: var(--fgColor-muted);
   font-style: italic;
 }
+
+.member-role {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+}
+
+.list-summary .member-role {
+  max-width: 5rem;
+  justify-content: flex-end;
+}
+
+.list-table .audit-cell {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.audit-cell + .audit-cell {
+  margin-top: var(--base-size-2);
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
+}

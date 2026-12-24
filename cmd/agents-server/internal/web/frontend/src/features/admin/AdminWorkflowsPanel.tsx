@@ -74,12 +74,13 @@ export function AdminWorkflowsPanel() {
     <AdminListPage
       titleId="admin-workflows-title"
       title="Workflows"
-      description="Every member's workflow definitions. Publishing shares one with the team; steps are re-validated on a transfer."
+      description="Publish workflows for the team or transfer ownership."
       what="workflows"
       rows={rows}
       error={error}
       onRetry={reload}
       columns={columns}
+      compact={r => <>{ownerLabel(labelFor, r.owner_id)} · {r.scope === 'global' ? 'Global' : 'Private'} · {r.detail}</>}
       match={(r, q) => `${r.name} ${ownerLabel(labelFor, r.owner_id)} ${r.detail}`.toLowerCase().includes(q)}
       empty={{ icon: GearIcon, heading: 'No workflows', text: 'Rows list here as members create them.' }}
     >

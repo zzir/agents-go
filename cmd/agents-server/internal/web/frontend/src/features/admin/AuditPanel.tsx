@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, PageHeader, Stack } from '@primer/react';
 import { Blankslate, type Column } from '@primer/react/experimental';
 import { LogIcon } from '@primer/octicons-react';
@@ -7,6 +7,7 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
+import './admin.css';
 
 type AuditRow = Omit<ApiSchemas['store.AuditEvent'], 'id'> & { id: string };
 
@@ -33,13 +34,29 @@ function ResourceCell({ e }: { e: AuditRow }) {
   const detail = e.detail ? ` (${e.detail})` : '';
   if (isSessionAction(e.action)) {
     return (
-      <code className="list-code list-clip" title={e.resource}>
+      <code className="list-code audit-cell" title={e.resource}>
         <Link href={`#/session/${e.resource}`}>{e.resource.slice(0, 8)}</Link>{detail}
       </code>
     );
   }
-  return <code className="list-code list-clip" title={e.resource}>{e.resource.slice(0, 8)}{detail}</code>;
+  return <code className="list-code audit-cell" title={e.resource}>{e.resource.slice(0, 8)}{detail}</code>;
 }
+
+const action = (e: AuditRow) => <code className="list-code audit-cell">{e.action}</code>;
+const actor = (e: AuditRow) => <span className="audit-cell">{e.actor_email || e.actor_id}</span>;
+const when = (e: AuditRow) => e.created_at && <time className="audit-cell" dateTime={e.created_at}>{formatTime(e.created_at, 'long')}</time>;
+
+const columns: Column<AuditRow>[] = [
+  { header: 'Action', id: 'action', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: action },
+  { header: 'Resource', id: 'resource', width: 'growCollapse', minWidth: 120, renderCell: e => <ResourceCell e={e} /> },
+  { header: 'Actor', id: 'actor', width: 'growCollapse', minWidth: 140, renderCell: actor },
+  { header: 'When', id: 'when', width: 'auto', minWidth: 150, renderCell: when },
+];
+
+const compactColumns: Column<AuditRow>[] = [
+  { header: 'Event', id: 'event', rowHeader: true, width: 'growCollapse', renderCell: e => <span>{action(e)}<ResourceCell e={e} /></span> },
+  { header: 'Actor and time', id: 'actor-time', width: 'growCollapse', renderCell: e => <span>{actor(e)}{when(e)}</span> },
+];
 
 export function AuditPanel() {
   const { data, error, loading, reload, mutateData } = useApi(fetchChunk, [], 'admin:audit');
@@ -61,13 +78,6 @@ export function AuditPanel() {
     }
   };
 
-  const columns = useMemo<Column<AuditRow>[]>(() => [
-    { header: 'Action', id: 'action', rowHeader: true, width: 'auto', minWidth: 160, renderCell: e => <code className="list-code">{e.action}</code> },
-    { header: 'Resource', id: 'resource', width: 'growCollapse', minWidth: 160, renderCell: e => <ResourceCell e={e} /> },
-    { header: 'Actor', id: 'actor', width: 'auto', minWidth: 120, renderCell: e => <span className="list-clip" title={e.actor_email || e.actor_id}>{e.actor_email || e.actor_id}</span> },
-    { header: 'When', id: 'when', width: 'auto', minWidth: 130, renderCell: e => <span className="list-nowrap">{e.created_at ? formatTime(e.created_at, 'long') : ''}</span> },
-  ], []);
-
   return (
     <Stack gap="normal">
       <PageHeader>
@@ -75,16 +85,14 @@ export function AuditPanel() {
           <PageHeader.Title><span id="audit-title">Audit logs</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Description>
-          <span>
-            Every config change, approval, run start, terminal and login. Retention is
-            <code> --audit-retention-days</code>, not a setting.
-          </span>
+          Review configuration changes, approvals, runs, terminal activity and sign-ins.
         </PageHeader.Description>
       </PageHeader>
       <ListTable
         labelledBy="audit-title"
         rows={data?.rows ?? []}
         columns={columns}
+        compact={compactColumns}
         loading={loading}
         what="the audit log"
         error={error}

@@ -11,11 +11,20 @@ import { LOCAL_USER_ID, reloadDirectory } from '@/lib/owners';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import { AdminListPage } from '@/features/admin/AdminListPage';
+import './admin.css';
 
 type UserRow = Omit<ApiSchemas['store.User'], 'id'> & { id: string };
 
-// The implicit token-mode account (store.LocalUserID): not a person to manage.
+function memberRole(user: UserRow) {
+  return (
+    <span className="member-role">
+      <Label variant={user.role === 'admin' ? 'accent' : 'secondary'}>{user.role}</Label>
+      {user.disabled_at && <Label variant="danger">disabled</Label>}
+    </span>
+  );
+}
 
+// The implicit token-mode account (store.LocalUserID): not a person to manage.
 const listMembers = async (): Promise<UserRow[]> =>
   ((await api.auth.users.list()) ?? []).filter(x => x.id && x.id !== LOCAL_USER_ID).map(x => ({ ...x, id: x.id || '' }));
 
@@ -68,15 +77,7 @@ export function MembersPanel() {
         </span>
       ),
     },
-    {
-      header: 'Role', id: 'role', width: 'auto', minWidth: 90,
-      renderCell: u => (
-        <span className="list-nowrap">
-          <Label variant={u.role === 'admin' ? 'accent' : 'secondary'}>{u.role}</Label>
-          {u.disabled_at ? <> <Label variant="danger">disabled</Label></> : null}
-        </span>
-      ),
-    },
+    { header: 'Role', id: 'role', width: 'auto', minWidth: 90, renderCell: memberRole },
     { header: 'Joined', id: 'joined', width: 'auto', minWidth: 120, renderCell: u => <span className="list-nowrap">{u.created_at ? formatTime(u.created_at) : ''}</span> },
     { header: 'Last sign-in', id: 'seen', width: 'auto', minWidth: 120, renderCell: u => <span className="list-nowrap">{u.last_login_at ? formatTime(u.last_login_at) : ''}</span> },
     actionsColumn<UserRow>(u => {
@@ -106,12 +107,13 @@ export function MembersPanel() {
     <AdminListPage
       titleId="members-title"
       title="Members"
-      description="Everyone who has signed in. Admins write shared configuration and manage sessions; members run their own."
+      description="Manage roles, account access and active sign-ins."
       what="members"
       rows={users}
       error={error}
       onRetry={reload}
       columns={columns}
+      compact={memberRole}
       match={(u, q) => `${u.name || ''} ${u.email || ''}`.toLowerCase().includes(q)}
       empty={{
         icon: PeopleIcon,

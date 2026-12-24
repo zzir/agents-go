@@ -1,0 +1,87 @@
+.list-compact {
+  grid-area: table;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-compact .Box-row {
+  padding: var(--base-size-12);
+  align-items: flex-start;
+  gap: var(--base-size-8);
+}
+
+.list-compact .disclosure {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-compact .disclosure-header {
+  gap: var(--base-size-8);
+  font-weight: var(--base-text-weight-semibold);
+  font-size: var(--base-text-size-sm);
+  line-height: var(--base-size-20);
+}
+
+.list-compact .disclosure-chevron {
+  color: var(--fgColor-muted);
+}
+
+.list-summary {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-summary-meta {
+  display: block;
+  margin-top: var(--base-size-2);
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
+  line-height: 1.5;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.disclosure:not(.expanded) .list-summary:has(> .list-person) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+.list-compact .Box-row > button {
+  margin-top: var(--base-size-6);
+}
+
+/* Opening a row exposes the full name, email and each additional field. */
+.list-compact .expanded .list-summary-meta {
+  display: none;
+}
+
+.list-compact .expanded :is(.list-clip, .list-nowrap) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.list-compact dl {
+  margin: var(--base-size-4) 0 0 var(--base-size-20);
+  font-size: var(--base-text-size-xs);
+}
+
+.list-compact dl > div {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: var(--base-size-8);
+  padding-block: var(--base-size-4);
+  overflow-wrap: anywhere;
+}
+
+.list-compact dt {
+  color: var(--fgColor-muted);
+}
+
+.list-compact dd {
+  margin: 0;
+}

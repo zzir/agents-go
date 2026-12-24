@@ -158,7 +158,8 @@ service), and stops or rebuilds the container.
 
 On narrow screens, use **All settings** to return to the directory.
 
-- **Preferences** shows your profile and, in OAuth mode, personal access tokens.
+- **Preferences** shows your profile. In OAuth mode, choose **New token**
+  under **Personal access tokens** to create one.
   Under **This browser**, pick a theme for each mode, enable high contrast
   or switch on desktop notifications. You can also toggle notifications
   from the account menu.
@@ -173,7 +174,10 @@ On narrow screens, use **All settings** to return to the directory.
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
 next to **+ Add** and select **All** to include other members' rows.
 **Administration** also contains Members, Sessions, Workspaces, Workflows
-and Audit logs.
+and Audit logs. On narrow screens, expand a row in the first four sections
+or in **Personal access tokens** to see its other fields. The **…** menu
+stays beside the summary. **Audit logs** pairs each event with its actor
+and time.
 
 ## Automate it
 

@@ -1,10 +1,15 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ActionList, ActionMenu, IconButton, Link, TextInput } from '@primer/react';
+import { ActionList, ActionMenu, IconButton, Link } from '@primer/react';
 import { Blankslate, DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
-import { KebabHorizontalIcon, SearchIcon } from '@primer/octicons-react';
+import { KebabHorizontalIcon } from '@primer/octicons-react';
+import { Disclosure } from '@/components/Disclosure';
+import { ListToolbar } from '@/components/ListToolbar';
 import { LoadError } from '@/components/LoadError';
+import { Loading } from '@/components/Loading';
 import { ListPagination } from '@/components/ListPagination';
+import { useCompactTable } from '@/components/useCompactTable';
 import { PAGE_SIZE, usePage } from '@/lib/hooks';
+import './list-table.css';
 
 interface ListTableProps<T extends UniqueRow> {
   // Labels the table; the element with this id is the page's heading.
@@ -13,8 +18,12 @@ interface ListTableProps<T extends UniqueRow> {
   // A column's `minWidth` (px) floors its track and their sum floors the table,
   // which then scrolls sideways inside Primer's ScrollableRegion.
   columns: Column<T>[];
+  // On narrow screens show a summary under the row header, or fewer columns
+  // when the rows still need to be compared as a table.
+  compact?: ((row: T) => ReactNode) | Column<T>[];
   // Client-side search over the rows; the page resets with the query.
   search?: { placeholder: string; match: (row: T, q: string) => boolean };
+  actions?: ReactNode;
   // A cursor proves one more page exists, without knowing the full count.
   // Search only covers the rows loaded so far.
   cursor?: { loadMore?: () => Promise<boolean>; busy: boolean };
@@ -41,9 +50,45 @@ function tableMinWidth<T extends UniqueRow>(columns: Column<T>[]): number {
   return Math.max(sum, DEFAULT_MIN_WIDTH);
 }
 
-// ListTable is the settings pages' list: a search box in the container's
-// filter slot, a DataTable over the matching rows, a pager past one page.
-export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, search, cursor, empty, loading, what, error, onRetry }: ListTableProps<T>) {
+// Reuse the table's row header, cells and menu so expanding a summary never
+// loses a field or exposes actions that are unavailable in the full table.
+function CompactList<T extends UniqueRow>({ labelledBy, rows, columns, summary }: {
+  labelledBy: string;
+  rows: T[];
+  columns: Column<T>[];
+  summary: (row: T) => ReactNode;
+}) {
+  const title = columns.find(c => c.rowHeader);
+  const menu = columns.find(c => c.id === 'actions');
+  const fields = columns.filter(c => c !== title && c !== menu);
+  return (
+    <ul className="Box list-compact" aria-labelledby={labelledBy}>
+      {rows.map(row => (
+        <li className="Box-row" key={row.id}>
+          <Disclosure variant="plain" label={(
+            <span className="list-summary">
+              {title?.renderCell?.(row)}
+              <span className="list-summary-meta">{summary(row)}</span>
+            </span>
+          )}>
+            <dl>
+              {fields.map(c => (
+                <div key={c.id}>
+                  <dt>{typeof c.header === 'function' ? c.header() : c.header}</dt>
+                  <dd>{c.renderCell?.(row)}</dd>
+                </div>
+              ))}
+            </dl>
+          </Disclosure>
+          {menu?.renderCell?.(row)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Keep search and actions in the same toolbar as the resource lists.
+export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, compact, search, actions, cursor, empty, loading, what, error, onRetry }: ListTableProps<T>) {
   const [query, setQuery] = useState('');
   const filter = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
@@ -60,50 +105,59 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, sear
     filter.current?.scrollIntoView?.({ block: 'start' });
   };
   const minWidth = useMemo(() => tableMinWidth(columns), [columns]);
+  // The actions column uses the width of its button and two gutters.
+  const { container, compact: narrow } = useCompactTable(Math.max(640, minWidth + 60));
+  const summary = narrow && typeof compact === 'function' ? compact : null;
+  const visibleColumns = narrow && Array.isArray(compact) ? compact : columns;
 
   const failed = error ? <LoadError what={what ?? 'the list'} error={error} onRetry={onRetry} /> : null;
-  // A failed read with no rows in hand has nothing to show under the line.
-  if (failed && rows.length === 0) return failed;
-
   let body: ReactNode;
-  if (loading && rows.length === 0) {
-    body = <Table.Skeleton aria-labelledby={labelledBy} columns={columns} rows={4} />;
+  if (failed && rows.length === 0) {
+    body = null;
+  } else if (loading && rows.length === 0) {
+    body = summary
+      ? <div className="Box list-table-empty"><Loading kind="list" /></div>
+      : <Table.Skeleton aria-labelledby={labelledBy} columns={visibleColumns} cellPadding="spacious" rows={4} />;
   } else if (rows.length === 0) {
-    body = <div className="list-table-empty">{empty}</div>;
+    body = <div className="Box list-table-empty">{empty}</div>;
   } else if (filtered.length === 0) {
     body = (
-      <div className="list-table-empty">
+      <div className="Box list-table-empty">
         <Blankslate><Blankslate.Description>Nothing matches “{query.trim()}”.</Blankslate.Description></Blankslate>
       </div>
     );
+  } else if (summary) {
+    body = <CompactList labelledBy={labelledBy} rows={page.items} columns={columns} summary={summary} />;
   } else {
-    body = <DataTable aria-labelledby={labelledBy} data={page.items} columns={columns} />;
+    body = <DataTable aria-labelledby={labelledBy} data={page.items} columns={visibleColumns} cellPadding="spacious" />;
   }
 
   return (
     <>
+      {(search || actions) && (
+        <ListToolbar inputRef={filter} search={search && {
+          placeholder: search.placeholder, value: query,
+          onChange: value => { setQuery(value); page.setIndex(0); },
+        }}>
+          {cursor && rows.length > 0 && (cursor.busy || (q && cursor.loadMore)) && (
+            <span className="list-table-status" role="status">
+              {cursor.busy ? 'Loading…' : (
+                <Link as="button" type="button" onClick={() => void cursor.loadMore?.()}>Search older entries</Link>
+              )}
+            </span>
+          )}
+          {actions}
+        </ListToolbar>
+      )}
       {failed}
-      <Table.Container className="list-table" style={{ '--list-table-min': `${minWidth}px` } as CSSProperties}>
-        {search && rows.length > 0 && (
-          <div className="list-table-filter">
-            <TextInput
-              ref={filter} leadingVisual={SearchIcon} size="small" block
-              aria-label={search.placeholder} placeholder={search.placeholder}
-              value={query} onChange={e => { setQuery(e.target.value); page.setIndex(0); }}
-            />
-            {cursor && (cursor.busy || (q && cursor.loadMore)) && (
-              <span className="list-table-status" role="status">
-                {cursor.busy ? 'Loading…' : (
-                  <Link as="button" type="button" onClick={() => void cursor.loadMore?.()}>Search older entries</Link>
-                )}
-              </span>
-            )}
-          </div>
-        )}
-        {body}
-        <ListPagination label={`Pages for ${what ?? 'this list'}`} index={page.index} count={pageCount}
-          busy={cursor?.busy} onChange={changePage} />
-      </Table.Container>
+      {body && (
+        <Table.Container ref={container} className="list-table"
+          style={{ '--list-table-min': visibleColumns === columns ? `${minWidth}px` : '0px' } as CSSProperties}>
+          {body}
+          <ListPagination label={`Pages for ${what ?? 'this list'}`} index={page.index} count={pageCount}
+            busy={cursor?.busy} onChange={changePage} />
+        </Table.Container>
+      )}
     </>
   );
 }
