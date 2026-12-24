@@ -227,6 +227,19 @@ export interface TaskRunStarted {
   kind?: string; tool_call_id?: string; label?: string; attempt?: number; max_attempts?: number;
 }
 
+export interface ToolProgress {
+  run_id: string;
+  call_id: string;
+  delta: string;
+  renderer?: string;
+}
+
+export interface TaskWatch {
+  sid: string;
+  taskId: string;
+  childSessionId: string;
+}
+
 export interface TaskRouter {
   // Every method answers whether the run was a background run and the event
   // was taken; false means the chat path owns it.
@@ -240,14 +253,14 @@ export interface TaskRouter {
   error(p: { run_id: string; message: string }): boolean;
   cancelled(p: { run_id: string }): boolean;
   toolCall(p: PendingCall & { run_id: string; needs_approval?: boolean }): boolean;
-  toolProgress(p: { run_id: string; call_id: string; delta: string; renderer?: string }): boolean;
+  toolProgress(p: ToolProgress): boolean;
   toolResult(p: { run_id: string; tool_call_id: string; output: string; title?: string; summary?: string; renderer?: string; is_error?: boolean }): boolean;
   interrupted(p: { run_id: string }): boolean;
   handoff(p: { run_id: string; to?: string }, handoff: { from: string; to: string; fromId?: string; toId?: string }): boolean;
   traceSpan(runId: string, ev: TraceEvent): boolean;
   watch(sid: string, taskId: string, childSessionId: string): void;
   unwatch(sid: string): void;
-  watching(): { sid: string; taskId: string; childSessionId: string } | null;
+  watching(runId?: string): TaskWatch | null;
   // A deleted conversation's runs and watch are dropped so the cascade's
   // late terminal events cannot rebuild it.
   forgetSession(sid: string): void;
@@ -261,7 +274,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
   const runs: Record<string, TaskRunMeta> = {};
   // The task the Inspector is watching: its child-run events additionally
   // feed SessionState.taskView (accumulated only while open).
-  let watch: { sid: string; taskId: string; childSessionId: string } | null = null;
+  let watch: TaskWatch | null = null;
   let buf = { text: '', reasoning: '' };
 
   // The watch is keyed by task id, events by run id: the registry maps one to the
@@ -593,8 +606,8 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
       deps().updateSS(sid, s => (s.taskView ? { ...s, taskView: null } : s));
     },
 
-    watching() {
-      return watch;
+    watching(runId) {
+      return runId === undefined || isWatchedRun(runId) ? watch : null;
     },
 
     forgetSession(sid) {

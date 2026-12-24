@@ -9,6 +9,8 @@ type Variant = 'default' | 'attention' | 'danger' | 'done' | 'plain';
 interface DisclosureProps {
   icon?: Icon;
   label: ReactNode;
+  /** Independent controls alongside the toggle. */
+  actions?: ReactNode;
   variant?: Variant;
   /** 'div' when the label nests interactive content (invalid inside a
    *  <button>); the div header stays a keyboard-operable role=button. */
@@ -23,7 +25,7 @@ interface DisclosureProps {
 }
 
 export function Disclosure({
-  icon: IconCmp, label, variant = 'default', as = 'button',
+  icon: IconCmp, label, actions, variant = 'default', as = 'button',
   defaultOpen = false, forceOpen, open: controlledOpen, onToggle,
   className, ref, children,
 }: DisclosureProps) {
@@ -64,6 +66,7 @@ export function Disclosure({
           {header}
         </button>
       )}
+      {actions && <div className="disclosure-actions">{actions}</div>}
       {expanded && <div id={bodyId} className="disclosure-body">{children}</div>}
     </div>
   );

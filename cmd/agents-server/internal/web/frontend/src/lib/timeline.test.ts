@@ -566,11 +566,11 @@ describe('stream/replay isomorphism', () => {
     const keys = rowKeys(live);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toEqual(['user-r' + RUN, 'turn-r' + RUN, 'user-r' + RUN + '~1', 'turn-r' + RUN + '~1', 'user-r' + RUN + '~2', 'turn-r' + RUN + '~2']);
-    // Stored rows carry their own ids, an optimistic bubble its client id, and
-    // a row with neither falls back to its position.
+    const stored = rowKeys(live.map((m, i) => ({ ...m, messageId: String(i) })));
+    expect(stored.filter(k => k.startsWith('turn-'))).toEqual(keys.filter(k => k.startsWith('turn-')));
     expect(rowKeys([
       { role: 'user', content: 'q', messageId: '7', runId: RUN },
-      { role: 'turn', parts: [], messageId: '8', runId: RUN },
+      { role: 'turn', parts: [], messageId: '8' },
       { role: 'user', content: 'next', clientMsgId: 'c3' },
       { role: 'system', content: 'note' },
     ] as TimelineEntry[])).toEqual(['user-m7', 'turn-m8', 'user-cc3', 'msg-i3']);

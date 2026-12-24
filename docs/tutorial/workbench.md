@@ -86,6 +86,14 @@ The transcript shows what the agent is doing while it works. Expand a
 step count to review tool calls and handoffs. A tool error can appear here
 even if the agent recovered and answered.
 
+Expand a tool to see its inputs and output. A running tool shows its
+latest lines. Choose **Show earlier output** to read a snapshot while the
+tool continues. **Resume live** returns to the latest lines. Once the tool
+finishes, **View result** switches from the snapshot to its final result.
+Long results show the beginning and end. Expand the middle in place or
+use **Copy output** to copy all the text in the current result or snapshot,
+including hidden lines. The tool itself may have omitted some output.
+
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.

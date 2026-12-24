@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, IconButton, Label } from '@primer/react';
 import { StatusLabel } from '@/lib/status';
-import { ToolsIcon, StackIcon, SyncIcon } from '@primer/octicons-react';
+import { AlertIcon, CheckCircleIcon, StackIcon, SyncIcon, ToolsIcon, XCircleIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { type ToolCall } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
 import { RejectButton, type RejectHandle } from '@/features/chat/RejectButton';
-import { ToolOutputBody } from '@/features/chat/ToolOutputBody';
+import { ToolOutputBody, ToolTextBlock } from '@/features/chat/ToolOutputBody';
 import { WorkflowSpecBody } from '@/features/chat/WorkflowSpecBody';
 import { parseWorkflowSpec, type WorkflowSpec } from '@/lib/workflowArgs';
 import { CHECKLIST_TOOL, parseChecklist, type ChecklistItem } from '@/lib/checklist';
@@ -18,6 +18,8 @@ import { ChecklistItems } from '@/features/chat/ChecklistItems';
 interface ToolCallCardProps {
   toolCall: ToolCall;
   live?: boolean;
+  reading?: boolean;
+  onRead?: () => void;
   // The task offers, passed by the transcript that anchors the task, not read
   // from the session: the same card renders a FOREIGN transcript in the
   // Inspector. Absent = no offer.
@@ -172,7 +174,7 @@ function mcpArgSummary(args: string): { text: string; mono: boolean } | null {
   }
 }
 
-export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
+export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading, onRead, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
   const { im } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
@@ -216,7 +218,7 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
   // result's display; it outranks everything inferred from the arguments below.
   const resultSummary = (toolCall.summary || '').trim();
 
-  const body = primaryArg(tool_name, args);
+  const body = useMemo(() => primaryArg(tool_name, args), [tool_name, args]);
   const patchFileList = body.kind === 'patch' ? patchFiles(body.text) : [];
   const multiFile = patchFileList.length > 1;
   const fileHint = patchFileList.length === 1
@@ -287,13 +289,23 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
   }, [pendingApproval, canDecide, approve, blocked]);
-  // A card with live output opens itself: a spinner the user has to click to
-  // see through defeats the point of streaming it.
+  // Follow a running tool automatically until the reader takes control.
+  const [open, setOpen] = useState<boolean | null>(null);
+  const shownOutput = output ?? progress;
+  const streaming = output == null && !!progress;
+  const expanded = open ?? (streaming || (body.kind === 'todos' && !stale));
+  const keepOpen = useCallback(() => {
+    setOpen(true);
+    onRead?.();
+  }, [onRead]);
+  useEffect(() => {
+    if (streaming && reading && open === null) keepOpen();
+  }, [streaming, reading, open, keepOpen]);
 
   // A failed result gets a badge even on cards that would otherwise stay quiet;
   // it outranks 'approved' but not 'rejected' (a rejection is not the tool failing).
   const failed = !!toolCall.is_error && status !== 'rejected';
-  const showStatus = status === 'approved' || status === 'rejected' || pendingApproval || isRunning || failed || notRun;
+  const showStatus = status === 'approved' || status === 'rejected' || pendingApproval || (isRunning && (!streaming || !expanded)) || failed || notRun;
   const statusLabel = status === 'rejected' ? 'rejected'
     : failed ? 'error'
     : notRun ? 'not run — ' + (toolCall.not_run === 'superseded' ? 'superseded by a newer message' : 'stopped')
@@ -307,61 +319,47 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
     : pendingApproval ? 'attention'
     : 'accent';
 
+  const taskStatus = task?.status || liveTaskStatus;
+  const canInspect = inspectTaskId && onInspectTask;
+  const canRetry = task?.status === 'failed' && taskRetryable && inspectTaskId && onRetryTask;
+  const error = failed || status === 'rejected' || taskStatus === 'failed';
+  const complete = taskStatus ? taskStatus === 'completed' : status === 'completed';
+  const icon = error ? XCircleIcon : pendingApproval ? AlertIcon : complete ? CheckCircleIcon : ToolsIcon;
+  const repeatsCommand = (expanded || pendingApproval) && body.kind === 'command' && !taskTitle && !resultSummary;
   const headerLabel = (
     <>
-      <span className="ToolCallCard-name">{displayName}</span>
-      {headerSummary && (
-        <span
-          className={'ToolCallCard-tasktitle' + (headerSummary.mono ? ' ToolCallCard-tasktitle--mono' : '')}
-          title={headerSummary.text}
-        >{headerSummary.text}</span>
-      )}
-      {/* Pushes the trailing group (MCP label / task status / inspect /
-          approval status) to the right edge, on every card. */}
-      <span className="ToolCallCard-spacer" />
-      {mcpServer && <Label>{mcpServer}</Label>}
-      {background && <Label variant="secondary">background</Label>}
-      {task?.status && <StatusLabel status={task.status} prefix="task" />}
-      {!task?.status && liveTaskStatus && <StatusLabel status={liveTaskStatus} prefix="task" />}
-      {(task?.attempt ?? 0) > 1 && <Label variant="secondary">{'attempt ' + task!.attempt}</Label>}
-      {/* Only on a card whose task is FAILED: a retry needs something to
-          resume, and the badge above is the card's own word on that. */}
-      {task?.status === 'failed' && taskRetryable && inspectTaskId && onRetryTask && (
-        <IconButton
-          icon={SyncIcon}
-          variant="invisible"
-          size="small"
-          aria-label="Retry task"
-          onClick={e => { e.stopPropagation(); onRetryTask(inspectTaskId); }}
-        />
-      )}
-      {inspectTaskId && onInspectTask && (
-        <IconButton
-          icon={StackIcon}
-          variant="invisible"
-          size="small"
-          aria-label="Inspect task"
-          onClick={e => { e.stopPropagation(); onInspectTask(inspectTaskId); }}
-        />
-      )}
-      {showStatus && <Label variant={statusVariant}>{statusLabel}</Label>}
+      <span className="ToolCallCard-title">
+        <span className="ToolCallCard-name">{displayName}</span>
+        {headerSummary && !repeatsCommand && (
+          <span
+            className={'ToolCallCard-tasktitle' + (headerSummary.mono ? ' ToolCallCard-tasktitle--mono' : '')}
+            title={headerSummary.text}
+          >{headerSummary.text}</span>
+        )}
+      </span>
+      <span className="ToolCallCard-meta">
+        {showStatus && <Label variant={statusVariant}>{statusLabel}</Label>}
+        {taskStatus && <StatusLabel status={taskStatus} prefix="task" />}
+        {background && <Label variant="secondary">background</Label>}
+        {task?.attempt && task.attempt > 1 ? <Label variant="secondary">{'attempt ' + task.attempt}</Label> : null}
+        {mcpServer && <Label>{mcpServer}</Label>}
+      </span>
     </>
   );
 
   return (
     <Disclosure
       ref={cardRef}
-      icon={ToolsIcon}
-      variant="done"
-      // A div header: the label nests the inspect/retry buttons of a task
-      // card, and a button inside a button is invalid HTML.
-      as="div"
+      icon={icon}
       label={headerLabel}
-      forceOpen={pendingApproval || (!output && !!progress) || undefined}
-      // The newest checklist IS the information; an older one is history,
-      // its header count enough.
-      defaultOpen={body.kind === 'todos' && !stale}
-      className="ToolCallCard"
+      actions={canRetry || canInspect ? <>
+        {canRetry && <IconButton icon={SyncIcon} variant="invisible" size="small" aria-label="Retry task" onClick={() => onRetryTask(inspectTaskId)} />}
+        {canInspect && <IconButton icon={StackIcon} variant="invisible" size="small" aria-label="Inspect task" onClick={() => onInspectTask(inspectTaskId)} />}
+      </> : null}
+      forceOpen={pendingApproval || undefined}
+      open={expanded}
+      onToggle={() => expanded ? setOpen(false) : keepOpen()}
+      className={'ToolCallCard' + (error ? ' ToolCallCard--error' : pendingApproval ? ' ToolCallCard--pending' : complete ? ' ToolCallCard--complete' : '')}
     >
       {reviewMemory && preview && !blocked ? (
         <MemoryChange tool={tool_name} preview={preview} />
@@ -378,35 +376,19 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
         </div>
       ) : body.kind === 'todos' ? (
         <ChecklistItems items={body.todos} />
-      ) : (
+      ) : pendingApproval ? (
         <pre>{body.text}</pre>
+      ) : (
+        <ToolTextBlock label={body.kind === 'command' ? 'Command' : 'Arguments'} text={body.text} onRead={keepOpen} />
       )}
-      {task?.summary && (
-        <div className="ToolCallCard-output">
-          <div className="ToolCallCard-output-label">Task result:</div>
-          <pre>{task.summary}</pre>
-        </div>
-      )}
-      {/* Live output while the tool runs; `output` landing replaces it, so the
-          same work is never shown twice. */}
-      {!output && progress && (
-        <div className="ToolCallCard-output ToolCallCard-output--live">
-          <div className="ToolCallCard-output-label">Running…</div>
-          <pre>{progress}</pre>
-        </div>
-      )}
-      {output && (
-        <div className="ToolCallCard-output">
-          <div className="ToolCallCard-output-label">Output:</div>
-          <ToolOutputBody output={output} />
-        </div>
-      )}
+      {task?.summary && <ToolTextBlock label="Task result" text={task.summary} onRead={keepOpen} />}
+      {shownOutput != null && <ToolOutputBody output={shownOutput} live={streaming} onRead={keepOpen} />}
       {blocked && (
         <p role="alert">{preview?.error || 'No valid preview is available.'} Reject this request and ask the agent to propose the change again.</p>
       )}
       {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
       {pendingApproval && canDecide && (onApprove || onReject) && (
-        <div className="ToolCallCard-approval">
+        <div className="ToolCallCard-approval" key={toolCall.approval_id}>
           {blocked ? null : tool_name === 'exec_command' && !im ? (
             <>
               <Button size="small" variant="primary" onClick={() => decide(approve)}>
@@ -429,4 +411,4 @@ export function ToolCallCard({ toolCall, live, onInspectTask, onRetryTask, stale
       )}
     </Disclosure>
   );
-}
+});

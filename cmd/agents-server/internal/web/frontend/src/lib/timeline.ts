@@ -477,14 +477,13 @@ function assemble(
   return timeline;
 }
 
-// rowKeys gives every row a stable, unique React key: store id, else run id,
-// else client id, else index, type-tagged (m/r/c/i) and role-prefixed; rows of
-// one role sharing a run id (an injection split) take an ordinal.
+// A turn keeps its identity when the store supplies a message id after the run.
+// An injection splits one run into multiple turns, distinguished by ordinal.
 export function rowKeys(messages: Array<{ role: string; messageId?: string | number; runId?: string; clientMsgId?: string }>): string[] {
   const seen = new Map<string, number>();
   return messages.map((m, i) => {
     const role = m.role === 'turn' || m.role === 'user' || m.role === 'compaction' ? m.role : 'msg';
-    const base = m.messageId != null ? role + '-m' + m.messageId
+    const base = m.messageId != null && !(role === 'turn' && m.runId) ? role + '-m' + m.messageId
       : m.runId ? role + '-r' + m.runId
         : m.clientMsgId ? role + '-c' + m.clientMsgId
           : role + '-i' + i;

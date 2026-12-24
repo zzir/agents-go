@@ -35,12 +35,26 @@
   text-align: left;
 }
 .disclosure-header[aria-disabled="true"] { cursor: default; }
+.disclosure:has(> .disclosure-actions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.disclosure-actions {
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--base-size-4);
+  background: var(--_headerBg);
+}
+.disclosure-actions + .disclosure-body {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .disclosure-header:hover:where(:not([aria-disabled="true"])) {
   background: var(--_headerBgHover);
 }
 /* :where keeps this at one class, so a caller's `.x > .disclosure-header`
    can drop or restyle the rule line. */
-:where(.disclosure.expanded) .disclosure-header {
+:where(.disclosure.expanded) > :is(.disclosure-header, .disclosure-actions) {
   border-bottom: 1px solid var(--_border);
 }
 

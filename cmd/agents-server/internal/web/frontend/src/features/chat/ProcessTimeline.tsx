@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Label, Spinner } from '@primer/react';
 import { ArrowSwitchIcon, ChevronRightIcon } from '@primer/octicons-react';
 import { DIAGNOSTIC_LABELS, type RunDiagnostic } from '@/lib/protocol';
@@ -73,18 +73,20 @@ interface ProcessTimelineProps {
   // The turn's answer text has started streaming, so this group's thinking/tool
   // phase is done even while the run is still live.
   textStreaming?: boolean;
+  reading?: boolean;
 }
 
 // One collapsible group of thinking + tool-call parts. `live` marks the group
 // still executing (the trailing one while its run is live): it stays open and
 // shows a status label; settled groups collapse to "N steps".
-export function ProcessTimeline({ parts, live, reasoning, textStreaming }: ProcessTimelineProps) {
+export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading }: ProcessTimelineProps) {
   // The live run's state (compaction, diagnostics) belongs to the executing
   // group only; a settled group shows none of it.
   const { compacting, diagnostics, checklist } = useChatSession();
   const { inspectTask, retryTask } = useChatActions();
   // null = auto (open while live, closed once done); true/false = user override.
   const [expanded, setExpanded] = useState<boolean | null>(null);
+  const keepOpen = useCallback(() => setExpanded(true), []);
 
   let stepCount = 0;
   let pendingCount = 0;
@@ -146,8 +148,9 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming }: Proce
             if (p.type === 'thinking') return <TimelineThinking key={'pt-' + i} content={p.content || ''} />;
             if (p.type === 'handoff') return <TimelineHandoff key={'pt-' + i} part={p} />;
             if (p.type === 'tools') {
-              return p.toolCalls.map(tc => (
-                <ToolCallCard key={tc.approval_id ? tc.approval_id + '/' + tc.tool_call_id : tc.tool_call_id} toolCall={tc} live={live} onInspectTask={inspectTask} onRetryTask={retryTask}
+              return p.toolCalls.map((tc, index) => (
+                <ToolCallCard key={tc.tool_call_id + '/' + index}
+                  toolCall={tc} live={live} reading={reading} onRead={keepOpen} onInspectTask={inspectTask} onRetryTask={retryTask}
                   stale={tc.tool_name === CHECKLIST_TOOL && !!checklist && tc.tool_call_id !== checklist.callId} />
               ));
             }

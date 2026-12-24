@@ -14,6 +14,7 @@ vi.mock('@primer/react', () => {
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
     ActionList, ActionMenu,
+    Spinner: () => null,
     Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
     ButtonGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
     IconButton: ({ 'aria-label': label, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} />,
@@ -22,11 +23,12 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['ToolsIcon', 'StackIcon', 'SyncIcon', 'CheckIcon', 'DotFillIcon', 'CircleIcon', 'ChevronRightIcon', 'TriangleDownIcon'].map(n => [n, () => null]),
+  ['AlertIcon', 'CheckCircleIcon', 'XCircleIcon', 'ToolsIcon', 'StackIcon', 'SyncIcon', 'CheckIcon', 'DotFillIcon', 'CircleIcon',
+    'ChevronRightIcon', 'TriangleDownIcon', 'ChevronUpIcon', 'ChevronDownIcon', 'CopyIcon'].map(n => [n, () => null]),
 ));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
-vi.mock('@/features/chat/ToolOutputBody', () => ({ ToolOutputBody: () => null }));
 vi.mock('@/features/chat/WorkflowSpecBody', () => ({ WorkflowSpecBody: () => null }));
+import { ProcessTimeline } from './ProcessTimeline';
 import { ChatSessionProvider, deriveChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { ToolCallCard } from '@/features/chat/ToolCallCard';
 import type { ToolCall } from '@/lib/timeline';
@@ -283,6 +285,14 @@ describe('ToolCallCard approval', () => {
     expect(m.host.querySelector('.disclosure-body pre')?.textContent).toBe('cd src && make test');
     m.unmount();
   });
+
+  it('never elides the command being approved or duplicates it in the header', () => {
+    const cmd = 'echo output\n'.repeat(1000);
+    const m = mount(pending('exec_command', { cmd }));
+    expect(m.host.querySelector('pre')?.textContent).toBe(cmd);
+    expect(m.host.querySelector('.ToolCallCard-tasktitle')).toBeNull();
+    m.unmount();
+  });
 });
 
 describe('ToolCallCard checklist', () => {
@@ -325,8 +335,67 @@ describe('ToolCallCard background command', () => {
       arguments: JSON.stringify({ cmd: 'make test', background: true }), extra: { task_id: 't9' },
     } as ToolCall;
     const m = mount(card, undefined, inspect);
+    const header = m.host.querySelector('.disclosure-header')!;
+    expect(header.tagName).toBe('BUTTON');
+    expect(header.querySelector('button')).toBeNull();
     act(() => m.host.querySelector<HTMLButtonElement>('button[aria-label="Inspect task"]')!.click());
     expect(inspect).toHaveBeenCalledWith('t9');
+    expect(header.getAttribute('aria-expanded')).toBe('false');
     m.unmount();
+  });
+});
+
+describe('tool output in a process group', () => {
+  const running: ToolCall = {
+    tool_call_id: 'c1', tool_name: 'exec_command', arguments: '{"cmd":"make test"}',
+    output: null, status: null, progress: 'working\n'.repeat(100),
+  };
+  const done = { ...running, progress: '', output: 'all tests passed', status: 'completed' };
+  function timeline() {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const actions: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
+    const render = (tc: ToolCall, reading = false, live = true) => act(() => root.render(
+      <ChatSessionProvider session={SESSION} actions={actions} tasks={deriveChatTasks({})}>
+        <ProcessTimeline parts={[{ type: 'tools', toolCalls: [tc] }]} live={live} reasoning={null} reading={reading} />
+      </ChatSessionProvider>,
+    ));
+    return { host, render, unmount: () => act(() => root.unmount()) };
+  }
+
+  it('keeps both disclosures open for a reader through completion and history sync', () => {
+    const t = timeline();
+    t.render({ ...running, approval_id: 'v', status: 'approved' });
+    const header = t.host.querySelector('.disclosure-header');
+    expect(header?.getAttribute('aria-expanded')).toBe('true');
+    t.render({ ...running, approval_id: 'v', status: 'approved' }, true);
+    t.render({ ...done, approval_id: 'v' });
+    t.render(done, false, false);
+    expect(t.host.querySelector('.disclosure-header')).toBe(header);
+    expect(t.host.textContent).toContain(done.output);
+    expect(t.host.textContent).not.toContain('working');
+    t.unmount();
+  });
+
+  it('keeps an explicitly paused view even when the tool returns an empty result', () => {
+    const t = timeline();
+    t.render(running);
+    const earlier = [...t.host.querySelectorAll('button')].find(b => b.textContent === 'Show earlier output')!;
+    act(() => earlier.click());
+    t.render({ ...done, output: '' }, false, false);
+    expect(t.host.textContent).toContain('View result');
+    expect(t.host.textContent).toContain('working');
+    t.unmount();
+  });
+
+  it('respects a manual fold during progress and still auto-folds the group while following', () => {
+    const t = timeline();
+    t.render(running);
+    act(() => t.host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
+    t.render({ ...running, progress: 'next log line' }, true);
+    expect(t.host.querySelector('.disclosure-body')).toBeNull();
+    t.render(done, false, false);
+    expect(t.host.querySelector('.process-group-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    t.unmount();
   });
 });
