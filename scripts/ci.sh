@@ -1,22 +1,116 @@
 #!/usr/bin/env bash
-# Run the same checks as .github/workflows/ci.yml locally.
-#
-#   ./scripts/ci.sh
-#
-# Two things make local runs differ from CI unless handled:
-#   1. go.work (gitignored) — CI builds each module standalone, so we disable it.
-#   2. CI runs on Linux — for a faithful OS match, run this script inside the
-#      golang image:  docker run --rm -v "$PWD":/src -w /src golang:1.27 ./scripts/ci.sh
+# Run local CI or a single stage shared with GitHub Actions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
 export GOWORK=off
-# Keep the ordinary race suites on SQLite. An explicit SDK DSN takes priority.
+
+# Keep the ordinary race suites on SQLite.
 PG_DSN="${AGENTS_PG_TEST_DSN:-}"
-SDK_PG_DSN="${AGENTS_TEST_PG_DSN:-$PG_DSN}"
+SDK_PG_DSN="${AGENTS_TEST_PG_DSN:-}"
 unset AGENTS_PG_TEST_DSN AGENTS_TEST_PG_DSN
 
 step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
+
+check_frontend() (
+  step "Frontend $1"
+  cd cmd/agents-server/internal/web/frontend
+  npm install --ignore-scripts
+  case "$1" in
+    build) npm run lint; npm run build ;;
+    check) npm run lint; npm run check; exit 0 ;;
+    assets) npm run bundle; npm run postbuild ;;
+  esac
+  gzip -t dist/index.html.gz
+
+  # Audit the same dependency tree that produced the embedded files.
+  step "Frontend audit"
+  # Retry only registry endpoint failures. A high advisory fails immediately.
+  for attempt in 1 2 3; do
+    if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
+      printf '%s\n' "$out"
+      exit 0
+    fi
+    printf '%s\n' "$out" >&2
+    [[ "$out" == *"audit endpoint returned an error"* ]] || exit 1
+    if [ "$attempt" -lt 3 ]; then
+      echo "npm audit endpoint failed (attempt $attempt/3), retrying" >&2
+      sleep $((attempt * 5))
+    fi
+  done
+  echo "npm audit could not reach the advisory endpoint after 3 attempts" >&2
+  exit 1
+)
+
+# Compare before and after regeneration so a correct uncommitted file passes.
+check_output() {
+  local file=$1 before after
+  shift
+  before=$(git hash-object "$file")
+  "$@"
+  after=$(git hash-object "$file")
+  if [ "$before" != "$after" ]; then
+    echo "$file is stale. Run '$*' and commit the result." >&2
+    git diff -- "$file"
+    exit 1
+  fi
+}
+
+check_openapi() (
+  step "OpenAPI spec up to date"
+  cd cmd/agents-server
+  check_output internal/docs/swagger.yaml go tool swag init --v3.1 -g main.go \
+    --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet
+)
+
+check_types() (
+  step "Frontend API types up to date"
+  cd cmd/agents-server/internal/web/frontend
+  check_output src/lib/apiTypes.gen.ts npm run --silent gen:api
+)
+
+start_postgres() {
+  step "Start disposable PostgreSQL"
+  pg_container=$(docker run --rm -d -p 127.0.0.1::5432 \
+    -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agents_test postgres:16-alpine)
+  trap 'docker rm -f "$pg_container" >/dev/null' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # The entrypoint starts a socket-only server during initialization.
+  local attempt address
+  for ((attempt=0; attempt<60; attempt++)); do
+    if docker exec "$pg_container" pg_isready -h 127.0.0.1 -U postgres -d agents_test >/dev/null; then
+      address=$(docker port "$pg_container" 5432/tcp)
+      PG_DSN="postgres://postgres:test@$address/agents_test?sslmode=disable"
+      return
+    fi
+    sleep 1
+  done
+  echo "PostgreSQL did not become ready within 60 attempts." >&2
+  exit 1
+}
+
+case "$#:${1:-}" in
+  0:) ;;
+  1:--strict)
+    for tool in govulncheck golangci-lint; do
+      if ! command -v "$tool" >/dev/null; then
+        echo "Strict CI requires $tool on PATH." >&2
+        exit 1
+      fi
+    done
+    if [ -z "$PG_DSN" ]; then
+      start_postgres
+    fi
+    ;;
+  1:frontend) check_frontend build; exit 0 ;;
+  1:frontend-check) check_frontend check; exit 0 ;;
+  1:assets) check_frontend assets; exit 0 ;;
+  1:openapi) check_openapi; exit 0 ;;
+  1:types) check_types; exit 0 ;;
+  1:generated) check_openapi; check_types; exit 0 ;;
+  *) echo "usage: $0 [--strict|frontend|frontend-check|assets|openapi|types|generated]" >&2; exit 2 ;;
+esac
+SDK_PG_DSN="${SDK_PG_DSN:-$PG_DSN}"
 
 step "Release wiring"
 ./scripts/release-prep.sh --check
@@ -30,32 +124,7 @@ go build ./...
 step "Test SDK (race)"
 go test -race ./...
 
-step "Frontend build"
-(cd cmd/agents-server/internal/web/frontend && npm install --ignore-scripts && npm run lint && npm run build)
-
-step "Frontend audit"
-# The lockfile is deliberately not committed, so the installed tree is what
-# gets audited — high and above fails, here as in CI. `npm audit` calls the
-# registry's bulk advisory endpoint; a transient failure there makes npm retry
-# the retired *quick* endpoint, which 400s with "Invalid package tree" whatever
-# the tree holds — so retry to ride out a blip. A real high+ advisory carries no
-# endpoint error and fails at once.
-(
-  cd cmd/agents-server/internal/web/frontend
-  for attempt in 1 2 3; do
-    if out=$(npm audit --omit=dev --audit-level=high 2>&1); then
-      printf '%s\n' "$out"; exit 0
-    fi
-    printf '%s\n' "$out"
-    if printf '%s\n' "$out" | grep -q 'audit endpoint returned an error'; then
-      echo "npm audit bulk endpoint failed (attempt ${attempt}/3); retrying" >&2
-      sleep $((attempt * 5)); continue
-    fi
-    exit 1
-  done
-  echo "npm audit could not reach the bulk advisory endpoint after 3 attempts" >&2
-  exit 1
-)
+check_frontend build
 
 step "Vet and test agents-server (race)"
 (cd cmd/agents-server && go vet ./... && go test -race ./...)
@@ -63,9 +132,6 @@ step "Vet and test agents-server (race)"
 step "Release binary size"
 ./scripts/binary-size.sh
 
-# Point both suites at a disposable database with schema creation privileges.
-#   docker run -d -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agents_test -p 54329:5432 postgres:16-alpine
-#   AGENTS_PG_TEST_DSN='postgres://postgres:test@localhost:54329/agents_test?sslmode=disable' ./scripts/ci.sh
 if [ -n "$SDK_PG_DSN" ]; then
   step "Test SDK sessions on PostgreSQL"
   AGENTS_TEST_PG_DSN="$SDK_PG_DSN" go test -count=1 ./sessions
@@ -89,29 +155,8 @@ else
   echo "Install: go install golang.org/x/vuln/cmd/govulncheck@latest" >&2
 fi
 
-step "OpenAPI spec up to date"
-# Stale means "regenerating changes the file" — compared by content (not by
-# `git diff`, which would also fail on a fresh regeneration that simply is not
-# committed yet), so this passes on a dirty tree whose spec is current.
-(cd cmd/agents-server \
-  && before=$(git hash-object internal/docs/swagger.yaml) \
-  && go tool swag init --v3.1 -g main.go --parseDependency --parseInternal -o internal/docs --outputTypes yaml --quiet \
-  && after=$(git hash-object internal/docs/swagger.yaml) \
-  && [ "$before" = "$after" ]) || {
-  echo "internal/docs is stale — run 'make openapi' in cmd/agents-server and commit the result." >&2
-  exit 1
-}
-
-# The frontend's generated API types must match that spec, by the same
-# hash-compare rule.
-(cd cmd/agents-server/internal/web/frontend \
-  && before=$(git hash-object src/lib/apiTypes.gen.ts) \
-  && npm run --silent gen:api \
-  && after=$(git hash-object src/lib/apiTypes.gen.ts) \
-  && [ "$before" = "$after" ]) || {
-  echo "src/lib/apiTypes.gen.ts is stale — run 'npm run gen:api' in the frontend and commit the result." >&2
-  exit 1
-}
+check_openapi
+check_types
 
 step "golangci-lint (lint + gofmt/goimports)"
 if command -v golangci-lint >/dev/null; then

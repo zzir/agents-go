@@ -95,7 +95,9 @@ from a server that sends one), and the skipped changes piled up.
 **Cost accepted.** A bump raises every consumer's floor, and a minor that
 retypes a field (v3.54 retyped a function_call_output's `CallID`) is a source
 break, so a bump ships in a minor (§5.8); behavior a bump takes away is restored
-in the adapter (spec §2.15), never by pinning. A CI job builds against `@latest`.
+in the adapter (spec §2.15), never by pinning. CI tests the dependency
+selected by the module files. Review compatibility when upgrading so
+an upstream release cannot change the result of an unrelated PR.
 
 ### 5.6 Background work runs in-process, not in isolated processes
 

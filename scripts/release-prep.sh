@@ -71,7 +71,7 @@ case "$1" in
 
 $server/go.mod now requires $sdk $version. Next:
 
-  ./scripts/ci.sh
+  ./scripts/ci.sh --strict
   git commit -am "chore(release): $version"
   git tag $version
   git push origin main $version
