@@ -3020,6 +3020,43 @@ comparison. The expanded layout leaves space beside the content on wide screens.
 
 See [workbench invariants 41, 51 and 66](workbench-invariants.md).
 
+### 5.137 Workflows and IM adapt to the available pane
+
+**Decision.** Keep lists, editors and read-only details aligned within
+each hub. Use the pane width to switch comparable rows between a table and
+a compact list. Keep expandable rows for workflows, triggers and records
+with detail to inspect. Measure the visible content column to choose
+between a workflow diagram and its branch text. Follow the Settings draft
+rules in hub editors and register nested dialogs with the hub's navigation
+guard.
+
+**Rejected.** A viewport breakpoint misses a wide sidebar. Independent
+editor widths shift fields when opening a row. Keeping pending requests
+in a row component loses retry state when the table becomes a list.
+
+**Cost accepted.** Each table needs a compact rendering. Both use the same
+actions and request state. Draft comparisons must account for optional
+values the server omits.
+
+See [workbench invariants 41, 51 and 66](workbench-invariants.md).
+
+### 5.139 Separate button size from the mobile tap target
+
+**Decision.** Give Inspector, Workflow and IM actions transparent space
+around the visible button. Let the button own that space so taps, keyboard
+activation and disabled states use the same control. Keep the two halves
+of Reject joined and extend the arrow's target away from the shared edge.
+Apply the same sizing to action dialogs rendered outside the panel.
+
+**Rejected.** Enlarging the visible button crowds compact rows. Extending
+the target without reserving space can send a tap to a neighboring action.
+Using panel width would also resize controls on a narrow desktop pane.
+
+**Cost accepted.** The action row still needs room for the entire target.
+Grouped actions can wrap below the tabs on small phones.
+
+See [workbench invariant 125](workbench-invariants.md).
+
 ### 5.140 Group auxiliary information by meaning
 
 **Decision.** Use `InlineMeta` for related fields in the workbench.

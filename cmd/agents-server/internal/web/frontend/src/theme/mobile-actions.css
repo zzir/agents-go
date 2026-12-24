@@ -1,0 +1,74 @@
+/* Use the viewport breakpoint even when the Inspector or a hub is narrow.
+   Primer's ButtonBase supplies data-size and data-variant on action buttons,
+   including menu anchors and dialog controls. Leave full rows and switches alone. */
+@media (max-width: 767px) {
+  :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant]),
+  button.workflow-entry,
+  .lens-tabs button,
+  .ctx-body .memory-remove {
+    position: relative;
+    min-width: 44px;
+    height: 32px;
+    min-height: 32px;
+    margin-block: 6px;
+  }
+
+  /* Primer draws the shared track and positions each segment's hit area
+     relative to its own item. Reserve the vertical space around the track. */
+  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl"] {
+    height: 32px;
+    margin-block: 6px;
+  }
+  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] {
+    min-width: 44px;
+  }
+
+  :is(.side-panel, .hub-view, .mobile-actions) button:is([data-component="IconButton"], [data-component="Dialog.CloseButton"]),
+  button.workflow-entry,
+  .ctx-body .memory-remove {
+    width: 32px;
+    min-width: 32px;
+    margin-inline: 6px;
+    justify-content: center;
+  }
+
+  /* Reserve the extra space in layout. The transparent extension belongs to
+     the button, so a tap in the margin follows the same native click path. */
+  :is(.side-panel, .hub-view, .mobile-actions) button[data-size]:where([data-variant])::after,
+  :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] > button::before,
+  button.workflow-entry::after,
+  .lens-tabs button::after,
+  .ctx-body .memory-remove::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  /* Keep Primer's tooltip and its hover bridge outside the tap area. */
+  :is(.side-panel, .hub-view, .mobile-actions, .sidebar-actions) [popover][data-direction^="s"] {
+    translate: 0 6px;
+  }
+  :is(.side-panel, .hub-view, .mobile-actions, .sidebar-actions) [popover][data-direction^="n"] {
+    translate: 0 -6px;
+  }
+
+  /* Stop stays at the far edge, separated from the approval controls. */
+  .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: 6px; }
+  .side-panel button.task-row-stop[data-size] { margin-inline-start: auto; }
+
+  /* Primer overlaps adjacent borders. Keep the split Reject control joined
+     and put the arrow's extra hit area entirely outside the shared edge. */
+  .side-panel [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
+  .side-panel [data-component="ButtonGroup"] button[data-component="IconButton"] {
+    margin-inline: 0 12px;
+    border-inline-start-color: transparent;
+  }
+  .side-panel [data-component="ButtonGroup"] button[data-component="IconButton"]::after {
+    left: calc(50% + 6px);
+  }
+}

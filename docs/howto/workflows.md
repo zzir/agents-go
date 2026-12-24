@@ -26,12 +26,22 @@ then choose an agent and write a prompt for each step. Expand a step's
 **Budget per run** to set limits for the whole workflow.
 Choose **Create workflow**.
 
-Expand a definition to see its description and step diagram. With six or
-more definitions, **Search workflows** matches names, descriptions and
-step labels across all pages. An unnamed step uses its agent's name.
-Use the row's **…** menu to edit a workflow or manage its triggers.
-In the editor, choose **Save changes** or go back to the list without
-saving.
+**Search workflows** matches names, descriptions and step labels across
+all pages. An unnamed step uses its agent's name. Expand a definition to
+see its description and diagram. Use **… → View** on a read-only workflow
+and expand an individual step to inspect its instructions, checks and
+destinations.
+
+When the content column is narrower than 560px, the list, editor and
+read-only view show branches as text without loading a diagram. Widen the
+pane to see the diagram. The text stays available while the diagram loads
+or if it fails to render.
+
+Use the **…** menu to edit a workflow or manage its triggers. In the editor,
+the step name and agent sit together above the instructions. Choose **Save
+changes** at the bottom to apply edits. **Cancel** and the button back to
+**Definitions** ask before discarding a changed draft. Restoring the
+original values clears the prompt, including for checkboxes.
 
 You can also create a workflow over the API.
 
@@ -104,7 +114,12 @@ workflow. A busy session, or one at its background-task cap
 A **trigger** starts work with no session asking. In **Workflows** →
 **Triggers** → **New trigger**, choose a workflow or agent, a schedule or
 webhook, and a session. **New session** makes one when you choose
-**Create trigger**. You can also create a trigger over the API.
+**Create trigger**. Use **Search triggers** to find a target, session,
+schedule or status across pages. The row shows the destination session
+and the outcome of the last attempt to start work. Expand the row to
+inspect the schedule or webhook, the next scheduled time when available
+and the last attempt before using **Run now**. Check **Runs** for the
+workflow's outcome. You can also create a trigger over the API.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \

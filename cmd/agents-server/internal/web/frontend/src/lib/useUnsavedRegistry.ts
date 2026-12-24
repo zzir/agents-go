@@ -6,7 +6,7 @@ import { DISCARD_PROMPT, UnsavedContext, type UnsavedRegistry } from '@/lib/unsa
  * that asks first while any form under it is dirty; leaving the page asks via
  * beforeunload (invariant 41). */
 export function useUnsavedRegistry(source?: 'dialog'): { registry: UnsavedRegistry; guardedClose: (close: () => void) => Promise<void> } {
-  // A workflow dialog owns its Close prompt but also leaves with the hub
+  // A nested dialog owns its Close prompt but also leaves with the hub
   // on browser Back. Report its edits to both, with the same form IDs.
   const context = useContext(UnsavedContext);
   const parent = source === 'dialog' ? context : null;

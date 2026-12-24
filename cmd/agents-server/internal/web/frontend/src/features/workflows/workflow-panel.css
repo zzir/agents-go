@@ -1,4 +1,4 @@
-/* Keep the step number and controls visible while the name shrinks. */
+/* The heading and actions stay together when the fields stack. */
 .wf-step {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -8,28 +8,29 @@
   border-radius: var(--borderRadius-medium);
 }
 .wf-step-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
+  justify-content: space-between;
   gap: var(--base-size-8);
   align-items: center;
 }
+.wf-step-head > h4 { font-size: var(--base-text-size-sm); }
 .wf-step-actions { display: flex; }
-.wf-field-name, .wf-step-agent { max-width: 360px; }
 .wf-step-agent [data-component="buttonContent"] { justify-content: flex-start; }
 .wf-step-agent [data-component="text"] { text-align: start; }
 .wf-step .disclosure-header { font-weight: var(--base-text-weight-medium); }
 .wf-budget > .disclosure-header { font: var(--text-title-shorthand-small); }
 .wf-step .disclosure-body, .wf-budget > .disclosure-body { padding-top: var(--base-size-12); }
-.wf-field-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--base-size-16);
+.wf-details .settings-group-title { overflow-wrap: anywhere; }
+@container details (width < 560px) {
+  .wf-details .settings-group > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .wf-details .settings-group-summary { grid-column: 1; text-align: start; justify-content: flex-start; }
+  .wf-details .settings-group-chevron { grid-column: 2; grid-row: 1 / span 2; }
 }
-.wf-field-pair > * { min-width: 0; }
-@container (max-width: 480px) {
+@container (width < 560px) {
   .wf-step { padding: var(--base-size-12); }
-  .wf-field-pair { grid-template-columns: minmax(0, 1fr); }
-  .wf-step-actions button { min-width: 36px; min-height: 36px; }
+  @media (min-width: 768px) {
+    .wf-step-actions button { min-width: 44px; min-height: 44px; }
+  }
 }
 
 .wf-run-hint {
@@ -59,6 +60,14 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.wf-sequence { flex-wrap: nowrap; align-items: baseline; }
+.wf-sequence > span { flex-shrink: 0; }
+@container (width < 560px) {
+  .wf-definition.expanded .wf-sequence bdi {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .wf-row-desc {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
@@ -80,9 +89,6 @@
   flex-direction: column;
   gap: var(--base-size-6);
 }
-.wf-trigger-detail .resource-row-meta {
-  margin-top: 0;
-}
 /* The brief in full, as written — it wraps, unlike the row's clipped lines. */
 .wf-trigger-brief {
   padding: var(--base-size-6) var(--base-size-8);
@@ -92,7 +98,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.wf-trigger-last {
+.wf-trigger-meta {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
   overflow-wrap: anywhere;

@@ -62,7 +62,7 @@ describe('parseWorkflowSpec', () => {
     // off to end for a target it could not find.
     const steps = specSteps(spec);
     expect(edgeGraph(steps)).toContain('n1 -.->|FAIL| n0');
-    expect(edgeSummary(steps)[1]).toBe('verify: PASS → end · FAIL → exec');
+    expect(edgeSummary(steps)[1]).toEqual({ title: 'verify', ok: 'PASS → end', bad: 'FAIL → exec' });
     // An edge to no step stays as written — the server refuses that save.
     expect(parseWorkflowSpec('{"name":"x","steps":[{"name":"a","on_success":"nowhere"}]}')!.steps[0].on_success).toBe('nowhere');
   });

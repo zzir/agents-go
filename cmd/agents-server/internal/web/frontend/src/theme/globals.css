@@ -75,6 +75,8 @@ a:hover {
    chat top bar, and side-panel header — they must sit on the same 48px line. */
 :root {
     --topbar-height: 48px;
+    /* The IM source and Inspector back rows include the same bottom rule. */
+    --detail-bar-height: calc(var(--base-size-40) + var(--borderWidth-thin));
 
     /* The transcript column and the composer above it; the composer is
        deliberately 20px wider so the transcript sits inside its outline. */
@@ -1194,7 +1196,7 @@ textarea.textarea-grow.textarea-rows-4 {
     overflow: hidden;
 }
 
-.settings-panel .Box {
+:is(.settings-panel, .hub-view) .Box {
     background: transparent;
     box-shadow: none;
 }

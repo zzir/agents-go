@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ActionList, Button, PageHeader, TextInput, Textarea, Select, Stack, Dialog } from '@primer/react';
+import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
 import { HubPages } from '@/components/HubPages';
+import { InlineMeta } from '@/components/InlineMeta';
+import { ListToolbar } from '@/components/ListToolbar';
+import { useCompactTable } from '@/components/useCompactTable';
 import { UnsavedContext } from '@/lib/unsaved';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -8,7 +11,7 @@ import { Paged } from '@/components/Paged';
 import { HubEmpty } from '@/components/HubEmpty';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
-import { PlusIcon, PlayIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
+import { PlayIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, useCrud, usePage } from '@/lib/hooks';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
@@ -18,7 +21,7 @@ import { fc } from '@/lib/form';
 import { nameOf } from '@/lib/named';
 import { TEMPLATES, WorkflowForm, type WorkflowFormData, type AgentRef } from './WorkflowForm';
 import { toast } from '@/lib/toast';
-import { EdgeGraph, type Workflow, type WorkflowStep } from './graph';
+import { branches, EdgeGraph, type Workflow, type WorkflowStep } from './graph';
 import { Disclosure } from '@/components/Disclosure';
 import { TriggersDialog } from '@/features/workflows/TriggersDialog';
 import { NEW_SESSION, SessionPicker, withPickedSession } from '@/features/sessions/SessionPicker';
@@ -64,7 +67,7 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
     }
   };
   return (
-    <Dialog title={`Run "${workflow.name}"`} onClose={close} width="large"
+    <Dialog className="mobile-actions" title={`Run "${workflow.name}"`} onClose={close} width="large"
       footerButtons={[
         { buttonType: 'default', content: 'Cancel', onClick: close },
         { buttonType: 'primary', content: busy ? 'Starting…' : 'Run', onClick: run, disabled: busy || !target },
@@ -92,7 +95,7 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
   );
 }
 
-export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null; hidden?: boolean }) {
+export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null; hidden: boolean }) {
   // Scoped rows: any member creates (the row lands private, theirs); editing
   // follows canEditRow per row. While /auth/me loads, no write affordances.
   const { me, loading: meLoading } = useMe();
@@ -124,6 +127,7 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
     [w.name, w.description, ...(w.steps || []).map(stepName)].some(text => text?.toLowerCase().includes(query))
   ) : workflows;
   const page = usePage(visible, PAGE_SIZE);
+  const { container, compact } = useCompactTable(560);
   const changeSearch = (value: string) => {
     setSearch(value);
     page.setIndex(0);
@@ -131,40 +135,34 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
 
   const detail = editing ? (
     <ReadOnlyContext value={!rowEditable(editing)}>
-      <WorkflowForm editing saving={saving} agents={agents}
+      <WorkflowForm editing saving={saving} agents={agents} compact={compact}
         initial={{ name: editing.name, description: editing.description || '', steps: editing.steps || [], budget: editing.budget || {} }}
         onSave={save} onCancel={cancel}
         onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} />
     </ReadOnlyContext>
   ) : adding && (
-    <WorkflowForm saving={saving} agents={agents} initial={template} onSave={save} onCancel={closeForm} />
+    <WorkflowForm saving={saving} agents={agents} compact={compact} initial={template} onSave={save} onCancel={closeForm} />
   );
 
   return (
-    <HubPages hidden={hidden} detail={detail}>
+    <HubPages hidden={hidden} detail={detail} contentRef={container}>
       <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2">Workflow definitions</PageHeader.Title>
         </PageHeader.TitleArea>
-        {canCreate && (
-          <PageHeader.Actions>
-            <Button onClick={() => { setTemplate(null); startAdd(); }} variant="primary" leadingVisual={PlusIcon}>New workflow</Button>
-          </PageHeader.Actions>
-        )}
         <PageHeader.Description>
           Define a sequence of steps for agents to run in the background.
         </PageHeader.Description>
       </PageHeader>
 
+      <ListToolbar search={{ placeholder: 'Search workflows', value: search, onChange: changeSearch }}>
+        {canCreate && <Button size="small" variant="primary" onClick={() => { setTemplate(null); startAdd(); }}>New workflow</Button>}
+      </ListToolbar>
       {error && <LoadError what="workflows" error={error} onRetry={reload} />}
-      {(workflows.length > 5 || search) && (
-        <TextInput block leadingVisual={SearchIcon} aria-label="Search workflows" placeholder="Search workflows"
-          value={search} onChange={e => changeSearch(e.target.value)} />
-      )}
       {!!workflows.length && !visible.length && (
-        <HubEmpty icon={SearchIcon} title="No matching workflows">
+        <HubEmpty icon={SearchIcon} title="No matching workflows" actions={
           <Button size="small" onClick={() => changeSearch('')}>Clear search</Button>
-        </HubEmpty>
+        }>Try another name, description or step.</HubEmpty>
       )}
       {!workflows.length && !error && (loading ? <Loading kind="list" /> : (
         <HubEmpty icon={WorkflowIcon} title="No workflows yet" actions={canCreate && (
@@ -185,7 +183,9 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
               the sequence drawn. */}
           {page.items.map(w => {
             const steps = w.steps || [];
-            const summary = [`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`, steps.map(stepName).join(' → ')].filter(Boolean).join(' · ');
+            // The full sequence already fits in a wrapping summary on phones.
+            const drawGraph = steps.length > 0 && (!compact || branches(steps));
+            const sequence = steps.map(stepName).join(' → ');
             return (
               <Disclosure key={w.id} as="div" variant="plain" className="disclosure-row hub-row wf-definition" label={<>
                 <div className="resource-row-main">
@@ -193,7 +193,10 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
                     <span className="resource-row-title" title={w.name}>{w.name}</span>
                     <ScopeBadge row={w} meId={me?.id} />
                   </div>
-                  <div className="resource-row-sub" title={summary}>{summary}</div>
+                  <InlineMeta className="resource-row-sub wf-sequence">
+                    <span>{steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
+                    {sequence && <bdi className="hub-clip" title={sequence}>{sequence}</bdi>}
+                  </InlineMeta>
                 </div>
                 <div className="resource-row-actions" onClick={e => e.stopPropagation()}>
                   <Button onClick={() => setRunning(w)} size="small" variant="invisible" leadingVisual={PlayIcon}
@@ -211,10 +214,10 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
                   </RowActionsMenu>
                 </div>
               </>}>
-                <div className="hub-row-detail">
+                {(w.description || drawGraph) && <div className="hub-row-detail">
                   {w.description && <div className="wf-row-desc">{w.description}</div>}
-                  {steps.length > 0 && <EdgeGraph steps={steps} always label={stepName} />}
-                </div>
+                  {drawGraph && <EdgeGraph steps={steps} compact={compact} always label={stepName} />}
+                </div>}
               </Disclosure>
             );
           })}

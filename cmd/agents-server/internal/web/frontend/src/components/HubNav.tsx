@@ -12,7 +12,7 @@ interface HubItem<T> {
 // Real links keep deep links and modified clicks native. An in-place switch
 // keeps the current session alongside the hub and its other views mounted.
 export function HubNav<T extends Hub>({ label, items, active, onChange }: {
-  label: string; items: HubItem<T>[]; active: T; onChange?: (tab: T) => void;
+  label: string; items: HubItem<T>[]; active: T; onChange: (tab: T) => void;
 }) {
   return (
     <div className="chat-topbar hub-topbar">
@@ -22,7 +22,7 @@ export function HubNav<T extends Hub>({ label, items, active, onChange }: {
             <UnderlineNav.Item key={tab} href={viewHash(null, null, tab)} aria-current={active === tab ? 'page' : undefined}
               leadingVisual={<Icon />} counter={count}
               onSelect={e => {
-                if (!onChange || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 onChange(tab);
               }}>

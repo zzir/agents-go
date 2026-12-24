@@ -1,3 +1,4 @@
+import { InlineMeta } from '@/components/InlineMeta';
 import { useMermaidSvg } from '@/features/chat/MermaidBlock';
 import './graph.css';
 
@@ -62,21 +63,28 @@ export interface GraphOpts {
   label?: (s: WorkflowStep, i: number) => string;
 }
 
-// edgeSummary is the sequence's shape in words.
-export function edgeSummary(steps: WorkflowStep[], { always, label = stepLabel }: GraphOpts = {}): string[] {
+interface EdgeRow {
+  title: string;
+  ok?: string;
+  bad?: string;
+}
+
+export function edgeSummary(steps: WorkflowStep[], { always, label = stepLabel }: GraphOpts = {}): EdgeRow[] {
   const nameOf = (id?: string, i?: number) => {
     if (id === END) return 'end';
     if (!id) return i !== undefined && i + 1 < steps.length ? label(steps[i + 1], i + 1) : 'end';
     const j = steps.findIndex(s => s.id === id);
     return j >= 0 ? label(steps[j], j) : id;
   };
-  if (!branches(steps)) return always && steps.length ? [[...steps.map(label), 'end'].join(' → ')] : [];
+  if (!branches(steps)) return always && steps.length ? [{ title: [...steps.map(label), 'end'].join(' → ') }] : [];
   return steps.map((s, i) => {
     const ok = `${s.gate ? 'PASS' : 'ok'} → ${nameOf(s.on_success, i)}`;
     const bad = `${s.gate ? 'FAIL' : 'error'} → ${s.on_failure ? nameOf(s.on_failure) : 'stop, failed'}`;
-    return `${label(s, i)}: ${ok} · ${bad}`;
+    return { title: label(s, i), ok, bad };
   });
 }
+
+const edgeText = ({ title, ok, bad }: EdgeRow) => ok ? `${title}: ${ok} · ${bad}` : title;
 
 // edgeGraph is the sequence as a flowchart: a node per step, a solid success
 // edge, a dotted failure edge, two terminals; a linear sequence is one chain.
@@ -103,17 +111,29 @@ export function edgeGraph(steps: WorkflowStep[], { always, label = stepLabel }: 
   return lines.join('\n');
 }
 
-// EdgeGraph draws the sequence; until mermaid has rendered (or if it cannot)
-// the same shape stands in words.
-export function EdgeGraph({ steps, ...opts }: { steps: WorkflowStep[] } & GraphOpts) {
-  const { svg, failed } = useMermaidSvg(edgeGraph(steps, opts));
-  const summary = edgeSummary(steps, opts);
-  if (svg && !failed) {
-    return <div className="wf-edge-graph" aria-label={summary.join('; ')} dangerouslySetInnerHTML={{ __html: svg }} />;
-  }
+function EdgeSummary({ steps, rows }: { steps: WorkflowStep[]; rows: EdgeRow[] }) {
   return (
     <div className="wf-edge-summary">
-      {summary.map(line => <div key={line}>{line}</div>)}
+      {rows.map(({ title, ok, bad }, i) => (
+        <div key={steps[i].id || i}>
+          <bdi>{title}</bdi>
+          {ok && <InlineMeta mode="stack">{ok}{bad}</InlineMeta>}
+        </div>
+      ))}
     </div>
   );
+}
+
+function EdgeDiagram({ source, steps, rows }: { source: string; steps: WorkflowStep[]; rows: EdgeRow[] }) {
+  const { svg, failed } = useMermaidSvg(source);
+  if (!svg || failed) return <EdgeSummary steps={steps} rows={rows} />;
+  return <div className="wf-edge-graph" role="img" aria-label={rows.map(edgeText).join('; ')}
+    dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+// A narrow pane needs the branch text alone. Leave Mermaid unloaded there.
+export function EdgeGraph({ steps, compact, ...opts }: { steps: WorkflowStep[]; compact?: boolean } & GraphOpts) {
+  const rows = edgeSummary(steps, opts);
+  if (compact) return <EdgeSummary steps={steps} rows={rows} />;
+  return <EdgeDiagram source={edgeGraph(steps, opts)} steps={steps} rows={rows} />;
 }

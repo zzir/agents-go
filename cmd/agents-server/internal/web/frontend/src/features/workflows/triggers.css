@@ -1,22 +1,42 @@
-.wf-trigger-pick { max-width: 32rem; }
+/* A scoped trigger editor lives in a dialog outside the hub's container. */
+.wf-trigger-dialog { container-type: inline-size; }
+.wf-trigger-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+}
 
 .wf-trigger-row .resource-row-head { flex-wrap: nowrap; }
 .wf-trigger-row .wf-trigger-title { min-width: 0; }
 .wf-trigger-title > :first-child { flex-shrink: 0; }
 .wf-trigger-row.expanded .wf-trigger-title .hub-clip,
-.wf-trigger-row .wf-trigger-summary,
-.wf-trigger-detail .resource-row-meta > span {
+.wf-trigger-row .wf-trigger-summary {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.wf-trigger-detail .resource-row-meta { flex-wrap: wrap; }
 .wf-trigger-webhook { display: none; }
+
+/* Keep the last outcome visible even beside a long session name. */
+.wf-trigger-summary {
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.wf-trigger-summary > :last-child { flex-shrink: 0; }
+.wf-trigger-row:not(.expanded) .wf-trigger-context {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 @container (max-width: 540px) {
   /* Leave the top line to the name and any Disabled badge. Cron entries
      already have their schedule in the summary. */
   .wf-trigger-row .wf-trigger-kind,
   .wf-trigger-row .wf-trigger-off { display: none; }
+  .wf-trigger-summary { flex-direction: column; align-items: stretch; }
   .wf-trigger-webhook { display: inline; }
   .wf-trigger-row .resource-row-head { gap: var(--base-size-4); }
 }

@@ -1,6 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, TextInput, useConfirm } from '@primer/react';
-import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, GearIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
+import { DataTable, Table, type Column } from '@primer/react/experimental';
+import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, GearIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { actionsColumn } from '@/components/ListTable';
+import { InlineMeta } from '@/components/InlineMeta';
+import { ListToolbar } from '@/components/ListToolbar';
+import { useCompactTable } from '@/components/useCompactTable';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { ListPagination } from '@/components/ListPagination';
@@ -54,6 +59,15 @@ function RunDeliveries({ run, account }: { run: Run; account: Account }) {
   ));
 }
 
+function DeliveryToggle({ compact, status, expanded, onClick }: {
+  compact: boolean; status?: string; expanded: boolean; onClick: () => void;
+}) {
+  const attention = status === 'unknown' || status === 'failed';
+  return compact && !attention
+    ? <IconButton icon={MailIcon} size="small" variant="invisible" aria-label="Deliveries" aria-expanded={expanded} onClick={onClick} />
+    : <Button size="small" variant={attention ? 'default' : 'invisible'} aria-expanded={expanded} onClick={onClick}>Deliveries</Button>;
+}
+
 function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBack }: {
   schedule: Schedule; onBack: () => void; account: Account; openSession: OpenSession; cursors: string[]; onPage: (cursors: string[]) => void;
 }) {
@@ -67,6 +81,7 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
   // An older page can contain megabytes of brief snapshots. Retain only
   // the newest page in the shared cache after leaving this view.
   useEffect(() => () => { if (before) invalidate(key); }, [key, before]);
+  const { container, compact } = useCompactTable();
   const [reviewing, setReviewing] = useState('');
   const top = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -85,9 +100,12 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
     <div ref={top}>
       <Stack gap="normal">
         <IMRecordHeader parent="Back to schedules" onBack={onBack} title="Run history"
-          description={<>{account.name} / {schedule.name} · {schedule.run_at
-            ? 'One-time follow-up in ' + destination(schedule, true)
-            : 'Unpublished conversations expire seven days after resolution.'}</>}
+          description={<InlineMeta mode="stack">
+            <span><bdi>{account.name}</bdi> / <bdi>{schedule.name}</bdi></span>
+            {schedule.run_at
+              ? <span>One-time follow-up in <bdi>{destination(schedule, true)}</bdi></span>
+              : 'Unpublished conversations expire seven days after resolution.'}
+          </InlineMeta>}
           records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload}>
           {schedule.run_at && schedule.session_id && <Button size="small" onClick={() => openSession(schedule.session_id!)}>Open thread</Button>}
           {index > 1 && <Button size="small" onClick={() => onPage([])}>Newest</Button>}
@@ -100,16 +118,14 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
               : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at) + ' local.' : 'Manual and scheduled runs will appear here.'}
           </HubEmpty>
         )}
-        {!!visible.length && <div className="Box">
+        {!!visible.length && <div ref={container} className="Box">
           {visible.map(r => (
             <IMRecord key={r.id} title={schedule.run_at ? 'Follow-up' : r.manual ? 'Manual run' : 'Scheduled run'} status={r.status}
               timestamp={r.due_at || r.created_at} caption={<bdi title={destination(r)}>{destination(r, true)}</bdi>}
               onOpen={r.session_id ? () => openSession(r.session_id!) : undefined} review={r.status === 'paused'}
-              actions={r.run_id && r.session_id && r.status !== 'silent' && <Button size="small"
-                variant={r.status === 'unknown' || r.status === 'failed' ? 'default' : 'invisible'}
-                aria-expanded={reviewing === r.id} onClick={() => setReviewing(reviewing === r.id ? '' : r.id!)}>
-                Deliveries
-              </Button>}
+              actions={r.run_id && r.session_id && r.status !== 'silent' &&
+                <DeliveryToggle compact={compact} status={r.status} expanded={reviewing === r.id}
+                  onClick={() => setReviewing(reviewing === r.id ? '' : r.id!)} />}
               notice={<>
                 {r.reason && <p className={r.status === 'failed' ? 'im-error' : 'im-caption'}>{r.reason}</p>}
                 {reviewing === r.id && <div className="im-run-deliveries"><RunDeliveries run={r} account={account} /></div>}
@@ -136,86 +152,120 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
   );
 }
 
-function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSession }: {
-  schedule: Schedule; account: Account; visible: boolean; edit: () => void; showHistory: () => void; openSession: OpenSession;
-}) {
-  const confirm = useConfirm();
+interface ScheduleRow {
+  id: string;
+  schedule: Schedule;
+  account: Account;
+}
+
+function Timing({ schedule: t, compact }: ScheduleRow & { compact?: boolean }) {
+  if (t.run_at) return <time dateTime={t.run_at} title={[t.run_at, t.time_zone].filter(Boolean).join(' · ')}>{formatTime(t.run_at)} local</time>;
+  const rule = t.schedule || '';
+  const zone = zonePrefix(rule).split('=')[1]?.trim();
   // The API reports the next cron tick even if the deadline will skip it.
   const afterDeadline = t.next_fire_at && t.deadline && Date.parse(t.next_fire_at) >= Date.parse(t.deadline);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  // An interrupted reply may hide a committed fire. Replay the same request
-  // against its original revision until the server acknowledges it.
-  const [pending, setPending] = useState<{ id: string; version: number }>();
-  const fire = async () => {
+  return (
+    <InlineMeta className="im-timing" mode={compact ? 'gap' : 'stack'}>
+      <span title={rule}>{scheduleSummary(rule)}{zone && ' ' + zone}</span>
+      {t.enabled && t.next_fire_at && (afterDeadline
+        ? <span className="im-caption">No scheduled run before the deadline</span>
+        : <time className="im-caption" dateTime={t.next_fire_at}>Next run {formatTime(t.next_fire_at)} local</time>)}
+      {t.enabled && t.deadline && <time className="im-caption" dateTime={t.deadline}>Deadline {formatTime(t.deadline)} local</time>}
+    </InlineMeta>
+  );
+}
+
+function lastRun({ schedule: t }: ScheduleRow) {
+  return (
+    <div className="im-last-run im-caption">
+      {t.last_run_status ? <>
+        <IMRunStatus status={t.last_run_status} />
+        {t.last_run_at && <RelativeTime datetime={t.last_run_at} />}
+      </> : 'No runs yet'}
+    </div>
+  );
+}
+
+interface Operation {
+  busy?: boolean;
+  error?: string;
+  pending?: { id: string; version: number };
+}
+
+function ScheduleRows({ rows, edit, showHistory, openSession }: {
+  rows: ScheduleRow[]; edit: (schedule: Schedule) => void; showHistory: (id: string) => void; openSession: OpenSession;
+}) {
+  const { container, compact } = useCompactTable();
+  const confirm = useConfirm();
+  // Filtering and changing layout can unmount a row. Keep its request ID and
+  // original revision here until a retry gets a definitive response.
+  const [operations, setOperations] = useState<Record<string, Operation>>({});
+  const update = (id: string, operation: Operation) => setOperations(prev => ({ ...prev, [id]: operation }));
+  const fire = async ({ id, schedule: t, account }: ScheduleRow) => {
+    const pending = operations[id]?.pending;
     if (!pending && !await confirm({
+      className: 'mobile-actions',
       title: 'Run this schedule now?',
       content: account.name + ' may post a new Slack message to ' + destination(t) + '.' + (t.allow_relay ? ' Scheduled relays are allowed.' : ''),
       confirmButtonContent: 'Run now',
     })) return;
     const request = pending || { id: requestId(), version: t.version! };
-    setBusy(true);
-    setError('');
+    update(id, { busy: true, pending });
     try {
-      const run = await api.im.schedules.fire(t.id!, request.version, request.id);
-      setPending(undefined);
-      showHistory();
-      invalidate('im:schedule-runs:' + t.id);
+      const run = await api.im.schedules.fire(id, request.version, request.id);
+      update(id, {});
+      showHistory(id);
+      invalidate('im:schedule-runs:' + id);
       invalidate('im:schedules');
       if (run.status === 'skipped') toast.warn(run.reason || 'Run skipped');
     } catch (e) {
       const status = (e as { status?: number }).status;
       const uncertain = !status || status >= 500;
-      setPending(uncertain ? request : undefined);
-      setError((e as Error).message + (uncertain ? ' Check run history or retry the same request.' : ''));
-    } finally {
-      setBusy(false);
+      update(id, {
+        pending: uncertain ? request : undefined,
+        error: (e as Error).message + (uncertain ? ' Check run history or retry the same request.' : ''),
+      });
     }
   };
-  const remove = async () => {
+  const remove = async ({ id, schedule: t }: ScheduleRow) => {
     if (!await confirm(t.run_at ? {
+      className: 'mobile-actions',
       title: 'Cancel this follow-up?', content: 'The agent will skip this check. Its history will stay in Scheduled.',
       confirmButtonContent: 'Cancel follow-up', confirmButtonType: 'danger', cancelButtonContent: 'Keep follow-up',
     } : {
+      className: 'mobile-actions',
       title: 'Delete this schedule?',
       content: 'Resolve active runs and deliveries first. Its run history will no longer be available here. Existing conversations and Slack messages remain.',
       confirmButtonContent: 'Delete', confirmButtonType: 'danger',
     })) return;
-    setBusy(true);
+    update(id, { ...operations[id], busy: true });
     try {
-      await api.im.schedules.delete(t.id!, t.version!);
+      await api.im.schedules.delete(id, t.version!);
+      update(id, {});
       invalidate('im:schedules');
-      if (t.run_at) invalidate('im:schedule-runs:' + t.id);
+      if (t.run_at) invalidate('im:schedule-runs:' + id);
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
+      update(id, { pending: operations[id]?.pending, error: (e as Error).message });
     }
   };
-  // Keep the component mounted while filtered so an uncertain request keeps
-  // its original idempotency key, even if the search temporarily matches none.
-  if (!visible) return null;
-  const rule = t.schedule || '';
-  const zone = zonePrefix(rule).split('=')[1]?.trim();
-  const history = state(t) === 'history';
-  const State = history ? HistoryIcon : t.enabled ? ClockIcon : CircleSlashIcon;
-  const canManage = !t.run_at || (t.enabled && !history);
-  const skipped = t.run_at && t.last_run_status === 'skipped';
-  return (
-    <div className="Box-row im-account" role="group" aria-label={t.name}>
-      <div className="im-schedule">
+  const identity = (row: ScheduleRow) => {
+    const { id, schedule: t, account } = row;
+    const { error, pending, busy } = operations[id] || {};
+    const State = state(t) === 'history' ? HistoryIcon : t.enabled ? ClockIcon : CircleSlashIcon;
+    const skipped = t.run_at && t.last_run_status === 'skipped';
+    return (
+      <div className="im-identity im-schedule">
         <State className={state(t) === 'enabled' ? 'im-enabled' : ''} aria-label={state(t)} />
         <div className="im-main">
           <div className="im-title">
-            <Link as="button" type="button" className="im-title-link" onClick={showHistory} title="View run history">{t.name}</Link>
+            <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} title="View run history">{t.name}</Link>
             {t.run_at && <IMStatusLabel status="once" />}
             {account.status !== 'connected' && <IMStatusLabel status={account.status}>Agent {account.status}</IMStatusLabel>}
           </div>
-          <div className="im-caption">
-            <span><bdi>{account.name}</bdi> · <bdi title={destination(t)}>{destination(t, true)}</bdi></span>
-            {t.run_at ? <time dateTime={t.run_at} title={t.run_at + ' · ' + t.time_zone}>· {formatTime(t.run_at)} local</time>
-              : <span title={rule}>· {scheduleSummary(rule)}{zone && ' ' + zone}</span>}
-          </div>
+          <InlineMeta className="im-caption">
+            <bdi>{account.name}</bdi>
+            <span>→&nbsp;<bdi title={destination(t)}>{destination(t, true)}</bdi></span>
+          </InlineMeta>
           {skipped && t.last_run_reason === 'configuration changed' && <div className="im-caption">
             Connection settings changed. {t.session_id
               ? <span>Schedule a new follow-up from the <Link as="button" type="button" onClick={() => openSession(t.session_id!)}>original thread</Link>.</span>
@@ -223,47 +273,76 @@ function ScheduleRow({ schedule: t, account, visible, edit, showHistory, openSes
           </div>}
           {skipped && (t.last_run_reason === 'deadline expired' || t.last_run_reason === 'deadline passed') &&
             <div className="im-caption">The agent could not start within 15 minutes.</div>}
-          {!t.run_at && t.enabled && (t.next_fire_at || t.deadline) && <div className="im-caption">
-            {t.next_fire_at && (afterDeadline
-              ? <span>No scheduled run before the deadline</span>
-              : <time dateTime={t.next_fire_at}>Next run {formatTime(t.next_fire_at)} local</time>)}
-            {t.deadline && <time dateTime={t.deadline}>Deadline {formatTime(t.deadline)} local</time>}
-          </div>}
-        </div>
-        <div className="im-last-run im-caption">
-          {t.last_run_status ? <>
-            <IMRunStatus status={t.last_run_status} />
-            {t.last_run_at && <RelativeTime datetime={t.last_run_at} />}
-          </> : 'No runs yet'}
-        </div>
-        <div className="im-actions">
-          {(canManage || t.session_id) && <IMMenu name={t.name!} disabled={busy}>
-            {t.run_at && t.session_id && <ActionList.Item onSelect={() => openSession(t.session_id!)}>
-              <ActionList.LeadingVisual><CommentDiscussionIcon /></ActionList.LeadingVisual>
-              Open thread
-            </ActionList.Item>}
-            {!t.run_at && !pending && <ActionList.Item disabled={!t.enabled} onSelect={() => void fire()}>
-              <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
-              Run now
-            </ActionList.Item>}
-            {canManage && <ActionList.Item onSelect={edit}>
-              <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
-              {!t.run_at ? 'Edit' : t.last_run_status === 'queued' ? 'Reschedule follow-up' : 'Edit follow-up'}
-            </ActionList.Item>}
-            {canManage && <ActionList.Divider />}
-            {canManage && <ActionList.Item variant="danger" onSelect={() => void remove()}>
-              <ActionList.LeadingVisual>{t.run_at ? <CircleSlashIcon /> : <TrashIcon />}</ActionList.LeadingVisual>
-              {t.run_at ? 'Cancel follow-up' : 'Delete'}
-            </ActionList.Item>}
-          </IMMenu>}
+          {error && <Flash variant="danger">
+            <div className="im-actions">
+              <span>{error}</span>
+              {pending && <Button size="small" disabled={busy} onClick={() => void fire(row)}>Retry request</Button>}
+            </div>
+          </Flash>}
         </div>
       </div>
-      {error && <Flash variant="danger">
-        <div className="im-line">
-          <span className="im-main">{error}</span>
-          {pending && <Button size="small" disabled={busy} onClick={() => void fire()}>Retry request</Button>}
-        </div>
-      </Flash>}
+    );
+  };
+  const menu = (row: ScheduleRow) => {
+    const { id, schedule: t } = row;
+    const { pending, busy } = operations[id] || {};
+    const canManage = !t.run_at || (t.enabled && state(t) !== 'history');
+    return (canManage || t.session_id) && (
+      <IMMenu name={t.name!} disabled={busy}>
+        {t.run_at && t.session_id && <ActionList.Item onSelect={() => openSession(t.session_id!)}>
+          <ActionList.LeadingVisual><CommentDiscussionIcon /></ActionList.LeadingVisual>
+          Open thread
+        </ActionList.Item>}
+        {!t.run_at && !pending && <ActionList.Item disabled={!t.enabled} onSelect={() => void fire(row)}>
+          <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
+          Run now
+        </ActionList.Item>}
+        {canManage && <ActionList.Item onSelect={() => edit(t)}>
+          <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
+          {!t.run_at ? 'Edit' : t.last_run_status === 'queued' ? 'Reschedule follow-up' : 'Edit follow-up'}
+        </ActionList.Item>}
+        {canManage && <ActionList.Divider />}
+        {canManage && <ActionList.Item variant="danger" onSelect={() => void remove(row)}>
+          <ActionList.LeadingVisual>{t.run_at ? <CircleSlashIcon /> : <TrashIcon />}</ActionList.LeadingVisual>
+          {t.run_at ? 'Cancel follow-up' : 'Delete'}
+        </ActionList.Item>}
+      </IMMenu>
+    );
+  };
+  const columns: Column<ScheduleRow>[] = [
+    { header: 'Schedule', id: 'name', rowHeader: true, width: 'growCollapse', renderCell: identity },
+    { header: 'Timing', id: 'timing', width: '32%', renderCell: Timing },
+    { header: 'Last run', id: 'lastRun', width: '10rem', renderCell: lastRun },
+    actionsColumn(menu),
+  ];
+  if (!rows.length) return null;
+  const enabled = rows.filter(row => state(row.schedule) === 'enabled').length;
+  const records = rows.filter(row => state(row.schedule) === 'history').length;
+  return (
+    <div className="im-list" ref={container}>
+      <InlineMeta as="div" className="im-caption im-schedule-counts" role="status">
+        <span><ClockIcon className="im-enabled" /> {enabled} enabled</span>
+        <span><CircleSlashIcon /> {rows.length - enabled - records} disabled</span>
+        {!!records && <span><HistoryIcon /> {records} in history</span>}
+      </InlineMeta>
+      {compact ? (
+        <ul className="Box im-compact" aria-labelledby="im-schedules-title">
+          {rows.map(row => (
+            <li className="Box-row" key={row.id}>
+              {identity(row)}
+              <div className="im-actions">{menu(row)}</div>
+              <div className="im-schedule-meta im-caption">
+                <Timing {...row} compact />
+                {lastRun(row)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Table.Container>
+          <DataTable aria-labelledby="im-schedules-title" data={rows} columns={columns} cellPadding="spacious" />
+        </Table.Container>
+      )}
     </div>
   );
 }
@@ -274,12 +353,15 @@ export function useIMSchedules() {
 
 export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, hidden, notice }: {
   scheduleQuery: ReturnType<typeof useIMSchedules>;
-  accounts: Account[]; openSession: OpenSession; approvals?: ReactNode; hidden?: boolean; notice?: ReactNode;
+  accounts: Account[]; openSession: OpenSession; approvals: ReactNode; hidden: boolean; notice: ReactNode;
 }) {
   const { data: server } = useServerInfo();
   const { data, loading, error, reload } = scheduleQuery;
   const [detail, setDetail] = useState<{ editing: Schedule } | { id: string; cursors: string[] }>();
   const editing = detail && 'editing' in detail ? detail.editing : undefined;
+  useEffect(() => {
+    if (hidden && editing?.run_at) setDetail(undefined);
+  }, [hidden, editing?.run_at]);
   const current = editing && !error ? data?.find(t => t.id === editing.id) : null;
   const editingAccount = editing && accounts.find(a => a.id === editing.account_id);
   const history = detail && 'id' in detail ? detail : undefined;
@@ -298,12 +380,11 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
   const order = { enabled: 0, disabled: 1, history: 2 };
   const schedules = (data || []).filter(t => t.account_id && byId.has(t.account_id))
     .sort((a, b) => order[state(a)] - order[state(b)]);
-  const visible = new Set(schedules.filter(t =>
+  const visible = schedules.filter(t =>
     (!agent || agent === t.account_id) && (!status || status === state(t)) &&
     (!query || [t.name, byId.get(t.account_id)?.name, destination(t), t.schedule, t.run_at ? 'Once follow-up' : scheduleSummary(t.schedule || '')]
-      .some(value => value?.toLowerCase().includes(query)))));
-  const enabled = [...visible].filter(t => state(t) === 'enabled').length;
-  const records = [...visible].filter(t => state(t) === 'history').length;
+      .some(value => value?.toLowerCase().includes(query))))
+    .map(schedule => ({ id: schedule.id!, schedule, account: byId.get(schedule.account_id)! }));
   return (
     <HubPages hidden={hidden} notice={notice} detail={editing && !editing.run_at ? (
       <IMScheduleForm initial={editing} current={current ?? null}
@@ -316,55 +397,48 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
         stale={!current || current.version !== editing.version || state(current) !== 'enabled'} onClose={() => setDetail(undefined)} />}
       <PageHeader className="im-page-header">
         <PageHeader.TitleArea variant="medium">
-          <PageHeader.Title as="h2">Scheduled<span className="im-wide"> messages</span></PageHeader.Title>
+          <PageHeader.Title as="h2"><span id="im-schedules-title">Scheduled messages</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Actions>
-          <IconButton variant="invisible" icon={GearIcon} aria-label="Site-wide pause settings"
+          <IconButton size="small" variant="invisible" icon={GearIcon} aria-label="Site-wide pause settings"
             aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)} />
-          <IconButton variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
+          <IconButton size="small" variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
             onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
-          <Button leadingVisual={PlusIcon} variant="primary" disabled={!ready.length}
-            onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
         </PageHeader.Actions>
         <PageHeader.Description>
-          Select a schedule to view run history.{server?.timezone && ' Default time zone · ' + server.timezone}
+          <span>
+            Select a schedule to view run history.{' '}
+            {server?.timezone && <span className="im-zone">The default time zone is {server.timezone}.</span>}
+          </span>
         </PageHeader.Description>
       </PageHeader>
       <div id={settingsId} hidden={!settingsOpen}><SettingsPanel imOnly="scheduled" /></div>
       {!editing && !selected && approvals}
       {error && <LoadError what="schedules" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
-      {!!schedules.length && <>
+      <ListToolbar search={{ placeholder: 'Search schedules', value: search, onChange: setSearch }}>
         <div className="im-schedule-filters">
-          <TextInput leadingVisual={SearchIcon} type="search" block aria-label="Search schedules" placeholder="Search schedules"
-            value={search} onChange={e => setSearch(e.target.value)} />
-          <Select block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
+          <Select size="small" block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
             <Select.Option value="">All statuses</Select.Option>
             <Select.Option value="enabled">Enabled</Select.Option>
             <Select.Option value="disabled">Disabled</Select.Option>
             <Select.Option value="history">Follow-up history</Select.Option>
           </Select>
-          <Select block aria-label="Filter schedules by agent" value={agent} onChange={e => setAgentId(e.target.value)}>
+          <Select size="small" block aria-label="Filter schedules by agent" value={agent} onChange={e => setAgentId(e.target.value)}>
             <Select.Option value="">All agents</Select.Option>
             {accounts.map(a => <Select.Option key={a.id} value={a.id!}>{a.name}</Select.Option>)}
           </Select>
         </div>
-        <section className="Box" hidden={!visible.size}>
-          <div className="Box-header im-schedule">
-            <div className="im-title" role="status">
-              <ClockIcon className="im-enabled" />{enabled} enabled
-              <CircleSlashIcon />{visible.size - enabled - records} disabled
-              {!!records && <><HistoryIcon />{records} in history</>}
-            </div>
-            <div className="im-wide">Last run</div>
-          </div>
-          {/* A slow Run now must not replace a different detail opened while it was in flight. */}
-          {schedules.map(t => <ScheduleRow key={t.id} schedule={t} account={byId.get(t.account_id)!} visible={visible.has(t)} openSession={openSession}
-            edit={() => setDetail({ editing: t })} showHistory={() => setDetail(current => current ?? { id: t.id!, cursors: [] })} />)}
-        </section>
-        {!visible.size && !error && <HubEmpty icon={SearchIcon} title="No matching schedules">
+        <Button size="small" variant="primary" disabled={!ready.length}
+          onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
+      </ListToolbar>
+      {!!schedules.length && <>
+        {/* A slow Run now must not replace a different detail opened while it was in flight. */}
+        <ScheduleRows rows={visible} openSession={openSession} edit={editing => setDetail({ editing })}
+          showHistory={id => setDetail(current => current ?? { id, cursors: [] })} />
+        {!visible.length && !error && <HubEmpty icon={SearchIcon} title="No matching schedules" actions={
           <Button size="small" onClick={() => { setSearch(''); setStatus(''); setAgentId(''); }}>Clear filters</Button>
-        </HubEmpty>}
+        }>Try a different search, status or agent.</HubEmpty>}
       </>}
       {data && !error && !schedules.length && (
         <HubEmpty icon={ClockIcon} title="No scheduled messages yet">

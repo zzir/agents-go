@@ -1,33 +1,27 @@
 .im-schedule-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(30%, 144px) min(30%, 180px);
+  grid-template-columns: 9rem 10rem;
   gap: var(--base-size-8);
 }
 .im-schedule-filters > *, .im-schedule-filters select { min-width: 0; }
-.im-schedule {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 160px var(--base-size-32);
-  gap: var(--base-size-12);
-  align-items: center;
-  color: var(--fgColor-muted);
+.im-zone { display: inline-block; max-width: 100%; }
+.im-schedule-counts { margin-bottom: var(--base-size-8); }
+.im-schedule > svg { align-self: start; flex-shrink: 0; margin-top: var(--base-size-2); color: var(--fgColor-muted); }
+.im-list .im-enabled { color: var(--fgColor-success); }
+.im-list td .im-last-run {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--base-size-2);
 }
-.im-schedule > svg { align-self: start; margin-top: var(--base-size-2); }
-.im-schedule .im-enabled { color: var(--fgColor-success); }
-.im-schedule.Box-header > .im-title { grid-column: span 2; color: var(--fgColor-default); }
-.im-schedule .im-last-run { flex-direction: column; align-items: start; gap: var(--base-size-2); }
-@media (max-width: 767px) {
-  .im-schedule-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .im-schedule-filters > :first-child { grid-column: span 2; }
-  .im-schedule { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--base-size-8); }
-  .im-schedule .im-last-run { grid-column: 2 / -1; flex-direction: row; gap: var(--base-size-8); align-items: center; }
-  .im-schedule .im-actions { grid-area: 1 / 3; align-self: start; margin: var(--base-size-negative-8) var(--base-size-negative-8) 0 0; }
+.im-schedule-meta { grid-column: 1 / -1; margin-inline-start: var(--base-size-24); row-gap: var(--base-size-2); }
+.im-schedule-meta .im-last-run { flex-basis: 100%; }
+@container (width < 640px) {
+  .im-hub .list-toolbar:has(.im-schedule-filters) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .im-hub .list-toolbar-actions:has(.im-schedule-filters) { display: contents; }
+  .im-schedule-filters { grid-area: 2 / 1 / 3 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.im-frequency > * { min-width: 0; width: 100%; }
 .im-cron input { font-family: var(--fontStack-monospace); }
 .im-timing-summary strong { color: var(--fgColor-default); }
-.im-timing-summary > span, .im-timing-summary time { margin-right: var(--base-size-6); }
-@media (min-width: 768px) {
-  .im-frequency > * { width: 180px; }
-  .im-frequency > :last-child:not(:only-child) { width: 140px; }
-}
+.im-schedule-counts > span { white-space: nowrap; }

@@ -3,12 +3,13 @@ import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidate } from '@/lib/apiCache';
+import { PAGE_SIZE } from '@/lib/hooks';
 import { UnsavedContext } from '@/lib/unsaved';
 import { TriggersView } from './TriggersView';
 import { TriggersDialog, type Trigger } from './TriggersDialog';
 
 // Keep the list and its request cache real. Primer's CSS needs a browser.
-vi.mock('@primer/react', () => {
+vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled }: ComponentProps<'button'>) =>
     <button type="button" onClick={onClick} disabled={disabled}>{children}</button>;
@@ -18,8 +19,9 @@ vi.mock('@primer/react', () => {
     FormControl: Object.assign(Box, { Label: 'label', Caption: 'span' }),
     Select: Object.assign(({ value, onChange, children }: ComponentProps<'select'>) =>
       <select value={value} onChange={onChange}>{children}</select>, { Option: 'option' }),
-    TextInput: ({ value, disabled, onChange }: ComponentProps<'input'>) =>
-      <input value={value} disabled={disabled} onChange={onChange} />,
+    TextInput: ({ value, disabled, onChange, 'aria-label': label }: ComponentProps<'input'>) =>
+      <input value={value} disabled={disabled} onChange={onChange} aria-label={label} />,
+    Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
     SelectPanel: ({ items, onSelectedChange }: { items: { text: string }[]; onSelectedChange: (item: unknown) => void }) =>
       items.map(item => <Button key={item.text} onClick={() => onSelectedChange(item)}>{item.text}</Button>),
@@ -103,8 +105,9 @@ describe('Triggers', () => {
     list.mockResolvedValue([trigger]);
     await render();
     expect(host.querySelector('.resource-row-head')?.textContent).toContain('Review');
-    expect(host.querySelector('.resource-row-sub')?.textContent)
-      .toBe('Weekdays at 09:00 Asia/Singapore · Engineering · Never triggered');
+    const summary = host.querySelector('.wf-trigger-summary')!;
+    expect(summary.firstElementChild?.textContent).toBe('Weekdays at 09:00 Asia/Singapore →\u00a0Engineering');
+    expect(summary.lastElementChild?.textContent).toBe('Never triggered');
     await act(async () => button('Run now').click());
     expect(fire).toHaveBeenCalledWith('t');
     await act(async () => button('Disable').click());
@@ -113,6 +116,92 @@ describe('Triggers', () => {
     act(() => host.querySelector<HTMLElement>('.disclosure-header')!.click());
     expect(host.textContent).toContain(trigger.schedule);
     expect(host.textContent).toContain(trigger.brief);
+    expect(host.querySelector('.wf-trigger-meta')?.textContent).toContain('Server time Asia/Singapore');
+  });
+
+  it('separates a zoned schedule, next fire and last receipt without punctuation at line breaks', async () => {
+    const next = '2026-10-06T07:00:00Z', last = '2026-10-05T07:00:00Z';
+    list.mockResolvedValue([{
+      ...trigger, schedule: 'CRON_TZ=Europe/Paris 0 9 * * 1-5', next_fire_at: next, last_fired_at: last, last_started_id: '123456789',
+    }]);
+    await render();
+    act(() => host.querySelector<HTMLElement>('.disclosure-header')!.click());
+    const detail = host.querySelector('.wf-trigger-detail')!;
+    expect(detail.textContent).not.toContain('Asia/Singapore');
+    expect(detail.textContent).not.toContain('·');
+    expect(detail.querySelector('code')?.textContent).toBe('CRON_TZ=Europe/Paris 0 9 * * 1-5');
+    expect([...detail.querySelectorAll('time')].map(t => t.dateTime)).toEqual([next, last]);
+    expect(detail.querySelector('.wf-trigger-meta:last-child code')?.textContent).toBe('12345678');
+    expect(detail.querySelector('time code')).toBeNull();
+  });
+
+  it('keeps webhook details separate from a failed attempt, showing only the secret hint', async () => {
+    list.mockResolvedValue([{
+      ...trigger, kind: 'webhook', schedule: undefined, hook_path: '/hooks/review', secret_hint: '9ABC',
+      secret: 'not-for-display', last_error: 'Session busy', last_fired_at: '2026-10-05T07:00:00Z',
+    }]);
+    await render();
+    expect(host.querySelector('.wf-trigger-summary .wf-trigger-error')?.textContent).toContain('Last trigger failed');
+    act(() => host.querySelector<HTMLElement>('.disclosure-header')!.click());
+    const detail = host.querySelector('.wf-trigger-detail')!;
+    expect([...detail.querySelectorAll('code')].map(el => el.textContent)).toEqual(['/hooks/review', '9ABC']);
+    expect(detail.querySelector('.wf-trigger-error')?.textContent).toBe('Session busy');
+    expect(detail.textContent).not.toContain('not-for-display');
+    expect(detail.textContent).not.toContain('Server time');
+  });
+
+  it('searches displayed trigger fields across pages, excluding secrets and instructions', async () => {
+    const hooks: Trigger[] = Array.from({ length: PAGE_SIZE }, (_, i) => ({
+      id: String(i), kind: 'webhook', target: 'agent', agent_config_id: 'a', session_id: 's',
+      brief: '', enabled: false, secret: 'secret-value', last_error: 'Internal detail',
+    }));
+    list.mockResolvedValue([...hooks, trigger]);
+    await render();
+    const input = host.querySelector<HTMLInputElement>('[aria-label="Search triggers"]')!;
+    expect(input.closest('.list-toolbar')).toBe(button('New trigger').closest('.list-toolbar'));
+    const search = (text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => host.querySelector<HTMLAnchorElement>('a[rel=next][href]')!.click());
+    expect(host.querySelector('.resource-row-head')?.textContent).toContain('Review');
+    search('  engINeering ');
+    expect(host.querySelector('.resource-row-head')?.textContent).toContain('Writer');
+    expect(host.querySelector('a[rel=prev][href]')).toBeNull();
+    for (const query of ['review', 'weekdays', '0 9 *', 'Singapore', 'cron', 'enabled']) {
+      search(query);
+      expect(host.querySelectorAll('.wf-trigger-row')).toHaveLength(1);
+      expect(host.querySelector('.resource-row-head')?.textContent).toContain('Review');
+    }
+    for (const query of ['writer', 'disabled', 'webhook', 'failed']) {
+      search(query);
+      expect(host.querySelector('.resource-row-head')?.textContent).toContain('Writer');
+    }
+    for (const query of [trigger.brief, 'secret-value', 'Internal detail']) {
+      search(query);
+      expect(host.textContent).toContain('No matching triggers');
+      expect(host.textContent).not.toContain('No triggers yet');
+      expect(host.querySelector('.wf-trigger-row')).toBeNull();
+    }
+    await click('Clear search');
+    expect(input.value).toBe('');
+    expect(host.querySelectorAll('.wf-trigger-row')).toHaveLength(PAGE_SIZE);
+    expect(list).toHaveBeenCalledOnce();
+  });
+
+  it('ignores the hidden agent pick when switching back to the original workflow', async () => {
+    list.mockResolvedValue([trigger]);
+    await render();
+    await click('Edit');
+    expect(host.querySelector('.hub-field-pair')?.textContent).toContain('Session');
+    await click('Agent turn');
+    await click('Writer');
+    expect(button('Save changes').disabled).toBe(false);
+    await click('Workflow');
+    expect(button('Save changes').disabled).toBe(true);
+    await click('Cancel');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('reports disabled and failed webhooks without exposing the signing secret', async () => {

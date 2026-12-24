@@ -127,11 +127,12 @@ describe('Workflow runs', () => {
   });
 
   it('keeps run details and native modified clicks when the hub narrows', async () => {
-    let width = 900;
-    let measure!: () => void;
+    let measure!: (width: number) => void;
     vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { measure = cb; }
-      observe(el: HTMLElement) { Object.defineProperty(el, 'clientWidth', { get: () => width }); }
+      constructor(cb: (entries: { contentRect: { width: number } }[]) => void) {
+        measure = width => cb([{ contentRect: { width } }]);
+      }
+      observe() { measure(900); }
       disconnect() {}
     });
     const list = vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: 2, items: [
@@ -144,7 +145,7 @@ describe('Workflow runs', () => {
     ] });
     await render();
     for (const pane of ['table', 'ul']) {
-      if (pane === 'ul') act(() => { width = 380; measure(); });
+      if (pane === 'ul') act(() => measure(380));
       const rows = host.querySelector(pane)!;
       expect(rows.getAttribute('aria-labelledby')).toBe('hub-runs-title');
       expect(host.querySelectorAll('a')).toHaveLength(1);
@@ -161,9 +162,14 @@ describe('Workflow runs', () => {
       expect(onOpenRun).toHaveBeenCalledWith('session-1', 'run-1');
       onOpenRun.mockClear();
     }
-    act(() => { width = 0; measure(); });
-    expect(host.querySelector('ul')).toBeTruthy();
-    act(() => { width = 800; measure(); });
+    act(() => measure(0));
+    const [run, missing] = host.querySelectorAll('.hub-run-meta');
+    expect(run.querySelector('bdi')?.textContent).toBe('Daily');
+    expect(run.querySelector('time')).not.toBeNull();
+    expect(run.textContent).not.toContain('·');
+    expect(missing.children).toHaveLength(1);
+    expect(missing.querySelector('.hub-run-badge')).not.toBeNull();
+    act(() => measure(800));
     expect(host.querySelector('table')).toBeTruthy();
     expect(list).toHaveBeenCalledOnce();
   });

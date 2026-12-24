@@ -386,10 +386,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     model for the fold and supersedes the last reset. The mode is the
     agent's, needs compaction enabled, and turns the memory and history tools on.
 66. **Switches apply immediately. Checkboxes belong to a draft.**
-    Resource editors compare the draft with its initial values, including
-    button selections. Reverting edits clears the discard prompt. Enabling
-    sensitive trace or debug logging requires confirmation. Read-only
-    resource details show values as text (§5.136).
+    Settings, Workflows and IM editors compare the draft with its initial
+    values, including button selections and defaults for omitted fields.
+    Reverting edits clears the discard prompt. Enabling sensitive trace or
+    debug logging requires confirmation. Read-only details show values as
+    text (§5.136, §5.137).
 67. **The `system_prompt` setting wraps an agent's instructions unless the
     agent overrides it.** `behavior.override_system_prompt` sends the agent's
     own text alone, empty included (`layerInstructions`, `bridge/agent.go`),
@@ -460,11 +461,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     either is stripped first) and a workflow's `<workflow>: <brief>`; the form
     that names a session ahead of its start mirrors it (`lib/sessionTitle.ts`).
     A fork's base is clipped so its `(fork N)` suffix fits a rename's 256.
-79. **A list that failed to load says so and offers Retry above its rows; it
-    never renders the empty state for a failed read.** `CrudPanel` takes
-    `useCrud`'s `error` and `reload` and shows `LoadError` over the rows a
-    cache still holds — a stale list under a line, never a "No X yet" that
-    reads as none, and never a toast for a read (`components/LoadError.tsx`).
+79. **A failed list read shows the error and Retry on the visible page.**
+    Use `LoadError` above cached rows. Reserve empty states for successful
+    reads and toasts for writes. A shared dependency such as IM connections
+    must offer the same recovery on each affected tab. Keep open drafts
+    mounted across refresh failures.
 80. **A numeric form field holds a string while editing and parses on save;
     empty means the server's zero value, never a literal 0 in the box.**
     `numberDraft` seeds it; `parseWholeNumber` reads it back — an empty box is
@@ -732,6 +733,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
      primary provider uses its classifier and delay hints. An ordinary
      invalid request fails on the first attempt. The SDK's attempt and
      streaming limits still apply (§5.135).
+125. **Mobile actions keep distinct tap targets.** At viewport widths up
+     to 767px, Inspector, Workflow and IM action buttons are 32px high.
+     Icon buttons are 32px wide. Reserve at least 44px in each direction
+     for each target, including each half of a split button. Keep the IM
+     source row and the detail back row at 44px plus the border (§5.139).
 126. **Keep auxiliary fields distinct in the UI.** Use spacing for fields
      that can wrap. Reserve decorative middle dots for compact, single-line
      pairs. Keep actions separate and show long explanations on their own

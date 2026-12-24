@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { CounterLabel, IconButton, Link, PageHeader, RelativeTime, Stack } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
 import { HistoryIcon, SyncIcon } from '@primer/octicons-react';
 import { HubEmpty } from '@/components/HubEmpty';
+import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { Paged } from '@/components/Paged';
+import { useCompactTable } from '@/components/useCompactTable';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
@@ -59,37 +61,17 @@ function Started({ row }: { row: RunRow }) {
   return row.createdAt ? <RelativeTime datetime={new Date(row.createdAt).toISOString()} /> : null;
 }
 
-// A resizable sidebar can leave a narrow hub even on a desktop. Ignore the
-// zero width of a hidden tab and mount only the active layout's links.
-function useRunLayout() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
-  useLayoutEffect(() => {
-    const pane = ref.current;
-    if (!pane) return;
-    const measure = () => {
-      if (pane.clientWidth) setCompact(pane.clientWidth < 640);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, compact };
-}
-
 // RunsView lists workflow executions across every session, newest first, a page
 // at a time; version moves when any execution does, so the page follows live
 // work. active=false (hidden by the hub) stands the duration ticker down
 // (invariant 51).
-export function RunsView({ version, onOpenRun, onViewDefinitions, active = true }: {
+export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
   version: string;
   onOpenRun: OpenRun;
   onViewDefinitions: () => void;
-  active?: boolean;
+  active: boolean;
 }) {
-  const { ref, compact } = useRunLayout();
+  const { container, compact } = useCompactTable();
   const [pageIndex, setPageIndex] = useState(0);
   // useApi keeps the previous rows while loading or after a failure. Keep
   // their index with them so the pager always describes the visible rows.
@@ -144,7 +126,7 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active = true 
   ], [now, onOpenRun]);
 
   return (
-    <Stack ref={ref} gap="normal">
+    <Stack ref={container} gap="normal">
       <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2"><span id="hub-runs-title">Workflow runs</span></PageHeader.Title>
@@ -174,12 +156,11 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active = true 
                   <li key={r.id} className="Box-row">
                     <RunName row={r} onOpen={onOpenRun} />
                     <span className="hub-run-duration">{itemDuration(r, now)}</span>
-                    <span className="hub-run-meta">
+                    <InlineMeta className="hub-run-meta">
                       <RunBadge row={r} />
-                      {r.sessionName && <span className="hub-clip" title={r.sessionName}>{r.sessionName}</span>}
-                      {!!r.createdAt && r.sessionName && <span>·</span>}
+                      {r.sessionName && <bdi className="hub-clip" title={r.sessionName}>{r.sessionName}</bdi>}
                       <Started row={r} />
-                    </span>
+                    </InlineMeta>
                     <RunDetail row={r} />
                   </li>
                 ))}

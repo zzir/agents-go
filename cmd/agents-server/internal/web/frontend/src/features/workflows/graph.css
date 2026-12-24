@@ -1,23 +1,20 @@
-/* Where the sequence goes — a flowchart once mermaid has drawn it, the same
-   shape in words until then. Only shown once a step names an edge. */
-.wf-edge-graph {
+/* Keep the text and the diagram in the same frame. */
+.wf-edge-graph, .wf-edge-summary {
   margin-top: var(--base-size-8);
   padding: var(--base-size-8) var(--base-size-12);
   border: 1px solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-muted);
-  overflow-x: auto;
 }
+.wf-edge-graph { overflow-x: auto; }
 .wf-edge-graph svg { max-width: 100%; max-height: 240px; height: auto; display: block; margin: 0 auto; }
 
 .wf-edge-summary {
-  margin-top: var(--base-size-8);
-  padding: var(--base-size-8) var(--base-size-12);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-muted);
   font-family: var(--fontStack-monospace);
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
+.wf-edge-summary > div + div { margin-top: var(--base-size-6); }
+.wf-edge-summary bdi { color: var(--fgColor-default); }
