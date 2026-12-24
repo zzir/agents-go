@@ -1,0 +1,96 @@
+.replay-options {
+  container: replay-options / inline-size;
+  --replay-options-fields: 320px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-8);
+  font-size: var(--base-text-size-sm);
+}
+
+.replay-options-main,
+.replay-options-detail {
+  display: grid;
+  grid-template-columns: minmax(0, var(--replay-options-fields)) minmax(0, 1fr);
+  gap: var(--base-size-12) var(--base-size-24);
+  align-items: start;
+}
+
+.replay-options-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--base-size-12);
+  align-items: end;
+}
+
+.replay-options-pair label,
+.replay-options-context,
+.replay-options-json {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--base-size-4);
+}
+
+.replay-options-pair label,
+.replay-options-label,
+.replay-options-advanced > .disclosure-header {
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.replay-options-pair [data-component="TextInput"] {
+  min-width: 0;
+  width: 100%;
+  font-weight: var(--base-text-weight-normal);
+}
+
+.replay-options-label,
+.replay-options-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--base-size-4) var(--base-size-8);
+}
+
+.replay-options-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.replay-options-advanced > .disclosure-header {
+  min-height: 28px;
+}
+
+.replay-options-detail { padding-top: var(--base-size-8); }
+.replay-options-json textarea { font-family: var(--fontStack-monospace); }
+
+.trace-replay-nottraced,
+.replay-options-hint,
+.replay-options-json [role="alert"] {
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  font-weight: var(--base-text-weight-normal);
+  overflow-wrap: anywhere;
+}
+
+.replay-options-json [role="alert"] { color: var(--fgColor-danger); }
+
+@container replay-options (width < 728px) {
+  .replay-options-main,
+  .replay-options-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .replay-options-tools label,
+  .replay-options-advanced > .disclosure-header {
+    min-height: 44px;
+  }
+
+  .replay-options-pair :is(input, select),
+  .replay-options-json textarea {
+    font-size: var(--base-text-size-md);
+  }
+}

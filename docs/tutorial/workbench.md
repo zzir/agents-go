@@ -121,9 +121,8 @@ Try the three Inspector buttons in the session header.
   above the request show time to first token (**TTFT**), cache reads and
   writes, and reasoning tokens when reported. Expand **Identifiers** to
   read or copy request, previous response and conversation IDs.
-  The play icon (**Replay generation**) opens a dialog where you can
-  change the prompt or model before sending. Choose **… → Replay…** below
-  a reply to open its last model call directly.
+  Select **Replay generation** to [try the call again](#replay-a-model-call).
+  Choose **… → Replay…** below a reply to open its last model call directly.
 - **Context** separates the last measured input from estimates for the
   next request and its composition. Expand groups to inspect the sources.
   Memory rows show the scope, what was loaded and any omitted files.
@@ -165,6 +164,27 @@ it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.
+
+## Replay a model call
+
+Open **Replay generation** from a trace to see the recorded request beside
+the original response. Edit **System instructions** or switch **Input items**
+to **JSON** to change the conversation. The toolbar shows the model to use.
+Choosing another agent loads its model and model settings.
+
+Open **Options** to adjust reasoning effort, the output token limit and
+which tool definitions to include. **Advanced** shows any recorded
+temperature and Top P values. Expand it to edit them or the model settings
+JSON. Leave the JSON blank to use the agent's settings or enter `{}` to clear
+them for this call.
+
+Choose **Run** to [make one model call](../reference/protocol.md#playground--apiv1playground).
+Tools never execute and the session stays unchanged. **Replay** shows the
+latest result. Select an earlier attempt from the menu or choose **Diff**
+to compare the selected result with **Original**.
+On desktop, the button beside Close expands or restores the dialog without
+interrupting the call. On phones the dialog opens full screen and **Run**
+switches from **Request** to **Response**.
 
 ## Give it a sandbox
 

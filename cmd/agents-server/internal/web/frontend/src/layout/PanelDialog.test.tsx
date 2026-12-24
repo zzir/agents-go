@@ -14,15 +14,16 @@ vi.mock('@primer/react', () => {
   NavList.Group = ({ title, children }: { title: string; children: ReactNode }) => <div>{title}{children}</div>;
   NavList.LeadingVisual = ({ children }: { children: ReactNode }) => <span>{children}</span>;
   NavList.Divider = () => <hr />;
-  const Dialog = ({ children, onClose, title, renderHeader, initialFocusRef, style }: {
+  const Dialog = ({ children, onClose, title, renderHeader, initialFocusRef, style, position }: {
     children: ReactNode; onClose: (g: string) => void; title: string;
     style?: ComponentProps<'div'>['style'];
+    position?: { narrow?: string };
     renderHeader: (props: { dialogLabelId: string; title: string; onClose: (g: string) => void }) => ReactNode;
     initialFocusRef: RefObject<HTMLElement | null>;
   }) => {
     useEffect(() => { initialFocusRef.current?.focus(); }, [initialFocusRef]);
     return (
-      <div role="dialog" aria-labelledby="settings-title" style={style}>
+      <div role="dialog" aria-labelledby="settings-title" style={style} data-position-narrow={position?.narrow}>
         {renderHeader({ dialogLabelId: 'settings-title', title, onClose })}
         <button type="button" data-gesture="escape" onClick={() => onClose('escape')}>esc</button>
         {children}
@@ -95,7 +96,10 @@ describe('Settings navigation', () => {
 
     narrow = true;
     const phone = await mount(false, 'skills');
-    expect(phone.el.querySelector<HTMLElement>('[role="dialog"]')!.style.width).toBe('');
+    const mobile = phone.el.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(mobile.dataset.positionNarrow).toBe('fullscreen');
+    expect(mobile.style.width).toBe('');
+    expect(mobile.style.height).toBe('');
     expect(phone.el.querySelector('[aria-label="Expand settings"]')).toBeNull();
     phone.unmount();
   });
@@ -117,6 +121,9 @@ describe('Settings navigation', () => {
     expect(document.activeElement).toBe(expand);
     expect(dialog.style.width).toBe('100dvw');
     expect(dialog.style.height).toBe('100dvh');
+    expect(dialog.style.maxWidth).toBe('none');
+    expect(dialog.style.maxHeight).toBe('none');
+    expect(dialog.style.boxShadow).toBe('none');
     expect(d.onTabChange).not.toHaveBeenCalled();
     await d.click('a[href$="=general"]');
     expect(dialog.querySelector('[aria-label="Restore settings"]')).toBe(expand);
@@ -124,6 +131,8 @@ describe('Settings navigation', () => {
     await d.click('[aria-label="Restore settings"]');
     expect(dialog.style.width).toContain('1120px');
     expect(dialog.style.maxWidth).toBe('');
+    expect(dialog.style.maxHeight).toBe('');
+    expect(dialog.style.boxShadow).toBe('');
     expect(dialog.querySelector('h1')).toBe(title);
     expect(dialog.querySelector('.settings-panel:not([hidden]) input')).toBe(input);
     expect(input.value).toBe('draft');

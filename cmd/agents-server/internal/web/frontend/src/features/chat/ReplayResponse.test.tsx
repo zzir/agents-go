@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { act, Children, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ReplayResponse, type ReplayAttempt } from './ReplayResponse';
+
+vi.mock('@primer/react', () => ({
+  Flash: ({ children, role }: ComponentProps<'div'>) => <div role={role}>{children}</div>,
+  Select: Object.assign(({ size: _size, ...props }: ComponentProps<'select'>) => <select {...props} />, { Option: 'option' }),
+  SegmentedControl: Object.assign(({ children, onChange }: {
+    children: ReactElement<{ selected: boolean; children: ReactNode }>[];
+    onChange: (i: number) => void;
+  }) => Children.map(children, ({ props }, i) => (
+    <button aria-pressed={props.selected} onClick={() => onChange(i)}>{props.children}</button>
+  )), { Button: 'button' }),
+}));
+
+const original = [{ role: 'assistant', content: 'Original answer' }];
+const first: ReplayAttempt = { output: [{ role: 'assistant', content: 'First answer' }], model: 'a', settings: '', durationMs: 19 };
+const second: ReplayAttempt = { ...first, output: [{ role: 'assistant', content: 'Second answer' }], durationMs: 29 };
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+function render(attempts: ReplayAttempt[], extra: Partial<ComponentProps<typeof ReplayResponse>> = {}) {
+  act(() => root.render(
+    <ReplayResponse original={original} attempts={attempts} busy={false} streamText="" streamReasoning="" error="" {...extra} />,
+  ));
+}
+const body = () => host.querySelector('[role="region"]')!.textContent;
+const picker = () => host.querySelector<HTMLSelectElement>('[aria-label="Replay attempt"]');
+const button = (label: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === label);
+
+it('reads the whole original message immediately and expands tool calls separately', () => {
+  const text = 'A long answer. '.repeat(30);
+  render([], { original: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] },
+    { type: 'function_call', name: 'read_file', arguments: '{}' },
+  ] });
+  expect(body()).toContain(text);
+  expect(picker()).toBeNull();
+  expect(button('Replay')).toBeUndefined();
+  const tool = host.querySelector<HTMLElement>('[aria-expanded="false"]')!;
+  act(() => tool.click());
+  expect(tool.getAttribute('aria-expanded')).toBe('true');
+  expect(body()).toContain('read_file({})');
+});
+
+it('shows one response at a time and keeps metrics with the selected replay', () => {
+  render([first, second]);
+  expect(body()).toBe('Second answer');
+  expect(picker()!.selectedOptions[0].textContent).toBe('Attempt 2');
+  expect(host.querySelector('.trace-metrics')?.textContent).toContain('29 ms');
+  act(() => {
+    picker()!.value = '0';
+    picker()!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(body()).toBe('First answer');
+  expect(host.querySelector('.trace-metrics')?.textContent).toContain('19 ms');
+  act(() => button('Original')!.click());
+  expect(body()).toBe('Original answer');
+  expect(picker()).toBeNull();
+  expect(host.querySelector('.trace-metrics')).toBeNull();
+  act(() => button('Replay')!.click());
+  expect(body()).toBe('First answer');
+});
+
+it('streams without stale output and restores the selected view until a retry succeeds', () => {
+  render([first]);
+  act(() => button('Diff')!.click());
+  expect(host.querySelector('.diff-del')?.textContent).toContain('Original answer');
+  expect(host.querySelector('.diff-add')?.textContent).toContain('First answer');
+  render([first], { busy: true });
+  expect(body()).toContain('Waiting for the first token');
+  expect(picker()).toBeNull();
+  render([first], { busy: true, streamText: 'partial', streamReasoning: 'thinking' });
+  expect(body()).toBe('thinkingpartial');
+  expect(host.querySelector('.trace-metrics')).toBeNull();
+  render([first]);
+  expect(button('Diff')!.getAttribute('aria-pressed')).toBe('true');
+  render([first], { busy: true });
+  render([first], { error: 'Model unavailable' });
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Model unavailable');
+  expect(host.querySelector('.diff-add')?.textContent).toContain('First answer');
+  render([first, second]);
+  expect(body()).toBe('Second answer');
+  expect(button('Replay')!.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('omits Diff without a baseline and ignores reasoning when comparing outputs', () => {
+  render([], { original: [] });
+  expect(body()).toContain('No output recorded');
+  render([first], { original: [] });
+  expect(body()).toBe('First answer');
+  expect(button('Diff')).toBeUndefined();
+  render([{ ...first, output: [{ type: 'reasoning', summary: [{ text: 'thinking' }] }, ...original] }]);
+  act(() => button('Diff')!.click());
+  expect(body()).toContain('Identical to the original response.');
+});

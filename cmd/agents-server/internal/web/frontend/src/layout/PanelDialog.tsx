@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Button, Dialog, NavList, Flash, IconButton } from '@primer/react';
-import { ChevronLeftIcon, ScreenFullIcon, ScreenNormalIcon } from '@primer/octicons-react';
+import { Button, Dialog, NavList, Flash } from '@primer/react';
+import { ChevronLeftIcon } from '@primer/octicons-react';
 import type { Icon } from '@primer/octicons-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ScopeFilterContext } from '@/components/ScopeFilter';
+import { useExpandableDialog } from '@/components/useExpandableDialog';
 import { AgentSetup } from '@/features/settings/AgentSetup';
 import { ReadOnlyContext } from '@/lib/access';
 import { useAuthMode } from '@/lib/authMode';
@@ -51,7 +52,10 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focus
 }) {
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
   const narrow = useNarrow();
-  const [expanded, setExpanded] = useState(false);
+  const { dialogProps, expanded } = useExpandableDialog({
+    title, label: 'settings', narrow,
+    size: { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' },
+  });
   // Remember the return focus target only in the phone directory.
   const [lastSection, setLastSection] = useState<string>();
   const showDirectory = narrow && !activeTab;
@@ -59,8 +63,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focus
   const tab = selected && all.some(t => t.key === selected) ? selected : tabs[0].key;
   const nav = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  // Prime the focus trap with the real dialog title before the lazy panel loads.
-  const dialogTitle = useRef<HTMLHeadingElement>(null);
+  const dialogTitle = dialogProps.initialFocusRef;
   const content = useRef<HTMLDivElement>(null);
   const openingTab = useRef(focusPanelOnOpen && !showDirectory ? tab : null);
   useEffect(() => {
@@ -81,7 +84,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focus
     });
     observer.observe(container, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [tab, showDirectory]);
+  }, [tab, showDirectory, dialogTitle]);
   const selectTab = (key: string) => {
     onTabChange(key);
     if (narrow) requestAnimationFrame(() => back.current?.focus());
@@ -137,39 +140,11 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focus
     </NavList.Item>
   );
 
-  // Primer's fullscreen position applies only to narrow screens.
-  const desktopSize = expanded
-    ? { width: '100dvw', height: '100dvh', maxWidth: 'none', maxHeight: 'none', borderRadius: 0, boxShadow: 'none' }
-    : { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' };
   return (
     <Dialog
+      {...dialogProps}
       className="settings-dialog"
-      initialFocusRef={dialogTitle}
-      title={title}
       onClose={() => void close()}
-      height="auto"
-      position={{ narrow: 'fullscreen', regular: 'center' }}
-      style={narrow ? undefined : desktopSize}
-      renderHeader={({ dialogLabelId, onClose }) => (
-        <Dialog.Header className="settings-header" onKeyDown={event => {
-          // Escape on a header action should close Settings even with its tooltip visible.
-          if (event.key !== 'Escape') return;
-          event.stopPropagation();
-          onClose('escape');
-        }}>
-          <Dialog.Title id={dialogLabelId} ref={dialogTitle} tabIndex={-1}>{title}</Dialog.Title>
-          {!narrow && (
-            <IconButton
-              variant="invisible"
-              icon={expanded ? ScreenNormalIcon : ScreenFullIcon}
-              aria-label={expanded ? 'Restore settings' : 'Expand settings'}
-              tooltipDirection={expanded ? 'sw' : 's'}
-              onClick={() => setExpanded(value => !value)}
-            />
-          )}
-          <Dialog.CloseButton onClose={() => onClose('close-button')} />
-        </Dialog.Header>
-      )}
       renderBody={({ children }) => (
         <Dialog.Body className="settings-body" style={{ padding: 0 }}>
           {children}

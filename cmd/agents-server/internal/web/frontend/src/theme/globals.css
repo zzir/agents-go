@@ -623,13 +623,13 @@ a:hover {
 }
 
 
-.settings-header {
+.expandable-dialog-header {
     display: flex;
     align-items: center;
     gap: var(--base-size-4);
 }
 
-.settings-header h1 {
+.expandable-dialog-header h1 {
     flex: 1;
     padding: var(--base-size-6) var(--base-size-8);
 }
@@ -826,7 +826,8 @@ a:hover {
 }
 
 /* These headings announce the opening context and are outside the Tab order. */
-.settings-dialog :is(h1, h2)[tabindex="-1"]:focus {
+.expandable-dialog-header h1[tabindex="-1"]:focus,
+.settings-dialog h2[tabindex="-1"]:focus {
     outline: none;
 }
 

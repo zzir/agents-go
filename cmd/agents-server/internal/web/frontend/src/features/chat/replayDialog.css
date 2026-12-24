@@ -1,0 +1,179 @@
+/* The toolbar stays put while the request and response scroll independently. */
+.trace-replay[data-component="Dialog.Body"] {
+  --replay-inset: var(--base-size-16);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.trace-replay-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-12) var(--replay-inset);
+  border-bottom: 1px solid var(--borderColor-muted);
+}
+.trace-replay-toolbar .trace-replay-agent {
+  min-width: 0;
+  max-width: 240px;
+}
+/* Allow the label to shrink inside Primer's button, keeping the arrow visible. */
+.trace-replay-agent [data-component="buttonContent"] {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.trace-replay-agent [data-component="text"],
+.trace-replay-model {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trace-replay-model {
+  flex: 1;
+  color: var(--fgColor-muted);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--base-text-size-xs);
+}
+.trace-replay-options {
+  flex: none;
+  overflow: auto;
+  max-height: 45%;
+  padding: var(--base-size-12) var(--replay-inset);
+  background: var(--bgColor-muted);
+  border-bottom: 1px solid var(--borderColor-muted);
+}
+.trace-replay-warning {
+  color: var(--fgColor-danger);
+  font-size: var(--base-text-size-xs);
+  overflow-wrap: anywhere;
+}
+.trace-replay > .trace-replay-warning {
+  padding: var(--base-size-4) var(--replay-inset);
+}
+.trace-replay-cols {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.trace-replay-col:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--replay-inset);
+}
+.trace-replay-col-response {
+  container: replay / inline-size;
+}
+.trace-replay-col-request {
+  gap: var(--base-size-12);
+  border-inline-end: 1px solid var(--borderColor-muted);
+}
+.trace-replay-col-request h2,
+.trace-replay-inputbar h3,
+.trace-replay-instructions > .disclosure-header {
+  margin: 0;
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-semibold);
+}
+.trace-replay-col-request h2 {
+  display: flex;
+  align-items: center;
+  min-height: var(--base-size-32);
+  font-size: var(--base-text-size-md);
+}
+.trace-replay-instructions {
+  flex: none;
+}
+.trace-replay-instructions > .disclosure-body {
+  padding-top: var(--base-size-8);
+}
+.trace-replay-instructions textarea {
+  max-height: 40dvh;
+}
+.trace-replay-inputbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--base-size-4) var(--base-size-8);
+}
+.trace-replay-inputbar h3 {
+  margin-inline-end: auto;
+}
+.trace-replay-col-request .trace-replay-json {
+  flex: 1;
+  min-height: 8rem;
+}
+.trace-replay-json textarea {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--base-text-size-xs);
+}
+.trace-replay-inputs {
+  flex: none;
+  border: 1px solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+.trace-replay-inputs .trace-payload-item {
+  margin: 0;
+}
+.trace-replay-inputs .trace-payload-item + .trace-payload-item {
+  border-top: 1px solid var(--borderColor-muted);
+}
+.trace-replay-inputs .trace-payload-line {
+  flex-direction: column;
+  align-items: start;
+  padding: var(--base-size-8) var(--base-size-12);
+  gap: var(--base-size-4);
+}
+.trace-replay-inputs :is(.trace-ev-tag, .trace-payload-preview) {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.trace-replay-inputs .trace-payload-preview {
+  font-size: var(--base-text-size-sm);
+  color: var(--fgColor-default);
+}
+@media (max-width: 767px) {
+  .trace-replay[data-component="Dialog.Body"] {
+    --replay-inset: var(--base-size-12);
+  }
+  .trace-replay-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 0;
+    padding-block: var(--base-size-4) var(--base-size-8);
+  }
+  .trace-replay-toolbar .trace-replay-agent {
+    justify-self: start;
+    max-width: 100%;
+  }
+  .trace-replay-options {
+    max-height: 60%;
+  }
+  .trace-replay-model {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .trace-replay-paneseg {
+    padding: var(--base-size-4) var(--replay-inset);
+    border-bottom: 1px solid var(--borderColor-muted);
+  }
+  .trace-replay-col-request {
+    gap: var(--base-size-8);
+    border: none;
+  }
+  .trace-replay-instructions > .disclosure-header {
+    min-height: 44px;
+  }
+  .trace-replay-instructions > .disclosure-body {
+    padding-top: 0;
+  }
+  .trace-replay :is(.trace-replay-instructions, .trace-replay-json) textarea {
+    font-size: var(--base-text-size-md);
+  }
+}
+@media (max-width: 360px) {
+  .trace-replay-agent [data-component="leadingVisual"] { display: none; }
+}
