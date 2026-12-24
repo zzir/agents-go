@@ -115,6 +115,20 @@ describe('useResizablePane with a collapsed width', () => {
     expect(pane().width).toBe(330);
     unmount();
   });
+
+  it('persists explicit collapse separately from the preferred width', () => {
+    const { pane, key, unmount } = mount();
+    key('ArrowRight');
+    act(() => pane().collapse());
+    expect(pane().collapsed).toBe(true);
+    expect(pane().snapping).toBe(true);
+    expect(localStorage.getItem('paneCollapsed')).toBe('1');
+    expect(localStorage.getItem('pane')).toBe('310');
+    act(() => pane().expand());
+    expect(localStorage.getItem('paneCollapsed')).toBe('0');
+    expect(pane().width).toBe(310);
+    unmount();
+  });
 });
 
 describe('useResizablePane without one', () => {
@@ -126,6 +140,7 @@ describe('useResizablePane without one', () => {
     expect(pane().collapsed).toBe(false);
     pointer('pointerup', 100);
     key('ArrowLeft');
+    act(() => pane().collapse());
     expect(pane().width).toBe(260);
     expect(pane().collapsed).toBe(false);
     expect(localStorage.getItem('paneCollapsed')).toBeNull();

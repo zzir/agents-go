@@ -172,10 +172,12 @@ This browser remembers each user's choice. **New** switches an IM-only
 list to Chat. Opening a thread from IM management switches a Chat-only
 list to IM.
 
-Drag the desktop sidebar's edge inward past its minimum to fold it into an
-icon rail. **Search** and **New** stay at the top. At the bottom you'll find
-**Workflows**, **IM** (admins only) and your account menu, in that order.
-Drag the edge back out or click the rail's expand icon to restore the list.
+On desktop, choose **Collapse sidebar** at the top left or drag the edge
+past its minimum width to switch to an icon rail. An amber dot on
+**Expand sidebar** means a session needs approval, even outside your filter.
+Choose **Expand sidebar** to restore your list or **Search** to start typing
+immediately. **New** stays at the top. **Workflows**, **IM** (admins only)
+and your account menu stay at the bottom.
 
 ## Replay a model call
 

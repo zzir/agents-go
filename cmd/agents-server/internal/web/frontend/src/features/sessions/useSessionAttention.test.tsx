@@ -22,7 +22,7 @@ vi.mock('@/lib/hooks', () => ({
 }));
 const notify = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/attention', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/attention')>()), notifyAttention: notify }));
-import { AttentionSignals } from '@/features/sessions/AttentionSignals';
+import { useSessionAttention } from '@/features/sessions/useSessionAttention';
 import type { SessionStatus } from '@/lib/protocol';
 
 const g = globalThis as Record<string, unknown>;
@@ -31,18 +31,24 @@ beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIR
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 beforeEach(() => { notify.mockClear(); rows.lists = 0; document.title = 'agents-go'; });
 
+function Signals({ announced }: { announced: Record<string, SessionStatus> }) {
+  const { waiting, spoken } = useSessionAttention(announced);
+  return <><output>{waiting}</output><div aria-live="polite">{spoken}</div></>;
+}
+
 async function mount(announced: Record<string, SessionStatus>) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  const render = (next: Record<string, SessionStatus>) => act(async () => { root.render(<AttentionSignals announced={next} />); });
+  const render = (next: Record<string, SessionStatus>) => act(async () => { root.render(<Signals announced={next} />); });
   await render(announced);
   await act(async () => {});
   const spoken = () => host.querySelector('[aria-live="polite"]')!.textContent;
-  return { render, spoken, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  const waiting = () => Number(host.querySelector('output')!.textContent);
+  return { render, spoken, waiting, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
-describe('AttentionSignals', () => {
+describe('useSessionAttention', () => {
   // The title counts what the server says is waiting — the list's rows under
   // the statuses announced since — and nothing at load is spoken as news.
   it('counts the waiting conversations in the title, and is quiet about what was already so', async () => {
@@ -52,11 +58,13 @@ describe('AttentionSignals', () => {
     ];
     const m = await mount({});
     expect(document.title).toBe('(1) waiting · agents-go');
+    expect(m.waiting()).toBe(1);
     expect(m.spoken()).toBe('');
     expect(notify).not.toHaveBeenCalled();
 
     await m.render({ b: 'requires_action' });
     expect(document.title).toBe('(2) waiting · agents-go');
+    expect(m.waiting()).toBe(2);
     expect(m.spoken()).toBe('Beta needs your approval');
     expect(notify.mock.calls).toEqual([['Beta needs your approval', 'b']]);
 
@@ -68,6 +76,10 @@ describe('AttentionSignals', () => {
     await m.render({ b: 'requires_action' });
     expect(m.spoken()).toBe('Beta needs your approval');
     expect(notify).toHaveBeenCalledTimes(2);
+    await m.render({ a: 'idle', b: 'running' });
+    expect(m.waiting()).toBe(0);
+    expect(document.title).toBe('agents-go');
+    expect(rows.lists).toBe(1);
 
     m.unmount();
     expect(document.title).toBe('agents-go');

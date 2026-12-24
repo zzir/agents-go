@@ -1,6 +1,6 @@
-import { type ReactNode, useCallback, useRef } from 'react';
-import { IconButton, useOnEscapePress } from '@primer/react';
-import { PlusIcon, SearchIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon } from '@primer/octicons-react';
+import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
+import { IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
+import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -15,7 +15,8 @@ const RAIL_WIDTH = 48;
 interface AppShellProps {
   mobileTitle: string;
   onSettingsOpen: () => void;
-  sidebarPane: ReactNode;
+  sidebarPane: (collapseButton?: ReactNode) => ReactNode;
+  waitingCount: number;
   onSidebarSearch: () => void;
   onNewSession: () => void;
   onOpenHub: () => void;
@@ -26,29 +27,42 @@ interface AppShellProps {
 }
 
 export function AppShell({
-  mobileTitle, onSettingsOpen, sidebarPane, onSidebarSearch, onNewSession, onOpenHub,
+  mobileTitle, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onOpenHub,
   imEntry, sidebarOpen, onSidebarToggle, children,
 }: AppShellProps) {
   const narrow = useNarrow();
+  const sidebarId = useId();
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
-  // The drawer is a CSS shift with no dialog behind it, so Escape is wired here
-  // (through Primer's registry, so an overlay open on top takes the key first).
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const drawerOpen = narrow && sidebarOpen;
+  // Primer suspends this trap while a nested menu or dialog owns focus.
+  useFocusTrap({ containerRef: drawerRef, disabled: !drawerOpen, returnFocusRef: drawerOpen ? menuButtonRef : undefined });
   useOnEscapePress(useCallback((e: KeyboardEvent) => {
-    if (!drawerOpen) return;
+    if (!drawerOpen || e.isComposing) return;
     e.preventDefault();
-    onSidebarToggle(false);
-    menuButtonRef.current?.focus();
-  }, [drawerOpen, onSidebarToggle]));
+    closeSidebar();
+  }, [drawerOpen, closeSidebar]));
 
-  const { width, collapsed, snapping, dragging, expand, handleProps } = useResizablePane({ storageKey: PANE_WIDTH_KEY, min: PANE_MIN, max: PANE_MAX, defaultWidth: PANE_DEFAULT, edge: 'left', collapsedWidth: RAIL_WIDTH });
+  const { width, collapsed, snapping, dragging, collapse, expand, handleProps } = useResizablePane({ storageKey: PANE_WIDTH_KEY, min: PANE_MIN, max: PANE_MAX, defaultWidth: PANE_DEFAULT, edge: 'left', collapsedWidth: RAIL_WIDTH });
   // The rail is a desktop shape; the narrow layout's drawer ignores it.
   const rail = !narrow && collapsed;
   const paneWidth = rail ? RAIL_WIDTH : width;
+  // Only the toggle buttons pass focus between shapes. Resizing keeps the handle focused.
+  const focusToggle = useRef(false);
+  const toggleRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !focusToggle.current) return;
+    focusToggle.current = false;
+    button.focus({ preventScroll: true });
+  }, []);
+  const collapseButton = useMemo(() => narrow || rail ? undefined : (
+    <IconButton ref={toggleRef} className="sidebar-collapse" icon={SidebarCollapseIcon} variant="invisible"
+      aria-label="Collapse sidebar" aria-controls={sidebarId} aria-expanded={true} tooltipDirection="se"
+      onClick={() => { focusToggle.current = true; collapse(); }} />
+  ), [narrow, rail, toggleRef, sidebarId, collapse]);
   const hubActions = (
     <>
-      <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" tooltipDirection="ne" onClick={onOpenHub} />
+      <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" tooltipDirection={rail ? 'e' : 'ne'} onClick={onOpenHub} />
       {imEntry}
     </>
   );
@@ -56,8 +70,9 @@ export function AppShell({
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
       {narrow && (
-        <header className="mobile-header mobile-actions">
-          <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar" onClick={() => onSidebarToggle(true)} />
+        <header className="mobile-header mobile-actions" inert={drawerOpen}>
+          <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar"
+            aria-controls={sidebarId} aria-expanded={drawerOpen} aria-haspopup="dialog" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
             {imEntry}
@@ -69,14 +84,15 @@ export function AppShell({
       {narrow && <div className="sidebar-backdrop" role="presentation" onClick={closeSidebar} />}
 
       <div className="app-body">
-        <div className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')}
+        <div ref={drawerRef} className={'app-sidebar-pane' + (rail ? ' rail' : '') + (snapping && !narrow ? ' snapping' : '')}
+          role={drawerOpen ? 'dialog' : undefined} aria-modal={drawerOpen || undefined} aria-label={drawerOpen ? 'Sessions' : undefined}
           inert={narrow && !sidebarOpen} style={narrow ? undefined : { width: paneWidth }}>
           <div className="sidebar-clip">
             {/* Stays mounted under the rail, so expanding shows the list and
                 its search as they were. */}
-            <div className="sidebar-container" style={narrow ? undefined : { minWidth: PANE_MIN }}>
+            <div className="sidebar-container" id={sidebarId} style={narrow ? undefined : { minWidth: PANE_MIN }}>
               <div className="sidebar-body">
-                {sidebarPane}
+                {sidebarPane(collapseButton)}
               </div>
               {!narrow && !rail && (
                 <div className="sidebar-footer">
@@ -87,15 +103,23 @@ export function AppShell({
             </div>
             {rail && (
               <div className="sidebar-rail">
-                <IconButton icon={SidebarExpandIcon} variant="invisible" aria-label="Expand sidebar" onClick={expand} />
-                <IconButton icon={SearchIcon} variant="invisible" aria-label="Search" onClick={() => {
+                <div className="sidebar-rail-head">
+                  <IconButton ref={toggleRef} icon={SidebarExpandIcon} variant="invisible" aria-label="Expand sidebar"
+                    aria-controls={sidebarId} aria-expanded={false} tooltipDirection="e"
+                    description={waitingCount > 0 ? `Expand sidebar · ${waitingCount} ${waitingCount === 1 ? 'session' : 'sessions'} awaiting approval` : undefined}
+                    onClick={() => { focusToggle.current = true; expand(); }} />
+                  {waitingCount > 0 && <span className="sidebar-rail-waiting" aria-hidden="true" />}
+                </div>
+                <IconButton icon={SearchIcon} variant="invisible" aria-label="Search" tooltipDirection="e" onClick={() => {
                   expand();
                   requestAnimationFrame(onSidebarSearch);
                 }} />
-                <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNewSession} />
+                <IconButton icon={PlusIcon} variant="invisible" aria-label="New" tooltipDirection="e" onClick={onNewSession} />
                 <div className="sidebar-rail-foot">
                   {hubActions}
-                  <UserMenu onSettingsOpen={onSettingsOpen} compact />
+                  <div className="sidebar-rail-account">
+                    <UserMenu onSettingsOpen={onSettingsOpen} compact />
+                  </div>
                 </div>
               </div>
             )}
@@ -117,7 +141,7 @@ export function AppShell({
           )}
         </div>
 
-        <main className="app-content">
+        <main className="app-content" inert={drawerOpen}>
           {children}
         </main>
       </div>

@@ -1,6 +1,5 @@
-// What tells a person a session needs them when they are not looking: the page
-// title's count, a spoken line, an opt-in desktop notification — all rendering
-// the server's status, deriving none — invariant 86.
+// The page title, rail, spoken updates and opt-in desktop notifications
+// share the server's session status (invariant 86).
 
 import type { SessionStatus } from '@/lib/protocol';
 

@@ -59,6 +59,7 @@ interface SessionRowsProps {
 
 interface SessionListProps extends SessionRowsProps {
   ref?: Ref<SessionListActions>;
+  collapseButton?: React.ReactNode;
   onNew: () => void;
   // Only the mobile drawer keeps Workflows next to New.
   onOpenHub?: () => void;
@@ -207,7 +208,7 @@ function RenameDialog({ session, onClose, onRenamed }: { session: Session; onClo
 
 const originLabels = { all: 'All', chat: 'Chat', im: 'IM' };
 
-export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps): ReactElement {
+export function SessionList({ ref, onNew, onOpenHub, collapseButton, ...rows }: SessionListProps): ReactElement {
   const [origin, setOrigin] = useState(() => readSessionOrigin(rows.userId));
   const chooseOrigin = (value: SessionOrigin) => {
     setOrigin(value);
@@ -241,6 +242,7 @@ export function SessionList({ ref, onNew, onOpenHub, ...rows }: SessionListProps
   return (
     <>
       <div className="sidebar-actions mobile-actions">
+        {collapseButton}
         <ActionMenu>
           <ActionMenu.Button className="sidebar-origin" variant="invisible" aria-label={originLabels[origin] + ' sessions'}>
             {originLabels[origin]}<span className="sidebar-origin-suffix"> sessions</span>

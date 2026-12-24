@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { attentionMessage, countWaiting, notifyAttention, waitingTitle } from '@/lib/attention';
@@ -10,13 +10,12 @@ interface Row {
   status?: SessionStatus;
 }
 
-// AttentionSignals tells a person who is not looking that a session needs
-// them: the page title's count, a spoken line and the opt-in desktop
-// notification, read from the sidebar's list and session.status (invariant 86).
-export function AttentionSignals({ announced }: { announced: Record<string, SessionStatus> }): ReactElement {
+// The rail and the page title share the full list, independent of the
+// sidebar's current search, scope or page (invariant 86).
+export function useSessionAttention(announced: Record<string, SessionStatus>) {
   const { data: rows, reload } = useApi(() => api.sessions.list() as Promise<Row[]>, [], 'sessions');
 
-  const waiting = countWaiting(rows, announced);
+  const waiting = useMemo(() => countWaiting(rows, announced), [rows, announced]);
   useEffect(() => { document.title = waitingTitle(waiting); }, [waiting]);
   useEffect(() => () => { document.title = waitingTitle(0); }, []);
 
@@ -61,5 +60,5 @@ export function AttentionSignals({ announced }: { announced: Record<string, Sess
     if (moved) setSpoken(said);
   }, [announced, rows]);
 
-  return <div className="sr-only" role="status" aria-live="polite">{spoken}</div>;
+  return { waiting, spoken };
 }

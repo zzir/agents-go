@@ -115,7 +115,8 @@ describe('SessionList', () => {
     const onOpenHub = vi.fn();
     const { host, render, unmount } = await mount();
     const labels = () => Array.from(host.querySelectorAll('.sidebar-actions button[aria-label]'), el => el.getAttribute('aria-label'));
-    expect(labels()).toEqual(['All sessions', 'Search', 'New']);
+    await render({ collapseButton: <button aria-label="Collapse sidebar" /> });
+    expect(labels()).toEqual(['Collapse sidebar', 'All sessions', 'Search', 'New']);
     await render({ onOpenHub });
     expect(labels()).toEqual(['All sessions', 'Search', 'Workflows', 'New']);
     expect(host.querySelector('.sidebar-actions.mobile-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');

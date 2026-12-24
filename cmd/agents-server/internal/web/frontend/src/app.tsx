@@ -11,7 +11,7 @@ import { GlobalToast } from '@/layout/GlobalToast';
 import { LoginPage, exchangeErrorTag } from '@/layout/LoginPage';
 import { PanelDialog, type DialogTab } from '@/layout/PanelDialog';
 import { SessionList as SessionListImpl, type SessionListActions } from '@/features/sessions/SessionList';
-import { AttentionSignals } from '@/features/sessions/AttentionSignals';
+import { useSessionAttention } from '@/features/sessions/useSessionAttention';
 import { ChatView, type ChatViewActions, type InspectorPanel } from '@/features/chat/ChatView';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
@@ -378,6 +378,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // The sidebar's markers: each session's status as last announced
   // (session.status), over the one its list row carries — invariant 86.
   const [sessionStatuses, setSessionStatuses] = useState<Record<string, SessionStatus>>({});
+  const { waiting, spoken } = useSessionAttention(sessionStatuses);
 
   // What the socket says about a session beyond its runs: the auto-title and
   // the workspace binding (recorded in announcedBindings, which outlives a cleared meta).
@@ -936,8 +937,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const sessionName = sessionMeta?.id === activeSession ? sessionMeta.name : '';
   const mobileTitle = hubTab ? (isIMTab(hubTab) ? 'IM' : 'Workflows') : (activeSession ? sessionName : 'New session');
 
-  const sidebarPane = (
+  const sidebarPane = (collapseButton?: React.ReactNode) => (
     <MemoizedSessionList
+      collapseButton={collapseButton}
       userId={userId}
       ref={sessionList}
       activeId={hubTab ? null : activeSession}
@@ -979,8 +981,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   return (
     <ThemeProvider>
       <MeContext value={meState}>
-        <AttentionSignals announced={sessionStatuses} />
-        <AppShell mobileTitle={mobileTitle}
+        <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
+        <AppShell mobileTitle={mobileTitle} waitingCount={waiting}
           imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
           onNewSession={handleNewSession} onOpenHub={openWorkflows}
