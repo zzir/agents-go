@@ -4,17 +4,36 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 )
+
+type statusKey struct{}
+
+// Moby runs the response hook synchronously. Scope the status to one API call
+// so concurrent calls on the same client never share it.
+func captureStatus(ctx context.Context, status *int) context.Context {
+	return context.WithValue(ctx, statusKey{}, status)
+}
+
+func recordStatus(resp *http.Response) {
+	req := resp.Request
+	// Version negotiation can use the same context before the actual request.
+	if req == nil || req.URL == nil || strings.HasSuffix(req.URL.Path, "/_ping") {
+		return
+	}
+	if status, ok := req.Context().Value(statusKey{}).(*int); ok {
+		*status = resp.StatusCode
+	}
+}
 
 // dial connects to the daemon opts describes; the returned func releases the
 // client and, for an ssh:// host, its tunnel.
 func dial(opts Options) (*client.Client, func(), error) {
 	// API-version negotiation is on by default in the moby client.
-	clientOpts := []client.Opt{client.FromEnv}
+	clientOpts := []client.Opt{client.FromEnv, client.WithHTTPResponseHook(recordStatus)}
 	var sshDial *sshDialer
 	switch {
 	case strings.HasPrefix(opts.Host, "ssh://"):
@@ -82,8 +101,9 @@ func RemoveManagedVolume(ctx context.Context, opts Options, name string) error {
 		return err
 	}
 	defer done()
-	if _, err := cli.VolumeRemove(ctx, name, client.VolumeRemoveOptions{}); err != nil {
-		if cerrdefs.IsNotFound(err) {
+	var status int
+	if _, err := cli.VolumeRemove(captureStatus(ctx, &status), name, client.VolumeRemoveOptions{}); err != nil {
+		if status == http.StatusNotFound {
 			return fmt.Errorf("docker sandbox: %s: %w", name, ErrVolumeNotFound)
 		}
 		return fmt.Errorf("docker sandbox: %w", err)
@@ -117,9 +137,10 @@ func withManaged(ctx context.Context, opts Options, name string, act func(cli *c
 // is false when nothing holds the name, and a holder without this package's
 // fingerprint label is FOREIGN, an error.
 func inspectOwned(ctx context.Context, cli *client.Client, name string) (id string, running, found bool, err error) {
-	info, err := cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+	var status int
+	info, err := cli.ContainerInspect(captureStatus(ctx, &status), name, client.ContainerInspectOptions{})
 	if err != nil {
-		if cerrdefs.IsNotFound(err) {
+		if status == http.StatusNotFound {
 			return "", false, false, nil
 		}
 		return "", false, false, fmt.Errorf("docker sandbox: inspecting %s: %w", name, err)

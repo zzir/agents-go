@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -495,6 +496,94 @@ func TestExecEphemeralLogReadFailureIsAnError(t *testing.T) {
 	if _, err := sandbox.Exec(t.Context(), sb, sandbox.ExecRequest{Cmd: []string{"true"}}); err == nil ||
 		!strings.Contains(err.Error(), "read logs") {
 		t.Errorf("Exec err = %v, want the log-read failure surfaced", err)
+	}
+}
+
+// A failed negotiation can precede an inspect that gets no response. Only
+// the inspect's own 404 may retire the cached container.
+func TestLookupRunningInspectErrors(t *testing.T) {
+	t.Setenv("DOCKER_API_VERSION", "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete:
+			if !strings.HasSuffix(r.URL.Path, "/containers/missing") {
+				t.Errorf("unexpected removal of %s", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/_ping"), strings.HasSuffix(r.URL.Path, "/containers/missing/json"):
+			http.Error(w, "daemon error", http.StatusNotFound)
+		case strings.HasSuffix(r.URL.Path, "/containers/disconnected/json"):
+			panic(http.ErrAbortHandler)
+		default:
+			http.Error(w, "daemon error", http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cli, done, err := dial(Options{Host: "tcp://" + srv.Listener.Addr().String() + "/proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(done)
+	for _, id := range []string{"missing", "disconnected", "failed", "canceled"} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			sb := &Sandbox{cli: cli, containerID: id}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if id == "canceled" {
+				cancel()
+			}
+			_, err := sb.lookupRunning(ctx)
+			if id == "missing" {
+				if err != nil || sb.containerID != "" {
+					t.Errorf("inspect 404: err = %v, cached ID = %q", err, sb.containerID)
+				}
+				return
+			}
+			if err == nil || sb.containerID != id {
+				t.Errorf("inspect failure: err = %v, cached ID = %q, want error and %q", err, sb.containerID, id)
+			}
+			if id == "canceled" && !errors.Is(err, context.Canceled) {
+				t.Errorf("inspect error = %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+func TestCreateContainerAdoptsOnlyOnConflict(t *testing.T) {
+	for _, status := range []int{http.StatusConflict, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			opts := Options{Image: "img", Persistent: true, ContainerName: "ours"}
+			fp := (&Sandbox{opts: opts}).configFingerprint()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/_ping"):
+					w.Header().Set("API-Version", "1.44")
+				case strings.HasSuffix(r.URL.Path, "/containers/create"):
+					http.Error(w, "daemon error", status)
+				case strings.HasSuffix(r.URL.Path, "/containers/ours/json"):
+					_, _ = fmt.Fprintf(w, `{"Id":"cid","Config":{"Image":"img","Labels":{%q:%q}},"State":{"Running":true}}`, fingerprintLabel, fp)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			opts.Host = "tcp://" + srv.Listener.Addr().String()
+			sb, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sb.Detach() })
+			id, err := sb.ensureContainer(t.Context())
+			if status == http.StatusConflict {
+				if err != nil || id != "cid" {
+					t.Errorf("conflict: got %q, %v, want adopted cid", id, err)
+				}
+			} else if err == nil || id != "" {
+				t.Errorf("create failure: got %q, %v, want error", id, err)
+			}
+		})
 	}
 }
 
