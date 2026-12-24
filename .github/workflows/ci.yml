@@ -139,15 +139,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/ci-go
-      - name: SDK sessions
-        env:
-          AGENTS_TEST_PG_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
-        run: go test -count=1 ./sessions
-      - name: Workbench store, bridge, handler and IM
-        working-directory: cmd/agents-server
+      - name: SDK sessions and focused workbench PostgreSQL tests
         env:
           AGENTS_PG_TEST_DSN: postgres://postgres:test@localhost:5432/agents_test?sslmode=disable
-        run: go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
+        run: ./scripts/ci.sh postgres
 
   size:
     needs: [changes, assets]

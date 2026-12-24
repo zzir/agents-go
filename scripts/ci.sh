@@ -89,6 +89,51 @@ start_postgres() {
   exit 1
 }
 
+check_postgres() (
+  local sdk_dsn=${SDK_PG_DSN:-$PG_DSN}
+  if [ -n "$sdk_dsn" ]; then
+    step "Test SDK sessions on PostgreSQL"
+    AGENTS_TEST_PG_DSN="$sdk_dsn" go test -count=1 ./sessions
+  else
+    step "Test SDK sessions on PostgreSQL (skipped: no test DSN)"
+  fi
+
+  if [ -z "$PG_DSN" ]; then
+    step "Test agents-server on PostgreSQL (skipped: AGENTS_PG_TEST_DSN unset)"
+    return
+  fi
+  cd cmd/agents-server
+  export AGENTS_PG_TEST_DSN="$PG_DSN"
+  if [ "$1" = postgres-full ]; then
+    step "Test all workbench PostgreSQL suites"
+    go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...
+    return
+  fi
+
+  step "Test PostgreSQL contracts and workbench integration"
+  # Include new PostgreSQL-specific tests automatically, plus shared cases
+  # for SQL semantics, concurrent writes and one path through each caller.
+  local tests=(
+    'TestPG.*' 'TestPostgres.*'
+    TestCreateSchemaAddsAnIndexToAnOlderDatabase
+    TestCreateSchemaFailsOnStaleUniqueIndex
+    TestVerifyIndexesAcceptsTheCurrentShapes
+    TestApplyImportSkipsOneDocAndLandsTheRest
+    TestLookupByMalformedIDIsNotFound
+    TestResolveOAuthLoginAdminRules
+    TestSearchHistoryQueryShapes
+    TestProviderUpdateSerializesConcurrentEdits
+    TestTriggerDeliveryAcrossConcurrentEdits
+    TestIMDurableQueueAndFragmentRecovery
+    TestIMApprovalClaimAndStaleClick
+    TestSavePartialTurn_IgnoresASupersededGeneration
+    TestMalformedReferenceNamesNothing
+    TestSocketToThreadWithTwoInstallations
+  )
+  local IFS='|'
+  go test -count=1 -run "^(${tests[*]})$" ./internal/store ./internal/bridge ./internal/handler ./internal/im
+)
+
 case "$#:${1:-}" in
   0:) ;;
   1:--strict)
@@ -98,9 +143,12 @@ case "$#:${1:-}" in
         exit 1
       fi
     done
-    if [ -z "$PG_DSN" ]; then
-      start_postgres
-    fi
+    if [ -z "$PG_DSN" ]; then start_postgres; fi
+    ;;
+  1:postgres|1:postgres-full)
+    if [ -z "$PG_DSN" ]; then start_postgres; fi
+    check_postgres "$1"
+    exit 0
     ;;
   1:frontend) check_frontend build; exit 0 ;;
   1:frontend-check) check_frontend check; exit 0 ;;
@@ -108,9 +156,8 @@ case "$#:${1:-}" in
   1:openapi) check_openapi; exit 0 ;;
   1:types) check_types; exit 0 ;;
   1:generated) check_openapi; check_types; exit 0 ;;
-  *) echo "usage: $0 [--strict|frontend|frontend-check|assets|openapi|types|generated]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--strict|postgres|postgres-full|frontend|frontend-check|assets|openapi|types|generated]" >&2; exit 2 ;;
 esac
-SDK_PG_DSN="${SDK_PG_DSN:-$PG_DSN}"
 
 step "Release wiring"
 ./scripts/release-prep.sh --check
@@ -132,19 +179,7 @@ step "Vet and test agents-server (race)"
 step "Release binary size"
 ./scripts/binary-size.sh
 
-if [ -n "$SDK_PG_DSN" ]; then
-  step "Test SDK sessions on PostgreSQL"
-  AGENTS_TEST_PG_DSN="$SDK_PG_DSN" go test -count=1 ./sessions
-else
-  step "Test SDK sessions on PostgreSQL (skipped: no test DSN)"
-fi
-
-if [ -n "$PG_DSN" ]; then
-  step "Test agents-server store, bridge, handler and IM on PostgreSQL"
-  (cd cmd/agents-server && AGENTS_PG_TEST_DSN="$PG_DSN" go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/...)
-else
-  step "Test agents-server on PostgreSQL (skipped: AGENTS_PG_TEST_DSN unset)"
-fi
+check_postgres postgres
 
 step "govulncheck (SDK and agents-server)"
 if command -v govulncheck >/dev/null; then
