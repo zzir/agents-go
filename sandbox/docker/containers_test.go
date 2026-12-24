@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,10 +11,9 @@ import (
 	"testing"
 )
 
-// fakeDaemon is the slice of the docker API the managed-container entry
-// points touch: ping, inspect-by-name, stop and remove. It records which
-// container identifier each action targeted.
-func fakeDaemon(t *testing.T) (host string, acted *[]string) {
+// fakeDaemon fails inspect of "unknown", volume removal and stop with the
+// same message so callers must distinguish errors by status.
+func fakeDaemon(t *testing.T, errorStatus int) (host string, acted *[]string) {
 	t.Helper()
 	var mu sync.Mutex
 	var actions []string
@@ -38,10 +38,12 @@ func fakeDaemon(t *testing.T) (host string, acted *[]string) {
 			inspect(w, "ours-id", map[string]string{fingerprintLabel: "fp"})
 		case strings.HasSuffix(p, "/containers/foreign/json"):
 			inspect(w, "foreign-id", map[string]string{})
+		case strings.HasSuffix(p, "/containers/unknown/json"), strings.HasSuffix(p, "/volumes/agents-test"):
+			http.Error(w, "daemon error", errorStatus)
 		case strings.HasSuffix(p, "/stop"):
 			parts := strings.Split(p, "/")
 			record("stop " + parts[len(parts)-2])
-			w.WriteHeader(http.StatusNoContent)
+			http.Error(w, "daemon error", errorStatus)
 		case r.Method == http.MethodDelete:
 			parts := strings.Split(p, "/")
 			record("remove " + parts[len(parts)-1])
@@ -58,7 +60,7 @@ func fakeDaemon(t *testing.T) (host string, acted *[]string) {
 // never the name, which a remove+recreate race could hand to a foreign
 // container between the check and the act.
 func TestRemoveManagedVerifiesOwnershipAndActsByID(t *testing.T) {
-	host, acted := fakeDaemon(t)
+	host, acted := fakeDaemon(t, http.StatusNotFound)
 	ctx := context.Background()
 	opts := Options{Host: host}
 
@@ -74,5 +76,34 @@ func TestRemoveManagedVerifiesOwnershipAndActsByID(t *testing.T) {
 	}
 	if len(*acted) != 1 || (*acted)[0] != "remove ours-id" {
 		t.Fatalf("actions = %v, want [remove ours-id] (by id, not name)", *acted)
+	}
+}
+
+func TestManagedNotFoundHandling(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			host, acted := fakeDaemon(t, status)
+			opts := Options{Host: host, Image: "img", Persistent: true, ContainerName: "ours"}
+			ctx := t.Context()
+			missing := status == http.StatusNotFound
+			if err := RemoveManaged(ctx, opts, "unknown"); err == nil || errors.Is(err, ErrContainerNotFound) != missing {
+				t.Errorf("RemoveManaged = %v, want ErrContainerNotFound match %v", err, missing)
+			}
+			if err := RemoveManagedVolume(ctx, opts, "agents-test"); err == nil || errors.Is(err, ErrVolumeNotFound) != missing {
+				t.Errorf("RemoveManagedVolume = %v, want ErrVolumeNotFound match %v", err, missing)
+			}
+
+			sb, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sb.Close() })
+			if err := sb.Stop(ctx); (err == nil) != missing {
+				t.Errorf("Stop = %v, want success %v", err, missing)
+			}
+			if len(*acted) != 1 || (*acted)[0] != "stop ours-id" {
+				t.Errorf("actions = %v, want [stop ours-id]", *acted)
+			}
+		})
 	}
 }

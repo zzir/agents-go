@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 
 	"github.com/zzir/agents-go/sandbox"
@@ -44,8 +44,9 @@ func (s *Sandbox) Stop(ctx context.Context) error {
 	if !ok {
 		return nil // nothing provisioned: already as stopped as it gets
 	}
-	if err := stopContainer(ctx, s.cli, id); err != nil {
-		if cerrdefs.IsNotFound(err) {
+	var status int
+	if err := stopContainer(captureStatus(ctx, &status), s.cli, id); err != nil {
+		if status == http.StatusNotFound {
 			return nil
 		}
 		return fmt.Errorf("docker sandbox: stopping %s: %w", s.opts.ContainerName, err)

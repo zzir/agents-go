@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -204,11 +204,12 @@ func (s *Sandbox) lookupRunning(ctx context.Context) (string, error) {
 		return "", nil
 	}
 
-	info, err := s.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	var status int
+	info, err := s.cli.ContainerInspect(captureStatus(ctx, &status), id, client.ContainerInspectOptions{})
 	switch {
 	case err == nil && info.Container.State != nil && info.Container.State.Running:
 		return id, nil
-	case err != nil && !cerrdefs.IsNotFound(err):
+	case err != nil && status != http.StatusNotFound:
 		// A failure to LOOK is not "the container is dead": only a positive
 		// answer (inspected: not running / not found) may retire it.
 		return "", fmt.Errorf("inspecting persistent container: %w", err)
@@ -243,11 +244,12 @@ func (s *Sandbox) createContainer(ctx context.Context) (string, error) {
 	}
 	cfg, hostCfg := s.buildPersistentConfig()
 	createOpts := client.ContainerCreateOptions{Config: cfg, HostConfig: hostCfg, Name: s.opts.ContainerName}
-	created, err := s.cli.ContainerCreate(ctx, createOpts)
+	var status int
+	created, err := s.cli.ContainerCreate(captureStatus(ctx, &status), createOpts)
 	if err != nil {
 		// A fixed ContainerName can collide with a container WE left behind: adopt or
 		// replace ours, keep a foreign holder a hard error (decisions §5.19).
-		if s.opts.ContainerName == "" || !cerrdefs.IsConflict(err) {
+		if s.opts.ContainerName == "" || status != http.StatusConflict {
 			return "", fmt.Errorf("docker sandbox: create: %w", err)
 		}
 		id, aerr := s.adoptNamed(ctx)
