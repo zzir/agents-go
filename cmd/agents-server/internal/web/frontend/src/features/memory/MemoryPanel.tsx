@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Breadcrumbs, Button, Flash, Label, PageHeader, Stack, TextInput, Textarea, TreeView, useConfirm } from '@primer/react';
-import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, PlusIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { ChevronLeftIcon, CodeIcon, EyeIcon, FileIcon, PencilIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { collidingNames } from '@/components/AgentPicker';
 import { FormActions } from '@/components/FormActions';
@@ -63,7 +63,7 @@ function Editor({ scope, initial, onSaved, onCancel }: {
           key === INDEX ? 'This index is sent in full. Up to 8 KiB.' : 'Markdown supported. Up to 64 KiB.')}
         <JsonField label="Metadata (JSON)" value={metadata} onChange={setMetadata} />
         {error && <Flash variant="danger">{error}</Flash>}
-        <FormActions saving={saving} saveDisabled={!key || !content || !dirty} onSave={save} onCancel={saving ? null : onCancel} />
+        <FormActions layout="editor" saving={saving} saveDisabled={!key || !content || !dirty} onSave={save} onCancel={saving ? null : onCancel} />
       </Stack>
     </UnsavedForm>
   );
@@ -250,7 +250,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
         <PageHeader.TitleArea><PageHeader.Title>Memory</PageHeader.Title></PageHeader.TitleArea>
         {!edit && <PageHeader.Actions>
           {writable ? (
-            <SplitButton label="New file" leadingVisual={PlusIcon} onClick={() => setEdit({})} menuLabel="More memory actions">
+            <SplitButton label="New file" onClick={() => setEdit({})} menuLabel="More memory actions">
               {!hasIndex && (
                 <ActionList.Item onSelect={() => setEdit({ key: INDEX })}>
                   <ActionList.LeadingVisual><FileIcon /></ActionList.LeadingVisual>
@@ -266,7 +266,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
         </PageHeader.Actions>}
       </PageHeader>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
-      <div className="memory-layout" data-open={!!file || !!edit}>
+      <div className="Box memory-layout" data-open={!!file || !!edit}>
         <div ref={tree} className="memory-folders" inert={!!edit}>
           <TreeView aria-label="Memory files" truncate={false}>
             {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}

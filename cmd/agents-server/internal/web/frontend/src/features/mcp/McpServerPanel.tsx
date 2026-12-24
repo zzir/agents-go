@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button, TextInput, Label, Link, Select, Stack, ToggleSwitch, useConfirm } from '@primer/react';
 import { SecretInput } from '@/components/SecretInput';
+import { DetailList } from '@/components/DetailList';
+import { SECRET_MASK } from '@/lib/binding';
 import { ToggleRow } from '@/components/ToggleRow';
 import { TokenListInput } from '@/components/TokenListInput';
 import { FormActions } from '@/components/FormActions';
@@ -147,21 +149,26 @@ export function readOnlyHinted(tools: McpTool[]): string[] {
   return tools.filter(t => t.read_only_hint).map(t => t.original_name);
 }
 
+// Only connected servers can list tools. Saved planning permissions remain visible offline.
+function useServerTools(server?: McpServer) {
+  const id = server?.status === 'connected' ? server.id : undefined;
+  const [tools, setTools] = useState<McpTool[] | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let stale = false;
+    (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools([]); });
+    return () => { stale = true; };
+  }, [id]);
+  return tools;
+}
+
 export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAuth }: McpFormProps) {
   const [form, setForm] = useState<McpFormData>(flatten(initial || {}));
   const [authCleared, setAuthCleared] = useState(false);
   const [clearing, setClearing] = useState(false);
   const set = (k: keyof McpFormData, v: string | boolean | number | string[]) => setForm(prev => ({ ...prev, [k]: v }));
-  // The server's tools, asked for while it is connected: the list to pick
-  // the plan-mode allowance from. Disconnected, the saved names show as they are.
   const connected = initial?.status === 'connected';
-  const [tools, setTools] = useState<McpTool[] | null>(null);
-  useEffect(() => {
-    if (!connected || !initial?.id) return;
-    let stale = false;
-    (api.mcpServers.tools(initial.id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools([]); });
-    return () => { stale = true; };
-  }, [connected, initial?.id]);
+  const tools = useServerTools(initial);
   const toggleReadOnly = (name: string, on: boolean) =>
     set('read_only_tools', on ? [...form.read_only_tools.filter(n => n !== name), name] : form.read_only_tools.filter(n => n !== name));
   const isOAuth = form.auth_mode === 'oauth';
@@ -276,23 +283,20 @@ const STATUS_DOT: Record<McpStatus, string> = {
   disabled: 'var(--fgColor-muted)',
 };
 
-// The words behind the dot, for the tooltip and the accessibility tree.
 const STATUS_TEXT: Record<McpStatus, string> = {
-  connected: 'connected',
-  connecting: 'connecting',
-  authorizing: 'authorizing',
-  needs_auth: 'needs authorization',
-  disconnected: 'disconnected',
-  disabled: 'disabled',
+  connected: 'Connected',
+  connecting: 'Connecting…',
+  authorizing: 'Authorizing…',
+  needs_auth: 'Needs authorization',
+  disconnected: 'Disconnected',
+  disabled: 'Disabled',
 };
 
-// The action button each status offers (connected and disabled offer none);
-// authorizing stays CLICKABLE, a re-click superseding the stale attempt — invariant 8.
-const STATUS_ACTION: Partial<Record<McpStatus, { label: string; inProgress?: boolean }>> = {
-  disconnected: { label: 'Connect' },
-  needs_auth: { label: 'Authorize' },
-  connecting: { label: 'Connecting…', inProgress: true },
-  authorizing: { label: 'Authorizing… (retry)' },
+// Authorizing stays clickable so a retry supersedes a stale attempt (invariant 8).
+const STATUS_ACTION: Partial<Record<McpStatus, string>> = {
+  disconnected: 'Connect',
+  needs_auth: 'Authorize',
+  authorizing: 'Retry',
 };
 
 function EnabledToggle({ server, onToggle }: { server: McpServer; onToggle: (s: McpServer) => void }) {
@@ -331,6 +335,35 @@ type AuthorizeLink = { url: string; at: number };
 // AUTH_PENDING are the statuses under which a connect is expected to ask for
 // authorization, and the row shows its link.
 const AUTH_PENDING = new Set<McpStatus>(['needs_auth', 'authorizing']);
+
+function McpDetails({ server }: { server: McpServer }) {
+  const f = flatten(server);
+  const tools = useServerTools(server);
+  return <DetailList values={{
+    Name: server.name,
+    Endpoint: f.endpoint,
+    Status: STATUS_TEXT[server.status] || server.status,
+    Authentication: AUTH_MODES.find(m => m.value === f.auth_mode)?.label ?? f.auth_mode,
+    'Header names': Object.keys(server.config?.headers ?? {}).join(', '),
+    ...(f.auth_mode === 'oauth' && {
+      'Client ID': f.oauth_client_id || 'Dynamic registration',
+      'Client secret': f.oauth_client_secret ? SECRET_MASK : null,
+      Scopes: f.oauth_scopes,
+      Authorization: server.has_oauth_token ? 'Saved' : 'Not saved',
+    }),
+    'Max retry attempts': f.max_retry_attempts === '-1' ? 'Unlimited' : f.max_retry_attempts || '0',
+    'Retry backoff (ms)': f.retry_backoff_ms,
+    'Protocol version': f.protocol_version || PROTOCOL_VERSIONS[0].label,
+    'Structured content': f.use_structured_content,
+    'Allowed while planning': f.read_only_tools.join(', ') || 'None',
+    'Available tools': tools?.length ? tools.map(tool => (
+      <div key={tool.original_name}>
+        <code>{tool.original_name}</code>{tool.read_only_hint && ' (marked read-only)'}
+        {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
+      </div>
+    )) : null,
+  }} />;
+}
 
 export function McpServerPanel() {
   const { me } = useMe();
@@ -444,17 +477,18 @@ export function McpServerPanel() {
     bumpGrace();
   };
 
-  const form = adding ? <McpForm saving={saving} onSave={handleSave} onCancel={cancel} />
+  const readOnly = !!editing && !rowEditable(editing);
+  const form = readOnly && editing ? <McpDetails server={editing} />
+    : adding ? <McpForm saving={saving} onSave={handleSave} onCancel={cancel} />
     : editing ? <McpForm saving={saving} initial={editing} onSave={handleSave} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} onClearAuth={() => handleClearAuth(editing.id)} />
     : null;
 
+  const title = adding ? 'New MCP server' : !editing ? 'MCP servers' : readOnly ? 'MCP server details' : 'Edit MCP server';
   return (
-    // Scoped rows: the form is a disabled view exactly when the opened row is
-    // not the caller's to edit (canEditRow), not for every member.
-    <ReadOnlyContext value={!!editing && !rowEditable(editing)}>
-      <CrudPanel title="MCP servers" onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
+    <ReadOnlyContext value={readOnly}>
+      <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search MCP servers' }}
-        {...listEmpty({ noun: 'MCP servers', total: servers.length, query, mine: !!scopeFilter?.mine, hint: 'An MCP server lends its tools to the agents that select it.' })}
+        {...listEmpty({ noun: 'MCP servers', addLabel: 'New MCP server', total: servers.length, query, mine: !!scopeFilter?.mine, hint: 'An MCP server lends its tools to the agents that select it.' })}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}>
         {rows.map(s => {
@@ -462,34 +496,29 @@ export function McpServerPanel() {
           const editable = rowEditable(s);
           return (
             <ResourceRow key={s.id}
-              status={<span className="form-status-dot" role="img" title={STATUS_TEXT[s.status] || s.status} aria-label={STATUS_TEXT[s.status] || s.status}
-                style={{ background: STATUS_DOT[s.status] || 'var(--fgColor-muted)' }} />}
-              title={s.name}
+              status={{ label: STATUS_TEXT[s.status] || s.status, color: STATUS_DOT[s.status] || 'var(--fgColor-muted)' }}
+              title={s.name} onOpen={() => startEdit(s)}
               badges={<>
                 <ScopeBadge row={s} meId={me?.id} />
                 {s.config && s.config.auth_mode === 'oauth' && <Label variant={BADGE.type}>OAuth</Label>}
               </>}
-              sub={(s.config && s.config.endpoint) || ''}
-              actions={<>
-                {action && editable && (
-                  <Button
-                    onClick={() => handleConnect(s)}
-                    disabled={action.inProgress || busy[s.id]}
-                    size="small"
-                    className="mcp-connect-btn"
-                  >{busy[s.id] ? '…' : action.label}</Button>
-                )}
+              meta={<>
+                {s.config?.endpoint && <div>{s.config.endpoint}</div>}
                 {editable && AUTH_PENDING.has(s.status) && authorizeLink[s.id] && (
                   <Link href={authorizeLink[s.id].url} target="_blank" rel="noopener">Open sign-in page</Link>
                 )}
-                {/* Connecting arms a shared credential, so on a global row it
-                    stays the admin's act — tell the member whose move it is
-                    instead of showing a dead status dot. Hidden while a flow
-                    is mid-flight, and off private rows (their owner's move). */}
-                {action && !editable && s.scope === 'global' &&
-                  s.status !== 'connecting' && s.status !== 'authorizing' && (
-                  <span className="resource-row-sub">waiting for an admin to reconnect</span>
+                {/* Only an admin can reconnect a shared server. */}
+                {action && !editable && s.scope === 'global' && s.status !== 'authorizing' && (
+                  <div>Waiting for an admin to reconnect</div>
                 )}
+              </>}
+              connectionAction={action && editable && (
+                <Button onClick={() => handleConnect(s)} disabled={busy[s.id]} size="small"
+                  aria-label={s.status === 'authorizing' ? 'Retry authorization' : undefined}>
+                  {action}
+                </Button>
+              )}
+              actions={<>
                 {editable && <EnabledToggle server={s} onToggle={handleToggleEnabled} />}
                 <RowActionsMenu name={s.name} editReadOnly={!editable} onEdit={() => startEdit(s)}
                   onTransfer={isAdmin ? () => transfer.start(s) : undefined}

@@ -60,6 +60,15 @@ function change(label: string, value: string) {
 }
 
 describe('Sandbox settings', () => {
+  it('uses the same two-column layout for related fields on both backends', () => {
+    render();
+    const pairs = () => Array.from(host.querySelectorAll('.settings-field-pair'), row =>
+      Array.from(row.querySelectorAll('label'), label => label.textContent));
+    expect(pairs()).toEqual([['Name', 'Type'], ['Runtime', 'User'], ['Memory limit (MB)', 'CPU limit']]);
+    change('Type', 'e2b');
+    expect(pairs()).toEqual([['Name', 'Type'], ['API URL', 'Sandbox domain'], ['User', 'Lease (seconds)']]);
+  });
+
   it('shows SSH only for SSH daemons and preserves drafts across backend changes', () => {
     render();
     expect(field('Image')!.closest('details')).toBeNull();

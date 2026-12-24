@@ -549,6 +549,17 @@ a:hover {
 }
 
 
+.settings-header {
+    display: flex;
+    align-items: center;
+    gap: var(--base-size-4);
+}
+
+.settings-header h1 {
+    flex: 1;
+    padding: var(--base-size-6) var(--base-size-8);
+}
+
 /* Dialog body: fixed nav | scrollable content */
 .settings-layout {
     display: flex;
@@ -557,13 +568,25 @@ a:hover {
     overflow: hidden;
 }
 
-/* Leave room for indented labels inside Primer's sub-navigation. */
 .settings-nav {
-    width: clamp(216px, 18%, 272px);
+    width: 216px;
     flex-shrink: 0;
     border-right: 1px solid var(--borderColor-muted);
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+
+/* The disclosures group peer destinations. Keep their icon columns aligned. */
+.settings-nav a > span {
+    --subitem-depth: 0;
+}
+
+.settings-nav a [data-component="ActionList.Item.Label"] {
+    font-size: var(--base-text-size-sm);
+}
+
+.settings-nav [data-has-subitem="true"] {
+    margin-top: var(--base-size-12);
 }
 
 .settings-nav-group {
@@ -586,12 +609,14 @@ a:hover {
    gutter reserved so switching to a panel that overflows (or back) never
    blinks a scrollbar in and out — the reflow that read as a flash. */
 .settings-panel {
+    --settings-inset: var(--base-size-24);
+    --settings-gutter: max(var(--settings-inset), calc((100% - 960px) / 2));
     flex: 1;
     min-width: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: var(--base-size-24) 0;
+    padding: var(--settings-inset) 0;
 }
 
 .settings-panel[hidden],
@@ -600,30 +625,19 @@ a:hover {
     display: none;
 }
 
-/* A centered content column, like the Workflows hub's: lists and tables
-   take its width. Side margins (not padding) so the scrollbar sits at the
-   panel's edge. Scoped to the panel — not the shared content box — so a
-   hidden panel showing a form can't narrow the visible one's column. */
+/* Lists and editors share a column. Keep scrollbars at the panel edge. */
 .settings-panel > * {
-    max-width: 1100px;
-    margin-inline: max(var(--base-size-24), calc((100% - 1100px) / 2));
+    margin-inline: var(--settings-gutter);
 }
 
-/* A pure-form page (it renders a .settings-form) narrows the whole column
-   to the form's reading width and keeps it centered — symmetric margins
-   instead of a lopsided gap on the form's right. */
-.settings-panel:has(.settings-form) > * {
-    max-width: 768px;
-    margin-inline: max(var(--base-size-24), calc((100% - 768px) / 2));
+.settings-panel h3[data-variant="small"] {
+    font-size: var(--base-text-size-md);
+    line-height: 1.5;
 }
 
-.settings-readonly-note {
-    margin-bottom: var(--base-size-16);
-}
-
-/* A settings form reads at a column's width; lists and tables take the room. */
-.settings-form {
-    max-width: 768px;
+.settings-panel [data-component="PageHeader.Description"] {
+    color: var(--fgColor-muted);
+    font-size: var(--base-text-size-xs);
 }
 
 /* A list scrolls as a whole. In an editor the title, fields and actions
@@ -636,32 +650,24 @@ a:hover {
     scrollbar-gutter: auto;
 }
 
-/* Keep the shared configuration notice above the editor, in the same column. */
-.settings-panel:has(> .settings-editor) > .settings-readonly-note {
-    margin-block: var(--base-size-16) 0;
-}
-
-.settings-panel:has(.settings-form) > .settings-editor {
-    --editor-gutter: max(var(--base-size-24), calc((100% - 768px) / 2));
+.settings-panel > .settings-editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     flex: 1;
     min-height: 0;
-    max-width: none;
     margin-inline: 0;
 }
 
 .settings-editor > :first-child {
-    padding: var(--base-size-16) var(--editor-gutter) var(--base-size-12);
+    padding: var(--settings-inset) var(--settings-gutter) var(--base-size-12);
 }
 
 .settings-editor > .settings-form {
-    max-width: none;
     min-height: 0;
     min-width: 0;
     overflow: auto;
-    padding-inline: var(--editor-gutter);
+    padding-inline: var(--settings-gutter);
 }
 
 .settings-editor > .settings-form:has(> .settings-editor-fields) {
@@ -672,12 +678,13 @@ a:hover {
     overflow: clip;
 }
 
-.settings-editor .settings-editor-fields {
+/* Primer Stack resets padding. Use the same inset for every scrolling form. */
+.settings-panel .settings-editor .settings-editor-fields {
     min-height: 0;
     min-width: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: var(--base-size-4) var(--editor-gutter) var(--base-size-20);
+    padding: var(--base-size-4) var(--settings-gutter) var(--base-size-20);
     scroll-padding-block: var(--base-size-12);
 }
 
@@ -689,12 +696,67 @@ a:hover {
     justify-content: flex-end;
     align-items: center;
     flex-wrap: wrap;
-    padding: var(--base-size-12) var(--editor-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
+    padding: var(--base-size-12) var(--settings-gutter) max(var(--base-size-12), env(safe-area-inset-bottom));
     margin: 0;
 }
 
 .settings-editor-actions .form-actions-delete:first-child {
     margin-inline: 0 auto;
+}
+
+.settings-field-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: var(--base-size-16);
+}
+
+.settings-field-pair > * {
+    min-width: 0;
+}
+
+/* Primer wraps both text fields and selects in the same control. */
+.settings-panel :is(.settings-editor, .settings-groups) [data-component="TextInput"] {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (min-width: 768px) {
+    /* Reserve the same space as the list on systems with classic scrollbars. */
+    .settings-editor > :first-child,
+    .settings-editor .settings-editor-actions {
+        overflow: hidden;
+        scrollbar-gutter: stable;
+    }
+
+    .settings-editor > .settings-form:not(:has(> .settings-editor-fields)) {
+        scrollbar-gutter: stable;
+    }
+
+    .settings-panel .settings-editor .settings-editor-fields {
+        scrollbar-gutter: stable;
+    }
+
+    .settings-panel {
+        --settings-number-width: 192px;
+    }
+
+    .settings-field-pair {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .settings-field-pair > :only-child {
+        grid-column: 1 / -1;
+    }
+
+    /* Paired inputs take their width from the grid, including a mixed text/number pair. */
+    .settings-panel [data-component="TextInput"]:not(.settings-field-pair *):has(input:is([type="number"], [inputmode="numeric"], [inputmode="decimal"])) {
+        max-width: var(--settings-number-width);
+    }
+}
+
+/* These headings announce the opening context and are outside the Tab order. */
+.settings-dialog :is(h1, h2)[tabindex="-1"]:focus {
+    outline: none;
 }
 
 .settings-body[data-component="Dialog.Body"] {
@@ -728,15 +790,18 @@ a:hover {
     }
 
     .settings-panel {
-        padding-block: var(--base-size-16);
+        --settings-inset: var(--base-size-16);
     }
 
-    .settings-panel > *,
-    .settings-panel:has(.settings-form) > * {
-        margin-inline: var(--base-size-16);
+    /* A responsive SegmentedControl becomes a menu button on phones. */
+    .settings-editor div:has(> div[data-variant-narrow="dropdown"]),
+    .settings-editor div[data-variant-narrow="dropdown"],
+    .settings-editor div[data-variant-narrow="dropdown"] > button {
+        width: 100%;
     }
-    .settings-panel:has(.settings-form) > .settings-editor {
-        --editor-gutter: var(--base-size-16);
+
+    .settings-editor div[data-variant-narrow="dropdown"] [data-component="buttonContent"] {
+        justify-content: start;
     }
 }
 
@@ -787,12 +852,6 @@ a:hover {
 /* Rows of one Box divide like Box-rows do. */
 .Box > .disclosure-row:not(:last-child) {
     border-bottom: 1px solid var(--borderColor-muted);
-}
-
-.resource-row-leading {
-    display: flex;
-    flex-shrink: 0;
-    margin-right: var(--base-size-12);
 }
 
 .resource-row-main {
@@ -1007,12 +1066,17 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 
 /* Per-panel controls sized by class, not by an inline pixel count. */
-.provider-paste-input {
-    width: 220px;
+.provider-sign-in {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--base-size-12);
+    gap: var(--base-size-8);
 }
-.mcp-connect-btn {
-    min-width: 90px;
-    color: var(--fgColor-success);
+.provider-paste-input {
+    flex: 1 1 220px;
+    min-width: 0;
 }
 .form-label-note {
     margin-left: var(--base-size-4);
@@ -1022,23 +1086,56 @@ textarea.textarea-grow.textarea-rows-4 {
     color: var(--fgColor-attention);
     margin-bottom: var(--base-size-4);
 }
+.settings-editor-fields:has(> .skill-editor) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.settings-editor-fields .skill-editor,
+.skill-editor textarea {
+    height: 100%;
+    min-height: 0;
+}
+
 .skill-editor textarea {
     font-family: var(--fontStack-monospace);
-    font-size: var(--base-text-size-xs);
+    font-size: var(--base-text-size-sm);
 }
 /* A skill group's heading row: the repo (or Local), its scope, its count. */
+.skills-group + .skills-group {
+    border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
 .skills-group-head {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
     gap: var(--base-size-8);
     background: var(--bgColor-muted);
+}
+.skills-group-head .resource-row-head {
+    min-width: 0;
+    row-gap: var(--base-size-4);
+}
+@container (max-width: 480px) {
+    .skills-group-head {
+        padding-inline: var(--base-size-12);
+    }
+}
+.skills-group-head h3 {
+    font-size: var(--base-text-size-sm);
+    overflow-wrap: anywhere;
+}
+/* Each skill has one action. Extend its name button over the row. */
+.skills-group .resource-row {
+    position: relative;
+}
+.skills-group .resource-row-title button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
 }
 .skills-group-head .resource-row-sub {
     margin-top: 0;
 }
 .skills-group-menu {
-    margin-left: auto;
+    flex-shrink: 0;
 }
 
 /* Loading states (components/Loading): the list skeleton sits where rows

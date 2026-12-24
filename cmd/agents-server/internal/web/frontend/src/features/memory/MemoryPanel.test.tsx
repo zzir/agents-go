@@ -122,6 +122,8 @@ describe('MemoryPanel', () => {
     await click('New file');
     expect(button('New file')).toBeUndefined();
     expect(button('Refresh')).toBeUndefined();
+    expect(host.querySelector('.memory-layout')?.getAttribute('data-open')).toBe('true');
+    expect([...host.querySelectorAll('.settings-editor-actions button')].map(b => b.textContent)).toEqual(['Cancel', 'Save']);
     expect(host.querySelector('input')!.value).toBe('');
     expect(document.activeElement).toBe(host.querySelector('input'));
   });
@@ -156,6 +158,7 @@ describe('MemoryPanel', () => {
     expect(button('Delete file…')).toBeUndefined();
     await click('Files');
     expect(document.activeElement).toBe(button('root.md'));
+    expect(host.querySelector('.memory-layout')?.getAttribute('data-open')).toBe('false');
     expect(button('Global')?.getAttribute('aria-current')).toBe('true');
   });
 

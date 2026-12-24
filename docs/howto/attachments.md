@@ -8,7 +8,7 @@ boundary ([workbench invariants 56–58](../explanation/workbench-invariants.md)
 
 Two switches gate it, both off by default:
 
-1. Under **Settings → Administration → Site settings → Image uploads**,
+1. Under **Settings → Administration → Server settings → Image uploads**,
    configure an S3-compatible bucket for image storage. Without it the upload
    endpoint answers 503 and the composer shows no image affordances.
 2. In the agent editor, enable **Tools & access → Accept image input**

@@ -8,7 +8,7 @@ which one a value is on follows a rule, stated with its reasons in workbench
 |---|---|---|---|
 | **Process flags** | `agents-server --flag …` | restart | what must be fixed for the process's life |
 | **Environment** | `AGENTS_* env var` | restart | keeping a secret off the command line |
-| **Runtime settings** | Settings panel / API | live, no restart | what an operator tunes while running |
+| **Runtime settings** | Server settings, IM or API | live, no restart | what an operator tunes while running |
 
 The SDK the workbench embeds reads no environment variable of its own — its
 own contract, and the vendor libraries' exceptions to it, are
@@ -80,28 +80,30 @@ an `ssh://` sandbox with `ssh_use_agent` authenticates through.
 
 ## Runtime settings
 
-Tuned live through `PUT /api/v1/settings/:key` or the Settings panel; a
-change takes effect on the next run, tick or connect. Who may write, what a
-write accepts and how a key returns to its default are
-[the wire surface](protocol.md#settings--apiv1settings); every key is one
-entry in the settings registry (invariant 40). Keys by panel group:
+Admins can change shared policies under **Settings → Administration → Server settings**.
+The [IM controls](../howto/workbench-im-slack.md) live in **IM**. Changes take
+effect on the next run, tick or connection.
+
+For API updates with `PUT /api/v1/settings/:key`, permissions and how to restore
+defaults, see the [settings API](protocol.md#settings--apiv1settings).
+The table groups keys by their entry in the settings registry (invariant 40).
 
 <!-- settings-table:begin — generated from internal/settings/registry.go by `make settings-doc` -->
 | Key | Group | Default | Meaning |
 |---|---|---|---|
 | `system_prompt` | prompt | — | Prepended to every agent unless it overrides it. Keep it tool-agnostic; machine-specific instructions go in a sandbox's Prompt. |
-| `trace_retention_days` | tracing | `30` | Trace events older than this are pruned daily; a session left with none loses its payloads too. 0 keeps everything. |
-| `trace_payload_retention_days` | tracing | — | Days after its newest span that a session's request, reply and tool payloads are kept; spans stay. 0 keeps them with the spans. |
+| `trace_retention_days` | tracing | `30` | Prune traces daily. Payloads expire with the session's last span. 0 keeps all. |
+| `trace_payload_retention_days` | tracing | — | Days to keep payloads after the last span. Blank or 0 keeps them as long as the spans. |
 | `trace_include_sensitive_data` | tracing | `true` | Record prompts, outputs and tool arguments in new runs' traces; off keeps timing and usage only. |
-| `trace_span_data_kb` | tracing | `1024` | Cap on one stored payload element (an item, tool arguments or result); past it that element becomes a marker. |
+| `trace_span_data_kb` | tracing | `1024` | Larger items, tool arguments or results are stored as markers. |
 | `log_sensitive_data` | logging | `false` | Include prompts, tool arguments and model output in SDK log records, shown at --log-level debug. |
 | `im_pause_proactive` | im | `false` | Skip scheduled runs and withhold unsent proactive messages. Incoming requests still work. |
 | `im_relay_limit` | im | `6` (max `100`) | Shared number of peer requests per thread since the last human mention. Set to 0 to disable relays. |
-| `approval_ttl_minutes` | limits | `1440` | How long a run may await tool approval before it expires, the wait noted in the transcript. 0 disables expiry. |
-| `max_tasks_per_session` | limits | `6` | Live background tasks one session may run at once — a guard against runaway fan-out, read at each spawn. |
-| `task_session_retention_days` | limits | — | Days a finished background task keeps its transcript and row; its result stays in the session it reported to. 0 keeps them. |
-| `max_terminals_per_sandbox` | limits | `4` (max `32`) | Concurrent interactive terminals allowed on one sandbox — a fat-finger guard, not a scheduler. |
-| `sandbox_idle_minutes` | limits | `30` | Stop a workspace's container after this many minutes with no run or terminal; the next run starts it again. 0 disables. |
+| `approval_ttl_minutes` | limits | `1440` | Tool approval waits appear in the transcript. 0 disables the timeout. |
+| `max_tasks_per_session` | limits | `6` | The session checks this limit on concurrent tasks at each launch. |
+| `task_session_retention_days` | limits | — | Delete finished tasks and transcripts after this period. Results stay. 0 keeps all. |
+| `max_terminals_per_sandbox` | limits | `4` (max `32`) | Maximum number of interactive terminals open at once in a sandbox. |
+| `sandbox_idle_minutes` | limits | `30` | Stop containers with no run or terminal until the next run. 0 disables idle stop. |
 | `s3_endpoint` | storage | — | S3-compatible API endpoint image attachments are uploaded to. Save probes the bucket first; Clear turns image input off. |
 | `s3_region` | storage | `auto` | Signing region. R2 and MinIO accept "auto"; AWS needs the bucket's real region. |
 | `s3_bucket` | storage | — | Bucket the images live in. It must allow PUBLIC READS — providers fetch them anonymously, as can anyone with a link. |

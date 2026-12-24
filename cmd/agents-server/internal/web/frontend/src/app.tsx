@@ -56,7 +56,7 @@ const SETTINGS_TABS: DialogTab[] = [
   { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel'), group: 'resources' },
   { key: 'memory',     label: 'Memory',      icon: DatabaseIcon,    load: () => import('@/features/memory/MemoryPanel'), scoped: true, group: 'resources' },
   { key: 'guardrails', label: 'Guardrails',  icon: ShieldCheckIcon, load: () => import('@/features/guardrails/GuardrailPanel'), group: 'resources' },
-  { key: 'general',    label: 'Site settings', icon: GearIcon,      load: () => import('@/features/settings/SettingsPanel'), group: 'site' },
+  { key: 'general',    label: 'Server settings', icon: GearIcon,    load: () => import('@/features/settings/SettingsPanel'), group: 'server' },
 ];
 
 // Administration: people, then what members own, then the record of it all.
@@ -213,7 +213,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const confirm = useConfirm();
   // IM or Workflows, when open (null = a conversation).
   const [hubTab, setHubTab] = useState<Hub | null>(() => readHash().hub);
-  const [settingsOpen, setSettingsOpen] = useState(() => readHash().settings != null);
+  // Opening from a control and restoring a URL can both land on Preferences.
+  const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | null>(() => readHash().settings != null ? 'url' : null);
+  const settingsOpen = settingsOrigin !== null;
   const [settingsTab, setSettingsTab] = useState<string | undefined>(() => readHash().settings || undefined);
   const { registry: hubEdits, navigate } = useHubNavigation(hubTab, settingsOpen ? (settingsTab ?? '') : null);
   const settingsOpenRef = useRef(settingsOpen);
@@ -287,7 +289,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   }, [activeSession, activePanel, hubTab, settingsOpen, settingsTab]);
 
   const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
+    setSettingsOrigin(null);
     setSettingsTab(undefined);
     settingsOpenRef.current = false;
     refetchAfterSettings();
@@ -309,7 +311,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     const apply = ({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
       if (settings != null) {
         setSettingsTab(settings || undefined);
-        setSettingsOpen(true);
+        setSettingsOrigin('url');
       } else {
         // Both events fire for one navigation: the ref makes the second a no-op.
         if (settingsOpenRef.current) {
@@ -317,7 +319,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
           setSettingsTab(undefined);
           refetchAfterSettings();
         }
-        setSettingsOpen(false);
+        setSettingsOrigin(null);
         settingsPushedRef.current = false;
       }
       setHubTab(hub);
@@ -852,7 +854,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // narrow is read through a ref so the callback keeps its identity.
   const handleOpenSettings = useCallback((tab?: string) => {
     setSettingsTab(typeof tab === 'string' ? tab : undefined);
-    setSettingsOpen(true);
+    setSettingsOrigin('control');
     if (narrowRef.current) setSidebarOpen(false);
   }, []);
 
@@ -1003,7 +1005,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
             conversations. */}
         {settingsOpen && (
           <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={!isAdmin} initialTab={settingsTab}
-            onTabChange={setSettingsTab} onClose={closeSettings} />
+            focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} onClose={closeSettings} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at
             the moment a send fails. */}

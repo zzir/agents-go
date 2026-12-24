@@ -8,18 +8,21 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from './SettingsPanel';
 
+const confirm = vi.hoisted(() => vi.fn(async (_options: unknown) => true));
 vi.mock('@primer/react', async () => {
-  const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  const Box = ({ children, className }: ComponentProps<'div'>) => <div className={className}>{children}</div>;
   return {
     ...(await import('@/components/splitButtonTestStub')).splitButtonStub,
-    PageHeader: Object.assign(Box, { TitleArea: Box, Title: Box, Description: Box }),
+    PageHeader: Object.assign(Box, { TitleArea: Box, Title: 'h2', Description: Box }),
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
+    Heading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
     Stack: Box, Flash: Box, Label: Box,
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
-    TextInput: ({ type, value, onChange }: ComponentProps<'input'>) => <input type={type} value={value} onChange={onChange} />,
-    ToggleSwitch: ({ onClick, checked }: ComponentProps<'button'> & { checked: boolean }) =>
-      <button role="switch" aria-checked={checked} onClick={onClick} />,
-    useConfirm: () => async () => true,
+    TextInput: ({ type, value, onChange, block }: ComponentProps<'input'> & { block?: boolean }) =>
+      <input type={type} value={value} onChange={onChange} data-block={block} />,
+    ToggleSwitch: ({ onClick, checked, disabled }: ComponentProps<'button'> & { checked: boolean }) =>
+      <button role="switch" aria-checked={checked} disabled={disabled} onClick={onClick} />,
+    useConfirm: () => confirm,
   };
 });
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -47,6 +50,7 @@ const registry = {
 };
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  confirm.mockReset();
   invalidate(/.*/);
   vi.spyOn(api.settings, 'defs').mockResolvedValue(defs);
   vi.spyOn(api.settings, 'list').mockResolvedValue([]);
@@ -68,7 +72,26 @@ const mount = (member: boolean) => act(async () => {
 const sections = () => [...host.querySelectorAll('details')];
 const click = (element: HTMLElement) => act(async () => element.click());
 
-describe('Site settings', () => {
+describe('Server settings', () => {
+  it.each([false, true])('uses the same Server settings title for admins and members (member %s)', async member => {
+    await mount(member);
+    expect(host.querySelector('h2')?.textContent).toBe('Server settings');
+  });
+
+  it('uses block inputs throughout storage and keeps limits numeric and instructions multiline', async () => {
+    vi.mocked(api.settings.defs).mockResolvedValue([
+      ...defs,
+      { group: 'storage', key: 's3_endpoint', kind: 'string', label: 'Endpoint' },
+      { group: 'storage', key: 's3_public_base_url', kind: 'string', label: 'Public base URL' },
+    ]);
+    await mount(false);
+    const [instructions, privacy, limits, storage] = sections();
+    expect(instructions.querySelector('textarea')).not.toBeNull();
+    expect(privacy.querySelectorAll('input[type="number"]')).toHaveLength(2);
+    expect(limits.querySelectorAll('input[type="number"]')).toHaveLength(3);
+    expect(storage.querySelectorAll('input[data-block="true"]')).toHaveLength(4);
+  });
+
   it('shows members the policies in force and the upload capability without storage keys or disabled forms', async () => {
     vi.mocked(api.settings.list).mockResolvedValue([
       { key: 'system_prompt', value: 'Shared prompt text' },
@@ -88,7 +111,35 @@ describe('Site settings', () => {
     expect(host.textContent).not.toMatch(/S3|private-bucket|Slack relay|Appearance/);
     expect(host.querySelector('button, input, textarea, fieldset')).toBeNull();
     expect(host.textContent).toContain('unsealed');
-    expect(host.textContent).toContain('Timezone UTC');
+    const info = host.querySelector('dl.server-info')!;
+    expect([...info.querySelectorAll('dt')].map(el => el.textContent)).toEqual(['Version', 'Timezone', 'Credentials at rest']);
+    expect([...info.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['v1', 'UTC', 'Unsealed']);
+  });
+
+  it('keeps a distinct Save action in the numeric row and applies switches immediately', async () => {
+    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    await mount(false);
+    const privacy = sections()[1];
+    await click(privacy.querySelector('summary')!);
+    const row = privacy.querySelector('.server-fields .server-setting-number')!;
+    const input = row.querySelector('input')!;
+    expect(row.querySelector('button')).toBeNull();
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '21');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(registry.any()).toBe(true);
+    await click(privacy.querySelector('[role=switch]')!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith('trace_include_sensitive_data', 'false');
+    expect(input.value).toBe('21');
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'trace_retention_days', value: '21' }]);
+    await click(row.querySelector('[aria-label="Save Retention"]')!);
+    expect(save).toHaveBeenLastCalledWith('trace_retention_days', '21');
+    expect(row.querySelector('button')).toBeNull();
+    expect(registry.any()).toBe(false);
+    expect(privacy.querySelector('summary')!.textContent).toContain('21 days');
   });
 
   it('keeps unrecognized keys visible but restricts deletion to admins', async () => {
@@ -96,6 +147,7 @@ describe('Site settings', () => {
     const remove = vi.spyOn(api.settings, 'delete').mockResolvedValue({});
     await mount(true);
     expect(host.textContent).toContain('old_key');
+    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['Server information', 'Unrecognized']);
     const deleteButton = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Delete');
     expect(deleteButton()).toBeUndefined();
     await mount(false);

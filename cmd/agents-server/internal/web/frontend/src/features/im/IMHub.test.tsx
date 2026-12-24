@@ -244,7 +244,7 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Scheduled approvals');
   });
 
-  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from Site settings', async () => {
+  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from Server settings', async () => {
     expect(host.textContent).toContain('Slack relay limit');
     expect(host.textContent).not.toContain('Ordinary setting');
     const relay = host.querySelector<HTMLInputElement>('input[type=number]')!;
@@ -474,7 +474,7 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('paused site-wide');
   });
 
-  it('exposes a failed pause status refresh even while site settings are collapsed', async () => {
+  it('exposes a failed pause status refresh even while IM settings are collapsed', async () => {
     settingsFailed = true;
     await click('Refresh');
     expect(host.querySelector('.hub-view:not([hidden])')!.textContent).toContain('Could not load site-wide pause status');

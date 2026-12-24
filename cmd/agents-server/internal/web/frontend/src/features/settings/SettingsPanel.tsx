@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
-import { ActionList, Button, TextInput, Textarea, FormControl, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
+import { ActionList, Button, TextInput, Textarea, FormControl, Heading, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
+import { ResourceRow } from '@/components/ResourceRow';
 import { SecretInput } from '@/components/SecretInput';
 import { SplitButton } from '@/components/SplitButton';
 import { ToggleRow } from '@/components/ToggleRow';
@@ -14,7 +15,7 @@ import { useApi } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
 import { UNSEALED_TEXT, useServerInfo } from '@/features/settings/serverInfo';
 import './settings.css';
-import './site-settings.css';
+import './server-settings.css';
 
 // A stored row. `unknown` marks a key the server's registry no longer defines
 // — listed so it can be deleted, since nothing else would ever show it.
@@ -92,11 +93,11 @@ const ZERO_LABELS: Record<string, string> = {
 
 function PolicyList({ defs, values }: { defs: SettingDef[]; values: Record<string, string> }) {
   return (
-    <dl className="site-policies">
+    <dl className="server-policies">
       {defs.map(def => {
         const value = values[def.key];
         return (
-          <div key={def.key} className={def.kind === 'text' ? 'site-policy-text' : undefined}>
+          <div key={def.key} className={def.kind === 'text' ? 'server-policy-text' : undefined}>
             <dt>{def.label}</dt>
             <dd>{value === '0' ? ZERO_LABELS[def.key] ?? value : value || 'Not set'}</dd>
           </div>
@@ -155,23 +156,19 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
 
   const errors = <>
     {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
-    {settingsError && <LoadError what="settings" error={settingsError} onRetry={reload} />}
+    {settingsError && <LoadError what={imOnly ? 'IM settings' : 'server settings'} error={settingsError} onRetry={reload} />}
   </>;
-  const rows = (definitions: SettingDef[]) => (
-    <Stack gap={imOnly ? 'spacious' : 'normal'}>
-      {definitions.map(def => (
-        <SettingRow key={def.key} def={def} value={getValue(def.key)}
-          saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
-      ))}
-    </Stack>
-  );
+  const rows = (definitions: SettingDef[]) => definitions.map(def => (
+    <SettingRow key={def.key} def={def} value={getValue(def.key)}
+      saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
+  ));
   if (imOnly) {
     const im = (defs || []).filter(d => d.group === 'im' && (d.key === 'im_pause_proactive') === (imOnly === 'scheduled'));
     return (
       <Stack gap="spacious">
         {errors}
-        <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form settings-form">
-          <div className="form-group">{rows(im)}</div>
+        <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form im-settings-form">
+          <div className="form-group"><Stack gap="spacious">{rows(im)}</Stack></div>
         </fieldset>
       </Stack>
     );
@@ -191,14 +188,14 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
     <Stack gap="normal" className="settings-form">
       <PageHeader>
         <PageHeader.TitleArea>
-          <PageHeader.Title>Site settings</PageHeader.Title>
+          <PageHeader.Title>Server settings</PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Description>
           {readOnly ? 'Admins manage these policies for everyone on this server.' : 'Changes apply to everyone on this server.'}
         </PageHeader.Description>
       </PageHeader>
       {errors}
-      {settings && <div className="settings-groups">
+      {settings && <div className="Box settings-groups">
         {[...groups].map(([name, fields]) => {
           if (name === 'storage') {
             return <StorageGroup key={name} defs={fields} getValue={getValue} onSaved={reload} disabled={!!settingsError} />;
@@ -207,7 +204,7 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
           return (
             <SettingsGroup key={name} title={GROUP_TITLES[name] || name} summary={groupSummary(name, values)}>
               {readOnly ? <PolicyList defs={fields} values={values} /> : (
-                <fieldset className="readonly-form" disabled={!!settingsError}>{rows(fields)}</fieldset>
+                <fieldset className="readonly-form server-fields" disabled={!!settingsError}>{rows(fields)}</fieldset>
               )}
             </SettingsGroup>
           );
@@ -246,12 +243,12 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
   // value is its dirty flag, not the edits since mount.
   return (
     <UnsavedForm dirty={changed}>
-      <FormControl>
+      <FormControl className={def.kind === 'int' ? 'server-setting server-setting-number' : 'server-setting'}>
         <FormControl.Label>{def.label}</FormControl.Label>
         {caption && <FormControl.Caption>{caption}</FormControl.Caption>}
         <SettingInput def={def} draft={draft} setDraft={setDraft} />
         {changed && (
-          <Button onClick={() => onSave(draft)} disabled={saving} variant="primary" size="small">
+          <Button onClick={() => onSave(draft)} aria-label={`Save ${def.label}`} disabled={saving} variant="primary" size="small">
             {saving ? 'Saving…' : 'Save'}
           </Button>
         )}
@@ -287,7 +284,7 @@ function SettingInput({ def, draft, setDraft }: { def: SettingDef; draft: string
           rows={4}
           placeholder={def.placeholder}
           block
-          className="textarea-grow"
+          className="textarea-grow textarea-rows-4"
           style={{ fontFamily: 'var(--fontStack-monospace)' }}
         />
       );
@@ -430,7 +427,7 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
   };
 
   return (
-    <UnsavedForm dirty={changed}>
+    <UnsavedForm className="server-storage" dirty={changed}>
     <Stack gap="normal">
       <div className="settings-card-note">Anyone with an image link can view it. Test checks bucket access. Save verifies the bucket and saves all attachment storage fields together.</div>
       {defs.map(def => def.kind === 'bool' ? (
@@ -460,30 +457,20 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
 // left by a removed feature): shown, so a value nobody can see can still be cleared.
 function UnknownSection({ rows, onDelete }: { rows: Setting[]; onDelete: ((key: string) => void) | null }) {
   return (
-    <div className="form-group">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h3">Unrecognized</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>Stored keys this server does not define. Nothing reads them.</PageHeader.Description>
-      </PageHeader>
-      <div className="Box">
+    <Stack gap="normal">
+      <Stack gap="condensed">
+        <Heading as="h3" variant="small">Unrecognized</Heading>
+        <div className="settings-card-note">Stored keys this server does not define. Nothing reads them.</div>
+      </Stack>
+      <ul className="Box resource-list" aria-label="Unrecognized settings">
         {rows.map(r => (
-          <div key={r.key} className="Box-row">
-            <div className="resource-row-main">
-              <div className="resource-row-head">
-                <span className="resource-row-title">{r.key}</span>
-                <Label variant="attention">unknown</Label>
-              </div>
-              <div className="resource-row-sub">{r.value}</div>
-            </div>
-            {onDelete && <div className="resource-row-actions">
-              <Button onClick={() => onDelete(r.key)} size="small" variant="danger">Delete</Button>
-            </div>}
-          </div>
+          <ResourceRow key={r.key} title={r.key} badges={<Label variant="attention">unknown</Label>}
+            sub={r.value} actions={onDelete && (
+              <Button onClick={() => onDelete(r.key)} size="small" variant="danger" aria-label={`Delete ${r.key}`}>Delete</Button>
+            )} />
         ))}
-      </div>
-    </div>
+      </ul>
+    </Stack>
   );
 }
 
@@ -494,14 +481,19 @@ function ServerSection() {
   if (!info) return null;
   const sealed = info.credentials_sealed;
   return (
-    <Stack gap="condensed">
+    <Stack gap="condensed" className="server-metadata">
+      <Heading as="h3" variant="small">Server information</Heading>
       {sealed === false && <Flash variant="warning">{UNSEALED_TEXT}</Flash>}
-      <div className="settings-card-note site-server">
-        <strong>Server</strong>
-        <span>Version {info.version}</span>
-        <span>Timezone {info.timezone || '—'}</span>
-        {sealed && <Label variant="success">Credentials encrypted at rest</Label>}
-      </div>
+      <dl className="Box server-info">
+        <div><dt>Version</dt><dd>{info.version}</dd></div>
+        <div><dt>Timezone</dt><dd>{info.timezone || '—'}</dd></div>
+        {sealed !== undefined && (
+          <div>
+            <dt>Credentials at rest</dt>
+            <dd><Label variant={sealed ? 'success' : 'attention'}>{sealed ? 'Encrypted' : 'Unsealed'}</Label></dd>
+          </div>
+        )}
+      </dl>
     </Stack>
   );
 }

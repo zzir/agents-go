@@ -61,6 +61,9 @@ describe('agent settings groups', () => {
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),
       item => item.textContent)).toEqual(['Tools & access', 'Advanced']);
     expect(host.querySelector('textarea')!.closest('details')).toBeNull();
+    const pairs = fields.querySelectorAll(':scope > .settings-field-pair');
+    expect(Array.from(pairs, row => Array.from(row.querySelectorAll('[name]'), field => field.getAttribute('name'))))
+      .toEqual([['provider_id', 'model'], ['reasoning_effort', 'service_tier']]);
     for (const name of ['reasoning_effort', 'service_tier']) {
       const field = fields.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
       expect(field.closest('details')).toBeNull();
@@ -281,16 +284,24 @@ describe('agent settings groups', () => {
   });
 
   it('keeps the shared agent read-only while letting a member inspect a group', () => {
-    draft.editing = { id: 'a', owner_id: 'admin', scope: 'global' };
+    draft.editing = {
+      id: 'a', name: 'Shared', owner_id: 'admin', scope: 'global',
+      instructions: 'Keep every line.\nIncluding this one.', context_window: 12000,
+      behavior: { subagents: false }, approval: { approve_tools: ['*'] },
+    };
     render();
-    const input = host.querySelector<HTMLInputElement>('[name=context_window]')!;
-    const group = input.closest('details')!;
-    // jsdom's .click() suppresses every fieldset descendant, even a summary.
-    for (const section of [input.closest<HTMLDetailsElement>('.settings-group')!, group]) {
+    expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);
+    expect(host.textContent).toContain('Always ask');
+    expect(host.querySelectorAll('details')).toHaveLength(2);
+    for (const section of host.querySelectorAll('details')) {
+      // jsdom's click() suppresses every fieldset descendant, even a summary.
       act(() => { section.querySelector('summary')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
       expect(section.open).toBe(true);
     }
-    expect(input.matches(':disabled')).toBe(true);
+    expect(host.textContent).toContain('Subagents & background tasksDisabled');
+    expect(host.textContent).toContain('Context window12000');
+    expect(host.querySelector('input, select, textarea, [role=switch]')).toBeNull();
+    expect(host.textContent).not.toContain('Manage providers');
     expect(host.querySelector('.agent-add-field')).toBeNull();
     expect(host.querySelector('.form-actions')).toBeNull();
   });

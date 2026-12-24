@@ -1,3 +1,7 @@
+.im-settings-form {
+  max-width: 768px;
+}
+
 .settings-card-note {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);
@@ -6,11 +10,6 @@
 /* A small action under a field, before its caption. */
 .form-field-action {
   margin-top: var(--base-size-8);
-}
-
-.browser-preferences {
-  border: var(--borderWidth-thin) solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
 }
 
 .browser-preferences > .toggle-row {

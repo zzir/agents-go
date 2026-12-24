@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, type ComponentProps, type ReactNode } from 'react';
+import { act, useEffect, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import. The Dialog stub exposes its
@@ -14,13 +14,25 @@ vi.mock('@primer/react', () => {
   NavList.Group = ({ title, children }: { title: string; children: ReactNode }) => <div>{title}{children}</div>;
   NavList.LeadingVisual = ({ children }: { children: ReactNode }) => <span>{children}</span>;
   NavList.Divider = () => <hr />;
-  const Dialog = ({ children, onClose }: { children: ReactNode; onClose: (g: string) => void }) => (
-    <div>
-      <button type="button" data-gesture="escape" onClick={() => onClose('escape')}>esc</button>
-      <button type="button" data-gesture="close-button" onClick={() => onClose('close-button')}>x</button>
-      {children}
-    </div>
-  );
+  const Dialog = ({ children, onClose, title, renderHeader, initialFocusRef, style }: {
+    children: ReactNode; onClose: (g: string) => void; title: string;
+    style?: ComponentProps<'div'>['style'];
+    renderHeader: (props: { dialogLabelId: string; title: string; onClose: (g: string) => void }) => ReactNode;
+    initialFocusRef: RefObject<HTMLElement | null>;
+  }) => {
+    useEffect(() => { initialFocusRef.current?.focus(); }, [initialFocusRef]);
+    return (
+      <div role="dialog" aria-labelledby="settings-title" style={style}>
+        {renderHeader({ dialogLabelId: 'settings-title', title, onClose })}
+        <button type="button" data-gesture="escape" onClick={() => onClose('escape')}>esc</button>
+        {children}
+      </div>
+    );
+  };
+  Dialog.Header = (props: ComponentProps<'div'>) => <div {...props} />;
+  Dialog.Title = (props: ComponentProps<'h1'>) => <h1 {...props} />;
+  Dialog.CloseButton = ({ onClose }: { onClose: () => void }) =>
+    <button type="button" data-gesture="close-button" onClick={onClose}>x</button>;
   Dialog.Body = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
     Dialog, NavList,
@@ -31,7 +43,7 @@ vi.mock('@primer/react', () => {
 });
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
-import { PanelDialog } from './PanelDialog';
+import { PanelDialog, type DialogTab } from './PanelDialog';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -48,25 +60,88 @@ const Icon = () => <svg />;
 const tabs = [{ key: 'a', label: 'A', icon: Icon as never, load: async () => ({ default: Panel }) }];
 
 describe('Settings navigation', () => {
+  function Preferences() { return <><h2>Preferences</h2><Panel /></>; }
+  function Skills() { return <><h2>Skills</h2><Panel /></>; }
   function Policy() { return <span>{useReadOnly() ? 'Member policy' : 'Edit policy'}</span>; }
   const entries = [
-    { ...tabs[0], key: 'account', label: 'Preferences' },
-    { ...tabs[0], key: 'skills', label: 'Skills', group: 'resources' as const },
-    { ...tabs[0], key: 'general', label: 'Site settings', group: 'site' as const, load: async () => ({ default: Policy }) },
+    { ...tabs[0], key: 'account', label: 'Preferences', load: async () => ({ default: Preferences }) },
+    { ...tabs[0], key: 'skills', label: 'Skills', group: 'resources' as const, load: async () => ({ default: Skills }) },
+    { ...tabs[0], key: 'general', label: 'Server settings', group: 'server' as const, load: async () => ({ default: Policy }) },
   ];
   const admin = [{ ...tabs[0], key: 'sessions', label: 'Sessions' }];
-  const mount = async (member: boolean, initialTab?: string) => {
+  const mount = async (member: boolean, initialTab?: string, focusPanelOnOpen = false, available: DialogTab[] = entries) => {
     const el = document.body.appendChild(document.createElement('div'));
     const root = createRoot(el);
     const onTabChange = vi.fn();
     const render = async (initialTab?: string) => act(async () => root.render(
-      <PanelDialog title="Settings" tabs={entries} adminTabs={member ? undefined : admin}
+      <PanelDialog title="Settings" tabs={available} adminTabs={member ? undefined : admin} focusPanelOnOpen={focusPanelOnOpen}
         readOnly={member} initialTab={initialTab} onTabChange={onTabChange} onClose={vi.fn()} />,
     ));
     await render(initialTab);
     const click = (selector: string) => act(async () => el.querySelector<HTMLElement>(selector)!.click());
     return { el, click, render, onTabChange, unmount: () => act(() => { root.unmount(); el.remove(); }) };
   };
+
+  it('caps the shared desktop dialog while leaving phone sizing to Primer', async () => {
+    const desktop = await mount(false, 'skills');
+    const dialog = desktop.el.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.style.width).toContain('1120px');
+    await desktop.render('general');
+    expect(desktop.el.querySelector('[role="dialog"]')).toBe(dialog);
+    desktop.unmount();
+
+    narrow = true;
+    const phone = await mount(false, 'skills');
+    expect(phone.el.querySelector<HTMLElement>('[role="dialog"]')!.style.width).toBe('');
+    phone.unmount();
+  });
+
+  it('focuses Settings when opened by a control, even with a preselected page', async () => {
+    const d = await mount(false, 'skills');
+    expect(document.activeElement).toBe(d.el.querySelector('h1[tabindex="-1"]'));
+    expect(d.el.querySelector('h2')?.textContent).toBe('Skills');
+    d.unmount();
+  });
+
+  it.each([false, true])('focuses the linked page heading once (narrow=%s)', async isNarrow => {
+    narrow = isNarrow;
+    const d = await mount(false, 'skills', true);
+    expect(document.activeElement).toBe(d.el.querySelector('h2[tabindex="-1"]'));
+    expect(document.activeElement?.textContent).toBe('Skills');
+    const close = d.el.querySelector<HTMLButtonElement>('[data-gesture="close-button"]')!;
+    close.focus();
+    await d.render('account');
+    expect(document.activeElement).toBe(close);
+    d.unmount();
+  });
+
+  it('focuses Preferences for a bare settings URL, or Settings for the phone directory', async () => {
+    const desktop = await mount(false, undefined, true);
+    expect(document.activeElement?.textContent).toBe('Preferences');
+    desktop.unmount();
+    narrow = true;
+    const phone = await mount(false, undefined, true);
+    expect(document.activeElement).toBe(phone.el.querySelector('h1'));
+    phone.unmount();
+  });
+
+  it.each([false, true])('waits for a delayed heading without stealing focus (moved=%s)', async moved => {
+    let finish!: () => void;
+    function DelayedPanel() {
+      const [ready, setReady] = useState(false);
+      useEffect(() => { finish = () => setReady(true); }, []);
+      return ready ? <Skills /> : <span>Loading</span>;
+    }
+    const delayed = { ...entries[1], load: async () => ({ default: DelayedPanel }) };
+    const d = await mount(false, 'skills', true, [delayed]);
+    expect(document.activeElement).toBe(d.el.querySelector('h1'));
+    const close = d.el.querySelector<HTMLButtonElement>('[data-gesture="close-button"]')!;
+    if (moved) close.focus();
+    await act(async () => { finish(); });
+    expect(d.el.querySelector('h2')?.textContent).toBe('Skills');
+    expect(document.activeElement).toBe(moved ? close : d.el.querySelector('h2'));
+    d.unmount();
+  });
 
   it('opens both desktop sections by default even when Preferences is selected', async () => {
     const d = await mount(false);
@@ -76,11 +151,12 @@ describe('Settings navigation', () => {
     d.unmount();
   });
 
-  it('keeps personal preferences editable and site policies read-only for members', async () => {
+  it('keeps personal preferences editable and server policies read-only for members', async () => {
     const d = await mount(true);
     expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Preferences');
     expect(d.el.textContent).not.toMatch(/Read-only|Administration|Sessions/);
     await d.click('a[href$="=general"]');
+    expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Server settings');
     expect(d.el.textContent).toContain('Member policy');
     expect(d.el.textContent).not.toContain('Read-only');
     expect(d.onTabChange).toHaveBeenCalledWith('general');
@@ -93,7 +169,7 @@ describe('Settings navigation', () => {
     first.value = 'Unsaved';
     expect(d.el.querySelector('[data-subnav] [aria-current]')?.textContent).toBe('Skills');
     await d.render('general');
-    expect(d.el.querySelector('[data-subnav] [aria-current]')?.textContent).toBe('Site settings');
+    expect(d.el.querySelector('[data-subnav] [aria-current]')?.textContent).toBe('Server settings');
     expect(d.el.textContent).toContain('Edit policy');
     expect(d.el.textContent).toContain('Sessions');
     await d.render('skills');

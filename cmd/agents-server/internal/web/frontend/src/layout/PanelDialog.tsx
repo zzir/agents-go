@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Button, Dialog, NavList, Flash } from '@primer/react';
-import { ChevronLeftIcon, LockIcon } from '@primer/octicons-react';
+import { ChevronLeftIcon } from '@primer/octicons-react';
 import type { Icon } from '@primer/octicons-react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ScopeFilterContext } from '@/components/ScopeFilter';
@@ -18,7 +18,7 @@ export interface DialogTab {
   label: string;
   icon: Icon;
   load: () => Promise<{ default: React.ComponentType }>;
-  group?: 'resources' | 'site';
+  group?: 'resources' | 'server';
   // Rows carry their own scope/owner, so a member writes there too — the
   // dialog's blanket read-only applies only to the other tabs.
   scoped?: boolean;
@@ -39,13 +39,14 @@ function TabLoadError() {
 
 // One settings hub (invariant 61), with a directory on narrow screens.
 // Wait for the role before showing a panel so an admin never sees a read-only flash.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTabChange, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, focusPanelOnOpen, onTabChange, onClose }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
   readOnly?: boolean | null;
   // Which tab opens selected; falls back to the first when unset or unknown.
   initialTab?: string;
+  focusPanelOnOpen?: boolean;
   // The tab a person selected, for the URL to carry.
   onTabChange?: (tab: string) => void;
   onClose: () => void;
@@ -59,6 +60,29 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
   const tab = all.some(t => t.key === selected) ? selected : tabs[0].key;
   const nav = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  // Prime the focus trap with the real dialog title before the lazy panel loads.
+  const dialogTitle = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const openingTab = useRef(focusPanelOnOpen && !showDirectory ? tab : null);
+  useEffect(() => {
+    const container = content.current;
+    if (!container || openingTab.current !== tab || showDirectory) {
+      openingTab.current = null;
+      return;
+    }
+    // Panels load on demand. Some, like Memory, also fetch data before rendering a title.
+    const observer = new MutationObserver(() => {
+      const heading = container.querySelector<HTMLHeadingElement>('.settings-panel:not([hidden]) h2');
+      if (!heading) return;
+      observer.disconnect();
+      openingTab.current = null;
+      if (document.activeElement !== dialogTitle.current) return;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [tab, showDirectory]);
   // A later deep link to another tab selects it while the dialog stays open.
   useEffect(() => {
     if (known) { setSelected(initialTab); setDirectory(false); }
@@ -109,7 +133,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
     </NavList.Item>
   );
   const resources = tabs.filter(t => t.group === 'resources');
-  const site = tabs.filter(t => t.group === 'site');
+  const server = tabs.filter(t => t.group === 'server');
   const group = (label: string, entries: DialogTab[]) => narrow ? (
     <NavList.Group title={label}>{entries.map(item)}</NavList.Group>
   ) : (
@@ -121,14 +145,24 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
 
   return (
     <Dialog
+      className="settings-dialog"
+      initialFocusRef={dialogTitle}
       title={title}
       onClose={() => void close()}
       height="auto"
       position={{ narrow: 'fullscreen', regular: 'center' }}
-      // Both sides scale with the viewport and cap, so the dialog stays a
-      // landscape box on a large screen; the width cap is the nav plus 1100px
-      // content plus margins.
-      style={narrow ? undefined : { width: 'min(96dvw, clamp(960px, 80dvw, 1360px))', height: 'min(85dvh, 1000px)' }}
+      style={narrow ? undefined : { width: 'min(96dvw, clamp(960px, 80dvw, 1120px))', height: 'min(85dvh, 1000px)' }}
+      renderHeader={({ dialogLabelId, onClose }) => (
+        <Dialog.Header className="settings-header" onKeyDown={event => {
+          // Escape on a header action should close Settings even with its tooltip visible.
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          onClose('escape');
+        }}>
+          <Dialog.Title id={dialogLabelId} ref={dialogTitle} tabIndex={-1}>{title}</Dialog.Title>
+          <Dialog.CloseButton onClose={() => onClose('close-button')} />
+        </Dialog.Header>
+      )}
       renderBody={({ children }) => (
         <Dialog.Body className="settings-body" style={{ padding: 0 }}>
           {children}
@@ -138,10 +172,8 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
       <div className="settings-layout">
         <NavList ref={nav} className="settings-nav" aria-label={`${title} sections`} hidden={narrow && !showDirectory}>
           {tabs.filter(t => !t.group).map(item)}
-          {!narrow && resources.length > 0 && <NavList.Divider />}
           {resources.length > 0 && group('Resources', resources)}
-          {!narrow && resources.length > 0 && <NavList.Divider />}
-          {adminTabs?.length ? group('Administration', [...site, ...adminTabs]) : site.map(item)}
+          {adminTabs?.length ? group('Administration', [...server, ...adminTabs]) : server.map(item)}
         </NavList>
         {narrow && !showDirectory && (
           <div className="settings-back">
@@ -152,7 +184,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
           </div>
         )}
         <UnsavedContext value={unsaved}>
-          <div className="settings-content" hidden={showDirectory}>
+          <div ref={content} className="settings-content" hidden={showDirectory}>
             <AgentSetup>
               {readOnly !== null && all.map(t => {
                 const Comp = loaded[t.key];
@@ -160,14 +192,6 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, initialTab, onTa
                 const shared = !!readOnly && t.key !== 'account' && !t.scoped;
                 return (
                   <div key={t.key} className="settings-panel" hidden={t.key !== tab}>
-                    {shared && t.group !== 'site' && (
-                      <Flash variant="default" className="settings-readonly-note">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <LockIcon size={16} />
-                          Read-only. Shared configuration is managed by admins; you can use all of it in your own sessions.
-                        </span>
-                      </Flash>
-                    )}
                     <ReadOnlyContext value={shared}>
                       <ErrorBoundary resetKey={t.key}>{t.scoped ? <ScopedTab><Comp /></ScopedTab> : <Comp />}</ErrorBoundary>
                     </ReadOnlyContext>

@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react';
-import { Button, TextInput, Textarea, Label, Link, Select, Stack } from '@primer/react';
-import { LockIcon } from '@primer/octicons-react';
+import { ActionList, Button, TextInput, Textarea, Label, Select, Stack } from '@primer/react';
+import { AlertIcon, LockIcon } from '@primer/octicons-react';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { SecretInput } from '@/components/SecretInput';
+import { DetailList } from '@/components/DetailList';
+import { SECRET_MASK } from '@/lib/binding';
 import { ToggleRow } from '@/components/ToggleRow';
 import { FormActions } from '@/components/FormActions';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { useReadOnly } from '@/lib/access';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
+import { listEmpty } from '@/features/settings/listEmpty';
+import { searchRows } from '@/lib/listFilter';
 import { BADGE } from '@/lib/badges';
 import { useApi, useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
@@ -208,6 +212,44 @@ export function pack(form: FormState): PackedForm {
   return { name: form.name, type: 'docker', config, prompt: form.prompt };
 }
 
+function SandboxDetails({ sandbox }: { sandbox: SandboxRow }) {
+  const f = flatten(sandbox);
+  const docker = f.type === 'docker';
+  const ssh = docker && f.host.startsWith('ssh://');
+  return <DetailList values={{
+    Name: f.name,
+    Type: docker ? 'Docker' : 'E2B',
+    ...(docker ? {
+      Image: f.image,
+      Host: f.host || 'Local',
+      Runtime: f.runtime || 'Daemon default',
+      Network: f.network || 'None',
+      'Memory (MB)': f.memory_mb,
+      CPUs: f.cpus,
+    } : {
+      Template: f.template_id,
+      'API URL': f.api_url || 'https://api.e2b.app',
+      'Sandbox domain': f.domain || 'e2b.app',
+      'API key': f.api_key ? SECRET_MASK : null,
+      'Header names': Object.keys((sandbox.config as E2BShape)?.headers ?? {}).join(', '),
+      'Daemon credential': f.data_plane_auth || 'Automatic',
+      'Lease (seconds)': f.timeout_seconds,
+      'On expiry': f.auto_pause ? 'Pause' : 'Delete',
+      'Outbound internet': f.allow_internet,
+    }),
+    ...(ssh && {
+      'SSH private key file': f.ssh_key_file,
+      'SSH password': f.ssh_password ? SECRET_MASK : null,
+      'SSH agent': f.ssh_use_agent,
+      'SSH known hosts file': f.ssh_known_hosts,
+      'Host key verification': f.ssh_insecure_host_key ? <span className="sandbox-warning">Disabled</span> : 'Enabled',
+    }),
+    User: f.user || (docker ? 'root' : 'user'),
+    'Max read_file bytes': f.max_read_file_bytes,
+    Prompt: f.prompt,
+  }} />;
+}
+
 function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving }: {
   // initial edits that row; seed prefills a NEW one from a copy.
   initial?: SandboxRow;
@@ -263,7 +305,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
   return (
     <>
       <div className="settings-editor-fields sandbox-fields" ref={fieldsRef}>
-        <div className="sandbox-pair">
+        <div className="settings-field-pair">
           {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Python workspace" />)}
           {fc('Type', (
             <Select block value={form.type} disabled={frozen} onChange={e => set('type', e.target.value as SandboxType)}>
@@ -326,7 +368,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
               form.runtime || 'Default runtime', form.user || 'root', form.network || 'No network',
             ].join(' · ')}>
               <Stack gap="normal">
-                <div className="sandbox-pair">
+                <div className="settings-field-pair">
                   {fc('Runtime',
                     <TextInput block value={form.runtime} onChange={e => set('runtime', e.target.value)} placeholder="Daemon default" />,
                     'Use runsc for gVisor if installed.',
@@ -347,7 +389,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
               form.max_read_file_bytes ? `${form.max_read_file_bytes} bytes per read` : '8 MiB per read',
             ].join(' · ')}>
               <Stack gap="normal">
-                <div className="sandbox-pair">
+                <div className="settings-field-pair sandbox-resource-limits">
                   {fc('Memory limit (MB)',
                     <TextInput name="memory_mb" block inputMode="numeric" value={form.memory_mb} onChange={e => set('memory_mb', e.target.value)} placeholder="4096" />,
                     'Defaults to 4 GiB per container.',
@@ -365,7 +407,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
               form.api_url || form.domain ? 'Custom endpoint' : 'api.e2b.app', form.headers.trim() && 'Custom headers',
             ].filter(Boolean).join(' · ')}>
               <Stack gap="normal">
-                <div className="sandbox-pair">
+                <div className="settings-field-pair">
                   {fc('API URL',
                     <TextInput block value={form.api_url} disabled={frozen} onChange={e => set('api_url', e.target.value)} placeholder="https://api.e2b.app" />,
                     'Leave blank for the E2B API.',
@@ -394,7 +436,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
               form.auto_pause ? 'Pause on expiry' : 'Delete on expiry', form.allow_internet ? 'Internet enabled' : 'No internet',
             ].join(' · ')}>
               <Stack gap="normal">
-                <div className="sandbox-pair">
+                <div className="settings-field-pair">
                   {fc('User',
                     <TextInput block value={form.user} onChange={e => set('user', e.target.value)} placeholder="user" />,
                     'Use an account in the template.',
@@ -426,29 +468,38 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
   );
 }
 
-// Keep the image or template visible first on narrow screens.
-function summary(s: SandboxRow): string {
-  if (s.type === 'e2b') {
-    const c = (s.config || {}) as E2BShape;
-    const parts = [c.template_id || '(no template ID)', c.api_url || 'api.e2b.app'];
-    parts.push(c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry');
-    parts.push(c.allow_internet ? 'Internet enabled' : 'No internet');
-    return parts.join(' · ');
-  }
-  const c = (s.config || {}) as DockerShape;
-  const parts: string[] = [];
-  if (c.ssh_insecure_host_key) parts.push('Host key verification off');
-  if (c.image) parts.push(c.image);
-  if (c.host) parts.push(c.host.replace(/^ssh:\/\//, ''));
-  if (c.runtime) parts.push(c.runtime);
-  parts.push(c.network ? `Network ${c.network}` : 'No network');
-  return parts.join(' · ');
+function sandboxSearchText(s: SandboxRow) {
+  const c = s.config || {};
+  return (s.type === 'e2b'
+    ? [s.name, 'E2B', c.template_id, c.api_url || 'api.e2b.app']
+    : [s.name, c.host ? 'Remote Docker' : 'Local Docker', c.image, c.host, c.runtime, c.network]
+  ).join(' ');
 }
 
-// badge names the kind at a glance: which service, or which daemon.
-function badge(s: SandboxRow): string {
-  if (s.type === 'e2b') return 'E2B';
-  return (s.config as DockerShape)?.host ? 'Remote Docker' : 'Local Docker';
+function sandboxDetails(s: SandboxRow) {
+  if (s.type === 'e2b') {
+    const c = (s.config || {}) as E2BShape;
+    return {
+      badges: <Label variant={BADGE.type}>E2B</Label>,
+      meta: <>
+        <div className="sandbox-source">Template <code>{c.template_id || '(no template ID)'}</code></div>
+        <div>{c.api_url || 'api.e2b.app'}</div>
+        <div>{c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry'}</div>
+        <div>{c.allow_internet ? 'Internet enabled' : 'No internet'}</div>
+      </>,
+    };
+  }
+  const c = (s.config || {}) as DockerShape;
+  return {
+    badges: <Label variant={BADGE.type}>{c.host ? 'Remote Docker' : 'Local Docker'}</Label>,
+    meta: <>
+      {c.image && <div className="sandbox-source">Image <code>{c.image}</code></div>}
+      {c.host && <div>{c.host.replace(/^ssh:\/\//, '')}</div>}
+      {c.runtime && <div>Runtime {c.runtime}</div>}
+      <div>{c.network ? `Network ${c.network}` : 'No network'}</div>
+      {c.ssh_insecure_host_key && <div className="sandbox-warning"><AlertIcon />Host key verification disabled</div>}
+    </>,
+  };
 }
 
 // copyOf is Duplicate's seed: everything but the identity and the credential.
@@ -466,8 +517,10 @@ export function SandboxPanel() {
   const readOnly = useReadOnly();
   const { items, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<SandboxRow, PackedForm>(api.sandboxes, 'sandboxes');
+  const [query, setQuery] = useState('');
+  const rows = searchRows(items, query, sandboxSearchText);
   const [seed, setSeed] = useState<SandboxRow | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testing, setTesting] = useState<Set<string>>(new Set());
   // Every owner's workspaces, to know which sandboxes have workspaces on them
   // (the admin's listing; a member's form is disabled as a whole anyway).
   const { data: workspaces } = useApi<{ sandbox_id?: string }[]>(
@@ -475,7 +528,8 @@ export function SandboxPanel() {
   const inUse = (id: string) => workspaces ? workspaces.some(p => p.sandbox_id === id) : undefined;
 
   const handleTest = async (s: SandboxRow) => {
-    setTestingId(s.id);
+    if (testing.has(s.id)) return;
+    setTesting(prev => new Set(prev).add(s.id));
     try {
       const res = await api.sandboxes.test(s.id) as TestResult;
       if (res.ok) {
@@ -486,42 +540,39 @@ export function SandboxPanel() {
     } catch (e) {
       toast.error((e as Error).message || 'Test failed');
     } finally {
-      setTestingId(null);
+      setTesting(prev => { const next = new Set(prev); next.delete(s.id); return next; });
     }
   };
 
   const close = () => { setSeed(null); cancel(); };
   const open = (row: SandboxRow) => { setSeed(null); startEdit(row); };
-  const form = adding ? <SandboxForm saving={saving} seed={seed ?? undefined} onSave={save} onCancel={close} />
+  const form = readOnly && editing ? <SandboxDetails sandbox={editing} />
+    : adding ? <SandboxForm saving={saving} seed={seed ?? undefined} onSave={save} onCancel={close} />
     : editing ? <SandboxForm saving={saving} initial={editing} inUse={inUse(editing.id)} onSave={save} onCancel={close} onDelete={async () => { if (await remove(editing.id, editing.name)) close(); }} />
     : null;
 
   const title = adding ? 'New sandbox' : !editing ? 'Sandboxes' : readOnly ? 'Sandbox details' : 'Edit sandbox';
   return (
-    <CrudPanel title={title} onAdd={() => { setSeed(null); startAdd(); }} onCancel={close} form={form} loading={loading} error={error} onRetry={reload} isEmpty={items.length === 0}
-      empty="No sandboxes yet." emptyHint="A sandbox is where a workspace's files live and its commands run.">
-      {items.map(s => (
-        <ResourceRow key={s.id}
-          title={<Link as="button" type="button" className="sandbox-name" onClick={() => open(s)}>{s.name}</Link>}
-          badges={<Label variant={BADGE.type}>{badge(s)}</Label>}
-          sub={summary(s)}
-          actions={<>
-            {!readOnly && (
-              <Button onClick={() => handleTest(s)} size="small" aria-label={`Test ${s.name}`} disabled={testingId === s.id}>
-                {testingId === s.id ? 'Testing…' : 'Test'}
-              </Button>
-            )}
-            <RowActionsMenu
-              name={s.name}
-              onEdit={() => open(s)}
-              // Another image on the same machine, without retyping how to
-              // reach it — a workspace moves freely between two sandboxes at
-              // one address.
-              onDuplicate={readOnly ? undefined : () => { setSeed(copyOf(s)); startAdd(); }}
-            />
-          </>}
-        />
-      ))}
+    <CrudPanel title={title} onAdd={() => { setSeed(null); startAdd(); }} onCancel={close} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
+      search={{ value: query, onChange: setQuery, placeholder: 'Search sandboxes' }}
+      {...listEmpty({ noun: 'sandboxes', addLabel: 'New sandbox', total: items.length, query, mine: false, addHint: readOnly ? '' : undefined,
+        hint: "A sandbox is where a workspace's files live and its commands run." })}>
+      {rows.map(s => {
+        const busy = testing.has(s.id);
+        return (
+          <ResourceRow key={s.id} title={s.name} onOpen={() => open(s)}
+            {...sandboxDetails(s)}
+            actions={<>
+              {!readOnly && <span role="status" className={busy ? 'sandbox-testing' : 'sr-only'}>
+                {busy && <>Testing<span className="sr-only"> {s.name}</span>…</>}
+              </span>}
+              <RowActionsMenu name={s.name} onEdit={() => open(s)}
+                firstAction={!readOnly && <ActionList.Item disabled={busy} onSelect={() => void handleTest(s)}>Test sandbox</ActionList.Item>}
+                onDuplicate={readOnly ? undefined : () => { setSeed(copyOf(s)); startAdd(); }} />
+            </>}
+          />
+        );
+      })}
     </CrudPanel>
   );
 }

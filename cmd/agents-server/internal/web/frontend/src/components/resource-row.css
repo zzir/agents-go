@@ -1,0 +1,220 @@
+.resource-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+.resource-list .resource-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  overflow-wrap: anywhere;
+}
+
+/* Only skill rows have a click target spanning the entire row. */
+.resource-list.Box > .resource-row:hover {
+  background: transparent;
+}
+
+.resource-list .resource-row-head {
+  row-gap: var(--base-size-4);
+}
+
+.resource-list .resource-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  font-size: var(--base-text-size-sm);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: var(--base-size-20);
+  overflow-wrap: anywhere;
+}
+
+.resource-list .resource-row-title button {
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.resource-list .resource-row-title button:is(:hover, :focus-visible) {
+  color: var(--fgColor-accent);
+  text-decoration: underline;
+}
+
+.resource-row-title .form-status-dot {
+  align-self: start;
+  margin-top: var(--base-size-6);
+}
+
+.resource-row .resource-row-actions {
+  gap: var(--base-size-8);
+}
+
+.resource-list .resource-row-main > .resource-row-sub {
+  margin-top: var(--base-size-2);
+  line-height: 1.5;
+  white-space: normal;
+  overflow: visible;
+}
+
+.resource-row .resource-row-meta:empty {
+  display: none;
+}
+
+.resource-row .resource-row-meta {
+  flex-wrap: wrap;
+  gap: var(--base-size-2) var(--base-size-16);
+  /* Hide a separator that wraps to the start of a line, keeping focus rings visible. */
+  overflow: clip;
+  overflow-clip-margin: var(--base-size-4);
+}
+
+.resource-row .resource-row-meta > * {
+  min-width: 0;
+  position: relative;
+}
+
+.resource-row .resource-row-meta > * + *::before {
+  content: '·';
+  color: var(--fgColor-muted);
+  position: absolute;
+  margin-inline-start: calc(var(--base-size-20) / -2);
+}
+
+.resource-row .resource-row-meta svg {
+  vertical-align: text-bottom;
+  margin-inline-end: var(--base-size-4);
+}
+
+/* Long model IDs and unbroken names must fit the assigned Primer grid track. */
+.resource-table :is(th, td) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resource-table td {
+  font-size: var(--base-text-size-sm);
+  line-height: var(--base-size-20);
+}
+
+.resource-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-12);
+  min-width: 0;
+  flex: 1;
+}
+
+.resource-compact {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resource-compact .Box-row {
+  padding: var(--base-size-12);
+  gap: var(--base-size-12);
+}
+
+.resource-compact .resource-row-head { flex-wrap: nowrap; }
+.resource-compact .resource-row-title { min-width: 0; }
+
+.resource-summary {
+  display: flex;
+  margin-top: var(--base-size-2);
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  line-height: 1.5;
+}
+
+.resource-summary span,
+.resource-compact .resource-row-title button {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.resource-summary span:last-child {
+  white-space: pre;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
+.resource-description {
+  width: 100%;
+  min-width: 0;
+}
+
+.resource-description summary {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-12);
+  cursor: pointer;
+  list-style: none;
+}
+
+.resource-description summary::-webkit-details-marker { display: none; }
+.resource-description summary > svg {
+  color: var(--fgColor-muted);
+  margin-inline: var(--base-size-6);
+}
+.resource-description[open] summary > svg { transform: rotate(180deg); }
+.resource-description[open] .resource-summary span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.resource-description > div {
+  margin-top: var(--base-size-8);
+  overflow-wrap: anywhere;
+  font-size: var(--base-text-size-sm);
+}
+
+@container (width >= 640px) {
+  .resource-list .resource-row:has(> .resource-row-connection) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+@container (width < 640px) {
+  .resource-list .resource-row {
+    padding-inline: var(--base-size-12);
+    column-gap: var(--base-size-8);
+  }
+
+  .resource-row .resource-row-main {
+    display: contents;
+  }
+
+  .resource-row .resource-row-actions {
+    grid-area: 1 / 2;
+    align-self: start;
+    justify-self: end;
+  }
+
+  .resource-row .resource-row-sub,
+  .resource-row .resource-row-meta {
+    grid-column: 1 / -1;
+  }
+
+  .resource-row .resource-row-connection {
+    grid-column: 1 / -1;
+    margin-top: var(--base-size-8);
+  }
+}
+
+/* Keep the menu and switch in the first line, even when a server needs attention. */
+@container (320px <= width < 640px) {
+  .resource-row:has(> .resource-row-connection) .resource-row-meta {
+    grid-column: 1;
+  }
+
+  .resource-row .resource-row-connection {
+    grid-area: 2 / 2;
+    place-self: start end;
+    margin-top: var(--base-size-4);
+  }
+}

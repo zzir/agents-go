@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
+import { toast } from '@/lib/toast';
 import { ProviderPanel } from './ProviderPanel';
 
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
@@ -28,6 +29,7 @@ async function render(provider?: object) {
     if (url.endsWith('/provider-types')) return Response.json([
       { type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'anthropic', auth_modes: [] },
     ]);
+    if (url.endsWith('/chatgpt/login')) return Response.json({ authorize_url: 'https://auth.example.com/' });
     if (url.endsWith('/test')) return Response.json(provider === chatgpt
       ? { ok: true, detail: 'chatgpt_logged_in' } : { ok: true, model_count: 7 });
     if (options.body) {
@@ -54,7 +56,7 @@ afterEach(() => {
 describe('Provider setup', () => {
   it('keeps the default URL implicit and the custom field collapsed until requested', async () => {
     await render();
-    await click('+ Add');
+    await click('New provider');
     expect(host.textContent).toContain('New provider');
     const details = host.querySelector('details')!;
     expect(details.open).toBe(false);
@@ -74,6 +76,7 @@ describe('Provider setup', () => {
     type(field('input[type=password]'), 'new-key');
     await click('Create provider');
     expect(writes).toEqual([{ name: 'Main', type: '', auth_mode: '', base_url: '', api_key: 'new-key' }]);
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('actions menu and choose New agent'));
   });
 
   it('shows an existing endpoint immediately and warns before reusing a key on another host', async () => {
@@ -94,13 +97,14 @@ describe('Provider setup', () => {
     expect(writes).toMatchObject([{ api_key: 'replacement', base_url: 'https://other.example.com' }]);
   });
 
-  it('shows a shared provider’s custom endpoint without offering edits', async () => {
-    await render({ ...custom, scope: 'global', owner_id: 'other' });
-    await click('View');
+  it.each(['View', 'Proxy'])('opens a shared provider read-only from %s', async entry => {
+    await render({ ...custom, scope: 'global', owner_id: 'other', api_key: 'never-render-this' });
+    await click(entry);
     expect(host.textContent).toContain('Provider details');
-    const url = field('fieldset[disabled] input[placeholder^="https://"]');
-    expect(url.value).toBe(endpoint);
-    expect(url.closest('details:not([open])')).toBeNull();
+    expect(host.querySelector('dl')?.textContent).toContain(endpoint);
+    expect(host.querySelector('input, select')).toBeNull();
+    expect(host.innerHTML).not.toContain('never-render-this');
+    expect(host.textContent).not.toContain('Test connection');
     expect(host.textContent).not.toContain('Save changes');
     await click('Back');
     expect(writes).toHaveLength(0);
@@ -120,8 +124,25 @@ describe('Provider setup', () => {
     expect(writes).toMatchObject([{ type: 'anthropic', auth_mode: '', base_url: '', api_key: '' }]);
   });
 
+  it('keeps Sign in outside the menu and accepts the callback with Enter', async () => {
+    vi.stubGlobal('open', () => null);
+    await render({ ...chatgpt, chatgpt_logged_in: false });
+    expect(host.querySelector('.resource-row-meta')?.textContent).toBe('Not signed in to ChatGPT');
+    expect(button('Sign in').closest('[role="menu"]')).toBeNull();
+    expect(button('New agent')).toBeUndefined();
+    await click('Sign in');
+    const callback = field('input[aria-label="Paste the ChatGPT callback URL"]');
+    const url = 'https://example.com/callback';
+    type(callback, url);
+    await act(async () => {
+      callback.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(writes).toEqual([{ redirect_url: url }]);
+  });
+
   it('reports the stored ChatGPT sign-in state in place of a model count', async () => {
     await render(chatgpt);
+    expect(host.querySelector('.resource-row-meta')?.textContent).toBe('Signed in to ChatGPT');
     await click('Edit');
     await click('Test connection');
     expect(host.textContent).toContain('Signed in to ChatGPT');

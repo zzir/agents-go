@@ -17,7 +17,6 @@ vi.mock('@primer/react', () => ({
   ToggleSwitch: ({ checked, onClick, 'aria-labelledby': by }: { checked?: boolean; onClick?: () => void; 'aria-labelledby'?: string }) => <input type="checkbox" checked={!!checked} onChange={() => {}} onClick={onClick} aria-labelledby={by} />,
   useConfirm: () => async () => false,
 }));
-vi.mock('@primer/octicons-react', () => new Proxy({}, { get: () => () => null }));
 // The field wrappers (lib/form) render as plain boxes.
 vi.mock('@/lib/form', () => ({
   fc: (_label: string, control: ReactNode, caption?: ReactNode) => <div>{control}{caption}</div>,

@@ -1,9 +1,13 @@
 import { useState, type ChangeEvent } from 'react';
 import { TextInput, Label, SegmentedControl, Stack, Checkbox, FormControl } from '@primer/react';
+import { listEmpty } from '@/features/settings/listEmpty';
+import { useReadOnly } from '@/lib/access';
+import { searchRows } from '@/lib/listFilter';
 import { FormActions } from '@/components/FormActions';
+import { DetailList } from '@/components/DetailList';
 import { ToggleRow } from '@/components/ToggleRow';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
-import { ResourceRow } from '@/components/ResourceRow';
+import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
 import { useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
@@ -153,31 +157,51 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
   );
 }
 
+function stageNames(g: Guardrail) {
+  return (g.stages || []).map(stage => STAGE_LABELS[stage] || stage).join(', ');
+}
+
 export function GuardrailPanel() {
+  const readOnly = useReadOnly();
   const { items: guardrails, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<Guardrail, GuardrailFormData>(api.guardrails, 'guardrails');
 
-  const isBuiltin = (g: Guardrail): boolean => !g.id;
+  const [query, setQuery] = useState('');
+  const rows = searchRows(guardrails, query, g =>
+    [g.name, g.description, stageNames(g), MODE_LABELS[g.mode] || g.mode, !g.id ? 'built-in' : ''].join(' '));
 
-  const form = adding ? <GuardrailForm saving={saving} onSave={save} onCancel={cancel} />
+  const form = readOnly && editing ? (
+    <DetailList values={{
+      Name: editing.name,
+      Description: editing.description,
+      Stages: stageNames(editing),
+      Mode: MODE_LABELS[editing.mode] || editing.mode,
+      Pattern: editing.mode === 'regex' ? editing.config?.pattern : null,
+      'Max length': editing.mode === 'max_length' ? editing.config?.max_length : null,
+      Blocking: editing.stages?.includes('input') ? !!editing.blocking : null,
+    }} />
+  ) : adding ? <GuardrailForm saving={saving} onSave={save} onCancel={cancel} />
     : editing ? <GuardrailForm saving={saving} initial={editing} onSave={save} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} />
     : null;
 
+  const title = adding ? 'New guardrail' : !editing ? 'Guardrails' : readOnly ? 'Guardrail details' : 'Edit guardrail';
   return (
-    <CrudPanel title="Guardrails" onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={guardrails.length === 0}
-      empty="No guardrails yet." emptyHint="content_filter, max_input_length and max_output_length are always available.">
-      {guardrails.map((g, i) => (
-        <ResourceRow key={g.id || ('builtin-' + i)}
-          title={g.name}
-          badges={isBuiltin(g) && <Label variant={BADGE.builtin}>built-in</Label>}
-          sub={<>
-            {[(g.stages || []).map(st => STAGE_LABELS[st] || st).join(', '), g.mode].filter(Boolean).join(' · ')}
-            {g.description && (' — ' + g.description)}
-          </>}
-          actions={!isBuiltin(g) && <RowActionsMenu name={g.name} onEdit={() => startEdit(g)} />}
-        />
-      ))}
-    </CrudPanel>
+    <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
+      search={{ value: query, onChange: setQuery, placeholder: 'Search guardrails' }}
+      {...listEmpty({ noun: 'guardrails', addLabel: 'New guardrail', total: guardrails.length, query, mine: false, addHint: readOnly ? '' : undefined,
+        hint: 'content_filter, max_input_length and max_output_length are always available.' })}
+      table={{
+        rows,
+        getRowId: g => g.id || `builtin-${g.name}`,
+        nameHeader: 'Guardrail',
+        name: g => <ResourceName title={g.name} onOpen={g.id ? () => startEdit(g) : undefined}
+          badges={!g.id && <Label variant={BADGE.builtin}>built-in</Label>} />,
+        details: [
+          { header: 'Stages', width: '28%', renderCell: stageNames },
+          { header: 'Mode', width: '140px', renderCell: g => MODE_LABELS[g.mode] || g.mode },
+        ],
+        actions: g => g.id && <RowActionsMenu name={g.name} onEdit={() => startEdit(g)} />,
+      }} />
   );
 }
 

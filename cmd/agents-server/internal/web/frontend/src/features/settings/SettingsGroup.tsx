@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { ChevronDownIcon } from '@primer/octicons-react';
 import './settings-group.css';
 
-// Native disclosure keeps drafts and validation mounted while closed. Its
-// summary also works inside the disabled fieldset of a shared, read-only form.
+// Native disclosure keeps drafts and validation mounted while closed.
 export function SettingsGroup({ title, summary, children }: {
   title: string;
   summary?: ReactNode;

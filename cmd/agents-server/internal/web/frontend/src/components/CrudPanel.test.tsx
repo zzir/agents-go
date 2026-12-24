@@ -37,7 +37,7 @@ async function mount(props: Props, rows: ReactNode = null, readOnly = false) {
   const root = createRoot(el);
   await act(async () => root.render(
     <ReadOnlyContext value={readOnly}>
-      <CrudPanel title="Agents" onAdd={() => undefined} form={null} isEmpty empty="No agents yet." {...props}>{rows}</CrudPanel>
+      <CrudPanel title="Agents" addLabel="New agent" onAdd={() => undefined} form={null} isEmpty empty="No agents yet." {...props}>{rows}</CrudPanel>
     </ReadOnlyContext>,
   ));
   return {
@@ -54,7 +54,7 @@ describe('CrudPanel header actions', () => {
   it('keeps a single Add button without alternative actions', async () => {
     const onAdd = vi.fn();
     const p = await mount({ onAdd });
-    expect(p.buttons().map(b => b.textContent)).toEqual(['+ Add']);
+    expect(p.buttons().map(b => b.textContent)).toEqual(['New agent']);
     await act(async () => p.buttons()[0].click());
     expect(onAdd).toHaveBeenCalledTimes(1);
     await p.unmount();
@@ -76,6 +76,7 @@ describe('CrudPanel header actions', () => {
     const props = { form: <input />, onCancel };
     const view = await mount(props, null, true);
     expect(view.buttons().map(b => b.textContent)).toEqual(['Back']);
+    expect(view.buttons()[0].closest('.settings-editor')?.querySelector('input:disabled')).not.toBeNull();
     await view.unmount();
     const admin = await mount({ ...props, onDelete }, null, true);
     const [back, arrow, remove] = admin.buttons();
@@ -103,7 +104,7 @@ describe('CrudPanel load error', () => {
   });
 
   it('keeps stale rows under the line', async () => {
-    const p = await mount({ error: 'offline', isEmpty: false }, <div data-row />);
+    const p = await mount({ error: 'offline', isEmpty: false }, <li data-row />);
     expect(p.alert()).not.toBeNull();
     expect(p.row()).not.toBeNull();
     await p.unmount();

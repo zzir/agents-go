@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { ActionList, Button, FormControl, TextInput, Textarea, Label, Stack, useConfirm } from '@primer/react';
+import { ActionList, FormControl, TextInput, Textarea, Label, Stack, useConfirm } from '@primer/react';
 import { RepoIcon } from '@primer/octicons-react';
 import { RowMenu } from '@/components/ListTable';
+import { ResourceRow } from '@/components/ResourceRow';
 import { FormActions } from '@/components/FormActions';
+import { DetailList } from '@/components/DetailList';
 import { CrudPanel, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
@@ -64,9 +66,8 @@ function SkillEditor({ initial, onSave, onCancel, onDelete, saving }: {
         autoFocus={initial === undefined}
         value={content}
         onChange={e => setContent(e.target.value)}
-        rows={40}
         block
-        resize="vertical"
+        resize="none"
         className="skill-editor"
       />
     </div>
@@ -183,24 +184,25 @@ export function SkillsPanel() {
   const grouped = groupSkills(rows);
 
   const closeImport = () => { setImporting(false); setImportUrl(''); };
-  const form = importing ? (
-    <Stack gap="normal">
-      <FormControl required>
-        <FormControl.Label>Source URL</FormControl.Label>
-        <TextInput block autoFocus inputMode="url" placeholder="https://github.com/owner/repo"
-          value={importUrl}
-          onChange={e => setImportUrl(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleImport(); }}
-        />
-        <FormControl.Caption>Enter a public GitHub repository URL or a direct link to a raw SKILL.md file.</FormControl.Caption>
-      </FormControl>
-      <Stack direction="horizontal" justify="end" gap="condensed">
-        <Button onClick={closeImport}>Cancel</Button>
-        <Button variant="primary" disabled={busy || !importUrl.trim()} onClick={handleImport}>
-          {busy ? 'Importing…' : 'Import'}
-        </Button>
+  const readOnly = !!editing && !skillEditable(editing);
+  const form = readOnly && editing ? (
+    <DetailList values={{ Name: editing.name, Source: editing.source_repo || 'Local', 'SKILL.md': <code>{editing.content}</code> }} />
+  ) : importing ? (
+    <>
+      <Stack gap="normal" className="settings-editor-fields">
+        <FormControl required>
+          <FormControl.Label>Source URL</FormControl.Label>
+          <TextInput block autoFocus inputMode="url" placeholder="https://github.com/owner/repo"
+            value={importUrl}
+            onChange={e => setImportUrl(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleImport(); }}
+          />
+          <FormControl.Caption>Enter a public GitHub repository URL or a direct link to a raw SKILL.md file.</FormControl.Caption>
+        </FormControl>
       </Stack>
-    </Stack>
+      <FormActions layout="editor" saveLabel={busy ? 'Importing…' : 'Import'} saving={busy}
+        saveDisabled={!importUrl.trim()} onSave={handleImport} onCancel={closeImport} />
+    </>
   ) : adding ? (
     <SkillEditor saving={saving} onSave={content => save({ content })} onCancel={cancel} />
   ) : editing ? (
@@ -210,7 +212,6 @@ export function SkillsPanel() {
       onDelete={canDeleteRow(isAdmin, me?.id, editing) ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : undefined} />
   ) : null;
 
-  const readOnly = !!editing && !skillEditable(editing);
   const title = importing ? 'Import from GitHub' : adding ? 'New skill' : readOnly ? 'Skill details' : editing ? 'Edit skill' : 'Skills';
   return (
     <ReadOnlyContext value={readOnly}>
@@ -225,9 +226,9 @@ export function SkillsPanel() {
         )}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
-        {...listEmpty({ noun: 'skills', total: skills.length, query, mine: !!scopeFilter?.mine,
+        {...listEmpty({ noun: 'skills', addLabel: 'New skill', total: skills.length, query, mine: !!scopeFilter?.mine,
           hint: 'A skill is a SKILL.md file an agent reads on demand.',
-          addHint: 'Select + Add to write one or open its menu to import from GitHub.' })}>
+          addHint: 'Select New skill to write one or open its menu to import from GitHub.' })}>
         {grouped.map(group => {
           // Sync re-imports the whole group, so it is offered only when every
           // row is the caller's; publishing is the admin's, unpublishing theirs
@@ -245,13 +246,15 @@ export function SkillsPanel() {
           const canTransfer = isAdmin && isRepo && group.skills.length > 0;
           const groupItems = (canSync ? 1 : 0) + (canPublish ? 1 : 0) + (canUnpublish ? 1 : 0) + (canTransfer ? 1 : 0);
           return (
-            <div key={group.key}>
+            <li className="skills-group" key={group.key}>
               <div className="Box-row skills-group-head">
-                <span className="resource-row-title">{group.label}</span>
-                {/* Scope sits on the GROUP: a repo publishes as one. */}
-                {group.scope && <ScopeBadge row={owner} meId={me?.id} />}
-                <span className="resource-row-sub">{group.skills.length} skill{group.skills.length === 1 ? '' : 's'}</span>
-                {syncing.has(group.key) && <span className="resource-row-sub">Syncing…</span>}
+                <div className="resource-row-head">
+                  <h3>{group.label}</h3>
+                  {/* A repo publishes as one group. */}
+                  {group.scope && <ScopeBadge row={owner} meId={me?.id} />}
+                  <span className="resource-row-sub">{group.skills.length} skill{group.skills.length === 1 ? '' : 's'}</span>
+                  {syncing.has(group.key) && <span className="resource-row-sub" role="status">Syncing…</span>}
+                </div>
                 {groupItems > 0 && (
                   <div className="skills-group-menu">
                     <RowMenu label={`Actions for ${group.label}`}>
@@ -263,23 +266,18 @@ export function SkillsPanel() {
                   </div>
                 )}
               </div>
-              {group.skills.map(sk => (
-                <div key={sk.id} className="Box-row" style={{ cursor: 'pointer' }} role="button" tabIndex={0}
-                  onClick={() => void openEditor(sk)}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openEditor(sk); } }}>
-                  <div className="resource-row-main">
-                    <div className="resource-row-head">
-                      <span className="resource-row-title">{sk.name}</span>
-                      {/* A Local bucket can hold both scopes; a repo group's scope
-                          is on its heading, so the row stays quiet. */}
+              <ul className="resource-list" aria-label={group.label}>
+                {group.skills.map(sk => (
+                  <ResourceRow key={sk.id} title={sk.name} onOpen={() => void openEditor(sk)}
+                    badges={<>
                       {!group.scope && <ScopeBadge row={sk} meId={me?.id} />}
                       {sk.detached && <Label variant={BADGE.type}>edited</Label>}
-                    </div>
-                    <div className="resource-row-sub">{sk.description}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                    </>}
+                    sub={sk.description}
+                  />
+                ))}
+              </ul>
+            </li>
           );
         })}
       </CrudPanel>

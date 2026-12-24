@@ -47,16 +47,16 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Everything you configure lives in one place: **Settings**, in the account
 menu at the sidebar's foot, opens the hub — a dialog with a panel per thing.
 
-1. Open **Providers → + Add**. Enter an OpenAI or Anthropic API key, choose
+1. Open **Providers → New provider**. Enter an OpenAI or Anthropic API key, choose
    a ChatGPT sign-in, or open **Custom endpoint** to enter the base URL of
    a Responses-compatible service. Use HTTPS for remote endpoints. HTTP
    works for `localhost` or a loopback IP on the machine running the server.
    Choose **Create provider** and finish
    signing in if prompted. Reopen the provider and choose
    **Test connection** to check that it can list models.
-2. In the provider list, choose **Create agent** to start with that provider
-   selected. You can also start from **Agents → + Add** or use **Make a copy**
-   on a shared agent to create your own private version.
+2. On the provider's row, choose **… → New agent** to start with that
+   provider selected. You can also start from **Agents → New agent** or choose
+   **… → Make a copy** on a shared agent to create your own private version.
 3. Give the agent a name. Select the avatar beside it to choose a picture.
    Search the provider's models or enter a model ID. You can set
    **Reasoning effort** and, where supported, **Service tier** here.
@@ -125,14 +125,16 @@ talks, calls MCP servers and hands off. What it cannot do is touch files or
 run commands: that needs a working tree, and a working tree lives on a
 sandbox. This chapter and the ones after it are optional.
 
-1. Open **Settings → Resources → Sandboxes → + Add** and name the sandbox.
+1. As an admin, open **Settings → Resources → Sandboxes → New sandbox**
+   and name the sandbox.
    For Docker, choose an image and leave **Daemon address** blank to run
    locally. Enter `ssh://user@host` for a remote daemon and expand
    **SSH authentication** to configure access. For an E2B-compatible service,
    enter a template ID and API key. Use **Service connection** for a custom
    endpoint. To describe the environment, open **Agent instructions** and
    write a prompt or choose **Insert working agreement** for a starting point.
-   After saving, click the sandbox name to edit it or **Test** to try it.
+   After saving, select the sandbox name to edit it or choose
+   **… → Test sandbox** on its row to run a health check.
 2. In a session, the composer's **Workspace** picker creates a workspace on
    that sandbox — one user's working tree, mounted at `/workspace`. The first
    run binds the session to it for good.
@@ -158,21 +160,30 @@ service), and stops or rebuilds the container.
 
 On narrow screens, use **All settings** to return to the directory.
 
+In Agents, Providers, MCP servers, Skills, Sandboxes and Guardrails, use the
+search box to find a resource. Select its name to edit it or view its
+read-only details. Choose **Back** to return from a read-only view.
+**Agents** and **Guardrails** show all matching rows together. On narrow
+screens, the model and provider or the guardrail stages and mode appear
+below each name. Expand a built-in guardrail to read its description.
+
 - **Preferences** shows your profile. In OAuth mode, choose **New token**
   under **Personal access tokens** to create one.
   Under **This browser**, pick a theme for each mode, enable high contrast
   or switch on desktop notifications. You can also toggle notifications
   from the account menu.
 - **Resources** holds **MCP servers**, **Skills**, **Sandboxes**, **Memory**
-  and **Guardrails**. In **Skills**, choose **+ Add** to write a `SKILL.md`
-  document. To import skills, open the arrow next to **+ Add** and choose
-  **Import from GitHub…**.
-- **Administration → Site settings** groups shared instructions, privacy and
-  tracing, run limits and [image uploads](../howto/attachments.md). Members can
-  review the active policies directly under **Site settings**.
+  and **Guardrails**. In **Skills**, choose **New skill** to write a `SKILL.md`
+  document. To import skills, open the arrow next to **New skill** and choose
+  **Import from GitHub…**. In **Memory**, the file tree and document share
+  the same space in narrow panels. Choose **Files** to return to the tree.
+- Admins use **Administration → Server settings** to configure shared
+  instructions, privacy and tracing, run limits and
+  [image uploads](../howto/attachments.md). Members can open **Server settings**
+  directly to review the active policies.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
-next to **+ Add** and select **All** to include other members' rows.
+beside the search box and select **All** to include other members' rows.
 **Administration** also contains Members, Sessions, Workspaces, Workflows
 and Audit logs. On narrow screens, expand a row in the first four sections
 or in **Personal access tokens** to see its other fields. The **…** menu
