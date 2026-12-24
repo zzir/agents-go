@@ -122,9 +122,84 @@ func TestEntryStoreReplayPolicy(t *testing.T) {
 	}
 }
 
-// A model switch within one backend family keeps the earlier model's
-// reasoning; a switch across families drops it (invariant 88).
-func TestEntryStoreReplayKeepsReasoningWithinTheFamily(t *testing.T) {
+// A fork keeps both the original provider and the original item JSON.
+func TestReplayForeignProviderAfterFork(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	src := &Session{OwnerID: LocalUserID, ID: NewID(), Name: "src"}
+	if err := NewSessionStore(db).Create(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	s := storeFor(t, db, src.ID)
+	s.SetModel("shared-name")
+	s.SetProviderID("one")
+	seed(t, s,
+		userEntry(t, "review"),
+		rawEntry(t, `{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque"}`),
+		rawEntry(t, `{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"opaque"}`),
+		rawEntry(t, `{"type":"function_call","id":"fc_1","call_id":"c1","name":"read","arguments":"{}"}`),
+		rawEntry(t, `{"type":"function_call_output","id":"out_1","call_id":"c1","output":"ok"}`),
+	)
+	dst := &Session{OwnerID: LocalUserID, ID: NewID(), Name: "dst"}
+	if _, err := s.ForkSession(ctx, dst, "", false); err != nil {
+		t.Fatal(err)
+	}
+	fork := storeFor(t, db, dst.ID)
+	fork.SetBackend("openai")
+	fork.SetModel("shared-name")
+	fork.SetProviderID("two")
+	items, err := session.NewSession(fork).ContextItems(ctx, session.Cursor{})
+	if err != nil || len(items) != 3 {
+		t.Fatalf("foreign provider replayed %d items, want user and tool pair: %v", len(items), err)
+	}
+	for i, typ := range []string{"function_call", "function_call_output"} {
+		wire, err := session.MarshalInputItem(items[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var item map[string]any
+		if err := json.Unmarshal(wire, &item); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := item["id"]; ok || item["type"] != typ || item["call_id"] != "c1" {
+			t.Fatalf("bad tool pair: %s", wire)
+		}
+	}
+	fork.SetProviderID("one")
+	entries, err := fork.Entries(ctx, session.Cursor{})
+	if err != nil || len(entries) != 5 || !strings.Contains(string(entries[1].Item), `"id":"rs_1"`) ||
+		!strings.Contains(string(entries[1].Item), `"encrypted_content":"opaque"`) {
+		t.Fatalf("original reasoning not preserved: %v (entries %d)", err, len(entries))
+	}
+	// Branching after consecutive hidden items should still expose the prompt.
+	view := session.NewSession(fork)
+	if err := view.Branch(ctx, entries[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	fork.SetProviderID("two")
+	items, err = view.ContextItems(ctx, session.Cursor{})
+	if err != nil || len(items) != 1 || session.ItemText(items[0]) != "review" {
+		t.Fatalf("wrong branch after adapting the leaf: %v (items %d)", err, len(items))
+	}
+}
+
+// Legacy entries have a source model but no provider id.
+func TestReplayLegacyReasoningOnModelChange(t *testing.T) {
+	s := NewEntryStoreFor(newTestDB(t), session.Direct(NewID()))
+	s.SetModel("deepseek-flash")
+	seed(t, s, userEntry(t, "go"),
+		rawEntry(t, `{"type":"reasoning","id":"rs_old","summary":[],"encrypted_content":"opaque"}`),
+		rawEntry(t, `{"type":"message","role":"assistant","id":"msg_1","content":[{"type":"output_text","text":"done"}],"status":"completed"}`))
+	s.SetBackend("openai")
+	s.SetProviderID("native")
+	s.SetModel("gpt-test")
+	items, err := session.NewSession(s).ContextItems(t.Context(), session.Cursor{})
+	if err != nil || len(items) != 2 || session.ItemText(items[1]) != "done" {
+		t.Fatalf("legacy history lost its answer or kept foreign reasoning: %v (items %d)", err, len(items))
+	}
+}
+
+func TestEntryStoreReplayKeepsAnthropicThinking(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
 	id := ids(t)

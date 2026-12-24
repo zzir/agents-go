@@ -2965,3 +2965,25 @@ must fetch the current calls and ask the person to review them again.
 
 See [workbench invariant 123](workbench-invariants.md) and the
 [approval protocol](../reference/protocol.md).
+
+### 5.134 Keep reasoning with the model that can replay it
+
+**Decision.** The workbench records the configured provider ID alongside
+each new session item in the entry JSON. During replay, a provider change
+or a model change drops Responses reasoning and strips provider-assigned
+item IDs. The Anthropic adapter can reuse signed thinking across models on
+the same provider. The SDK's explicit `ReasoningItemIDOmit` policy uses
+`param.Omit` on a request copy.
+
+**Rejected.** Sharing a wire format cannot establish that one provider
+can consume another's opaque reasoning. Deleting the ID alone lets the
+Go client serialize a required field as an empty string. Fabricating a
+replacement ID would misrepresent the source.
+
+**Cost accepted.** A switch can lose reasoning even when two models could
+have shared it. Older entries have only the model name for comparison.
+The recorded provider is the run's configured provider. It cannot identify
+an individual fallback response. Existing databases need no migration.
+
+See [spec §2.1b](../reference/spec.md#21b-items) and
+[workbench invariant 88](workbench-invariants.md).

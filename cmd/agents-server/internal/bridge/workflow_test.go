@@ -204,6 +204,91 @@ func TestWorkflowRunsEveryStepInOrder(t *testing.T) {
 	}
 }
 
+// The first two agents use different Responses endpoints. The third stays
+// on the second endpoint, where the second agent's reasoning is still valid.
+func TestWorkflowReplaysOnlyCompatibleReasoning(t *testing.T) {
+	for _, firstModel := range []string{"other-model", "gpt-test"} {
+		t.Run(firstModel, func(t *testing.T) {
+			ctx := t.Context()
+			var calls atomic.Int32
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Model string           `json:"model"`
+					Input []map[string]any `json:"input"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				step := calls.Add(1)
+				if step == 1 && (req.Model != firstModel || r.URL.Path != "/first/responses") {
+					t.Errorf("first step used %q at %q", req.Model, r.URL.Path)
+				}
+				var messages, reasoning int32
+				for _, item := range req.Input {
+					if item["role"] == "assistant" {
+						messages++
+					}
+					if item["type"] == "reasoning" {
+						reasoning++
+						if step != 3 || item["id"] != "rs_2" || item["encrypted_content"] != "opaque_2" {
+							t.Errorf("step %d received incompatible reasoning id %q", step, item["id"])
+						}
+					}
+				}
+				if messages != step-1 || reasoning != max(0, step-2) {
+					t.Errorf("step %d received %d messages and %d reasoning items", step, messages, reasoning)
+				}
+				resp := finishedResponse()
+				resp["model"] = req.Model
+				resp["id"] = fmt.Sprintf("resp_%d", step)
+				message := resp["output"].([]any)[0].(map[string]any)
+				message["id"] = fmt.Sprintf("msg_%d", step)
+				resp["output"] = []any{map[string]any{
+					"type": "reasoning", "id": fmt.Sprintf("rs_%d", step), "summary": []any{},
+					"encrypted_content": fmt.Sprintf("opaque_%d", step), "status": "completed",
+				}, message}
+				send := sseWriter(w)
+				sseCreated(send)
+				send("response.completed", map[string]any{
+					"type": "response.completed", "sequence_number": 1, "response": resp,
+				})
+			}))
+			defer srv.Close()
+			oldTransport := http.DefaultTransport
+			http.DefaultTransport = srv.Client().Transport
+			defer func() { http.DefaultTransport = oldTransport }()
+
+			runner, sess, wf := workflowFixture(t, srv.URL)
+			// Keep the parent's wake-up out of the three model requests.
+			parent, _, err := runner.hub.register("parent", sess.ID, "", "", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runner.hub.unregister("parent", parent)
+			configs := runner.Deps.AgentConfigs
+			ac, err := configs.Get(ctx, wf.Steps[0].AgentConfigID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ac.Model = firstModel
+			ac.ProviderID = testProvider(t, runner.db, "first", "test", srv.URL+"/first")
+			if err := configs.Update(ctx, ac.ID, ac, nil); err != nil {
+				t.Fatal(err)
+			}
+			info, err := runner.StartWorkflow(ctx, wf.ID, sess.ID, "review", "", store.WorkflowOrigin{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done, _ := awaitWorkflow(t, runner, info.TaskID, 15*time.Second)
+			if done.Status != "completed" || calls.Load() != 3 {
+				t.Fatalf("workflow %s after %d requests: %s", done.Status, calls.Load(), done.Summary)
+			}
+		})
+	}
+}
+
 // A step that fails ends the sequence THERE: the later steps never run, and the
 // state keeps the failed step so a retry resumes from it.
 func TestWorkflowStopsAtAFailedStep(t *testing.T) {

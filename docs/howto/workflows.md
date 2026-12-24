@@ -9,6 +9,11 @@ the verdict parsing and the row shapes are in
 [the wire surface](../reference/protocol.md#workflows--apiv1workflows); this
 page is the doing.
 
+Each step sees earlier messages and tool results. When a step changes
+models or providers, the workbench leaves incompatible reasoning out of
+the request. The original transcript stays available for inspection.
+See [workbench invariant 88](../explanation/workbench-invariants.md).
+
 ## Define one
 
 Sidebar → **Workflows** → **Definitions** → **New workflow**. Give it a

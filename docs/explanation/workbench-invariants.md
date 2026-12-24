@@ -513,12 +513,11 @@ mechanism (a file) lives; the SDK's rules are in the [spec](../reference/spec.md
     The model cannot change, delete or move this key or target it with a
     move. A later approval replaces it (`bridge/approvals.go`,
     `store/run_memory.go`).
-88. **Another model's reasoning replays within its backend family and is
-    dropped across.** `EntryStore.SetBackend` names the run's provider type;
-    on a model switch a reasoning item whose `encrypted_content` carries the
-    Anthropic prefixes replays to an Anthropic backend and a Responses-format
-    one to a Responses backend, never the other way; with no backend set every
-    switch drops it (`store/item_json.go`).
+88. **Replay drops foreign Responses reasoning.** A change of model or
+    recorded provider removes provider-assigned item IDs and reasoning
+    from the model's view. Tool call IDs survive. Only the Anthropic adapter
+    can carry signed thinking across models on the same provider. Older
+    entries compare model names. Forks preserve provider IDs (§5.134).
 89. **An MCP tool is usable while planning only when its server's config
     names it.** `HTTPMcpConfig.ReadOnlyTools` lists the tool's own name; the
     build prefixes each with the server's name and adds them to `Plan`'s

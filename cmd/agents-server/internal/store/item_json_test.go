@@ -108,10 +108,8 @@ func TestNormalizeItemJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// A reasoning item written by another model replays within the backend
-// family that wrote it and is dropped across families (invariant 88); with
-// the family unknown every switch drops it.
-func TestAdaptForeignReasoningStaysInItsFamily(t *testing.T) {
+// Sharing the Responses wire format does not make reasoning portable.
+func TestAdaptForeignReasoning(t *testing.T) {
 	claude := []byte(`{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"t"}],"encrypted_content":"thinking_signature:abc"}`)
 	redacted := []byte(`{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"redacted_thinking:xyz"}`)
 	gpt := []byte(`{"type":"reasoning","id":"rs_3","summary":[],"encrypted_content":"gAAAAABo"}`)
@@ -125,10 +123,10 @@ func TestAdaptForeignReasoningStaysInItsFamily(t *testing.T) {
 		{"claude to claude", claude, "anthropic", true},
 		{"redacted to claude", redacted, "anthropic", true},
 		{"claude to openai", claude, "openai", false},
-		{"gpt to openai", gpt, "openai", true},
-		{"gpt to chatgpt", gpt, "chatgpt", true},
+		{"gpt to openai", gpt, "openai", false},
+		{"gpt to chatgpt", gpt, "chatgpt", false},
 		{"gpt to claude", gpt, "anthropic", false},
-		{"summary-only to openai", bare, "openai", true},
+		{"summary-only to openai", bare, "openai", false},
 		{"summary-only to claude", bare, "anthropic", false},
 		{"claude, family unknown", claude, "", false},
 	}

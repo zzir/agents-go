@@ -243,6 +243,9 @@ stored.
 - **`logprobs` never goes back to the model.** `OutputToInput` and stored-input
   normalization strip the key from an assistant message's content parts; the
   id, status, text and annotations stay. — see decisions §5.73
+- **`ReasoningItemIDOmit` omits the `id` key** on typed reasoning input sent
+  to the model. The original item and its summary and encrypted content stay
+  intact. The default preserves the ID (decisions §5.134).
 - **`UnmarshalInputItem` preserves a typed item the union does not know**, so a
   session written by a newer build stays readable. An item with no `type` is
   still rejected.

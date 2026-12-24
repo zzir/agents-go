@@ -526,6 +526,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	sa.SetRunID(runID)
 	sa.SetModel(agent.Model)
 	sa.SetBackend(built.ProviderType)
+	sa.SetProviderID(built.Config.ProviderID)
 	if spec.fresh {
 		// The SESSION's plan phase (invariant 33), and the unlock this run may
 		// perform. Fresh-only: a resume's rebuild already restored it.
