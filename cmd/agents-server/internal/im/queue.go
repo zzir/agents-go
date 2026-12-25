@@ -29,12 +29,32 @@ func disclosure(a *store.IMAccount) string {
 	return text
 }
 
+// Filter before storage and again on queue replay. Button and stop events
+// omit the DM flag, so dispatch also checks the actual Slack conversation.
+func acceptInbound(a *store.IMAccount, in *store.IMInbound) bool {
+	return !a.Personal() || in.UserID != "" && in.UserID == a.PersonalUser() && in.BotID == "" &&
+		strings.HasPrefix(in.ChannelID, "D") && (in.EventType != "message" || in.DM)
+}
+
+func allowedConversation(a *store.IMAccount, ch slack.Channel, user string) bool {
+	if !ch.Allowed(a.TeamID, user) {
+		return false
+	}
+	if a.Personal() {
+		return ch.DM && user == a.PersonalUser()
+	}
+	return ch.DM || len(a.Channels) == 0 || slices.Contains(a.Channels, ch.ID)
+}
+
 func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, channel, user string) (slack.Channel, slack.User, error) {
+	if a.Personal() && (user == "" || user != a.PersonalUser()) {
+		return slack.Channel{}, slack.User{}, store.ErrIMAccess
+	}
 	ch, err := client.Channel(ctx, channel)
 	if err != nil {
 		return ch, slack.User{}, err
 	}
-	if !ch.Allowed(a.TeamID, user) || (!ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, channel)) {
+	if !allowedConversation(a, ch, user) {
 		return ch, slack.User{}, store.ErrIMAccess
 	}
 	u, err := client.User(ctx, user)
@@ -92,6 +112,9 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if in.Version != a.Version {
 		return store.ErrIMAccess
 	}
+	if !acceptInbound(a, in) {
+		return s.db.Reject(ctx, *in, "access", nil)
+	}
 	if in.EventType == "action" && (in.ActionID == slack.ApproveAction || in.ActionID == slack.RejectAction) {
 		return s.approvalAction(ctx, c.client, a, in)
 	}
@@ -133,7 +156,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return err
 		}
 		var notice *store.IMOutbound
-		if in.EventType == "message" && in.BotID == "" && u.Member(a.TeamID) && in.DM == ch.DM {
+		if !a.Personal() && in.EventType == "message" && in.BotID == "" && u.Member(a.TeamID) && in.DM == ch.DM {
 			notice = &store.IMOutbound{Kind: "denied", AccountID: a.ID, UserID: u.ID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: "You are not on this assistant's access list. Ask its owner for access."}
 		}
 		return s.db.Reject(ctx, *in, "access", notice)
@@ -355,6 +378,11 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		prev := c.states[key]
 		if prev.state == state && prev.runID == r.ID && time.Since(prev.at) < 45*time.Minute {
 			continue
+		}
+		if a.Personal() {
+			if _, _, err := authorize(ctx, c.client, a, r.ChannelID, a.PersonalUser()); err != nil {
+				continue
+			}
 		}
 		title := ""
 		if r.Source == "slack" && r.Original != "" {

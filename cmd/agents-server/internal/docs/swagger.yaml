@@ -529,11 +529,12 @@ components:
     handler.IMAccount:
       properties:
         access:
-          description: Access defaults to listed. An empty member list then grants
-            nobody access.
+          description: Access defaults to listed. Personal pins one member and permits
+            DMs only.
           enum:
           - listed
           - members
+          - personal
           type: string
         agent_config_id:
           type: string
@@ -565,8 +566,8 @@ components:
         can_upload:
           type: boolean
         channels:
-          description: Channels restricts the internal channels the bot has joined.
-            Empty allows all of them.
+          description: Channels restricts joined channels. Empty allows all except
+            in personal mode.
           items:
             type: string
           type: array
@@ -726,10 +727,14 @@ components:
           type: string
         channel_id:
           type: string
+        covered_until:
+          type: string
         created_at:
           type: string
         deadline:
           type: string
+        digest:
+          type: boolean
         dm:
           type: boolean
         enabled:
@@ -1126,6 +1131,12 @@ components:
       type: object
     handler.imManifestRequest:
       properties:
+        access:
+          enum:
+          - listed
+          - members
+          - personal
+          type: string
         description:
           type: string
         file_replies:
@@ -1177,13 +1188,10 @@ components:
     handler.mcpServerListItem:
       properties:
         config:
+          $ref: '#/components/schemas/store.HTTPMcpConfig'
           description: |-
             Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
             with the API as a raw object.
-          items:
-            type: integer
-          type: array
-          uniqueItems: false
         created_at:
           type: string
         enabled:
@@ -1216,17 +1224,17 @@ components:
     handler.mcpServerReq:
       properties:
         config:
+          $ref: '#/components/schemas/store.HTTPMcpConfig'
           description: Config is the connection settings object (store.HTTPMcpConfig).
-          items:
-            type: integer
-          type: array
-          uniqueItems: false
         enabled:
           type: boolean
         name:
           type: string
         scope:
           description: 'Scope on create only: "global" (admin) or the "private" default.'
+          type: string
+        updated_at:
+          description: UpdatedAt on replace guards against overwriting a newer configuration.
           type: string
       type: object
     handler.mcpToolInfo:
@@ -1238,6 +1246,10 @@ components:
           type: boolean
         description:
           type: string
+        enabled:
+          description: Enabled reflects the server's tool selection, independent of
+            IM policy.
+          type: boolean
         name:
           description: |-
             Name is the tool as an agent sees it: the server's prefix and the tool's
@@ -1252,6 +1264,9 @@ components:
           description: |-
             ReadOnlyHint is the server's own claim that the tool only observes; a
             hint, never trusted on its own.
+          type: boolean
+        write_tool:
+          description: WriteTool marks a known write that cannot be trusted for planning.
           type: boolean
       type: object
     handler.memoryDeleteReq:
@@ -2460,6 +2475,70 @@ components:
           type: string
         output_schema:
           type: string
+      type: object
+    store.HTTPMcpConfig:
+      properties:
+        auth_mode:
+          description: |-
+            AuthMode is "" or "header" for static headers, "oauth" for the OAuth 2.1
+            authorization code flow.
+          type: string
+        enabled_tools:
+          description: |-
+            EnabledTools uses original server names. A nil list preserves legacy
+            discovery; a saved empty list deliberately exposes nothing.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        headers:
+          additionalProperties:
+            type: string
+          description: Headers are added to every request, e.g. an Authorization or
+            API-key header.
+          type: object
+        max_retry_attempts:
+          description: |-
+            MaxRetryAttempts retries a failed list_tools/call_tool; 0 disables, -1
+            retries indefinitely; a call_tool is retried only when the connection
+            could not be made.
+          type: integer
+        oauth_client_id:
+          description: |-
+            OAuthClientID is a pre-registered client id; empty uses dynamic client
+            registration.
+          type: string
+        oauth_client_secret:
+          description: OAuthClientSecret is the corresponding client secret (if pre-registered).
+          type: string
+        oauth_scopes:
+          description: OAuthScopes are the OAuth scopes to request during authorization.
+          type: string
+        protocol_version:
+          description: |-
+            ProtocolVersion pins the MCP protocol version spoken to this server (one the
+            client implements, e.g. 2025-11-25); empty is the client's latest.
+          type: string
+        read_only_tools:
+          description: |-
+            ReadOnlyTools are the tools of this server plan mode lets the model call
+            while planning, by the server's own name.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        retry_backoff_ms:
+          description: |-
+            RetryBackoffMs is the base delay for exponential backoff; 0 leaves the
+            SDK default (1s).
+          type: integer
+        use_structured_content:
+          description: |-
+            UseStructuredContent takes a tool result's structuredContent alone, for
+            servers that fill only that field.
+          type: boolean
       type: object
     store.IMConversation:
       properties:
@@ -4945,9 +5024,11 @@ paths:
       - mcp-servers
     post:
       description: config is {endpoint, headers, auth_mode, oauth_*, protocol_version,
-        …} (streamable HTTP); endpoint must be an absolute http(s) URL; protocol_version
-        pins the MCP protocol version (empty = latest). Header values and oauth_client_secret
-        are write-only (******** mask semantics).
+        enabled_tools, read_only_tools, …} (streamable HTTP); endpoint must be an
+        absolute http(s) URL. Omit enabled_tools for all tools or supply an array
+        of original names ([] for none). Only enabled tools other than known writes
+        can be trusted in read_only_tools. Header values and oauth_client_secret are
+        write-only (******** mask semantics).
       requestBody:
         content:
           application/json:
@@ -5043,8 +5124,9 @@ paths:
       tags:
       - mcp-servers
     put:
-      description: Full replace; flipping enabled disconnects/reconnects the server.
-        Masked secrets keep their stored values.
+      description: Full replace. Supply the last updated_at to reject stale edits.
+        Changing enabled disconnects or reconnects the server. Masked secrets keep
+        their stored values.
       parameters:
       - description: MCP server ID
         in: path
@@ -5080,6 +5162,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: configuration changed or duplicate name
         "500":
           content:
             application/json:
@@ -5270,7 +5358,7 @@ paths:
           description: Bad Gateway
       security:
       - BearerAuth: []
-      summary: List MCP server tools
+      summary: List the complete MCP server catalog, including disabled tools
       tags:
       - mcp-servers
   /mcp-servers/oauth/callback:

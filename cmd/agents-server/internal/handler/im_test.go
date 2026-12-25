@@ -400,3 +400,27 @@ func TestIMImageReadingConsentAndBinding(t *testing.T) {
 		t.Fatal("disabling image reading should only drop the image grant")
 	}
 }
+
+func TestPersonalManifest(t *testing.T) {
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	const draft = `{"name":"Personal","description":"My daily digest","access":"personal","members":["U1"]}`
+	var row IMAccount
+	if err := json.Unmarshal([]byte(imCall(t, owner, http.MethodPost, "/accounts", draft, 201)), &row); err != nil {
+		t.Fatal(err)
+	}
+	manifest := imCall(t, owner, http.MethodGet, "/accounts/"+row.ID+"/manifest", "", 200)
+	if preview := imCall(t, owner, http.MethodPost, "/manifest", draft, 200); preview != manifest ||
+		!strings.Contains(manifest, "message.im") || !strings.Contains(manifest, "im:write") {
+		t.Fatal("personal manifest mismatch", manifest)
+	}
+	for _, forbidden := range []string{"app_mention", "channels:", "groups:"} {
+		if strings.Contains(manifest, forbidden) {
+			t.Fatalf("personal manifest requested %q", forbidden)
+		}
+	}
+}

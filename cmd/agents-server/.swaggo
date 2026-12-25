@@ -1,0 +1,1 @@
+replace github.com/zzir/agents-go/cmd/agents-server/internal/store.McpConfigJSON github.com/zzir/agents-go/cmd/agents-server/internal/store.HTTPMcpConfig

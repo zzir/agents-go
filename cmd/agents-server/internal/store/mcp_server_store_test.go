@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -50,5 +51,40 @@ func TestMcpServerUpdateGrantSurvivesUnlessCleared(t *testing.T) {
 	}
 	if got.OAuthToken != "" {
 		t.Fatalf("grant after clearing update = %q, want empty", got.OAuthToken)
+	}
+}
+
+func TestMcpServerPrivateSlackGrantCannotMoveOrReturn(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewMcpServerStore(db)
+	user, err := NewUserStore(db).EnsureLocalUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &McpServerConfig{Name: "slack", Scope: ScopePrivate, OwnerID: NewID(), Config: []byte(`{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth"}`)}
+	if err := s.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.UpdatedAt, "grant"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetScope(ctx, cfg.ID, ScopeGlobal, cfg.OwnerID); !errors.Is(err, ErrSlackOAuthMove) {
+		t.Fatalf("scope: %v", err)
+	}
+	if err := s.SetOwner(ctx, cfg.ID, user.ID); !errors.Is(err, ErrSlackOAuthMove) {
+		t.Fatalf("ownership: %v", err)
+	}
+	if err := s.ClearOAuthToken(ctx, cfg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetScope(ctx, cfg.ID, ScopeGlobal, cfg.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCurrentGrant(ctx, cfg.ID, cfg.UpdatedAt, "late"); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("late refresh: %v", err)
+	}
+	if got, err := s.Get(ctx, cfg.ID); err != nil || got.OAuthToken != "" {
+		t.Fatalf("grant survived: %v", err)
 	}
 }

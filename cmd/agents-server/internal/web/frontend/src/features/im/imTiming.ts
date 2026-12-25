@@ -1,4 +1,4 @@
-export const choices = { hourly: 'Every hour', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', custom: 'Custom cron' };
+export const choices = { hourly: 'Every hour', daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly', custom: 'Custom cron' };
 export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export type Frequency = keyof typeof choices;
 export type Timing = { frequency: Frequency; time: string; weekday: number; day: number; prefix: string; custom?: string };
@@ -36,13 +36,13 @@ export function cron(t: Timing) {
   if (t.frequency === 'hourly') return t.prefix + (m || 0) + ' * * * *';
   if (!t.time) return '';
   const day = t.frequency === 'monthly' ? t.day : '*';
-  const weekday = t.frequency === 'weekly' ? t.weekday : '*';
+  const weekday = t.frequency === 'weekdays' ? '1-5' : t.frequency === 'weekly' ? t.weekday : '*';
   return t.prefix + [m, h, day, '*', weekday].join(' ');
 }
 
 // Offer a preset only if it reproduces the original rule exactly. In particular
 // @every is relative to activation, not a wall clock time.
-export function readTiming(value: string): Timing {
+export function readTiming(value: string, weekdayPreset = false): Timing {
   const prefix = zonePrefix(value);
   const [m, h, day, , weekday] = value.slice(prefix.length).split(' ');
   const t: Timing = {
@@ -50,6 +50,10 @@ export function readTiming(value: string): Timing {
     time: pad(h === '*' ? 9 : Number(h)) + ':' + pad(Number(m)),
     weekday: weekday === '*' ? 1 : Number(weekday), day: day === '*' ? 1 : Number(day), prefix,
   };
+  if (weekdayPreset && weekday === '1-5') {
+    t.frequency = 'weekdays';
+    t.weekday = 1;
+  }
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) && weekdays[t.weekday] && Number.isInteger(t.day)
     && t.day >= 1 && t.day <= 31 && cron(t) === value) return t;
   return { frequency: 'custom', time: '09:00', weekday: 1, day: 1, prefix, custom: value };

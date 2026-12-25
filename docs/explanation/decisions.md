@@ -1443,6 +1443,32 @@ verification or review.
 
 [Rules 114 and 117](workbench-invariants.md#slack-and-im) · [Slack file delivery](../reference/protocol.md#im-connections-and-thread-delivery)
 
+### 5.133 Keep MCP tool selection separate from trust
+
+An explicit selection by original name follows the server across reconnects
+and keeps later additions off. Missing selections retain legacy behavior.
+Hiding disabled tools from the settings catalog would prevent re-enabling
+them. Recheck each call against the connection and saved revision, accepting
+an extra lookup to invalidate stale handles. Tool edits keep OAuth intact.
+
+[Rule 89](workbench-invariants.md) · [MCP servers](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
+
+### 5.134 Bind private Slack reads to a single DM
+
+A one-member channel allowlist still permits shared audiences. Pin a
+dedicated installation and verify Slack user OAuth independently of bot
+credentials. This requires a second app and reauthorization of older grants.
+
+DM-only scopes can leave a connected Slack server with no tools. The
+workbench therefore requests all four message search scopes by default.
+Search can reach beyond the assistant's DM, so the editor explains that
+access before authorization and starts new servers with all tools off.
+
+Track digest windows separately from cron ticks. Waiting for unresolved
+receipts can delay the next report, but prevents losing an interval on retry.
+
+[Rules 133 and 134](workbench-invariants.md#slack-and-im) · [Personal setup](../howto/workbench-im-slack.md#use-a-personal-assistant)
+
 ## Retired decisions
 
 ### 5.23 Unused SDK interfaces

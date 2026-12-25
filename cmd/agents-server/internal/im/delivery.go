@@ -73,12 +73,24 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 			posts = []store.IMOutbound{{Kind: kind, Text: "Waiting for workbench approval."}}
 		}
 	case r.Destination != "local":
-		posts = s.replyPosts(ctx, r, kind, text)
+		body := text
+		if r.Digest && status == "completed" {
+			body, _ = store.DigestBody(text)
+		}
+		var omitted int
+		posts, omitted = s.replyPosts(ctx, r, kind, body)
+		if r.Digest && omitted > 0 {
+			// A truncated report must never confirm the interval.
+			text = "Report too long.\n" + body
+		}
 	}
 	return settlement{run: r, status: status, result: text, posts: posts}
 }
 
 func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p *store.IMOutbound) error {
+	if a.Personal() && (p.UserID == "" || p.UserID != a.PersonalUser() || p.Kind == "approval_dm" || len(p.Targets) > 0) {
+		return s.db.Receipt(ctx, p, "cancelled", "", "personal destination changed", 0)
+	}
 	var r *store.IMRun
 	var err error
 	proactive := p.ScheduleRunID != ""
@@ -111,7 +123,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		}
 	}
 	ch, u, err := authorizedTarget(ctx, c.client, a, p.ChannelID, p.UserID, proactive)
-	if errors.Is(err, store.ErrIMAccess) && p.Kind == "denied" && u.Member(a.TeamID) && ch.Allowed(a.TeamID, p.UserID) {
+	if !a.Personal() && errors.Is(err, store.ErrIMAccess) && p.Kind == "denied" && u.Member(a.TeamID) && ch.Allowed(a.TeamID, p.UserID) {
 		err = nil
 	}
 	if err != nil {
@@ -131,7 +143,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		if !ch.DM && p.File == nil {
 			mentions = s.postMentions(ctx, a, r, p)
 		}
-		if r.Version != a.Version && p.Error != "manual" {
+		if r.Version != a.Version && (a.Personal() || p.Error != "manual") {
 			return s.db.Receipt(ctx, p, "failed", "", "configuration changed", 0)
 		}
 		if (p.Kind == "stop" && r.Status != "running") || (p.Kind == "approval" && (r.Status != "paused" || p.Pause != r.Pause)) {
@@ -270,6 +282,9 @@ func (s *Service) VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *
 		return false
 	}
 	if p.Kind == "approval_dm" {
+		if a.Personal() {
+			return false
+		}
 		ch, err := client.Channel(ctx, p.ChannelID)
 		if err != nil || !ch.DM || !ch.Allowed(a.TeamID, p.UserID) {
 			return false

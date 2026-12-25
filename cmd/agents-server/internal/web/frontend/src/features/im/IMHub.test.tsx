@@ -8,6 +8,7 @@ import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMReplyNotice, IMSession } from './IMSession';
 import { IMHub } from './IMHub';
+import { IMAccountForm } from './IMAccountForm';
 import { IMMessageAttachment, IMMessageContext, IMMessageMeta } from './IMMessageMeta';
 import { IMScheduleForm } from './IMScheduleForm';
 
@@ -16,8 +17,8 @@ vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled, 'aria-expanded': expanded, 'aria-controls': controls, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick} disabled={disabled}>{children}</button>;
-  const Input = ({ type, value, onChange, onPaste, placeholder, 'aria-label': label }: ComponentProps<'input'>) =>
-    <input type={type} aria-label={label} value={value} onChange={onChange} onPaste={onPaste} placeholder={placeholder} />;
+  const Input = ({ type, value, onChange, onPaste, placeholder, 'aria-label': label, readOnly }: ComponentProps<'input'>) =>
+    <input type={type} aria-label={label} value={value} onChange={onChange} onPaste={onPaste} placeholder={placeholder} readOnly={readOnly} />;
   const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
@@ -160,12 +161,20 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     tools: ['team', 'personal'], behavior: { vision: acceptsImages }, model: 'team-model', provider_id: 'provider' }]);
   if (path === '/mcp-servers') return Response.json([
     { id: 'team', scope: 'global', name: 'Shared server', enabled: true, status: 'connected' },
-    { id: 'personal', scope: 'private', name: 'My documents', enabled: true },
+    { id: 'personal', scope: 'private', owner_id: 'me', name: 'My documents', enabled: true },
+    { id: 'private-slack', scope: 'private', owner_id: 'me', name: 'Slack personal', enabled: true, status: 'connected',
+      config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
+    { id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign documents', enabled: true },
+    { id: 'global-slack', scope: 'global', name: 'Slack global', enabled: true, config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
+    { id: 'wrong-slack', scope: 'private', owner_id: 'me', name: 'Wrong Slack endpoint', enabled: true,
+      config: { endpoint: 'https://mcp.slack.com/other', auth_mode: 'oauth' } },
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
   ]);
+  if (path === '/mcp-servers/private-slack/tools') return Response.json([]);
   if (path === '/mcp-servers/team/tools') return Response.json([
     { name: 'shared__slack_read_thread', description: 'Read a thread', blocked_in_im: false },
     { name: 'shared__relay', blocked_in_im: true, read_only_hint: true },
+    { name: 'shared__disabled', enabled: false, blocked_in_im: false },
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
     ...(dmApprover ? [{ id: 'notice', account_id: 'a', target_name: dmApprover, dm: true, channel_id: 'D2',
@@ -251,6 +260,55 @@ const input = (el: HTMLInputElement, text: string) => act(async () => {
 });
 
 describe('IM account boundaries', () => {
+  it('creates a personal draft with one member, DM approvals and no team permissions', async () => {
+    await click('Edit');
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
+    await click('Personal');
+    expect(host.textContent).not.toMatch(/Channel IDs|DM approver member ID|Background tasks|Collaboration/);
+    const id = host.querySelector<HTMLInputElement>('input[placeholder=U123]')!;
+    await input(id, 'U2 U3');
+    expect(buttons('Save changes')[0].disabled).toBe(true);
+    await input(id, 'U2');
+    await click('Manage credentials');
+    await click('Generate manifest');
+    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({
+      name: 'Scout', description: 'Researcher', access: 'personal', file_replies: false, image_reading: false,
+    });
+    await act(async () => { checkboxFor('Review requests in my Slack DM').click(); });
+    // An enabled account needs a private agent. A new draft can be saved before connecting.
+    expect(buttons('Save changes')[0].disabled).toBe(true);
+    await act(async () => { root.render(<IMAccountForm initial={{ name: 'Private' }} accounts={[]} agents={[]} onClose={vi.fn()} />); });
+    await click('Personal');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=U123]')!, 'U2');
+    await act(async () => { checkboxFor('Review requests in my Slack DM').click(); });
+    await click('Create IM agent');
+    expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
+      access: 'personal', members: ['U2'], approvers: ['U2'], channels: [], dm_approver: '', peers: [],
+      workspace_id: '', task_agents: [], task_workflows: [], task_commands: false, mcp_servers: [],
+    });
+  });
+
+  it('locks installed personal identities and only offers authorized private and shared resources', async () => {
+    const initial = { ...mine, app_id: 'A1', access: 'personal' as const, members: ['U2'] };
+    const agent = { id: 'agent', scope: 'private', owner_id: 'me', memory: { memory_tools: true },
+      tools: ['team', 'personal', 'foreign', 'private-slack', 'global-slack', 'wrong-slack'] };
+    await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=U123]')!.readOnly).toBe(true);
+    expect(buttons('Team')).toHaveLength(0);
+    await expand('MCP servers');
+    expect(host.textContent).toContain('My documents');
+    expect(host.textContent).toContain('Slack personal');
+    expect(host.textContent).not.toContain('Wrong Slack endpoint');
+    expect(host.textContent).toContain('Shared server');
+    expect(host.textContent).not.toMatch(/Slack global|Foreign documents/);
+    await act(async () => { checkboxFor('Slack personal').click(); });
+    expect(host.textContent).toContain('Slack returned no tools');
+    expect(host.textContent).toContain('Settings → MCP servers');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
+      access: 'personal', members: ['U2'], mcp_servers: ['private-slack'],
+    });
+  });
   it('routes plain tab clicks in place and keeps modified clicks native', () => {
     const link = host.querySelector<HTMLAnchorElement>('a[href="#/im/scheduled"]')!;
     const clickTab = (keys: MouseEventInit) => {
@@ -660,13 +718,15 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.path.endsWith('/tools'))).toBe(false);
     await act(async () => { checkbox.click(); });
     expect(section('Available in IM').textContent).toContain('1');
-    expect(section('Excluded from IM').textContent).toContain('1');
+    expect(section('Excluded from IM').textContent).toContain('2');
     await expand('Available in IM');
     expect(host.textContent).toContain('shared__slack_read_thread');
     expect(host.textContent).toContain('Read a thread');
     expect(host.textContent).not.toContain('shared__relay');
+    expect(host.textContent).not.toContain('shared__disabled');
     await expand('Excluded from IM');
     expect(host.textContent).toContain('shared__relay');
+    expect(host.textContent).toContain('shared__disabled');
     await act(async () => { checkbox.click(); });
     expect(host.textContent).not.toContain('shared__');
   });
@@ -945,6 +1005,25 @@ describe('IM account boundaries', () => {
 });
 
 describe('Scheduled Slack messages', () => {
+  it('locks personal digests to the account member and supplies editable weekday defaults', async () => {
+    const personal = { ...mine, access: 'personal' as const, members: ['U2'] };
+    await act(async () => { root.render(<IMScheduleForm accounts={[personal]} initial={{ account_id: mine.id }} onClose={vi.fn()} />); });
+    expect(host.textContent).toContain('U2');
+    expect(host.textContent).not.toMatch(/Slack channel ID|Allow scheduled relays/);
+    await act(async () => { checkboxFor('Slack digest').click(); });
+    expect(host.textContent).toContain('Weekdays at 09:00');
+    const clock = host.querySelector<HTMLInputElement>('input[type=time]')!;
+    expect(clock.value).toBe('09:00');
+    await input(clock, '08:15');
+    expect(host.textContent).toContain('Weekdays at 08:15');
+    expect(checkboxFor('Skip empty reports').checked).toBe(true);
+    expect(checkboxFor('Enable schedule').checked).toBe(false);
+    await click('Create schedule');
+    expect(requests.find(r => r.method === 'POST' && r.path === '/triggers/im')?.body).toEqual({
+      account_id: 'a', name: 'Slack digest', schedule: '15 8 * * 1-5', dm: true, user_id: 'U2',
+      digest: true, brief: expect.stringContaining('Summarize'), allow_relay: false, silent: true, enabled: false,
+    });
+  });
   const show = () => renderIM('im/scheduled');
   it('shows a loading state and retries a failed first connection read on a Scheduled deep link', async () => {
     act(() => root.render(null));

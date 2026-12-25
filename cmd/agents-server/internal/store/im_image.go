@@ -86,7 +86,7 @@ type imImageInput struct {
 }
 
 func selectIMRuns(db bun.IDB, rows any) *bun.SelectQuery {
-	return db.NewSelect().Model(rows).ColumnExpr("im_runs.*, i.image_status").
+	return db.NewSelect().Model(rows).ColumnExpr("im_runs.*, i.image_status, EXISTS (SELECT 1 FROM im_digests d WHERE d.execution_id=im_runs.schedule_run_id) AS digest").
 		Join("LEFT JOIN im_image_inputs AS i ON i.run_id=im_runs.id")
 }
 

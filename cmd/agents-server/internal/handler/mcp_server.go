@@ -118,9 +118,11 @@ type mcpServerReq struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	// Config is the connection settings object (store.HTTPMcpConfig).
-	Config json.RawMessage `json:"config"`
+	Config store.McpConfigJSON `json:"config"`
 	// Scope on create only: "global" (admin) or the "private" default.
 	Scope string `json:"scope,omitempty"`
+	// UpdatedAt on replace guards against overwriting a newer configuration.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 func (r *mcpServerReq) toModel() *store.McpServerConfig {
@@ -163,13 +165,34 @@ func (r *mcpServerReq) validate() error {
 	if v := hc.ProtocolVersion; v != "" && !slices.Contains(mcp.ProtocolVersions(), v) {
 		return badRequest("config.protocol_version must be one of " + strings.Join(mcp.ProtocolVersions(), ", "))
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(r.Config, &fields); err != nil {
+		return badRequest("config must be an object")
+	}
+	if _, ok := fields["enabled_tools"]; ok && hc.EnabledTools == nil {
+		return badRequest("config.enabled_tools must be an array")
+	}
+	for _, name := range hc.EnabledTools {
+		if strings.TrimSpace(name) == "" {
+			return badRequest("config.enabled_tools must contain nonempty tool names")
+		}
+	}
+	// Drop obsolete exemptions even on a direct API update. Keep unrelated
+	// config keys (including credential masks) intact.
+	if trusted := mcpservers.PlanningTools(hc); !slices.Equal(trusted, hc.ReadOnlyTools) {
+		delete(fields, "read_only_tools")
+		if len(trusted) > 0 {
+			fields["read_only_tools"], _ = json.Marshal(trusted)
+		}
+		r.Config, _ = json.Marshal(fields)
+	}
 	return nil
 }
 
 // Create persists a new MCP server configuration from the request body.
 //
 //	@Summary		Create MCP server
-//	@Description	config is {endpoint, headers, auth_mode, oauth_*, protocol_version, …} (streamable HTTP); endpoint must be an absolute http(s) URL; protocol_version pins the MCP protocol version (empty = latest). Header values and oauth_client_secret are write-only (******** mask semantics).
+//	@Description	config is {endpoint, headers, auth_mode, oauth_*, protocol_version, enabled_tools, read_only_tools, …} (streamable HTTP); endpoint must be an absolute http(s) URL. Omit enabled_tools for all tools or supply an array of original names ([] for none). Only enabled tools other than known writes can be trusted in read_only_tools. Header values and oauth_client_secret are write-only (******** mask semantics).
 //	@Tags			mcp-servers
 //	@Accept			json
 //	@Produce		json
@@ -233,7 +256,7 @@ func mcpScope(m *store.McpServerConfig) (string, string) { return m.Scope, m.Own
 // parameter and responds with the updated item.
 //
 //	@Summary		Update MCP server
-//	@Description	Full replace; flipping enabled disconnects/reconnects the server. Masked secrets keep their stored values.
+//	@Description	Full replace. Supply the last updated_at to reject stale edits. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
 //	@Tags			mcp-servers
 //	@Accept			json
 //	@Produce		json
@@ -242,6 +265,7 @@ func mcpScope(m *store.McpServerConfig) (string, string) { return m.Scope, m.Own
 //	@Success		200		{object}	mcpServerListItem
 //	@Failure		400		{object}	ErrorResponse
 //	@Failure		404		{object}	ErrorResponse
+//	@Failure		409		{object}	ErrorResponse	"configuration changed or duplicate name"
 //	@Failure		500		{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/mcp-servers/{id} [put]
@@ -264,6 +288,9 @@ func (h *McpServerHandler) Update(c *gin.Context) error {
 	// row inside the transaction; scope and owner never move on an update.
 	err = h.store.Update(ctx, id, cfg, ownershipGuard(cur.Scope, cur.OwnerID, mcpScope,
 		func(prev *store.McpServerConfig) error {
+			if req.UpdatedAt != nil && !req.UpdatedAt.Truncate(time.Microsecond).Equal(prev.UpdatedAt.Truncate(time.Microsecond)) {
+				return store.ErrRevisionConflict
+			}
 			cfg.Scope, cfg.OwnerID = prev.Scope, prev.OwnerID
 			if maskAcrossDestination(cfg.Config, prev.Config, "endpoint") {
 				return badRequest("endpoint changed: the stored secrets belong to the previous endpoint — replace them or clear them")
@@ -273,7 +300,7 @@ func (h *McpServerHandler) Update(c *gin.Context) error {
 				return badRequest(rerr.Error())
 			}
 			cfg.Config = restored
-			// A grant is bound to endpoint + auth mode + client id; when any
+			// A grant is bound to endpoint + auth mode + client id + scopes; when any
 			// moved, drop it in the same transaction — invariant 55.
 			if oauthIdentityChanged(cfg.Config, prev.Config) {
 				cfg.OAuthToken = ""
@@ -295,13 +322,14 @@ func (h *McpServerHandler) Update(c *gin.Context) error {
 }
 
 // oauthIdentityChanged reports whether an update moved a field the persisted
-// OAuth grant is bound to (endpoint, auth mode, client id); unparseable is false.
+// OAuth grant is bound to (endpoint, auth mode, client id, scope set).
 func oauthIdentityChanged(next, prev json.RawMessage) bool {
 	var n, p store.HTTPMcpConfig
 	if json.Unmarshal(next, &n) != nil || json.Unmarshal(prev, &p) != nil {
 		return false
 	}
-	return n.Endpoint != p.Endpoint || n.AuthMode != p.AuthMode || n.OAuthClientID != p.OAuthClientID
+	return n.Endpoint != p.Endpoint || n.AuthMode != p.AuthMode || n.OAuthClientID != p.OAuthClientID ||
+		!slices.Equal(mcpservers.OAuthScopes(n), mcpservers.OAuthScopes(p))
 }
 
 // Delete disconnects and removes the MCP server identified by the id path parameter.
@@ -339,7 +367,12 @@ func (h *McpServerHandler) Delete(c *gin.Context) error {
 //	@Security	BearerAuth
 //	@Router		/mcp-servers/{id}/scope [post]
 func (h *McpServerHandler) SetScope(c *gin.Context) error {
-	return setScope(c, h.store.CrudStore, "MCP server", mcpScope, nil, h.store.SetScope)
+	return setScope(c, h.store.CrudStore, "MCP server", mcpScope, nil, func(ctx context.Context, id, scope, owner string) error {
+		if err := h.store.SetScope(ctx, id, scope, owner); err != nil {
+			return err
+		}
+		return h.afterMove(ctx, id)
+	})
 }
 
 // SetOwner transfers the MCP server to another account (admin).
@@ -355,7 +388,25 @@ func (h *McpServerHandler) SetScope(c *gin.Context) error {
 //	@Security	BearerAuth
 //	@Router		/mcp-servers/{id}/owner [put]
 func (h *McpServerHandler) SetOwner(c *gin.Context) error {
-	return setOwner(c, h.store.SetOwner)
+	return setOwner(c, func(ctx context.Context, id, owner string) error {
+		if err := h.store.SetOwner(ctx, id, owner); err != nil {
+			return err
+		}
+		return h.afterMove(ctx, id)
+	})
+}
+
+// A grant refresh is bound to the saved row's version. Rebuild the token
+// source after a transfer, and cancel any previous owner's pending login.
+func (h *McpServerHandler) afterMove(ctx context.Context, id string) error {
+	row, err := h.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if mcpservers.IsOAuthConfig(row) {
+		h.manager.Reconcile(row, h.oauth)
+	}
+	return nil
 }
 
 // mcpConnectResp is the Connect response: status "connected", or
@@ -527,6 +578,10 @@ type mcpToolInfo struct {
 	// OriginalName is the tool's own name on the server, the form
 	// read_only_tools lists.
 	OriginalName string `json:"original_name"`
+	// Enabled reflects the server's tool selection, independent of IM policy.
+	Enabled bool `json:"enabled"`
+	// WriteTool marks a known write that cannot be trusted for planning.
+	WriteTool bool `json:"write_tool"`
 	// ReadOnlyHint is the server's own claim that the tool only observes; a
 	// hint, never trusted on its own.
 	ReadOnlyHint bool `json:"read_only_hint,omitempty"`
@@ -538,7 +593,7 @@ type mcpToolInfo struct {
 // Tools responds with the tools exposed by the connected MCP server. A
 // disconnected server is a 409: the request is fine, the server state isn't.
 //
-//	@Summary	List MCP server tools
+//	@Summary	List the complete MCP server catalog, including disabled tools
 //	@Tags		mcp-servers
 //	@Produce	json
 //	@Param		id	path		string	true	"MCP server ID"
@@ -551,7 +606,12 @@ func (h *McpServerHandler) Tools(c *gin.Context) error {
 	id := c.Param("id")
 	// Distinguish "no such server" (404) from "exists but not connected" (409):
 	// querying the manager alone can't tell them apart.
-	if _, err := gatedRow(c, h.store.CrudStore, mcpScope, visibleRow); err != nil {
+	row, err := gatedRow(c, h.store.CrudStore, mcpScope, visibleRow)
+	if err != nil {
+		return err
+	}
+	var hc store.HTTPMcpConfig
+	if err := store.DecodeConfig(row.Config, &hc); err != nil {
 		return err
 	}
 	srv := h.manager.Get(id)
@@ -566,10 +626,13 @@ func (h *McpServerHandler) Tools(c *gin.Context) error {
 	}
 	items := make([]mcpToolInfo, len(tools))
 	prefix := mcpservers.ToolPrefix(srv.Name())
+	slackEndpoint := store.IsSlackEndpoint(hc.Endpoint)
 	for i, t := range tools {
+		name := strings.TrimPrefix(t.Name, prefix)
 		items[i] = mcpToolInfo{
-			Name: t.Name, Description: t.Description, OriginalName: strings.TrimPrefix(t.Name, prefix),
-			ReadOnlyHint: t.ReadOnly, BlockedInIM: mcpservers.BlockedInIM(srv.Name(), t.Name),
+			Name: t.Name, Description: t.Description, OriginalName: name,
+			Enabled: mcpservers.ToolEnabled(hc, name), WriteTool: mcpservers.KnownWrite(name),
+			ReadOnlyHint: t.ReadOnly, BlockedInIM: mcpservers.BlockedInIM(srv.Name(), t.Name, slackEndpoint),
 		}
 	}
 	c.JSON(http.StatusOK, items)

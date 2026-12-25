@@ -184,6 +184,9 @@ type Provider struct {
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
 }
 
+// McpConfigJSON preserves unknown settings and lets OpenAPI describe this raw JSON as HTTPMcpConfig.
+type McpConfigJSON = json.RawMessage
+
 // McpServerConfig is the persisted connection definition for an MCP server
 // (streamable HTTP only — decisions §5.25); connection settings live in Config.
 type McpServerConfig struct {
@@ -197,7 +200,7 @@ type McpServerConfig struct {
 
 	// Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
 	// with the API as a raw object.
-	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	Config McpConfigJSON `bun:"config,type:text,nullzero" json:"config,omitempty"`
 
 	// OAuthToken is the JSON OAuth grant with what refreshes it
 	// (bridge.tokenPayload), kept apart from Config and off the API.
@@ -246,6 +249,9 @@ type HTTPMcpConfig struct {
 	// ProtocolVersion pins the MCP protocol version spoken to this server (one the
 	// client implements, e.g. 2025-11-25); empty is the client's latest.
 	ProtocolVersion string `json:"protocol_version,omitempty"`
+	// EnabledTools uses original server names. A nil list preserves legacy
+	// discovery; a saved empty list deliberately exposes nothing.
+	EnabledTools []string `json:"enabled_tools,omitzero"`
 	// ReadOnlyTools are the tools of this server plan mode lets the model call
 	// while planning, by the server's own name.
 	ReadOnlyTools []string `json:"read_only_tools,omitempty"`

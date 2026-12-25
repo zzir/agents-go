@@ -234,6 +234,9 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 }
 
 func (h *ApprovalHandler) resolveError(err error) error {
+	if errors.Is(err, bridge.ErrApprovalMCPConflict) {
+		return conflict(bridge.ErrApprovalMCPConflict.Error())
+	}
 	if errors.Is(err, bridge.ErrApprovalAgentConflict) {
 		return conflict(bridge.ErrApprovalAgentConflict.Error())
 	}

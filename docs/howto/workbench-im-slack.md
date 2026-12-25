@@ -5,6 +5,65 @@ and a workbench administrator account. **The connection owner can read DMs
 and shared chat memory.** Tell members who owns the connection and how to
 request deletion. Other admins can check status and disable the connection.
 
+## Use a personal assistant
+
+Use two Slack apps. The IM bot receives your DMs and posts replies.
+The second app is the OAuth client for Slack's hosted MCP server.
+Searches run as the Slack member who authorizes the connection.
+
+Keep the [workbench](workbench-deploy.md) running with
+a persistent database, a stable `AGENTS_SECRET_KEY` and a public HTTPS
+`--base-url`. Review provider retention, transcripts, logs and backups
+before connecting a private inbox.
+
+1. In [Slack app settings](https://docs.slack.dev/ai/slack-mcp-server/developing/),
+   create an internal app for MCP. Under **Agents**, enable **Slack MCP Server**.
+   Register `<base-url>/api/v1/mcp-servers/oauth/callback` and configure the
+   [default user scopes](../reference/protocol.md#mcp-servers--apiv1mcp-servers).
+   These let the app read DM history and search public and private channels,
+   group DMs and one-to-one DMs you can access. They grant no permission to
+   post as you. Your workspace may require admin approval.
+2. Under **Settings → Resources → MCP servers**, add a private server at
+   `https://mcp.slack.com/mcp`. Choose **OAuth** and enter that app's
+   client ID and secret. Leave headers and **Scopes** empty for the defaults.
+   An explicit scope list replaces them. To list conversations, include
+   `im:read` alongside the defaults. Save and authorize as yourself. If an
+   older grant lacks a verified Slack identity, choose **Clear auth** and
+   authorize again.
+3. New servers start with all tools off. In
+   [Tool permissions](mcp-oauth-troubleshooting.md#choose-tools-for-agents),
+   enable `slack_search_public_and_private` for DM searches and save. If the
+   [catalog is empty](mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools),
+   check the grant. Select this server on your own private workbench agent
+   with memory tools enabled. You can now test search in a workbench chat.
+4. Choose **IM → Agents → New agent → Personal**. Enter **Your Slack
+   member ID** and choose that agent. Follow the [installation steps](#install-the-slack-app)
+   for a new bot using the personal manifest. Skip channel invitations.
+   Select the same server under **MCP servers** and enable the connection.
+   Use a new installation to change mode or member after setup.
+5. DM the bot and ask which messages need an answer. Check the source
+   links. In IM, Slack tools are available only when the verified workspace
+   and user match this DM. The assistant can draft a reply here. You decide where
+   to send it. Channel mentions, group DMs, relays, separate reviewers,
+   workspaces and background delegation are unavailable in personal mode.
+
+### Schedule a personal digest
+
+Choose **IM → Scheduled → New schedule**, select the personal connection
+and check **Slack digest**. Review the brief, weekday time and time zone.
+For automatic runs, trust only reviewed reads and use **Ask before changes**.
+Otherwise check for approvals in the workbench. **Run now** can send a DM.
+
+The first report covers 24 hours. Later reports resume at the previous
+confirmed cutoff, with a seven-day limit. **Skip empty reports** allows a
+successful empty search to advance silently. Incomplete searches and partial
+deliveries keep the old cutoff. A public-only search cannot advance it.
+A posted warning appears in **Run history** as an incomplete digest.
+Check **Run history**, **Deliveries** and
+the MCP connection if a report is missing. Reauthorize when required.
+Search results reflect your grants, Slack indexing and the model's review
+of the results. They cannot establish a complete unread count.
+
 ## Install the Slack app
 
 To encrypt stored tokens, set `AGENTS_SECRET_KEY` or `--secret-key-file`

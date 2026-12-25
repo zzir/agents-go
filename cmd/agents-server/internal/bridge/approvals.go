@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/agents/tasks"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
@@ -56,6 +58,32 @@ func (e *StaleApprovalAttemptError) Error() string {
 // Keep registry IDs separate from legacy names, even when their strings coincide.
 const agentRegistryKey = "agent_registry"
 const configIDRegistry = `"config_id"`
+const mcpRevisionsKey = "mcp_revisions"
+
+// Resume replays the whole response, including siblings of the paused call.
+// Save only the server IDs and revisions that could handle those calls.
+func (b *BuildResult) mcpRevisions(state *agents.RunState) map[string]int64 {
+	if state.InterruptedResponse == nil {
+		return nil
+	}
+	servers := b.mcpByAgent[b.AgentIDs[state.CurrentAgent]]
+	var revisions map[string]int64
+	for _, output := range state.InterruptedResponse.Output {
+		if output.Type != "function_call" {
+			continue
+		}
+		name := output.AsFunctionCall().Name
+		for _, server := range servers {
+			if strings.HasPrefix(name, mcpservers.ToolPrefix(server.name)) {
+				if revisions == nil {
+					revisions = make(map[string]int64)
+				}
+				revisions[server.id] = server.updatedAt.UnixNano()
+			}
+		}
+	}
+	return revisions
+}
 
 // persistInterruption writes an interrupted run's SDK state and pending calls
 // BEFORE the pause is announced; a failure fails the segment instead.
@@ -70,6 +98,9 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 		res.State.Extra = make(map[string]json.RawMessage)
 	}
 	res.State.Extra[agentRegistryKey] = json.RawMessage(configIDRegistry)
+	if revisions := built.mcpRevisions(res.State); len(revisions) > 0 {
+		res.State.Extra[mcpRevisionsKey], _ = json.Marshal(revisions)
+	}
 	stateJSON, err := res.State.MarshalJSONWithAgentKeys(built.AgentIDs)
 	if err != nil {
 		return fmt.Errorf("serializing run state: %w", err)
@@ -114,6 +145,9 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 // cannot be matched to a saved pause.
 var ErrApprovalAgentConflict = errors.New("cannot match the saved approval to the current agents. Check the handoff configuration or restart the run")
 
+// ErrApprovalMCPConflict prevents replaying a saved call against a different server or tool policy.
+var ErrApprovalMCPConflict = errors.New("MCP access changed while awaiting approval. Reconnect the original server or restart the run")
+
 // A legacy pause can resolve only unique names. Leave ambiguous references
 // unresolved so the SDK can reject them before the approval is claimed.
 func (b *BuildResult) approvalRegistry(byID bool) map[string]*agents.Agent {
@@ -137,6 +171,12 @@ func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState,
 			return nil, fmt.Errorf("%w: %w", ErrApprovalAgentConflict, err)
 		}
 		return nil, fmt.Errorf("restoring run state: %w", err)
+	}
+	if raw := state.Extra[mcpRevisionsKey]; len(raw) != 0 {
+		var saved map[string]int64
+		if json.Unmarshal(raw, &saved) != nil || !maps.Equal(saved, b.mcpRevisions(state)) {
+			return nil, ErrApprovalMCPConflict
+		}
 	}
 	if !byID {
 		// A same-name handoff is ambiguous even if one endpoint disappeared

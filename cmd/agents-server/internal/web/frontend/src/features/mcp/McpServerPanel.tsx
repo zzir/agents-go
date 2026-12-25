@@ -14,7 +14,7 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
+import { api, type ApiSchemas } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
@@ -23,6 +23,8 @@ import { headersToText, parseHeadersText } from '@/lib/headers';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
+import { isSlackOAuth, SLACK_DEFAULT_SCOPES, SLACK_EMPTY_CATALOG, slackMcpEndpoint } from './slackMcp';
+import { ToolPermissions, type McpTool } from './ToolPermissions';
 
 const AUTH_MODES = [
   { value: '', label: 'None' },
@@ -39,23 +41,7 @@ const PROTOCOL_VERSIONS = [
   { value: '2025-03-26', label: '2025-03-26' },
 ] as const;
 
-interface McpServerConfig {
-  endpoint?: string;
-  headers?: Record<string, string>;
-  auth_mode?: string;
-  oauth_client_id?: string;
-  oauth_client_secret?: string;
-  oauth_scopes?: string;
-  max_retry_attempts?: number;
-  retry_backoff_ms?: number;
-  use_structured_content?: boolean;
-  protocol_version?: string;
-  // The server's tools plan mode may call while planning, by their own names.
-  read_only_tools?: string[];
-}
-
-// A tool as GET /mcp-servers/:id/tools lists it.
-interface McpTool { name: string; description?: string; original_name: string; read_only_hint?: boolean }
+type McpServerConfig = ApiSchemas['store.HTTPMcpConfig'];
 
 // Lifecycle status derived by the backend — the panel renders it verbatim and
 // keeps no state model of its own (POST /connect + polling move it along).
@@ -70,6 +56,7 @@ interface McpServer {
   config?: McpServerConfig;
   scope?: string;
   owner_id?: string;
+  updated_at?: string;
 }
 
 interface McpFormData {
@@ -86,6 +73,7 @@ interface McpFormData {
   retry_backoff_ms: string;
   use_structured_content: boolean;
   protocol_version: string;
+  enabled_tools?: string[];
   read_only_tools: string[];
 }
 
@@ -112,6 +100,7 @@ export function flatten(s: Partial<McpServer>): McpFormData {
     retry_backoff_ms: numberDraft(c.retry_backoff_ms),
     use_structured_content: c.use_structured_content || false,
     protocol_version: c.protocol_version || '',
+    enabled_tools: c.enabled_tools,
     read_only_tools: c.read_only_tools || [],
   };
 }
@@ -139,40 +128,40 @@ export function pack(form: McpFormData): Partial<McpServer> {
   if (backoff) config.retry_backoff_ms = backoff;
   if (form.use_structured_content) config.use_structured_content = true;
   if (form.protocol_version) config.protocol_version = form.protocol_version;
-  if (form.read_only_tools.length > 0) config.read_only_tools = form.read_only_tools;
+  if (form.enabled_tools !== undefined) config.enabled_tools = form.enabled_tools;
+  const trusted = form.read_only_tools.filter(name => !form.enabled_tools || form.enabled_tools.includes(name));
+  if (trusted.length > 0) config.read_only_tools = trusted;
   return { ...base, config };
-}
-
-// readOnlyHinted picks the tools a server marks read-only, in listing order:
-// the list a person adopts with one click, as a statement of trust in the
-// server's hints — the hints alone admit nothing (invariant 89).
-export function readOnlyHinted(tools: McpTool[]): string[] {
-  return tools.filter(t => t.read_only_hint).map(t => t.original_name);
 }
 
 // Only connected servers can list tools. Saved planning permissions remain visible offline.
 function useServerTools(server?: McpServer) {
   const id = server?.status === 'connected' ? server.id : undefined;
-  const [tools, setTools] = useState<McpTool[] | null>(null);
+  const [tools, setTools] = useState<McpTool[] | null | undefined>(undefined);
   useEffect(() => {
+    setTools(undefined);
     if (!id) return;
     let stale = false;
-    (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools([]); });
+    (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
     return () => { stale = true; };
-  }, [id]);
+  }, [id, server?.updated_at]);
   return tools;
 }
 
+function SlackCatalogStatus({ server }: { server: McpServer }) {
+  const tools = useServerTools(server);
+  return tools?.length === 0 ? <span role="status" style={{ color: 'var(--fgColor-attention)' }}>{SLACK_EMPTY_CATALOG}</span> : null;
+}
+
 export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAuth }: McpFormProps) {
-  const [form, setForm] = useState<McpFormData>(flatten(initial || {}));
+  const [form, setForm] = useState<McpFormData>(() => flatten(initial || { config: { enabled_tools: [] } }));
   const [authCleared, setAuthCleared] = useState(false);
   const [clearing, setClearing] = useState(false);
   const set = (k: keyof McpFormData, v: string | boolean | number | string[]) => setForm(prev => ({ ...prev, [k]: v }));
-  const connected = initial?.status === 'connected';
-  const tools = useServerTools(initial);
-  const toggleReadOnly = (name: string, on: boolean) =>
-    set('read_only_tools', on ? [...form.read_only_tools.filter(n => n !== name), name] : form.read_only_tools.filter(n => n !== name));
+  const connected = !authCleared && initial?.status === 'connected';
+  const tools = useServerTools(connected ? initial : undefined);
   const isOAuth = form.auth_mode === 'oauth';
+  const slack = slackMcpEndpoint(form.endpoint) === 'official';
   const isHeader = form.auth_mode === 'header';
   const canClearAuth = !!onClearAuth && !authCleared && isOAuth && !!initial?.has_oauth_token;
 
@@ -191,21 +180,24 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       {fc('Authentication',
         <Select value={form.auth_mode} onChange={e => set('auth_mode', e.target.value)}>
           {AUTH_MODES.map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
-        </Select>,
+        </Select>, slack ? 'For a personal IM assistant, keep this server private and authorize with your Slack user account via OAuth.' : null,
       )}
       {isHeader && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption="Sent with every request, e.g. an auth or API-key header. Leave empty for none." />}
       {isOAuth && fc('Client ID',
-        <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)} placeholder="Leave empty for dynamic registration" monospace />,
-        'Pre-registered OAuth client ID. Leave empty to use dynamic client registration (DCR).',
+        <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)}
+          placeholder={slack ? 'Slack app client ID' : 'Leave empty for dynamic registration'} monospace />,
+        slack ? 'Enter the client ID and secret of the Slack app with MCP enabled. Register the workbench callback at /api/v1/mcp-servers/oauth/callback.'
+          : 'Pre-registered OAuth client ID. Leave empty to use dynamic client registration (DCR).',
       )}
       {isOAuth && form.oauth_client_id && fc('Client secret',
         <SecretInput block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
       )}
       {isOAuth && fc('Scopes',
-        <TokenListInput ariaLabel="OAuth scopes" placeholder="read write"
+        <TokenListInput ariaLabel="OAuth scopes" placeholder={slack ? 'Use Slack defaults' : 'read write'}
           values={form.oauth_scopes.split(/\s+/).filter(Boolean)}
           onChange={vals => set('oauth_scopes', vals.join(' '))} />,
-        'OAuth scopes to request.',
+        (slack ? `Leave empty to request ${SLACK_DEFAULT_SCOPES}. These allow reading DM history and searching public and private channels, DMs and group DMs you can access. ` :
+          'Leave empty to use the server’s suggested scopes. ') + 'Changing scopes requires a new authorization.',
       )}
       {canClearAuth && fc('Saved authorization',
         <Button onClick={handleClearAuth} variant="danger" disabled={clearing}>Clear auth</Button>,
@@ -221,47 +213,20 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       )}
       <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
         description="Use a tool result's structuredContent field exclusively (for servers that only populate it)" />
-      {/* Plan mode admits an MCP tool only by name (invariant 89): the names
-          are picked here, per tool, with the server's own hints one click
-          away as a choice a person makes, never a default. */}
-      {(initial?.id) && (
-        <div className="form-group">
-          <div className="form-group-title">Allowed while planning</div>
-          {connected && tools === null && <div className="FormControl-caption">Asking the server for its tools…</div>}
-          {connected && tools && tools.length === 0 && <div className="FormControl-caption">The server lists no tools.</div>}
-          {connected && tools && tools.length > 0 && (
-            <>
-              <div className="form-checkbox-group">
-                {tools.map(t => {
-                  // The server's text, often paragraphs: one line, the rest on hover.
-                  const desc = (t.read_only_hint ? 'Marked read-only by the server. ' : '') + (t.description || '');
-                  return (
-                    <CheckboxRow key={t.original_name} label={t.original_name} checked={form.read_only_tools.includes(t.original_name)}
-                      onChange={v => toggleReadOnly(t.original_name, v)}
-                      description={desc && <span className="list-clip" title={desc}>{desc}</span>} />
-                  );
-                })}
-              </div>
-              <Button size="small" onClick={() => set('read_only_tools', readOnlyHinted(tools))} disabled={readOnlyHinted(tools).length === 0}>
-                Select the ones the server marks read-only
-              </Button>
-            </>
-          )}
-          {!connected && (
-            <div className="FormControl-caption">
-              {form.read_only_tools.length > 0 ? 'Saved: ' + form.read_only_tools.join(', ') + ' — connect the server to change the list.' : 'Connect the server to pick which of its tools plan mode may call.'}
-            </div>
-          )}
-        </div>
-      )}
+      <ToolPermissions existing={!!initial} connected={connected} tools={tools}
+        emptyMessage={isSlackOAuth(initial?.config) ? SLACK_EMPTY_CATALOG +
+          ' To use the defaults, leave Scopes empty and save. For an older grant, choose Clear auth, then Authorize again.' : undefined}
+        enabled={form.enabled_tools} trusted={form.read_only_tools}
+        onChange={(enabled_tools, read_only_tools) => setForm(old => ({ ...old, enabled_tools, read_only_tools }))} />
       <CheckboxRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
     </Stack>
   );
   return (
-    <SettingsForm draft={{ ...form, read_only_tools: [...form.read_only_tools].sort() }}>
+    <SettingsForm draft={{ ...form, enabled_tools: form.enabled_tools?.slice().sort(), read_only_tools: [...form.read_only_tools].sort() }}>
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
+        saveDisabled={clearing}
         onSave={() => {
           let packed: Partial<McpServer>;
           try { packed = pack(form); }
@@ -334,6 +299,7 @@ const AUTH_PENDING = new Set<McpStatus>(['needs_auth', 'authorizing']);
 function McpDetails({ server }: { server: McpServer }) {
   const f = flatten(server);
   const tools = useServerTools(server);
+  const emptyCatalog = isSlackOAuth(server.config) ? SLACK_EMPTY_CATALOG : 'The server lists no tools.';
   return <DetailList values={{
     Name: server.name,
     Endpoint: f.endpoint,
@@ -351,12 +317,13 @@ function McpDetails({ server }: { server: McpServer }) {
     'Protocol version': f.protocol_version || PROTOCOL_VERSIONS[0].label,
     'Structured content': f.use_structured_content,
     'Allowed while planning': f.read_only_tools.join(', ') || 'None',
-    'Available tools': tools?.length ? tools.map(tool => (
+    'Enabled tools': f.enabled_tools === undefined ? 'All, including new tools' : f.enabled_tools.join(', ') || 'None',
+    'Tool catalog': tools?.length ? tools.map(tool => (
       <div key={tool.original_name}>
-        <code>{tool.original_name}</code>{tool.read_only_hint && ' (marked read-only)'}
+        <code>{tool.original_name}</code>{tool.enabled === false && ' (disabled)'}{tool.blocked_in_im && ' (excluded from IM)'}{tool.read_only_hint && ' (marked read-only)'}
         {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
       </div>
-    )) : null,
+    )) : tools?.length === 0 && server.status === 'connected' ? emptyCatalog : null,
   }} />;
 }
 
@@ -450,7 +417,7 @@ export function McpServerPanel() {
     try {
       await api.mcpServers.clearOAuth(id);
       toast.success('Authorization cleared');
-      reload();
+      await reload();
       return true;
     } catch (e) {
       toast.error((e as Error).message);
@@ -467,23 +434,30 @@ export function McpServerPanel() {
       await reload();
     } catch (e) {
       toast.error((e as Error).message);
+      if ((e as { status?: number }).status === 409) await reload();
     } finally {
       setToggling(prev => ({ ...prev, [s.id]: false }));
     }
   };
 
+  const latest = editing && servers.find(s => s.id === editing.id);
+  // Follow live connection status and list toggles. Keep the draft's revision
+  // on configuration changes so PUT cannot silently restore a revoked tool.
+  const base = editing && latest && latest.name === editing.name && latest.owner_id === editing.owner_id
+    && latest.scope === editing.scope && JSON.stringify(latest.config) === JSON.stringify(editing.config)
+    ? latest : editing;
   const handleSave = async (data: Partial<McpServer>) => {
-    // PUT replaces the whole record. Keep a refreshed list toggle unless
-    // this draft explicitly changed it.
-    const latest = editing && servers.find(s => s.id === editing.id);
-    await save(latest && data.enabled === editing.enabled ? { ...data, enabled: latest.enabled } : data);
+    await save(editing && base ? {
+      ...data, updated_at: base.updated_at,
+      enabled: data.enabled === editing.enabled ? base.enabled : data.enabled,
+    } : data);
     bumpGrace();
   };
 
   const readOnly = !!editing && !rowEditable(editing);
-  const form = readOnly && editing ? <McpDetails server={editing} />
+  const form = readOnly && editing ? <McpDetails server={latest || editing} />
     : adding ? <McpForm saving={saving} onSave={handleSave} onCancel={cancel} />
-    : editing ? <McpForm saving={saving} initial={editing} onSave={handleSave} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} onClearAuth={() => handleClearAuth(editing.id)} />
+    : base ? <McpForm saving={saving} initial={base} onSave={handleSave} onCancel={cancel} onDelete={async () => { if (await remove(base.id, base.name)) cancel(); }} onClearAuth={() => handleClearAuth(base.id)} />
     : null;
 
   const title = adding ? 'New MCP server' : !editing ? 'MCP servers' : readOnly ? 'MCP server details' : 'Edit MCP server';
@@ -509,6 +483,7 @@ export function McpServerPanel() {
               </>}
               meta={<>
                 {s.config?.endpoint && <div>{s.config.endpoint}</div>}
+                {s.status === 'connected' && isSlackOAuth(s.config) && <SlackCatalogStatus server={s} />}
                 {editable && AUTH_PENDING.has(s.status) && authorizeLink[s.id] && (
                   <Link href={authorizeLink[s.id].url} target="_blank" rel="noopener">Open sign-in page</Link>
                 )}

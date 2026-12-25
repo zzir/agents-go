@@ -238,6 +238,28 @@ func (s *Service) changed(ctx context.Context, id, sid string) {
 	}
 }
 
+// Verify the personal member against the authenticated Slack team before
+// pinning the installation. Each run and post checks the live DM again.
+func (s *Service) verifyAccount(ctx context.Context, client *slack.Client, a *store.IMAccount) error {
+	if a.Personal() {
+		id := a.PersonalUser()
+		if id == "" {
+			return store.ErrIMAccess
+		}
+		user, err := client.User(ctx, id)
+		if err != nil {
+			if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable && !e.Terminal {
+				return store.ErrIMAccess
+			}
+			return err
+		}
+		if !user.Member(a.TeamID) {
+			return store.ErrIMAccess
+		}
+	}
+	return s.db.Verify(ctx, a)
+}
+
 func (s *Service) connect(ctx context.Context, c *connection) {
 	delay := time.Second
 	for ctx.Err() == nil {
@@ -246,7 +268,7 @@ func (s *Service) connect(ctx context.Context, c *connection) {
 			a := c.account
 			i := socket.Identity
 			a.TeamID, a.AppID, a.BotID, a.BotUserID = i.TeamID, i.AppID, i.BotID, i.BotUserID
-			if err = s.db.Verify(ctx, &a); err == nil {
+			if err = s.verifyAccount(ctx, c.client, &a); err == nil {
 				if _, err = s.db.CheckAccount(ctx, a.ID, a.Version); err == nil {
 					delay = time.Second
 					s.setStatus(c, "connected", "")
@@ -325,6 +347,9 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 			ts = e.Type + ":" + e.EventTS
 		}
 		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, BotID: e.BotID, BotUser: e.BotUser, BotAppID: e.BotAppID, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
+		if !acceptInbound(a, in) {
+			return nil
+		}
 		in.ImageFileIDs = e.ImageFileIDs
 		if err := s.db.Receive(ctx, in); err != nil {
 			return err
@@ -351,6 +376,9 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 		return &slack.Error{Code: "disconnected", Retryable: true}
 	}
 	if r.Withheld || (r.Proactive && s.proactivePaused(ctx)) {
+		return store.ErrIMAccess
+	}
+	if a.Personal() && (r.Source == "peer" || r.Source == "wake" || r.AllowRelay) {
 		return store.ErrIMAccess
 	}
 	if r.Source == "wake" && r.ParentID != "" {

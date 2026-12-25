@@ -404,10 +404,13 @@ Use streamable HTTP. A local stdio server needs an HTTP proxy such as
 | `retry_backoff_ms` | Initial exponential delay. `0` uses one second. |
 | `use_structured_content` | Use only the result's `structuredContent`. |
 | `protocol_version` | Pin a supported version such as `2025-11-25`. Empty selects the latest. |
-| `read_only_tools` | List each `original_name` allowed in planning. The server's hint alone grants no access. |
+| `enabled_tools` | Exact, case-sensitive `original_name` values available to agents. Omitting the field allows all tools, including later additions. An empty array disables all. Null is invalid. |
+| `read_only_tools` | Enabled tools trusted for planning and automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
+| `oauth_scopes` | Space-separated requested scopes for either client registration method. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
 
 Enabled servers connect at startup and reconnect after writes, including
-read-only list changes. Poll for `status` after a write.
+tool selection changes. Send the last seen `updated_at` on `PUT` to
+reject a stale edit with `409`. Poll for `status` after a write.
 
 | Status | Meaning |
 |---|---|
@@ -416,7 +419,7 @@ read-only list changes. Poll for `status` after a write.
 | `connecting` | Handshake in progress |
 | `needs_auth` | Connect to obtain an `authorize_url`. |
 | `authorizing` | Awaiting OAuth. Reconnecting replaces the attempt. Abandoned attempts expire after five minutes. |
-| `connected` | Tools available |
+| `connected` | Live connection. The server can return an [empty tool catalog](../howto/mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools). |
 
 `POST /mcp-servers/:id/connect` connects or returns an OAuth URL.
 Saved grants survive disabling and restarts
@@ -425,14 +428,20 @@ A rejected refresh token fails active calls and requires
 interactive authorization on reconnect. `DELETE /mcp-servers/:id/oauth-token`
 clears the grant. See [OAuth troubleshooting](../howto/mcp-oauth-troubleshooting.md).
 
-`GET /mcp-servers/:id/tools` returns `name`, `original_name`, `read_only_hint`
-and `blocked_in_im`. Disconnected servers return `409`, hidden ones `404`.
+`GET /mcp-servers/:id/tools` returns the complete catalog, including
+disabled tools. Each item has `name`, `original_name`, optional `description`,
+`enabled`, optional `read_only_hint`, `write_tool` and `blocked_in_im`.
+Disconnected servers return `409`, hidden ones `404`. Discovery and
+invocation recheck the saved configuration and connection. New pauses
+pin the server IDs and revisions for MCP calls in the interrupted response.
+Changing those bindings prevents replay and returns `409` on resume.
 
 IM preview and execution both block common Slack sending and access-changing
 methods, including gateway aliases. Slack-named tools or servers allow only
 recognized reads. Hints and planning settings cannot override exclusions.
-Use trusted global servers only. Even with `blocked_in_im: false`, the server
-must be enabled, connected and selected on both the agent and IM account.
+Team installations require global servers. [Personal installations](#im-connections-and-thread-delivery)
+can also use their owner's private servers. In both cases the server must
+be enabled, connected and selected on both the agent and IM account.
 
 ### Settings — `/api/v1/settings`
 
@@ -963,6 +972,15 @@ account with its current `version`. Other admins see redacted status and
 can disable it. `POST /manifest` and `GET /accounts/{id}/manifest` return
 credential-free manifests. See the [Slack guide](../howto/workbench-im-slack.md).
 
+With `access: "personal"`, supply one Slack member ID in `members` and an
+owner-private agent with memory enabled. Only this member's DM is eligible.
+After installation, mode and member are fixed. Only the member can be an
+in-thread approver. Channels, relays, separate DM reviewers, workspaces
+and background tasks are unavailable. The personal manifest omits channel
+events and permissions. Official Slack MCP requires private OAuth without
+custom headers and the same workspace and user verified via `auth.test`.
+Clear the grant before publishing or transferring that server.
+
 An `origin: "im"` session has a fixed account, location and binding.
 The owner reads thread history, injections and delivery states at
 `GET /sessions/{id}`. Refresh on reconnect and `im.changed`. Without a
@@ -1050,6 +1068,15 @@ use `dm: true` and `user_id` in place of `channel_id`.
 Optional `deadline` uses RFC 3339. `POST /{id}/fire` takes `version` and a
 fresh UUID `request_id` and returns the execution. Reuse the ID on retry.
 Manual runs leave the cron baseline unchanged.
+
+**Personal digests.** Set `digest: true` only on a recurring schedule for
+the personal installation's bound DM. The optional `covered_until` is the
+exclusive UTC cutoff of the last confirmed search. The first interval
+starts 24 hours before execution. Catch-up is limited to seven days with
+an explicit gap notice. A DM-capable search with `search:read.im` and a complete report
+with all delivery receipts advance coverage. A successful empty result can
+advance silently when `silent` is true. Unresolved deliveries block the
+next digest. Turning off digest mode discards the cutoff.
 
 A `schedule` run targets `root`. The first confirmed post exposes the
 thread session. Until then, approvals are available only in the workbench.
