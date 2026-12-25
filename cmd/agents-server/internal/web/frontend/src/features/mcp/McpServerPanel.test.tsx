@@ -35,9 +35,10 @@ vi.mock('@/components/ResourceRow', () => ({ ResourceRow: () => null }));
 vi.mock('@/lib/JsonField', () => ({ JsonField: () => null }));
 vi.mock('@/lib/hooks', () => ({ useCrud: () => ({ items: [] }) }));
 vi.mock('@/lib/toast', () => ({ toast: { error: () => {} } }));
-const { toolsOf } = vi.hoisted(() => ({ toolsOf: { value: [] as Array<{ name: string; original_name: string; read_only_hint?: boolean; description?: string }> } }));
+const { toolsOf } = vi.hoisted(() => ({ toolsOf: { value: [] as McpTool[] } }));
 vi.mock('@/lib/api', () => ({ api: { mcpServers: { tools: async () => toolsOf.value } } }));
-import { McpForm, flatten, pack, readOnlyHinted } from '@/features/mcp/McpServerPanel';
+import { McpForm, flatten, pack } from '@/features/mcp/McpServerPanel';
+import { readOnlyHinted, type McpTool } from './ToolPermissions';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -45,6 +46,13 @@ beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIR
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
 describe('plan-mode allowance of an MCP server', () => {
+  it('preserves an absent legacy allowlist and an explicit empty allowlist independently of trust', () => {
+    const legacy = flatten({ id: 'old', config: { read_only_tools: ['old'] } });
+    expect(pack(legacy).config).not.toHaveProperty('enabled_tools');
+    const closed = flatten({ id: 'new', config: { enabled_tools: [], read_only_tools: ['old'] } });
+    expect(pack(closed).config).toEqual({ endpoint: '', enabled_tools: [] });
+  });
+
   it('round-trips read_only_tools through the form and keeps the key out when empty', () => {
     const form = flatten({ name: 's', config: { endpoint: 'http://x', read_only_tools: ['search', 'fetch'] } });
     expect(form.read_only_tools).toEqual(['search', 'fetch']);
@@ -82,10 +90,11 @@ describe('plan-mode allowance of an MCP server', () => {
       root.render(<McpForm initial={{ id: 'm1', name: 'docs', enabled: true, status: 'connected', config: { endpoint: 'http://x' } }} onSave={onSave} />);
     });
     await act(async () => {});
-    const checkbox = (name: string) => [...host.querySelectorAll('label')].find(e => e.textContent === name)!
+    const checkbox = (name: string) => [...host.querySelectorAll('label')].find(e => e.textContent === name && !e.closest('.mcp-permissions'))!
       .parentElement!.querySelector<HTMLInputElement>('input[type=checkbox]')!;
-    expect(checkbox('search').checked).toBe(false);
-    await act(async () => { checkbox('write').click(); });
+    const trust = (name: string) => host.querySelector<HTMLInputElement>('input[aria-label="Trust ' + name + ' as read-only"]')!;
+    expect(trust('search').checked).toBe(false);
+    await act(async () => { trust('write').click(); });
     await act(async () => { checkbox('Enabled').click(); });
     await act(async () => { checkbox('Use structured content').click(); });
     expect(onSave).not.toHaveBeenCalled();
@@ -95,10 +104,53 @@ describe('plan-mode allowance of an MCP server', () => {
       enabled: false, config: { read_only_tools: ['write'], use_structured_content: true },
     });
     // The hints, adopted on purpose.
-    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Select the ones'))!.click(); });
+    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Trust suggested reads')!.click(); });
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
     expect(onSave.mock.calls[1][0].config.read_only_tools).toEqual(['search']);
+    expect(onSave.mock.calls[1][0].config).not.toHaveProperty('enabled_tools');
+    const toggle = (name: string) => host.querySelector<HTMLInputElement>('input[aria-label="Enable ' + name + '"]')!;
+    await act(async () => { toggle('search').click(); });
+    expect(trust('search').disabled).toBe(true);
+    expect(trust('search').checked).toBe(false);
+    const save = () => act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    await save();
+    expect(onSave.mock.lastCall![0].config.enabled_tools).toEqual(['write']);
+    await act(async () => { toggle('write').click(); });
+    await save();
+    expect(onSave.mock.lastCall![0].config.enabled_tools).toEqual([]);
+    await act(async () => { toggle('search').click(); });
+    expect(trust('search').checked).toBe(false);
+    await save();
+    expect(onSave.mock.lastCall![0].config).not.toHaveProperty('read_only_tools');
     act(() => root.unmount());
     host.remove();
+  });
+
+  it('starts with no tools, keeps disabled tools visible, and never trusts known writes', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const save = () => act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    try {
+      await act(async () => root.render(<McpForm onSave={onSave} />));
+      await save();
+      expect(onSave.mock.lastCall![0].config.enabled_tools).toEqual([]);
+      toolsOf.value = [
+        { name: 's__search', original_name: 'search', enabled: false, read_only_hint: true },
+        { name: 's__send', original_name: 'send', enabled: true, blocked_in_im: true, read_only_hint: true, write_tool: true },
+      ];
+      await act(async () => root.render(<McpForm key="edit" initial={{
+        id: 'slack', name: 'Slack', enabled: true, status: 'connected', config: {
+          endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth', enabled_tools: ['send'],
+        },
+      }} onSave={onSave} />));
+      expect(host.textContent).toContain('search:read.im');
+      expect(host.textContent).toContain('Excluded');
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="Enable search"]')!.checked).toBe(false);
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="Trust send as read-only"]')!.disabled).toBe(true);
+      expect([...host.querySelectorAll('button')].find(b => b.textContent === 'Trust suggested reads')!.disabled).toBe(true);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 });

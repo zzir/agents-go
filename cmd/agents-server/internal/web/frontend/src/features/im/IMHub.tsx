@@ -144,6 +144,7 @@ export function IMHub({ tab, onTabChange, openSession }: {
             {a.owned
               ? <Link as="button" type="button" className="im-title-link" disabled={!!busy} onClick={() => void act(a, 'edit')}>{name}</Link>
               : <strong>{name}</strong>}
+            {a.owned && a.access === 'personal' && <IMStatusLabel status="personal" />}
             {compact && <IMStatusLabel status={a.status} />}
           </div>
           {config ? <div className="im-caption">{config}</div>

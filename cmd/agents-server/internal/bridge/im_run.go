@@ -43,7 +43,7 @@ func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecutio
 	if err != nil {
 		return nil, err
 	}
-	if p.AccountID != a.ID {
+	if p.AccountID != a.ID || a.Personal() && (!p.DM || p.UserID == "" || p.UserID != a.PersonalUser() || sess.WorkspaceID != "") {
 		return nil, store.ErrIMAccess
 	}
 	switch sess.IMKind {
@@ -86,6 +86,10 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 	if row.AccountID != im.account.ID || row.SessionID != sess.ID || row.SessionGen != sess.Gen ||
 		row.PlaceID != im.place.ID || row.Version != im.account.Version || agentID != im.account.AgentConfigID ||
 		agentID != row.AgentConfigID || workspaceID != sess.WorkspaceID {
+		return nil, store.ErrIMAccess
+	}
+	if im.account.Personal() && (row.AllowRelay || row.Source == "peer" || row.Source == "wake" ||
+		row.Destination != "local" && row.Initiator != im.account.PersonalUser()) {
 		return nil, store.ErrIMAccess
 	}
 	switch row.Destination {

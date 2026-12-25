@@ -3,6 +3,9 @@ package mcpservers
 import "testing"
 
 func TestBlockedInIM(t *testing.T) {
+	if !BlockedInIM("inbox", ToolPrefix("inbox")+"dispatch", true) || BlockedInIM("inbox", ToolPrefix("inbox")+"read_thread", true) {
+		t.Fatal("the official Slack endpoint must use the Slack read list under any display name")
+	}
 	for _, tc := range []struct {
 		server  string
 		blocked bool
@@ -29,7 +32,7 @@ func TestBlockedInIM(t *testing.T) {
 	} {
 		for _, name := range tc.methods {
 			exposed := ToolPrefix(tc.server) + name
-			if got := BlockedInIM(tc.server, exposed); got != tc.blocked {
+			if got := BlockedInIM(tc.server, exposed, false); got != tc.blocked {
 				t.Errorf("BlockedInIM(%q) = %v, want %v", exposed, got, tc.blocked)
 			}
 		}

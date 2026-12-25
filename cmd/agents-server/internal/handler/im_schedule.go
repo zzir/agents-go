@@ -166,7 +166,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	t := &store.IMSchedule{
 		OwnerID: u.ID, AccountID: req.AccountID, Name: strings.TrimSpace(req.Name),
 		Schedule: strings.TrimSpace(req.Schedule), Brief: strings.TrimSpace(req.Brief),
-		Enabled: req.Enabled, Silent: req.Silent, DM: req.DM, AllowRelay: req.AllowRelay && !req.DM, Deadline: req.Deadline,
+		Enabled: req.Enabled, Silent: req.Silent, DM: req.DM, AllowRelay: req.AllowRelay && !req.DM, Deadline: req.Deadline, Digest: req.Digest,
 	}
 	if t.DM {
 		t.UserID = strings.TrimSpace(req.UserID)
@@ -218,6 +218,12 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	}
 	if a.OwnerID != t.OwnerID {
 		return errNotFound
+	}
+	if t.Digest && (!a.Personal() || t.RunAt != nil) {
+		return badRequest("Slack digests require a recurring personal DM schedule")
+	}
+	if !a.PermitsSchedule(t.DM, t.UserID, req.AllowRelay) {
+		return badRequest("personal schedules must target the linked member's DM without relays")
 	}
 	if prev != nil && !t.Enabled && t.DM == prev.DM && t.UserID == prev.UserID && (t.DM || t.ChannelID == prev.ChannelID) {
 		t.ChannelID, t.TargetName = prev.ChannelID, prev.TargetName

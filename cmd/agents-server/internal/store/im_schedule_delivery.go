@@ -60,11 +60,15 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if _, err := tx.NewUpdate().Model(sess).Set("im_kind='schedule'").WherePK().Exec(ctx); err != nil {
 			return err
 		}
-		input := t.Brief
-		if t.Silent {
+		input, digest, err := beginDigest(ctx, tx, t, a, now)
+		if err != nil {
+			return err
+		}
+		if t.Silent && !digest {
 			input += "\n\nIf there is nothing to report, return exactly NOTHING_TO_REPORT."
 		}
 		*r = IMRun{ID: NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InputID: t.ID, ScheduleRunID: t.ID, Source: "schedule", Proactive: true, Destination: "root", ChannelID: t.ChannelID, Initiator: t.UserID, Status: "running", Original: t.Brief, Input: input, Version: a.Version, AllowRelay: t.AllowRelay && !t.DM, CreatedAt: now, UpdatedAt: now}
+		r.Digest = digest
 		if _, err := tx.NewInsert().Model(r).Exec(ctx); err != nil {
 			return err
 		}
@@ -102,10 +106,21 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion in
 	case status != "completed" || len(posts) == 0 || posts[0].Kind != "reply":
 		t.Reason = status
 		posts = nil
-	case t.Silent && result == "NOTHING_TO_REPORT":
-		t.Status = "silent"
-		posts = nil
 	default:
+		var silent bool
+		var err error
+		posts, silent, err = confirmDigest(ctx, tx, &t, result, posts)
+		if err != nil {
+			return nil, err
+		}
+		if silent {
+			t.Status = "silent"
+			posts = nil
+			if err := advanceDigest(ctx, tx, &t); err != nil {
+				return nil, err
+			}
+			break
+		}
 		t.Status = "delivering"
 		for i := range posts {
 			posts[i].ScheduleRunID = t.ID
@@ -168,8 +183,10 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 			t.ThreadTS = ts
 		}
 		if p.Part == p.Parts {
-			t.Status = "posted"
-			t.Reason = ""
+			t.Status, t.Reason = "posted", ""
+			if err := advanceDigest(ctx, tx, &t); err != nil {
+				return err
+			}
 		}
 	case "unknown", "failed":
 		t.Status = status

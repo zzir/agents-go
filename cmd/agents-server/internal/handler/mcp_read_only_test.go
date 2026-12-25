@@ -30,7 +30,7 @@ func TestMcpServerToolsIMPreview(t *testing.T) {
 	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(ctx), nil, "")
 	t.Cleanup(h.manager.CloseAll)
 	cfg := &store.McpServerConfig{Name: "team", OwnerID: store.LocalUserID, Enabled: true, Scope: store.ScopeGlobal,
-		Config: json.RawMessage(`{"endpoint":"` + endpoint.URL + `"}`)}
+		Config: json.RawMessage(`{"endpoint":"` + endpoint.URL + `","enabled_tools":["chat.postEphemeral"]}`)}
 	if err := h.store.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -45,9 +45,87 @@ func TestMcpServerToolsIMPreview(t *testing.T) {
 		t.Fatalf("unexpected tools: %d %s", w.Code, w.Body.String())
 	}
 	for _, tool := range tools {
+		if tool.Enabled != (tool.OriginalName == "chat.postEphemeral") || tool.WriteTool != tool.Enabled {
+			t.Fatalf("catalog must retain disabled tools and distinguish writes: %+v", tool)
+		}
 		if !tool.ReadOnlyHint || tool.BlockedInIM != (tool.OriginalName == "chat.postEphemeral") {
 			t.Fatalf("IM exclusion should be independent of the server's hint: %+v", tool)
 		}
+	}
+}
+
+func TestMcpServerStaleDraftCannotReenableTools(t *testing.T) {
+	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(t.Context()), nil, "")
+	engine := newTestEngine()
+	engine.POST("/mcp-servers", wrap(h.Create))
+	engine.PUT("/mcp-servers/:id", wrap(h.Update))
+	const initial = `{"name":"docs","config":{"endpoint":"https://example.com/mcp","read_only_tools":["search"]}}`
+	w := doJSON(t, engine, http.MethodPost, "/mcp-servers", initial)
+	var draft mcpServerListItem
+	if err := json.Unmarshal(w.Body.Bytes(), &draft); err != nil || w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	path := "/mcp-servers/" + draft.ID
+	stale := w.Body.String()
+	draft.Config = json.RawMessage(`{"endpoint":"https://example.com/mcp","enabled_tools":[]}`)
+	disabled, err := json.Marshal(draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w = doJSON(t, engine, http.MethodPut, path, string(disabled)); w.Code != http.StatusOK {
+		t.Fatalf("disable: %d %s", w.Code, w.Body.String())
+	}
+	if w = doJSON(t, engine, http.MethodPut, path, stale); w.Code != http.StatusConflict {
+		t.Fatalf("stale save: %d %s", w.Code, w.Body.String())
+	}
+	row, err := h.store.Get(t.Context(), draft.ID)
+	var hc store.HTTPMcpConfig
+	if err != nil || store.DecodeConfig(row.Config, &hc) != nil || hc.EnabledTools == nil || len(hc.EnabledTools)+len(hc.ReadOnlyTools) != 0 {
+		t.Fatal("stale editor restored tool access", err)
+	}
+}
+
+func TestMcpServerToolSelectionRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(ctx), nil, "")
+	engine := newTestEngine()
+	engine.POST("/mcp-servers", wrap(h.Create))
+	engine.PUT("/mcp-servers/:id", wrap(h.Update))
+	const base = `{"name":"docs","config":{"endpoint":"https://example.com/mcp","auth_mode":"oauth","oauth_client_id":"client",`
+	w := doJSON(t, engine, http.MethodPost, "/mcp-servers", base+`"enabled_tools":null}}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("null selection: %d %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, engine, http.MethodPost, "/mcp-servers", base+`"enabled_tools":[],"read_only_tools":["search"]}}`)
+	var created mcpServerListItem
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	check := func(n int, grant string) {
+		t.Helper()
+		row, err := h.store.Get(ctx, created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hc store.HTTPMcpConfig
+		if err := json.Unmarshal(row.Config, &hc); err != nil || hc.EnabledTools == nil || len(hc.EnabledTools) != n ||
+			len(hc.ReadOnlyTools) != 0 || row.OAuthToken != grant {
+			t.Fatalf("selection or trust lost: %s, err=%v", row.Config, err)
+		}
+	}
+	check(0, "")
+	if err := h.store.SaveOAuthToken(ctx, created.ID, "test-grant"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ tail, grant string }{
+		{`"enabled_tools":["search","chat.postMessage"],"read_only_tools":["chat.postMessage"]}}`, "test-grant"},
+		{`"enabled_tools":["search","chat.postMessage"],"oauth_scopes":"read"}}`, ""},
+	} {
+		w = doJSON(t, engine, http.MethodPut, "/mcp-servers/"+created.ID, base+tc.tail)
+		if w.Code != http.StatusOK {
+			t.Fatalf("save offline: %d %s", w.Code, w.Body.String())
+		}
+		check(2, tc.grant)
 	}
 }
 

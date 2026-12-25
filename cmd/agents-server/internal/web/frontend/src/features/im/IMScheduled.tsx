@@ -102,6 +102,8 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
         <IMRecordHeader parent="Back to schedules" onBack={onBack} title="Run history"
           description={<InlineMeta mode="stack">
             <span><bdi>{account.name}</bdi> / <bdi>{schedule.name}</bdi></span>
+            {schedule.digest && schedule.covered_until && <span>Digest covered through <time dateTime={schedule.covered_until}>
+              {formatTime(schedule.covered_until, 'long')} local</time></span>}
             {schedule.run_at
               ? <span>One-time follow-up in <bdi>{destination(schedule, true)}</bdi></span>
               : 'Unpublished conversations expire seven days after resolution.'}
@@ -260,6 +262,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
           <div className="im-title">
             <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} title="View run history">{t.name}</Link>
             {t.run_at && <IMStatusLabel status="once" />}
+            {t.digest && <IMStatusLabel status="digest" />}
             {account.status !== 'connected' && <IMStatusLabel status={account.status}>Agent {account.status}</IMStatusLabel>}
           </div>
           <InlineMeta className="im-caption">

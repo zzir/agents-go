@@ -16,11 +16,11 @@ function NextRun({ when, deadline }: { when: string; deadline?: string }) {
   return <time dateTime={when}>Next run {formatTime(when, 'long')} local</time>;
 }
 
-export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange, children }: {
+export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange, children, weekdayPreset }: {
   value: string; timezone?: string; nextFireAt?: string; deadline?: string; onChange: (value: string) => void;
-  children: ReactNode;
+  children: ReactNode; weekdayPreset?: boolean;
 }) {
-  const [timing, setTiming] = useState(() => readTiming(value));
+  const [timing, setTiming] = useState(() => readTiming(value, weekdayPreset));
   const { frequency, time, weekday, day, prefix } = timing;
   const zone = prefix.split('=')[1]?.trim() || timezone || 'Server time';
   const summary = scheduleSummary(value);
@@ -35,7 +35,8 @@ export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange, c
     <>
       <div className="hub-field-pair">
         {fc('Frequency', <Select block value={frequency} onChange={e => change({ frequency: e.target.value as Frequency })}>
-          {Object.entries(choices).map(([key, label]) => <Select.Option key={key} value={key}>{label}</Select.Option>)}
+          {Object.entries(choices).map(([key, label]) =>
+            (key !== 'weekdays' || weekdayPreset) && <Select.Option key={key} value={key}>{label}</Select.Option>)}
         </Select>)}
         {frequency === 'hourly' && fc('Minute', <Select block value={Number(time.slice(-2))}
           onChange={e => change({ time: (time.slice(0, 2) || '09') + ':' + pad(Number(e.target.value)) })}>

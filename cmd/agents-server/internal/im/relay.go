@@ -27,7 +27,7 @@ func (s *Service) connected(a *store.IMAccount) *slack.Client {
 }
 
 func permitsPeer(a, b *store.IMAccount, channel, user string) bool {
-	return a.ID != b.ID && a.TeamID != "" && a.TeamID == b.TeamID && b.Enabled && b.Verified &&
+	return !a.Personal() && !b.Personal() && a.ID != b.ID && a.TeamID != "" && a.TeamID == b.TeamID && b.Enabled && b.Verified &&
 		slices.Contains(b.Peers, a.ID) && (len(b.Channels) == 0 || slices.Contains(b.Channels, channel)) &&
 		((user != "" && (b.Access == "members" || slices.Contains(b.Members, user))) || (user == "" && b.AllowScheduledPeers))
 }
@@ -178,6 +178,11 @@ func (s *Service) retireStops(ctx context.Context, client *slack.Client, a *stor
 		return
 	}
 	for _, p := range posts {
+		if a.Personal() {
+			if _, _, err := authorize(ctx, client, a, p.ChannelID, p.UserID); err != nil {
+				continue
+			}
+		}
 		if err := client.Update(ctx, p.ChannelID, p.PostedTS, "This step has ended."); err == nil {
 			_ = s.db.RetireStop(ctx, p)
 		}

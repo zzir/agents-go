@@ -49,6 +49,17 @@ type IMAccount struct {
 	ImageProviderUpdatedAt time.Time `bun:"image_provider_updated_at,scanonly" json:"-"`
 }
 
+// Personal binds this installation to one Slack member's direct messages.
+func (a *IMAccount) Personal() bool { return a.Access == "personal" }
+
+// PersonalUser is empty unless the account has exactly one valid member ID.
+func (a *IMAccount) PersonalUser() string {
+	if a.Personal() && len(a.Members) == 1 && dmApproverID.MatchString(a.Members[0]) {
+		return a.Members[0]
+	}
+	return ""
+}
+
 // IMPlace keeps chat memory addressable after the last thread is deleted.
 type IMPlace struct {
 	bun.BaseModel `bun:"table:im_places,alias:im_places"`
@@ -143,6 +154,7 @@ type IMRun struct {
 	Pause         int          `bun:"pause" json:"pause"`
 	CoveredTS     string       `json:"-"`
 	Gap           bool         `json:"-"`
+	Digest        bool         `bun:"digest,scanonly" json:"-"`
 	Result        string       `bun:"result" json:"-"`
 	ImageStatus   string       `bun:"image_status,scanonly" json:"image_status,omitempty"`
 	CreatedAt     time.Time    `bun:"created_at" json:"created_at"`

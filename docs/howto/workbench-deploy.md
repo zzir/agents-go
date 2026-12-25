@@ -186,7 +186,7 @@ Tables are created automatically on startup:
 | `im_approvals`, `im_relays` | One-use card references and shared per-thread relay limits |
 | `im_dm_approvers`, `im_approval_dms` | Designated DM reviewers and the links between private review cards and original approvals |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
-| `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and the original thread and due time for each follow-up |
+| `im_schedules`, `im_schedule_runs`, `im_followups`, `im_digests` | Recurring and one-time schedules, execution snapshots, follow-up targets and personal digest coverage |
 | `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply digests, Slack file IDs, sharing stages and text fallback reasons |
 | `im_image_bindings`, `im_image_disclosures` | Verified primary model and provider revision, and the DM notices that cover that revision |
 | `im_image_inputs` | Temporary Slack file references and image processing status. The workbench keeps the image bytes in memory. |

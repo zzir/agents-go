@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -215,5 +216,44 @@ func TestSameNamedHandoffEventsCarryBothConfigIDs(t *testing.T) {
 	r.handleStreamEvent(&agents.AgentUpdatedStreamEvent{NewAgent: target}, "run", send, ids)
 	if handoff.FromID != "private" || handoff.ToID != "global" || start.AgentConfigID != "global" {
 		t.Fatalf("handoff=%+v start=%+v", handoff, start)
+	}
+}
+
+func TestApprovalPinsMCPServerAndRevision(t *testing.T) {
+	ctx := t.Context()
+	runner, _, _, _ := newTaskTestRunner(t)
+	state := pausedState(t)
+	var sibling agents.OutputItem
+	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-2","name":"docs__search","arguments":"{}"}`), &sibling); err != nil {
+		t.Fatal(err)
+	}
+	state.InterruptedResponse = &agents.ModelResponse{Output: []agents.OutputItem{state.Interruptions[0].Raw, sibling}}
+	server := attachedMCP{name: "docs", id: store.NewID(), updatedAt: time.Now().UTC()}
+	built := &BuildResult{
+		AgentIDs:   map[*agents.Agent]string{state.CurrentAgent: "entry"},
+		mcpByAgent: map[string][]attachedMCP{"entry": {server, {name: "unused", id: store.NewID()}}},
+	}
+	runID := store.NewID()
+	res := &agents.RunResult{State: state, Interruptions: state.Interruptions}
+	if err := runner.persistInterruption(res, runID, store.NewID(), "", store.NewID(), built, nil); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := runner.Deps.PendingApprovals.Get(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built.mcpByAgent["entry"] = []attachedMCP{server}
+	if _, err := built.restoreApproval([]byte(pending.State), true); err != nil {
+		t.Fatal("unrelated server edit invalidated the approval", err)
+	}
+	for _, replacement := range [][]attachedMCP{
+		nil,
+		{{name: server.name, id: store.NewID(), updatedAt: server.updatedAt}},
+		{{name: server.name, id: server.id, updatedAt: server.updatedAt.Add(time.Second)}},
+	} {
+		built.mcpByAgent["entry"] = replacement
+		if _, err := built.restoreApproval([]byte(pending.State), true); !errors.Is(err, ErrApprovalMCPConflict) {
+			t.Fatalf("resumed with changed MCP server: %v", err)
+		}
 	}
 }

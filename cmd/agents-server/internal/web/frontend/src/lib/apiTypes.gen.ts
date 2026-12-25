@@ -2672,7 +2672,7 @@ export interface paths {
         put?: never;
         /**
          * Create MCP server
-         * @description config is {endpoint, headers, auth_mode, oauth_*, protocol_version, …} (streamable HTTP); endpoint must be an absolute http(s) URL; protocol_version pins the MCP protocol version (empty = latest). Header values and oauth_client_secret are write-only (******** mask semantics).
+         * @description config is {endpoint, headers, auth_mode, oauth_*, protocol_version, enabled_tools, read_only_tools, …} (streamable HTTP); endpoint must be an absolute http(s) URL. Omit enabled_tools for all tools or supply an array of original names ([] for none). Only enabled tools other than known writes can be trusted in read_only_tools. Header values and oauth_client_secret are write-only (******** mask semantics).
          */
         post: {
             parameters: {
@@ -2774,7 +2774,7 @@ export interface paths {
         };
         /**
          * Update MCP server
-         * @description Full replace; flipping enabled disconnects/reconnects the server. Masked secrets keep their stored values.
+         * @description Full replace. Supply the last updated_at to reject stale edits. Changing enabled disconnects or reconnects the server. Masked secrets keep their stored values.
          */
         put: {
             parameters: {
@@ -2813,6 +2813,15 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description configuration changed or duplicate name */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3128,7 +3137,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List MCP server tools */
+        /** List the complete MCP server catalog, including disabled tools */
         get: {
             parameters: {
                 query?: never;
@@ -9503,10 +9512,10 @@ export interface components {
         };
         "handler.IMAccount": {
             /**
-             * @description Access defaults to listed. An empty member list then grants nobody access.
+             * @description Access defaults to listed. Personal pins one member and permits DMs only.
              * @enum {string}
              */
-            access?: "listed" | "members";
+            access?: "listed" | "members" | "personal";
             agent_config_id?: string;
             allow_scheduled_peers?: boolean;
             app_id?: string;
@@ -9520,7 +9529,7 @@ export interface components {
             bot_user_id?: string;
             can_read_files?: boolean;
             can_upload?: boolean;
-            /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
+            /** @description Channels restricts joined channels. Empty allows all except in personal mode. */
             channels?: string[];
             /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
             concurrency?: number;
@@ -9589,8 +9598,10 @@ export interface components {
             allow_relay?: boolean;
             brief?: string;
             channel_id?: string;
+            covered_until?: string;
             created_at?: string;
             deadline?: string;
+            digest?: boolean;
             dm?: boolean;
             enabled?: boolean;
             id?: string;
@@ -9844,6 +9855,8 @@ export interface components {
             payload?: string;
         };
         "handler.imManifestRequest": {
+            /** @enum {string} */
+            access?: "listed" | "members" | "personal";
             description?: string;
             file_replies?: boolean;
             image_reading?: boolean;
@@ -9876,7 +9889,7 @@ export interface components {
              * @description Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
              *     with the API as a raw object.
              */
-            config?: number[];
+            config?: components["schemas"]["store.HTTPMcpConfig"];
             created_at?: string;
             /**
              * @description Enabled carries no bun default tag: with one, bun would write SQL DEFAULT
@@ -9902,11 +9915,13 @@ export interface components {
         };
         "handler.mcpServerReq": {
             /** @description Config is the connection settings object (store.HTTPMcpConfig). */
-            config?: number[];
+            config?: components["schemas"]["store.HTTPMcpConfig"];
             enabled?: boolean;
             name?: string;
             /** @description Scope on create only: "global" (admin) or the "private" default. */
             scope?: string;
+            /** @description UpdatedAt on replace guards against overwriting a newer configuration. */
+            updated_at?: string;
         };
         "handler.mcpToolInfo": {
             /**
@@ -9915,6 +9930,8 @@ export interface components {
              */
             blocked_in_im?: boolean;
             description?: string;
+            /** @description Enabled reflects the server's tool selection, independent of IM policy. */
+            enabled?: boolean;
             /**
              * @description Name is the tool as an agent sees it: the server's prefix and the tool's
              *     own name.
@@ -9930,6 +9947,8 @@ export interface components {
              *     hint, never trusted on its own.
              */
             read_only_hint?: boolean;
+            /** @description WriteTool marks a known write that cannot be trusted for planning. */
+            write_tool?: boolean;
         };
         "handler.memoryDeleteReq": {
             /** @description Expected must enumerate every file under Key at its confirmed version. */
@@ -10662,6 +10681,58 @@ export interface components {
              */
             guardrails?: string;
             output_schema?: string;
+        };
+        "store.HTTPMcpConfig": {
+            /**
+             * @description AuthMode is "" or "header" for static headers, "oauth" for the OAuth 2.1
+             *     authorization code flow.
+             */
+            auth_mode?: string;
+            /**
+             * @description EnabledTools uses original server names. A nil list preserves legacy
+             *     discovery; a saved empty list deliberately exposes nothing.
+             */
+            enabled_tools?: string[];
+            endpoint?: string;
+            /** @description Headers are added to every request, e.g. an Authorization or API-key header. */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * @description MaxRetryAttempts retries a failed list_tools/call_tool; 0 disables, -1
+             *     retries indefinitely; a call_tool is retried only when the connection
+             *     could not be made.
+             */
+            max_retry_attempts?: number;
+            /**
+             * @description OAuthClientID is a pre-registered client id; empty uses dynamic client
+             *     registration.
+             */
+            oauth_client_id?: string;
+            /** @description OAuthClientSecret is the corresponding client secret (if pre-registered). */
+            oauth_client_secret?: string;
+            /** @description OAuthScopes are the OAuth scopes to request during authorization. */
+            oauth_scopes?: string;
+            /**
+             * @description ProtocolVersion pins the MCP protocol version spoken to this server (one the
+             *     client implements, e.g. 2025-11-25); empty is the client's latest.
+             */
+            protocol_version?: string;
+            /**
+             * @description ReadOnlyTools are the tools of this server plan mode lets the model call
+             *     while planning, by the server's own name.
+             */
+            read_only_tools?: string[];
+            /**
+             * @description RetryBackoffMs is the base delay for exponential backoff; 0 leaves the
+             *     SDK default (1s).
+             */
+            retry_backoff_ms?: number;
+            /**
+             * @description UseStructuredContent takes a tool result's structuredContent alone, for
+             *     servers that fill only that field.
+             */
+            use_structured_content?: boolean;
         };
         "store.IMConversation": {
             gap?: boolean;

@@ -6,7 +6,6 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -76,7 +75,8 @@ type BuildResult struct {
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
-	AgentIDs map[*agents.Agent]string
+	AgentIDs   map[*agents.Agent]string
+	mcpByAgent map[string][]attachedMCP
 
 	// Config is the agent config this was built from, as stored; runOptionsFor
 	// converts the knobs the SDK takes in another shape.
@@ -163,6 +163,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	bc := &agentBuildCtx{
 		stack:       make(map[string]bool),
 		cache:       make(map[string]*BuildResult),
+		mcpByAgent:  make(map[string][]attachedMCP),
 		workspaceID: workspaceID,
 		background:  background,
 		ownerID:     ownerID, im: im,
@@ -303,6 +304,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		}
 	}
 	// Checklist and Plan can replace the entry agent with a clone.
+	result.mcpByAgent = bc.mcpByAgent
 	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
 	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
 	for id, built := range bc.cache {
@@ -371,6 +373,7 @@ type agentBuildCtx struct {
 	background bool
 	stack      map[string]bool
 	cache      map[string]*BuildResult
+	mcpByAgent map[string][]attachedMCP
 	// workspaceID is the session's bound workspace, applied to every sandbox
 	// toolset of this run — handoff targets included.
 	workspaceID string
@@ -422,6 +425,9 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		}
 		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.im.account.TaskCommands && !bc.background && bc.im.run.Source != "wake"
 		ac.Handoffs = nil
+		if bc.im.account.Personal() {
+			ac.Memory.AgentWrite = false
+		}
 	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,
@@ -478,7 +484,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
-	result.PlanReadOnly = planReadOnlyNames(attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im))
+	bc.mcpByAgent[configID] = attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im)
+	result.PlanReadOnly = planReadOnlyNames(bc.mcpByAgent[configID])
 
 	mark := len(agent.Tools)
 
@@ -577,8 +584,9 @@ func buildHandoffs(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, agen
 // attachedMCP is one server wired onto an agent: its name (the tool prefix)
 // and the tools its config lets plan mode call.
 type attachedMCP struct {
-	name     string
-	readOnly []string
+	id, name  string
+	updatedAt time.Time
+	readOnly  []string
 }
 
 // attachMCPServers wires the selected MCP servers, skipping any not connected
@@ -596,20 +604,19 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			logging.Ctx(ctx).Debug("MCP server not connected, skipping", "mcp_id", id)
 			continue
 		}
-		var exposed agents.MCPServer = srv
+		var hc store.HTTPMcpConfig
+		if store.DecodeConfig(row.Config, &hc) != nil {
+			continue
+		}
+		exposed := mcpservers.ForAgent(srv, deps.McpManager, deps.McpServers, row)
 		if im != nil {
-			if !slices.Contains(im.account.MCPServers, id) || row.Scope != store.ScopeGlobal || !row.Enabled {
+			if !im.account.AllowsMCP(row) || !im.permitsGrant(ctx, row, hc) {
 				continue
 			}
-			exposed = imMCP{MCPServer: srv, deps: deps, im: im, serverID: id}
+			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id, slackEndpoint: store.IsSlackEndpoint(hc.Endpoint)}
 		}
 		agent.MCPServers = append(agent.MCPServers, exposed)
-		a := attachedMCP{name: srv.Name()}
-		var hc store.HTTPMcpConfig
-		if json.Unmarshal(row.Config, &hc) == nil {
-			a.readOnly = hc.ReadOnlyTools
-		}
-		attached = append(attached, a)
+		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.PlanningTools(hc)})
 	}
 	return attached
 }

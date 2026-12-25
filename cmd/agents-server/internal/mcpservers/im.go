@@ -35,13 +35,13 @@ var imSlackReads = regexp.MustCompile(
 // BlockedInIM is shared by the tool preview and IM agent discovery. Pass the
 // exposed tool name including ToolPrefix. This is a guard against accidental
 // grants, not a substitute for selecting a trusted team server.
-func BlockedInIM(serverName, exposedName string) bool {
+func BlockedInIM(serverName, exposedName string, slackEndpoint bool) bool {
 	method := strings.TrimPrefix(exposedName, ToolPrefix(serverName))
 	name := imToolSeparator.ReplaceAllString(strings.ToLower(method), "")
 	if imWrites.MatchString(name) {
 		return true
 	}
-	if strings.Contains(name, "slack") || strings.Contains(strings.ToLower(serverName), "slack") {
+	if slackEndpoint || strings.Contains(name, "slack") || strings.Contains(strings.ToLower(serverName), "slack") {
 		action := strings.ReplaceAll(strings.TrimPrefix(name, "mcp"), "slack", "")
 		return !imSlackReads.MatchString(action)
 	}

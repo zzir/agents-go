@@ -9,17 +9,18 @@ import (
 
 // Manifest builds an internal, bot-only app. The app-level token is created separately.
 func Manifest(name, description string) (json.RawMessage, error) {
-	return AppManifest(name, description, FileOptions{})
+	return AppManifest(name, description, ManifestOptions{})
 }
 
-// FileOptions requests only the extra scopes selected by this connection's owner.
-type FileOptions struct {
-	Replies bool
-	Images  bool
+// ManifestOptions selects only the channel and file permissions the app needs.
+type ManifestOptions struct {
+	Personal bool
+	Replies  bool
+	Images   bool
 }
 
 // AppManifest includes optional file scopes in a bot-only manifest.
-func AppManifest(name, description string, files FileOptions) (json.RawMessage, error) {
+func AppManifest(name, description string, options ManifestOptions) (json.RawMessage, error) {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
 	if name == "" || utf8.RuneCountInString(name) > 35 {
@@ -28,13 +29,16 @@ func AppManifest(name, description string, files FileOptions) (json.RawMessage, 
 	if description == "" || utf8.RuneCountInString(description) > 300 {
 		return nil, errors.New("agent description must be 1–300 characters")
 	}
-	scopes := []string{
-		"app_mentions:read", "assistant:write", "chat:write", "im:history", "im:read", "im:write", "users:read", "channels:history", "groups:history", "channels:read", "groups:read",
+	scopes := []string{"assistant:write", "chat:write", "im:history", "im:read", "im:write", "users:read"}
+	events := []string{"message.im", "agent_session_stopped"}
+	if !options.Personal {
+		scopes = append(scopes, "app_mentions:read", "channels:history", "groups:history", "channels:read", "groups:read")
+		events = append([]string{"app_mention"}, events...)
 	}
-	if files.Replies {
+	if options.Replies {
 		scopes = append(scopes, "files:write")
 	}
-	if files.Images {
+	if options.Images {
 		scopes = append(scopes, "files:read")
 	}
 	return json.MarshalIndent(map[string]any{
@@ -46,7 +50,7 @@ func AppManifest(name, description string, files FileOptions) (json.RawMessage, 
 		},
 		"oauth_config": map[string]any{"scopes": map[string][]string{"bot": scopes}},
 		"settings": map[string]any{
-			"event_subscriptions": map[string][]string{"bot_events": {"app_mention", "message.im", "agent_session_stopped"}},
+			"event_subscriptions": map[string][]string{"bot_events": events},
 			"interactivity":       map[string]bool{"is_enabled": true},
 			"socket_mode_enabled": true,
 		},

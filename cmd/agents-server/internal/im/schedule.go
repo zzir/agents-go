@@ -23,7 +23,7 @@ func authorizedTarget(ctx context.Context, client *slack.Client, a *store.IMAcco
 	if user != "" {
 		return authorize(ctx, client, a, channel, user)
 	}
-	if !proactive || channel == "" || len(a.Channels) > 0 && !slices.Contains(a.Channels, channel) {
+	if a.Personal() || !proactive || channel == "" || len(a.Channels) > 0 && !slices.Contains(a.Channels, channel) {
 		return slack.Channel{}, slack.User{}, store.ErrIMAccess
 	}
 	ch, err := client.Channel(ctx, channel)
@@ -35,6 +35,9 @@ func authorizedTarget(ctx context.Context, client *slack.Client, a *store.IMAcco
 
 // ValidateSchedule resolves the destination with the verified installation.
 func (s *Service) ValidateSchedule(ctx context.Context, a *store.IMAccount, t *store.IMSchedule) error {
+	if !a.PermitsSchedule(t.DM, t.UserID, t.AllowRelay) {
+		return store.ErrIMAccess
+	}
 	client := s.connected(a)
 	if client == nil {
 		return &slack.Error{Code: "disconnected", Retryable: true}
@@ -99,6 +102,8 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 		switch {
 		case t.Version != a.Version:
 			reason = "configuration changed"
+		case !a.PermitsSchedule(t.DM, t.UserID, t.AllowRelay):
+			reason = "target unavailable"
 		case s.proactivePaused(ctx):
 			reason = "proactive messages paused"
 		case t.Deadline != nil && !time.Now().Before(*t.Deadline):
@@ -140,6 +145,12 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 			continue
 		}
 		r, err := s.db.BeginSchedule(ctx, t)
+		if errors.Is(err, store.ErrIMDigestBusy) {
+			if err := s.db.SkipSchedule(ctx, t.ID, err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
 		if errors.Is(err, store.ErrIMConflict) {
 			return nil
 		}

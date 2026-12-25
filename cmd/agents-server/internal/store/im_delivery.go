@@ -658,6 +658,9 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 			return err
 		}
 		schedules := tx.NewSelect().Model((*IMSchedule)(nil)).Column("id").Where("account_id=?", id)
+		if _, err := tx.NewDelete().Model((*imDigest)(nil)).Where("account_id=?", id).Exec(ctx); err != nil {
+			return err
+		}
 		if _, err := tx.NewDelete().Model((*imFollowup)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
 			return err
 		}

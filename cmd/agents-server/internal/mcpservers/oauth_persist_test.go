@@ -18,7 +18,7 @@ import (
 
 // newOAuthTestStore returns a store with one MCP server row whose saved grant
 // is payload (marshalled), plus the row id.
-func newOAuthTestStore(t *testing.T, payload *tokenPayload) (*store.McpServerStore, string) {
+func newOAuthTestStore(t *testing.T, payload *tokenPayload) (*store.McpServerStore, grantTarget) {
 	t.Helper()
 	s := store.NewMcpServerStore(testdb.New(t))
 	cfg := &store.McpServerConfig{
@@ -36,7 +36,7 @@ func newOAuthTestStore(t *testing.T, payload *tokenPayload) (*store.McpServerSto
 			t.Fatalf("seed token: %v", err)
 		}
 	}
-	return s, cfg.ID
+	return s, grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
 }
 
 // savedPayload reads back the persisted grant for id.
@@ -68,27 +68,27 @@ func (s *staticSeq) Token() (*oauth2.Token, error) {
 // A refreshed token — including a ROTATED refresh token — must be written
 // back to the store exactly when it changes, not on every Token() call.
 func TestPersistingTokenSourceRepersistsOnChange(t *testing.T) {
-	s, id := newOAuthTestStore(t, &tokenPayload{AccessToken: "at-1", RefreshToken: "rt-1"})
+	s, target := newOAuthTestStore(t, &tokenPayload{AccessToken: "at-1", RefreshToken: "rt-1"})
 	ocfg := &oauth2.Config{ClientID: "cid", ClientSecret: "sec",
 		Endpoint: oauth2.Endpoint{TokenURL: "https://as.example/token", AuthStyle: oauth2.AuthStyleInHeader}}
 
 	tokA := &oauth2.Token{AccessToken: "at-1", RefreshToken: "rt-1"}
 	tokB := &oauth2.Token{AccessToken: "at-2", RefreshToken: "rt-2"}
-	src := newPersistingSource(t.Context(), &staticSeq{toks: []*oauth2.Token{tokA, tokA, tokB}}, ocfg, id, s, tokA)
+	src := newPersistingSource(t.Context(), &staticSeq{toks: []*oauth2.Token{tokA, tokA, tokB}}, ocfg, target, s, tokA)
 
 	for range 2 { // unchanged token: nothing re-written
 		if _, err := src.Token(); err != nil {
 			t.Fatalf("token: %v", err)
 		}
 	}
-	if got := savedPayload(t, s, id); got.AccessToken != "at-1" || got.TokenURL != "" {
+	if got := savedPayload(t, s, target.id); got.AccessToken != "at-1" || got.TokenURL != "" {
 		t.Fatalf("unchanged token was re-persisted: %+v", got)
 	}
 
 	if _, err := src.Token(); err != nil { // refresh happened: full grant written
 		t.Fatalf("token: %v", err)
 	}
-	got := savedPayload(t, s, id)
+	got := savedPayload(t, s, target.id)
 	if got.AccessToken != "at-2" || got.RefreshToken != "rt-2" {
 		t.Fatalf("rotated grant not persisted: %+v", got)
 	}
@@ -117,10 +117,10 @@ func TestRestoredTokenSourceRefreshesExpiredGrant(t *testing.T) {
 		Expiry:   time.Now().Add(-time.Hour), // expired
 		TokenURL: as.URL, ClientID: "cid", Scopes: []string{"a", "b"},
 	}
-	s, id := newOAuthTestStore(t, seed)
+	s, target := newOAuthTestStore(t, seed)
 	b, _ := json.Marshal(seed)
 
-	ts := restoredTokenSource(t.Context(), id, string(b), s, &http.Client{Timeout: 5 * time.Second})
+	ts := restoredTokenSource(t.Context(), target, string(b), s, &http.Client{Timeout: 5 * time.Second})
 	if ts == nil {
 		t.Fatal("full grant produced no token source")
 	}
@@ -134,7 +134,7 @@ func TestRestoredTokenSourceRefreshesExpiredGrant(t *testing.T) {
 	if sawGrant.Load() != "refresh_token" || sawRefreshToken.Load() != "rt-old" {
 		t.Fatalf("token endpoint saw grant_type=%v refresh_token=%v", sawGrant.Load(), sawRefreshToken.Load())
 	}
-	got := savedPayload(t, s, id)
+	got := savedPayload(t, s, target.id)
 	if got.AccessToken != "at-new" || got.RefreshToken != "rt-new" {
 		t.Fatalf("refreshed grant not re-persisted: %+v", got)
 	}
@@ -147,12 +147,12 @@ func TestRestoredTokenSourceRefreshesExpiredGrant(t *testing.T) {
 // degrade exactly as before: valid access token → static source; anything
 // else → nil (interactive flow).
 func TestRestoredTokenSourceLegacyAndInvalid(t *testing.T) {
-	s, id := newOAuthTestStore(t, nil)
+	s, target := newOAuthTestStore(t, nil)
 
 	legacyValid, _ := json.Marshal(tokenPayload{
 		AccessToken: "at", TokenType: "Bearer", Expiry: time.Now().Add(time.Hour),
 	})
-	ts := restoredTokenSource(t.Context(), id, string(legacyValid), s, http.DefaultClient)
+	ts := restoredTokenSource(t.Context(), target, string(legacyValid), s, http.DefaultClient)
 	if ts == nil {
 		t.Fatal("legacy valid grant should yield a static source")
 	}
@@ -168,7 +168,7 @@ func TestRestoredTokenSourceLegacyAndInvalid(t *testing.T) {
 		"empty":          "",
 		"garbage":        "{not json",
 	} {
-		if got := restoredTokenSource(t.Context(), id, saved, s, http.DefaultClient); got != nil {
+		if got := restoredTokenSource(t.Context(), target, saved, s, http.DefaultClient); got != nil {
 			t.Errorf("%s: want nil source, got %T", name, got)
 		}
 	}
@@ -223,4 +223,35 @@ func TestConnectFetcherParksOnlyWhileInteractive(t *testing.T) {
 
 	phase.Store(oauthPhaseEstablished)
 	failsFast("established phase")
+}
+
+func TestSlackGrantBoundAcrossRefresh(t *testing.T) {
+	s, target := newOAuthTestStore(t, nil)
+	team, user := "T1", "U1"
+	target.verifySlack = func(context.Context, string) (string, string, error) {
+		return team, user, nil
+	}
+	ocfg := &oauth2.Config{ClientID: "client", ClientSecret: "secret"}
+	initial := &oauth2.Token{AccessToken: "a", RefreshToken: "r1"}
+	if err := persistGrant(t.Context(), s, &target, ocfg, initial); err != nil {
+		t.Fatal(err)
+	}
+	source := newPersistingSource(t.Context(), &staticSeq{toks: []*oauth2.Token{
+		{AccessToken: "b", RefreshToken: "r2"}, {AccessToken: "c", RefreshToken: "r3"},
+	}}, ocfg, target, s, initial)
+	if _, err := source.Token(); err != nil {
+		t.Fatal(err)
+	}
+	user = "U2"
+	if tok, err := source.Token(); err == nil || tok != nil {
+		t.Fatal("new user inherited the old user's grant")
+	}
+	user, team = "U1", "T2"
+	if tok, err := source.Token(); err == nil || tok != nil {
+		t.Fatal("new team inherited the old team's grant")
+	}
+	got := savedPayload(t, s, target.id)
+	if got.AccessToken != "b" || got.SlackTeamID != "T1" || got.SlackUserID != "U1" || got.ClientSecret != "secret" {
+		t.Fatal("refresh did not preserve the verified Slack identity and client")
+	}
 }

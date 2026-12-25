@@ -29,6 +29,8 @@ type imFollowup struct {
 func selectSchedules(db bun.IDB, model any) *bun.SelectQuery {
 	return db.NewSelect().Model(model).
 		ColumnExpr("im_schedules.*, f.run_at, f.time_zone, c.session_id, c.session_gen, f.thread_ts, f.request_id").
+		ColumnExpr("d.schedule_id IS NOT NULL AS digest, d.covered_until").
+		Join("LEFT JOIN im_digests AS d ON d.schedule_id=im_schedules.id").
 		Join("LEFT JOIN im_followups AS f ON f.schedule_id=im_schedules.id").
 		Join("LEFT JOIN im_conversations AS c ON c.session_id=f.session_id AND c.session_gen=f.session_gen AND c.place_id=f.place_id AND c.thread_ts=f.thread_ts")
 }

@@ -55,10 +55,10 @@ type IMSettings struct {
 	Description   string `json:"description"`
 	AgentConfigID string `json:"agent_config_id"`
 	WorkspaceID   string `json:"workspace_id"`
-	// Access defaults to listed. An empty member list then grants nobody access.
-	Access  string   `json:"access" enums:"listed,members"`
+	// Access defaults to listed. Personal pins one member and permits DMs only.
+	Access  string   `json:"access" enums:"listed,members,personal"`
 	Members []string `json:"members"`
-	// Channels restricts the internal channels the bot has joined. Empty allows all of them.
+	// Channels restricts joined channels. Empty allows all except in personal mode.
 	Channels  []string `json:"channels"`
 	Approvers []string `json:"approvers"`
 	// DMApprover receives approval notices for other members' private requests. Empty disables them.
@@ -125,6 +125,7 @@ type IMResolution struct {
 }
 
 type imManifestRequest struct {
+	Access       string `json:"access,omitempty" enums:"listed,members,personal"`
 	ImageReading bool   `json:"image_reading"`
 	Name         string `json:"name"`
 	Description  string `json:"description"`
@@ -411,7 +412,7 @@ func (h *IMHandler) Preview(c *gin.Context) error {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest("invalid manifest settings")
 	}
-	return renderManifest(c, req.Name, req.Description, slack.FileOptions{Replies: req.FileReplies, Images: req.ImageReading})
+	return renderManifest(c, req.Name, req.Description, slack.ManifestOptions{Personal: req.Access == "personal", Replies: req.FileReplies, Images: req.ImageReading})
 }
 
 // Manifest builds a manifest from the owner's saved configuration.
@@ -429,11 +430,11 @@ func (h *IMHandler) Manifest(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	return renderManifest(c, a.Name, a.Description, slack.FileOptions{Replies: a.FileReplies, Images: a.ImageReading})
+	return renderManifest(c, a.Name, a.Description, slack.ManifestOptions{Personal: a.Personal(), Replies: a.FileReplies, Images: a.ImageReading})
 }
 
-func renderManifest(c *gin.Context, name, description string, files slack.FileOptions) error {
-	data, err := slack.AppManifest(name, description, files)
+func renderManifest(c *gin.Context, name, description string, options slack.ManifestOptions) error {
+	data, err := slack.AppManifest(name, description, options)
 	if err != nil {
 		return badRequest(err.Error())
 	}

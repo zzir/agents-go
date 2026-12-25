@@ -11,6 +11,7 @@ import { CheckboxRow } from '@/components/CheckboxRow';
 import { HubEditor } from '@/components/HubEditor';
 import { InlineMeta } from '@/components/InlineMeta';
 import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
+import { slackMcpEndpoint } from '@/features/mcp/slackMcp';
 import { api, type ApiSchemas } from '@/lib/api';
 import { composerWorkspaceRows, workspaceLabel, type SandboxLite, type Workspace } from '@/lib/binding';
 import { fc, seg } from '@/lib/form';
@@ -60,8 +61,8 @@ function ServerTools({ id }: { id: string }) {
   const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<ApiSchemas['handler.mcpToolInfo'][]>, [id]);
   if (error) return <LoadError what="MCP tools" error={error} onRetry={reload} />;
   if (!data) return <Loading kind="inline" />;
-  const available = data.filter(tool => !tool.blocked_in_im);
-  const blocked = data.filter(tool => tool.blocked_in_im);
+  const available = data.filter(tool => tool.enabled !== false && !tool.blocked_in_im);
+  const blocked = data.filter(tool => tool.enabled === false || tool.blocked_in_im);
   return (
     <Stack gap="condensed" paddingBlock="condensed">
       {available.length ? (
@@ -71,15 +72,16 @@ function ServerTools({ id }: { id: string }) {
       ) : <span className="im-caption">No tools available in IM.</span>}
       {!!blocked.length && (
         <Disclosure variant="plain" label={<>Excluded from IM <CounterLabel>{blocked.length}</CounterLabel></>}>
-          <p className="im-caption">IM filters Slack actions by name to keep replies and access changes under workbench control.</p>
-          {blocked.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code></p>)}
+          <p className="im-caption">IM filters Slack actions by name. Change disabled tools under Settings → MCP servers.</p>
+          {blocked.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code>
+            {tool.enabled === false ? 'Disabled' : 'IM policy'}</p>)}
         </Disclosure>
       )}
     </Stack>
   );
 }
 
-function Manifest(props: Required<ApiSchemas['handler.imManifestRequest']>) {
+function Manifest(props: ApiSchemas['handler.imManifestRequest']) {
   const [value, setValue] = useState('');
   const [loading, setLoading] = useState(false);
   const { copy, copied } = useCopy();
@@ -96,7 +98,7 @@ function Manifest(props: Required<ApiSchemas['handler.imManifestRequest']>) {
   return (
     <div>
       <div className="im-line">
-        <Button size="small" disabled={!props.name.trim() || !props.description.trim() || loading} onClick={() => void generate()}>Generate manifest</Button>
+        <Button size="small" disabled={!props.name?.trim() || !props.description?.trim() || loading} onClick={() => void generate()}>Generate manifest</Button>
         {value && <Button size="small" leadingVisual={copied ? CheckIcon : CopyIcon} onClick={() => void copy(value)}>{copied ? 'Copied' : 'Copy JSON'}</Button>}
       </div>
       {value && <pre className="im-manifest" tabIndex={0} aria-label="Slack app manifest">{value}</pre>}
@@ -120,8 +122,12 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => draft(initial));
   const set = <K extends keyof typeof form>(key: K, v: typeof form[K]) => setForm(old => ({ ...old, [key]: v }));
+  const personal = form.access === 'personal';
+  const member = form.members.trim();
+  const validMember = /^[UW][A-Z0-9]{1,63}$/.test(member);
   const visible = agents.filter((a): a is Agent & { id: string } =>
-    !!a.id && (a.scope === 'global' || (!!me?.id && me.id === a.owner_id)));
+    !!a.id && (personal ? a.scope === 'private' && !!me?.id && me.id === a.owner_id && hasMemory(a)
+      : a.scope === 'global' || (!!me?.id && me.id === a.owner_id)));
   const agent = visible.find(a => a.id === form.agent_config_id);
   const sameAgent = agent && agent.id === initial.agent_config_id;
   const model = (sameAgent && initial.image_model) || agent?.model;
@@ -143,9 +149,17 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       && taskAgents.some(a => a.id === step.agent_config_id)));
   const missingWorkflows = form.task_workflows.filter(id => !availableWorkflows.some(w => w.id === id));
   const commandReady = !!form.workspace_id && !!agent?.behavior?.background_commands;
-  const servers = (mcp || []).filter(s => s.scope === 'global' && agent?.tools?.includes(s.id!));
+  const servers = (mcp || []).filter(s => {
+    if (!s.id || !agent?.tools?.includes(s.id)) return false;
+    if (!personal) return s.scope === 'global';
+    const own = s.scope === 'private' && !!me?.id && s.owner_id === me.id;
+    const config = s.config;
+    const slack = slackMcpEndpoint(config?.endpoint);
+    if (slack) return slack === 'official' && own && config?.auth_mode === 'oauth' && !Object.keys(config.headers || {}).length;
+    return own || s.scope === 'global';
+  });
   const unavailable = form.mcp_servers.filter(id => !servers.some(s => s.id === id));
-  const peers = accounts.filter(a => a.owned && !!a.id && a.id !== initial.id &&
+  const peers = accounts.filter(a => a.owned && a.access !== 'personal' && !!a.id && a.id !== initial.id &&
     !!initial.team_id && a.team_id === initial.team_id && !!a.bot_user_id);
   const missingPeers = form.peers.filter(id => !peers.some(p => p.id === id));
   const save = async () => {
@@ -190,7 +204,8 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
         'Use tokens from the same installation. To switch workspaces or bots, create another connection.')}
     </div>
   );
-  const manifestInput = { name: form.name, description: form.description, file_replies: form.file_replies, image_reading: form.image_reading };
+  const manifestInput = { name: form.name, description: form.description, file_replies: form.file_replies, image_reading: form.image_reading,
+    ...(personal && { access: 'personal' as const }) };
   const manifest = <Manifest key={JSON.stringify(manifestInput)} {...manifestInput} />;
   const canUpload = credentialsChanged ? undefined : initial.can_upload;
   const canReadFiles = credentialsChanged ? undefined : initial.can_read_files;
@@ -206,7 +221,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           setConfirmed('');
           set('image_reading', v);
         }} description={<>
-          Read up to 4 static JPEG or PNG images in one DM or channel mention, in Slack order.
+          Read up to 4 static JPEG or PNG images in one {personal ? 'DM' : 'DM or channel mention'}, in Slack order.
           Each image can be up to 5 MiB and 12 megapixels, with a 12 MiB total limit.
           <FileScope name="files:read" installed={installed} granted={canReadFiles} enabled={form.image_reading} />
         </>} />
@@ -256,10 +271,27 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
     <HubEditor parent="Agents" title={initial.id ? 'Edit IM agent' : 'New IM agent'} className="im-form"
       trailing={initial.id && <IMStatusLabel status={initial.status} />} dirty={dirty} error={error} saving={saving}
       saveLabel={initial.id ? 'Save changes' : 'Create IM agent'} onSave={() => void save()} onCancel={onClose} cancelDisabled={stopping}
-      saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory)
+      saveDisabled={stopping || !dirty || !form.name.trim() || (!!form.agent_config_id && !memory) || (personal && !validMember)
         || (form.image_reading && (!visionReady || (!verified && !verify))) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">{initial.id ? 'General' : '1. Configure agent'}</Heading>
+        {initial.app_id ? <InlineMeta className="im-caption">
+          <IMStatusLabel status="configured">{personal ? 'Personal' : 'Team'}</IMStatusLabel>
+          <span>Create another Slack connection to change the mode.</span>
+        </InlineMeta> : seg('Mode', personal ? 'personal' : 'team', [['team', 'Team'], ['personal', 'Personal']], mode => {
+          if (personal === (mode === 'personal')) return;
+          setConfirmed('');
+          setForm(old => ({ ...old, access: mode === 'personal' ? 'personal' : 'listed',
+            agent_config_id: '', members: '', channels: '', approvers: '', dm_approver: '', peers: [], mcp_servers: [],
+            task_agents: [], task_workflows: [], task_commands: false, workspace_id: '', allow_scheduled_peers: false }));
+        }, 'Changing modes clears the selected agent and permissions. The mode is fixed after installation.')}
+        {personal && <>
+          {fc('Your Slack member ID', <TextInput block readOnly={!!initial.app_id} value={form.members}
+            placeholder="U123" autoComplete="off" spellCheck={false}
+            onChange={e => setForm(old => ({ ...old, members: e.target.value, approvers: '' }))} />,
+          'Only your direct messages and schedules can start Slack conversations. This member ID is fixed after installation.')}
+          {!!member && !validMember && <Flash variant="warning">Enter one Slack member ID starting with U or W.</Flash>}
+        </>}
         <div className="hub-field-pair">
           {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="Researcher" />, 'Up to 35 characters. Use one Slack app per agent.')}
           {fc('Agent', <AgentPicker block className="im-agent-picker" agents={visible} value={form.agent_config_id}
@@ -267,9 +299,12 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
               setConfirmed('');
               setForm(prev => ({ ...prev, agent_config_id: id, mcp_servers: [], task_commands: false }));
             }} />,
-            'Uses your credentials with restricted tools. Changes apply to the next turn in every thread.')}
+            personal ? 'Choose your own private agent with memory tools enabled.' :
+              'Uses your credentials with restricted tools. Changes apply to the next turn in every thread.')}
         </div>
-        {fc('Description', <Textarea block rows={2} value={form.description} onChange={e => set('description', e.target.value)} />, 'Up to 300 characters. Tell members you can view DMs and memory, and how to request deletion.')}
+        {fc('Description', <Textarea block rows={2} value={form.description} onChange={e => set('description', e.target.value)} />,
+          personal ? 'Describe your personal assistant in up to 300 characters.' :
+            'Up to 300 characters. Tell members you can view DMs and memory, and how to request deletion.')}
         {!agent && !!form.agent_config_id && <Flash variant="warning">The selected agent is unavailable.</Flash>}
         {!!agent && !memory && <Flash variant="warning">Turn on Memory tools for this agent in Settings, or use reset or hybrid compaction.</Flash>}
       </Stack>
@@ -308,6 +343,9 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
       </Stack>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">Permissions</Heading>
+        {personal ? <CheckboxRow label="Review requests in my Slack DM" disabled={!validMember}
+          description="Only you can approve eligible calls in Slack. Sensitive actions still require review in the workbench."
+          checked={!!member && form.approvers === member} onChange={v => set('approvers', v ? member : '')} /> : <>
         {seg('Who can ask', form.access, [['listed', 'Listed members'], ['members', 'All members']], v => set('access', v === 'members' ? 'members' : 'listed'), 'Guests, external users and other bots cannot start a conversation.')}
         <div className="hub-field-pair">
           {form.access === 'listed' && idField('members', 'Member IDs', 'U123, U456', 'Separate IDs with spaces or commas. An empty list allows no one.')}
@@ -328,11 +366,14 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
               }} />,
             'For other members’ DMs, this person sees the requester’s ID and action type. They can approve eligible actions once without other agent access. Sensitive requests require workbench review. Leave blank to disable.')}
         </div>
+        </>}
       </Stack>
-      {(!!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
-        label={<>Team MCP servers <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>
+      {(personal || !!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
+        label={<>{personal ? 'MCP servers' : 'Team MCP servers'} <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>
         <Stack gap="normal">
-          <p className="im-caption">Select trusted team servers only. Review the available tools before saving. Avoid personal data and tools that can post to Slack.</p>
+          <p className="im-caption">{personal
+            ? 'Select servers already on your private agent. Authorize your private Slack MCP server with your user account. Slack tools are available only if your workspace and member ID match at run time.'
+            : 'Select trusted team servers only. Review the available tools before saving. Avoid personal data and tools that can post to Slack.'}</p>
           {mcpError && <LoadError what="MCP servers" error={mcpError} onRetry={retryMCP} />}
           {servers.map(s => (
             <div key={s.id}>
@@ -342,6 +383,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
                 <FormControl.Label>{s.name}</FormControl.Label>
                 <FormControl.Caption>
                   <InlineMeta>
+                    {personal && (s.scope === 'private' ? 'Private' : 'Global')}
                     {s.has_oauth_token ? 'Stored OAuth authorization' : 'Server configuration'}
                     {s.status}
                   </InlineMeta>
@@ -350,11 +392,11 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
               {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} />}
             </div>
           ))}
-          {!servers.length && !mcpError && <span className="im-caption">No global MCP servers on this agent.</span>}
+          {mcp && !servers.length && !mcpError && <span className="im-caption">{personal ? 'No eligible MCP servers on this agent.' : 'No global MCP servers on this agent.'}</span>}
           {mcp && agent && unavailable.length > 0 && <Button size="small" onClick={() => set('mcp_servers', form.mcp_servers.filter(id => !unavailable.includes(id)))}>Remove unavailable servers ({unavailable.length})</Button>}
         </Stack>
       </Disclosure>}
-      <Disclosure variant="plain" className="im-more"
+      {!personal && <><Disclosure variant="plain" className="im-more"
         label={<>Background tasks <CounterLabel>{form.task_agents.length}</CounterLabel> <span className="im-caption">{form.task_workflows.length} workflows</span></>}>
         <Stack gap="normal">
           <p className="im-caption">Only agents with memory tools are eligible. Review each tool request here. Results go to the original destination.</p>
@@ -426,7 +468,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
           <CheckboxRow label="Background commands" description="Requires a workspace and background commands enabled on the agent. Each command requires approval."
             checked={form.task_commands} disabled={!form.task_commands && !commandReady} onChange={v => set('task_commands', v)} />
         </Stack>
-      </Disclosure>
+      </Disclosure></>}
       <Disclosure variant="plain" className="im-more" label="Advanced">
         <Stack gap="normal">
           {fc('Concurrent threads', <TextInput block type="number" min={1} max={32} value={form.concurrency} onChange={e => set('concurrency', e.target.value)} />, 'Each thread handles one request at a time.')}

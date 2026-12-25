@@ -139,7 +139,7 @@ func (s *Service) decide(ctx context.Context, client *slack.Client, a *store.IMA
 	if err != nil {
 		return err
 	}
-	if in.ThreadTS == in.MessageTS && !ch.DM || !ch.Allowed(a.TeamID, in.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, in.ChannelID) {
+	if in.ThreadTS == in.MessageTS && !ch.DM || !allowedConversation(a, ch, in.UserID) {
 		return store.ErrIMAccess
 	}
 	user, err := client.User(ctx, in.UserID)
@@ -173,7 +173,7 @@ func (s *Service) updateApprovalCards(ctx context.Context, client *slack.Client,
 			return
 		}
 		ch, err := client.Channel(ctx, u.ChannelID)
-		if err != nil || u.Direct && !ch.DM || !ch.Allowed(a.TeamID, u.UserID) || !ch.DM && len(a.Channels) > 0 && !slices.Contains(a.Channels, u.ChannelID) {
+		if err != nil || u.Direct && !ch.DM || !allowedConversation(a, ch, u.UserID) {
 			continue
 		}
 		if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
