@@ -17,10 +17,6 @@ var _ sandbox.TerminalOpener = (*Sandbox)(nil)
 // after output EOF; Docker has no exec-wait API.
 const terminalWaitPoll = 2 * time.Second
 
-// terminalOpTimeout bounds one daemon call by a Terminal method (and Close):
-// the interface takes no context, so a dead daemon must not park a goroutine.
-const terminalOpTimeout = 10 * time.Second
-
 // OpenTerminal implements sandbox.TerminalOpener in Persistent mode only: an
 // interactive shell needs a long-lived container to attach to.
 func (s *Sandbox) OpenTerminal(ctx context.Context, opts sandbox.TerminalOptions) (sandbox.Terminal, error) {
@@ -84,7 +80,7 @@ func (t *terminal) Read(p []byte) (int, error)  { return t.hijack.Reader.Read(p)
 func (t *terminal) Write(p []byte) (int, error) { return t.hijack.Conn.Write(p) }
 
 func (t *terminal) Resize(cols, rows int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), terminalOpTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), daemonOpTimeout)
 	defer cancel()
 	_, err := t.sb.cli.ExecResize(ctx, t.execID, client.ExecResizeOptions{
 		Height: uint(rows),
@@ -98,9 +94,7 @@ func (t *terminal) Resize(cols, rows int) error {
 // concurrent Read.
 func (t *terminal) Close() error {
 	t.closeOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), terminalOpTimeout)
-		defer cancel()
-		t.sb.killExec(ctx, t.containerID, t.marker)
+		t.sb.killExec(context.Background(), t.containerID, t.marker)
 		t.hijack.Close()
 	})
 	return nil

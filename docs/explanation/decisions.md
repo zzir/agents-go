@@ -1074,6 +1074,15 @@ ID in one update. A losing request fails and must retry with fresh state.
 
 [Rule 134](workbench-invariants.md#workspaces-and-sandboxes) · [§5.34](#534-one-backend-for-e2b-compatible-services)
 
+### 5.153 Bound Docker cleanup after cancellation
+
+Reusing a cancelled context skips cleanup. Detaching without a deadline
+can block the caller indefinitely. Give each cleanup attempt a separate
+budget so removal can still run after a failed kill. An unreachable daemon
+may leave resources for the operator to remove.
+
+[Spec §2.7m](../reference/spec.md#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending)
+
 ## Accounts and access
 
 ### 5.29 Configuration rows are private or global
