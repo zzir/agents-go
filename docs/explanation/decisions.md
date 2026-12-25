@@ -1053,6 +1053,27 @@ restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
 
+### 5.151 Track sandbox holders after eviction
+
+Removing a client from the cache prevents new work from joining it, but
+does not release its terminals or runs. Counting only cached clients lets
+a second stop interrupt them. Treating a status read as work would instead
+cancel the stop. Count draining clients until release. Retain the client
+that received the stop, even if it finishes first: an earlier holder may
+not know the current E2B ID. Once a stop begins, even a new configuration
+must wait for the shared compute to stop before it can start work.
+
+[Rule 133](workbench-invariants.md#workspaces-and-sandboxes) · [§5.66](#566-replacing-a-sandbox-can-preserve-its-container)
+
+### 5.152 Claim a remote instance against the workspace snapshot
+
+Provisioning can outlast an edit or race another client in the same
+generation. An unconditional write can lose the winning instance's files
+and leave it running. Compare both the generation and previous instance
+ID in one update. A losing request fails and must retry with fresh state.
+
+[Rule 134](workbench-invariants.md#workspaces-and-sandboxes) · [§5.34](#534-one-backend-for-e2b-compatible-services)
+
 ## Accounts and access
 
 ### 5.29 Configuration rows are private or global

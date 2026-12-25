@@ -172,6 +172,8 @@ cite it as `invariant 42`. For public contracts see the
 | 49 | Refresh sandbox status on workspace change, menu open and run start or end. Accept only the latest response for the current workspace. On failure keep prior status or offer Start. |
 | 53 | Derive `supports` from `sandboxKinds` for every row. The UI uses those capabilities. Only the configuration form branches on sandbox type. |
 | 81 | Hiding the terminal panel keeps shells alive. Closing a tab or page ends its shell. |
+| 133 | Count runs and terminals even after eviction. Only new work can supersede a deferred stop. Start the idle timer after the last holder releases. Once stopping, block new acquisitions across all workspace generations until the stop finishes. |
+| 134 | Register a new E2B instance only if the workspace still has the expected runtime generation and previous instance ID. On conflict discard the losing client and destroy its unclaimed instance. |
 
 ## Images and attachments
 
