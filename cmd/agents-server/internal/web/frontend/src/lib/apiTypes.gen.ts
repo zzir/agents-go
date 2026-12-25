@@ -9160,7 +9160,7 @@ export interface paths {
         put?: never;
         /**
          * Stop the workspace's sandbox
-         * @description Stops the workspace's background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false and the sandbox stops after the last user releases it. Owner or admin.
+         * @description Stops background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false. The sandbox stops after the last holder releases it unless new work takes over. Status or address checks and repeated stop requests do not cancel a pending stop. Owner or admin.
          */
         post: {
             parameters: {

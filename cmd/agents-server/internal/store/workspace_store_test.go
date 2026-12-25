@@ -28,6 +28,42 @@ func TestWorkspaceCreateRequiresSandbox(t *testing.T) {
 	}
 }
 
+func TestWorkspaceInstanceRefClaim(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	workspaces := NewWorkspaceStore(db)
+	p := &Workspace{OwnerID: LocalUserID, SandboxID: NewID(), Name: "workspace"}
+	createSandboxRow(t, db, p.SandboxID)
+	if err := workspaces.Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspaces.SetInstanceRef(ctx, p.ID, p.RuntimeGen, "", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspaces.SetInstanceRef(ctx, p.ID, p.RuntimeGen, "", "late"); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("competing claim = %v, want conflict", err)
+	}
+	if _, err := workspaces.BumpRuntimeGen(ctx, p.SandboxID); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspaces.SetInstanceRef(ctx, p.ID, p.RuntimeGen, "first", "stale"); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("retired generation = %v, want conflict", err)
+	}
+	if err := workspaces.SetInstanceRef(ctx, p.ID, p.RuntimeGen+1, "first", "replacement"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := workspaces.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InstanceRef != "replacement" || got.RuntimeGen != p.RuntimeGen+1 || got.Revision != p.Revision {
+		t.Fatalf("instance = %q, generation = %d, revision = %d", got.InstanceRef, got.RuntimeGen, got.Revision)
+	}
+	if err := workspaces.SetInstanceRef(ctx, NewID(), p.RuntimeGen, "", "orphan"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing workspace = %v, want not found", err)
+	}
+}
+
 // List scopes to one owner — EveryOwner is the admin listing across all —
 // and each row carries its bound-session count.
 func TestWorkspaceListScopeAndSessionCount(t *testing.T) {

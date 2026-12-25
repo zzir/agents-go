@@ -656,6 +656,9 @@ depends on whether output has started.
   or deadline expiry. This takes precedence over the command timeout.
 - `ExecResult.TimedOut` means `ExecRequest.Timeout` killed the process.
   The result retains collected output even if reading the tail fails.
+- Docker gives [best-effort cleanup](../explanation/decisions.md#5153-bound-docker-cleanup-after-cancellation)
+  its own deadlines. Cleanup can delay the return but does not change the
+  command's timeout or cancellation result.
 - `ExecStream` writes output as it arrives. `sandbox.Exec` buffers each
   stream up to `ExecRequest.MaxOutputBytes` (decisions §5.112).
 
@@ -761,6 +764,9 @@ depends on whether output has started.
 - With `SpillDir`, `exec_command` [saves truncated streams](../explanation/decisions.md#595-truncated-command-output-can-spill-to-disk)
   under the working directory and names each file in the marker.
   Small streams stay in memory. `read_file` and `list_files` never spill.
+- Foreground spills and [background commands](#27w-background-commands) use
+  a fresh file name per execution, even when calls share an ID and directory.
+  Use the reported path rather than deriving one from the call ID.
 - Files contain captured bytes. Beyond the capture cap, a line counts omitted
   bytes between the head and tail. The marker identifies partial captures.
 - Saving adds `.gitignore` and prunes files older than `SpillRetention`.
@@ -1220,6 +1226,7 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | [Unknown tool](#22-ordering-within-a-turn) | `ToolNotFoundError` | `ToolNotFoundReturnToModel` lets the model correct the call |
 | `MaxToolConcurrency` | Unlimited | Set a positive limit per turn |
 | `ToolOutputLimit` | 64 KiB per text part | Any negative value disables the SDK cap. [Tool-specific caps](#27b-tool-results) still apply. |
+| [Docker cleanup](#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending) | 10s per attempt | Killing a persistent exec shares one deadline across both requests. Killing and removing an ephemeral container have separate deadlines. |
 | [Tool loop](#27d-tool-loop-safety-valves) | `MaxRepeatedCalls` and `MaxConsecutiveFailedTurns` both 3 | `toolLoopWindow` spans 3 tool turns. `Abort` fails on the first trip. |
 | [`Plan.ReadOnlyTools`](#plan-mode) | `read_file`, `list_files`, `task_status` | A nil list uses `DefaultReadOnlyTools`. Only non-MCP tools also qualify through `Tool.ReadOnly`. |
 | [Background tasks](#213-background-tasks) | Depth 1, 6 concurrent per parent | 3 attempts per task, 50 continuations |
