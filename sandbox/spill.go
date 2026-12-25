@@ -3,7 +3,6 @@ package sandbox
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
@@ -28,12 +27,15 @@ func (cfg CodeToolConfig) spill(ctx context.Context, sb Sandbox, span *tracing.S
 	if cfg.SpillDir == "" {
 		return
 	}
-	stamp := time.Now().UTC().Format("20060102T150405Z") + "-" + spillID(callID)
+	stamp := ""
 	files := make(map[string]string, len(streams))
 	names := make([]string, len(streams))
 	for i, s := range streams {
 		if !s.c.truncated(cfg.MaxOutputBytes) {
 			continue
+		}
+		if stamp == "" {
+			stamp = spillStamp(callID)
 		}
 		names[i] = path.Join(cfg.SpillDir, stamp+s.ext)
 		files[names[i]] = s.c.file()
@@ -81,8 +83,16 @@ func spillScript(dir string, retention time.Duration) string {
 	return b.String()
 }
 
-// spillID is the call id as a file name part — [A-Za-z0-9_-], at most 40
-// bytes — or 8 random bytes without one.
+// Calls in a shared workspace can repeat an ID, even within the same second.
+func spillStamp(callID string) string {
+	stamp := time.Now().UTC().Format("20060102T150405Z") + "-" + rand.Text()
+	if id := spillID(callID); id != "" {
+		stamp += "-" + id
+	}
+	return stamp
+}
+
+// spillID is the call id as a file name part — [A-Za-z0-9_-], at most 40 bytes.
 func spillID(callID string) string {
 	var b strings.Builder
 	for _, r := range callID {
@@ -93,10 +103,5 @@ func spillID(callID string) string {
 			b.WriteRune(r)
 		}
 	}
-	if b.Len() > 0 {
-		return b.String()
-	}
-	var raw [8]byte
-	_, _ = rand.Read(raw[:])
-	return hex.EncodeToString(raw[:])
+	return b.String()
 }

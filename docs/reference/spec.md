@@ -764,6 +764,9 @@ depends on whether output has started.
 - With `SpillDir`, `exec_command` [saves truncated streams](../explanation/decisions.md#595-truncated-command-output-can-spill-to-disk)
   under the working directory and names each file in the marker.
   Small streams stay in memory. `read_file` and `list_files` never spill.
+- Foreground spills and [background commands](#27w-background-commands) use
+  a fresh file name per execution, even when calls share an ID and directory.
+  Use the reported path rather than deriving one from the call ID.
 - Files contain captured bytes. Beyond the capture cap, a line counts omitted
   bytes between the head and tail. The marker identifies partial captures.
 - Saving adds `.gitignore` and prunes files older than `SpillRetention`.

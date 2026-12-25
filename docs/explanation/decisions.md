@@ -1083,6 +1083,15 @@ may leave resources for the operator to remove.
 
 [Spec §2.7m](../reference/spec.md#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending)
 
+### 5.154 Name output files per execution
+
+Call IDs can repeat across sessions or match after sanitizing. A timestamp
+alone cannot separate concurrent calls. Add a random component shared by
+both streams of one execution. The paths are longer and must be read from
+the result.
+
+[Spec §2.7v](../reference/spec.md#27v-exec-output-past-the-cap)
+
 ## Accounts and access
 
 ### 5.29 Configuration rows are private or global

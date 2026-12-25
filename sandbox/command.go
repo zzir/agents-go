@@ -39,7 +39,7 @@ func (c *Command) Run(ctx context.Context, sb Sandbox) (agents.ToolResult, error
 		return agents.ToolResult{}, agents.Classify(agents.CodeSandboxExec, fmt.Errorf("code tool %q: %w", c.cfg.Name, err))
 	}
 
-	stamp := time.Now().UTC().Format("20060102T150405Z") + "-" + spillID(c.CallID)
+	stamp := spillStamp(c.CallID)
 	outPath := path.Join(c.cfg.SpillDir, stamp+".stdout")
 	errPath := path.Join(c.cfg.SpillDir, stamp+".stderr")
 	// The redirection precedes the line's own cd, so the files live under the
