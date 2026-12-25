@@ -26,7 +26,8 @@ const oauthPendingTimeout = 5 * time.Minute
 func OAuthScopes(hc store.HTTPMcpConfig) []string {
 	scopes := strings.Fields(hc.OAuthScopes)
 	if len(scopes) == 0 && store.IsSlackEndpoint(hc.Endpoint) {
-		return []string{"im:history", "search:read.im"}
+		// Slack can return an empty tool catalog with only DM scopes.
+		return []string{"im:history", "search:read.im", "search:read.mpim", "search:read.private", "search:read.public"}
 	}
 	slices.Sort(scopes)
 	return slices.Compact(scopes)

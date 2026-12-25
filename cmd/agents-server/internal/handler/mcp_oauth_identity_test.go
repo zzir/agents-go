@@ -25,3 +25,16 @@ func TestOAuthIdentityChanged(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthIdentitySlackDefaults(t *testing.T) {
+	const base = `{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth"`
+	implicit := []byte(base + `}`)
+	explicit := []byte(base + `,"oauth_scopes":"search:read.public im:history search:read.private search:read.mpim search:read.im"}`)
+	if oauthIdentityChanged(explicit, implicit) {
+		t.Fatal("spelling out the default scopes should preserve the grant")
+	}
+	dmOnly := []byte(base + `,"oauth_scopes":"im:history search:read.im"}`)
+	if !oauthIdentityChanged(implicit, dmOnly) {
+		t.Fatal("switching from explicit DM-only scopes to the defaults should require authorization")
+	}
+}

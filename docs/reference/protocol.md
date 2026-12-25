@@ -406,7 +406,7 @@ Use streamable HTTP. A local stdio server needs an HTTP proxy such as
 | `protocol_version` | Pin a supported version such as `2025-11-25`. Empty selects the latest. |
 | `enabled_tools` | Exact, case-sensitive `original_name` values available to agents. Omitting the field allows all tools, including later additions. An empty array disables all. Null is invalid. |
 | `read_only_tools` | Enabled tools trusted for planning and automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
-| `oauth_scopes` | Space-separated requested scopes for either client registration method. The Slack default is `im:history search:read.im`. |
+| `oauth_scopes` | Space-separated requested scopes for either client registration method. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
 
 Enabled servers connect at startup and reconnect after writes, including
 tool selection changes. Send the last seen `updated_at` on `PUT` to
@@ -419,7 +419,7 @@ reject a stale edit with `409`. Poll for `status` after a write.
 | `connecting` | Handshake in progress |
 | `needs_auth` | Connect to obtain an `authorize_url`. |
 | `authorizing` | Awaiting OAuth. Reconnecting replaces the attempt. Abandoned attempts expire after five minutes. |
-| `connected` | Tools available |
+| `connected` | Live connection. The server can return an [empty tool catalog](../howto/mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools). |
 
 `POST /mcp-servers/:id/connect` connects or returns an OAuth URL.
 Saved grants survive disabling and restarts

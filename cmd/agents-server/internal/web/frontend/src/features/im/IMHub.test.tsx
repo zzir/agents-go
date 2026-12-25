@@ -162,13 +162,15 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/mcp-servers') return Response.json([
     { id: 'team', scope: 'global', name: 'Shared server', enabled: true, status: 'connected' },
     { id: 'personal', scope: 'private', owner_id: 'me', name: 'My documents', enabled: true },
-    { id: 'private-slack', scope: 'private', owner_id: 'me', name: 'Slack personal', enabled: true, config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
+    { id: 'private-slack', scope: 'private', owner_id: 'me', name: 'Slack personal', enabled: true, status: 'connected',
+      config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
     { id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign documents', enabled: true },
     { id: 'global-slack', scope: 'global', name: 'Slack global', enabled: true, config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
     { id: 'wrong-slack', scope: 'private', owner_id: 'me', name: 'Wrong Slack endpoint', enabled: true,
       config: { endpoint: 'https://mcp.slack.com/other', auth_mode: 'oauth' } },
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
   ]);
+  if (path === '/mcp-servers/private-slack/tools') return Response.json([]);
   if (path === '/mcp-servers/team/tools') return Response.json([
     { name: 'shared__slack_read_thread', description: 'Read a thread', blocked_in_im: false },
     { name: 'shared__relay', blocked_in_im: true, read_only_hint: true },
@@ -300,6 +302,8 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toMatch(/Slack global|Foreign documents/);
     await act(async () => { checkboxFor('Slack personal').click(); });
+    expect(host.textContent).toContain('Slack returned no tools');
+    expect(host.textContent).toContain('Settings → MCP servers');
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
       access: 'personal', members: ['U2'], mcp_servers: ['private-slack'],

@@ -11,7 +11,7 @@ import { CheckboxRow } from '@/components/CheckboxRow';
 import { HubEditor } from '@/components/HubEditor';
 import { InlineMeta } from '@/components/InlineMeta';
 import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
-import { slackMcpEndpoint } from '@/features/mcp/slackMcp';
+import { isSlackOAuth, SLACK_EMPTY_CATALOG, slackMcpEndpoint } from '@/features/mcp/slackMcp';
 import { api, type ApiSchemas } from '@/lib/api';
 import { composerWorkspaceRows, workspaceLabel, type SandboxLite, type Workspace } from '@/lib/binding';
 import { fc, seg } from '@/lib/form';
@@ -57,10 +57,13 @@ function FileScope({ name, installed, granted, enabled }: {
   );
 }
 
-function ServerTools({ id }: { id: string }) {
+function ServerTools({ id, slackOAuth }: { id: string; slackOAuth: boolean }) {
   const { data, error, reload } = useApi(() => api.mcpServers.tools(id) as Promise<ApiSchemas['handler.mcpToolInfo'][]>, [id]);
   if (error) return <LoadError what="MCP tools" error={error} onRetry={reload} />;
   if (!data) return <Loading kind="inline" />;
+  if (slackOAuth && !data.length) return (
+    <Flash variant="warning">{SLACK_EMPTY_CATALOG} Review the connection under Settings → MCP servers.</Flash>
+  );
   const available = data.filter(tool => tool.enabled !== false && !tool.blocked_in_im);
   const blocked = data.filter(tool => tool.enabled === false || tool.blocked_in_im);
   return (
@@ -389,7 +392,7 @@ export function IMAccountForm({ initial, accounts, agents, onClose, onStop }: {
                   </InlineMeta>
                 </FormControl.Caption>
               </FormControl>
-              {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} />}
+              {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} slackOAuth={isSlackOAuth(s.config)} />}
             </div>
           ))}
           {mcp && !servers.length && !mcpError && <span className="im-caption">{personal ? 'No eligible MCP servers on this agent.' : 'No global MCP servers on this agent.'}</span>}

@@ -23,7 +23,7 @@ import { headersToText, parseHeadersText } from '@/lib/headers';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
-import { slackMcpEndpoint } from './slackMcp';
+import { isSlackOAuth, SLACK_DEFAULT_SCOPES, SLACK_EMPTY_CATALOG, slackMcpEndpoint } from './slackMcp';
 import { ToolPermissions, type McpTool } from './ToolPermissions';
 
 const AUTH_MODES = [
@@ -139,12 +139,18 @@ function useServerTools(server?: McpServer) {
   const id = server?.status === 'connected' ? server.id : undefined;
   const [tools, setTools] = useState<McpTool[] | null | undefined>(undefined);
   useEffect(() => {
+    setTools(undefined);
     if (!id) return;
     let stale = false;
     (api.mcpServers.tools(id) as Promise<McpTool[]>).then(t => { if (!stale) setTools(t); }).catch(() => { if (!stale) setTools(null); });
     return () => { stale = true; };
-  }, [id]);
+  }, [id, server?.updated_at]);
   return tools;
+}
+
+function SlackCatalogStatus({ server }: { server: McpServer }) {
+  const tools = useServerTools(server);
+  return tools?.length === 0 ? <span role="status" style={{ color: 'var(--fgColor-attention)' }}>{SLACK_EMPTY_CATALOG}</span> : null;
 }
 
 export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAuth }: McpFormProps) {
@@ -187,10 +193,10 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         <SecretInput block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
       )}
       {isOAuth && fc('Scopes',
-        <TokenListInput ariaLabel="OAuth scopes" placeholder={slack ? 'search:read.im im:history' : 'read write'}
+        <TokenListInput ariaLabel="OAuth scopes" placeholder={slack ? 'Use Slack defaults' : 'read write'}
           values={form.oauth_scopes.split(/\s+/).filter(Boolean)}
           onChange={vals => set('oauth_scopes', vals.join(' '))} />,
-        (slack ? 'Leave empty to search and read direct messages (search:read.im, im:history). ' :
+        (slack ? `Leave empty to request ${SLACK_DEFAULT_SCOPES}. These allow reading DM history and searching public and private channels, DMs and group DMs you can access. ` :
           'Leave empty to use the server’s suggested scopes. ') + 'Changing scopes requires a new authorization.',
       )}
       {canClearAuth && fc('Saved authorization',
@@ -208,6 +214,8 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
         description="Use a tool result's structuredContent field exclusively (for servers that only populate it)" />
       <ToolPermissions existing={!!initial} connected={connected} tools={tools}
+        emptyMessage={isSlackOAuth(initial?.config) ? SLACK_EMPTY_CATALOG +
+          ' To use the defaults, leave Scopes empty and save. For an older grant, choose Clear auth, then Authorize again.' : undefined}
         enabled={form.enabled_tools} trusted={form.read_only_tools}
         onChange={(enabled_tools, read_only_tools) => setForm(old => ({ ...old, enabled_tools, read_only_tools }))} />
       <CheckboxRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
@@ -291,6 +299,7 @@ const AUTH_PENDING = new Set<McpStatus>(['needs_auth', 'authorizing']);
 function McpDetails({ server }: { server: McpServer }) {
   const f = flatten(server);
   const tools = useServerTools(server);
+  const emptyCatalog = isSlackOAuth(server.config) ? SLACK_EMPTY_CATALOG : 'The server lists no tools.';
   return <DetailList values={{
     Name: server.name,
     Endpoint: f.endpoint,
@@ -314,7 +323,7 @@ function McpDetails({ server }: { server: McpServer }) {
         <code>{tool.original_name}</code>{tool.enabled === false && ' (disabled)'}{tool.blocked_in_im && ' (excluded from IM)'}{tool.read_only_hint && ' (marked read-only)'}
         {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
       </div>
-    )) : null,
+    )) : tools?.length === 0 && server.status === 'connected' ? emptyCatalog : null,
   }} />;
 }
 
@@ -474,6 +483,7 @@ export function McpServerPanel() {
               </>}
               meta={<>
                 {s.config?.endpoint && <div>{s.config.endpoint}</div>}
+                {s.status === 'connected' && isSlackOAuth(s.config) && <SlackCatalogStatus server={s} />}
                 {editable && AUTH_PENDING.has(s.status) && authorizeLink[s.id] && (
                   <Link href={authorizeLink[s.id].url} target="_blank" rel="noopener">Open sign-in page</Link>
                 )}

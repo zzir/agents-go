@@ -7,34 +7,43 @@ request deletion. Other admins can check status and disable the connection.
 
 ## Use a personal assistant
 
-Use a dedicated IM bot for your conversation and a separate Slack app
-for message search. Keep the [workbench](workbench-deploy.md) running with
+Use two Slack apps. The IM bot receives your DMs and posts replies.
+The second app is the OAuth client for Slack's hosted MCP server.
+Searches run as the Slack member who authorizes the connection.
+
+Keep the [workbench](workbench-deploy.md) running with
 a persistent database, a stable `AGENTS_SECRET_KEY` and a public HTTPS
 `--base-url`. Review provider retention, transcripts, logs and backups
 before connecting a private inbox.
 
 1. In [Slack app settings](https://docs.slack.dev/ai/slack-mcp-server/developing/),
-   create an internal app for MCP. Enable the Slack MCP server. Register
-   `<base-url>/api/v1/mcp-servers/oauth/callback` and configure the user
-   scopes `search:read.im` and `im:history`. Add `im:read` if you need to
-   list conversations. Your workspace may require admin approval.
+   create an internal app for MCP. Under **Agents**, enable **Slack MCP Server**.
+   Register `<base-url>/api/v1/mcp-servers/oauth/callback` and configure the
+   [default user scopes](../reference/protocol.md#mcp-servers--apiv1mcp-servers).
+   These let the app read DM history and search public and private channels,
+   group DMs and one-to-one DMs you can access. They grant no permission to
+   post as you. Your workspace may require admin approval.
 2. Under **Settings → Resources → MCP servers**, add a private server at
    `https://mcp.slack.com/mcp`. Choose **OAuth** and enter that app's
-   client ID and secret. Leave headers empty. Set **Scopes** to match the
-   requested user permissions. Save and authorize as yourself. If an older
-   grant lacks a verified Slack identity, choose **Clear auth** and authorize
-   again. Keep this server private.
-3. [Enable the search and read tools](mcp-oauth-troubleshooting.md#choose-tools-for-agents)
-   that your grant supports. Select this server on your own private
-   workbench agent with memory tools enabled.
+   client ID and secret. Leave headers and **Scopes** empty for the defaults.
+   An explicit scope list replaces them. To list conversations, include
+   `im:read` alongside the defaults. Save and authorize as yourself. If an
+   older grant lacks a verified Slack identity, choose **Clear auth** and
+   authorize again.
+3. New servers start with all tools off. In
+   [Tool permissions](mcp-oauth-troubleshooting.md#choose-tools-for-agents),
+   enable `slack_search_public_and_private` for DM searches and save. If the
+   [catalog is empty](mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools),
+   check the grant. Select this server on your own private workbench agent
+   with memory tools enabled. You can now test search in a workbench chat.
 4. Choose **IM → Agents → New agent → Personal**. Enter **Your Slack
    member ID** and choose that agent. Follow the [installation steps](#install-the-slack-app)
    for a new bot using the personal manifest. Skip channel invitations.
    Select the same server under **MCP servers** and enable the connection.
    Use a new installation to change mode or member after setup.
 5. DM the bot and ask which messages need an answer. Check the source
-   links. Slack MCP is available only when the verified workspace and user
-   match this DM. The assistant can draft a reply here. You decide where
+   links. In IM, Slack tools are available only when the verified workspace
+   and user match this DM. The assistant can draft a reply here. You decide where
    to send it. Channel mentions, group DMs, relays, separate reviewers,
    workspaces and background delegation are unavailable in personal mode.
 

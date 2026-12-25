@@ -63,8 +63,24 @@ func TestSlackIdentityRequiresVerifiedPrivateGrant(t *testing.T) {
 			t.Fatalf("unverified grant accepted: %v", err)
 		}
 	}
-	hc := store.HTTPMcpConfig{Endpoint: "https://mcp.slack.com/mcp"}
-	if got := OAuthScopes(hc); !slices.Equal(got, []string{"im:history", "search:read.im"}) {
-		t.Fatalf("Slack defaults %v", got)
+}
+
+func TestSlackOAuthScopes(t *testing.T) {
+	const slack = "https://mcp.slack.com/mcp"
+	defaults := []string{"im:history", "search:read.im", "search:read.mpim", "search:read.private", "search:read.public"}
+	for _, tc := range []struct {
+		endpoint, scopes string
+		want             []string
+	}{
+		{slack, "", defaults},
+		{"https://MCP.Slack.com:443/mcp/", " \t ", defaults},
+		{slack, "search:read.im im:history", []string{"im:history", "search:read.im"}},
+		{slack, "im:read im:read", []string{"im:read"}},
+		{"https://mcp.slack.com.example.org/mcp", "", nil},
+	} {
+		hc := store.HTTPMcpConfig{Endpoint: tc.endpoint, OAuthScopes: tc.scopes}
+		if got := OAuthScopes(hc); !slices.Equal(got, tc.want) {
+			t.Errorf("OAuthScopes(%q, %q) = %v, want %v", tc.endpoint, tc.scopes, got, tc.want)
+		}
 	}
 }

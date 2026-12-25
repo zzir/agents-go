@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 // Keep native checkbox behavior in the editor.
 vi.mock('@primer/react', () => ({
   Button: ({ children, onClick, disabled }: { children?: ReactNode; onClick?: () => void; disabled?: boolean }) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>,
-  TextInput: (p: Record<string, unknown>) => <input {...(p as object)} />,
+  TextInput: ({ monospace: _monospace, ...p }: Record<string, unknown>) => <input {...(p as object)} />,
   Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   Select: Object.assign(
@@ -14,6 +14,7 @@ vi.mock('@primer/react', () => ({
     { Option: ({ children, ...p }: { children?: ReactNode }) => <option {...(p as object)}>{children}</option> },
   ),
   Stack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Flash: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
   FormControl: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Label: 'label', Caption: 'span' }),
   useConfirm: () => async () => false,
@@ -124,6 +125,41 @@ describe('plan-mode allowance of an MCP server', () => {
     expect(onSave.mock.lastCall![0].config).not.toHaveProperty('read_only_tools');
     act(() => root.unmount());
     host.remove();
+  });
+
+  it('explains Slack defaults and distinguishes an empty catalog from disabled tools', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const server = { id: 's', name: 'Slack', enabled: true, status: 'connected' as const, has_oauth_token: true,
+      config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth', enabled_tools: [] } };
+    try {
+      toolsOf.value = [];
+      await act(async () => root.render(<McpForm initial={server} onSave={onSave} />));
+      const defaults = 'im:history search:read.im search:read.mpim search:read.private search:read.public';
+      expect(host.textContent).toContain(defaults);
+      expect(host.textContent).toContain('public and private channels');
+      expect(host.textContent).toContain('group DMs');
+      const permissions = () => host.querySelector('.mcp-permissions')!.textContent;
+      expect(permissions()).toContain('Slack returned no tools');
+      expect(permissions()).toContain('Clear auth');
+      expect(permissions()).toContain('Authorize');
+      await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+      expect(onSave.mock.lastCall![0].config).not.toHaveProperty('oauth_scopes');
+
+      toolsOf.value = [{ name: 's__search', original_name: 'search', enabled: false }];
+      await act(async () => root.render(<McpForm key="disabled" initial={server} onSave={onSave} />));
+      expect(permissions()).toContain('0 of 1 enabled');
+      expect(permissions()).not.toContain('Slack returned no tools');
+
+      toolsOf.value = [];
+      const other = { ...server, config: { ...server.config, endpoint: 'https://example.com/mcp' } };
+      await act(async () => root.render(<McpForm key="other" initial={other} onSave={onSave} />));
+      expect(permissions()).toContain('The server lists no tools.');
+      expect(host.textContent).not.toMatch(/Slack returned no tools|search:read\.im/);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it('starts with no tools, keeps disabled tools visible, and never trusts known writes', async () => {

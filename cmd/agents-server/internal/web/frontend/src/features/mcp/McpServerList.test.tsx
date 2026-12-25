@@ -158,6 +158,42 @@ it('shows a shared server’s planning tools and header names without exposing c
   }
 });
 
+it('checks the Slack catalog on connection and warns only for a successful empty response', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const slack = { id: 's', name: 'My search', owner_id: 'me', enabled: true, updated_at: original,
+    config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth', enabled_tools: [] } };
+  const other = { ...slack, id: 'other', name: 'Slack', status: 'connected', config: { endpoint: 'https://example.com/mcp' } };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([{ ...slack, status: 'authorizing' }, other]);
+  const tools = vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const refresh = async (status: string, updated_at = original) => {
+    list.mockResolvedValue([{ ...slack, status, updated_at }, other]);
+    await act(async () => invalidate('mcp-servers'));
+  };
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    expect(tools).not.toHaveBeenCalled();
+    await refresh('connected');
+    expect(host.textContent).toContain('Connected');
+    expect(host.textContent).toContain('Slack returned no tools');
+    await refresh('connected');
+    expect(tools).toHaveBeenCalledExactlyOnceWith('s');
+    await refresh('connecting');
+    expect(host.textContent).not.toContain('Slack returned no tools');
+    tools.mockRejectedValueOnce(new Error('unavailable'));
+    await refresh('connected');
+    expect(host.textContent).not.toContain('Slack returned no tools');
+    tools.mockResolvedValueOnce([{ name: 's__read', original_name: 'read', enabled: false }]);
+    await refresh('connected', refreshed);
+    expect(tools).toHaveBeenCalledTimes(3);
+    expect(host.textContent).not.toContain('Slack returned no tools');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it('shows each MCP state in text and keeps connection actions separate from the switch and row menu', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('mcp-servers');

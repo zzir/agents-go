@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, TextInput } from '@primer/react';
+import { Button, Checkbox, Flash, TextInput } from '@primer/react';
 import './toolPermissions.css';
 
 export interface McpTool {
@@ -20,6 +20,7 @@ interface Props {
   existing: boolean;
   connected: boolean;
   tools?: McpTool[] | null;
+  emptyMessage?: string;
   enabled?: string[];
   trusted: string[];
   onChange: (enabled: string[] | undefined, trusted: string[]) => void;
@@ -27,7 +28,7 @@ interface Props {
 
 // The catalog stays complete even when the agent's tool list is empty.
 // Missing enabled_tools means a legacy server still follows its live catalog.
-export function ToolPermissions({ existing, connected, tools, enabled, trusted, onChange }: Props) {
+export function ToolPermissions({ existing, connected, tools, emptyMessage, enabled, trusted, onChange }: Props) {
   const [query, setQuery] = useState('');
   const selected = new Set(enabled ?? tools?.map(t => t.original_name));
   const active = tools?.filter(tool => selected.has(tool.original_name)) ?? [];
@@ -47,7 +48,8 @@ export function ToolPermissions({ existing, connected, tools, enabled, trusted, 
         : !connected || !tools?.length ? <div className="FormControl-caption">
           {!connected ? 'Connect this server to edit its tools.'
             : tools === undefined ? 'Loading tools…'
-            : tools === null ? 'Could not load tools. Reopen this editor to try again.' : 'The server lists no tools.'}
+            : tools === null ? 'Could not load tools. Reopen this editor to try again.'
+            : emptyMessage ? <Flash variant="warning">{emptyMessage}</Flash> : 'The server lists no tools.'}
           <div>Enabled tools: {enabled === undefined ? 'All, including new tools' : enabled.join(', ') || 'None'}</div>
           <div>Trusted as read-only: {trusted.join(', ') || 'None'}</div>
         </div> : <>

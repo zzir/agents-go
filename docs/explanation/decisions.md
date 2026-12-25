@@ -1458,6 +1458,12 @@ an extra lookup to invalidate stale handles. Tool edits keep OAuth intact.
 A one-member channel allowlist still permits shared audiences. Pin a
 dedicated installation and verify Slack user OAuth independently of bot
 credentials. This requires a second app and reauthorization of older grants.
+
+DM-only scopes can leave a connected Slack server with no tools. The
+workbench therefore requests all four message search scopes by default.
+Search can reach beyond the assistant's DM, so the editor explains that
+access before authorization and starts new servers with all tools off.
+
 Track digest windows separately from cron ticks. Waiting for unresolved
 receipts can delay the next report, but prevents losing an interval on retry.
 

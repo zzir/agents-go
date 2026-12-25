@@ -9,9 +9,9 @@ If you see `no configured client registration methods are supported by the
 authorization server`, register a client with the provider. Set the redirect
 URI to `<base-url>/api/v1/mcp-servers/oauth/callback`. Enter the **Client ID**
 and, if required, **Client secret**. **Scopes** limits the request for
-both pre-registered and dynamically registered clients. Leave it empty
-to accept the server's suggestion. The official Slack MCP server defaults
-to `search:read.im` and `im:history` for direct messages.
+both pre-registered and dynamically registered clients. Leaving it empty
+uses the [workbench defaults for Slack](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
+or the server's suggestion for other providers.
 
 Changing the endpoint, auth mode, client ID or effective scope set requires
 authorization again. When reducing access, also revoke the previous grant
@@ -31,6 +31,25 @@ still requires approval. The provider's hint is advisory. Disabling a
 tool removes its trust. The IM column shows the additional Slack policy.
 Changing tool permissions preserves OAuth grants and cannot cancel a call
 already sent to the provider.
+
+## Slack connects but lists no tools
+
+Open **Tool permissions**. If tools appear with **Enabled** unchecked,
+select the ones you need and save. An empty catalog means Slack returned
+no tools for this connection. Requesting only `im:history` and
+`search:read.im` can produce this result even after a successful sign-in.
+
+1. Check that the Slack app has **Slack MCP Server** enabled under **Agents**.
+   Review the [default user scopes](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
+   with your workspace admin. They allow searches across public and private
+   channels, group DMs and one-to-one DMs you can access.
+2. To use those defaults, remove any custom **Scopes** and save. If the old
+   authorization is still saved, choose **Clear auth**. An upgrade alone
+   leaves saved grants unchanged.
+3. Choose **Authorize**, review the requested permissions in Slack and sign
+   in as the intended member. Reopen **Tool permissions** after connection.
+   For a [personal assistant](workbench-im-slack.md#use-a-personal-assistant),
+   check that the catalog includes a DM search tool.
 
 ## The sign-in popup never appeared
 
