@@ -208,6 +208,8 @@ export interface PendingCall {
   tool_name: string;
   arguments: string;
   memory_preview?: MemoryPreview;
+  command_review?: string;
+  once_only?: boolean;
 }
 
 // WorkflowState is a workflow task's `state`: the definition snapshot and where

@@ -2266,6 +2266,10 @@ components:
             type: string
           type: array
           uniqueItems: false
+        command_review:
+          description: CommandReview enables advice or constrained one-call approval
+            for direct personal requests.
+          type: string
       type: object
     store.AuditEvent:
       properties:

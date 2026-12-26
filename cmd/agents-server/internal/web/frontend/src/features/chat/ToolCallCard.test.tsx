@@ -67,6 +67,14 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
+  it('keeps review advice separate from command authority', () => {
+    const m = mount({ ...pending('exec_command', { cmd: 'pwd' }), once_only: true, command_review: 'block' });
+    expect(m.host.textContent).toContain('Reviewer recommends rejecting');
+    expect(m.host.textContent).not.toContain('Trust this command');
+    expect(m.approve).not.toHaveBeenCalled();
+    m.unmount();
+  });
+
   it('binds ordinary command trust, keyboard approval and rejection to the displayed pause', () => {
     const decision = { run_id: 'r', approval_id: 'current' };
     const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: 'current' });

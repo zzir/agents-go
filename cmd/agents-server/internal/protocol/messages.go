@@ -309,6 +309,8 @@ type RunInjected struct {
 type RunToolCall struct {
 	ApprovalID    string          `json:"approval_id,omitempty"`
 	MemoryPreview json.RawMessage `json:"memory_preview,omitempty"`
+	CommandReview string          `json:"command_review,omitempty"`
+	OnceOnly      bool            `json:"once_only,omitempty"`
 	RunID         string          `json:"run_id"`
 	ToolCallID    string          `json:"tool_call_id"`
 	ToolName      string          `json:"tool_name"`

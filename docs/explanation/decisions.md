@@ -417,6 +417,14 @@ switch.
 
 ## Tools and approvals
 
+### 5.165 Review a real command pause
+
+[Command review](../reference/protocol.md#system-agents) uses the SDK's
+interruption after tool guardrails. A classifier alone cannot prove the
+effects of shell syntax. Automatic approval therefore covers a small set of
+literal directory queries on isolated local Docker workspaces. This leaves
+more calls for people and avoids a parallel shell parser or approval engine.
+
 ### 5.162 Bind approval decisions to their executor
 
 [Standing decisions](../reference/spec.md#27-tools) apply to a single agent

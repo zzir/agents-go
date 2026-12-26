@@ -356,6 +356,21 @@ Only `allow` passes. `block` and `uncertain` trip the guardrail. Malformed
 responses, unavailable reviewers, payloads over 64 KiB and the 10 second
 deadline stop the run. No raw verdict is returned to the client.
 
+**Command review.** Set `system_command_review_agent` and opt in on the
+calling agent with `approval.command_review`. The default is `off`. In
+`assist` mode a single pending command can carry `command_review` on the
+stored call and `run.tool_call`. Values are `allow`, `ask`, `block` or
+`unavailable`. Human approval remains required. `once_only` removes standing
+grants for calls that cannot use them.
+
+`auto` requires `on_change` without a listed command. Only the first pause
+of a direct, text-only personal turn qualifies. The reviewer receives the
+request and arguments. An explicit allow can approve one literal `pwd`,
+`pwd -L` or `pwd -P` in an unchanged local Docker workspace with no network
+or configured environment. No custom directory, background execution,
+persistent shell, sibling call or timeout over 30 seconds qualifies. All
+other outcomes use human review. Automatic approvals are audited by run ID.
+
 ### System Agents
 
 Administrators choose a global agent owned by an active administrator with a

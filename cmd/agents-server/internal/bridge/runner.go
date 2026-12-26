@@ -303,7 +303,8 @@ type segmentSpec struct {
 	// fresh gates the fresh-run extras (session pre-check, run.agent_start,
 	// arming the plan unlock, title generation); a resume already did them.
 	fresh bool
-	// withholdTrust is the fresh chat segment's RunInput.WithholdTrust.
+	// The chat transport and automation flags are independent of model input.
+	direct        bool
 	withholdTrust bool
 	// built is a resume's agent, built by the approval path; the segment
 	// releases it. nil means the segment builds (and releases) its own.
@@ -577,12 +578,24 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The stream carries the whole outcome: the result as its terminal event,
 	// or a terminal error.
 	res, err := r.drainStream(stream, runID, sendEvent, &partial, built.AgentIDs)
+	// Only the first pause of a direct turn is eligible. A second pause
+	// always follows the ordinary durable approval path.
+	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.withholdTrust
+	if err == nil && personal && spec.direct && len(spec.attachmentIDs) == 0 && ctrl.Pending().Empty() {
+		if r.reviewCommand(ctx, built, res, spec.input, sessionID, runID, ownerID) {
+			sendEvent(protocol.EventRunDiagnostic, protocol.RunDiagnostic{RunID: runID, Type: "command_review", Message: "Approved one read-only command for this request."})
+			res, err = r.drainStream(agents.ResumeRunWith(runCtx, res.State, opts, ctrl), runID, sendEvent, &partial, built.AgentIDs)
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+	}
 	streamedText, streamedReasoning := partial.Text(), partial.Reasoning()
 	if err != nil {
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
 	}
 
-	if spec.fresh && task == nil && im == nil && spec.wakeParentRunID == "" && !spec.withholdTrust {
+	if personal {
 		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, built.Config.ID, spec.input, sendEvent)
 	}
 
@@ -604,6 +617,7 @@ func (r *Runner) runStreamed(ctx context.Context, runID, sessionID, agentConfigI
 		wakeParentRunID: wakeParentRunID,
 		failCode:        protocol.CodeStreamError,
 		fresh:           true,
+		direct:          input.Direct,
 		withholdTrust:   input.WithholdTrust,
 		start: func(ctx context.Context, agent *agents.Agent, opts agents.RunOptions) (agents.RunStream, *agents.RunControl) {
 			// Empty input means "continue from the branch point" (regenerate):
@@ -691,7 +705,7 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 				ToolCallID:    item.CallID,
 				ToolName:      item.ToolName,
 				Arguments:     item.Arguments,
-				NeedsApproval: true, MemoryPreview: preview,
+				NeedsApproval: true, MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			})
 		}
 		// Terminal for this segment; the decision reopens this run id.

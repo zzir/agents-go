@@ -130,10 +130,10 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	for _, item := range res.Interruptions {
 		calls = append(calls, store.PendingToolCall{
 			ApprovalID:    approvalID,
-			MemoryPreview: reviews.preview(item.CallID),
-			ToolCallID:    item.CallID,
-			ToolName:      item.ToolName,
-			Arguments:     item.Arguments,
+			MemoryPreview: reviews.preview(item.CallID), CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
+			ToolCallID: item.CallID,
+			ToolName:   item.ToolName,
+			Arguments:  item.Arguments,
 		})
 	}
 	callsJSON, _ := json.Marshal(calls)
@@ -347,7 +347,9 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 	}}
 	if approve {
 		d.trust = func(trustSession, runID string, b *BuildResult) {
-			r.applyCommandTrust(scope, item, trustSession, runID, b.commandScopes[b.AgentIDs[item.Agent]])
+			if !call.OnceOnly && !b.onceOnly(item) {
+				r.applyCommandTrust(scope, item, trustSession, runID, b.commandScopes[b.AgentIDs[item.Agent]])
+			}
 		}
 	}
 	runID, err = r.resolvePending(ctx, pending, d, onDone)

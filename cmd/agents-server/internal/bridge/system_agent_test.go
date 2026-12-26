@@ -2,7 +2,11 @@ package bridge
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
@@ -13,8 +17,7 @@ import (
 
 func systemFixture(t *testing.T, script func(int, []byte) []any) (*Runner, *store.Session, *store.AgentConfig) {
 	t.Helper()
-	_, srv := newRecordingModel(t, script)
-	t.Cleanup(srv.Close)
+	srv := systemModel(t, script)
 	ctx := t.Context()
 	r, sessions, _, configs := newTaskTestRunner(t)
 	if _, err := r.Deps.Users.EnsureLocalUser(ctx); err != nil {
@@ -150,4 +153,26 @@ func TestModelGuardrailDecisions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// System tasks exercise authenticated requests only against a local TLS endpoint.
+func systemModel(t *testing.T, script func(int, []byte) []any) *httptest.Server {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		send := sseWriter(w)
+		sseCreated(send)
+		resp := finishedResponse()
+		resp["output"] = script(int(calls.Add(1)), body)
+		send("response.completed", map[string]any{"type": "response.completed", "sequence_number": 1, "response": resp})
+	}))
+	old := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { srv.Close(); http.DefaultTransport = old })
+	return srv
 }

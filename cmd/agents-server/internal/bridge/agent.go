@@ -75,9 +75,11 @@ type BuildResult struct {
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
-	AgentIDs      map[*agents.Agent]string
-	commandScopes map[string]sandboxes.CommandScope
-	mcpByAgent    map[string][]attachedMCP
+	AgentIDs        map[*agents.Agent]string
+	commandReview   string
+	commandPolicies map[*agents.Agent]store.ApprovalGroup
+	commandScopes   map[string]sandboxes.CommandScope
+	mcpByAgent      map[string][]attachedMCP
 
 	// Config is the agent config this was built from, as stored; runOptionsFor
 	// converts the knobs the SDK takes in another shape.
@@ -327,10 +329,12 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	// Checklist and Plan can replace the entry agent with a clone.
 	result.mcpByAgent = bc.mcpByAgent
 	result.commandScopes = bc.commandScopes
+	result.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
 	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
 	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
 	for id, built := range bc.cache {
 		result.AgentIDs[built.Agent] = id
+		result.commandPolicies[built.Agent] = built.Config.Approval
 		result.ContextWindows[built.Agent] = built.Config.ContextWindow
 	}
 	// The entry agent's MCP tool surface, sized after every attachment so the

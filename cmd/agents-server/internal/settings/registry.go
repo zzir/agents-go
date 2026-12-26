@@ -55,6 +55,7 @@ const (
 const (
 	GroupSystem       = "system_agents"
 	KeyTitleAgent     = "system_title_agent"
+	KeyCommandAgent   = "system_command_review_agent"
 	KeyGuardrailAgent = "system_guardrail_agent"
 	KeySummaryAgent   = "system_summary_agent"
 	GroupIM           = "im"
@@ -89,6 +90,8 @@ type Def struct {
 // defs is the table. Order is panel order: the prompt first (what every
 // agent inherits), then the diagnostics and the caps.
 var defs = []Def{{
+	Key: KeyCommandAgent, Kind: KindString, Group: GroupSystem, Label: "Command reviewer", Default: "off", Description: "Review a command against the latest request. Enable advice or limited automatic approval per agent.",
+}, {
 	Key: KeyGuardrailAgent, Kind: KindString, Group: GroupSystem, Label: "Guardrail reviewer", Default: "off", Description: "Review model guardrails. A disabled or unavailable reviewer stops guarded runs.",
 }, {
 	Key: KeyTitleAgent, Kind: KindString, Group: GroupSystem, Label: "Session title", Default: "current", Description: "Name new personal sessions after the first accepted input. Only the selected model and provider are used.",

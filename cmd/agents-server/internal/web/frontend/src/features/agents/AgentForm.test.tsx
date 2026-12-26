@@ -136,7 +136,7 @@ describe('agent settings groups', () => {
     save();
     expect(draft.save).toHaveBeenCalledWith(expect.objectContaining({
       behavior: expect.objectContaining({ subagents: true, max_turns: 0, max_tool_concurrency: 8, vision: false }),
-      approval: { approval_mode: 'never', approve_tools: [] }, skills: [], tools: [], model_settings: '',
+      approval: { approval_mode: 'never', approve_tools: [], command_review: 'off' }, skills: [], tools: [], model_settings: '',
     }));
   });
 

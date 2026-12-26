@@ -174,6 +174,15 @@ func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
 		spec.OutputType = os
 	}
 
+	switch ac.Approval.CommandReview {
+	case "", "off", "assist":
+	case "auto":
+		if ac.Approval.Mode != store.ApprovalModeOnChange || slices.Contains(ac.Approval.ApproveTools, execCommandToolName) {
+			return nil, fmt.Errorf("automatic command review requires on_change without an explicit exec_command rule")
+		}
+	default:
+		return nil, fmt.Errorf("unknown command review mode")
+	}
 	switch ac.Approval.Mode {
 	case "", store.ApprovalModeNever, store.ApprovalModeOnChange, store.ApprovalModeAlways:
 	default:

@@ -83,7 +83,7 @@ func (h *RunHandler) Create(c *gin.Context) error {
 		return h.createAndWait(c, sessionID, req, wait)
 	}
 
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, nil)
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, nil)
 	if err != nil {
 		return err // busy, deleting, a bad binding, draining: classify
 	}
@@ -122,7 +122,7 @@ func preferWait(r *http.Request) (time.Duration, bool) {
 func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createRunReq, wait time.Duration) error {
 	// Buffered so onDone never blocks if the client hangs up first.
 	done := make(chan *bridge.RunOutcome, 1)
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, func(res *bridge.RunOutcome) {
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, func(res *bridge.RunOutcome) {
 		done <- res
 	})
 	if err != nil {

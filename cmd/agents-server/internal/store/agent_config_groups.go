@@ -170,6 +170,8 @@ type SessionGroup struct {
 
 // ApprovalGroup holds the HITL approval selection.
 type ApprovalGroup struct {
+	// CommandReview enables advice or constrained one-call approval for direct personal requests.
+	CommandReview string `json:"command_review,omitempty"`
 	// Mode is when the agent's tool calls pause for approval: never (only the
 	// listed tools), on_change (every tool plan mode would deny), always (every
 	// tool). Empty reads as never.

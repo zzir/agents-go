@@ -11116,6 +11116,8 @@ export interface components {
              *     every mode. Use always to cover every tool.
              */
             approve_tools?: string[];
+            /** @description CommandReview enables advice or constrained one-call approval for direct personal requests. */
+            command_review?: string;
         };
         "store.AuditEvent": {
             /** @description Action is "METHOD /route/pattern" for REST, or a dotted name (ws.run.create, ws.approval, terminal.open). */

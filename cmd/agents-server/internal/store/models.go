@@ -625,6 +625,8 @@ const (
 type PendingToolCall struct {
 	ApprovalID    string         `json:"approval_id,omitempty"`
 	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
+	CommandReview string         `json:"command_review,omitempty"`
+	OnceOnly      bool           `json:"once_only,omitempty"`
 	ToolCallID    string         `json:"tool_call_id"`
 	ToolName      string         `json:"tool_name"`
 	Arguments     string         `json:"arguments"`

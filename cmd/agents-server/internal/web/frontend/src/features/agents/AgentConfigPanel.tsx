@@ -43,7 +43,7 @@ export const CONFIG_GROUPS: Record<string, string[]> = {
   resilience: ['retry_enabled', 'retry_policy', 'fallback_models'],
   guardrails: ['guardrails', 'output_schema'],
   session: ['history_limit', 'session_tools'],
-  approval: ['approval_mode', 'approve_tools'],
+  approval: ['approval_mode', 'approve_tools', 'command_review'],
   compaction: ['compaction_enabled', 'compaction_threshold_tokens', 'compaction_window', 'compaction_model', 'compaction_prompt', 'compaction_mode'],
   memory: ['memory_tools', 'memory_agent_write', 'memory_user_write', 'history_tools'],
 };
@@ -100,6 +100,7 @@ export function toggleListEntry(list: string[], name: string, on: boolean): stri
 // The approval modes, as the segmented control shows them, and what each
 // one does in a line.
 export const APPROVAL_MODES = [['never', 'Never ask'], ['on_change', 'Ask before changes'], ['always', 'Always ask']] as const;
+const COMMAND_REVIEW = [['off', 'Off'], ['assist', 'Advise'], ['auto', 'Limited auto']] as const;
 const APPROVAL_MODE_HINTS: Record<string, string> = {
   never: 'Tools run automatically unless you require approval for a specific tool.',
   on_change: 'Ask before running tools that can make changes or that you list below.',
@@ -212,6 +213,7 @@ interface AgentFormData {
   subagents: boolean;
   vision: boolean;
   override_system_prompt: boolean;
+  command_review: string;
   approval_mode: string;
   approve_tools: string[];
   compaction_enabled: boolean;
@@ -360,6 +362,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       tool_choice_reset: true, stop_at_tools: '',
       retry_enabled: false, retry_policy: '',
       fallback_models: [],
+      command_review: 'off',
       guardrails: [], output_schema: '', error_handlers: '',
       history_limit: '',
       session_tools: false,
@@ -568,6 +571,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         'Reasoning effort': reasoningEffort && optionLabel(EFFORT_OPTIONS, reasoningEffort),
         'Service tier': serviceTier && optionLabel(SERVICE_TIERS, serviceTier),
         Instructions: form.instructions,
+        'Command review': optionLabel(COMMAND_REVIEW, form.command_review),
         'Approval mode': optionLabel(APPROVAL_MODES, form.approval_mode),
         'Also ask for these tools': approveList.join(', '),
       }} />
@@ -689,6 +693,8 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
         form.override_system_prompt ? 'These instructions replace the global system prompt.' : null)}
       {seg('Approval mode', form.approval_mode, APPROVAL_MODES, v => set('approval_mode', v),
         APPROVAL_MODE_HINTS[form.approval_mode], { narrow: 'dropdown' })}
+      {seg('Command review', form.command_review, COMMAND_REVIEW, v => set('command_review', v),
+        'Uses the site reviewer on direct requests. Limited auto requires Ask before changes, no explicit exec_command rule, and covers only a single pwd command in an isolated local Docker workspace.', { narrow: 'dropdown' })}
       <OptionalAgentField label="Require approval for specific tools" hasValue={approveList.length > 0}>
         {fc('Also ask for these tools', <TokenListInput ariaLabel="Also ask for these tools" placeholder="tool name, or server__tool"
           values={approveList} onChange={v => set('approve_tools', v)}
