@@ -134,3 +134,27 @@ func TestVerifyIndexesAcceptsTheCurrentShapes(t *testing.T) {
 		t.Error("accepted the wrong partial predicate")
 	}
 }
+
+func TestMigrateWildcardApproval(t *testing.T) {
+	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := t.Context()
+	if err := CreateSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	agents := NewAgentConfigStore(db)
+	a := &AgentConfig{Name: "legacy", OwnerID: LocalUserID, Model: "m", Approval: ApprovalGroup{ApproveTools: StringList{"*", "write_file"}}}
+	if err := agents.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	got, err := agents.Get(ctx, a.ID)
+	if err != nil || got.Approval.Mode != "always" || strings.Join(got.Approval.ApproveTools, ",") != "write_file" {
+		t.Fatalf("migration: %v, %v", got, err)
+	}
+}

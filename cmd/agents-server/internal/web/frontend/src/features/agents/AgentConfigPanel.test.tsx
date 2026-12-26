@@ -97,7 +97,6 @@ describe('approval modes', () => {
   it('reads a stored agent into a mode', () => {
     expect(initialApproval(undefined)).toEqual({ approval_mode: 'never', approve_tools: [] });
     expect(initialApproval({ approve_tools: ['write_file'] })).toEqual({ approval_mode: 'never', approve_tools: ['write_file'] });
-    expect(initialApproval({ approve_tools: ['*', 'exec_command'] })).toEqual({ approval_mode: 'always', approve_tools: ['exec_command'] });
     expect(initialApproval({ approval_mode: 'on_change', approve_tools: [] })).toEqual({ approval_mode: 'on_change', approve_tools: [] });
   });
 

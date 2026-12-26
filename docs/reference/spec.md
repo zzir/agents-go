@@ -487,7 +487,9 @@ An empty result without an error succeeds.
 #### Approval
 
 - A [recorded decision](../explanation/decisions.md#574-exact-decisions-take-priority-over-standing-approvals)
-  settles the call. An exact decision takes precedence over a standing one.
+  settles the call. Exact decisions win over standing decisions. Standing
+  decisions match the agent and tool together. State 1.11 discards old
+  unscoped grants when reading an earlier pause.
 - Otherwise `NeedsApprovalFunc` overrides `NeedsApproval`. `Agent.ApproveTools`
   can require approval by name or `"*"`. One pending call
   [pauses the entire turn](#22-ordering-within-a-turn).

@@ -575,14 +575,11 @@ type Guardrail struct {
 	Description string `bun:"description"        json:"description"`
 	// Stages are the run stages this guardrail inspects: input, output,
 	// tool_input, tool_output.
-	Stages []string        `bun:"stages,type:text"   json:"stages"`
-	Mode   string          `bun:"mode,notnull"       json:"mode"` // regex | max_length
-	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
-	// Blocking, at the input stage, runs the guardrail before the first model
-	// call as a gate; no effect at other stages.
-	Blocking  bool      `bun:"blocking" json:"blocking"`
-	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
-	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
+	Stages    []string        `bun:"stages,type:text"   json:"stages"`
+	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length
+	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	CreatedAt time.Time       `bun:"created_at,notnull" json:"created_at"`
+	UpdatedAt time.Time       `bun:"updated_at,notnull" json:"updated_at"`
 }
 
 // GuardrailConfig is the parsed Config payload for a Guardrail.

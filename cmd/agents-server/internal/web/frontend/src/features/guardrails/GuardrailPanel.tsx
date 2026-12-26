@@ -6,7 +6,6 @@ import { searchRows } from '@/lib/listFilter';
 import { FormActions } from '@/components/FormActions';
 import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
-import { CheckboxRow } from '@/components/CheckboxRow';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
@@ -33,7 +32,6 @@ interface Guardrail {
   stages: string[];
   mode: string;
   config?: GuardrailConfig;
-  blocking?: boolean;
 }
 
 interface GuardrailFormData {
@@ -42,7 +40,6 @@ interface GuardrailFormData {
   stages: string[];
   mode: string;
   config?: GuardrailConfig;
-  blocking?: boolean;
 }
 
 interface GuardrailFormProps {
@@ -66,7 +63,7 @@ const MODE_LABELS: Record<string, string> = { regex: 'Regex pattern', max_length
 
 function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: GuardrailFormProps) {
   const [form, setForm] = useState<GuardrailFormData>(initial || {
-    name: '', description: '', stages: ['input'], mode: 'regex', blocking: false,
+    name: '', description: '', stages: ['input'], mode: 'regex',
   });
   const [pattern, setPattern] = useState<string>(initial?.config?.pattern || '');
   const [maxLength, setMaxLength] = useState(numberDraft(initial?.config?.max_length));
@@ -142,16 +139,12 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           onChange={(e: ChangeEvent<HTMLInputElement>) => setMaxLength(e.target.value)}
           placeholder="4096"
         />,
-        'Maximum character count',
-      )}
-      {stages.includes('input') && (
-        <CheckboxRow label="Blocking" checked={!!form.blocking} onChange={v => set('blocking', v)}
-          description="At the input stage, gate the model call instead of racing it; a tripwire then prevents the call." />
+        'Maximum size in UTF-8 bytes',
       )}
     </Stack>
   );
   return (
-    <SettingsForm draft={{ ...form, blocking: !!form.blocking, stages: [...stages].sort(), pattern, maxLength }}>
+    <SettingsForm draft={{ ...form, stages: [...stages].sort(), pattern, maxLength }}>
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
@@ -179,7 +172,6 @@ export function GuardrailPanel() {
       Mode: MODE_LABELS[editing.mode] || editing.mode,
       Pattern: editing.mode === 'regex' ? editing.config?.pattern : null,
       'Max length': editing.mode === 'max_length' ? editing.config?.max_length : null,
-      Blocking: editing.stages?.includes('input') ? !!editing.blocking : null,
     }} />
   ) : adding ? <GuardrailForm saving={saving} onSave={save} onCancel={cancel} />
     : editing ? <GuardrailForm saving={saving} initial={editing} onSave={save} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} />

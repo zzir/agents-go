@@ -158,7 +158,7 @@ func TestMirrorIntoPreservesAlwaysDecisions(t *testing.T) {
 
 	// A different call id to the same tool must already be approved in the
 	// nested store — permanence carried over.
-	d, ok := nested.decisionFor("danger", "call-2")
+	d, ok := nested.decisionFor(nil, "danger", "call-2")
 	if !ok || !d.approved {
 		t.Fatalf("always-approve did not stay permanent: ok=%v d=%+v", ok, d)
 	}
@@ -167,7 +167,7 @@ func TestMirrorIntoPreservesAlwaysDecisions(t *testing.T) {
 	nested2 := NewApprovalStore()
 	parent2.Reject(item, true, "never")
 	parent2.mirrorInto(nested2, []*ToolApprovalItem{item}, nil)
-	d2, ok2 := nested2.decisionFor("danger", "call-9")
+	d2, ok2 := nested2.decisionFor(nil, "danger", "call-9")
 	if !ok2 || d2.approved || d2.message != "never" {
 		t.Fatalf("always-reject did not stay permanent: ok=%v d=%+v", ok2, d2)
 	}

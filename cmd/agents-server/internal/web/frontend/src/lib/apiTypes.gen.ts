@@ -10032,7 +10032,6 @@ export interface components {
             tool_call_id?: string;
         };
         "guardrails.Def": {
-            blocking?: boolean;
             config?: number[];
             description?: string;
             id?: string;
@@ -11048,7 +11047,7 @@ export interface components {
             approval_mode?: string;
             /**
              * @description ApproveTools names tools that pause for approval before each call in
-             *     every mode; ["*"] means every tool.
+             *     every mode. Use always to cover every tool.
              */
             approve_tools?: string[];
         };
@@ -11241,11 +11240,6 @@ export interface components {
             provider_type?: string;
         };
         "store.Guardrail": {
-            /**
-             * @description Blocking, at the input stage, runs the guardrail before the first model
-             *     call as a gate; no effect at other stages.
-             */
-            blocking?: boolean;
             config?: number[];
             created_at?: string;
             description?: string;

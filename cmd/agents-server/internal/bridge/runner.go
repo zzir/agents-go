@@ -400,11 +400,17 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 
 	// What the stream showed since the SDK's last write: a failure records it.
 	var partial streamedPartial
+	allowPromptFallback := false
 
 	// failCancelled ends the segment as a cancellation: save the abandoned
 	// turn (on its own context), then run.cancelled with who cancelled it.
 	failCancelled := func(turn partialTurn) *RunOutcome {
-		turn.userAttachments = spec.attachmentIDs
+		if allowPromptFallback {
+			turn.userAttachments = spec.attachmentIDs
+		} else {
+			turn.userInput = ""
+			turn.userAttachments = nil
+		}
 		turn.annRole = "cancelled"
 		r.savePartialTurn(turn)
 		reason := protocol.RunCancelStopped
@@ -444,6 +450,10 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 			injected:         partial.injected,
 			partialReasoning: partialReasoning,
 			partialText:      partialText,
+		}
+		if !allowPromptFallback {
+			turn.userInput = ""
+			turn.userAttachments = nil
 		}
 		if isCancellation(ctx, err) {
 			return failCancelled(turn)
@@ -493,6 +503,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
+	allowPromptFallback = !built.guarded
+	partial.reviewOutput = built.reviewOutput
 
 	agent := built.Agent
 	provider := built.Provider
@@ -560,12 +572,6 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		opts.Log.SensitiveData = false
 	}
 
-	// The title runs beside the run; task sessions are pre-named, a resume's
-	// original run already fired it.
-	if spec.fresh && task == nil && im == nil {
-		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, agent.Model, spec.input, provider, sendEvent)
-	}
-
 	stream, ctrl := spec.start(runCtx, agent, opts)
 	r.hub.setControl(runID, ctrl)
 	// The stream carries the whole outcome: the result as its terminal event,
@@ -574,6 +580,10 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	streamedText, streamedReasoning := partial.Text(), partial.Reasoning()
 	if err != nil {
 		return failTurn(agent.Model, spec.failCode, err, streamedReasoning, streamedText)
+	}
+
+	if spec.fresh && task == nil && im == nil && spec.wakeParentRunID == "" && !spec.withholdTrust {
+		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, agent.Model, spec.input, provider, sendEvent)
 	}
 
 	out, err = r.finishResult(res, runID, sessionID, workspaceID, built, sendEvent)

@@ -109,13 +109,8 @@ const APPROVAL_MODE_HINTS: Record<string, string> = {
 // One tool of the agent's surface (GET /agents/:id/tools).
 export interface AgentToolInfo { name: string; description?: string; read_only?: boolean; source?: string }
 
-// initialApproval reads a stored agent's approval settings into the form. A
-// row from before the mode field reads as never, or as always when its list
-// said "*", which the mode replaces.
 export function initialApproval(stored: { approval_mode?: string; approve_tools?: string[] } | undefined): { approval_mode: string; approve_tools: string[] } {
-  const list = stored?.approve_tools ?? [];
-  const approval_mode = stored?.approval_mode || (list.includes('*') ? 'always' : 'never');
-  return { approval_mode, approve_tools: list.filter(t => t !== '*') };
+  return { approval_mode: stored?.approval_mode || 'never', approve_tools: stored?.approve_tools ?? [] };
 }
 
 // approvalSuggestions is what "Also ask for these tools" can still add under

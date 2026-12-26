@@ -175,7 +175,7 @@ type ApprovalGroup struct {
 	// tool). Empty reads as never.
 	Mode string `json:"approval_mode,omitempty"`
 	// ApproveTools names tools that pause for approval before each call in
-	// every mode; ["*"] means every tool.
+	// every mode. Use always to cover every tool.
 	ApproveTools StringList `json:"approve_tools,omitempty"`
 }
 

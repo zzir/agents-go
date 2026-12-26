@@ -474,8 +474,6 @@ components:
       type: object
     guardrails.Def:
       properties:
-        blocking:
-          type: boolean
         config:
           items:
             type: integer
@@ -2256,7 +2254,7 @@ components:
         approve_tools:
           description: |-
             ApproveTools names tools that pause for approval before each call in
-            every mode; ["*"] means every tool.
+            every mode. Use always to cover every tool.
           items:
             type: string
           type: array
@@ -2530,11 +2528,6 @@ components:
       type: object
     store.Guardrail:
       properties:
-        blocking:
-          description: |-
-            Blocking, at the input stage, runs the guardrail before the first model
-            call as a gate; no effect at other stages.
-          type: boolean
         config:
           items:
             type: integer

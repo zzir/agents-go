@@ -86,6 +86,9 @@ func TestBuildFullAgentPromotesGuardrailsToRunLevel(t *testing.T) {
 		t.Errorf("root agent still carries %d guardrail(s); they should be lifted to the run level",
 			len(built.Agent.Guardrails))
 	}
+	if !built.guarded || !built.reviewOutput || built.LogSensitive || built.TraceIncludeSensitive {
+		t.Fatal("guardrail delivery policy")
+	}
 	if len(built.RunGuardrails) != 2 {
 		t.Errorf("RunGuardrails = %d, want 2 (one input + one output)", len(built.RunGuardrails))
 	}

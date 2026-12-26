@@ -331,11 +331,22 @@ preserve pauses. Use `POST /tasks/:id/stop` to stop a paused task. Replacing a
 
 **Command trust.** `exec_command` requires review when listed in
 `approval.approve_tools` or in `on_change` or `always` mode. Both transports
-accept `scope` values `once`, `same` (exact `cmd` and `workdir`) or `all`.
+accept `scope` values `once`, `same` (exact command, working
+directory and timeout) or `all`. Only unlisted `on_change` foreground commands
+in a fresh shell reuse grants. They match the agent, workspace generation and
+sandbox revision. Restart a paused command after an executor change or upgrade
+from a version that did not pin the executor.
 Session grants survive pauses and reset on restart. Triggered work
 ignores standing grants
 ([invariant 84](../explanation/workbench-invariants.md#triggers-and-automation)).
 IM grants apply once.
+
+**Guardrails.** Workbench input checks finish before generation. Tool input
+checks precede review. An output check anywhere in the graph suppresses live
+message and reasoning events. Read the accepted answer from `run.output`.
+Tool events and already persisted intermediate steps have separate scopes.
+Guarded runs disable sensitive SDK logging and tracing. Length limits count
+UTF-8 bytes. Built-in names are reserved. Rename conflicting stored checks.
 
 ### Tasks — `/api/v1/tasks`
 
@@ -369,7 +380,7 @@ invalid values return `400`.
 - Supply a name and model. Leave `avatar` empty or use a built-in
   `/avatars/<name>.svg` path.
 - `approval.approval_mode` accepts `never` (the default), `on_change` or
-  `always`. Only `never` allows `"*"` in `approval.approve_tools`.
+  `always`. Startup converts legacy `"*"` to `always`. New lists reject it.
   Listed tools still require approval in every mode.
 - Each `resilience.fallback_models` entry requires a visible `provider_id`.
   The same reference rules apply as for the primary provider. Replace legacy

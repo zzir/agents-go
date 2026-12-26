@@ -13,10 +13,10 @@ import (
 )
 
 // A new session is named from its first prompt, by a throwaway one-turn agent
-// running beside the real run.
+// after the first successful segment.
 
 // maybeGenerateTitle names a still-default session from the user's first
-// message, IN PARALLEL with the run, on the hub root context.
+// message, on the hub root context.
 func (r *Runner) maybeGenerateTitle(parentCtx context.Context, sessionID, model, userInput string, provider agents.ModelProvider, sendEvent func(string, any)) {
 	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()

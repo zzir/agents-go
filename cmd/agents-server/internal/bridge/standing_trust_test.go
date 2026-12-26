@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -98,7 +99,7 @@ func trustFixture(t *testing.T, modelURL string) (*Runner, *store.Session, *stor
 	ac := &store.AgentConfig{
 		OwnerID: store.LocalUserID, Name: "operator", Model: "gpt-test",
 		ProviderID: testProvider(t, runner.db, "endpoint", "k", modelURL),
-		Approval:   store.ApprovalGroup{ApproveTools: store.StringList{"exec_command"}},
+		Approval:   store.ApprovalGroup{Mode: store.ApprovalModeOnChange},
 	}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
@@ -154,7 +155,7 @@ func TestTriggerRunHonorsOnlyItsOwnCards(t *testing.T) {
 	defer srv.Close()
 	runner, sess, ac := trustFixture(t, srv.URL)
 	trust := runner.Deps.SandboxManager.Trust()
-	trust.ForSession(sess.ID).AllowAll()
+	trust.ForSession(sess.ID).AllowAll(testCommandScope(t, runner, ac.ID, sess.WorkspaceID))
 
 	// The person's own turn: every command runs on the session's grant.
 	done := make(chan *RunOutcome, 1)
@@ -415,5 +416,45 @@ func TestTriggerWorkflowStateCarriesOrigin(t *testing.T) {
 		if trust.RunTrust(sr.RunID) != nil {
 			t.Errorf("a person-started step's run %s was withheld", sr.RunID)
 		}
+	}
+}
+
+func testCommandScope(t *testing.T, r *Runner, id, workspaceID string) sandboxes.CommandScope {
+	t.Helper()
+	ws, err := r.Deps.Workspaces.Get(t.Context(), workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := workspaceSpec(t.Context(), r.Deps, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.AgentID = id
+	return spec.CommandScope()
+}
+
+func TestPausedCommandPinsExecutor(t *testing.T) {
+	srv := execSeriesModel(t, "echo a")
+	defer srv.Close()
+	r, sess, ac := trustFixture(t, srv.URL)
+	runID, err := r.StartRun(sess.ID, ac.ID, "", TextInput("go"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pausedCommand(t, r, sess.ID, runID)
+	rows, err := r.Deps.PendingApprovals.ListBySession(t.Context(), sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := r.BuildFullAgent(t.Context(), ac.ID, sess.WorkspaceID, sess.OwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer built.Release()
+	scope := built.commandScopes[ac.ID]
+	scope.Generation++
+	built.commandScopes[ac.ID] = scope
+	if _, err := built.restoreApproval([]byte(rows[0].State), true); !errors.Is(err, ErrCommandScopeChanged) {
+		t.Fatalf("changed executor: %v", err)
 	}
 }

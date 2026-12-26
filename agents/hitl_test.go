@@ -362,7 +362,7 @@ func TestApprovalStore_Precedence(t *testing.T) {
 		s := NewApprovalStore()
 		s.Approve(item("t", "c1"), true)       // always-approve t
 		s.Reject(item("t", "c2"), false, "no") // reject a specific call
-		d, ok := s.decisionFor("t", "c2")
+		d, ok := s.decisionFor(nil, "t", "c2")
 		if !ok || d.approved || d.message != "no" {
 			t.Errorf("c2 decision = %+v (ok=%v), want its own rejection", d, ok)
 		}
@@ -372,7 +372,7 @@ func TestApprovalStore_Precedence(t *testing.T) {
 		s := NewApprovalStore()
 		s.Reject(item("t", "c1"), true, "denied")
 		s.Approve(item("t", "c2"), false)
-		d, ok := s.decisionFor("t", "c2")
+		d, ok := s.decisionFor(nil, "t", "c2")
 		if !ok || !d.approved {
 			t.Errorf("c2 decision = %+v (ok=%v), want its own approval", d, ok)
 		}
@@ -382,7 +382,7 @@ func TestApprovalStore_Precedence(t *testing.T) {
 		s := NewApprovalStore()
 		s.Reject(item("t", "c1"), false, "no")
 		s.Approve(item("t", "c1"), false) // approve supersedes on the same call
-		d, ok := s.decisionFor("t", "c1")
+		d, ok := s.decisionFor(nil, "t", "c1")
 		if !ok || !d.approved {
 			t.Errorf("c1 decision = %+v (ok=%v), want approved", d, ok)
 		}
@@ -391,7 +391,7 @@ func TestApprovalStore_Precedence(t *testing.T) {
 	t.Run("undecided call of a partially-decided tool", func(t *testing.T) {
 		s := NewApprovalStore()
 		s.Approve(item("t", "c1"), false)
-		if _, ok := s.decisionFor("t", "other"); ok {
+		if _, ok := s.decisionFor(nil, "t", "other"); ok {
 			t.Error("an unrelated call should be undecided")
 		}
 	})
@@ -419,10 +419,10 @@ func TestApprovalStore_SerializationRoundTrip(t *testing.T) {
 	}
 	// Both survive: the call that was rejected stays rejected, and the permanent
 	// approval still answers a call with no decision of its own.
-	if d, ok := restored.Approvals.decisionFor("delete_db", "other"); !ok || d.approved || d.message != "blocked" {
+	if d, ok := restored.Approvals.decisionFor(agent, "delete_db", "other"); !ok || d.approved || d.message != "blocked" {
 		t.Errorf("restored decision for the rejected call = %+v (ok=%v), want its rejection", d, ok)
 	}
-	if d, ok := restored.Approvals.decisionFor("delete_db", "later"); !ok || !d.approved {
+	if d, ok := restored.Approvals.decisionFor(agent, "delete_db", "later"); !ok || !d.approved {
 		t.Errorf("restored decision for an undecided call = %+v (ok=%v), want the permanent approval", d, ok)
 	}
 }

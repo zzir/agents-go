@@ -16,7 +16,7 @@ import (
 
 // RunStateSchemaVersion is the version stamped into serialized RunState;
 // decoding accepts the same major, minor within the window — see decisions §5.18.
-const RunStateSchemaVersion = "1.10"
+const RunStateSchemaVersion = "1.11"
 
 // runStateOldestDecodableMinor is the oldest minor this decoder accepts — see
 // decisions §5.18.
@@ -97,23 +97,23 @@ type RunState struct {
 }
 
 // Approve records approval for a pending tool call; always approves every
-// call to the tool without a decision of its own. Concurrent calls are safe
+// call to this agent’s tool without a decision of its own. Concurrent calls are safe
 // once Approvals is non-nil, which every SDK-produced state guarantees.
 func (s *RunState) Approve(item *ToolApprovalItem, always bool) {
 	owner := s.approvalStore(item)
 	owner.Approve(item, always)
 	if always && owner != s.Approvals {
-		s.Approvals.setStanding(item.ToolName, approvalDecision{approved: true})
+		s.Approvals.setStanding(item.Agent, item.ToolName, approvalDecision{approved: true})
 	}
 }
 
 // Reject records rejection for a pending tool call, with an optional message
-// for the model; always rejects every call to the tool without a decision of its own.
+// for the model; always rejects every call to this agent’s tool without a decision of its own.
 func (s *RunState) Reject(item *ToolApprovalItem, always bool, message string) {
 	owner := s.approvalStore(item)
 	owner.Reject(item, always, message)
 	if always && owner != s.Approvals {
-		s.Approvals.setStanding(item.ToolName, approvalDecision{message: message})
+		s.Approvals.setStanding(item.Agent, item.ToolName, approvalDecision{message: message})
 	}
 }
 
@@ -218,7 +218,7 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 	rc := NewRunContext(opts.Context)
 	if state.Approvals != nil {
 		// Completing a call must leave the caller's pause snapshot intact.
-		rc.Approvals.restore(state.Approvals.snapshot())
+		rc.Approvals = state.Approvals.clone()
 	}
 	rc.contextReset.Store(state.ContextReset)
 	rc.contextFresh.Store(state.ContextFresh)
@@ -279,8 +279,7 @@ func (s *RunState) resumeNestedStates(parent *ApprovalStore) map[string]*RunStat
 	states := make(map[string]*RunState, len(s.nestedToolStates))
 	for id, nested := range s.nestedToolStates {
 		child := *nested
-		child.Approvals = NewApprovalStore()
-		child.Approvals.restore(nested.Approvals.snapshot())
+		child.Approvals = nested.Approvals.clone()
 		parent.mirrorInto(child.Approvals, nested.Interruptions, parentCalls)
 		states[id] = &child
 	}
@@ -309,15 +308,16 @@ type serialResponse struct {
 	IncompleteReason string `json:"incomplete_reason,omitempty"`
 }
 
-// serialApprovalEntry is the per-tool approval entry (schema ≥ 1.1): a permanent
-// allow/deny plus per-call id sets and messages.
+// Pre-1.11 tool-wide grants have no owner. Only exact decisions survive.
+type serialStanding struct {
+	Approved bool   `json:"approved"`
+	Message  string `json:"message,omitempty"`
+}
 type serialApprovalEntry struct {
-	ApprovedAll   bool              `json:"approved_all,omitempty"`
-	RejectedAll   bool              `json:"rejected_all,omitempty"`
-	ApprovedIDs   []string          `json:"approved_ids,omitempty"`
-	RejectedIDs   []string          `json:"rejected_ids,omitempty"`
-	Messages      map[string]string `json:"messages,omitempty"`
-	StickyMessage string            `json:"sticky_message,omitempty"`
+	Standing    map[string]serialStanding `json:"standing,omitempty"`
+	ApprovedIDs []string                  `json:"approved_ids,omitempty"`
+	RejectedIDs []string                  `json:"rejected_ids,omitempty"`
+	Messages    map[string]string         `json:"messages,omitempty"`
 }
 
 type serialInterruption struct {
@@ -591,7 +591,10 @@ func (s *RunState) marshalJSON(keys stateAgentKeys) ([]byte, error) {
 		})
 	}
 	if s.Approvals != nil {
-		out.ApprovalEntries = s.Approvals.snapshot()
+		out.ApprovalEntries, err = s.Approvals.snapshot(keys)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return json.Marshal(out)
 }
@@ -811,7 +814,7 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 			Agent: lookup(si.Agent), ToolName: si.ToolName, CallID: si.CallID, Arguments: si.Arguments, Raw: raw,
 		})
 	}
-	st.Approvals.restore(in.ApprovalEntries)
+	st.Approvals.restore(in.ApprovalEntries, lookup)
 	// Nested agent-as-tool states rebuild recursively via the same registry.
 	// Absent → nil.
 	if len(in.NestedToolStates) > 0 {

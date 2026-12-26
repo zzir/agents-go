@@ -363,7 +363,7 @@ describe('agent settings groups', () => {
     draft.editing = {
       id: 'a', name: 'Shared', owner_id: 'admin', scope: 'global',
       instructions: 'Keep every line.\nIncluding this one.', context_window: 12000,
-      behavior: { subagents: false }, approval: { approve_tools: ['*'] },
+      behavior: { subagents: false }, approval: { approval_mode: 'always' },
     };
     render();
     expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);

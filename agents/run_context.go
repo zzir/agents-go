@@ -76,7 +76,7 @@ func NewRunContext(userData any) *RunContext {
 }
 
 // ApprovalStore records human-in-the-loop approval decisions, per call id or
-// "always" per tool name; a call's own decision outranks "always" — see spec §2.7.
+// "always" per agent and tool name; a call's own decision outranks "always" — see spec §2.7.
 // Goroutine-safe.
 type ApprovalStore struct {
 	mu      sync.Mutex
@@ -85,12 +85,10 @@ type ApprovalStore struct {
 
 // approvalEntry holds the decisions recorded for one tool name.
 type approvalEntry struct {
-	approvedAll   bool
-	rejectedAll   bool
-	approvedIDs   map[string]bool
-	rejectedIDs   map[string]bool
-	messages      map[string]string // per-call rejection message
-	stickyMessage string            // permanent-rejection message
+	standing    map[*Agent]approvalDecision
+	approvedIDs map[string]bool
+	rejectedIDs map[string]bool
+	messages    map[string]string // per-call rejection message
 }
 
 // forget drops the decision recorded for one call.
@@ -115,22 +113,20 @@ func NewApprovalStore() *ApprovalStore {
 func (s *ApprovalStore) entryFor(toolName string) *approvalEntry {
 	e := s.entries[toolName]
 	if e == nil {
-		e = &approvalEntry{approvedIDs: map[string]bool{}, rejectedIDs: map[string]bool{}, messages: map[string]string{}}
+		e = &approvalEntry{standing: make(map[*Agent]approvalDecision), approvedIDs: map[string]bool{}, rejectedIDs: map[string]bool{}, messages: map[string]string{}}
 		s.entries[toolName] = e
 	}
 	return e
 }
 
 // Approve records approval for a tool call; always approves every call to the
-// tool without a decision of its own, replacing an "always" rejection.
+// tool on this agent without a decision of its own, replacing an "always" rejection.
 func (s *ApprovalStore) Approve(item *ToolApprovalItem, always bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entryFor(item.ToolName)
 	if always {
-		e.approvedAll = true
-		e.rejectedAll = false
-		e.stickyMessage = ""
+		e.standing[item.Agent] = approvalDecision{approved: true}
 		e.forget(item.CallID)
 		return
 	}
@@ -140,15 +136,13 @@ func (s *ApprovalStore) Approve(item *ToolApprovalItem, always bool) {
 }
 
 // Reject records rejection for a tool call, with an optional message for the
-// model; always rejects every call to the tool without a decision of its own.
+// model; always rejects every call to the tool on this agent without a decision of its own.
 func (s *ApprovalStore) Reject(item *ToolApprovalItem, always bool, message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entryFor(item.ToolName)
 	if always {
-		e.rejectedAll = true
-		e.approvedAll = false
-		e.stickyMessage = message
+		e.standing[item.Agent] = approvalDecision{message: message}
 		e.forget(item.CallID)
 		return
 	}
@@ -162,16 +156,15 @@ func (s *ApprovalStore) Reject(item *ToolApprovalItem, always bool, message stri
 }
 
 // A nested standing choice must leave any exact parent decision intact.
-func (s *ApprovalStore) setStanding(toolName string, decision approvalDecision) {
+func (s *ApprovalStore) setStanding(agent *Agent, toolName string, decision approvalDecision) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entryFor(toolName)
-	e.approvedAll, e.rejectedAll = decision.approved, !decision.approved
-	e.stickyMessage = decision.message
+	e.standing[agent] = decision
 }
 
 // decisionFor returns the recorded decision for a call; ok is false when undecided.
-func (s *ApprovalStore) decisionFor(toolName, callID string) (approvalDecision, bool) {
+func (s *ApprovalStore) decisionFor(agent *Agent, toolName, callID string) (approvalDecision, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[toolName]
@@ -184,13 +177,8 @@ func (s *ApprovalStore) decisionFor(toolName, callID string) (approvalDecision, 
 	if e.rejectedIDs[callID] {
 		return approvalDecision{message: e.messages[callID]}, true
 	}
-	if e.approvedAll {
-		return approvalDecision{approved: true}, true
-	}
-	if e.rejectedAll {
-		return approvalDecision{message: e.stickyMessage}, true
-	}
-	return approvalDecision{}, false
+	d, ok := e.standing[agent]
+	return d, ok
 }
 
 // A completed call consumes only its exact decision. A later call can
@@ -206,37 +194,51 @@ func (s *ApprovalStore) finishCall(toolName, callID string) {
 	}
 }
 
-// snapshot lifts every decision out in serialized form, call-id lists sorted
-// for stable bytes.
-func (s *ApprovalStore) snapshot() map[string]serialApprovalEntry {
+func (s *ApprovalStore) clone() *ApprovalStore {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dst := NewApprovalStore()
+	for tool, e := range s.entries {
+		dst.entries[tool] = &approvalEntry{standing: maps.Clone(e.standing), approvedIDs: maps.Clone(e.approvedIDs), rejectedIDs: maps.Clone(e.rejectedIDs), messages: maps.Clone(e.messages)}
+	}
+	return dst
+}
+
+func (s *ApprovalStore) snapshot(keys stateAgentKeys) (map[string]serialApprovalEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(map[string]serialApprovalEntry, len(s.entries))
 	for tool, e := range s.entries {
-		se := serialApprovalEntry{
-			ApprovedAll:   e.approvedAll,
-			RejectedAll:   e.rejectedAll,
-			ApprovedIDs:   slices.Sorted(maps.Keys(e.approvedIDs)),
-			RejectedIDs:   slices.Sorted(maps.Keys(e.rejectedIDs)),
-			StickyMessage: e.stickyMessage,
+		se := serialApprovalEntry{ApprovedIDs: slices.Sorted(maps.Keys(e.approvedIDs)), RejectedIDs: slices.Sorted(maps.Keys(e.rejectedIDs)), Messages: maps.Clone(e.messages)}
+		if len(e.standing) > 0 {
+			se.Standing = make(map[string]serialStanding)
 		}
-		if len(e.messages) > 0 {
-			se.Messages = maps.Clone(e.messages)
+		for a, d := range e.standing {
+			key, err := keys.key(a)
+			if err != nil {
+				return nil, err
+			}
+			if _, duplicate := se.Standing[key]; key == "" || duplicate {
+				return nil, NewUserError("standing approval requires a unique agent key for %q", tool)
+			}
+			se.Standing[key] = serialStanding{Approved: d.approved, Message: d.message}
 		}
 		out[tool] = se
 	}
-	return out
+	return out, nil
 }
 
 // restore folds a snapshot back into the store, the decode half of snapshot.
-func (s *ApprovalStore) restore(entries map[string]serialApprovalEntry) {
+func (s *ApprovalStore) restore(entries map[string]serialApprovalEntry, lookup func(string) *Agent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for tool, se := range entries {
 		e := s.entryFor(tool)
-		e.approvedAll = se.ApprovedAll
-		e.rejectedAll = se.RejectedAll
-		e.stickyMessage = se.StickyMessage
+		for key, d := range se.Standing {
+			if a := lookup(key); a != nil {
+				e.standing[a] = approvalDecision{approved: d.Approved, message: d.Message}
+			}
+		}
 		for _, id := range se.ApprovedIDs {
 			e.approvedIDs[id] = true
 		}
@@ -255,8 +257,8 @@ func (s *ApprovalStore) mirrorInto(dst *ApprovalStore, items []*ToolApprovalItem
 		if e == nil {
 			continue
 		}
-		if e.approvedAll || e.rejectedAll {
-			dst.setStanding(it.ToolName, approvalDecision{approved: e.approvedAll, message: e.stickyMessage})
+		if d, ok := e.standing[it.Agent]; ok {
+			dst.setStanding(it.Agent, it.ToolName, d)
 		}
 		if parentCalls[approvalKey{it.ToolName, it.CallID}] {
 			continue

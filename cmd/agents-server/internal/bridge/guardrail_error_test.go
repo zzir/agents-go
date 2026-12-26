@@ -34,3 +34,19 @@ func TestGuardrailRunError(t *testing.T) {
 		t.Errorf("plain error = %+v, want fallback code resume_error, no guardrail fields", e)
 	}
 }
+
+func TestReviewedOutputWithheldFromHubAndFailureBuffer(t *testing.T) {
+	stream := func(yield func(agents.StreamEvent, error) bool) {
+		for _, kind := range []string{"response.output_text.delta", "response.reasoning_text.delta"} {
+			if !yield(&agents.RawResponsesStreamEvent{Data: &agents.ResponseStreamEvent{Type: kind, Delta: "private"}}, nil) {
+				return
+			}
+		}
+		yield(nil, &agents.GuardrailTripwireError{})
+	}
+	partial := &streamedPartial{reviewOutput: true}
+	_, err := (&Runner{}).drainStream(stream, "r", func(name string, _ any) { t.Errorf("published %s", name) }, partial, nil)
+	if err == nil || partial.Text() != "" || partial.Reasoning() != "" {
+		t.Fatal("retained rejected text")
+	}
+}

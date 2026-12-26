@@ -22,7 +22,7 @@ func NewGuardrailHandler(s *store.GuardrailStore, r *guardrails.Resolver) *Guard
 	return &GuardrailHandler{store: s, resolver: r}
 }
 
-// List responds with every guardrail: stored (config and blocking included —
+// List responds with every guardrail: stored (config included —
 // invariant 2) and built-in (no id, fixed behavior).
 //
 //	@Summary	List guardrails
@@ -32,7 +32,11 @@ func NewGuardrailHandler(s *store.GuardrailStore, r *guardrails.Resolver) *Guard
 //	@Security	BearerAuth
 //	@Router		/guardrails [get]
 func (h *GuardrailHandler) List(c *gin.Context) error {
-	c.JSON(http.StatusOK, nonNilList(h.resolver.List(c.Request.Context())))
+	items, err := h.resolver.List(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, nonNilList(items))
 	return nil
 }
 

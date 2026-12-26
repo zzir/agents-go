@@ -409,6 +409,15 @@ switch.
 
 ## Tools and approvals
 
+### 5.162 Bind approval decisions to their executor
+
+[Standing decisions](../reference/spec.md#27-tools) apply to a single agent
+and tool. Names alone could grant unrelated handoff targets access. The
+[workbench](../reference/protocol.md) also pins workspace
+generation and sandbox revision. Older unscoped grants are dropped and
+unverifiable command pauses require restarting. Guarded answers lose live
+text deltas so rejected text never reaches subscribers before the verdict.
+
 ### 5.46 A tool panic takes the tool-error path
 
 A panic inside a tool follows the same error policy as a returned failure,

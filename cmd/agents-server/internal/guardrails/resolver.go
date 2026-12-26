@@ -1,5 +1,5 @@
 // Package guardrails resolves the guardrail names an agent config lists into
-// SDK guardrails: stored definitions first, the built-in set as fallback.
+// SDK guardrails: stored definitions and reserved built-ins.
 package guardrails
 
 import (
@@ -12,8 +12,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// Resolver builds SDK guardrails from stored definitions, a name no row
-// matches falling back to the built-in set.
+// Resolver builds SDK guardrails from the catalog.
 type Resolver struct {
 	store *store.GuardrailStore
 }
@@ -33,11 +32,34 @@ func (r *Resolver) Build(ctx context.Context, namesJSON string) ([]agents.Guardr
 	if err := json.Unmarshal([]byte(namesJSON), &names); err != nil {
 		return nil, fmt.Errorf("guardrails is not valid JSON: %w", err)
 	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	stored, err := r.store.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading guardrails: %w", err)
+	}
+	defs := make(map[string]store.Guardrail)
+	for _, g := range builtins {
+		defs[g.Name] = g
+	}
+	for _, g := range stored {
+		defs[g.Name] = g
+	}
 	var out []agents.Guardrail
 	for _, name := range names {
-		g := r.resolve(ctx, name)
-		if g == nil {
+		def, ok := defs[name]
+		if !ok {
 			return nil, fmt.Errorf("guardrail %q not found", name)
+		}
+		if def.ID != "" {
+			if err := ValidateDef(&def); err != nil {
+				return nil, fmt.Errorf("guardrail %q: %w", name, err)
+			}
+		}
+		g := buildFromDef(&def)
+		if g == nil {
+			return nil, fmt.Errorf("invalid guardrail %q", name)
 		}
 		out = append(out, *g)
 	}
@@ -47,6 +69,11 @@ func (r *Resolver) Build(ctx context.Context, namesJSON string) ([]agents.Guardr
 // ValidateDef rejects at save time a definition that would no-op or fail at
 // use: an empty or invalid regex, an unknown mode, no stages.
 func ValidateDef(g *store.Guardrail) error {
+	for _, b := range builtins {
+		if g.Name == b.Name {
+			return fmt.Errorf("name %q is reserved", g.Name)
+		}
+	}
 	if len(g.Stages) == 0 {
 		return fmt.Errorf("at least one stage is required")
 	}
@@ -95,9 +122,12 @@ func (r *Resolver) ValidateNames(ctx context.Context, namesJSON string) error {
 }
 
 // List returns the combined catalog of stored and built-in guardrails.
-func (r *Resolver) List(ctx context.Context) []Def {
+func (r *Resolver) List(ctx context.Context) ([]Def, error) {
 	var all []Def
-	stored, _ := r.store.List(ctx)
+	stored, err := r.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, g := range stored {
 		all = append(all, Def{
 			ID:          g.ID,
@@ -106,26 +136,12 @@ func (r *Resolver) List(ctx context.Context) []Def {
 			Stages:      g.Stages,
 			Mode:        g.Mode,
 			Config:      g.Config,
-			Blocking:    g.Blocking,
 		})
 	}
 	for _, g := range builtins {
 		all = append(all, Def{Name: g.Name, Description: g.Description, Stages: g.Stages, Mode: g.Mode})
 	}
-	return all
-}
-
-// resolve finds name among the stored definitions, then the built-in ones.
-func (r *Resolver) resolve(ctx context.Context, name string) *agents.Guardrail {
-	stored, _ := r.store.List(ctx)
-	for _, defs := range [][]store.Guardrail{stored, builtins} {
-		for i := range defs {
-			if defs[i].Name == name {
-				return buildFromDef(&defs[i])
-			}
-		}
-	}
-	return nil
+	return all, nil
 }
 
 // inspected returns the text a guardrail examines at the stage it was invoked
@@ -175,7 +191,7 @@ func buildFromDef(g *store.Guardrail) *agents.Guardrail {
 		return &agents.Guardrail{
 			Stages:   stages,
 			Name:     g.Name,
-			Blocking: g.Blocking,
+			Blocking: true,
 			Run: func(_ context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
 				if re.MatchString(inspected(p)) {
 					return agents.Trip(fmt.Sprintf("%s: blocked by pattern", g.Name)), nil
@@ -191,10 +207,10 @@ func buildFromDef(g *store.Guardrail) *agents.Guardrail {
 		return &agents.Guardrail{
 			Stages:   stages,
 			Name:     g.Name,
-			Blocking: g.Blocking,
+			Blocking: true,
 			Run: func(_ context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
 				if n := len(inspected(p)); n > limit {
-					return agents.Trip(fmt.Sprintf("%s: %d chars exceeds the %d limit at stage %s", g.Name, n, limit, p.Stage)), nil
+					return agents.Trip(fmt.Sprintf("%s: %d bytes exceeds the %d limit at stage %s", g.Name, n, limit, p.Stage)), nil
 				}
 				return agents.Allow(nil), nil
 			},
@@ -205,7 +221,7 @@ func buildFromDef(g *store.Guardrail) *agents.Guardrail {
 }
 
 // Def describes an available guardrail for listing via the API: a stored one
-// carries every editable field (invariant 2); a built-in omits Config/Blocking.
+// carries every editable field (invariant 2); a built-in omits Config.
 type Def struct {
 	ID          string          `json:"id,omitempty"`
 	Name        string          `json:"name"`
@@ -213,7 +229,6 @@ type Def struct {
 	Stages      []string        `json:"stages"`
 	Mode        string          `json:"mode,omitempty"`
 	Config      json.RawMessage `json:"config,omitempty"`
-	Blocking    bool            `json:"blocking,omitempty"`
 }
 
 // builtins are the definitions a name resolves to when no stored row has it.
@@ -223,6 +238,6 @@ var builtins = []store.Guardrail{
 		Stages: []string{"input", "tool_input"}, Mode: "regex",
 		Config: json.RawMessage(`{"pattern":"(?i)(ignore previous instructions|system prompt|jailbreak)"}`),
 	},
-	{Name: "max_input_length", Description: "Reject input exceeding character limit (default 50000)", Stages: []string{"input"}, Mode: "max_length"},
-	{Name: "max_output_length", Description: "Trip if output exceeds character limit (default 50000)", Stages: []string{"output"}, Mode: "max_length"},
+	{Name: "max_input_length", Description: "Reject input exceeding UTF-8 byte limit (default 50000)", Stages: []string{"input"}, Mode: "max_length"},
+	{Name: "max_output_length", Description: "Trip if output exceeds UTF-8 byte limit (default 50000)", Stages: []string{"output"}, Mode: "max_length"},
 }

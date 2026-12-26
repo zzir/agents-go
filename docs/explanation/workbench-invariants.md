@@ -43,7 +43,7 @@ cite it as `invariant 42`. For public contracts see the
 | 9 | Mask reads with `********`. Resolve that mask under the row revision or transaction only when the type and base URL match. Empty clears a secret. Other values replace it. |
 | 10 | Ignore client-supplied OAuth tokens. Keep stored tokens server-side and expose only presence flags. Preserve grants on edits subject to rule 55. |
 | 11 | Persist tokens and refresh credentials together through `persistGrant`, including rotations. Live and restored connections share the same refreshing token source. |
-| 13 | A missing guardrail blocks agent construction. Filter missing skill and MCP IDs and show the count to the user. |
+| 13 | Unresolved checks block construction. Gate input before generation and publish guarded answers after review. Filter missing skill and MCP IDs and show the count to the user. |
 | 55 | Changing an MCP endpoint, authentication mode, client ID or effective scope set clears its OAuth grant in the same transaction. Reject stale callbacks and refreshes. Keep hosted Slack MCP private. Clear its OAuth grant before transferring ownership. |
 | 71 | Invalid, expired or revoked credentials cost a guess and return 401. Lookup failures return 503 without charge. On WebSocket recheck, retry lookup failures next frame. Disconnect on invalid credentials or a user or role change. |
 
@@ -126,7 +126,7 @@ cite it as `invariant 42`. For public contracts see the
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Only explicitly trusted, enabled tools can enter planning. Ignore remote `readOnlyHint` for authorization. |
-| 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Commands use their own gate. `approve_tools` can only add review. |
+| 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
 

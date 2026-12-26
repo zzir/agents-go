@@ -59,6 +59,21 @@ func (e *StaleApprovalAttemptError) Error() string {
 const agentRegistryKey = "agent_registry"
 const configIDRegistry = `"config_id"`
 const mcpRevisionsKey = "mcp_revisions"
+const commandScopeKey = "command_scope"
+
+// ErrCommandScopeChanged prevents replay under another command executor.
+var ErrCommandScopeChanged = errors.New("command executor changed while awaiting approval. Restart the run")
+
+func (b *BuildResult) pausedCommandScope(state *agents.RunState) (sandboxes.CommandScope, bool) {
+	if state.InterruptedResponse != nil {
+		for _, out := range state.InterruptedResponse.Output {
+			if out.Type == "function_call" && out.AsFunctionCall().Name == execCommandToolName {
+				return b.commandScopes[b.AgentIDs[state.CurrentAgent]], true
+			}
+		}
+	}
+	return sandboxes.CommandScope{}, false
+}
 
 // Resume replays the whole response, including siblings of the paused call.
 // Save only the server IDs and revisions that could handle those calls.
@@ -98,6 +113,12 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 		res.State.Extra = make(map[string]json.RawMessage)
 	}
 	res.State.Extra[agentRegistryKey] = json.RawMessage(configIDRegistry)
+	if scope, ok := built.pausedCommandScope(res.State); ok {
+		if scope.AgentID == "" {
+			return ErrCommandScopeChanged
+		}
+		res.State.Extra[commandScopeKey], _ = json.Marshal(scope)
+	}
 	if revisions := built.mcpRevisions(res.State); len(revisions) > 0 {
 		res.State.Extra[mcpRevisionsKey], _ = json.Marshal(revisions)
 	}
@@ -171,6 +192,12 @@ func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState,
 			return nil, fmt.Errorf("%w: %w", ErrApprovalAgentConflict, err)
 		}
 		return nil, fmt.Errorf("restoring run state: %w", err)
+	}
+	if scope, ok := b.pausedCommandScope(state); ok {
+		var saved sandboxes.CommandScope
+		if scope.AgentID == "" || json.Unmarshal(state.Extra[commandScopeKey], &saved) != nil || saved != scope {
+			return nil, ErrCommandScopeChanged
+		}
 	}
 	if raw := state.Extra[mcpRevisionsKey]; len(raw) != 0 {
 		var saved map[string]int64
@@ -319,7 +346,9 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 		return nil
 	}}
 	if approve {
-		d.trust = func(trustSession, runID string) { r.applyCommandTrust(scope, item, trustSession, runID) }
+		d.trust = func(trustSession, runID string, b *BuildResult) {
+			r.applyCommandTrust(scope, item, trustSession, runID, b.commandScopes[b.AgentIDs[item.Agent]])
+		}
 	}
 	runID, err = r.resolvePending(ctx, pending, d, onDone)
 	return runID, pending.SessionID, err
@@ -436,7 +465,7 @@ type approvalDecision struct {
 	scope ApprovalScope
 	batch bool
 	apply func(state *agents.RunState) error
-	trust func(trustSession, runID string)
+	trust func(trustSession, runID string, b *BuildResult)
 }
 
 // resolvePending restores the pause's state, applies the decision, claims the
@@ -606,7 +635,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		}
 		// Standing trust is written after the claim held and before the launch.
 		if d.trust != nil {
-			d.trust(trustSessionID(pending.SessionID, taskMeta), pending.RunID)
+			d.trust(trustSessionID(pending.SessionID, taskMeta), pending.RunID, rebuilt)
 		}
 		return nil
 	}
@@ -797,17 +826,17 @@ const execCommandToolName = "exec_command"
 
 // applyCommandTrust records an exec_command grant per scope on the session,
 // or on the run when it runs on its own grants — invariant 84.
-func (r *Runner) applyCommandTrust(scope ApprovalScope, item *agents.ToolApprovalItem, sessionID, runID string) {
-	if item.ToolName != execCommandToolName || sessionID == "" {
+func (r *Runner) applyCommandTrust(scope ApprovalScope, item *agents.ToolApprovalItem, sessionID, runID string, executor sandboxes.CommandScope) {
+	if item.ToolName != execCommandToolName || sessionID == "" || executor.AgentID == "" || sandboxes.CommandHash(item.Arguments) == "" {
 		return
 	}
 	store := r.Deps.SandboxManager.Trust()
 	grant := func(trust *sandboxes.CommandTrust) {
 		switch scope {
 		case ApprovalSameCommand:
-			trust.AllowCommand(sandboxes.CommandHash(item.Arguments))
+			trust.AllowCommand(executor, sandboxes.CommandHash(item.Arguments))
 		case ApprovalAll:
-			trust.AllowAll()
+			trust.AllowAll(executor)
 		}
 	}
 	grant(store.ForSession(sessionID))

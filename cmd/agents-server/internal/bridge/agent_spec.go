@@ -180,7 +180,7 @@ func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
 		return nil, fmt.Errorf("approval mode %q: use never, on_change, always, or leave it unset", ac.Approval.Mode)
 	}
 	// "*" would route exec_command around its per-command gate (invariant 90).
-	if ac.Approval.Asks() && slices.Contains(ac.Approval.ApproveTools, "*") {
+	if slices.Contains(ac.Approval.ApproveTools, "*") {
 		return nil, fmt.Errorf("approve_tools %q: with approval mode %s, name the tools to add or leave the list empty", "*", ac.Approval.Mode)
 	}
 

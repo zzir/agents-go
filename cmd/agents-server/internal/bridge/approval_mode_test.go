@@ -27,8 +27,8 @@ func TestDecodeAgentSpecApprovalMode(t *testing.T) {
 		t.Fatalf("an unknown mode: %v", err)
 	}
 	for _, mode := range []string{"", store.ApprovalModeNever} {
-		if _, err := DecodeAgentSpec(&store.AgentConfig{Name: "a", Model: "m", Approval: store.ApprovalGroup{Mode: mode, ApproveTools: store.StringList{"*"}}}); err != nil {
-			t.Fatalf("the legacy \"*\" under mode %q: %v", mode, err)
+		if _, err := DecodeAgentSpec(&store.AgentConfig{Name: "a", Model: "m", Approval: store.ApprovalGroup{Mode: mode, ApproveTools: store.StringList{"*"}}}); err == nil {
+			t.Fatalf("accepted \"*\" under mode %q: %v", mode, err)
 		}
 	}
 	if _, err := DecodeAgentSpec(&store.AgentConfig{Name: "a", Model: "m", Approval: store.ApprovalGroup{Mode: store.ApprovalModeOnChange, ApproveTools: store.StringList{"*"}}}); err == nil || !strings.Contains(err.Error(), `"*"`) {
@@ -209,9 +209,7 @@ func TestApprovalModeOnChangeFollowsTheMCPAllowList(t *testing.T) {
 	}
 }
 
-// always asks about every tool, reads included, and exec_command still goes
-// through the per-command gate: a command the session trusts is not asked.
-func TestApprovalModeAlwaysKeepsPerCommandExec(t *testing.T) {
+func TestApprovalModeAlwaysOverridesCommandTrust(t *testing.T) {
 	runner, entry, ws := approvalModeRunner(t, store.ApprovalModeAlways)
 	built, err := runner.buildFullAgent(context.Background(), entry.ID, ws.ID, true, store.LocalUserID)
 	if err != nil {
@@ -230,9 +228,9 @@ func TestApprovalModeAlwaysKeepsPerCommandExec(t *testing.T) {
 	if !asks(t, exec, &agents.RunContext{Context: "s1"}) {
 		t.Fatal("an untrusted command is not asked about")
 	}
-	runner.Deps.SandboxManager.Trust().ForSession("s1").AllowAll()
-	if asks(t, exec, &agents.RunContext{Context: "s1"}) {
-		t.Fatal("a trusted command is still asked about: exec_command lost its per-command gate")
+	runner.Deps.SandboxManager.Trust().ForSession("s1").AllowAll(built.commandScopes[entry.ID])
+	if !asks(t, exec, &agents.RunContext{Context: "s1"}) {
+		t.Fatal("always reused a command grant")
 	}
 }
 
