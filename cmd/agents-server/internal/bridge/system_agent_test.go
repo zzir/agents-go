@@ -59,14 +59,14 @@ func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 	ctx := t.Context()
 	r, s, a := systemFixture(t, func(call int, body []byte) []any {
 		if call == 1 {
-			checkShortTaskBudget(t, body)
+			checkSystemBudget(t, body, 1024)
 		}
 		if strings.Contains(string(body), "private instructions") || strings.Contains(string(body), `"tools":[{`) || !strings.Contains(string(body), "outline") {
 			t.Error("unexpected context")
 		}
 		return sayOutput("short answer")
 	})
-	r.maybeGenerateTitle(ctx, s.ID, a.ID, "outline", func(string, any) {})
+	r.maybeGenerateTitle(ctx, s, a.ID, "outline", func(string, any) {})
 	if got, err := r.Deps.Sessions.Get(ctx, s.ID); err != nil || got.Name != "short answer" {
 		t.Fatalf("title: %v %v", got, err)
 	}
@@ -116,12 +116,12 @@ func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 	}
 }
 
-func checkShortTaskBudget(t *testing.T, body []byte) {
+func checkSystemBudget(t *testing.T, body []byte, want int) {
 	t.Helper()
 	var req struct {
 		MaxOutputTokens int `json:"max_output_tokens"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil || req.MaxOutputTokens != 384 {
+	if err := json.Unmarshal(body, &req); err != nil || req.MaxOutputTokens != want {
 		t.Errorf("expected bounded space for reasoning and answer, got %d tokens, error %v", req.MaxOutputTokens, err)
 	}
 }
@@ -141,7 +141,7 @@ func TestModelGuardrailDecisions(t *testing.T) {
 		t.Run(tc.answer, func(t *testing.T) {
 			ctx := t.Context()
 			r, _, a := systemFixture(t, func(_ int, b []byte) []any {
-				checkShortTaskBudget(t, b)
+				checkSystemBudget(t, b, 384)
 				if !strings.Contains(string(b), "new-message") || strings.Contains(string(b), "old-message") {
 					t.Error("wrong scope")
 				}
@@ -190,4 +190,39 @@ func systemModel(t *testing.T, script func(int, []byte) []any) *httptest.Server 
 	http.DefaultTransport = srv.Client().Transport
 	t.Cleanup(func() { srv.Close(); http.DefaultTransport = old })
 	return srv
+}
+
+func TestSystemContentMaskBeforeClipping(t *testing.T) {
+	for _, v := range []string{
+		"sk-" + strings.Repeat("x", 22), "Bearer " + "CANARY_123456", "secret='two words'", "验证码：123456", `{"api_key":"CANARY"}`,
+		"redis://user:example@localhost:9000", "-----BEGIN " + "PRIVATE KEY-----\nexample\n-----END " + "PRIVATE KEY-----",
+	} {
+		if got := maskSystemText("a " + v + " b"); got != "a [redacted] b" && got != `a {[redacted]} b` {
+			t.Errorf("credential left in test string %q", got)
+		}
+	}
+	q := titleRequest(strings.Repeat("a", 1010) + " sk-" + strings.Repeat("b", 32))
+	if strings.Contains(q.input, "bbb") {
+		t.Fatal("exposed credential prefix")
+	}
+	if s := maskSystemText("How to store an API key and reset a password?"); strings.Contains(s, "redacted") {
+		t.Fatal("masked ordinary text")
+	}
+}
+
+func TestSystemAgentRechecksProvider(t *testing.T) {
+	ctx := t.Context()
+	r, s, a := systemFixture(t, func(_ int, _ []byte) []any { t.Error("unexpected request"); return nil })
+	addSessionText(t, r, s.ID, "synthetic")
+	if err := r.Deps.Settings.Set(ctx, settings.KeySummaryAgent, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{"UPDATE providers SET scope='private' WHERE id=?", "DELETE FROM providers WHERE id=?"} {
+		if _, err := r.db.ExecContext(ctx, change, a.ProviderID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.SessionSummary(ctx, s.ID, s.OwnerID, true); !errors.Is(err, ErrSystemUnavailable) {
+			t.Fatalf("stale provider: %v", err)
+		}
+	}
 }

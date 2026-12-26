@@ -597,7 +597,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	}
 
 	if personal {
-		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, built.Config.ID, spec.input, sendEvent)
+		go r.maybeGenerateTitle(r.hub.rootCtx, sess, built.Config.ID, spec.input, sendEvent)
 	}
 
 	out, err = r.finishResult(res, runID, sessionID, workspaceID, built, sendEvent)

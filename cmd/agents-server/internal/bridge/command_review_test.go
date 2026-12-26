@@ -51,7 +51,7 @@ func TestCommandReviewer(t *testing.T) {
 				t.Fatal(err)
 			}
 			review := systemModel(t, func(_ int, b []byte) []any {
-				checkShortTaskBudget(t, b)
+				checkSystemBudget(t, b, 384)
 				if !tc.direct || !strings.Contains(string(b), tc.cmd) {
 					t.Error("unexpected review input")
 				}

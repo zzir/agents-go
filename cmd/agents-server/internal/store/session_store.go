@@ -226,19 +226,19 @@ func ClipRunes(s string, n int) string {
 }
 
 // NameIfDefault sets the name only while the session still carries the
-// default one — the title generator's CAS. Reports whether the write took.
-func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool, error) {
+// default one, the same generation and the same owner.
+func (s *SessionStore) NameIfDefault(ctx context.Context, sess *Session, name string) (bool, error) {
 	res, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("name = ?", name).
-		Where("id = ?", id).
+		Where("id = ? AND gen = ? AND owner_id = ?", sess.ID, sess.Gen, sess.OwnerID).
 		Where("name = ?", DefaultSessionName).Where("origin <> 'im'").
 		Exec(ctx)
 	if err != nil {
-		return false, fmt.Errorf("naming session %s: %w", id, err)
+		return false, fmt.Errorf("naming session %s: %w", sess.ID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("naming session %s: %w", id, err)
+		return false, fmt.Errorf("naming session %s: %w", sess.ID, err)
 	}
 	return n > 0, nil
 }

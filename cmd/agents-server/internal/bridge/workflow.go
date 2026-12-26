@@ -111,7 +111,7 @@ func (r *Runner) RunWorkflow(ctx context.Context, workflowID, sessionID, input s
 		// A conversation begun by a workflow is named after it (same CAS as the
 		// generator).
 		if sess.Name == store.DefaultSessionName {
-			r.nameSessionAfterWorkflow(ctx, sessionID, name, input)
+			r.nameSessionAfterWorkflow(ctx, sess, name, input)
 		}
 	}
 	return r.taskInfoFrom(info), nil
@@ -119,13 +119,14 @@ func (r *Runner) RunWorkflow(ctx context.Context, workflowID, sessionID, input s
 
 // nameSessionAfterWorkflow names a still-default session "<workflow>: <brief>"
 // (clipped like every machine-made name) and tells every connection, best effort.
-func (r *Runner) nameSessionAfterWorkflow(ctx context.Context, sessionID, workflowName, brief string) {
+func (r *Runner) nameSessionAfterWorkflow(ctx context.Context, sess *store.Session, workflowName, brief string) {
+	sessionID := sess.ID
 	title := workflowName
-	if b := strings.Join(strings.Fields(brief), " "); b != "" {
+	if b := strings.Join(strings.Fields(maskSystemText(brief)), " "); b != "" {
 		title += ": " + b
 	}
 	title = store.ClipName(title)
-	won, err := r.Deps.Sessions.NameIfDefault(ctx, sessionID, title)
+	won, err := r.Deps.Sessions.NameIfDefault(ctx, sess, title)
 	if err != nil || !won || r.OnBroadcast == nil {
 		return
 	}

@@ -47,6 +47,10 @@ An administrator can select a **Memory curator** under
 In a personal conversation, finish any pending tool reviews and wait for
 the run to end. Open **Context → Session memory → Organize session notes**.
 
+If the workbench detects credentials in `notes.md`, remove them before
+asking again. Review the configured provider before sending any content.
+[Credential masking](../reference/protocol.md#system-agents) is best effort.
+
 Read the proposed changes to `notes.md`. Check that the notes contain no
 credentials and that decisions are still accurate. Choose **Save notes** to
 apply the displayed changes or **Discard** to keep the current file.

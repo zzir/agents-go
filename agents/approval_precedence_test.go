@@ -91,3 +91,22 @@ func TestStandingApprovalFollowsAgentKey(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyApprovalStateKeepsOnlyExactCalls(t *testing.T) {
+	a := &Agent{Name: "a"}
+	state, err := RunStateFromJSON([]byte(`{"schema_version":"1.10","current_agent":"a","approval_entries":{"run":{"approved_all":true,"rejected_ids":["reject"],"messages":{"reject":"no"}},"edit":{"rejected_all":true,"approved_ids":["accept"]}}}`), map[string]*Agent{"a": a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"run", "edit"} {
+		if _, ok := state.Approvals.decisionFor(a, tool, "new"); ok {
+			t.Fatal("unscoped decision survived", tool)
+		}
+	}
+	if d, ok := state.Approvals.decisionFor(a, "run", "reject"); !ok || d.approved || d.message != "no" {
+		t.Fatal("lost exact rejection")
+	}
+	if d, ok := state.Approvals.decisionFor(a, "edit", "accept"); !ok || !d.approved {
+		t.Fatal("lost exact approval")
+	}
+}

@@ -130,3 +130,71 @@ func TestGuardedSessionMessagesExcludeRejectedText(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionNotesNoChangeRetiresOnlyPriorPreview(t *testing.T) {
+	ctx := t.Context()
+	r, s, a := systemFixture(t, func(n int, _ []byte) []any {
+		if n == 1 {
+			return sayOutput("Draft")
+		}
+		return sayOutput("NO_CHANGE")
+	})
+	addSessionText(t, r, s.ID, "Review")
+	if err := r.Deps.Settings.Set(ctx, settings.KeyMemoryAgent, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	first, err := r.SessionNotes(ctx, s.ID, s.OwnerID, true)
+	if err != nil || first.Proposal == nil {
+		t.Fatal(err)
+	}
+	next, err := r.SessionNotes(ctx, s.ID, s.OwnerID, true)
+	if err != nil || !next.NoChange {
+		t.Fatal(err)
+	}
+	if err := r.DecideNotes(ctx, s.ID, s.OwnerID, first.Proposal.ID, true); !errors.Is(err, store.ErrSessionChanged) {
+		t.Fatal("old preview still actionable", err)
+	}
+}
+
+func TestSystemContentProtectsMessagesAndNotes(t *testing.T) {
+	ctx := t.Context()
+	r, s, a := systemFixture(t, func(n int, body []byte) []any {
+		if strings.Contains(string(body), "CANARY") || !strings.Contains(string(body), "Orchid") {
+			t.Error("secondary request lost its subject or disclosed a credential")
+		}
+		if n == 1 || n == 2 {
+			return sayOutput("password=GENERATED_CANARY")
+		}
+		return sayOutput("Orchid notes")
+	})
+	for _, key := range []string{settings.KeySummaryAgent, settings.KeyMemoryAgent} {
+		if err := r.Deps.Settings.Set(ctx, key, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const prompt = "Orchid token=SYNTHETIC_CANARY"
+	addSessionText(t, r, s.ID, prompt)
+	r.maybeGenerateTitle(ctx, s, a.ID, prompt, func(string, any) {})
+	if got, err := r.Deps.Sessions.Get(ctx, s.ID); err != nil || got.Name != "Orchid [redacted]" {
+		t.Fatal("unsafe fallback title", err)
+	}
+	if _, err := r.SessionSummary(ctx, s.ID, s.OwnerID, true); !errors.Is(err, ErrSystemUnavailable) {
+		t.Fatal("accepted credential in generated summary", err)
+	}
+	if v, err := r.SessionSummary(ctx, s.ID, s.OwnerID, false); err != nil || v.Summary != nil {
+		t.Fatal("persisted rejected summary", err)
+	}
+	if v, err := r.SessionNotes(ctx, s.ID, s.OwnerID, true); err != nil || v.Proposal == nil {
+		t.Fatal("could not propose sanitized notes", err)
+	}
+	m := &store.Memory{ScopeKind: store.MemoryScopeSession, ScopeID: s.ID, Gen: s.Gen, OwnerID: s.OwnerID, WrittenBy: store.MemoryWrittenByUser}
+	if err := r.Deps.Memories.ApplyAs(ctx, m, false, memory.Change{Op: "write", Key: store.SessionNotesKey, Text: prompt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.SessionNotes(ctx, s.ID, s.OwnerID, true); !errors.Is(err, ErrSensitiveNotes) {
+		t.Fatal("curated credential-bearing file", err)
+	}
+	if got, err := r.Deps.Memories.GetByKey(ctx, store.SessionMemoryScope(s.Ref()), store.SessionNotesKey); err != nil || got.Content != prompt {
+		t.Fatal("altered notes", err)
+	}
+}

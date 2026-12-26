@@ -23,7 +23,7 @@ func TestMaybeGenerateTitleGuards(t *testing.T) {
 	if err := sessions.Create(ctx, titled); err != nil {
 		t.Fatalf("create titled session: %v", err)
 	}
-	runner.maybeGenerateTitle(ctx, titled.ID, "gpt-test", "hello there", func(string, any) {})
+	runner.maybeGenerateTitle(ctx, titled, "gpt-test", "hello there", func(string, any) {})
 	if got, _ := sessions.Get(ctx, titled.ID); got.Name != "Existing Title" {
 		t.Errorf("titled session renamed to %q", got.Name)
 	}
@@ -33,7 +33,7 @@ func TestMaybeGenerateTitleGuards(t *testing.T) {
 	if err := sessions.Create(ctx, empty); err != nil {
 		t.Fatalf("create empty session: %v", err)
 	}
-	runner.maybeGenerateTitle(ctx, empty.ID, "gpt-test", "", func(string, any) {})
+	runner.maybeGenerateTitle(ctx, empty, "gpt-test", "", func(string, any) {})
 	if got, _ := sessions.Get(ctx, empty.ID); got.Name != "New Session" {
 		t.Errorf("empty New Session renamed to %q", got.Name)
 	}
@@ -43,7 +43,7 @@ func TestMaybeGenerateTitleGuards(t *testing.T) {
 	if err := sessions.Create(ctx, noProv); err != nil {
 		t.Fatalf("create no-provider session: %v", err)
 	}
-	runner.maybeGenerateTitle(ctx, noProv.ID, "", "a question", func(string, any) {})
+	runner.maybeGenerateTitle(ctx, noProv, "", "a question", func(string, any) {})
 	if got, _ := sessions.Get(ctx, noProv.ID); got.Name != "New Session" {
 		t.Errorf("no-provider New Session renamed to %q", got.Name)
 	}

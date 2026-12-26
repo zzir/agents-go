@@ -254,17 +254,17 @@ func TestNameIfDefaultKeepsAPersonsRename(t *testing.T) {
 	if err := sessions.Create(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
-	if won, err := sessions.NameIfDefault(ctx, sess.ID, "Sorting a list"); err != nil || !won {
+	if won, err := sessions.NameIfDefault(ctx, sess, "Sorting a list"); err != nil || !won {
 		t.Fatalf("first naming = %v, %v — want it to land", won, err)
 	}
 	// A second generator, or one arriving after a rename, loses.
-	if won, err := sessions.NameIfDefault(ctx, sess.ID, "Something else"); err != nil || won {
+	if won, err := sessions.NameIfDefault(ctx, sess, "Something else"); err != nil || won {
 		t.Fatalf("second naming = %v, %v — want it to lose", won, err)
 	}
 	if err := sessions.UpdateFields(ctx, sess.ID, new("My name"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if won, _ := sessions.NameIfDefault(ctx, sess.ID, "Generated"); won {
+	if won, _ := sessions.NameIfDefault(ctx, sess, "Generated"); won {
 		t.Fatal("a generated title must not overwrite a person's name")
 	}
 	got, _ := sessions.Get(ctx, sess.ID)
@@ -449,7 +449,7 @@ func TestMetadataUpdatesKeepTheListingOrder(t *testing.T) {
 	before, _ := sessions.Get(ctx, sess.ID)
 	time.Sleep(2 * time.Millisecond)
 
-	if _, err := sessions.NameIfDefault(ctx, sess.ID, "Generated"); err != nil {
+	if _, err := sessions.NameIfDefault(ctx, sess, "Generated"); err != nil {
 		t.Fatal(err)
 	}
 	if err := sessions.UpdateFields(ctx, sess.ID, new("Renamed"), nil); err != nil {
@@ -485,5 +485,19 @@ func TestClipRunesEndsACutNameWithAnEllipsis(t *testing.T) {
 	// A cut that lands on a space does not leave it before the ellipsis.
 	if got := ClipRunes("abcd efgh", 6); got != "abcd…" {
 		t.Fatalf("ClipRunes on a space = %q, want %q", got, "abcd…")
+	}
+}
+
+func TestNameIfDefaultRequiresSameSession(t *testing.T) {
+	ctx := t.Context()
+	sessions := NewSessionStore(newTestDB(t))
+	sess := &Session{OwnerID: LocalUserID, ID: NewID(), Name: DefaultSessionName}
+	if err := sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []*Session{{ID: sess.ID, OwnerID: NewID(), Gen: sess.Gen}, {ID: sess.ID, OwnerID: sess.OwnerID, Gen: NewID()}} {
+		if won, err := sessions.NameIfDefault(ctx, stale, "late title"); err != nil || won {
+			t.Fatalf("accepted stale title: %v %v", won, err)
+		}
 	}
 }

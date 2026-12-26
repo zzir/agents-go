@@ -773,6 +773,10 @@ func systemTaskError(err error) error {
 	switch {
 	case errors.Is(err, memory.ErrConflict):
 		return conflict("Session notes changed. Request a fresh proposal.")
+	case errors.Is(err, bridge.ErrSystemUnavailable):
+		return unavailable(bridge.ErrSystemUnavailable.Error())
+	case errors.Is(err, bridge.ErrSensitiveNotes):
+		return badRequest("Remove credentials from notes.md before curating.")
 	case errors.Is(err, memory.ErrInvalid):
 		return badRequest("Session notes must fit in 16 KiB.")
 	case errors.Is(err, bridge.ErrSystemDisabled):

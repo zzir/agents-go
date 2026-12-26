@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openai/openai-go/v4/responses"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
@@ -131,7 +133,14 @@ func (d *AgentDeps) decide(ctx context.Context, testID string, q reviewQuestion)
 		}
 		return result, nil
 	}
-	text, err := d.generateSystem(ctx, systemRequest{instructions: q.prompt, input: q.input, schema: q.schema, tokens: shortTaskTokenLimit}, ac, pv, &result.Decision)
+	var usage responses.ResponseUsage
+	text, err := d.generateSystem(ctx, systemRequest{instructions: q.prompt, input: q.input, schema: q.schema, tokens: 384}, ac, pv, &usage)
+	if usage.JSON.InputTokens.Valid() {
+		result.InputTokens = &usage.InputTokens
+	}
+	if usage.JSON.OutputTokens.Valid() {
+		result.OutputTokens = &usage.OutputTokens
+	}
 	if err == nil {
 		parts := verdictPattern.FindStringSubmatch(text)
 		if len(parts) == 2 {

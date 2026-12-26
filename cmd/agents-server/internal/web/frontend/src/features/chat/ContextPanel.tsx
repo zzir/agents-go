@@ -240,8 +240,10 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
         if (approve) await reload();
         setNotice(approve ? 'Session notes saved.' : 'Suggestion discarded.');
       }
-    } catch {
-      setNotice('Could not complete the review. Check the session and request a fresh suggestion.');
+    } catch (err) {
+      setNotice(err instanceof Error && 'status' in err && err.status === 400
+        ? err.message
+        : 'Could not complete the review. Check the session and request a fresh suggestion.');
     } finally {
       await notes.reload();
       setWorking(false);
@@ -412,8 +414,8 @@ function SessionContext({ sessionId, running, reloadKey, onClose, onCompact, onS
               )}
             </>
           )}
-          <SessionSummary sessionId={sessionId} running={running} reloadKey={reloadKey} />
-          <SessionMemory sessionId={sessionId} running={running} reloadKey={reloadKey} />
+          <SessionSummary key={`summary-${sessionId}`} sessionId={sessionId} running={running} reloadKey={reloadKey} />
+          <SessionMemory key={`memory-${sessionId}`} sessionId={sessionId} running={running} reloadKey={reloadKey} />
         </div>
       )}
     </SidePanel>

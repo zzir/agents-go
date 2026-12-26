@@ -240,3 +240,16 @@ it('shows the proposed diff before sending a session note decision', async () =>
   expect(decideNotes).toHaveBeenCalledWith('s1', 'proposal', true);
   unmount();
 });
+
+it('explains a refused notes file without carrying the notice to a different chat', async () => {
+  const enabled = { enabled: true };
+  const message = 'Remove credentials from notes.md before curating.';
+  notes.mockResolvedValueOnce(enabled).mockRejectedValueOnce(Object.assign(new Error(message), { status: 400 }))
+    .mockResolvedValueOnce(enabled).mockResolvedValueOnce(enabled);
+  const { host, render, unmount } = await mount();
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Organize session notes')!.click());
+  expect(host.textContent).toContain(message);
+  await render('s2', false);
+  expect(host.textContent).not.toContain(message);
+  unmount();
+});

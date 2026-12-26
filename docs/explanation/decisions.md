@@ -1373,6 +1373,21 @@ identities require manual selection.
 
 ## Workbench interface
 
+### 5.169 Limit credential exposure in generated session metadata
+
+[System Agents](../reference/protocol.md#system-agents) mask recognizable
+credentials before clipping conversation text. A prompt alone cannot keep
+a credential out of a request or a fallback title. Refuse to send an
+existing notes file with a match. Rewriting a masked copy could silently
+destroy the original value. Accept false positives and keep manual editing
+available. Reviewers still need the actual evidence.
+
+In a 50-title comparison, seven DeepSeek Flash responses spent all 384
+tokens on reasoning. With 1,024 tokens all 50 completed. Disabling reasoning
+also avoided truncation but produced more overlong titles. Use the summary
+budget for titles and accept a higher worst-case cost. Review budgets and
+approval rules stay unchanged.
+
 ### 5.163 Reuse primary models for system tasks
 
 [System Agents](../reference/protocol.md#system-agents) issue bounded

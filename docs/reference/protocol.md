@@ -378,10 +378,19 @@ provider are used. Title and summary also allow `current` for the session's
 agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
 
-With a general agent, titles and reviews allow up to 384 output tokens
-including reasoning, except for ChatGPT login where the server omits the
-limit. On truncation, the title falls back to the first message, a model
-guardrail stops the run and command review leaves the decision to the user.
+The output budget includes reasoning. Titles and summaries allow 1,024
+tokens, session notes 2,048 and general model reviews 384. ChatGPT login
+omits the limit. Truncation uses the masked first line for a title, leaves
+saved summaries and notes untouched, stops a guarded run and leaves a
+command pending. There is no automatic second generation attempt.
+
+Before clipping title and recent message text, the workbench masks common
+credential formats including key prefixes, authorization values, passwords
+in URLs, private keys and explicit secret assignments. It rejects generated
+text matching those patterns. This best-effort filter can miss secrets or
+match ordinary text. It does not change stored chat messages, primary model
+input or the evidence supplied for a guardrail or command review. Automatic
+titles only update the same owner and session generation while still unnamed.
 
 `GET /sessions/:id/summary` returns availability and the latest summary on this
 branch. `POST` generates it for an idle personal session with no pending review.
@@ -443,12 +452,16 @@ Session memory → Organize session notes**. The default is `off`. Only the
 session owner can request this operation on an idle personal session.
 It sends the same recent messages as a summary and the complete `notes.md`
 file to the selected provider. Input and proposed files are limited to 16 KiB
-each. The provider cannot choose the destination.
+each. The provider cannot choose the destination. Recognized credentials
+in the existing file stop curation before a request (HTTP 400). This keeps
+the original file intact. An unavailable generator returns HTTP 503.
 
 Session notes and summary responses use `Cache-Control: no-store`.
 `GET /sessions/:id/memory-proposal` reads the current suggestion. `POST`
 generates a proposed diff, replacing the previous suggestion when successful.
-Neither writes memory. `POST /sessions/:id/memory-proposal/:proposal/decision`
+A successful no-change answer retires the previous preview. A failed
+generation leaves it alone. Neither writes memory.
+`POST /sessions/:id/memory-proposal/:proposal/decision`
 takes `{"approve":true}` to apply the preview or `{"approve":false}` to
 discard it. A decision consumes the proposal once. Expiry (30 minutes),
 a different active leaf or owner, or a concurrent file edit prevents a

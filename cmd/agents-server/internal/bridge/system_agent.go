@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openai/openai-go/v4/responses"
+
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
@@ -88,9 +90,6 @@ func allowsCurrent(key string) bool {
 	return key == settings.KeyTitleAgent || key == settings.KeySummaryAgent
 }
 
-// Titles and verdicts share their output budget with the model's reasoning.
-const shortTaskTokenLimit = 384
-
 type systemRequest struct {
 	key, binding, current, owner string
 	instructions, input          string
@@ -133,7 +132,7 @@ func (d *AgentDeps) systemText(ctx context.Context, q systemRequest) (string, er
 	return d.generateSystem(ctx, q, ac, pv, nil)
 }
 
-func (d *AgentDeps) generateSystem(ctx context.Context, q systemRequest, ac *store.AgentConfig, pv store.Provider, usage *providers.Decision) (string, error) {
+func (d *AgentDeps) generateSystem(ctx context.Context, q systemRequest, ac *store.AgentConfig, pv store.Provider, usage *responses.ResponseUsage) (string, error) {
 	provider, _, err := buildProvider(ctx, d, ac, pv)
 	if err != nil || provider == nil {
 		return "", ErrSystemUnavailable
@@ -147,13 +146,13 @@ func (d *AgentDeps) generateSystem(ctx context.Context, q systemRequest, ac *sto
 		req.Settings.MaxTokens = nil
 	}
 	answer, _, err := singleResponse(ctx, model, req, usage)
-	if err != nil || answer == "" || len(answer) > 32768 {
+	if err != nil || answer == "" || len(answer) > 32768 || (q.key != "" && systemCredential.MatchString(answer)) {
 		return "", ErrSystemUnavailable
 	}
 	return answer, nil
 }
 
-func singleResponse(ctx context.Context, model agents.Model, req agents.ModelRequest, usage *providers.Decision) (string, bool, error) {
+func singleResponse(ctx context.Context, model agents.Model, req agents.ModelRequest, usage *responses.ResponseUsage) (string, bool, error) {
 	var answer string
 	for event, err := range model.StreamResponse(ctx, req) {
 		if err != nil || event == nil {
@@ -163,12 +162,7 @@ func singleResponse(ctx context.Context, model agents.Model, req agents.ModelReq
 		case agents.EventResponseIncomplete, agents.EventResponseCompleted:
 			resp := event.Response
 			if usage != nil {
-				if resp.Usage.JSON.InputTokens.Valid() {
-					usage.InputTokens = &resp.Usage.InputTokens
-				}
-				if resp.Usage.JSON.OutputTokens.Valid() {
-					usage.OutputTokens = &resp.Usage.OutputTokens
-				}
+				*usage = resp.Usage
 			}
 			if event.Type == agents.EventResponseIncomplete {
 				return "", resp.IncompleteDetails.Reason == "max_output_tokens", ErrSystemUnavailable
