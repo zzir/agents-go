@@ -72,7 +72,8 @@ start_postgres() {
   step "Start disposable PostgreSQL"
   pg_container=$(docker run --rm -d -p 127.0.0.1::5432 \
     -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agents_test postgres:16-alpine)
-  trap 'docker rm -f "$pg_container" >/dev/null' EXIT
+  # A forced removal needs -v to delete the image's anonymous data volume.
+  trap 'docker rm -fv "$pg_container" >/dev/null' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   # The entrypoint starts a socket-only server during initialization.

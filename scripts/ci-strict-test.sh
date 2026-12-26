@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise local CI and its standalone stages without touching a real database.
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 internal=$PWD/cmd/agents-server/internal
 tmp=$(mktemp -d)
@@ -20,8 +20,12 @@ set -eu
 tool=${0##*/}
 echo "$tool $*${AGENTS_PG_TEST_DSN:+ pg=$AGENTS_PG_TEST_DSN}${AGENTS_TEST_PG_DSN:+ sdk=$AGENTS_TEST_PG_DSN}" >> "$TRACE"
 case "$tool $*" in
-  "docker run "*'127.0.0.1::5432 '*'postgres:16-alpine') echo temporary-db ;;
-  "docker exec temporary-db pg_isready -h 127.0.0.1 "*) exit "${NOT_READY:-0}" ;;
+  "docker run "*'127.0.0.1::5432 '*'postgres:16-alpine')
+    if [[ ${FAIL_START:-0} == 1 ]]; then exit 1; fi
+    echo temporary-db ;;
+  "docker exec temporary-db pg_isready -h 127.0.0.1 "*)
+    if [[ ${CANCEL_START:-0} == 1 ]]; then kill -TERM "$PPID"; fi
+    exit "${NOT_READY:-0}" ;;
   "docker port temporary-db 5432/tcp") echo 127.0.0.1:49152 ;;
   "go test -race ./...") exit "${FAIL_RACE:-0}" ;;
   "go test -count=1 "*"./internal/store "*) exit "${FAIL_PG:-0}" ;;
@@ -36,6 +40,11 @@ ln -s ../bin/stub scripts/binary-size.sh
 run_ci() {
   : > "$TRACE"
   PATH="$tmp/bin" ./scripts/ci.sh "$@" >output 2>&1
+}
+
+assert_postgres_cleanup() {
+  # Remove only the container we started and its anonymous data volume, once.
+  test "$(grep -E '^docker (rm|volume|system) ' "$TRACE")" = 'docker rm -fv temporary-db'
 }
 
 trap 'cat output "$TRACE" >&2' ERR
@@ -53,7 +62,7 @@ focused="go test -count=1 -run $pattern ./internal/store ./internal/bridge ./int
 full="go test -count=1 ./internal/store ./internal/bridge ./internal/handler ./internal/im/..."
 grep -Fxq "go test -count=1 ./sessions sdk=$dsn" "$TRACE"
 grep -Fxq "$focused pg=$dsn" "$TRACE"
-grep -Fxq 'docker rm -f temporary-db' "$TRACE"
+assert_postgres_cleanup
 
 # go test accepts a pattern that matches nothing. Catch renamed shared cases.
 [[ TestPGNewCase =~ $pattern && TestPostgresNewCase =~ $pattern ]]
@@ -66,10 +75,15 @@ for name in TestApplyImportSkipsOneDocAndLandsTheRest TestSavePartialTurn_Ignore
 done
 
 if FAIL_RACE=1 run_ci --strict; then exit 1; fi
-grep -Fxq 'docker rm -f temporary-db' "$TRACE"
+assert_postgres_cleanup
 if NOT_READY=1 run_ci --strict; then exit 1; fi
 grep -q 'did not become ready' output
-grep -Fxq 'docker rm -f temporary-db' "$TRACE"
+assert_postgres_cleanup
+if CANCEL_START=1 run_ci --strict; then exit 1; else test "$?" -eq 143; fi
+assert_postgres_cleanup
+if FAIL_START=1 run_ci --strict; then exit 1; fi
+test "$(wc -l < "$TRACE")" -eq 1
+grep -q '^docker run ' "$TRACE"
 
 AGENTS_PG_TEST_DSN=server AGENTS_TEST_PG_DSN=sdk run_ci --strict
 grep -Fxq 'go test -race ./...' "$TRACE"
@@ -84,8 +98,10 @@ for stage in postgres postgres-full; do
   if [[ $stage == postgres-full ]]; then expected=$full; fi
   grep -Fxq "$expected pg=server" "$TRACE"
   test "$(wc -l < "$TRACE")" -eq 2
+  run_ci "$stage"
+  assert_postgres_cleanup
   if FAIL_PG=1 run_ci "$stage"; then exit 1; fi
-  grep -Fxq 'docker rm -f temporary-db' "$TRACE"
+  assert_postgres_cleanup
 done
 
 run_ci
