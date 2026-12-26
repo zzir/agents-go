@@ -150,6 +150,11 @@ func (m *decisionMeter) add(id, key string, r reviewResult) {
 	}
 	k := id + "/" + key
 	u := m.totals[k]
+	u.add(r)
+	m.totals[k] = u
+}
+
+func (u *DecisionUsage) add(r reviewResult) {
 	u.Requests++
 	u.ElapsedMS += r.ElapsedMS
 	if r.Choice == "unavailable" {
@@ -165,7 +170,6 @@ func (m *decisionMeter) add(id, key string, r reviewResult) {
 	} else {
 		u.MissingOutput++
 	}
-	m.totals[k] = u
 }
 
 // ReviewUsage returns live totals by reviewer and role, excluding manual tests.
