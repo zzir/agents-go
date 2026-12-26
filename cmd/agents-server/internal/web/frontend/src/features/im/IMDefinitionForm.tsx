@@ -42,20 +42,19 @@ export function BehaviorFields({ behavior, nameTaken = false }: { behavior: Retu
   const { form, setForm, editing, global, choices, agent, nameTooLong, descriptionTooLong, active } = behavior;
   return (
     <>
-      {fc('Name', <TextInput block aria-label="Name" value={form.name} aria-invalid={nameTooLong || nameTaken}
-        onChange={e => setForm({ ...form, name: e.target.value })} />,
-        nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Up to 35 characters.')}
       <div className="hub-field-pair">
+        {fc('Name', <TextInput block aria-label="Name" value={form.name} aria-invalid={nameTooLong || nameTaken}
+          onChange={e => setForm({ ...form, name: e.target.value })} />,
+          nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Up to 35 characters.')}
         {fc('Agent', <AgentPicker block className="im-agent-picker" agents={choices} value={form.agent_config_id}
           onChange={agent_config_id => setForm({ ...form, agent_config_id })} />,
           global ? 'Requires a global agent with memory tools.' : 'Requires memory tools.')}
-        {seg('Response mode', form.response_mode, [['passive', 'Passive'], ['active', 'Active']],
-          value => setForm({ ...form, response_mode: value === 'active' ? 'active' : 'passive' }))}
       </div>
       {!choices.length ? <Flash variant="warning">Enable memory tools on an eligible agent in Settings.</Flash>
         : !agent && (editing || form.agent_config_id) && <Flash variant="warning">Agent unavailable. Select a new agent.</Flash>}
-      <p className="im-caption">{responseModeHint(form.response_mode)}</p>
-      {fc('Description', <Textarea block rows={3} aria-label="Description" placeholder="When should this agent reply?"
+      {seg('Response mode', form.response_mode, [['passive', 'Passive'], ['active', 'Active']],
+        value => setForm({ ...form, response_mode: value === 'active' ? 'active' : 'passive' }), responseModeHint(form.response_mode))}
+      {fc('Description', <Textarea block rows={2} aria-label="Description" placeholder="When should this agent reply?"
         aria-invalid={descriptionTooLong} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />,
         descriptionTooLong ? 'Shorten the description to 300 characters.' : active ? 'Public · Required · 300 characters max' : 'Public · 300 characters max')}
     </>
@@ -99,7 +98,7 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
       <Stack as="section" className="hub-editor-section" gap="condensed">
         <Heading as="h3" variant="small">Visibility</Heading>
         <p className="im-caption">{global
-          ? 'Global · Members see edits immediately. Owners apply updates to their connections.'
+          ? 'Global · Members see edits immediately. Owners update their connections separately.'
           : duplicate ? 'Private · This independent copy has no connections or permissions.'
           : 'Private · Admins can review and publish this agent.'}</p>
       </Stack>

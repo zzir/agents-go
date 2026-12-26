@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from '@primer/react';
+import { Link, Truncate } from '@primer/react';
 import { InlineMeta } from './InlineMeta';
 import './resource-row.css';
 
@@ -23,6 +23,10 @@ export function ResourceName({ status, title, onOpen, badges }: ResourceNameProp
   );
 }
 
+export function ResourceDescription({ children }: { children: string }) {
+  return <Truncate className="resource-row-sub" title={children} maxWidth="100%">{children}</Truncate>;
+}
+
 export function ResourceRow({ sub, meta, connectionAction, actions, children, ...name }: ResourceNameProps & {
   sub?: ReactNode;
   meta?: ReactNode;
@@ -34,7 +38,9 @@ export function ResourceRow({ sub, meta, connectionAction, actions, children, ..
     <li className="Box-row resource-row">
       <div className="resource-row-main">
         <ResourceName {...name} />
-        {sub && <div className="resource-row-sub">{sub}</div>}
+        {sub && (typeof sub === 'string' && name.onOpen
+          ? <ResourceDescription>{sub}</ResourceDescription>
+          : <div className="resource-row-sub">{sub}</div>)}
         {(name.status || meta) && <InlineMeta as="div" className="resource-row-meta">
           {name.status && <div>{name.status.label}</div>}
           {meta}

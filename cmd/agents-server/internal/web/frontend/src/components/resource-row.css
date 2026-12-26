@@ -54,10 +54,14 @@
 }
 
 .resource-list .resource-row-main > .resource-row-sub {
+  display: block;
   margin-top: var(--base-size-2);
   line-height: 1.5;
+}
+
+/* A row without a detail page must expose the full text here. */
+.resource-list .resource-row-main:not(:has(.resource-row-title button)) > .resource-row-sub {
   white-space: normal;
-  overflow: visible;
 }
 
 .resource-row .resource-row-meta:empty {

@@ -118,6 +118,17 @@ describe('Provider to agent setup', () => {
     expect(nameField().value).toBe('Writer-fork');
   });
 
+  it('keeps the full agent description available when the list clips it', async () => {
+    const description = 'Research project updates and summarize support requests. '.repeat(5) + 'Searchable ending';
+    agent = { ...sharedAgent, description };
+    await render();
+    type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'searchable ending');
+    const preview = host.querySelector<HTMLElement>('section tbody th .resource-row-sub')!;
+    expect(preview.textContent).toBe(description);
+    expect(preview.title).toBe(description);
+    expect(preview.style.maxWidth).toBe('100%');
+  });
+
   it('shows every matching agent without pagination at either width', async () => {
     const resize = mockPanelWidth();
     vi.spyOn(api.agents, 'list').mockResolvedValueOnce(Array.from({ length: 51 }, (_, i) => ({

@@ -87,10 +87,10 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
         <div className="hub-field-pair">
           {seg('Destination', form.dm ? 'dm' : 'channel', [['channel', 'Channel'], ['dm', 'Direct message']], v => {
             if (form.dm !== (v === 'dm')) set({ dm: v === 'dm', target: '', allow_relay: false });
-          })}
+          }, form.dm ? null : 'Use an allowed internal channel the bot has joined.')}
           {fc(form.dm ? 'Slack member ID' : 'Slack channel ID',
             <TextInput block value={form.target} placeholder={form.dm ? 'U123' : 'C123'} onChange={e => set({ target: e.target.value })} />,
-            form.dm ? 'Saving opens a Slack DM with an allowed member.' : 'Choose an allowed internal channel the bot has joined. All channel members can see the post.')}
+            form.dm ? 'Saving opens a Slack DM with an allowed member.' : 'All channel members can see the post.')}
         </div>
       </Stack>
       <Stack as="section" className="hub-editor-section" gap="normal">
@@ -107,7 +107,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
           'Each post starts a new thread. Review approvals in the workbench.')}
         <CheckboxRow label="Skip empty reports" description={<>Skip only if the entire reply is <code>NOTHING_TO_REPORT</code>.</>}
           checked={form.silent} onChange={silent => set({ silent })} />
-        {!form.dm && <CheckboxRow label="Allow scheduled relays" description="Ask other bots for help automatically. Each bot must allow it."
+        {!form.dm && <CheckboxRow label="Allow scheduled relays" description="Only bots that allow relays can respond."
           checked={form.allow_relay} onChange={allow_relay => set({ allow_relay })} />}
         <CheckboxRow label="Enable schedule" description={<>Manual and scheduled runs can post to Slack.{initial.id && ' Active runs keep their destination.'}</>}
           checked={form.enabled} onChange={enabled => set({ enabled })} />

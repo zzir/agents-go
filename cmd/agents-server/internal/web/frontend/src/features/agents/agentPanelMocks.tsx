@@ -20,6 +20,8 @@ vi.mock('@primer/react', () => {
     <button type="button" id={id} role={role} onClick={onSelect}>{children}</button>;
   return {
     Stack: Box, Link: Button, Button, IconButton: Button, Label: Box, Flash: Box, Tooltip: Box,
+    Truncate: ({ children, title, className, maxWidth }: ComponentProps<'div'> & { maxWidth: string }) =>
+      <div className={className} title={title} style={{ maxWidth }}>{children}</div>,
     useConfirm: () => async () => true,
     ActionList: Object.assign(List, { Item, Description: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),

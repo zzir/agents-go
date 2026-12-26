@@ -173,7 +173,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
       const update = updateFor(a);
       return (
         <IMAccountForm key={a.id + ':' + a.version} initial={a} source={source && usable(source) ? source : undefined}
-          accounts={accounts} agents={agents} onClose={close}
+          accounts={accounts} agents={agents} hidden={hidden} onClose={close}
           onStop={() => stop(a)} sourceUnavailable={!source || !usable(source)}
           onEditBehavior={source && usable(source) && editable(source) ? () => edit(source, a) : undefined}
           onReview={update ? () => setReview({ account: a, definition: update }) : undefined} />
@@ -204,7 +204,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
       </>
     );
     if (admin && (editor.action === 'new' || editor.action === 'use')) {
-      return <IMAccountForm key={editor.action} agents={agents} accounts={accounts} source={source}
+      return <IMAccountForm key={editor.action} agents={agents} accounts={accounts} source={source} hidden={hidden}
         stale={stale || (!!current && !usable(current))} onClose={close} onCreated={() => { clearFilters(); close(); }} />;
     }
     if (source && (!current || (editor.action === 'duplicate' ? !usable(current) : !editable(current)))) return null;
@@ -241,7 +241,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
               {a ? <IMStatusLabel status={a.status} /> : d?.scope === 'private' && <Label>Draft</Label>}
             </div>
             {!restricted && <>
-              <InlineMeta className="im-caption" mode="dot">
+              <InlineMeta className="im-caption">
                 <span>{mode === 'active' ? 'Active' : 'Passive'}</span>
                 {agent ? <bdi>{agent.name}</bdi> : <span className="im-error">Agent unavailable</span>}
                 {d && name !== d.name && <bdi>{d.name}</bdi>}

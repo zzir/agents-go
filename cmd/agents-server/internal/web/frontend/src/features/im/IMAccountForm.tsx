@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { Button, Checkbox, CounterLabel, Flash, FormControl, Heading, Select, Stack, Textarea, TextInput } from '@primer/react';
-import { CheckIcon, CopyIcon } from '@primer/octicons-react';
+import { Button, Checkbox, CounterLabel, Dialog, type DialogButtonProps, Flash, FormControl, Heading, Label, Select, Stack, Textarea, TextInput, Truncate } from '@primer/react';
+import { CheckIcon, CopyIcon, FileCodeIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { SecretInput } from '@/components/SecretInput';
 import { AgentAvatar } from '@/components/AgentAvatar';
@@ -12,13 +12,14 @@ import { HubEditor } from '@/components/HubEditor';
 import { InlineMeta } from '@/components/InlineMeta';
 import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
 import { slackMcpEndpoint } from '@/features/mcp/slackMcp';
+import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
 import { composerWorkspaceRows, workspaceLabel, type SandboxLite, type Workspace } from '@/lib/binding';
 import { fc, seg } from '@/lib/form';
 import { invalidate, useApi, useCopy } from '@/lib/hooks';
+import { useHighlightedJSON } from '@/lib/markdown';
 import { useMe } from '@/lib/me';
 import { parseOptionalPositive } from '@/lib/numericField';
-import { toast } from '@/lib/toast';
 import { hasMemory, responseModeHint } from './imAgent';
 import { IMStatusLabel } from './IMControls';
 import { IMIDs, slackIDs } from './IMIDs';
@@ -66,7 +67,9 @@ function ServerTools({ id }: { id: string }) {
     <Stack gap="condensed" paddingBlock="condensed">
       {available.length ? (
         <Disclosure variant="plain" label={<>Available in IM <CounterLabel>{available.length}</CounterLabel></>}>
-          {available.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code>{tool.description}</p>)}
+          {available.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code>
+            {tool.description && <Truncate as="span" className="im-description" title={tool.description} maxWidth="100%">{tool.description}</Truncate>}
+          </p>)}
         </Disclosure>
       ) : <span className="im-caption">No tools available in IM.</span>}
       {!!blocked.length && (
@@ -80,40 +83,55 @@ function ServerTools({ id }: { id: string }) {
   );
 }
 
-function Manifest({ draft, disabled }: { draft: ApiSchemas['handler.imManifestRequest']; disabled: boolean }) {
-  const [value, setValue] = useState<{ json: string; notice: string }>();
-  const [loading, setLoading] = useState(false);
+type ManifestDraft = ApiSchemas['handler.imManifestRequest'];
+
+function ManifestDialog({ draft, onClose }: { draft: ManifestDraft; onClose: () => void }) {
+  const { data, loading, error, reload } = useApi(async () => {
+    const manifest = await api.im.manifest(draft) as { display_information?: { description?: string } };
+    return { json: JSON.stringify(manifest, null, 2), notice: manifest.display_information?.description };
+  });
+  const highlighted = useHighlightedJSON(data?.json);
   const { copy, copied } = useCopy();
-  const generate = async () => {
-    setLoading(true);
-    try {
-      const manifest = await api.im.manifest(draft) as { display_information?: { description?: string } };
-      setValue({ json: JSON.stringify(manifest, null, 2), notice: manifest.display_information?.description ?? '' });
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const buttons: DialogButtonProps[] = [];
+  if (data?.notice) {
+    const notice = data.notice;
+    buttons.push({ content: 'Copy privacy notice', leadingVisual: copied === 'notice' ? CheckIcon : CopyIcon,
+      onClick: () => void copy(notice, 'notice') });
+  }
+  if (data) {
+    buttons.push({ content: 'Copy JSON', buttonType: 'primary', leadingVisual: copied === 'json' ? CheckIcon : CopyIcon,
+      onClick: () => void copy(data.json, 'json') });
+  }
   return (
-    <div>
-      <div className="im-line">
-        <Button size="small" disabled={disabled || loading} onClick={() => void generate()}>Generate manifest</Button>
-        {value && <div className="im-actions">
-          {value.notice && <Button size="small" leadingVisual={copied === 'notice' ? CheckIcon : CopyIcon}
-            onClick={() => void copy(value.notice, 'notice')}>{copied === 'notice' ? 'Copied' : 'Copy privacy notice'}</Button>}
-          <Button size="small" leadingVisual={copied === 'json' ? CheckIcon : CopyIcon}
-            onClick={() => void copy(value.json, 'json')}>{copied === 'json' ? 'Copied' : 'Copy JSON'}</Button>
+    <Dialog title="Slack app manifest" subtitle="Upgrading to agent_view is permanent."
+      className="mobile-actions im-manifest-dialog" width="xlarge" height="large" position={{ narrow: 'fullscreen', regular: 'center' }}
+      onClose={onClose} footerButtons={buttons}>
+      <span className="sr-only" role="status">{copied === 'json' ? 'JSON copied' : copied === 'notice' ? 'Privacy notice copied' : ''}</span>
+      {loading ? <Loading kind="panel" /> : error ? <LoadError what="the Slack app manifest" error={error} onRetry={reload} />
+        : data && <div className="code-block-wrapper im-manifest">
+          <pre className="hljs-code-block" tabIndex={0} aria-label="Manifest JSON">
+            {highlighted ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} /> : <code>{data.json}</code>}
+          </pre>
         </div>}
-      </div>
-      {value && <pre className="im-manifest" tabIndex={0} aria-label="Slack app manifest">{value.json}</pre>}
-      <p className="im-caption">Under Basic Information, create an app-level token with connections:write. Upgrading to agent_view is permanent.</p>
+    </Dialog>
+  );
+}
+
+function Manifest({ draft, disabled }: { draft: ManifestDraft; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="im-title">
+      <Button size="small" leadingVisual={FileCodeIcon} disabled={disabled} aria-haspopup="dialog"
+        onClick={() => setOpen(true)}>Generate manifest</Button>
+      <span className="im-caption">{!draft.description?.trim() ? 'Add a description to generate a manifest.' : 'Saving here won’t update Slack.'}</span>
+      {open && <ManifestDialog draft={draft} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-export function IMAccountForm({ initial: existing, source, accounts, agents, onClose, onCreated, onStop, onReview, onEditBehavior, sourceUnavailable, stale }: {
-  initial?: Account; source?: IMDefinition; accounts: Account[]; agents: Agent[]; onClose: () => void; onCreated?: () => void; onStop?: () => Promise<boolean>;
+export function IMAccountForm({ initial: existing, source, accounts, agents, hidden, onClose, onCreated, onStop, onReview, onEditBehavior, sourceUnavailable, stale }: {
+  initial?: Account; source?: IMDefinition; accounts: Account[]; agents: Agent[]; hidden?: boolean;
+  onClose: () => void; onCreated?: () => void; onStop?: () => Promise<boolean>;
   onReview?: () => void; onEditBehavior?: () => void; sourceUnavailable?: boolean; stale?: boolean;
 }) {
   // Keep completed steps if Slack rejects the settings. A retry must update
@@ -192,12 +210,16 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
     let definition = selected;
     try {
       const reviewer = form.dm_approver.trim();
-      if (/[\s,]/.test(reviewer)) throw new Error('Enter one Slack member ID for DM approvals.');
+      if (reviewer && !/^[UW][A-Z0-9]{1,63}$/.test(reviewer)) {
+        throw new Error('Enter one Slack member ID under Approvals → DM approver member ID.');
+      }
+      const concurrency = parseOptionalPositive(form.concurrency, 'Advanced → Concurrent threads') || 4;
+      if (concurrency > 32) throw new Error('Choose 1–32 concurrent threads under Advanced.');
       const settings = {
         ...form, name, app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
         ...(verify && { verify_image_model: true, image_model: model, image_provider: provider }),
         members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers), dm_approver: reviewer,
-        concurrency: parseOptionalPositive(form.concurrency, 'Concurrency') || 4,
+        concurrency,
       };
       if (!account) {
         if (!definition) {
@@ -250,37 +272,39 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
   const credentialsChanged = (initial.bot_token || '') !== form.bot_token || (initial.app_token || '') !== form.app_token;
   const credentials = (
     <div className="hub-field-pair">
-      {fc('Bot token', <SecretInput block autoComplete="new-password" value={form.bot_token} onChange={e => set('bot_token', e.target.value)} placeholder="xoxb-…" />)}
+      {fc('Bot token', <SecretInput block autoComplete="new-password" value={form.bot_token} onChange={e => set('bot_token', e.target.value)} placeholder="xoxb-…" />,
+        'From OAuth & Permissions in Slack.')}
       {fc('App-level token', <SecretInput block autoComplete="new-password" value={form.app_token} onChange={e => set('app_token', e.target.value)} placeholder="xapp-…" />,
-        'Both tokens must match this installation. Use a new connection for another bot or workspace.')}
+        'Requires connections:write on the same app.')}
     </div>
   );
   const manifestInput = { name, description, file_replies: form.file_replies, image_reading: form.image_reading };
-  const manifest = <Manifest key={JSON.stringify(manifestInput)} draft={manifestInput} disabled={invalidDetails || !description.trim()} />;
+  const manifest = !hidden && <Manifest key={JSON.stringify(manifestInput)} draft={manifestInput} disabled={invalidDetails || !description.trim()} />;
+  const missingTokens = form.enabled && (!form.bot_token.trim() || !form.app_token.trim());
   const canUpload = credentialsChanged ? undefined : initial.can_upload;
   const canReadFiles = credentialsChanged ? undefined : initial.can_read_files;
+  const needsVerification = form.image_reading && (!visionReady || (!verified && !verify));
+  const slackHint = missingTokens ? 'Both tokens required' : needsVerification ? 'Image verification required'
+    : hasUnavailable ? 'Review shared MCP servers' : !settingsChanged ? 'Optional'
+    : form.enabled ? 'Will enable on save' : 'Will create a disabled connection';
+  const fileSummary = [form.file_replies && 'File replies', form.image_reading && 'Image reading'].filter(Boolean).join(', ');
   const files = (
-    <div>
+    <SettingsGroup title="Files and images" defaultOpen={!!initial.image_reading && !initial.vision_verified}
+      summary={needsVerification ? 'Image verification required' : fileSummary || 'Off'}>
       <Stack gap="normal">
         <CheckboxRow label="Send long replies as files" checked={form.file_replies} onChange={v => set('file_replies', v)}
-          description={<>
-            Replies over four messages become a Markdown file in the thread (up to 1 MiB).
+          description={<span className="im-file-hint">
+            Use Markdown for replies over four messages (up to 1 MiB).
             <FileScope name="files:write" installed={installed} granted={canUpload} enabled={form.file_replies} />
-          </>} />
+          </span>} />
         <CheckboxRow label="Read images" checked={form.image_reading} onChange={v => {
           setConfirmed('');
           set('image_reading', v);
-        }} description={<>
-          Read up to 4 static JPEG or PNG images per DM or mention. Limit each to 5 MiB and 12 megapixels (12 MiB total).
+        }} description={<span className="im-file-hint">
+          Read up to 4 static JPEG or PNG images per DM or mention.
           <FileScope name="files:read" installed={installed} granted={canReadFiles} enabled={form.image_reading} />
-        </>} />
+        </span>} />
       </Stack>
-      {installed && form.file_replies && !canUpload && <p className="im-caption"><span>
-        Add <code>files:write</code> in Slack and reinstall the app. Otherwise, long replies may be cut off.
-      </span></p>}
-      {installed && form.image_reading && !canReadFiles && <p className="im-caption"><span>
-        Add <code>files:read</code> in Slack and reinstall the app. Images stay unread until then.
-      </span></p>}
       {installed && ((!form.file_replies && canUpload) || (!form.image_reading && canReadFiles)) &&
         <p className="im-caption">Disabling a feature keeps its Slack permission.</p>}
       {form.image_reading && <Stack className="im-image-review" gap="condensed" padding="normal" paddingBlock="cozy">
@@ -290,7 +314,9 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
           {provider && <bdi className="im-caption">{provider}</bdi>}
           {verified && <IMStatusLabel status="enabled">Verified</IMStatusLabel>}
         </div>
-        <span className="im-caption">Before reading the first DM image, the app sends a privacy notice. Only the primary model receives images. If any attachment is ineligible, no images are sent. The provider may retain images. Extracted text may appear in public replies, history or memory.</span>
+        <div className="im-caption">Limit each image to 5 MiB and 12 megapixels (12 MiB total). If any file fails, no images are sent.</div>
+        <div className="im-caption">Before reading the first DM image, the bot sends a notice. Only the primary model gets images.</div>
+        <div className="im-caption">The provider may retain images. Extracted text may appear in public replies, history or memory.</div>
         {!agent ? <Flash variant="warning">Select an available agent in the definition.</Flash>
           : !agent.behavior?.vision ? <Flash variant="warning">Enable “Accept image input” under Tools &amp; access on the agent.</Flash>
           : !provider && providers.error ? <LoadError what="providers" error={providers.error} onRetry={providers.reload} />
@@ -299,11 +325,11 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
             <Checkbox checked={verify} disabled={saving} onChange={e => setConfirmed(e.target.checked ? target : '')} />
             <FormControl.Label>Verify the image model on save</FormControl.Label>
             <FormControl.Caption>
-              {initial.image_reading && 'Verification is out of date. '}Sending a test image to the provider may incur charges. Image reading requires a successful check.
+              {initial.image_reading && 'Verification is out of date. '}Sending a test image to the provider may incur charges.
             </FormControl.Caption>
           </FormControl>}
       </Stack>}
-    </div>
+    </SettingsGroup>
   );
   const fieldPrefix = useId();
   const idField = (key: 'members' | 'channels' | 'approvers', label: string, placeholder: string, hint: string) => {
@@ -316,110 +342,18 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
       </FormControl>
     );
   };
-  return (
-    <HubEditor parent="Agents" title={existing ? 'Edit agent' : creating ? 'New agent' : 'Connect Slack'} className="im-form"
-      trailing={<IMStatusLabel status={initial.status} />} dirty={dirty} error={error} saving={saving}
-      saveLabel={initial.id ? 'Save changes' : creating ? 'Create agent' : 'Create connection'}
-      onSave={() => void save()} onCancel={onClose} cancelDisabled={stopping}
-      saveDisabled={stopping || stale || (!!initial.id && !dirty) || invalidDetails || (creating && !behavior.valid)
-        || ((!initial.id || !!initial.agent_config_id) && !memory) || hasUnavailable || (initial.response_mode === 'active' && !description.trim())
-        || (form.image_reading && (!visionReady || (!verified && !verify))) || (form.enabled && (!agent || !form.bot_token.trim() || !form.app_token.trim()))}>
-      <Stack as="section" className="hub-editor-section" gap="normal">
-        <div className="im-line">
-          <Heading as="h3" variant="small">General</Heading>
-          <div className="im-actions">
-            {onEditBehavior && <Button size="small" disabled={dirty || saving || stopping} onClick={onEditBehavior}>Edit behavior</Button>}
-            {onReview && <Button size="small" disabled={dirty || saving || stopping} onClick={onReview}>Review changes</Button>}
-          </div>
-        </div>
-        {creating ? <>
-          <BehaviorFields behavior={behavior} nameTaken={nameTaken} />
-          <p className="im-caption">Private by default. Leave Slack blank to save a draft. Automatic replies may incur charges.</p>
-        </> : <>
-          {fc('Name', <TextInput block value={form.name} aria-invalid={nameTooLong || nameTaken} onChange={e => set('name', e.target.value)} placeholder="Researcher" />,
-            nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Unique among your connections · 35 characters max')}
-          <IMMetadata fields={[
-            ['Agent', agent?.name || 'Unavailable'], ['Response mode', initial.response_mode === 'active' ? 'Active' : 'Passive'],
-            ['Description', description || 'None'],
-          ]} />
-          {selected && <p className="im-caption">{selected.scope === 'global' ? 'Global' : 'Private'} behavior · {initial.definition_name}</p>}
-          {stale && <Flash variant="warning">This agent changed. Reopen it before connecting.</Flash>}
-          {sourceUnavailable && <p className="im-caption">The original agent is unavailable. This version stays in use.</p>}
-          {onReview && dirty && <p className="im-caption">Save or discard edits before review.</p>}
-          <p className="im-caption">{responseModeHint(initial.response_mode)} Both modes answer DMs. Automatic replies may incur charges.</p>
-          {!agent && <Flash variant="warning">The selected agent is unavailable.</Flash>}
-          {!!agent && !memory && <Flash variant="warning">Enable memory tools for this agent in Settings.</Flash>}
-        </>}
-      </Stack>
-      <Stack as="section" className="hub-editor-section" gap="normal">
-        <div>
-          <Heading as="h3" variant="small">Slack app</Heading>
-          <p className="im-caption">You can read and retain members’ DMs and shared DM memory. Deleting a conversation keeps its shared memory.</p>
-          <p className="im-caption">Before enabling, apply the manifest or add the privacy notice to the Slack app profile. Saving here won’t update Slack.</p>
-        </div>
-        {installed ? <>
-          <InlineMeta className="im-caption">
-            <strong>Verified installation</strong>
-            {credentialsChanged && <span>Credentials changed. Save to verify.</span>}
-          </InlineMeta>
-          {initial.error && <Flash variant="danger">{initial.error}</Flash>}
-          <Disclosure variant="plain" label="Installation details">
-            <IMMetadata fields={[
-              ['Behavior', initial.definition_name], ['Version', initial.definition_version], ['Agent ID', initial.agent_config_id, 'id'],
-              ['Connection ID', initial.id, 'id'], ['Workspace ID', initial.team_id, 'id'], ['App ID', initial.app_id, 'id'],
-              ['Bot ID', initial.bot_id, 'id'], ['Bot user ID', initial.bot_user_id, 'id'],
-            ]} />
-          </Disclosure>
-          {files}
-          <p className="im-caption">For automatic replies, add message.channels and message.groups alongside app_mention in Slack.</p>
-          <Disclosure variant="plain" label="Manage credentials">
-            <Stack gap="normal">
-              <p className="im-caption">Leave masked tokens unchanged to keep them. Clear a field to remove its token on save.</p>
-              {credentials}
-              {manifest}
-            </Stack>
-          </Disclosure>
-        </> : <>
-          {files}
-          {manifest}
-          <Heading as="h3" variant="small">Slack credentials</Heading>
-          {credentials}
-        </>}
-        {!(initial.enabled && onStop) && <CheckboxRow label="Enable connection" description="Requires an agent and both tokens." checked={form.enabled} onChange={v => set('enabled', v)} />}
-      </Stack>
-      <Stack as="section" className="hub-editor-section" gap="normal">
-        <Heading as="h3" variant="small">Permissions</Heading>
-        {seg('Who can ask in Slack', form.access, [['listed', 'Listed members'], ['members', 'All members']], v => set('access', v === 'members' ? 'members' : 'listed'), 'Only internal members can start conversations.')}
-        <div className="hub-field-pair">
-          {form.access === 'listed' && idField('members', 'Member IDs', 'U123, U456', 'Leave blank to block everyone. Unlisted members’ messages and files stay out of model context.')}
-          {idField('channels', 'Channel IDs', 'C123, C456', 'Leave blank for all joined internal channels. Everyone in a channel can see replies.')}
-        </div>
-        {installed && <p className="im-caption">Narrowing access archives affected chats. Removing a member or peer resets all channel threads.</p>}
-        <div className="hub-field-pair">
-          {idField('approvers', 'Approver member IDs', 'U123, U789',
-            form.unified_approvals ? 'Channel approvals go to the DM approver only.' : 'Approvers need conversation access. Channel memory reviews stay in the workbench.')}
-          {fc('DM approver member ID',
-            <TextInput block autoComplete="off" spellCheck={false} value={form.dm_approver} placeholder="U123"
-              onChange={e => setReviewer(e.target.value)}
-              onPaste={e => {
-                // A single-line input would join IDs copied from separate lines.
-                const text = e.clipboardData.getData('text/plain');
-                if (!/[\r\n]/.test(text)) return;
-                e.preventDefault();
-                setReviewer(text.trim().replace(/\s+/g, ' '));
-              }} />,
-            'Other members’ DM requests share only their ID and action type. Sensitive requests require workbench review.')}
-        </div>
-        {form.dm_approver.trim() && <CheckboxRow label="Send channel and scheduled approvals by DM"
-          checked={form.unified_approvals} onChange={v => set('unified_approvals', v)}
-          description="Keeps cards out of channels. To review new memory text, the approver must belong to the channel and be allowed to ask." />}
-        <p className="im-caption">IM uses only session and Slack chat memory. Personal, agent and global memory stay separate.</p>
-      </Stack>
-      {hasUnavailable && <Flash variant="warning">Remove unavailable servers under Shared MCP servers before saving.</Flash>}
+  const advancedSummary = [
+    form.mcp_servers.length > 0 && 'MCP', (form.task_agents.length > 0 || form.task_workflows.length > 0) && 'Tasks',
+    (form.peers.length > 0 || form.allow_scheduled_peers) && 'Collaboration', (form.workspace_id || form.task_commands) && 'Workspace',
+    form.instructions.trim() && 'Instructions', form.concurrency !== '4' && 'Concurrency',
+  ].filter(Boolean).join(', ') || 'Tools, tasks, workspace and more';
+  const advanced = (
+    <Stack gap="normal">
       {(!!servers.length || !!form.mcp_servers.length || !!mcpError) && <Disclosure variant="plain" className="im-more"
         label={<>Shared MCP servers <CounterLabel>{form.mcp_servers.length}</CounterLabel></>}>
         <Stack gap="normal">
-          <p className="im-caption">Select servers here and on each agent. Private servers and Slack MCP are excluded. Avoid tools that expose personal data or post to Slack.</p>
+          <p className="im-caption">Enable global servers on the agent too. Private servers and Slack MCP are excluded.</p>
+          <p className="im-caption">Avoid tools that expose personal data or post to Slack.</p>
           {mcpError && <LoadError what="MCP servers" error={mcpError} onRetry={retryMCP} />}
           {servers.map(s => (
             <div key={s.id}>
@@ -445,7 +379,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
       <Disclosure variant="plain" className="im-more"
         label={<>Background tasks <CounterLabel>{form.task_agents.length}</CounterLabel> <span className="im-caption">{form.task_workflows.length} workflows</span></>}>
         <Stack gap="normal">
-          <p className="im-caption">Agents need memory tools. Review tool requests here. Results return to the original chat.</p>
+          <p className="im-caption">Agents need memory tools. Review requests here. Results return to the original chat.</p>
           {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents in the agent settings.</Flash>}
           {taskAgents.map(a => (
             <FormControl key={a.id}>
@@ -469,7 +403,9 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
                   <span className="im-caption">{w.scope === 'global' ? 'Global' : 'Private'}</span>
                 </InlineMeta>
               </FormControl.Label>
-              {w.description && <FormControl.Caption>{w.description}</FormControl.Caption>}
+              {w.description && <FormControl.Caption>
+                <Truncate as="span" className="im-description" title={w.description} maxWidth="100%">{w.description}</Truncate>
+              </FormControl.Caption>}
             </FormControl>
           ))}
           {workflows && !!agents.length && !!missingWorkflows.length && <Button size="small" onClick={() => set('task_workflows', form.task_workflows.filter(id => !missingWorkflows.includes(id)))}>Remove unavailable workflows ({missingWorkflows.length})</Button>}
@@ -477,7 +413,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
       </Disclosure>
       <Disclosure variant="plain" className="im-more" label={<>Collaboration <CounterLabel>{form.peers.length}</CounterLabel></>}>
         <Stack gap="normal">
-          <p className="im-caption">Allow requests from your other apps in shared channels. Both apps must be present and the sender must have access. No DM relays.</p>
+          <p className="im-caption">Allow other apps in shared channels to relay requests from authorized members. DMs are excluded.</p>
           {peers.map(p => (
             <FormControl key={p.id}>
               <Checkbox checked={form.peers.includes(p.id!)}
@@ -503,7 +439,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
             {composerWorkspaceRows(workspaces, machines).map(({ workspace, sandboxName }) => (
               <Select.Option key={workspace.id} value={workspace.id}>{workspaceLabel(workspace.name, sandboxName)}</Select.Option>
             ))}
-          </Select>, 'New threads share this workspace’s files and environment. Existing threads keep their workspace. Changes require approval.')}
+          </Select>, 'New threads share this workspace. Existing threads keep theirs. Changes require approval.')}
           {!!machines?.length && <div><Button size="small" onClick={() => setCreatingWorkspace(true)}>New workspace…</Button></div>}
           {creatingWorkspace && !!machines?.length && <NewWorkspaceDialog sandboxes={machines} initialSandboxId={machines[0].id}
             onClose={() => setCreatingWorkspace(false)} onCreated={w => {
@@ -515,12 +451,143 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, onC
             checked={form.task_commands} disabled={!form.task_commands && !commandReady} onChange={v => set('task_commands', v)} />
         </Stack>
       </Disclosure>
-      <Disclosure variant="plain" className="im-more" label="Advanced">
-        <Stack gap="normal">
-          {fc('Concurrent threads', <TextInput block type="number" min={1} max={32} value={form.concurrency} onChange={e => set('concurrency', e.target.value)} />, 'Each thread handles one request at a time.')}
-          {fc('Additional instructions', <Textarea block value={form.instructions} rows={4} onChange={e => set('instructions', e.target.value)} />, 'Instructions cannot change access or reply destinations.')}
-        </Stack>
-      </Disclosure>
+      <div className="im-concurrency">
+        {fc('Concurrent threads', <TextInput type="number" min={1} max={32} value={form.concurrency}
+          onChange={e => set('concurrency', e.target.value)} />, 'Choose 1–32 threads. Leave blank for 4.')}
+      </div>
+      {fc('Additional instructions', <Textarea block value={form.instructions} rows={4} onChange={e => set('instructions', e.target.value)} />, 'Instructions cannot change access or reply destinations.')}
+    </Stack>
+  );
+  const connection = (
+    <Stack gap="normal" className="im-connection">
+      <Stack as="section" className="hub-editor-section" gap="normal">
+        <div>
+          <Heading as="h3" variant="small">Slack app</Heading>
+          <p className="im-caption">You can read and retain DMs and shared DM memory.</p>
+          {!initial.enabled && <p className="im-caption">Before enabling, apply the manifest or add the privacy notice to the Slack app profile.</p>}
+        </div>
+        {installed && initial.error && <Flash variant="danger">{initial.error}</Flash>}
+        <div className="settings-groups">
+          {installed && <SettingsGroup title="Installation details" summary={credentialsChanged ? 'Saved installation' : 'Verified'}>
+            <IMMetadata fields={[
+              ['Behavior', initial.definition_name], ['Version', initial.definition_version], ['Agent ID', initial.agent_config_id, 'id'],
+              ['Connection ID', initial.id, 'id'], ['Workspace ID', initial.team_id, 'id'], ['App ID', initial.app_id, 'id'],
+              ['Bot ID', initial.bot_id, 'id'], ['Bot user ID', initial.bot_user_id, 'id'],
+            ]} />
+          </SettingsGroup>}
+          {files}
+          {installed && <SettingsGroup title="Manage credentials" unmountOnClose
+            summary={missingTokens ? 'Both tokens required' : credentialsChanged ? 'Credentials changed. Save to verify.' : 'Tokens and manifest'}>
+            <Stack gap="normal">
+              <p className="im-caption">Clear a token to remove it. Use a new connection for a different bot or workspace.</p>
+              {credentials}
+              {manifest}
+              {initial.response_mode === 'active' && <p className="im-caption">Automatic replies need message.channels, message.groups and app_mention in Slack.</p>}
+            </Stack>
+          </SettingsGroup>}
+        </div>
+        {installed && form.file_replies && canUpload === false && <p className="im-caption"><span>
+          Add <code>files:write</code> in Slack and reinstall the app. Long replies may be cut off.
+        </span></p>}
+        {installed && form.image_reading && canReadFiles === false && <p className="im-caption"><span>
+          Add <code>files:read</code> in Slack and reinstall the app. Images stay unread until then.
+        </span></p>}
+        {!installed && <>
+          {manifest}
+          {credentials}
+        </>}
+        {!(initial.enabled && onStop) && <CheckboxRow label="Enable connection" description="Requires both tokens. Automatic replies may incur charges." checked={form.enabled} onChange={v => set('enabled', v)} />}
+      </Stack>
+      <Stack as="section" className="hub-editor-section" gap="normal">
+        <Heading as="h3" variant="small">Permissions</Heading>
+        {seg('Who can ask in Slack', form.access, [['listed', 'Listed members'], ['members', 'All members']], v => set('access', v === 'members' ? 'members' : 'listed'), 'Internal members only. Replies are visible to the channel.')}
+        <div className="hub-field-pair">
+          {form.access === 'listed' && idField('members', 'Member IDs', 'U123, U456', 'Leave blank to block everyone.')}
+          {idField('channels', 'Channel IDs', 'C123, C456', 'Leave blank for all joined internal channels.')}
+        </div>
+        <Disclosure variant="plain" label="How access affects memory">
+          {form.access === 'listed' && <p className="im-caption">Unlisted members’ messages and files stay out of model context.</p>}
+          <p className="im-caption">Deleting a conversation keeps its shared memory.</p>
+          <p className="im-caption">IM uses session and Slack chat memory. Personal, agent and global memory stay separate.</p>
+        </Disclosure>
+        {installed && <p className="im-caption">Narrowing access archives affected chats. Removing a member or peer resets all channel threads.</p>}
+      </Stack>
+      {hasUnavailable && <Flash variant="warning">Remove unavailable servers under Advanced → Shared MCP servers before saving.</Flash>}
+      <div className="settings-groups">
+        <SettingsGroup title="Approvals" summary={form.unified_approvals ? 'Private reviews by DM' :
+          form.dm_approver.trim() || form.approvers.trim() ? 'Slack reviewers configured' : 'Workbench only'}>
+          <Stack gap="normal">
+            <div className="hub-field-pair">
+              {idField('approvers', 'Approver member IDs', 'U123, U789',
+                form.unified_approvals ? 'Channel approvals go to the DM approver only.' : 'Approvers need access to the conversation.')}
+              {fc('DM approver member ID',
+                <TextInput block autoComplete="off" spellCheck={false} value={form.dm_approver} placeholder="U123"
+                  onChange={e => setReviewer(e.target.value)}
+                  onPaste={e => {
+                    // A single-line input would join IDs copied from separate lines.
+                    const text = e.clipboardData.getData('text/plain');
+                    if (!/[\r\n]/.test(text)) return;
+                    e.preventDefault();
+                    setReviewer(text.trim().replace(/\s+/g, ' '));
+                  }} />,
+                'Other DMs share only user ID and action type.')}
+            </div>
+            {form.dm_approver.trim() && <CheckboxRow label="Send channel and scheduled approvals by DM"
+              checked={form.unified_approvals} onChange={v => set('unified_approvals', v)}
+              description="To review new memory text, the approver must be in the channel and allowed to ask." />}
+            <p className="im-caption">{!form.unified_approvals && 'Channel memory reviews stay in the workbench. '}Sensitive requests require workbench review.</p>
+          </Stack>
+        </SettingsGroup>
+        <SettingsGroup title="Advanced" summary={advancedSummary}>{advanced}</SettingsGroup>
+      </div>
+    </Stack>
+  );
+  return (
+    <HubEditor parent="Agents" title={existing ? 'Edit agent' : creating ? 'New agent' : 'Connect Slack'} className="im-form"
+      trailing={creating ? <Label>Private</Label> : <IMStatusLabel status={initial.status} />} dirty={dirty} error={error} saving={saving}
+      saveLabel={initial.id ? 'Save changes' : creating ? 'Create agent' : 'Create connection'}
+      onSave={() => void save()} onCancel={onClose} cancelDisabled={stopping}
+      saveDisabled={stopping || stale || (!!initial.id && !dirty) || invalidDetails || (creating && !behavior.valid)
+        || ((!initial.id || !!initial.agent_config_id) && !memory) || hasUnavailable || (initial.response_mode === 'active' && !description.trim())
+        || needsVerification || missingTokens || (form.enabled && !agent)}>
+      <Stack as="section" className="hub-editor-section" gap="normal">
+        <div className="im-line">
+          <Heading as="h3" variant="small">General</Heading>
+          <div className="im-actions">
+            {onEditBehavior && <Button size="small" disabled={dirty || saving || stopping} onClick={onEditBehavior}>Edit behavior</Button>}
+            {onReview && <Button size="small" disabled={dirty || saving || stopping} onClick={onReview}>Review changes</Button>}
+          </div>
+        </div>
+        {creating ? <BehaviorFields behavior={behavior} nameTaken={nameTaken} /> : <>
+          {fc('Name', <TextInput block value={form.name} aria-invalid={nameTooLong || nameTaken} onChange={e => set('name', e.target.value)} placeholder="Researcher" />,
+            nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Unique among your connections · 35 characters max')}
+          <div className="im-behavior">
+            <InlineMeta as="div">
+              {agent && <AgentAvatar avatar={agent.avatar} name={agent.name} />}
+              <strong>{agent?.name || 'Unavailable'}</strong>
+              <IMStatusLabel status={initial.response_mode || 'passive'} />
+              <span className="im-caption">{responseModeHint(initial.response_mode)}</span>
+            </InlineMeta>
+            {description && <Disclosure variant="plain" className="im-behavior-description"
+              label={<>Description <Truncate as="span" className="im-caption im-description" title={description} maxWidth="100%">{description}</Truncate></>}>
+              <p>{description}</p>
+            </Disclosure>}
+            {selected && <p className="im-caption">{selected.scope === 'global' ? 'Global' : 'Private'} behavior · {initial.definition_name}</p>}
+          </div>
+          {stale && <Flash variant="warning">This agent changed. Reopen it before connecting.</Flash>}
+          {sourceUnavailable && <p className="im-caption">The original agent is unavailable. This version stays in use.</p>}
+          {onReview && dirty && <p className="im-caption">Save or discard edits before review.</p>}
+          {!agent && <Flash variant="warning">The selected agent is unavailable.</Flash>}
+          {!!agent && !memory && <Flash variant="warning">Enable memory tools for this agent in Settings.</Flash>}
+        </>}
+      </Stack>
+      {creating ? (
+        <Disclosure variant="plain" className="im-connect" label={<>Connect Slack
+          <span className="im-caption">{slackHint}</span>
+        </>}>
+          {connection}
+        </Disclosure>
+      ) : connection}
       {installed && initial.enabled && dirty && <Flash variant="warning">Saving skips pending follow-ups. Reschedule them from their threads.</Flash>}
       {onStop && <Stack as="section" className="hub-editor-section" gap="condensed">
         <Heading as="h3" variant="small">Danger zone</Heading>

@@ -3,6 +3,7 @@ import { DataTable, Table, type Column, type UniqueRow } from '@primer/react/exp
 import { ChevronDownIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
 import { InlineMeta } from '@/components/InlineMeta';
+import { ResourceDescription } from '@/components/ResourceRow';
 import { Loading } from '@/components/Loading';
 import { useCompactTable } from '@/components/useCompactTable';
 import './resource-row.css';
@@ -38,7 +39,7 @@ export function ResourceTable<T extends UniqueRow & { description?: string }>({
               return text && <span key={header} title={text}>{text}</span>;
             })}
           </InlineMeta>
-        ) : row.description && <div className="resource-row-sub">{row.description}</div>}
+        ) : row.description && <ResourceDescription>{row.description}</ResourceDescription>}
       </div>
     </div>
   );

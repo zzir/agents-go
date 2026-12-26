@@ -89,6 +89,23 @@ function ensureWorker(): Worker | null {
   return worker;
 }
 
+// Standalone JSON uses the same highlighter without chat controls or truncation.
+export function useHighlightedJSON(text?: string): string {
+  const [result, setResult] = useState<{ text: string; html: string }>();
+  useEffect(() => {
+    if (!text) return;
+    const w = ensureWorker();
+    if (!w) return;
+    const id = ++seq;
+    inflight.set(id, raw => {
+      if (raw) setResult({ text, html: DOMPurify.sanitize(raw, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }) });
+    });
+    w.postMessage({ id, text, language: 'json' });
+    return () => { inflight.delete(id); };
+  }, [text]);
+  return result && result.text === text ? result.html : '';
+}
+
 function renderMarkdownAsync(text: string): Promise<string> {
   if (!text) return Promise.resolve('');
   const hit = lruGet(text);

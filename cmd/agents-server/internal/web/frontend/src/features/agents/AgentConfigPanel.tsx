@@ -705,7 +705,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           ? <span className="agent-setting-warning">Saving removes {countLabel(unavailableTools, 'unavailable item')}</span> : toolSummary}>
           <div className="agent-capabilities">
             <CheckboxRow label="Accept image input" checked={form.vision || false} onChange={v => set('vision', v)}
-              description="Requires a model that supports images and storage configured under Server settings → Image uploads." />
+              description="Requires a vision model and storage under Server settings → Image uploads." />
             <CheckboxRow label="Author workflows from a session" checked={form.workflow_authoring || false} onChange={v => set('workflow_authoring', v)}
               description="Let the agent read and edit workflows. Each save needs your approval." />
             <CheckboxRow label="Keep a checklist" checked={form.checklist || false} onChange={v => set('checklist', v)}
@@ -718,17 +718,17 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
 
           <AgentOptionSection title="Memory & sessions" summary={memorySummary || 'Off'}>
             <CheckboxRow label="Memory tools" checked={resetImplied || form.memory_tools || false} disabled={resetImplied} onChange={v => set('memory_tools', v)}
-              description={(resetImplied ? 'On in reset or hybrid mode. ' : '') + 'Read memory files on demand and keep session notes in Context. Only MEMORY.md and a file list are sent up front.'} />
+              description={(resetImplied ? 'Included with reset and hybrid. ' : '') + 'Load MEMORY.md and a file list first. Read other files on demand.'} />
             {(resetImplied || form.memory_tools) && (
               <div className="agent-dependent-options">
                 <CheckboxRow label="Model may propose agent memory" checked={form.memory_agent_write || false} onChange={v => set('memory_agent_write', v)}
-                  description="Editors approve each change. All sessions using this agent can read its files." />
+                  description="Editors approve changes. Ordinary sessions using this agent share its files." />
                 <CheckboxRow label="Model may propose personal memory" checked={form.memory_user_write || false} onChange={v => set('memory_user_write', v)}
-                  description="Each change needs the person’s approval. Their agents can read these files in personal conversations. Slack conversations never use personal memory." />
+                  description="Each user approves changes to their personal files. Slack has no access." />
               </div>
             )}
             <CheckboxRow label="Session tools" checked={!!form.session_tools} onChange={v => set('session_tools', v)}
-              description="List and read your other conversations. Start new conversations and send or stop work in those it starts. Slack agents can only access conversations from the same connection and channel or DM." />
+              description="Read your sessions and manage those the agent starts. Slack stays within one connection and channel or DM." />
             <CheckboxRow label="History tools" checked={historyImplied || !!form.history_tools} disabled={historyImplied}
               onChange={v => set('history_tools', v)} description={historyHint} />
           </AgentOptionSection>
@@ -783,7 +783,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                   );
                 })}
               </div>
-              <div className="FormControl-caption">MCP servers this agent can use — a disconnected one is still selectable, a disabled one is not.</div>
+              <div className="FormControl-caption">You can select disconnected servers. Disabled servers are unavailable.</div>
             </AgentOptionSection>
           )}
 
@@ -833,7 +833,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             {fc('Context window',
               <TextInput name="context_window" block type="number" min={0} step={1000} value={form.context_window} placeholder="0"
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('context_window', e.target.value)} />,
-              'Tokens this model accepts — the Context panel needs it to show how full the window is (0 = unknown, no provider reports it)')}
+              'Enter the model’s token limit to show usage in Context. Use 0 if unknown.')}
             <div className="form-row">
               <div>
                 {fc('Temperature', <TextInput name="temperature" type="number" step={0.1} min={0} max={2} value={temperature} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTemperature(e.target.value)} block />)}
@@ -868,10 +868,10 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                   <Select.Option value="hybrid">Hybrid — reset, carrying a short recap as well</Select.Option>
                 </Select>, 'Reset and hybrid turn on the memory and history tools for the agent')}
               {(form.compaction_enabled || failed?.key === 'compaction_threshold_tokens') &&
-                fc('Threshold (tokens)', <TextInput name="compaction_threshold_tokens" block type="number" min={0} value={form.compaction_threshold_tokens} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_threshold_tokens', e.target.value)} />, 'Token count that triggers a pass (0 = default 50000); sized from real usage, byte-estimated where unmeasured')}
+                fc('Threshold (tokens)', <TextInput name="compaction_threshold_tokens" block type="number" min={0} value={form.compaction_threshold_tokens} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_threshold_tokens', e.target.value)} />, 'Start compaction at this token count. Use 0 for 50,000.')}
               {((form.compaction_enabled && summaryMode) || failed?.key === 'compaction_window') &&
                 fc('Window size', <TextInput name="compaction_window" block type="number" min={0} value={form.compaction_window} placeholder="0" onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_window', e.target.value)} />, 'Recent items to keep intact (0 = default 10)')}
-              {form.compaction_enabled && form.compaction_mode !== 'reset' && fc('Summary model', <TextInput value={form.compaction_model || ''} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_model', e.target.value)} placeholder="e.g. gpt-4.1-mini" block />, form.compaction_mode === 'hybrid' ? "Model that writes the short recap a reset carries (empty = the agent's model)" : "Model that writes the history summaries (empty = the agent's model)")}
+              {form.compaction_enabled && form.compaction_mode !== 'reset' && fc('Summary model', <TextInput value={form.compaction_model || ''} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('compaction_model', e.target.value)} placeholder="e.g. gpt-4.1-mini" block />, 'Leave blank to use the agent’s model.')}
               {form.compaction_enabled && summaryMode && fc('Summary prompt', <Textarea value={form.compaction_prompt || ''} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set('compaction_prompt', e.target.value)} rows={8} placeholder="Custom summarization instructions (leave empty for default)" block className="textarea-grow" style={{ fontFamily: 'var(--fontStack-monospace)' }} />)}
             </div>
           </AgentOptionSection>
@@ -887,11 +887,11 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             {/* Older configs spell the default out ("return_to_model" or its
                 alias); it is the default now, so those read as the unset button. */}
             {seg('Tool not found behavior', missingToolMode, MISSING_TOOL_MODES, v => set('tool_not_found_behavior', v),
-              'What happens when the model calls a tool it does not have — a name it invented, or a handoff plan mode hides', { narrow: 'dropdown' })}
+              'Applies to unknown tools and handoffs hidden by plan mode.', { narrow: 'dropdown' })}
             {seg('Tool loop', form.tool_loop || '', TOOL_LOOP_MODES, v => set('tool_loop', v),
-              'When calls repeat the same result or keep failing to run: warn the model, then let it answer without tools', { narrow: 'dropdown' })}
+              'For repeated results or failures, warn the model, then let it answer without tools.', { narrow: 'dropdown' })}
             {seg('Reasoning item ID policy', form.reasoning_item_id_policy || '', REASONING_ID_POLICIES, v => set('reasoning_item_id_policy', v),
-              'Whether reasoning-item ids are kept when prior items are re-sent to the model on later turns', { narrow: 'dropdown' })}
+              'Choose whether to keep reasoning item IDs on later turns.', { narrow: 'dropdown' })}
             <CheckboxRow label="Reset tool choice after use" checked={form.tool_choice_reset !== false} onChange={v => set('tool_choice_reset', v)}
               description="Clears a pinned tool_choice once a tool has run (the loop guard); off keeps it across turns." />
           </AgentOptionSection>
@@ -927,7 +927,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
                   <Button size="small" onClick={() => set('fallback_models', [...fallbacks, { provider_id: '' }])}>Add fallback</Button>
                 </div>
               </Stack>
-              <FormControl.Caption>Tried in order when the endpoint fails. An entry no Providers endpoint matches cannot run and is dropped on save.</FormControl.Caption>
+              <FormControl.Caption>Fallbacks run in order. Saving removes entries without a matching provider.</FormControl.Caption>
             </FormControl>
           </AgentOptionSection>
 
@@ -943,7 +943,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
               <JsonField label="Output schema (JSON Schema)" value={form.output_schema || ''} onChange={v => set('output_schema', v)} placeholder='{"type":"object","properties":{...},"required":[...]}' caption="Structured output JSON Schema — leave empty for plain text" multiline rows={3} />
             </div>
             <div data-field="error_handlers">
-              <JsonField label="Error handlers (JSON)" value={form.error_handlers || ''} onChange={v => set('error_handlers', v)} placeholder='{"max_turns":{"final_output":"Ran out of turns — please narrow the request."},"invalid_final_output":{"final_output":{...}}}' caption="Per error kind (max_turns, model_refusal, invalid_final_output): a final output the run completes with instead of failing." multiline rows={3} />
+              <JsonField label="Error handlers (JSON)" value={form.error_handlers || ''} onChange={v => set('error_handlers', v)} placeholder='{"max_turns":{"final_output":"Ran out of turns — please narrow the request."},"invalid_final_output":{"final_output":{...}}}' caption="Set a final response for max_turns, model_refusal or invalid_final_output." multiline rows={3} />
             </div>
           </AgentOptionSection>
         </SettingsGroup>

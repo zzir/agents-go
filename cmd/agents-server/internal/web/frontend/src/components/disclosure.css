@@ -64,7 +64,7 @@
   color: var(--_headerFg);
   transition: transform var(--base-duration-200);
 }
-.disclosure.expanded .disclosure-chevron {
+.disclosure.expanded > .disclosure-header > .disclosure-chevron {
   transform: rotate(90deg);
 }
 
