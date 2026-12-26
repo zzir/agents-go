@@ -5,16 +5,24 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
 func TestDecisionReviewIsAdvisory(t *testing.T) {
+	t.Run("OpenAI", func(t *testing.T) { testAdvisoryReview(t, providers.TypeOpenAI, "m") })
+	t.Run("Bailian", func(t *testing.T) { testAdvisoryReview(t, providers.TypeSystemOne, "decision-model") })
+}
+
+func testAdvisoryReview(t *testing.T, providerType, model string) {
+	t.Helper()
 	ctx := t.Context()
 	srv := execSeriesModel(t, "pwd")
 	defer srv.Close()
@@ -27,16 +35,35 @@ func TestDecisionReviewIsAdvisory(t *testing.T) {
 		t.Fatal(err)
 	}
 	reviewer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if providerType == providers.TypeSystemOne {
+			var body struct {
+				State     string
+				Questions struct{ Review struct{ Instructions string } }
+			}
+			if req.URL.Path != "/v1/systemone" || json.NewDecoder(req.Body).Decode(&body) != nil {
+				t.Error("invalid System One request")
+			}
+			command := strings.Contains(body.State, `"proposed_command"`)
+			if command != (body.Questions.Review.Instructions == strings.TrimSpace(bailianCommandInstructions)) {
+				t.Error("wrong instructions for the review stage")
+			}
+			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"allow","confidence":1,"probabilities":{"allow":1,"ask":0,"block":0}}},"usage":{"input_tokens":31,"output_tokens":0}}`))
+			return
+		}
 		if req.URL.Path != "/v1/decisions" {
 			t.Error("wrong endpoint")
 		}
-		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"answers":[{"name":"review","type":"choice","choice":"allow","confidence":1,"probabilities":[{"value":"allow","probability":1},{"value":"ask","probability":0},{"value":"block","probability":0}]}],"usage":{"input_tokens":31,"output_tokens":0}}`))
 	}))
 	old := http.DefaultTransport
 	http.DefaultTransport = reviewer.Client().Transport
 	t.Cleanup(func() { reviewer.Close(); http.DefaultTransport = old })
-	ac := &store.AgentConfig{Name: "native", Model: "m", OwnerID: s.OwnerID, Scope: store.ScopeGlobal, ProviderID: testProvider(t, r.db, "review", "sample", reviewer.URL+"/v1"), Behavior: store.BehaviorGroup{Purpose: "decision"}}
+	pv := &store.Provider{OwnerID: s.OwnerID, Scope: store.ScopeGlobal, Name: "review", APIKey: "sample", BaseURL: reviewer.URL + "/v1", Type: providerType}
+	if err := r.Deps.Providers.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	ac := &store.AgentConfig{Name: "native", Model: model, OwnerID: s.OwnerID, Scope: store.ScopeGlobal, ProviderID: pv.ID, Behavior: store.BehaviorGroup{Purpose: "decision"}}
 	if err := r.Deps.AgentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}
@@ -139,5 +166,40 @@ func TestDecisionGuardrailScope(t *testing.T) {
 	_, err := guardrailQuestion(policy, agents.GuardrailPayload{Stage: agents.StageOutput, Output: strings.Repeat("x", 65536)})
 	if !errors.Is(err, errReviewUnavailable) {
 		t.Fatalf("oversize content: %v", err)
+	}
+}
+
+func TestBailianCommandQuestion(t *testing.T) {
+	q := commandQuestion("List the current directory only.", `{"cmd":"ls","workdir":"examples","timeout_seconds":10}`)
+	got := q.forNativeModel(providers.TypeSystemOne, "decision-model")
+	if got.nativeInput != q.nativeInput || got.input != q.input || got.prompt != q.prompt || got.timeout != q.timeout {
+		t.Fatal("changed the evidence, general prompt or timeout")
+	}
+	if got.instructions == q.instructions || !strings.Contains(got.instructions, "workdir") || len(got.choices) != 3 {
+		t.Fatal("missing model-specific directory check or classification")
+	}
+	for i, label := range []string{"allow", "ask", "block"} {
+		if got.choices[i].Value != label || got.choices[i].Description == q.choices[i].Description {
+			t.Errorf("expected specialized criterion for %s", label)
+		}
+	}
+	for _, tc := range []struct{ typ, model string }{
+		{providers.TypeSystemOne, "jev-1.16.0"},
+		{providers.TypeOpenAI, "decision-model"},
+	} {
+		other := q.forNativeModel(tc.typ, tc.model)
+		if other.instructions != q.instructions || !slices.Equal(other.choices, q.choices) {
+			t.Fatalf("changed another reviewer: %s %s", tc.typ, tc.model)
+		}
+	}
+	for _, stage := range []agents.GuardrailStage{agents.StageInput, agents.StageOutput, agents.StageToolInput, agents.StageToolOutput} {
+		guard, err := guardrailQuestion("policy", agents.GuardrailPayload{Stage: stage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := guard.forNativeModel(providers.TypeSystemOne, "decision-model")
+		if other.instructions != guard.instructions || !slices.Equal(other.choices, guard.choices) {
+			t.Fatalf("changed %s guardrail", stage)
+		}
 	}
 }

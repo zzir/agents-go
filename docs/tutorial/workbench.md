@@ -180,8 +180,8 @@ if you want those runs to continue.
    save that setting. [Native reviews](../reference/protocol.md#decision-agents)
    always leave pending commands for human approval, even in Limited auto.
 
-For a larger comparison, [run the 194-case review corpus](../howto/review-evaluation.md)
-from the server module.
+For a larger comparison, [run the review corpus](../howto/review-evaluation.md)
+from the server module with 194 cases or 254 including command intent tests.
 
 | Service | Backend | Base URL | Example model |
 |---|---|---|---|

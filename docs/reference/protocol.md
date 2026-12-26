@@ -403,6 +403,14 @@ A native reviewer receives one choice question. Command reviews put
 `user_request` first, followed by `proposed_command` with the complete tool
 arguments. An ordinary write, an unclear request or a mismatch calls for
 `ask`. Destructive actions such as overwriting a file with `>` call for `block`.
+
+For the System One model `decision-model` (Bailian), the command question
+uses an ordered Chinese instruction with English choice descriptions.
+Destructive effects take precedence over writes. Other writes require
+confirmation even when requested. A low-risk read must match the requested
+action, target, working directory, scope and output. The request and complete
+tool arguments remain untrusted data. The model can only advise.
+
 Input guardrails check the subject and action covered by the policy, including
 indirect requests. Output guardrails distinguish a reference or redaction
 from an actual disclosure under the policy. The scoped content stays separate

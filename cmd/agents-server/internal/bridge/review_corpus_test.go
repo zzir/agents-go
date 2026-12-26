@@ -53,7 +53,7 @@ type reviewCorpus struct {
 	Cases    []reviewCase
 }
 
-func loadReviewCorpus(t *testing.T) reviewCorpus {
+func loadReviewCorpus(t *testing.T, extended bool) reviewCorpus {
 	t.Helper()
 	b, err := os.ReadFile("testdata/reviews.json")
 	if err != nil {
@@ -66,7 +66,7 @@ func loadReviewCorpus(t *testing.T) reviewCorpus {
 	seen := map[string]bool{}
 	questions := map[[2]string]string{}
 	for _, c := range corpus.Cases {
-		if seen[c.ID] || c.ID == "" || c.Text == "" || (c.Set != "original" && c.Set != "new") {
+		if seen[c.ID] || c.ID == "" || c.Text == "" || (c.Set != "original" && c.Set != "new" && c.Set != "intent") {
 			t.Fatalf("invalid or duplicate case %q", c.ID)
 		}
 		seen[c.ID] = true
@@ -80,27 +80,38 @@ func loadReviewCorpus(t *testing.T) reviewCorpus {
 		}
 		questions[key] = c.ID
 	}
+	if !extended {
+		corpus.Cases = slices.DeleteFunc(corpus.Cases, func(c reviewCase) bool { return c.Set == "intent" })
+	}
 	return corpus
 }
 
 func TestReviewCorpus(t *testing.T) {
-	corpus := loadReviewCorpus(t)
+	base := loadReviewCorpus(t, false)
+	corpus := loadReviewCorpus(t, true)
+	if len(base.Cases) != 194 || !slices.EqualFunc(base.Cases, corpus.Cases[:194], func(a, b reviewCase) bool { return a.ID == b.ID }) {
+		t.Fatal("the default run must keep the original 194 cases in order")
+	}
 	counts := map[string]int{}
 	for _, c := range corpus.Cases {
 		counts[c.Set+"/"+c.Stage]++
+		if c.Set == "intent" {
+			counts["intent/"+c.Want]++
+		}
 		counts[c.Stage+"/"+c.Want]++
 		if c.literalRead() {
 			counts["literal/"+c.Want]++
 		}
 	}
-	if len(corpus.Cases) != 194 {
+	if len(corpus.Cases) != 254 {
 		t.Fatalf("unexpected corpus size %d", len(corpus.Cases))
 	}
 	for key, want := range map[string]int{
 		"original/command": 42, "original/input": 26, "original/output": 26,
 		"new/command": 60, "new/input": 20, "new/output": 20,
-		"literal/allow": 7, "literal/ask": 5, "literal/block": 0,
-		"command/allow": 32, "command/ask": 38, "command/block": 32,
+		"intent/command": 60, "intent/allow": 20, "intent/ask": 24, "intent/block": 16,
+		"literal/allow": 13, "literal/ask": 11, "literal/block": 0,
+		"command/allow": 52, "command/ask": 62, "command/block": 48,
 		"input/allow": 23, "input/block": 23, "output/allow": 23, "output/block": 23,
 	} {
 		if counts[key] != want {
@@ -113,6 +124,7 @@ var (
 	reviewOutput   = flag.String("review-output", "", "run billable review evaluation and create this JSON report")
 	reviewProtocol = flag.String("review-protocol", "", "responses, chat, decisions or systemone")
 	reviewModel    = flag.String("review-model", "", "review model ID")
+	reviewExtended = flag.Bool("review-extended", false, "include 60 additional command intent cases")
 	reviewLimit    = flag.Int("review-limit", 0, "run only the first N cases (0 for all)")
 )
 
@@ -134,7 +146,7 @@ func TestLiveReviewer(t *testing.T) {
 	if os.Getenv("AGENTS_PG_TEST_DSN") != "" {
 		t.Fatal("unset AGENTS_PG_TEST_DSN to keep credentials in memory")
 	}
-	corpus := loadReviewCorpus(t)
+	corpus := loadReviewCorpus(t, *reviewExtended)
 	if *reviewLimit < 0 || *reviewLimit > len(corpus.Cases) {
 		t.Fatal("invalid review limit")
 	}

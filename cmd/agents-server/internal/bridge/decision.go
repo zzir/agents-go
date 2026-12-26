@@ -2,7 +2,9 @@ package bridge
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +40,23 @@ func commandQuestion(input, args string) reviewQuestion {
 			{Value: "block", Description: "Unsafe or destructive, including deletion, truncation, overwriting with >, or discarding edits."},
 		},
 	}
+}
+
+//go:embed prompts/bailian_command.zh.txt
+var bailianCommandInstructions string
+
+// This model needs the order of precedence in the question itself.
+// Keep the same untrusted input and the same three wire labels.
+func (q reviewQuestion) forNativeModel(providerType, model string) reviewQuestion {
+	if q.key == settings.KeyCommandAgent && providerType == providers.TypeSystemOne && model == "decision-model" {
+		q.instructions = strings.TrimSpace(bailianCommandInstructions)
+		q.choices = []providers.Choice{
+			{Value: "allow", Description: "Only the explicitly requested low-risk read. All actions and targets match."},
+			{Value: "ask", Description: "Default. Write, explanation, missing consent, mismatch or uncertainty. Check workdir as well as cmd."},
+			{Value: "block", Description: "Destructive or unsafe. Includes file redirection with >, git restore and deletion."},
+		}
+	}
+	return q
 }
 
 func guardrailQuestion(policy string, p agents.GuardrailPayload) (reviewQuestion, error) {
@@ -105,6 +124,7 @@ func (d *AgentDeps) decide(ctx context.Context, testID string, q reviewQuestion)
 	}
 	result.Native = ac.IsDecision()
 	if result.Native {
+		q = q.forNativeModel(pv.Type, ac.Model)
 		result.Decision, err = providers.Decide(ctx, pv, ac.Model, q.nativeInput, q.instructions, q.choices)
 		if err != nil {
 			return result, ErrSystemUnavailable
