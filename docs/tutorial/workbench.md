@@ -160,6 +160,9 @@ memory or fallbacks.
 | Command reviewer | Choose a shared model. In the agent editor, select **Ask before changes** and **Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
 | Memory curator | Choose a shared model and [review a session note proposal](../howto/workbench-memory.md#review-session-notes). |
 
+[Evaluate titles, summaries and session notes](../howto/generation-evaluation.md)
+with synthetic conversations before choosing a shared model.
+
 Only title generation starts enabled. Select **Off** to disable a task.
 Remove active model guardrails from agents before disabling their reviewer
 if you want those runs to continue.

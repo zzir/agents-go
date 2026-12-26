@@ -1384,9 +1384,9 @@ available. Reviewers still need the actual evidence.
 
 In a 50-title comparison, seven DeepSeek Flash responses spent all 384
 tokens on reasoning. With 1,024 tokens all 50 completed. Disabling reasoning
-also avoided truncation but produced more overlong titles. Use the summary
-budget for titles and accept a higher worst-case cost. Review budgets and
-approval rules stay unchanged.
+also avoided truncation but produced more overlong titles. A long summary also ran
+out of room at 1,024 tokens. Allow 2,048 for summaries and notes and accept
+the higher worst-case cost. Review budgets and approval rules stay unchanged.
 
 ### 5.163 Reuse primary models for system tasks
 

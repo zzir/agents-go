@@ -153,8 +153,7 @@ func TestLiveReviewer(t *testing.T) {
 	if *reviewLimit > 0 {
 		corpus.Cases = corpus.Cases[:*reviewLimit]
 	}
-	p := store.Provider{Name: "evaluation", Scope: store.ScopeGlobal, OwnerID: store.LocalUserID, BaseURL: os.Getenv("AGENTS_REVIEW_BASE_URL"), APIKey: os.Getenv("AGENTS_REVIEW_API_KEY")}
-	a := store.AgentConfig{Name: "evaluation", Scope: p.Scope, OwnerID: p.OwnerID, Model: *reviewModel}
+	p, a := evaluationProvider(t, *reviewModel)
 	switch *reviewProtocol {
 	case "responses":
 		p.Type = providers.TypeOpenAI
@@ -171,13 +170,6 @@ func TestLiveReviewer(t *testing.T) {
 		}
 	default:
 		t.Fatal("choose an explicit -review-protocol")
-	}
-	if p.APIKey == "" || p.BaseURL == "" || a.Model == "" {
-		t.Fatal("set AGENTS_REVIEW_API_KEY, AGENTS_REVIEW_BASE_URL and -review-model")
-	}
-	u, err := url.Parse(p.BaseURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		t.Fatal("set AGENTS_REVIEW_BASE_URL to an HTTPS API root without credentials, query or fragment")
 	}
 	f, err := os.OpenFile(*reviewOutput, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -331,4 +323,18 @@ func TestReviewScoreNearestRank(t *testing.T) {
 	if got := scoreReviews(rows).p95; got != 19 {
 		t.Fatalf("p95 = %d, want 19", got)
 	}
+}
+
+func evaluationProvider(t *testing.T, model string) (store.Provider, store.AgentConfig) {
+	t.Helper()
+	p := store.Provider{Name: "evaluation", Scope: store.ScopeGlobal, OwnerID: store.LocalUserID, BaseURL: os.Getenv("AGENTS_REVIEW_BASE_URL"), APIKey: os.Getenv("AGENTS_REVIEW_API_KEY")}
+	a := store.AgentConfig{Name: "evaluation", Scope: p.Scope, OwnerID: p.OwnerID, Model: model}
+	if p.APIKey == "" || p.BaseURL == "" || a.Model == "" {
+		t.Fatal("set AGENTS_REVIEW_API_KEY, AGENTS_REVIEW_BASE_URL and a model")
+	}
+	u, err := url.Parse(p.BaseURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		t.Fatal("set AGENTS_REVIEW_BASE_URL to an HTTPS API root without credentials, query or fragment")
+	}
+	return p, a
 }

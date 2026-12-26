@@ -378,8 +378,8 @@ provider are used. Title and summary also allow `current` for the session's
 agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
 
-The output budget includes reasoning. Titles and summaries allow 1,024
-tokens, session notes 2,048 and general model reviews 384. ChatGPT login
+The output budget includes reasoning. Titles allow 1,024 tokens,
+summaries and session notes 2,048 and general model reviews 384. ChatGPT login
 omits the limit. Truncation uses the masked first line for a title, leaves
 saved summaries and notes untouched, stops a guarded run and leaves a
 command pending. There is no automatic second generation attempt.

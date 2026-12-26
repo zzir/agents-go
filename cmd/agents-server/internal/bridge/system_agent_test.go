@@ -60,6 +60,8 @@ func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 	r, s, a := systemFixture(t, func(call int, body []byte) []any {
 		if call == 1 {
 			checkSystemBudget(t, body, 1024)
+		} else {
+			checkSystemBudget(t, body, 2048)
 		}
 		if strings.Contains(string(body), "private instructions") || strings.Contains(string(body), `"tools":[{`) || !strings.Contains(string(body), "outline") {
 			t.Error("unexpected context")
@@ -215,6 +217,15 @@ func TestSystemAgentRechecksProvider(t *testing.T) {
 	r, s, a := systemFixture(t, func(_ int, _ []byte) []any { t.Error("unexpected request"); return nil })
 	addSessionText(t, r, s.ID, "synthetic")
 	if err := r.Deps.Settings.Set(ctx, settings.KeySummaryAgent, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.db.ExecContext(ctx, "UPDATE users SET disabled_at=CURRENT_TIMESTAMP WHERE id=?", a.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.SessionSummary(ctx, s.ID, s.OwnerID, true); !errors.Is(err, ErrSystemUnavailable) {
+		t.Fatalf("disabled owner: %v", err)
+	}
+	if _, err := r.db.ExecContext(ctx, "UPDATE users SET disabled_at=NULL WHERE id=?", a.OwnerID); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []string{"UPDATE providers SET scope='private' WHERE id=?", "DELETE FROM providers WHERE id=?"} {
