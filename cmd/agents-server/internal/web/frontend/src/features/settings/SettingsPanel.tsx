@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import type { AttachmentConfig } from '@/lib/attachments';
 import { SECRET_MASK } from '@/lib/binding';
 import { useApi } from '@/lib/hooks';
+import { isIMTab, readHash } from '@/lib/route';
 import { toast } from '@/lib/toast';
 import { UNSEALED_TEXT, useServerInfo } from '@/features/settings/serverInfo';
 import './settings.css';
@@ -41,6 +42,7 @@ const GROUP_TITLES: Record<string, string> = {
   prompt: 'Shared instructions',
   tracing: 'Privacy and tracing',
   limits: 'Run limits',
+  im: 'IM',
 };
 
 // The summary and a member's policy list both describe saved values. Keep an
@@ -71,6 +73,13 @@ function groupSummary(group: string, values: Record<string, string>): ReactNode 
         {values.log_sensitive_data === 'On' && <span><Label variant="attention">Sensitive debug logs on</Label></span>}
       </InlineMeta>;
     }
+    case 'im': {
+      const limit = values.im_relay_limit;
+      return [
+        values.im_pause_proactive === 'On' ? <Label key="pause" variant="attention">Paused</Label> : 'Active',
+        limit === '0' ? 'Relays off' : limit + (limit === '1' ? ' relay' : ' relays'),
+      ];
+    }
     case 'limits': {
       const timeout = Number(values.approval_ttl_minutes);
       const idle = Number(values.sandbox_idle_minutes);
@@ -91,6 +100,7 @@ const ZERO_LABELS: Record<string, string> = {
   approval_ttl_minutes: 'No timeout',
   task_session_retention_days: 'Kept indefinitely',
   sandbox_idle_minutes: 'Off',
+  im_relay_limit: 'Relays off',
 };
 
 function PolicyList({ defs, values }: { defs: SettingDef[]; values: Record<string, string> }) {
@@ -109,7 +119,11 @@ function PolicyList({ defs, values }: { defs: SettingDef[]; values: Record<strin
   );
 }
 
-export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = {}) {
+export function SettingsPanel() {
+  const [openIM] = useState(() => {
+    const { hub, settings } = readHash();
+    return isIMTab(hub) && settings === 'general';
+  });
   const readOnly = useReadOnly();
   const confirm = useConfirm();
   const { data: defs, error: defsError, reload: retryDefs } = useApi<SettingDef[]>(() => api.settings.defs() as Promise<SettingDef[]>, [], 'settings:defs');
@@ -131,9 +145,9 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
       })) return;
     }
     if (key === 'im_pause_proactive' && value === 'true' && !await confirm({
-      title: 'Pause scheduled Slack messages site-wide?',
-      content: 'This requests a stop for active scheduled runs and their tasks, closes pending approvals and skips future runs. Unsent messages will not resume automatically. An in-flight post may still reach Slack. Members can still ask questions in Slack.',
-      confirmButtonContent: 'Pause messages', confirmButtonType: 'danger',
+      title: 'Pause automatic replies and schedules for all Slack bots?',
+      content: 'This stops automatic replies, including thread follow-ups, and skips schedules. Affected runs and tasks are asked to stop. Pending approvals close and unsent messages are dropped. In-flight posts may arrive. Mentions and DMs still work.',
+      confirmButtonContent: 'Pause', confirmButtonType: 'danger',
     })) return;
     setSaving(prev => ({ ...prev, [key]: true }));
     try {
@@ -165,29 +179,17 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
 
   const errors = <>
     {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
-    {settingsError && <LoadError what={imOnly ? 'IM settings' : 'server settings'} error={settingsError} onRetry={reload} />}
+    {settingsError && <LoadError what="server settings" error={settingsError} onRetry={reload} />}
   </>;
   const rows = (definitions: SettingDef[]) => definitions.map(def => (
     <SettingRow key={def.key} def={def} value={getValue(def.key)}
       saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
   ));
-  if (imOnly) {
-    const im = (defs || []).filter(d => d.group === 'im' && (d.key === 'im_pause_proactive') === (imOnly === 'scheduled'));
-    return (
-      <Stack gap="spacious">
-        {errors}
-        <fieldset disabled={readOnly || !settings || !!settingsError} className="readonly-form im-settings-form">
-          <div className="form-group"><Stack gap="spacious">{rows(im)}</Stack></div>
-        </fieldset>
-      </Stack>
-    );
-  }
 
   // Preserve registry order and newly registered fields, bringing debug
   // logging together with the separate trace capture policy.
   const groups = new Map<string, SettingDef[]>();
   for (const def of defs || []) {
-    if (def.group === 'im') continue;
     const name = def.group === 'logging' ? 'tracing' : def.group;
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name)!.push(def);
@@ -211,7 +213,8 @@ export function SettingsPanel({ imOnly }: { imOnly?: 'agents' | 'scheduled' } = 
           }
           const values = Object.fromEntries(fields.map(d => [d.key, effectiveValue(d, getValue(d.key))]));
           return (
-            <SettingsGroup key={name} title={GROUP_TITLES[name] || name} summary={groupSummary(name, values)}>
+            <SettingsGroup key={name} title={GROUP_TITLES[name] || name} summary={groupSummary(name, values)}
+              defaultOpen={name === 'im' && openIM}>
               {readOnly ? <PolicyList defs={fields} values={values} /> : (
                 <fieldset className="readonly-form server-fields" disabled={!!settingsError}>{rows(fields)}</fieldset>
               )}

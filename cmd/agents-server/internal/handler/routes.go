@@ -77,16 +77,28 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 	// Route-level authz — authz.go, decisions §5.29.
 	admin := wrap(requireAdmin)
 	{
+		definitions := api.Group("/im/definitions")
+		definitions.GET("", wrap(h.IM.ListDefinitions))
+		definitions.POST("", wrap(h.IM.CreateDefinition))
+		definitions.GET("/:id", wrap(h.IM.GetDefinition))
+		definitions.PUT("/:id", wrap(h.IM.UpdateDefinition))
+		definitions.PATCH("/:id/scope", wrap(h.IM.SetDefinitionScope))
+		definitions.DELETE("/:id", wrap(h.IM.DeleteDefinition))
+	}
+	{
 		accounts := api.Group("/im/accounts", admin)
 		accounts.GET("", wrap(h.IM.List))
 		accounts.POST("", wrap(h.IM.Create))
 		accounts.GET("/:id", wrap(h.IM.Get))
 		accounts.PUT("/:id", wrap(h.IM.Update))
 		accounts.DELETE("/:id", wrap(h.IM.Delete))
+		accounts.POST("/:id/apply-definition", wrap(h.IM.ApplyDefinition))
 		accounts.POST("/:id/disable", wrap(h.IM.Disable))
 		accounts.GET("/:id/manifest", wrap(h.IM.Manifest))
 		accounts.GET("/:id/deliveries", wrap(h.IM.Deliveries))
 		accounts.POST("/:id/deliveries/:message_id", wrap(h.IM.Resolve))
+		api.GET("/im/memory-proposals", admin, wrap(h.IM.MemoryProposals))
+		api.POST("/im/memory-proposals/:id/decision", admin, wrap(h.IM.DecideMemoryProposal))
 		api.POST("/im/manifest", admin, wrap(h.IM.Preview))
 		api.GET("/im/emoji", admin, wrap(h.IM.Emoji))
 		api.GET("/im/sessions/:id", h.Authz.sessionGate(), wrap(h.IM.History))

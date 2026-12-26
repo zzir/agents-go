@@ -25,7 +25,8 @@ vi.mock('@/lib/form', () => ({
   seg: () => null,
 }));
 vi.mock('@/components/FormActions', () => ({
-  FormActions: ({ onSave, onCancel }: { onSave: () => void; onCancel?: () => void }) => <div><button type="button" onClick={onSave}>Save</button>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}</div>,
+  FormActions: ({ onSave, onCancel, saveDisabled }: { onSave: () => void; onCancel?: () => void; saveDisabled?: boolean }) =>
+    <div><button type="button" onClick={onSave} disabled={saveDisabled}>Save</button>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}</div>,
 }));
 vi.mock('@/components/SecretInput', () => ({ SecretInput: (p: Record<string, unknown>) => <input {...(p as object)} /> }));
 vi.mock('@/components/TokenListInput', () => ({ TokenListInput: () => null }));
@@ -127,6 +128,74 @@ describe('plan-mode allowance of an MCP server', () => {
     host.remove();
   });
 
+  it('selects OAuth for the hosted Slack endpoint and leaves other endpoints unchanged', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    try {
+      await act(async () => root.render(<McpForm onSave={onSave} />));
+      const endpoint = host.querySelector<HTMLInputElement>('input[placeholder="http://localhost:3000/mcp"]')!;
+      const auth = host.querySelector('select')!;
+      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      const change = (url: string) => act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(endpoint, url);
+        endpoint.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      change('https://mcp.slack.com/other');
+      expect(save.disabled).toBe(true);
+      change('https://mcp.slack.com/mcp');
+      expect(auth.value).toBe('oauth');
+      expect([...auth.options].map(o => o.value)).toEqual(['header', 'oauth']);
+      expect(host.textContent).toContain('Enter the client ID and secret');
+      act(() => save.click());
+      expect(onSave.mock.lastCall![0].config).toMatchObject({ auth_mode: 'oauth', enabled_tools: [] });
+      change('https://example.com/mcp');
+      expect(auth.value).toBe('');
+      act(() => {
+        auth.value = 'header';
+        auth.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      change('https://mcp.slack.com/mcp');
+      expect(auth.value).toBe('header');
+      act(() => save.click());
+      expect(onSave).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('requires an authorization header for manual Slack authentication', () => {
+    const form = flatten({ config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'header' } });
+    expect(() => pack({ ...form, headers: '{"Other":"test"}' })).toThrow('Authorization');
+    expect(pack({ ...form, headers: '{"authorization":"********"}' }).config).toMatchObject({
+      auth_mode: 'header', headers: { authorization: '********' },
+    });
+  });
+
+  it('prevents repointing a shared server at Slack, including nonstandard paths', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const server = { id: 'shared', name: 'Shared', enabled: true, status: 'disconnected' as const, scope: 'global',
+      config: { endpoint: 'https://example.com/mcp' } };
+    try {
+      await act(async () => root.render(<McpForm initial={server} onSave={onSave} />));
+      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      expect(save.disabled).toBe(false);
+      const endpoint = host.querySelector<HTMLInputElement>('input[placeholder="http://localhost:3000/mcp"]')!;
+      for (const url of ['https://mcp.slack.com/mcp', 'https://MCP.Slack.com.:443/other']) {
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(endpoint, url);
+          endpoint.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(save.disabled).toBe(true);
+        expect(host.textContent).toContain('Slack MCP requires a private server');
+      }
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it('explains Slack defaults and distinguishes an empty catalog from disabled tools', async () => {
     const host = document.createElement('div');
     const root = createRoot(host);
@@ -137,6 +206,8 @@ describe('plan-mode allowance of an MCP server', () => {
       toolsOf.value = [];
       await act(async () => root.render(<McpForm initial={server} onSave={onSave} />));
       const defaults = 'im:history search:read.im search:read.mpim search:read.private search:read.public';
+      expect(host.textContent).toContain('Slack MCP is private');
+      expect(host.textContent).toContain('IM bots cannot use this connection');
       expect(host.textContent).toContain(defaults);
       expect(host.textContent).toContain('public and private channels');
       expect(host.textContent).toContain('group DMs');

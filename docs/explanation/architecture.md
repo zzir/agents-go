@@ -222,11 +222,40 @@ cmd/agents-server/
 
 ### Slack in the workbench
 
+Personal Slack MCP follows the ordinary workbench tool path. The bridge
+excludes private servers and the Slack MCP host from every IM run.
+
+The [IM → Agents](../howto/workbench-im-slack.md#create-and-share-an-im-agent)
+page combines behavior and Slack settings. The API keeps them separate.
+`handler/im_definition.go` uses the same private and global access checks
+as workflows. `store/im_connection.go` copies a reviewed revision into a
+disabled connection. It keeps the agent ID, so each run checks the current
+agent and owner. Only the connection has Slack credentials, access lists
+and tool grants. Each thread has a session. The bridge limits IM memory
+to that session and the channel or DM on the same connection.
+
 `internal/im` runs an outbound Socket Mode connection and an ordered drain
-per installation. `im/slack` owns the wire format. The SQL store keeps
-installation versions, thread bindings, inbox receipts, runs and physical
-posts. The bridge reserves the same hub slot as workbench input and builds
-the restricted agent from session provenance. An outcome wakes the drain.
+per bot installation. `im/slack` parses events. DMs and mentions enter the
+direct request path. For ordinary channel text, `im/participation.go`
+checks the sender, channel and thread before a bounded, tool-free decision
+in `bridge/im_participation.go`. Classification, replies and scheduled
+follow-ups use `im/history.go` to filter the Slack messages used as context.
+Narrowing an audience separates affected conversations and chat memory
+from future turns. Positive decisions rejoin the ordered
+drain. The SQL store keeps definition and connection versions,
+thread bindings, inbox receipts, runs and physical posts. The bridge
+reserves the same hub slot as workbench input and builds the restricted
+agent from session provenance. An outcome wakes the drain.
+
+For automatic replies in active channels, `bridge/im_memory.go` replaces
+the built-in memory mutations with proposals. `store/im_memory_proposal.go`
+checks delivery receipts before exposing a review and consumes the
+decision atomically with any write. This queue is independent of paused
+runs and never reserves the hub slot. With private review enabled,
+`store/im_memory_card.go` queues one DM after confirmed delivery.
+`im/approval.go` checks the reviewer and source with Slack. The workbench
+and Slack share one transactional decision and the same card update queue.
+
 Recovery reconciles approvals and uncertain deliveries before reopening
 connections. The trigger scheduler shares its clock and catch-up rules
 with IM. Each firing has its own execution record. A first receipt publishes

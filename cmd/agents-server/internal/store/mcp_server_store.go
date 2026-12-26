@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -19,8 +21,38 @@ func NewMcpServerStore(db *bun.DB) *McpServerStore {
 	return &McpServerStore{NewCrudStore[McpServerConfig](db, "mcp server config").withSecrets(sealMcpServer, openMcpServer)}
 }
 
+// IsSlackEndpoint identifies Slack's hosted MCP server independently of its configured name.
+func IsSlackEndpoint(endpoint string) bool {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	return err == nil && strings.EqualFold(strings.TrimRight(u.Hostname(), "."), "mcp.slack.com")
+}
+
+// ErrSlackMCPPrivate protects user-authorized Slack access from sharing.
+var ErrSlackMCPPrivate = errors.New("the hosted Slack MCP server must be private")
+
+// CheckScope validates publishing against the endpoint even before authorization.
+func (m *McpServerConfig) CheckScope() error {
+	if m.Scope != ScopeGlobal {
+		return nil
+	}
+	// Row locks can return sealed headers. Only the public endpoint is needed.
+	var cfg struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if err := DecodeConfig(m.Config, &cfg); err != nil {
+		return err
+	}
+	if IsSlackEndpoint(cfg.Endpoint) {
+		return ErrSlackMCPPrivate
+	}
+	return nil
+}
+
 // Create inserts the server config, its credentials sealed.
 func (s *McpServerStore) Create(ctx context.Context, m *McpServerConfig) error {
+	if err := m.CheckScope(); err != nil {
+		return err
+	}
 	return s.create(ctx, m)
 }
 
@@ -56,7 +88,7 @@ func (s *McpServerStore) SetOwner(ctx context.Context, id, ownerID string) error
 }
 
 // ErrSlackOAuthMove prevents a private user grant from changing hands.
-var ErrSlackOAuthMove = errors.New("clear Slack OAuth authorization before publishing or transferring this MCP server")
+var ErrSlackOAuthMove = errors.New("clear Slack OAuth authorization before transferring this MCP server")
 
 func (s *McpServerStore) move(ctx context.Context, id string, change func(*McpServerConfig) error) error {
 	var next McpServerConfig
@@ -65,7 +97,10 @@ func (s *McpServerStore) move(ctx context.Context, id string, change func(*McpSe
 		if err := change(&next); err != nil {
 			return err
 		}
-		if prev.OAuthToken != "" && (prev.OwnerID != next.OwnerID || next.Scope == ScopeGlobal) {
+		if err := next.CheckScope(); err != nil {
+			return err
+		}
+		if prev.OAuthToken != "" && prev.OwnerID != next.OwnerID {
 			var hc HTTPMcpConfig
 			if err := DecodeConfig(prev.Config, &hc); err != nil {
 				return err
@@ -84,10 +119,12 @@ func (s *McpServerStore) move(ctx context.Context, id string, change func(*McpSe
 func (s *McpServerStore) Update(ctx context.Context, id string, m *McpServerConfig, prepare func(prev *McpServerConfig) error) error {
 	return s.updateInTx(ctx, id, m, func(prev *McpServerConfig) error {
 		m.OAuthToken = prev.OAuthToken
-		if prepare == nil {
-			return nil
+		if prepare != nil {
+			if err := prepare(prev); err != nil {
+				return err
+			}
 		}
-		return prepare(prev)
+		return m.CheckScope()
 	})
 }
 

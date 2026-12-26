@@ -1,4 +1,3 @@
-// Package imlimits defines shared limits for Slack image attachments.
 package imlimits
 
 // The count and byte limits apply to one Slack message, before and after image normalization.

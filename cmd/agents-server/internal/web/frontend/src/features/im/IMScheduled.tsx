@@ -1,7 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
-import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, GearIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ListToolbar } from '@/components/ListToolbar';
@@ -9,7 +9,6 @@ import { useCompactTable } from '@/components/useCompactTable';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { ListPagination } from '@/components/ListPagination';
-import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { useServerInfo } from '@/features/settings/serverInfo';
 import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, PAGE_SIZE, useApi } from '@/lib/hooks';
@@ -102,8 +101,6 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
         <IMRecordHeader parent="Back to schedules" onBack={onBack} title="Run history"
           description={<InlineMeta mode="stack">
             <span><bdi>{account.name}</bdi> / <bdi>{schedule.name}</bdi></span>
-            {schedule.digest && schedule.covered_until && <span>Digest covered through <time dateTime={schedule.covered_until}>
-              {formatTime(schedule.covered_until, 'long')} local</time></span>}
             {schedule.run_at
               ? <span>One-time follow-up in <bdi>{destination(schedule, true)}</bdi></span>
               : 'Unpublished conversations expire seven days after resolution.'}
@@ -116,8 +113,8 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
         {loading && !data && <Loading kind="inline" />}
         {!error && !loading && !visible.length && (
           <HubEmpty icon={ClockIcon} title={filter ? 'No matching runs' : before ? 'No older runs' : 'No runs yet'}>
-            {filter ? 'Choose a different status to see other runs on this page.' : before ? 'Return to the newest runs.'
-              : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at) + ' local.' : 'Manual and scheduled runs will appear here.'}
+            {filter ? 'Try another status on this page.' : before ? 'Return to newer runs.'
+              : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at) + ' local.' : 'Manual and scheduled runs appear here.'}
           </HubEmpty>
         )}
         {!!visible.length && <div ref={container} className="Box">
@@ -208,7 +205,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
     if (!pending && !await confirm({
       className: 'mobile-actions',
       title: 'Run this schedule now?',
-      content: account.name + ' may post a new Slack message to ' + destination(t) + '.' + (t.allow_relay ? ' Scheduled relays are allowed.' : ''),
+      content: account.name + ' may post to ' + destination(t) + ' now.' + (t.allow_relay ? ' Relays are enabled.' : ''),
       confirmButtonContent: 'Run now',
     })) return;
     const request = pending || { id: requestId(), version: t.version! };
@@ -225,19 +222,19 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
       const uncertain = !status || status >= 500;
       update(id, {
         pending: uncertain ? request : undefined,
-        error: (e as Error).message + (uncertain ? ' Check run history or retry the same request.' : ''),
+        error: (e as Error).message + (uncertain ? ' Check history or retry this request.' : ''),
       });
     }
   };
   const remove = async ({ id, schedule: t }: ScheduleRow) => {
     if (!await confirm(t.run_at ? {
       className: 'mobile-actions',
-      title: 'Cancel this follow-up?', content: 'The agent will skip this check. Its history will stay in Scheduled.',
+      title: 'Cancel this follow-up?', content: 'Its history stays in Scheduled.',
       confirmButtonContent: 'Cancel follow-up', confirmButtonType: 'danger', cancelButtonContent: 'Keep follow-up',
     } : {
       className: 'mobile-actions',
       title: 'Delete this schedule?',
-      content: 'Resolve active runs and deliveries first. Its run history will no longer be available here. Existing conversations and Slack messages remain.',
+      content: 'Resolve active runs and deliveries first. Run history disappears from this view. Conversations and Slack messages stay.',
       confirmButtonContent: 'Delete', confirmButtonType: 'danger',
     })) return;
     update(id, { ...operations[id], busy: true });
@@ -262,8 +259,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
           <div className="im-title">
             <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} title="View run history">{t.name}</Link>
             {t.run_at && <IMStatusLabel status="once" />}
-            {t.digest && <IMStatusLabel status="digest" />}
-            {account.status !== 'connected' && <IMStatusLabel status={account.status}>Agent {account.status}</IMStatusLabel>}
+            {account.status !== 'connected' && <IMStatusLabel status={account.status}>Connection {account.status}</IMStatusLabel>}
           </div>
           <InlineMeta className="im-caption">
             <bdi>{account.name}</bdi>
@@ -271,8 +267,8 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
           </InlineMeta>
           {skipped && t.last_run_reason === 'configuration changed' && <div className="im-caption">
             Connection settings changed. {t.session_id
-              ? <span>Schedule a new follow-up from the <Link as="button" type="button" onClick={() => openSession(t.session_id!)}>original thread</Link>.</span>
-              : 'The original thread is unavailable.'}
+              ? <span>Reschedule from the <Link as="button" type="button" onClick={() => openSession(t.session_id!)}>original thread</Link>.</span>
+              : 'Original thread unavailable.'}
           </div>}
           {skipped && (t.last_run_reason === 'deadline expired' || t.last_run_reason === 'deadline passed') &&
             <div className="im-caption">The agent could not start within 15 minutes.</div>}
@@ -370,21 +366,19 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
   const history = detail && 'id' in detail ? detail : undefined;
   const selected = history && data?.find(t => t.id === history.id);
   const owner = selected && accounts.find(a => a.id === selected.account_id);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsId = useId();
   const ready = accounts.filter(a => a.verified);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [agentId, setAgentId] = useState('');
+  const [connectionId, setConnectionId] = useState('');
   const byId = new Map(accounts.map(a => [a.id, a]));
-  const agent = byId.has(agentId) ? agentId : '';
+  const connection = byId.has(connectionId) ? connectionId : '';
   const query = search.trim().toLowerCase();
   // Preserve the server's stable order within each group.
   const order = { enabled: 0, disabled: 1, history: 2 };
   const schedules = (data || []).filter(t => t.account_id && byId.has(t.account_id))
     .sort((a, b) => order[state(a)] - order[state(b)]);
   const visible = schedules.filter(t =>
-    (!agent || agent === t.account_id) && (!status || status === state(t)) &&
+    (!connection || connection === t.account_id) && (!status || status === state(t)) &&
     (!query || [t.name, byId.get(t.account_id)?.name, destination(t), t.schedule, t.run_at ? 'Once follow-up' : scheduleSummary(t.schedule || '')]
       .some(value => value?.toLowerCase().includes(query))))
     .map(schedule => ({ id: schedule.id!, schedule, account: byId.get(schedule.account_id)! }));
@@ -403,19 +397,13 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
           <PageHeader.Title as="h2"><span id="im-schedules-title">Scheduled messages</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Actions>
-          <IconButton size="small" variant="invisible" icon={GearIcon} aria-label="Site-wide pause settings"
-            aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)} />
           <IconButton size="small" variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
             onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
         </PageHeader.Actions>
-        <PageHeader.Description>
-          <span>
-            Select a schedule to view run history.{' '}
-            {server?.timezone && <span className="im-zone">The default time zone is {server.timezone}.</span>}
-          </span>
-        </PageHeader.Description>
+        {server?.timezone && <PageHeader.Description>
+          <span className="im-zone">Default time zone · {server.timezone}</span>
+        </PageHeader.Description>}
       </PageHeader>
-      <div id={settingsId} hidden={!settingsOpen}><SettingsPanel imOnly="scheduled" /></div>
       {!editing && !selected && approvals}
       {error && <LoadError what="schedules" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
@@ -427,8 +415,8 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
             <Select.Option value="disabled">Disabled</Select.Option>
             <Select.Option value="history">Follow-up history</Select.Option>
           </Select>
-          <Select size="small" block aria-label="Filter schedules by agent" value={agent} onChange={e => setAgentId(e.target.value)}>
-            <Select.Option value="">All agents</Select.Option>
+          <Select size="small" block aria-label="Filter schedules by connection" value={connection} onChange={e => setConnectionId(e.target.value)}>
+            <Select.Option value="">All connections</Select.Option>
             {accounts.map(a => <Select.Option key={a.id} value={a.id!}>{a.name}</Select.Option>)}
           </Select>
         </div>
@@ -440,12 +428,12 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
         <ScheduleRows rows={visible} openSession={openSession} edit={editing => setDetail({ editing })}
           showHistory={id => setDetail(current => current ?? { id, cursors: [] })} />
         {!visible.length && !error && <HubEmpty icon={SearchIcon} title="No matching schedules" actions={
-          <Button size="small" onClick={() => { setSearch(''); setStatus(''); setAgentId(''); }}>Clear filters</Button>
-        }>Try a different search, status or agent.</HubEmpty>}
+          <Button size="small" onClick={() => { setSearch(''); setStatus(''); setConnectionId(''); }}>Clear filters</Button>
+        }>Try another search or filter.</HubEmpty>}
       </>}
       {data && !error && !schedules.length && (
         <HubEmpty icon={ClockIcon} title="No scheduled messages yet">
-          {ready.length ? 'Create a recurring schedule here or schedule a follow-up from a Slack conversation.' : 'Verify your first Slack connection on the Agents tab to schedule messages.'}
+          {ready.length ? 'Create a schedule or add a follow-up from a Slack thread.' : 'Verify a Slack app in Agents first.'}
         </HubEmpty>
       )}
     </HubPages>

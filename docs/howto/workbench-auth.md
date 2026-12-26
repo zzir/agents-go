@@ -160,6 +160,12 @@ include other members' rows. Team controls are under **Administration**. See
 [invariant 61](../explanation/workbench-invariants.md#forms-and-navigation) and
 [the tutorial](../tutorial/workbench.md#the-rest-of-the-hub).
 
+Under **IM → Agents**, members can
+[create private IM agents and duplicate global ones](workbench-im-slack.md#create-and-share-an-im-agent).
+Admins can publish an agent's behavior and manage their own Slack connections.
+Other admins see a connection's status and can disable it in an emergency.
+Sharing an IM agent gives its author no access to another user's installation.
+
 **Switching auth modes preserves ownership.** Sessions from the other mode
 stay with accounts that can no longer sign in. Admins can find ordinary
 sessions in the Sessions panel (`GET /sessions?all=true`) and transfer them

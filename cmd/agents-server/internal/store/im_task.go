@@ -22,7 +22,7 @@ func (a *IMAccount) checkTaskTargets(ctx context.Context, tx bun.Tx) error {
 	names := map[string]bool{}
 	for _, id := range a.TaskAgents {
 		var ac AgentConfig
-		if !IsID(id) || shareRow(ctx, tx, &ac, "id=?", id) != nil || !a.allowsAgent(&ac) {
+		if !IsID(id) || shareRow(ctx, tx, &ac, "id=?", id) != nil || !allowsIMAgent(a.OwnerID, &ac) {
 			return fmt.Errorf("%w: choose visible task agents with memory tools enabled", ErrIMAccess)
 		}
 		key := strings.ToLower(strings.TrimSpace(ac.Name))
@@ -226,7 +226,7 @@ func checkWakeThread(ctx context.Context, tx bun.Tx, a *IMAccount, root, run *IM
 	} else if root.Destination != "thread" || root.ThreadTS != run.ThreadTS {
 		return ErrIMAccess
 	}
-	if busy, err := tx.NewSelect().Model((*IMOutbound)(nil)).Where("session_id=? AND status IN ('pending','sending','unknown','failed')", run.SessionID).Exists(ctx); err != nil {
+	if busy, err := blockingPosts(tx).Where("session_id=?", run.SessionID).Exists(ctx); err != nil {
 		return err
 	} else if busy {
 		return ErrIMConflict

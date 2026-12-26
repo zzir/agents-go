@@ -19,11 +19,16 @@ type IMAccount struct {
 	Version             int        `bun:"version" json:"version"`
 	AgentConfigID       string     `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
 	WorkspaceID         string     `bun:"workspace_id,type:uuid,nullzero" json:"workspace_id"`
+	DefinitionID        string     `bun:"definition_id,scanonly" json:"definition_id"`
+	DefinitionName      string     `bun:"definition_name,scanonly" json:"definition_name"`
+	DefinitionVersion   int        `bun:"definition_version,scanonly" json:"definition_version"`
+	ResponseMode        string     `bun:"response_mode,scanonly" json:"response_mode"`
 	Access              string     `bun:"access" json:"access"`
 	Members             StringList `bun:"members,type:text" json:"members"`
 	Channels            StringList `bun:"channels,type:text" json:"channels"`
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
 	DMApprover          string     `bun:"dm_approver,scanonly" json:"dm_approver"`
+	UnifiedApprovals    bool       `bun:"unified_approvals,scanonly" json:"unified_approvals"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
 	FileReplies         bool       `bun:"file_replies,scanonly" json:"file_replies"`
 	Peers               StringList `bun:"peers,type:text" json:"peers"`
@@ -47,17 +52,6 @@ type IMAccount struct {
 	ImageModel             string    `bun:"image_model,scanonly" json:"image_model,omitempty"`
 	ImageProviderID        string    `bun:"image_provider_id,scanonly" json:"image_provider_id,omitempty"`
 	ImageProviderUpdatedAt time.Time `bun:"image_provider_updated_at,scanonly" json:"-"`
-}
-
-// Personal binds this installation to one Slack member's direct messages.
-func (a *IMAccount) Personal() bool { return a.Access == "personal" }
-
-// PersonalUser is empty unless the account has exactly one valid member ID.
-func (a *IMAccount) PersonalUser() string {
-	if a.Personal() && len(a.Members) == 1 && dmApproverID.MatchString(a.Members[0]) {
-		return a.Members[0]
-	}
-	return ""
 }
 
 // IMPlace keeps chat memory addressable after the last thread is deleted.
@@ -154,7 +148,6 @@ type IMRun struct {
 	Pause         int          `bun:"pause" json:"pause"`
 	CoveredTS     string       `json:"-"`
 	Gap           bool         `json:"-"`
-	Digest        bool         `bun:"digest,scanonly" json:"-"`
 	Result        string       `bun:"result" json:"-"`
 	ImageStatus   string       `bun:"image_status,scanonly" json:"image_status,omitempty"`
 	CreatedAt     time.Time    `bun:"created_at" json:"created_at"`
@@ -196,6 +189,12 @@ type IMOutbound struct {
 
 	// Only the first fragment carries the file transfer or fallback record.
 	File *IMFileDelivery `bun:"rel:has-one,join:id=outbound_id" json:"file,omitempty"`
+
+	// Archived deliveries may be reconciled but never resent.
+	Archived bool `bun:"archived,scanonly" json:"archived,omitempty"`
+
+	// ApprovalStatus is the shared decision state, independent of delivery status.
+	ApprovalStatus string `bun:"approval_status,scanonly" json:"approval_status,omitempty"`
 
 	// Cached place name for account deliveries. Fall back to channel_id when absent.
 	TargetName string `bun:"target_name,scanonly" json:"target_name,omitempty"`

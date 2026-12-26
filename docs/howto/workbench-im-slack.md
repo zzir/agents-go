@@ -1,15 +1,19 @@
 # Connecting Slack to the workbench
 
-Use one internal Slack app per IM agent. You need Slack installation rights
-and a workbench administrator account. **The connection owner can read DMs
-and shared chat memory.** Tell members who owns the connection and how to
-request deletion. Other admins can check status and disable the connection.
+Personal Slack MCP and IM bots work independently. Choose where to start
+based on what you want to do.
 
-## Use a personal assistant
+| Goal | Where to start | Slack identity |
+|---|---|---|
+| Search messages from a private workbench chat | [Settings → Resources → MCP servers](#connect-personal-slack-mcp) | Your user OAuth grant |
+| Create or share a bot's behavior | [IM → Agents → New agent](#create-and-share-an-im-agent) | None |
+| Reply to members in Slack DMs and channels | [IM → Agents → Use](#install-the-slack-app) | The installed bot |
 
-Use two Slack apps. The IM bot receives your DMs and posts replies.
-The second app is the OAuth client for Slack's hosted MCP server.
-Searches run as the Slack member who authorizes the connection.
+An IM bot cannot use your personal Slack MCP connection, even in a DM
+with you or when both use the same agent. Keep secrets and personal
+details out of the agent's instructions and public description.
+
+## Connect personal Slack MCP
 
 Keep the [workbench](workbench-deploy.md) running with
 a persistent database, a stable `AGENTS_SECRET_KEY` and a public HTTPS
@@ -24,47 +28,163 @@ before connecting a private inbox.
    group DMs and one-to-one DMs you can access. They grant no permission to
    post as you. Your workspace may require admin approval.
 2. Under **Settings → Resources → MCP servers**, add a private server at
-   `https://mcp.slack.com/mcp`. Choose **OAuth** and enter that app's
+   `https://mcp.slack.com/mcp`. The editor selects **OAuth** for this
+   address. Enter that app's
    client ID and secret. Leave headers and **Scopes** empty for the defaults.
    An explicit scope list replaces them. To list conversations, include
-   `im:read` alongside the defaults. Save and authorize as yourself. If an
-   older grant lacks a verified Slack identity, choose **Clear auth** and
-   authorize again.
+   `im:read` alongside the defaults. Save and authorize as yourself.
 3. New servers start with all tools off. In
    [Tool permissions](mcp-oauth-troubleshooting.md#choose-tools-for-agents),
    enable `slack_search_public_and_private` for DM searches and save. If the
    [catalog is empty](mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools),
    check the grant. Select this server on your own private workbench agent
-   with memory tools enabled. You can now test search in a workbench chat.
-4. Choose **IM → Agents → New agent → Personal**. Enter **Your Slack
-   member ID** and choose that agent. Follow the [installation steps](#install-the-slack-app)
-   for a new bot using the personal manifest. Skip channel invitations.
-   Select the same server under **MCP servers** and enable the connection.
-   Use a new installation to change mode or member after setup.
-5. DM the bot and ask which messages need an answer. Check the source
-   links. In IM, Slack tools are available only when the verified workspace
-   and user match this DM. The assistant can draft a reply here. You decide where
-   to send it. Channel mentions, group DMs, relays, separate reviewers,
-   workspaces and background delegation are unavailable in personal mode.
+   and ask it to find a message in a workbench chat. Check the source link.
 
-### Schedule a personal digest
+To schedule a personal summary in the workbench, use
+[Workflows → Triggers](workflows.md#run-it-on-a-schedule-or-from-a-webhook)
+with that agent and a private chat. Ask for a time window and source
+links in the brief. Review any pending tool approvals in that chat.
 
-Choose **IM → Scheduled → New schedule**, select the personal connection
-and check **Slack digest**. Review the brief, weekday time and time zone.
-For automatic runs, trust only reviewed reads and use **Ask before changes**.
-Otherwise check for approvals in the workbench. **Run now** can send a DM.
+## Create and share an IM agent
 
-The first report covers 24 hours. Later reports resume at the previous
-confirmed cutoff, with a seven-day limit. **Skip empty reports** allows a
-successful empty search to advance silently. Incomplete searches and partial
-deliveries keep the old cutoff. A public-only search cannot advance it.
-A posted warning appears in **Run history** as an incomplete digest.
-Check **Run history**, **Deliveries** and
-the MCP connection if a report is missing. Reauthorize when required.
-Search results reflect your grants, Slack indexing and the model's review
-of the results. They cannot establish a complete unread count.
+Open **IM → Agents** to manage bot behavior and your Slack installations.
+Filter by **All**, **Mine** or **Global**. Anyone signed in can design a
+bot. Only admins can connect it to Slack. In
+[token mode](workbench-auth.md#ownership-and-roles) everyone uses one
+admin identity.
+
+1. Choose **New agent**. Under **General**, enter a name unique among
+   your IM agents (up to 35 characters).
+2. Select a workbench agent with memory tools enabled, directly or through
+   reset or hybrid compaction. Choose a global agent if you plan to share.
+3. Choose a [response mode](#choose-when-to-reply) and enter a public
+   description of up to 300 characters.
+4. Leave Slack settings untouched and select **Create agent** to save a
+   private draft. Admins can also [connect a Slack app](#install-the-slack-app)
+   on this page before saving.
+
+Once connected, the bot appears under its local name. Each additional
+installation gets its own row. **Mine** includes agents you authored and
+connections you own. **Global** filters by the shared behavior.
+
+**Duplicate** creates an independent private copy of the behavior. To
+publish an agent, ask an admin to review the name, description, response
+mode and workbench agent under **… → Make global**. Only the author can
+edit private behavior. Admins can inspect and delete it. After publication,
+the author and admins can edit it or choose **Make private**.
+
+**Sharing an IM agent keeps each Slack connection private.** Credentials,
+instructions, workspace and tool grants, access lists, approvers, schedules,
+deliveries, conversations and memory stay with the connection. The
+[behavior definition](../reference/protocol.md#im-definitions) references
+the workbench agent by ID. Changing that agent's instructions or model
+can affect future runs on every connection using it.
+
+## Choose when to reply
+
+Select **Response mode** under **General**. To change an existing bot,
+[apply the update](#update-a-connection) after saving. Both modes answer
+DMs and direct mentions from allowed members. Channel answers stay in the
+thread. A mention takes priority over pending automatic replies.
+
+| Mode | When can the bot answer without a mention? |
+|---|---|
+| **Passive** (default) | After a member mentions the bot and it replies in that thread, any allowed member can ask a related follow-up there. |
+| **Active** | The bot can also start a thread under a relevant channel message or join an existing discussion. |
+
+A scheduled post, a request from another bot or an earlier automatic
+answer alone cannot invite a passive bot into a thread. Mention the bot
+directly in Slack to invite it.
+
+Write a public **Description** that says when to help, such as “Answer
+arithmetic questions and explain calculations. Leave scheduling to the
+team.” Active mode and manifest generation require a description. Start
+with a small channel allowlist. To suspend unmentioned replies site-wide,
+[pause automatic replies and schedules](#pause-automatic-replies-and-schedules).
+
+**Model access and cost.** The primary model receives eligible text and
+limited thread history to decide whether to answer. Classification uses
+no tools or memory. A response cut short by the output limit can incur
+one additional classification charge. A failed decision stays silent.
+Review [the limits](../reference/protocol.md#automatic-channel-replies)
+and check approvals for automatic replies in the workbench.
+
+**Whose messages are included?** The bot checks the channel and the
+authors of earlier messages before classification, replies and scheduled
+follow-ups. With **Listed members**, messages and attachment names from
+unlisted people stay out of model context, even when an allowed member
+asks the next question. The bot skips authors it cannot verify. If Slack
+temporarily prevents a lookup, a direct request can show a history gap.
+The bot can retrieve the missing history on a later turn. An automatic
+reply can indicate an unread attachment. Mention the bot
+directly to request image reading if the installation supports it.
+Everyone in the channel can still read the bot's replies.
+
+### Review memory proposals
+
+When an **Active** bot answers a channel message without a mention, it
+can propose a memory change without delaying the reply or the next
+question. It should skip routine summaries and one-off task lists unless
+someone asks it to keep them. Other tool approvals can still pause a run.
+
+The channel gets the work itself, such as the action items from a meeting.
+Even when you request a note, check its status in the workbench or the
+[reviewer's DM](#send-private-requests-to-a-designated-reviewer). A channel
+reply does not confirm that the note was saved.
+
+Once Slack confirms the full reply, the owner's IM badge includes pending
+memory proposals. Open **IM → Agents → Memory proposals → Review**. The
+count covers every pending proposal. Review the oldest ten first to see
+more. Check the path and preview. A `session/` change affects this conversation. A `chat/`
+change affects other threads in the same channel on this connection.
+Choose **Approve** to apply the change or **Reject** to discard it.
+Neither choice sends another reply. Reject outdated proposals.
+
+With [private reviews](#send-private-requests-to-a-designated-reviewer),
+the reviewer can also approve or reject a new note or an addition from
+Slack. Read the file path, audience and complete new text first. The card
+never shows the existing file. Replacements, edits, moves, deletions and
+previews that cannot fit safely require workbench review.
+
+Proposals expire 24 hours after creation. Saving or disabling the
+connection, applying a behavior update or pausing automatic replies
+site-wide discards pending proposals. DMs, direct mentions, Passive
+replies and scheduled work keep their usual approval flow.
+
+### Check the bot's event subscriptions
+
+For an installed bot, choose **Slack app → Manage credentials →
+Generate manifest**. In Slack, open **Event Subscriptions → Subscribe to
+bot events** and compare the subscriptions with the manifest.
+
+| Event | What the bot receives |
+|---|---|
+| `app_mention` | Direct channel mentions |
+| `message.channels` | Ordinary public channel messages, including thread follow-ups |
+| `message.groups` | Ordinary private channel messages, including thread follow-ups |
+| `message.im` | DMs |
+| `agent_session_stopped` | Slack's native stop control |
+
+Apply the bot permissions from the manifest and reinstall if scopes
+changed. Invite the bot to the target channels.
 
 ## Install the Slack app
+
+You need Slack installation rights and a workbench admin account. Use one
+internal Slack app per connection. Other workbench admins can check the
+connection's status and disable it.
+
+**Before members use the bot**, check the privacy notice in its Slack
+profile and tell members who owns the connection and how to request
+deletion. The owner can read and retain DMs and the memory shared across
+threads in each DM. Delete [conversations](#manage-conversations-and-delivery)
+and [chat memory files](workbench-memory.md#manage-files) separately.
+
+**Existing apps.** New manifests include the notice. Saving a connection
+or upgrading the workbench leaves installed apps unchanged. In the
+connection editor, choose **Slack app → Manage credentials → Generate
+manifest → Copy privacy notice**. Paste it into the Slack app description
+or apply the updated manifest after reviewing your custom settings.
 
 To encrypt stored tokens, set `AGENTS_SECRET_KEY` or `--secret-key-file`
 before saving credentials. Without a key, storage is plaintext even though
@@ -73,10 +193,12 @@ the UI masks tokens. Allow outbound HTTPS and WebSocket traffic through your
 [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
 requires no inbound webhook.
 
-1. Open **IM** beside **Workflows** in the desktop sidebar or in the phone's
-   top bar. Choose **Agents → New agent**. Enter a name (35 characters max)
-   and description (300 max). Select any file options before choosing
-   **Generate manifest → Copy JSON**. Both start off.
+1. In **IM → Agents**, choose **Use** on your own or a global agent.
+   For another installation, choose **… → Add connection**. Give each
+   connection a unique name among your bots (35 characters max). If
+   you're creating an agent, continue on the same page. Under **Slack
+   app**, select any file options before choosing **Generate manifest →
+   Copy JSON**. Both file options start off.
 2. In [Your Apps](https://api.slack.com/apps), choose **Create New App →
    From a manifest**. Select the workspace, paste the JSON and review
    permissions. Adjust the display name if Slack rejects the username.
@@ -87,51 +209,118 @@ requires no inbound webhook.
    App-Level Tokens**, generate a `connections:write` token (`xapp-…`)
    for **App-level token**. Keep both out of messages, logs and manifests.
 4. Invite the bot to each internal channel it needs. Start with one private
-   test channel. Under **Permissions**, enter one member ID and the test
-   channel ID. An empty member list admits nobody in **Listed members**
-   mode. Leaving **Channel IDs** empty allows all joined internal channels.
-5. Leave **Enable connection** unchecked and choose **Create IM agent** to
-   save a draft. Reopen it by name under **Agents**. Checkboxes take effect
-   on save.
+   test channel. Under **Permissions**, enter the two test members' IDs
+   and the test channel ID. An empty member list admits nobody in **Listed
+   members** mode. Leaving **Channel IDs** empty allows all joined internal
+   channels.
+5. Leave **Enable connection** unchecked and choose **Create connection**
+   or **Create agent** for a new agent. Open the installation by name
+   under **IM → Agents**. Check its behavior and permissions before
+   enabling it.
+
+The workbench saves the behavior first, creates a disabled connection,
+then saves its private settings. If the last step fails, correct the
+settings and choose **Save changes** to reuse the draft.
 
 ## Check the installation
 
-Choose a workbench agent with memory tools enabled, either directly or
-through reset or hybrid compaction. Enable the connection, save and refresh
-**IM**. If loading fails, choose **Retry** to keep your draft. Wait for
+Select **Enable connection**, save and refresh **IM → Agents**.
+If loading fails, choose **Retry** to keep your draft. Wait for
 **Connected** and verify the workspace, app and bot user IDs in
 **Installation details**.
 
-- **DM** the bot as an allowed member. Look for the privacy notice before
-  the first answer. A scheduled DM includes it in the opening post. Silent
-  runs send nothing. Reply in-thread to continue. New top-level messages
-  start separate topics.
-- **Mention** the bot in the test channel and on every follow-up. Other
-  thread messages can enter model context. Everyone in the channel sees
-  replies and approval notices. Explain image access before enabling it.
-- **Stop** a long run. Slack's native control requires
-  [agent sessions](https://docs.slack.dev/ai/agent-sessions/) and
-  `agent_session_stopped`. Check the thread for a fallback button.
-  Queued work or outgoing replies can keep it processing. Check the
-  workbench for pending approvals or uncertain deliveries.
+For two-member tests, send messages directly from each member's Slack
+client. A connector can post with a member's name and an app ID. The
+bot excludes those messages from human requests and thread context.
 
-**Finish outstanding work before editing.** Saving even a description
-changes the connection version and can interrupt runs. Recreate skipped
-one-time follow-ups from their original threads. To rotate one token,
-replace only that field in **Manage credentials**. Create a new connection
-for a different workspace or bot.
+- **DM** the bot as an allowed member. The first text reply and scheduled
+  DMs should arrive without a separate notice or footer. Reply in-thread
+  to continue. New top-level messages start separate topics.
+- In **Passive** mode, ask a relevant question in a new channel message
+  without a mention. Expect silence. Mention the bot and wait for its
+  reply. Have a second allowed member ask a related question in that thread
+  without a mention. Check for one reply in the same thread.
+- In **Active** mode, ask a fresh question within the description without
+  a mention. Look for one threaded answer. Try an unrelated greeting and
+  a thank-you. Expect silence. Switch back to Passive and check that the
+  automatically opened thread still needs a mention.
+- In a test channel, allow only the first member. Have the second member
+  post a unique fictional phrase and a test file in an invited thread.
+  Ask a new question as the first member. Check **Earlier messages** and,
+  if request tracing is enabled for this test, confirm that neither the
+  phrase nor the file name appears in the model request. Use synthetic
+  data throughout.
+
+Everyone in the channel can see replies. Explain image access before
+enabling it.
+
+**Stop a reply.** Slack's native control requires
+[agent sessions](https://docs.slack.dev/ai/agent-sessions/) and
+`agent_session_stopped`. For a direct request, check the thread for a
+fallback button. Automatic replies skip the fallback to keep the channel
+quiet. Queued work or outgoing replies can keep it processing. Check the workbench for
+pending approvals or uncertain deliveries.
+
+To silence automatic replies in that thread, stop the current reply
+or write “Please stop replying in this thread” without a mention. A
+recognized stop mutes the thread until a subsequent mention completes
+or the stop receipt expires. A direct mention requests an answer.
+
+## Update a connection
+
+**Finish outstanding work first.** Saving the connection or applying a
+new definition version can interrupt runs. The server skips pending
+one-time follow-ups. Recreate skipped checks from their original threads.
+
+1. In **IM → Agents**, choose **Edit behavior** and save your changes.
+   Each installation keeps its previous behavior until its owner applies
+   the update. To change only Slack settings, open the installation by name.
+2. Choose **Review changes** on the connection. Compare the current and
+   proposed values, including the agent ID. If the agent changes, disable
+   the connection first. Applying that change archives all its conversations,
+   starts fresh chat memory and clears image model verification.
+3. Select **Apply update**. The connection keeps its own name, credentials
+   and grants. If either version changed during review, refresh and compare
+   again. Check the agent's access, workspace, schedules and tools. Verify
+   image reading again if needed, then enable the connection and check
+   its status.
+
+If the definition is deleted or no longer shared with you, your connection
+keeps its last applied version. You can still open it in **Agents**, even
+when disabled. To stop traffic, disable the connection.
+If a required agent is removed or loses eligibility, affected connections
+are disabled. The author must select an eligible agent and arrange to
+publish the definition again if needed. Apply the corrected version or
+create another connection if the source is gone.
+
+To rotate one token, replace only that field in **Manage credentials**.
+Leaving the mask keeps the saved value. Clearing the field removes the
+token on save. Create a new connection for a different workspace or bot.
+
+**Changing access.** Removing a member, switching from **All members**
+to a list or revoking a peer grant archives the shared channel conversations
+and starts fresh chat memory. DMs are archived only for members losing
+access. Restricting channels alone archives only the removed channels.
+The owner can still review archived sessions. Mention the bot again to
+start a new passive conversation. Adding members, reordering a list or
+changing only the response mode preserves existing threads.
+
+Slack membership is checked when fetching history. A change in Slack
+alone does not rewrite stored transcripts or shared memory. Remove the
+member in the workbench as well to archive affected conversations.
 
 ## Send a long answer as a file
 
-Under **Slack connection**, enable **Send long replies as files** and save.
+Under **Slack app**, enable **Send long replies as files** and save.
 Add `files:write` to Bot Token Scopes and
 [reinstall](https://docs.slack.dev/app-management/distribution/).
 Reconnect and check the permission label. Turning off either file feature
 leaves its Slack grant in place.
 
-Ordinary replies use up to four messages. Longer answers can arrive as a
-complete Markdown file (up to 1 MiB) with a preview visible to everyone in
-the conversation. Schedules, relays, approvals and errors use text.
+DM and mention replies use up to four messages. Longer answers can arrive
+as a complete Markdown file (up to 1 MiB) with a preview visible to everyone
+in the conversation. Automatic replies, schedules, relays, approvals and
+errors use text.
 Check **Deliveries → Text fallback** for disabled uploads, missing grants,
 oversized replies or failures before sharing.
 
@@ -144,7 +333,7 @@ Choose **Abandon** to close without confirmation.
 
 1. Choose a primary model with vision. In the agent editor, enable
    **Tools & access → Accept image input**.
-2. Add `files:read` and reinstall the Slack app. Enable **Slack connection →
+2. Add `files:read` and reinstall the Slack app. Enable **Slack app →
    Read images** and check the permission label. Uploads require a separate
    grant.
 3. Review the provider and model. Select **Verify the image model on save**.
@@ -159,9 +348,10 @@ The group limit is **12 MiB** before and after re-encoding. One ineligible
 file blocks the whole group. Remove other file types or split the group
 into separate requests. Send a description if image access is unavailable.
 
-DM images wait for a confirmed privacy notice covering the current provider.
-Enabling images or changing the provider can trigger a new notice. Check
-**IM → Agents → Verify** if confirmation is missing.
+When you attach eligible images in a DM, the bot checks for an image
+privacy notice covering the current provider revision in that DM. If
+needed, it sends one and waits for Slack to confirm delivery before
+reading the images. Check **IM → Agents → Verify** for missing receipts.
 
 Avoid sensitive screenshots. The verified primary provider may retain
 images. Extracted text can enter replies, history and memory. The workbench
@@ -180,15 +370,20 @@ a failed check.
 | `invalid_auth`, `account_inactive` or `link_disabled` | Check installation, revocation and Socket Mode. Fix the problem, then save the connection. |
 | `app_identity_mismatch` | Match both tokens to the same [app ID](https://docs.slack.dev/reference/methods/bots.info/). |
 | `installation_or_access_mismatch` | Verify installation identity, duplicate connections and eligibility of the owner and agent. |
-| Connected but silent | Check member ID, allowlist, channel membership and event subscriptions. Use a bot-only installation. Event [authorization](https://docs.slack.dev/apis/events-api/) must identify the bot. |
+| Mentions get no response | Check the member and channel lists, the bot's membership and the [`app_mention` subscription](#check-the-bots-event-subscriptions). Use a bot-only installation. Event [authorization](https://docs.slack.dev/apis/events-api/) must identify the bot. |
+| Mentions work but automatic replies are missing | Check [channel subscriptions](#check-the-bots-event-subscriptions), the response mode, description and site pause. In Passive mode verify the invitation in that thread. Check that the primary model supports structured output and review the [decision limits](../reference/protocol.md#automatic-channel-replies). |
 | Missing permissions or history | Compare installed scopes with the manifest and reinstall after changes. Check [`im:read`](https://docs.slack.dev/reference/methods/conversations.info/) for DMs and [`conversations.replies`](https://docs.slack.dev/reference/methods/conversations.replies/) for threads. |
 
 ## Add Slack approvers
 
-Under **IM → Agents**, choose the agent. Enter **Approver member IDs**
+Open your connection under **IM → Agents**. Enter **Approver member IDs**
 separated by spaces, commas or newlines and save. Reviewers need access
 to the original conversation. In a DM only the listed participant can
-decide in-thread. Set **Who can ask** separately.
+decide in-thread. Set **Who can ask in Slack** separately.
+
+Channel approvers never receive memory review cards in the thread.
+Without private reviews, the owner decides memory calls in the workbench.
+Other tools can still request approval in the channel.
 
 Keep Slack **Interactivity** enabled. Test **Approve** and **Reject** on
 a harmless call. Each decision covers one call. If the card lacks detail
@@ -198,36 +393,55 @@ for **Approval expired**.
 
 ### Send private requests to a designated reviewer
 
-Set **Permissions → DM approver member ID** to one full member's Slack ID.
-Leave it blank to disable notifications. This permission is independent of
-both lists. Grant `im:write` and tell members who reviews DM requests.
+1. In **IM → Agents**, edit the connection. Under **Permissions**, set
+   **DM approver member ID** to a full member's Slack ID. Leave it empty
+   to disable notifications. Enable Slack **Interactivity** and grant
+   `im:write`. Set `--base-url` for links to the workbench.
+2. Enable **Send channel and scheduled approvals by DM** to route reviews
+   privately, including automatic replies and eligible memory proposals.
+   Changing the member clears this extra permission. Save the connection.
+3. Check **Deliveries** for the notification and decision. The first
+   decision in Slack or the workbench wins. Slack replaces the buttons
+   with the result. If a send is uncertain, check the DM before retrying.
 
-The reviewer receives the requester's ID and action type for another
-member's DM. The question, arguments, attachments and results stay private.
-Sensitive actions require owner review in the workbench. Set `--base-url`
-for session links, which still require owner access.
+The reviewer must belong to the source channel when receiving a card and
+when clicking. To receive memory proposals they also need permission to ask
+the bot. The DM can contain new channel memory text. Choose a trusted
+reviewer and account for your workspace's Slack retention policy.
 
-For eligible requests, the first decision wins across both Slack cards and
-the workbench. Answers stay in the requester's thread. Review failed
-notifications in the workbench. Check **Deliveries → Approval DM** before
-retrying an uncertain send.
+For another member's private request, the reviewer sees the requester's
+Slack ID and action type. The original card tells the requester about this
+disclosure. Questions, arguments, attachments, prior memory and results
+stay out of the reviewer's DM. Scheduled reviews omit the recipient and
+brief. A link never grants access to the workbench.
+
+Shell commands, workspace writes and tools without a recognized read
+operation require workbench review in this private flow. If the reviewer
+cannot receive the DM, use the workbench. There is no fallback to a channel
+card. A missing memory review DM leaves follow-ups and task results free
+to post. If you delete the conversation, pending proposals expire and
+the bot still updates posted cards on the connected workspace. Review
+child tasks and local work in the workbench.
 
 ## Let one app ask another
 
-1. Connect two internal apps in one workspace. Invite both bots to a test
-   channel and allow the original member and channel on both.
+1. Use the same workbench owner to connect two internal apps in one Slack
+   workspace. Invite both bots to a test channel and allow the original
+   member and channel on both.
 2. To let Researcher ask Analyst, select **Researcher** under **Analyst →
    Collaboration**. Grant the reverse direction separately.
 3. Ask Researcher to send a direct request on its own line using the
-   unique workbench name, e.g. `@Analyst please verify the total`. Check
+   connection name, e.g. `@Analyst please verify the total`. Check
    the final fragment for a live mention and the thread for Analyst's reply.
 
 Relays require a Slack [app mention](https://docs.slack.dev/concepts/agent-design/).
-Plain references, quotes, code and DMs cannot start one. The default is
-six handoffs per thread after a human mention. To disable relays, open
-the gear beside **Slack agents**, set **Slack relay limit** to zero and save.
-Stopping closes the chain. Only the handling app can acknowledge the stop.
-A new member mention can start another chain.
+Plain references, quotes, code and DMs cannot start one. Stopping closes
+the chain. Only the handling app can acknowledge the stop. A new member
+mention can start another chain.
+
+Admins set **Slack relay limit** under **Settings → Server settings → IM**.
+The default allows six handoffs per owner and thread after a human mention.
+Set it to zero and save to disable relays across the server.
 
 ## Schedule a Slack message
 
@@ -250,9 +464,10 @@ A new member mention can start another chain.
    immediately without changing the clock. After an interrupted response,
    choose **Retry request**. Another **Run now** starts a separate execution.
 
-**Review delivery.** Before the first post, owners can review approvals
-only in the workbench. Open **Scheduled approvals → Review** on either
-[IM tab](../tutorial/workbench.md#bookmark-a-view).
+**Review delivery.** Before the first post, eligible calls can use
+[private reviews](#send-private-requests-to-a-designated-reviewer).
+Owners can open **Scheduled approvals → Review** under
+[Agents or Scheduled](../tutorial/workbench.md#bookmark-a-view).
 The first confirmed fragment publishes the conversation and opens the
 thread. **Posted** requires receipts for all fragments. Select the schedule
 for **Run history**. Its status filter covers the current page.
@@ -264,13 +479,25 @@ choose **Mark as posted**. Slack must confirm the app, destination and
 delivery reference. Matching text alone is insufficient. Unpublished
 conversations expire seven days after resolution.
 
-**Pause posting.** Editing or disabling a schedule cancels queued starts.
-Active runs keep their destination. After downtime, each enabled schedule
-makes up at most one missed tick. The gear beside **Scheduled messages**
-opens **Pause proactive Slack messages**. It immediately requests a stop for
-active proactive runs and tasks, closes approvals and skips new ticks.
-Unsent posts stay withheld after resuming. Check **Run history** for sends
-already in flight. Member requests remain available.
+Editing or disabling a schedule cancels queued starts. Active runs keep
+their destination. After downtime, each enabled schedule makes up at most
+one missed tick.
+
+### Pause automatic replies and schedules
+
+As an admin, open **Settings → Server settings → IM**. Enable
+**Pause automatic Slack replies and schedules** and confirm. Members can
+review these settings but only admins can change them.
+
+The pause suppresses unmentioned channel replies in both modes and skips
+scheduled starts across the server. It requests a stop for automatic
+replies and scheduled runs in progress, including their tasks, and closes
+pending approvals for that work. Direct mentions and DMs still work.
+
+To resume, choose **Manage in Settings** in the pause notice on **Agents**
+or **Scheduled**, then turn off the pause. Only new work resumes. Pending
+posts stay withheld and thread mute settings stay unchanged. Check
+**Run history** for sends already in flight.
 
 ## Follow up once in an existing thread
 
@@ -295,14 +522,18 @@ edits, lost access, thread deletion or a site-wide pause.
 
 **Set access.** Start without a workspace. If files are needed, bind a
 dedicated workspace and review each change or command. Existing threads
-keep their workspace. Under **Team MCP servers**, review **Available in IM**
-and **Excluded from IM**. Slack actions are filtered by tool name. Share
-only tools and data suitable for every allowed member.
+keep their workspace. Under **Shared MCP servers**, choose global servers
+assigned to the selected agent or an allowed task agent. Each agent
+can use only its own selections. Review **Available in IM** and
+**Excluded from IM**. Slack actions are filtered by tool name. Share only
+tools and data suitable for every allowed member.
 
-**Protect private work.** Each installation shares its `chat`
-[memory files](workbench-memory.md) across threads in the same Slack
-channel or DM. Slack runs have no access to personal memory. Local
-workbench replies can inform later Slack responses.
+**Protect private work.** IM runs can use their own session files and
+the connection's `chat` [memory files](workbench-memory.md) for that channel
+or DM. Threads in the same location can share chat files. Even connections
+using the same definition and agent have separate chat files. IM runs
+cannot access global, agent or personal memory. Local workbench replies
+in a Slack session can inform later Slack responses.
 Join the live run to guide its answer. For
 private work, fork first. The copy uses ordinary permissions and starts
 without the Slack workspace. Review pending calls in the original session.
@@ -312,8 +543,9 @@ partner. **Rename** changes only the workbench title. Expand **earlier
 messages** to see Slack context. **Copy** copies the displayed question
 alone. For the original request, open **Traces → Request** on a model call.
 
-**Check delivery.** Open **Sources and deliveries** for requests, guidance
-and receipts. Use **Retry delivery history** if loading fails. For active
+**Check delivery.** Slack shows a short message when a direct request
+fails. Expand the run in **Sources and deliveries** for its ID, status and
+receipts. Use **Retry delivery history** if loading fails. For active
 scheduled work, choose **Stop run** to cancel. Under **IM → Agents →
 … → Deliveries**, expand a delivery for timestamps, IDs and the conversation
 link. Use **Verify** for missing receipts.
@@ -326,12 +558,15 @@ link. Use **Verify** for missing receipts.
 - **Slack receipt missing.** Match the account, channel, thread root and
   message before confirming a timestamp. A matching remote reference can
   resolve the send automatically. Retrying may duplicate a post.
+  For an archived conversation, confirm the original post or abandon it.
+  A new conversation can continue while you check.
   [Uncertain file shares](#send-a-long-answer-as-a-file) cannot be retried.
   Abandoning cancels remaining fragments. Neither action reruns tools or
   the model.
-- **Queued request missing after restart.** Requests expire after more
-  than an hour offline. The queue records online time once a minute.
-  Approval waits while online do not count.
+- **Queued request missing after restart.** Direct requests expire after
+  more than an hour offline. The queue records online time once a minute.
+  Approval waits while online do not count. [Automatic replies](../reference/protocol.md#automatic-channel-replies)
+  have a shorter deadline and stay silent after an interrupted run.
 
 Deleting a conversation keeps Slack messages and chat memory. To disconnect,
 choose **… → Disable** or use the editor's danger zone. Resolve open
@@ -382,6 +617,13 @@ instructions relying on previous permissions.
 Use two internal apps, members with different grants and separate public
 and private test channels. Use non-sensitive data.
 
+- Have two workbench admins use one global definition. Verify that each
+  draft starts empty, then connect different bots. Change the response
+  mode and apply it to only one connection. Confirm the other keeps its
+  previous version, grants and thread context. Check that each admin sees
+  the other connection's status without access to its settings or messages.
+- Write distinct test notes in each bot's chat memory. Check that neither
+  can read the other's files or notes from ordinary agent memory.
 - Verify bot identities, mismatched tokens and revocation. Revoked connections
   must block new work and old approvals.
 - Test DMs, threaded replies, mentions of both bots, titles and stop controls.
@@ -389,7 +631,20 @@ and private test channels. Use non-sensitive data.
   Verify fragment order and one final mention on long replies.
 - Decide a harmless approval simultaneously in Slack and the workbench.
   Confirm one decision and one result.
+- In Active mode, ask for two fictional meeting tasks and a session note
+  without mentioning the bot. Leave the [memory proposal](#review-memory-proposals)
+  pending while a second allowed member asks a follow-up. Check both
+  replies for the work alone, without a note path or review status. Reject
+  the note and confirm the file was never created.
+- Enable private reviews with a channel member. Approve a new test note
+  by DM, reject another in the workbench and verify both card edits.
+  Check for one write and no channel notices. Remove the reviewer from
+  the channel before clicking a fresh card and verify no decision occurs.
 - Test silence, scheduled posts, immediate thread replies and receipt
   recovery after disconnecting. Verify message metadata and session history.
-- Check memory, workspace and MCP access for each member. Confirm another
-  administrator sees status only.
+- Check memory, workspace and MCP access for each member. Try the same
+  agent in a workbench chat and an IM thread. Verify that personal Slack
+  search appears only in the workbench chat.
+- Pause automatic replies. Verify that mentions and DMs still work.
+  Choose **Manage in Settings** to resume and test a new follow-up.
+  Confirm that members can read the IM settings without editing them.

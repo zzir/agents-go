@@ -85,7 +85,7 @@ func TestIMImageNormalize(t *testing.T) {
 func TestIMImageFromSlack(t *testing.T) {
 	for _, mode := range []string{
 		"channel", "dm", "dm upgrade", "dm abandoned", "dm scheduled", "disabled", "multiple", "three with text",
-		"dm four", "too many", "too many with text", "second invalid", "text", "removed", "invalid", "revoked", "model error",
+		"dm four", "dm disabled", "dm unsupported", "dm plain text", "too many", "too many with text", "second invalid", "text", "removed", "invalid", "revoked", "model error",
 	} {
 		t.Run(mode, func(t *testing.T) { testImageFromSlack(t, mode) })
 	}
@@ -172,7 +172,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 			if strings.HasSuffix(mode, "text") && !strings.Contains(body, "answer this separately") {
 				t.Error("lost the member's question")
 			}
-			if mode == "text" || mode == "too many with text" {
+			if mode == "text" || mode == "too many with text" || mode == "dm plain text" {
 				if strings.Contains(body, "data:image") {
 					t.Error("text-only fallback sent image")
 				}
@@ -193,6 +193,16 @@ func testImageFromSlack(t *testing.T, mode string) {
 				return
 			}
 			fakeResponse(w, "answer")
+		case "/api/chat.postMessage":
+			var msg map[string]any
+			if err := json.NewDecoder(req.Body).Decode(&msg); err != nil {
+				t.Error(err)
+			}
+			if mode != "dm plain text" || msg["channel"] != "D1" || msg["thread_ts"] != "100.001" ||
+				msg["markdown_text"] != "answer" || msg["blocks"] != nil || msg["text"] != nil {
+				t.Error("unexpected DM content", msg)
+			}
+			_, _ = io.WriteString(w, `{"ok":true,"channel":"D1","ts":"100.002"}`)
 		default:
 			t.Error(req.URL.Path)
 		}
@@ -214,8 +224,8 @@ func testImageFromSlack(t *testing.T, mode string) {
 		t.Helper()
 		s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "news"})
 		post := nextDM(t, s, a)
-		if err := s.db.Sending(ctx, post, a.Version); err != nil || post.Kind != "disclosure" {
-			t.Fatal("missing scheduled notice", err)
+		if err := s.db.Sending(ctx, post, a.Version); err != nil || post.Kind != "reply" || post.Text != "news" {
+			t.Fatal("unexpected scheduled notice", err)
 		}
 		if err := s.db.Receipt(ctx, post, "posted", "99.001", "", 0); err != nil {
 			t.Fatal(err)
@@ -224,8 +234,11 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if mode == "dm upgrade" || mode == "dm abandoned" {
 		openDM()
 	}
-	if mode != "disabled" && mode != "text" {
+	if mode != "disabled" && mode != "dm disabled" && mode != "text" {
 		a.ImageReading, a.ImageModel, a.ImageProviderID, a.ImageProviderUpdatedAt = true, ac.Model, provider.ID, provider.UpdatedAt
+		if mode == "dm plain text" {
+			a.DMApprover = "U2"
+		}
 		if err := s.db.SaveAccount(ctx, a, "mask"); err != nil {
 			t.Fatal(err)
 		}
@@ -242,10 +255,13 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if dm {
 		in.DM, in.ChannelID, in.Text = true, "D1", ""
 	}
+	if mode == "dm plain text" {
+		in.Files, in.ImageFileIDs = nil, nil
+	}
 	if strings.HasSuffix(mode, "text") {
 		in.Text += " answer this separately"
 	}
-	if strings.HasPrefix(mode, "too many") {
+	if strings.HasPrefix(mode, "too many") || mode == "dm unsupported" {
 		in.ImageFileIDs = nil
 	}
 	for range 2 {
@@ -260,9 +276,9 @@ func testImageFromSlack(t *testing.T, mode string) {
 	if err := s.dispatch(ctx, c, a, &rows[0]); err != nil {
 		t.Fatal(err)
 	}
-	if dm && mode != "dm scheduled" {
+	if dm && mode != "dm disabled" && mode != "dm unsupported" && mode != "dm plain text" {
 		notice := nextDM(t, s, a)
-		if notice.Kind != "disclosure" || downloads.Load() != 0 || !strings.Contains(notice.Text, "primary model provider") {
+		if notice.Kind != "disclosure" || downloads.Load() != 0 || notice.Text != dmImageNotice || !strings.Contains(notice.Text, "primary model provider") || strings.Contains(notice.Text, "workbench owner") {
 			t.Fatal("missing pre-download disclosure")
 		}
 		if err := s.db.Sending(ctx, notice, a.Version); err != nil {
@@ -302,13 +318,17 @@ func testImageFromSlack(t *testing.T, mode string) {
 	})
 	state, want, model, fetch := "failed", "unavailable", 0, 0
 	switch mode {
+	case "dm plain text":
+		state, want, model = "completed", "", 1
 	case "dm", "dm upgrade", "dm scheduled", "channel", "multiple", "three with text", "dm four":
 		state, want, model, fetch = "completed", "sent", 1, n
 	case "too many":
 		want = "multiple"
 	case "too many with text":
 		state, want, model = "completed", "multiple", 1
-	case "disabled":
+	case "dm unsupported":
+		want = "unsupported"
+	case "disabled", "dm disabled":
 		want = "disabled"
 	case "text":
 		state, want, model = "completed", "disabled", 1
@@ -335,6 +355,17 @@ func testImageFromSlack(t *testing.T, mode string) {
 	posts, err := s.db.Deliveries(ctx, a.ID, run.SessionID)
 	if err != nil || len(posts) == 0 {
 		t.Fatal(err)
+	}
+	if (mode == "dm disabled" || mode == "dm unsupported") && (len(posts) != 1 || posts[0].Text != imageNotice(want)) {
+		t.Fatal("an unread attachment should produce only the actionable error", posts)
+	}
+	if mode == "dm plain text" {
+		if len(posts) != 1 || posts[0].Kind != "reply" {
+			t.Fatal("unexpected first-contact post", posts)
+		}
+		if err := s.send(ctx, c, a, &posts[0]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	history, _ := json.Marshal([]any{run, posts, run.Result, posts[0].Text})
 	if bytes.Contains(history, []byte("data:image")) || bytes.Contains(history, []byte("files-pri/")) {

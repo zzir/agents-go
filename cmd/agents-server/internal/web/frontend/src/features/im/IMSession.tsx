@@ -4,6 +4,7 @@ import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, Info
 import { InlineMeta } from '@/components/InlineMeta';
 import { StopButton } from '@/components/StopButton';
 import { api, type ApiSchemas } from '@/lib/api';
+import { useMe } from '@/lib/me';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
 import { slackPlace, type IMHistory, type IMRun, type IMSessionSource } from '@/lib/im';
@@ -18,15 +19,16 @@ import './im.css';
 import './imSession.css';
 
 export function useIMHistory(id: string | null) {
-  const { data, error, reload } = useApi(async () => id ? { id, history: await api.im.history(id) } : null,
-    [id], id ? 'im:history:' + id : undefined);
-  const enabled = !!id;
+  const { me } = useMe();
+  const enabled = !!id && me?.role === 'admin';
+  const { data, error, reload } = useApi(async () => enabled ? { id, history: await api.im.history(id) } : null,
+    [id, enabled], enabled ? 'im:history:' + id : undefined);
   const { data: overview } = useApi(async () => enabled ? api.im.overview() : null, [enabled], enabled ? 'im:accounts' : undefined);
   const { data: emoji } = useApi(async () => enabled ? api.im.emoji() : null, [enabled], enabled ? 'im:emoji' : undefined);
   // useApi keeps its last result during a refresh. Never label a different
   // conversation with the previous place or expose its receipt controls.
   return { ...(enabled && { accounts: overview?.accounts, emoji: emoji ?? undefined }),
-    history: id && data?.id === id ? data.history : undefined, error, reload };
+    history: enabled && data?.id === id ? data.history : undefined, error, reload };
 }
 
 const sources: Record<string, string> = {
@@ -34,8 +36,13 @@ const sources: Record<string, string> = {
 };
 const targets: Record<string, string> = { thread: 'Slack thread', root: 'New Slack post', local: 'Workbench only' };
 
+function automaticReply(r: IMRun) {
+  return r.source === 'slack' && r.proactive;
+}
+
 function route(r: IMRun) {
-  return [sources[r.source || ''] || r.source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
+  const source = automaticReply(r) ? 'Automatic reply' : sources[r.source || ''] || r.source;
+  return [source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
 }
 
 function RunHistory({ history }: { history: IMHistory }) {
@@ -81,7 +88,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                 {(r.destination === 'thread' || r.destination === 'root') && !posts && <span className="im-caption">No delivery recorded.</span>}
                 <IMMetadata fields={[
                   ['Run', r.id, 'id'],
-                  [r.source === 'schedule' || r.source === 'followup' ? 'Recipient' : 'Initiator', r.initiator, 'id'],
+                  [r.source === 'schedule' || r.source === 'followup' ? 'Recipient' : automaticReply(r) ? 'Message author' : 'Initiator', r.initiator, 'id'],
                   ['Sending connection', r.sender_id, 'id'],
                   ['Parent run', r.parent_id, 'id'],
                   [r.source === 'peer' ? 'Relay request' : 'Request timestamp', r.generation, 'code'],

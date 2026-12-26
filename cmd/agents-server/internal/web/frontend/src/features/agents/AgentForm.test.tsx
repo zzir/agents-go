@@ -3,19 +3,22 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './agentPanelMocks';
+import type { ApiSchemas } from '@/lib/api';
 import { UnsavedContext } from '@/lib/unsaved';
 import { AgentConfigPanel } from './AgentConfigPanel';
 
 const draft = vi.hoisted(() => ({
   editing: null as null | Record<string, unknown>,
   skills: [] as { id: string; owner_id: string; name: string }[],
+  servers: [] as ApiSchemas['handler.mcpServerListItem'][],
   save: vi.fn(),
 }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
 vi.mock('@/lib/hooks', () => ({
   useCrud: () => ({ items: [], editing: draft.editing, adding: !draft.editing, save: draft.save, cancel: vi.fn() }),
   useApi: (_fetcher: unknown, _deps: unknown, key?: string) => ({
-    data: key === 'guardrails' ? [{ name: 'content_filter' }] : key === 'skills' ? draft.skills : [],
+    data: key === 'guardrails' ? [{ name: 'content_filter' }]
+      : key === 'skills' ? draft.skills : key === 'mcp-servers' ? draft.servers : [],
   }),
 }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
@@ -26,6 +29,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   draft.editing = null;
   draft.skills = [];
+  draft.servers = [];
   draft.save.mockClear();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -56,6 +60,20 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 describe('agent settings groups', () => {
+  it('lets a private workbench agent use its owner’s Slack MCP server independently of IM', () => {
+    const slack = { id: 'slack', name: 'My Slack', owner_id: 'me', scope: 'private', status: 'connected',
+      config: { endpoint: 'https://mcp.slack.com/mcp' } };
+    draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' }];
+    render();
+    expect(host.textContent).not.toContain('Other Slack');
+    const control = [...host.querySelectorAll<HTMLInputElement>('.form-checkbox-group input[type=checkbox]')]
+      .find(input => input.nextElementSibling?.textContent === 'My Slack')!;
+    expect(control.checked).toBe(false);
+    act(() => control.click());
+    save();
+    expect(draft.save).toHaveBeenCalledWith(expect.objectContaining({ tools: ['slack'] }));
+  });
+
   it('recognizes the original all-skills default after a batch selection is reversed', () => {
     draft.editing = { id: 'a', owner_id: 'me', skills: null };
     const set = vi.fn();

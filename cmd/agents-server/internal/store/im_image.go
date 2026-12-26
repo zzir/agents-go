@@ -28,7 +28,6 @@ type imImageBinding struct {
 
 // imImageDisclosure records which provider was covered when a DM notice
 // was sent. Its outbound receipt determines whether the notice was delivered.
-// Older receipts still cover ordinary DMs, but cannot prove the provider.
 type imImageDisclosure struct {
 	bun.BaseModel `bun:"table:im_image_disclosures,alias:im_image_disclosures"`
 
@@ -40,37 +39,56 @@ type imImageDisclosure struct {
 // ErrIMImageNotice means the provider notice has no confirmed receipt.
 var ErrIMImageNotice = errors.New("image disclosure not confirmed")
 
-// prepareDMNotice runs under the installation lock. A new DM (including a
-// scheduled opening) covers all enabled capabilities in one message. Existing
-// DMs wait until their next image before requesting a new provider notice.
-func prepareDMNotice(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
-	var binding imImageBinding
-	err := tx.NewSelect().Model(&binding).Where("account_id=?", p.AccountID).Scan(ctx)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+// ErrIMImageNoticeObsolete retires a retry with no remaining need for a notice.
+var ErrIMImageNoticeObsolete = errors.New("image notice no longer needed")
+
+// Hold the installation lock. Only a confirmed notice for the current provider
+// covers images. An unresolved send must settle before another one starts.
+func dmImageDisclosed(ctx context.Context, tx bun.Tx, account, channel string, waitForPending bool) (bool, error) {
+	var status string
+	proof := tx.NewSelect().TableExpr("im_image_disclosures AS d").ColumnExpr("1").
+		Join("JOIN im_image_bindings AS b ON b.provider_id=d.provider_id AND b.provider_updated_at=d.provider_updated_at").
+		Where("d.outbound_id=im_outbound.id AND b.account_id=im_outbound.account_id")
+	err := tx.NewSelect().Model((*IMOutbound)(nil)).Column("status").
+		Where("account_id=? AND channel_id=? AND kind='disclosure'", account, channel).
+		Where("NOT "+archivedDelivery).
+		Where("(status='posted' AND EXISTS (?)) OR status IN ('sending','unknown') OR (? AND status='pending')", proof, waitForPending).
+		OrderExpr("CASE WHEN status='posted' THEN 0 ELSE 1 END").Limit(1).Scan(ctx, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	images := err == nil
-	posted, err := dmDisclosed(ctx, tx, p.AccountID, p.ChannelID, p.Root, !p.Root && images)
+	if err != nil {
+		return false, err
+	}
+	if status != "posted" {
+		return false, ErrIMConflict
+	}
+	return true, nil
+}
+
+func prepareDMImageNotice(ctx context.Context, tx bun.Tx, p *IMOutbound) error {
+	// Require a live image input and a current provider binding on every retry.
+	var binding imImageBinding
+	err := tx.NewSelect().Model(&binding).Where("account_id=?", p.AccountID).
+		Where("EXISTS (?)", tx.NewSelect().Model((*imImageInput)(nil)).ColumnExpr("1").
+			Where("inbound_id=? AND run_id IS NULL", p.InboundID)).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrIMImageNoticeObsolete
+	}
 	if err != nil {
 		return err
 	}
-	if posted && !p.Root {
-		return ErrIMDisclosed
-	}
-	// A manual retry can cross a change to the installation's image policy.
-	if _, err := tx.NewDelete().Model((*imImageDisclosure)(nil)).Where("outbound_id=?", p.ID).Exec(ctx); err != nil {
+	posted, err := dmImageDisclosed(ctx, tx, p.AccountID, p.ChannelID, false)
+	if err != nil {
 		return err
 	}
 	if posted {
-		p.Kind = "reply"
-		return nil
+		return ErrIMImageNoticeObsolete
 	}
-	p.Kind = "disclosure"
-	if images {
-		_, err = tx.NewInsert().Model(&imImageDisclosure{
-			OutboundID: p.ID, ProviderID: binding.ProviderID, ProviderUpdatedAt: binding.ProviderUpdatedAt,
-		}).Exec(ctx)
-	}
+	_, err = tx.NewInsert().Model(&imImageDisclosure{
+		OutboundID: p.ID, ProviderID: binding.ProviderID, ProviderUpdatedAt: binding.ProviderUpdatedAt,
+	}).On("CONFLICT (outbound_id) DO UPDATE").
+		Set("provider_id=EXCLUDED.provider_id").Set("provider_updated_at=EXCLUDED.provider_updated_at").Exec(ctx)
 	return err
 }
 
@@ -86,7 +104,7 @@ type imImageInput struct {
 }
 
 func selectIMRuns(db bun.IDB, rows any) *bun.SelectQuery {
-	return db.NewSelect().Model(rows).ColumnExpr("im_runs.*, i.image_status, EXISTS (SELECT 1 FROM im_digests d WHERE d.execution_id=im_runs.schedule_run_id) AS digest").
+	return db.NewSelect().Model(rows).ColumnExpr("im_runs.*, i.image_status").
 		Join("LEFT JOIN im_image_inputs AS i ON i.run_id=im_runs.id")
 }
 
@@ -110,7 +128,7 @@ func checkImageModel(ctx context.Context, tx bun.Tx, a *IMAccount) error {
 	if err := shareRow(ctx, tx, &ac, "id=?", a.AgentConfigID); err != nil {
 		return err
 	}
-	if !a.MatchesImageModel(&ac, &pv) || !a.allowsAgent(&ac) || refProviderScope(&pv, ac.Scope, ac.OwnerID) != nil {
+	if !a.MatchesImageModel(&ac, &pv) || !allowsIMAgent(a.OwnerID, &ac) || refProviderScope(&pv, ac.Scope, ac.OwnerID) != nil {
 		return ErrIMAccess
 	}
 	return nil
@@ -301,7 +319,7 @@ func runImages(ctx context.Context, tx bun.Tx, r *IMRun) ([]string, string, erro
 	if in.DM {
 		// Abandoning a failed notice can unblock the queue, but must never
 		// make an undisclosed image available to the connector.
-		posted, err := dmDisclosed(ctx, tx, a.ID, in.ChannelID, false, true)
+		posted, err := dmImageDisclosed(ctx, tx, a.ID, in.ChannelID, false)
 		if err != nil {
 			return nil, "", err
 		}

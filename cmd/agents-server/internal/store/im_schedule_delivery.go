@@ -60,15 +60,11 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if _, err := tx.NewUpdate().Model(sess).Set("im_kind='schedule'").WherePK().Exec(ctx); err != nil {
 			return err
 		}
-		input, digest, err := beginDigest(ctx, tx, t, a, now)
-		if err != nil {
-			return err
-		}
-		if t.Silent && !digest {
+		input := t.Brief
+		if t.Silent {
 			input += "\n\nIf there is nothing to report, return exactly NOTHING_TO_REPORT."
 		}
 		*r = IMRun{ID: NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InputID: t.ID, ScheduleRunID: t.ID, Source: "schedule", Proactive: true, Destination: "root", ChannelID: t.ChannelID, Initiator: t.UserID, Status: "running", Original: t.Brief, Input: input, Version: a.Version, AllowRelay: t.AllowRelay && !t.DM, CreatedAt: now, UpdatedAt: now}
-		r.Digest = digest
 		if _, err := tx.NewInsert().Model(r).Exec(ctx); err != nil {
 			return err
 		}
@@ -96,7 +92,12 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion in
 		posts = nil
 	case status == "paused":
 		t.Status = "paused"
-		posts = nil
+		for _, p := range posts {
+			if p.Kind != "approval_dm" {
+				posts = nil
+				break
+			}
+		}
 	case status == "cancelled" && t.FireKey == "once":
 		t.Status = "cancelled"
 		posts = nil
@@ -106,21 +107,10 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion in
 	case status != "completed" || len(posts) == 0 || posts[0].Kind != "reply":
 		t.Reason = status
 		posts = nil
+	case t.Silent && result == "NOTHING_TO_REPORT":
+		t.Status = "silent"
+		posts = nil
 	default:
-		var silent bool
-		var err error
-		posts, silent, err = confirmDigest(ctx, tx, &t, result, posts)
-		if err != nil {
-			return nil, err
-		}
-		if silent {
-			t.Status = "silent"
-			posts = nil
-			if err := advanceDigest(ctx, tx, &t); err != nil {
-				return nil, err
-			}
-			break
-		}
 		t.Status = "delivering"
 		for i := range posts {
 			posts[i].ScheduleRunID = t.ID
@@ -158,34 +148,55 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 			if err := lockRow(ctx, tx, &r, "id=?", p.RunID); err != nil {
 				return err
 			}
-			conv := &IMConversation{ID: NewID(), SessionID: r.SessionID, SessionGen: r.SessionGen, PlaceID: r.PlaceID, ThreadTS: ts, SeenTS: ts}
-			if _, err := tx.NewInsert().Model(conv).Exec(ctx); err != nil {
+			// A delayed confirmation must not revive an archived access scope.
+			var place IMPlace
+			if err := shareRow(ctx, tx, &place, "id=?", r.PlaceID); err != nil {
 				return err
 			}
-			if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("hidden=FALSE").Set("im_kind='thread'").Set("updated_at=?", time.Now().UTC()).Where("id=? AND gen=?", r.SessionID, r.SessionGen).Exec(ctx); err != nil {
+			attached := place.AccountID == r.AccountID && place.ChannelID == p.ChannelID
+			session := tx.NewUpdate().Model((*Session)(nil)).Set("hidden=FALSE").Set("updated_at=?", time.Now().UTC()).Where("id=? AND gen=?", r.SessionID, r.SessionGen)
+			if attached {
+				conv := &IMConversation{ID: NewID(), SessionID: r.SessionID, SessionGen: r.SessionGen, PlaceID: r.PlaceID, ThreadTS: ts, SeenTS: ts}
+				if _, err := tx.NewInsert().Model(conv).Exec(ctx); err != nil {
+					return err
+				}
+				session = session.Set("im_kind='thread'")
+			} else {
+				session = session.Set("im_kind='detached'").Set("im_account_id=NULL").Set("im_place_id=NULL")
+			}
+			if _, err := session.Exec(ctx); err != nil {
 				return err
 			}
-			if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("thread_ts=?", ts).Set("generation=?", ts).Where("run_id=?", r.ID).Exec(ctx); err != nil {
+			if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("thread_ts=?", ts).Set("generation=?", ts).
+				Where("run_id=? AND schedule_run_id=? AND kind='reply'", r.ID, t.ID).Exec(ctx); err != nil {
 				return err
 			}
 			if _, err := tx.NewUpdate().Model(&r).Set("thread_ts=?", ts).Set("generation=?", ts).WherePK().Exec(ctx); err != nil {
 				return err
 			}
-			if r.AllowRelay {
+			if attached && r.AllowRelay {
 				var a IMAccount
 				if err := tx.NewSelect().Model(&a).Where("id=?", r.AccountID).Scan(ctx); err != nil {
 					return err
 				}
-				if err := startRelay(ctx, tx, a.TeamID, p.ChannelID, ts, ts); err != nil {
+				if err := startRelay(ctx, tx, &a, p.ChannelID, ts, ts); err != nil {
 					return err
 				}
 			}
 			t.ThreadTS = ts
 		}
 		if p.Part == p.Parts {
-			t.Status, t.Reason = "posted", ""
-			if err := advanceDigest(ctx, tx, &t); err != nil {
+			t.Status = "posted"
+			t.Reason = ""
+		} else {
+			// A late confirmation cannot release fragments retired during archiving.
+			retired, err := tx.NewSelect().Model((*IMOutbound)(nil)).
+				Where("schedule_run_id=? AND kind='reply' AND part=? AND status='cancelled'", t.ID, p.Part+1).Exists(ctx)
+			if err != nil {
 				return err
+			}
+			if retired {
+				t.Status, t.Reason = "abandoned", "remaining parts cancelled"
 			}
 		}
 	case "unknown", "failed":
@@ -201,7 +212,8 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 // PendingRoot prevents follow-ups arriving before an uncertain receipt from
 // creating a second conversation. Already bound roots remain independent.
 func (s *IMStore) PendingRoot(ctx context.Context, account, channel, thread string) (bool, error) {
-	pending, err := s.db.NewSelect().Model((*IMOutbound)(nil)).Where("account_id=? AND channel_id=? AND root AND status IN ('unknown','sending')", account, channel).Exists(ctx)
+	pending, err := s.db.NewSelect().Model((*IMOutbound)(nil)).Where("account_id=? AND channel_id=? AND root AND status IN ('unknown','sending')", account, channel).
+		Where("NOT " + archivedDelivery).Exists(ctx)
 	if err != nil || !pending {
 		return false, err
 	}
@@ -211,6 +223,9 @@ func (s *IMStore) PendingRoot(ctx context.Context, account, channel, thread stri
 
 // SweepIM collects settled receipts and unpublished schedule transcripts.
 func (s *IMStore) SweepIM(ctx context.Context, cutoff time.Time) error {
+	if _, err := s.db.NewDelete().Model((*IMMemoryProposal)(nil)).Where("expires_at <= ?", time.Now().UTC()).Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := s.db.NewDelete().Model((*IMInbound)(nil)).
 		Where("updated_at<? AND status IN ('deleted','rejected','cancelled','expired','interrupted','failed','completed')", cutoff).Exec(ctx); err != nil {
 		return err
@@ -263,6 +278,10 @@ func deleteScheduledTree(ctx context.Context, tx bun.Tx, sid string) error {
 // succeed, so its receipt and any unknown result remain reconcilable.
 func pauseIM(ctx context.Context, db bun.IDB) error {
 	now := time.Now().UTC()
+	if _, err := db.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("reason='paused'").Set("text=''").Set("updated_at=?", now).
+		Where("event_type IN ('candidate','automatic') AND status IN ('received','queued')").Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := db.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='skipped'").Set("reason='proactive messages paused'").Set("updated_at=?", now).Where("status='queued'").Exec(ctx); err != nil {
 		return err
 	}
@@ -272,5 +291,6 @@ func pauseIM(ctx context.Context, db bun.IDB) error {
 	if _, err := db.NewUpdate().Model((*IMRun)(nil)).Set("withheld=TRUE").Where("proactive AND (status IN ('running','paused') OR id IN (?) OR id IN (?) OR id IN (?))", ids, tasks, wakes).Exec(ctx); err != nil {
 		return err
 	}
-	return nil
+	_, err := db.NewDelete().Model((*IMMemoryProposal)(nil)).Where("TRUE").Exec(ctx)
+	return err
 }

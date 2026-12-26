@@ -22,23 +22,29 @@ func officialSlackMCP(endpoint string) bool {
 		u.RawQuery == "" && u.Fragment == ""
 }
 
-// SlackIdentity reads only an identity verified at token issuance or refresh.
-// Neither the server's display name nor client-submitted config supplies it.
-func SlackIdentity(ctx context.Context, cfg *store.McpServerConfig) (teamID, userID string, err error) {
-	if err := ctx.Err(); err != nil {
-		return "", "", err
+// ValidateSlackConfig checks the hosted service before save and before every connection.
+func ValidateSlackConfig(hc *store.HTTPMcpConfig) error {
+	if !store.IsSlackEndpoint(hc.Endpoint) {
+		return nil
 	}
-	var hc store.HTTPMcpConfig
-	var grant tokenPayload
-	if cfg == nil || !cfg.Enabled || cfg.Scope != store.ScopePrivate ||
-		store.DecodeConfig(cfg.Config, &hc) != nil || !officialSlackMCP(hc.Endpoint) ||
-		hc.AuthMode != "oauth" || len(hc.Headers) != 0 ||
-		json.Unmarshal([]byte(cfg.OAuthToken), &grant) != nil || grant.AccessToken == "" ||
-		grant.SlackTeamID == "" || grant.SlackUserID == "" ||
-		(!grant.Expiry.IsZero() && !time.Now().Before(grant.Expiry) && grant.RefreshToken == "") {
-		return "", "", errSlackIdentity
+	if !officialSlackMCP(hc.Endpoint) {
+		return errors.New("use https://mcp.slack.com/mcp for Slack MCP")
 	}
-	return grant.SlackTeamID, grant.SlackUserID, nil
+	for name, value := range hc.Headers {
+		if !strings.EqualFold(name, "Authorization") {
+			continue
+		}
+		if hc.AuthMode == "oauth" {
+			return errors.New("remove the Authorization header when using Slack OAuth")
+		}
+		if hc.AuthMode == "header" && strings.TrimSpace(value) != "" {
+			return nil
+		}
+	}
+	if hc.AuthMode != "oauth" {
+		return errors.New("choose Slack OAuth or set an Authorization header in static headers")
+	}
+	return nil
 }
 
 // Always target Slack directly. Never follow redirects or forward custom

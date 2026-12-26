@@ -16,40 +16,14 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-const dmDisclosure = "This app's workbench owner can read your messages and shared DM memory. Conversations stay until the owner deletes them. Ask the owner to remove files from DM memory separately. Each new top-level message starts a separate topic."
-
-func disclosure(a *store.IMAccount) string {
-	text := dmDisclosure
-	if a.DMApprover != "" {
-		text += " If approval is needed, a designated reviewer may see your Slack identity and the type of operation."
-	}
-	if a.ImageReading {
-		text += " Images you attach may be sent to the primary model provider for this request. The provider may retain them, and extracted text can enter replies, history and memory."
-	}
-	return text
-}
-
-// Filter before storage and again on queue replay. Button and stop events
-// omit the DM flag, so dispatch also checks the actual Slack conversation.
-func acceptInbound(a *store.IMAccount, in *store.IMInbound) bool {
-	return !a.Personal() || in.UserID != "" && in.UserID == a.PersonalUser() && in.BotID == "" &&
-		strings.HasPrefix(in.ChannelID, "D") && (in.EventType != "message" || in.DM)
-}
-
 func allowedConversation(a *store.IMAccount, ch slack.Channel, user string) bool {
 	if !ch.Allowed(a.TeamID, user) {
 		return false
 	}
-	if a.Personal() {
-		return ch.DM && user == a.PersonalUser()
-	}
-	return ch.DM || len(a.Channels) == 0 || slices.Contains(a.Channels, ch.ID)
+	return ch.DM || a.AllowsChannel(ch.ID)
 }
 
 func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, channel, user string) (slack.Channel, slack.User, error) {
-	if a.Personal() && (user == "" || user != a.PersonalUser()) {
-		return slack.Channel{}, slack.User{}, store.ErrIMAccess
-	}
 	ch, err := client.Channel(ctx, channel)
 	if err != nil {
 		return ch, slack.User{}, err
@@ -61,7 +35,7 @@ func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, ch
 	if err != nil {
 		return ch, u, err
 	}
-	if !u.Member(a.TeamID) || (a.Access != "members" && !slices.Contains(a.Members, user)) {
+	if !u.Member(a.TeamID) || !a.AllowsMember(user) {
 		return ch, u, store.ErrIMAccess
 	}
 	return ch, u, nil
@@ -74,6 +48,9 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 	if time.Now().After(c.reconcileAt) {
 		c.reconcileAt = time.Now().Add(2 * time.Minute)
 		s.reconcile(ctx, c, a)
+	}
+	if err := s.db.QueueMemoryReviews(ctx, a); err != nil {
+		logging.Ctx(ctx).Warn("IM memory review delivery deferred", "account_id", a.ID)
 	}
 	s.updateApprovalCards(ctx, c.client, a)
 	s.retireStops(ctx, c.client, a)
@@ -112,13 +89,16 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if in.Version != a.Version {
 		return store.ErrIMAccess
 	}
-	if !acceptInbound(a, in) {
-		return s.db.Reject(ctx, *in, "access", nil)
-	}
 	if in.EventType == "action" && (in.ActionID == slack.ApproveAction || in.ActionID == slack.RejectAction) {
 		return s.approvalAction(ctx, c.client, a, in)
 	}
-	if in.EventType == "message" && in.TS != in.ThreadTS {
+	if _, busy := c.deciding.Load(in.ID); busy {
+		return nil
+	}
+	if in.Automatic() && (!eligibleChannelMessage(a, in) || s.proactivePaused(ctx) || time.Since(in.CreatedAt) > 5*time.Minute || in.Reason != "") {
+		return s.db.Reject(ctx, *in, "inactive", nil)
+	}
+	if (in.EventType == "message" || in.Automatic()) && in.TS != in.ThreadTS {
 		if pending, err := s.db.PendingRoot(ctx, a.ID, in.ChannelID, in.ThreadTS); err != nil || pending {
 			return err
 		}
@@ -131,11 +111,15 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return s.relayDenied(ctx, in, err)
 		}
 	}
-	if in.EventType == "message" && (in.BotID != "" || in.Status == "queued") {
+	if in.Automatic() || in.EventType == "message" && (in.BotID != "" || in.Status == "queued") {
 		busy, err := s.db.ThreadBusy(ctx, a.ID, in.ChannelID, in.ThreadTS)
 		if err != nil || busy {
 			return err
 		}
+	}
+	if in.EventType == "candidate" {
+		s.consider(ctx, c, a, in)
+		return nil
 	}
 	automated := peer != "" && in.UserID == "" && a.AllowScheduledPeers
 	ch, u, err := authorizedTarget(ctx, c.client, a, in.ChannelID, in.UserID, automated)
@@ -156,27 +140,38 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			return err
 		}
 		var notice *store.IMOutbound
-		if !a.Personal() && in.EventType == "message" && in.BotID == "" && u.Member(a.TeamID) && in.DM == ch.DM {
-			notice = &store.IMOutbound{Kind: "denied", AccountID: a.ID, UserID: u.ID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: "You are not on this assistant's access list. Ask its owner for access."}
+		if in.EventType == "message" && in.BotID == "" && u.Member(a.TeamID) && in.DM == ch.DM {
+			notice = &store.IMOutbound{Kind: "denied", AccountID: a.ID, UserID: u.ID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: "Ask the app owner for access to this assistant."}
 		}
 		return s.db.Reject(ctx, *in, "access", notice)
 	}
-	if in.EventType != "message" {
+	if in.EventType != "message" && !in.Automatic() {
 		return s.control(ctx, a, *in)
 	}
 	if ch.DM != in.DM {
 		return s.db.Reject(ctx, *in, "conversation type", nil)
 	}
 	if in.Reason != "" {
-		msg := "Too many messages are waiting. Please try again later."
+		msg := "I'm busy. Please try again later."
 		if in.Reason == "expired" {
-			msg = "This request expired while the app was offline. Please ask again."
+			msg = "This request expired. Please ask again."
 		}
 		return s.db.Reject(ctx, *in, in.Reason, &store.IMOutbound{Kind: "refusal", AccountID: a.ID, UserID: in.UserID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: msg})
 	}
+	if in.EventType == "automatic" {
+		if newer, err := s.db.Superseded(ctx, in); err != nil {
+			return err
+		} else if newer {
+			return s.db.Reject(ctx, *in, "superseded", nil)
+		}
+	}
 	text := slack.Input(in.Text, a.BotUserID, in.Files)
 	imageStatus := imageIntent(a, c.client, in)
+	var notice string
 	if imageStatus == "pending" {
+		if ch.DM {
+			notice = dmImageNotice
+		}
 		label := "[Image attached to this request only]"
 		if len(in.Files) > 1 {
 			label = fmt.Sprintf("[%d images attached to this request only]", len(in.Files))
@@ -192,7 +187,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if topic == "" {
 		topic = slack.FileTopic(in.Files, imageStatus == "pending")
 	}
-	conv, err := s.db.Attach(ctx, in, p, topic, disclosure(a))
+	conv, err := s.db.Attach(ctx, in, p, topic, notice)
 	if err != nil {
 		if errors.Is(err, store.ErrIMRelay) {
 			return s.relayDenied(ctx, in, err)
@@ -215,7 +210,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	}
 	input, gap := s.input(ctx, c, a, in, conv, from, text)
 	r := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, InputID: in.ID,
-		Proactive: automated, AllowRelay: automated, Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
+		Proactive: automated || in.Automatic(), AllowRelay: automated, Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
 	r.ImageStatus = imageStatus
 	if imageStatus != "" && imageStatus != "pending" && slack.Input(in.Text, a.BotUserID, nil) == "" {
 		// There is no stand-alone question to put to the model.
@@ -262,7 +257,7 @@ func (s *Service) input(ctx context.Context, c *connection, a *store.IMAccount, 
 	if err != nil {
 		return missing, true
 	}
-	history, err := c.client.History(ctx, slack.HistoryQuery{
+	history, err := s.modelHistory(ctx, c.client, a, in.UserID, in.DM, slack.HistoryQuery{
 		ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, After: conv.SeenTS, Before: in.TS, Exclude: exclude, ExcludeFiles: files,
 	})
 	if err != nil {
@@ -311,18 +306,12 @@ func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMIn
 			if !ok {
 				continue
 			}
-		} else {
-			stamp := strings.TrimPrefix(in.TS, "stop:")
-			sec, frac, _ := strings.Cut(stamp, ".")
-			n, _ := strconv.ParseInt(sec, 10, 64)
-			us, _ := strconv.ParseInt((frac + "000000")[:6], 10, 64)
-			if time.Unix(n, us*1000).Before(r.CreatedAt) {
-				continue
-			}
+		} else if in.SlackTime().Before(r.CreatedAt) {
+			continue
 		}
 		s.stopRelay(ctx, r.ID)
 		s.runner.CancelIMRun(ctx, r.ID)
-		break
+		return s.db.Reject(ctx, in, "thread muted", nil)
 	}
 	return s.db.Reject(ctx, in, "control handled", nil)
 }
@@ -363,7 +352,7 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 			continue
 		}
 		if r.Source == "peer" && r.Status == "paused" {
-			if g, err := s.db.Relay(ctx, a.TeamID, r.ChannelID, r.ThreadTS); err == nil && (g.Generation != r.Generation || g.Stopped) {
+			if g, err := s.db.Relay(ctx, a, r.ChannelID, r.ThreadTS); err == nil && (g.Generation != r.Generation || g.Stopped) {
 				s.runner.CancelIMRun(ctx, r.ID)
 				continue
 			}
@@ -379,11 +368,6 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		if prev.state == state && prev.runID == r.ID && time.Since(prev.at) < 45*time.Minute {
 			continue
 		}
-		if a.Personal() {
-			if _, _, err := authorize(ctx, c.client, a, r.ChannelID, a.PersonalUser()); err != nil {
-				continue
-			}
-		}
 		title := ""
 		if r.Source == "slack" && r.Original != "" {
 			// Only reuse the member's first line, already visible at the destination.
@@ -395,7 +379,7 @@ func (s *Service) statuses(ctx context.Context, c *connection, a *store.IMAccoun
 		if err != nil {
 			logging.Ctx(ctx).Debug("Slack status unavailable", "run_id", r.ID)
 		}
-		if (!native || err != nil) && r.Status == "running" {
+		if (!native || err != nil) && r.Status == "running" && !s.automaticReply(ctx, &r) {
 			if err := s.db.Notice(ctx, &store.IMOutbound{AccountID: a.ID, SessionID: r.SessionID, UserID: r.Initiator, ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, RunID: r.ID, Pause: r.Pause, Kind: "stop", Text: "Working…", StopToken: store.NewTriggerSecret()}); err != nil {
 				return err
 			}

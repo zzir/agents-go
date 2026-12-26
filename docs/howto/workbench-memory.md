@@ -6,10 +6,21 @@ Find session notes in the conversation's **Context** panel.
 | Where | Who can use the note |
 |---|---|
 | Personal (`user`) | Your agents across ordinary sessions. Slack runs cannot read it. |
-| Agents (`agent`) | Everyone using that agent. |
-| Global (`global`) | Every agent. Models have read-only access. |
+| Agents (`agent`) | Ordinary sessions using that agent. |
+| Global (`global`) | Agents in ordinary sessions. Models have read-only access. |
 | Chats (`chat`) | All threads in one Slack channel or DM on the same installation. Deleting the last thread leaves the files in place. |
 | Session (`session`) | One conversation, including after compaction or a context reset. |
+
+IM runs use only session and chat files, even when a workbench user starts
+a local turn in a Slack thread. Two bots installed from the same
+[IM agent](workbench-im-slack.md#create-and-share-an-im-agent) have
+separate chat files in the same Slack channel.
+
+For automatic channel replies in **Active** mode, the connection owner
+[reviews proposed changes](workbench-im-slack.md#review-memory-proposals)
+under **IM → Agents** after delivery. Eligible changes can also go to a
+[designated reviewer](workbench-im-slack.md#send-private-requests-to-a-designated-reviewer)
+by DM. Files stay unchanged until approval.
 
 ## Create and use a file
 

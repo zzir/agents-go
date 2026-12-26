@@ -25,13 +25,13 @@ func (s *Service) FileScope(a *store.IMAccount, scope string) *bool {
 	return nil
 }
 
-func (s *Service) replyPosts(ctx context.Context, r *store.IMRun, kind, text string) ([]store.IMOutbound, int) {
+func (s *Service) replyPosts(ctx context.Context, r *store.IMRun, kind, text string) []store.IMOutbound {
 	parts, omitted := slack.SplitWithOmission(text)
 	var file *store.IMFileDelivery
 	if omitted > 0 && kind == "reply" && directReply(r) {
 		file = s.planFile(ctx, r, text)
 		if file != nil && file.Stage != "fallback" {
-			return []store.IMOutbound{{Kind: kind, Text: slack.FilePreview(text), Part: 1, Parts: 1, File: file}}, 0
+			return []store.IMOutbound{{Kind: kind, Text: slack.FilePreview(text), Part: 1, Parts: 1, File: file}}
 		}
 	}
 	posts := make([]store.IMOutbound, len(parts))
@@ -41,7 +41,7 @@ func (s *Service) replyPosts(ctx context.Context, r *store.IMRun, kind, text str
 			posts[i].File = file
 		}
 	}
-	return posts, omitted
+	return posts
 }
 
 func directReply(r *store.IMRun) bool {
@@ -55,7 +55,7 @@ func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *st
 		return nil
 	}
 	if strings.Contains(text, "@") && !strings.HasPrefix(r.ChannelID, "D") {
-		rows, err := s.db.IMAccounts(ctx)
+		rows, err := s.db.PeerAccounts(ctx, a)
 		if err != nil {
 			return nil
 		}

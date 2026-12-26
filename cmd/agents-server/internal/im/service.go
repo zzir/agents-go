@@ -31,6 +31,7 @@ type Service struct {
 	accounts         map[string]*connection
 	unsettled        map[string]*settlement
 	imageSlots       chan struct{}
+	decisionSlots    chan struct{}
 }
 
 type connection struct {
@@ -42,6 +43,7 @@ type connection struct {
 	states          map[string]threadState
 	reconcileAt     time.Time
 	reconcileAfter  string
+	deciding        sync.Map
 }
 
 // New wires the run hooks before any work can start.
@@ -50,7 +52,7 @@ func New(r *bridge.Runner, baseURL string) *Service {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		baseURL = ""
 	}
-	s := &Service{imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
+	s := &Service{decisionSlots: make(chan struct{}, 4), imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
 	r.IMOutcome = s.outcome
 	r.IMStop = s.stopRelay
 	r.IMCheck = s.checkRun
@@ -61,6 +63,22 @@ func New(r *bridge.Runner, baseURL string) *Service {
 }
 
 func (s *Service) cancelWithheld(ctx context.Context) {
+	owners := make(map[string]bool)
+	s.mu.RLock()
+	for _, c := range s.accounts {
+		owners[c.account.OwnerID] = true
+		c.deciding.Range(func(_, value any) bool {
+			value.(context.CancelFunc)()
+			return true
+		})
+	}
+	s.mu.RUnlock()
+	// The pause also deleted proposals for already completed turns.
+	if s.OnAccountChanged != nil {
+		for owner := range owners {
+			s.OnAccountChanged(owner, "")
+		}
+	}
 	open, err := s.db.OpenRuns(ctx, "")
 	if err != nil {
 		logging.Ctx(ctx).Warn("listing withheld IM runs", "error", err)
@@ -198,7 +216,7 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 		}
 	}
 	s.runner.CancelIMTasks(ctx, id)
-	if !a.Enabled {
+	if !a.Enabled || !a.ValidAccess() {
 		return nil
 	}
 	a, err = s.db.Credentials(ctx, id, a.Version)
@@ -229,6 +247,23 @@ func (s *Service) Wake(id string) {
 	}
 }
 
+// MemoryProposalsChanged refreshes the owner's review list and any posted cards.
+func (s *Service) MemoryProposalsChanged(ownerID string) {
+	s.mu.RLock()
+	for _, c := range s.accounts {
+		if c.account.OwnerID == ownerID && c.account.UnifiedApprovals {
+			select {
+			case c.wake <- struct{}{}:
+			default:
+			}
+		}
+	}
+	s.mu.RUnlock()
+	if s.OnAccountChanged != nil {
+		s.OnAccountChanged(ownerID, "")
+	}
+}
+
 func (s *Service) changed(ctx context.Context, id, sid string) {
 	s.Wake(id)
 	if sid != "" && s.runner.OnBroadcast != nil {
@@ -236,28 +271,6 @@ func (s *Service) changed(ctx context.Context, id, sid string) {
 			s.runner.OnBroadcast(ctx, env, "", sid)
 		}
 	}
-}
-
-// Verify the personal member against the authenticated Slack team before
-// pinning the installation. Each run and post checks the live DM again.
-func (s *Service) verifyAccount(ctx context.Context, client *slack.Client, a *store.IMAccount) error {
-	if a.Personal() {
-		id := a.PersonalUser()
-		if id == "" {
-			return store.ErrIMAccess
-		}
-		user, err := client.User(ctx, id)
-		if err != nil {
-			if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable && !e.Terminal {
-				return store.ErrIMAccess
-			}
-			return err
-		}
-		if !user.Member(a.TeamID) {
-			return store.ErrIMAccess
-		}
-	}
-	return s.db.Verify(ctx, a)
 }
 
 func (s *Service) connect(ctx context.Context, c *connection) {
@@ -268,7 +281,7 @@ func (s *Service) connect(ctx context.Context, c *connection) {
 			a := c.account
 			i := socket.Identity
 			a.TeamID, a.AppID, a.BotID, a.BotUserID = i.TeamID, i.AppID, i.BotID, i.BotUserID
-			if err = s.verifyAccount(ctx, c.client, &a); err == nil {
+			if err = s.db.Verify(ctx, &a); err == nil {
 				if _, err = s.db.CheckAccount(ctx, a.ID, a.Version); err == nil {
 					delay = time.Second
 					s.setStatus(c, "connected", "")
@@ -340,26 +353,50 @@ func (s *Service) serve(ctx context.Context, c *connection, socket *slack.Socket
 		}
 	}()
 	err := socket.Serve(ctx, func(ctx context.Context, e slack.Event) error {
-		ts := e.TS
-		if e.Type == "action" {
-			ts = e.Type + ":" + e.EventID
-		} else if e.Type != "message" {
-			ts = e.Type + ":" + e.EventTS
-		}
-		in := &store.IMInbound{AccountID: a.ID, Version: a.Version, BotID: e.BotID, BotUser: e.BotUser, BotAppID: e.BotAppID, EventID: e.EventID, EventType: e.Type, ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, UserID: e.UserID, DM: e.DM, Text: e.Text, Files: e.Files, ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS}
-		if !acceptInbound(a, in) {
-			return nil
-		}
-		in.ImageFileIDs = e.ImageFileIDs
-		if err := s.db.Receive(ctx, in); err != nil {
-			return err
-		}
-		s.Wake(a.ID)
-		return nil
+		return s.receive(ctx, a, e)
 	})
 	cancel(err)
 	<-done
 	return context.Cause(ctx)
+}
+
+func (s *Service) receive(ctx context.Context, a *store.IMAccount, e slack.Event) error {
+	ts := e.TS
+	if e.Type == "action" {
+		ts = e.Type + ":" + e.EventID
+	} else if e.Type != "message" {
+		ts = e.Type + ":" + e.EventTS
+	}
+	in := &store.IMInbound{
+		AccountID: a.ID, Version: a.Version, EventID: e.EventID, EventType: e.Type,
+		BotID: e.BotID, BotUser: e.BotUser, BotAppID: e.BotAppID, UserID: e.UserID,
+		ChannelID: e.ChannelID, ThreadTS: e.ThreadTS, TS: ts, DM: e.DM, Text: e.Text,
+		ActionID: e.ActionID, ActionValue: e.ActionValue, MessageTS: e.MessageTS,
+	}
+	switch {
+	case e.Ordinary:
+		if !eligibleChannelMessage(a, in) || s.proactivePaused(ctx) {
+			return nil
+		}
+		if a.ResponseMode != "active" {
+			eligible, err := s.db.MayFollowMention(ctx, in)
+			if err != nil || !eligible {
+				return err
+			}
+		}
+		in.EventType = "candidate"
+		in.Text = markUnread(in.Text, e.Files)
+	case e.Type == "message" && (e.BotID == "" && !a.AllowsMember(e.UserID) || !e.DM && !a.AllowsChannel(e.ChannelID)):
+		// Keep the receipt for deduplication and refusals without storing denied content.
+		in.Text = ""
+	default:
+		in.Files, in.ImageFileIDs = e.Files, e.ImageFileIDs
+	}
+	if err := s.db.Receive(ctx, in); err != nil {
+		return err
+	}
+	s.Wake(a.ID)
+	return nil
 }
 
 func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
@@ -378,9 +415,6 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 	if r.Withheld || (r.Proactive && s.proactivePaused(ctx)) {
 		return store.ErrIMAccess
 	}
-	if a.Personal() && (r.Source == "peer" || r.Source == "wake" || r.AllowRelay) {
-		return store.ErrIMAccess
-	}
 	if r.Source == "wake" && r.ParentID != "" {
 		parent, err := s.db.GetRun(ctx, r.ParentID)
 		if err != nil {
@@ -392,7 +426,7 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 		return s.checkRun(ctx, parent)
 	}
 	if r.Source == "peer" {
-		g, err := s.db.Relay(ctx, a.TeamID, r.ChannelID, r.ThreadTS)
+		g, err := s.db.Relay(ctx, a, r.ChannelID, r.ThreadTS)
 		if err != nil {
 			return err
 		}

@@ -32,19 +32,19 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
   const approvalDM = message.kind === 'approval_dm';
   if (!uncertain && message.status !== 'failed') return null;
   const file = fileDelivery(message);
-  const retry = !file || (!uncertain && (file.stage === 'planned' || file.stage === 'uploading'));
+  const retry = !message.archived && (!file || (!uncertain && (file.stage === 'planned' || file.stage === 'uploading')));
   const valid = /^\d{1,12}\.\d{1,6}$/.test(postedTS.trim());
   const resolve = async (action: 'posted' | 'retry' | 'abandon') => {
     if (action === 'abandon' && !await confirm({
       className: 'mobile-actions',
       title: 'Abandon this delivery?', content: approvalDM
-        ? 'This stops delivery of the notification. You can still review a pending request in the workbench.'
-        : 'This stops delivery of this part and the remaining parts of this message. Messages already in Slack stay there.',
+        ? 'Stops this notification. You can still review the request in the workbench.'
+        : 'Stops this part and all remaining parts. Posted messages stay in Slack.',
       confirmButtonContent: 'Abandon', confirmButtonType: 'danger',
     })) return;
     if (action === 'retry' && uncertain && !await confirm({
       className: 'mobile-actions',
-      title: 'Risk posting a duplicate?', content: 'Slack may already have this message. Check the channel or DM first. Only this part will be sent again.',
+      title: 'Risk posting a duplicate?', content: 'Check the channel or DM first. Only this part will be resent.',
       confirmButtonContent: 'Send again', confirmButtonType: 'danger',
     })) return;
     setBusy(true);
@@ -65,11 +65,13 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
   };
   return (
     <div className="im-resolution">
-      {uncertain && <p className="im-caption">{file
-        ? 'Check the original Slack thread. Enter the file share message timestamp to verify this file. It cannot be resent.'
-        : approvalDM ? 'Enter the timestamp of the notification in the approver’s DM to verify delivery. Check Slack before retrying to avoid a duplicate.'
-        : message.root ? 'Enter the opening message timestamp. Slack must confirm the delivery reference before this thread can be linked. If it is missing, check Slack before retrying or abandoning the post.'
-        : 'Check Slack first. A retry could post a duplicate. To confirm delivery, enter the timestamp of this exact message.'}</p>}
+      {uncertain && <p className="im-caption">{message.archived
+        ? 'Archived conversation. Confirm the original post or abandon this delivery.'
+        : file
+        ? 'Enter the file share timestamp from the original thread. Files cannot be resent.'
+        : approvalDM ? 'Use the notification timestamp from the approver’s DM. Retrying may send a duplicate.'
+        : message.root ? 'Enter the opening message timestamp. Slack must confirm the delivery reference to link the thread.'
+        : 'Enter this message’s Slack timestamp to confirm delivery. Retrying may post a duplicate.'}</p>}
       <div className="im-actions">
         {uncertain && <>
           <TextInput className="im-posted-time" size="small" value={postedTS} aria-label="Slack message timestamp" onChange={e => setPostedTS(e.target.value)} placeholder="Slack timestamp (ts)" />
@@ -90,6 +92,7 @@ const kinds: Record<string, string> = {
 function kind(m: Delivery) {
   if (fileDelivery(m)) return 'File reply';
   const name = m.root ? 'Scheduled post' : kinds[m.kind || ''] || m.kind || 'Message';
+  if (m.kind === 'approval_dm' && m.pause === 0) return 'Memory approval DM';
   return name + (m.parts && m.parts > 1 ? ` (part ${m.part}/${m.parts})` : '');
 }
 
@@ -113,6 +116,7 @@ export function IMReceipt({ message: m }: { message: Delivery }) {
     <InlineMeta as="div" className="im-caption">
       <IMRunStatus status={m.status} />
       <span>{kind(m)}{m.kind === 'approval_dm' && m.target_name && <> to <bdi>{m.target_name}</bdi></>}</span>
+      <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
       <FileSummary message={m} />
       {!!m.attempts && <span>{m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}</span>}
       {m.posted_ts && <code>{m.posted_ts}</code>}
@@ -135,14 +139,14 @@ export function IMDeliveries({ account, openSession, onBack }: {
       <IMRecordHeader parent="Back to agents" onBack={onBack} title="Recent deliveries"
         description={<InlineMeta mode="stack">
           <bdi>{account.name}</bdi>
-          {mayRetry ? 'Check Slack before resolving an unconfirmed delivery.' : 'Enable and verify this connection before retrying deliveries.'}
+          {!mayRetry && 'Enable and verify this connection to retry.'}
         </InlineMeta>}
         records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload} />
       {error && <LoadError what="deliveries" error={error} onRetry={reload} />}
       {loading && !data && <Loading kind="list" />}
       {!loading && !error && !messages.length && (
         <HubEmpty icon={MailIcon} title={filter ? 'No matching deliveries' : 'No deliveries yet'}>
-          {filter ? 'Choose a different status to see other deliveries on this page.' : 'Slack delivery attempts for this connection will appear here.'}
+          {filter ? 'Try a different status.' : 'Delivery attempts will appear here.'}
         </HubEmpty>
       )}
       {!!messages.length && <div className="Box">
@@ -150,6 +154,7 @@ export function IMDeliveries({ account, openSession, onBack }: {
           <IMRecord key={m.id} title={kind(m)} status={m.status} timestamp={m.created_at}
             caption={<>
               <bdi title={m.channel_id}>{slackPlace({ name: m.target_name, channel_id: m.channel_id, dm: m.dm })}</bdi>
+              <IMRunStatus status={m.approval_status === 'pending' ? 'paused' : m.approval_status} />
               <FileSummary message={m} />
               {!!m.attempts && m.attempts > 1 && <span>{m.attempts} attempts</span>}
             </>}

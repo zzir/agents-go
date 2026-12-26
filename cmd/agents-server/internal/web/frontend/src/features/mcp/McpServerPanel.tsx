@@ -109,9 +109,13 @@ export function flatten(s: Partial<McpServer>): McpFormData {
 // so the caller blocks the save instead of silently saving an empty value.
 export function pack(form: McpFormData): Partial<McpServer> {
   const base: Partial<McpServer> = { name: form.name, enabled: form.enabled };
-  const config: McpServerConfig = { endpoint: form.endpoint };
+  const config: McpServerConfig = { endpoint: form.endpoint.trim() };
+  const slack = slackMcpEndpoint(config.endpoint) === 'official';
   if (form.auth_mode === 'header' || !form.auth_mode) {
     const headers = parseHeadersText(form.headers);
+    if (slack && (form.auth_mode !== 'header' || !Object.entries(headers || {}).some(
+      ([key, value]) => key.toLowerCase() === 'authorization' && value.trim(),
+    ))) throw new Error('Choose Slack OAuth or set an Authorization header in static headers.');
     if (headers) config.headers = headers;
   }
   if (form.auth_mode === 'oauth') {
@@ -154,14 +158,18 @@ function SlackCatalogStatus({ server }: { server: McpServer }) {
 }
 
 export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAuth }: McpFormProps) {
-  const [form, setForm] = useState<McpFormData>(() => flatten(initial || { config: { enabled_tools: [] } }));
+  const [draft, setForm] = useState<McpFormData>(() => flatten(initial || { config: { enabled_tools: [] } }));
   const [authCleared, setAuthCleared] = useState(false);
   const [clearing, setClearing] = useState(false);
   const set = (k: keyof McpFormData, v: string | boolean | number | string[]) => setForm(prev => ({ ...prev, [k]: v }));
   const connected = !authCleared && initial?.status === 'connected';
   const tools = useServerTools(connected ? initial : undefined);
+  const slackEndpoint = slackMcpEndpoint(draft.endpoint);
+  const slack = slackEndpoint === 'official';
+  // Default only while the endpoint matches. Keep an explicit header selection intact.
+  const form = slack && !draft.auth_mode ? { ...draft, auth_mode: 'oauth' } : draft;
   const isOAuth = form.auth_mode === 'oauth';
-  const slack = slackMcpEndpoint(form.endpoint) === 'official';
+  const sharedSlack = !!slackEndpoint && initial?.scope === 'global';
   const isHeader = form.auth_mode === 'header';
   const canClearAuth = !!onClearAuth && !authCleared && isOAuth && !!initial?.has_oauth_token;
 
@@ -176,13 +184,15 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
   const fields = (
     <Stack gap="normal" className="settings-editor-fields">
       {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />)}
-      {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />)}
+      {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />,
+        sharedSlack ? 'Slack MCP requires a private server. Create a new MCP server for this connection.'
+          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null)}
       {fc('Authentication',
         <Select value={form.auth_mode} onChange={e => set('auth_mode', e.target.value)}>
-          {AUTH_MODES.map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
-        </Select>, slack ? 'For a personal IM assistant, keep this server private and authorize with your Slack user account via OAuth.' : null,
+          {AUTH_MODES.filter(m => !slack || m.value).map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
+        </Select>, slack && !sharedSlack ? 'Slack MCP is private. Authorize with your Slack user account via OAuth and select this server on a workbench agent. IM bots cannot use this connection.' : null,
       )}
-      {isHeader && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption="Sent with every request, e.g. an auth or API-key header. Leave empty for none." />}
+      {isHeader && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption={slack ? 'Include an Authorization header. Choose OAuth to authorize with Slack instead.' : 'Sent with every request, e.g. an auth or API-key header. Leave empty for none.'} />}
       {isOAuth && fc('Client ID',
         <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)}
           placeholder={slack ? 'Slack app client ID' : 'Leave empty for dynamic registration'} monospace />,
@@ -226,7 +236,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
-        saveDisabled={clearing}
+        saveDisabled={clearing || sharedSlack || slackEndpoint === 'unsupported'}
         onSave={() => {
           let packed: Partial<McpServer>;
           try { packed = pack(form); }
@@ -502,7 +512,8 @@ export function McpServerPanel() {
                 {editable && <EnabledToggle server={s} pending={pending} onToggle={handleToggleEnabled} />}
                 <RowActionsMenu name={s.name} editReadOnly={!editable} onEdit={open}
                   onTransfer={isAdmin ? () => transfer.start(s) : undefined}
-                  scope={{ row: s, setScope: api.mcpServers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, s), onDone: reload }} />
+                  scope={{ row: s, setScope: api.mcpServers.setScope, canPromote: isAdmin && !slackMcpEndpoint(s.config?.endpoint),
+                    canDemote: canDemoteRow(isAdmin, me?.id, s), onDone: reload }} />
               </>}
             />
           );

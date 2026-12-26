@@ -27,9 +27,9 @@ func (s *Service) connected(a *store.IMAccount) *slack.Client {
 }
 
 func permitsPeer(a, b *store.IMAccount, channel, user string) bool {
-	return !a.Personal() && !b.Personal() && a.ID != b.ID && a.TeamID != "" && a.TeamID == b.TeamID && b.Enabled && b.Verified &&
-		slices.Contains(b.Peers, a.ID) && (len(b.Channels) == 0 || slices.Contains(b.Channels, channel)) &&
-		((user != "" && (b.Access == "members" || slices.Contains(b.Members, user))) || (user == "" && b.AllowScheduledPeers))
+	return a.OwnerID == b.OwnerID && a.ID != b.ID && a.TeamID != "" && a.TeamID == b.TeamID && b.Enabled && b.Verified &&
+		slices.Contains(b.Peers, a.ID) && b.AllowsChannel(channel) &&
+		(b.AllowsMember(user) || user == "" && b.AllowScheduledPeers)
 }
 
 // Re-evaluate matches just before sending. Targets and the transition to
@@ -44,7 +44,7 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 			return nil
 		}
 	}
-	rows, err := s.db.IMAccounts(ctx)
+	rows, err := s.db.PeerAccounts(ctx, a)
 	if err != nil {
 		return nil
 	}
@@ -60,7 +60,7 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 	}
 	g := &store.IMRelay{}
 	if !p.Root {
-		g, err = s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
+		g, err = s.db.Relay(ctx, a, p.ChannelID, p.ThreadTS)
 		if err != nil {
 			return nil
 		}
@@ -99,7 +99,7 @@ func (s *Service) bindPeer(ctx context.Context, a *store.IMAccount, in *store.IM
 	if in.DM || len(a.Peers) == 0 {
 		return "", store.ErrIMRelay
 	}
-	rows, err := s.db.IMAccounts(ctx)
+	rows, err := s.db.PeerAccounts(ctx, a)
 	if err != nil {
 		return "", err
 	}
@@ -122,7 +122,7 @@ func (s *Service) bindPeer(ctx context.Context, a *store.IMAccount, in *store.IM
 		if err := s.checkRun(ctx, parent); err != nil {
 			return "", err
 		}
-		g, err := s.db.Relay(ctx, a.TeamID, in.ChannelID, in.ThreadTS)
+		g, err := s.db.Relay(ctx, a, in.ChannelID, in.ThreadTS)
 		if err != nil {
 			return "", err
 		}
@@ -178,11 +178,6 @@ func (s *Service) retireStops(ctx context.Context, client *slack.Client, a *stor
 		return
 	}
 	for _, p := range posts {
-		if a.Personal() {
-			if _, _, err := authorize(ctx, client, a, p.ChannelID, p.UserID); err != nil {
-				continue
-			}
-		}
 		if err := client.Update(ctx, p.ChannelID, p.PostedTS, "This step has ended."); err == nil {
 			_ = s.db.RetireStop(ctx, p)
 		}

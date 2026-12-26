@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +23,10 @@ var ErrIMAccess = errors.New("IM access unavailable")
 
 func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
 	return db.NewSelect().Model(rows).ColumnExpr("im_accounts.*").
+		ColumnExpr("snap.definition_id, snap.definition_name, snap.definition_version, snap.response_mode").
+		Join("JOIN im_connection_snapshots AS snap ON snap.account_id=im_accounts.id").
 		ColumnExpr("(SELECT d.user_id FROM im_dm_approvers d WHERE d.account_id=im_accounts.id) AS dm_approver").
+		ColumnExpr("EXISTS (SELECT 1 FROM im_unified_reviewers u JOIN im_dm_approvers d ON d.account_id=u.account_id AND d.user_id=u.user_id WHERE u.account_id=im_accounts.id) AS unified_approvals").
 		ColumnExpr("ib.account_id IS NOT NULL AS image_reading, ib.model AS image_model, ib.provider_id AS image_provider_id, ib.provider_updated_at AS image_provider_updated_at").
 		Join("LEFT JOIN im_image_bindings AS ib ON ib.account_id=im_accounts.id AND ib.agent_config_id=im_accounts.agent_config_id").
 		ColumnExpr("EXISTS (SELECT 1 FROM im_file_options f WHERE f.account_id=im_accounts.id AND f.feature='replies') AS file_replies")
@@ -100,7 +102,7 @@ func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMA
 	if err != nil {
 		return nil, err
 	}
-	if !a.Enabled || a.Version != version {
+	if !a.Enabled || a.Version != version || !a.ValidAccess() || a.DefinitionID == "" {
 		return nil, ErrIMAccess
 	}
 	if err := a.openTokens(); err != nil {
@@ -111,93 +113,76 @@ func (s *IMStore) Credentials(ctx context.Context, id string, version int) (*IMA
 
 // CheckAccount rechecks the grants required for every launch and post.
 func (s *IMStore) CheckAccount(ctx context.Context, id string, version int) (*IMAccount, error) {
-	return s.checkAccount(ctx, id, version, "")
+	a, _, err := s.checkAccount(ctx, id, version)
+	return a, err
 }
 
-// CheckMCPAccount also checks the agent selection, which can change independently of the installation.
-func (s *IMStore) CheckMCPAccount(ctx context.Context, id string, version int, serverID string) (*IMAccount, error) {
-	return s.checkAccount(ctx, id, version, serverID)
-}
-
-func (s *IMStore) checkAccount(ctx context.Context, id string, version int, serverID string) (*IMAccount, error) {
-	a, err := s.GetAccount(ctx, id)
+// CheckMCPAccount rechecks the executing agent's selection, including for delegated work.
+func (s *IMStore) CheckMCPAccount(ctx context.Context, run *IMRun, serverID string) (*IMAccount, error) {
+	a, agent, err := s.checkAccount(ctx, run.AccountID, run.Version)
 	if err != nil {
 		return nil, err
 	}
-	if !a.Enabled || !a.Verified || a.Version != version || !a.validPersonalPolicy() {
-		return nil, ErrIMAccess
+	if run.AgentConfigID != agent.ID {
+		if run.Source != "task" || !slices.Contains(a.TaskAgents, run.AgentConfigID) {
+			return nil, ErrIMAccess
+		}
+		agent, err = getByID[AgentConfig](ctx, s.db, "agent", run.AgentConfigID)
+		if err != nil {
+			return nil, err
+		}
+		if !allowsIMAgent(a.OwnerID, agent) {
+			return nil, ErrIMAccess
+		}
 	}
-	u, err := getByID[User](ctx, s.db, "user", a.OwnerID)
-	if err != nil {
-		return nil, err
-	}
-	if u.Role != RoleAdmin || !u.DisabledAt.IsZero() {
-		return nil, ErrIMAccess
-	}
-	agent, err := getByID[AgentConfig](ctx, s.db, "agent", a.AgentConfigID)
-	if err != nil {
-		return nil, err
-	}
-	if !a.allowsAgent(agent) || a.Personal() && serverID != "" && !slices.Contains(agent.Tools, serverID) {
+	if !slices.Contains(agent.Tools, serverID) || !slices.Contains(a.MCPServers, serverID) {
 		return nil, ErrIMAccess
 	}
 	return a, nil
 }
 
-func (a *IMAccount) allowsAgent(agent *AgentConfig) bool {
-	if a.Personal() && (agent.Scope != ScopePrivate || agent.OwnerID != a.OwnerID) {
-		return false
+func (s *IMStore) checkAccount(ctx context.Context, id string, version int) (*IMAccount, *AgentConfig, error) {
+	a, err := s.GetAccount(ctx, id)
+	if err != nil {
+		return nil, nil, err
 	}
-	return Visible(agent.Scope, agent.OwnerID, a.OwnerID, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
-}
-
-func (a *IMAccount) validPersonalPolicy() bool {
-	if !a.Personal() {
-		return true
+	if !a.Enabled || !a.Verified || a.Version != version || !a.ValidAccess() {
+		return nil, nil, ErrIMAccess
 	}
-	user := a.PersonalUser()
-	return user != "" && (len(a.Approvers) == 0 || len(a.Approvers) == 1 && a.Approvers[0] == user) &&
-		a.DMApprover == "" && a.WorkspaceID == "" && len(a.Channels) == 0 && len(a.Peers) == 0 &&
-		!a.AllowScheduledPeers && len(a.TaskAgents) == 0 && len(a.TaskWorkflows) == 0 && !a.TaskCommands
+	u, err := getByID[User](ctx, s.db, "user", a.OwnerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if u.Role != RoleAdmin || !u.DisabledAt.IsZero() {
+		return nil, nil, ErrIMAccess
+	}
+	agent, err := getByID[AgentConfig](ctx, s.db, "agent", a.AgentConfigID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !allowsIMAgent(a.OwnerID, agent) {
+		return nil, nil, ErrIMAccess
+	}
+	return a, agent, nil
 }
 
-// IsSlackEndpoint identifies Slack's official MCP host independently of the display name.
-func IsSlackEndpoint(endpoint string) bool {
-	u, err := url.Parse(strings.TrimSpace(endpoint))
-	return err == nil && strings.EqualFold(strings.TrimRight(u.Hostname(), "."), "mcp.slack.com")
+func allowsIMAgent(owner string, agent *AgentConfig) bool {
+	return Visible(agent.Scope, agent.OwnerID, owner, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
 }
 
-// AllowsMCP checks the installation grant against the current server. The agent
-// must also select the server. Only the owner can supply a personal Slack grant.
+// ValidAccess admits only the explicit member and workspace policies.
+func (a *IMAccount) ValidAccess() bool {
+	return a.Access == "listed" || a.Access == "members"
+}
+
+// AllowsMCP checks the team's explicit grant. Private servers never enter IM.
 func (a *IMAccount) AllowsMCP(m *McpServerConfig) bool {
-	if !m.Enabled || !slices.Contains(a.MCPServers, m.ID) {
-		return false
-	}
-	if !a.Personal() {
-		return m.Scope == ScopeGlobal
-	}
-	// Headers may be sealed on a locked row. Only inspect public fields.
-	var cfg struct {
-		Endpoint string `json:"endpoint"`
-		AuthMode string `json:"auth_mode"`
-	}
-	if !a.validPersonalPolicy() || DecodeConfig(m.Config, &cfg) != nil {
-		return false
-	}
-	own := m.Scope == ScopePrivate && a.OwnerID != "" && m.OwnerID == a.OwnerID
-	if IsSlackEndpoint(cfg.Endpoint) {
-		return own && cfg.AuthMode == "oauth"
-	}
-	return own || m.Scope == ScopeGlobal
+	return m.Enabled && m.Scope == ScopeGlobal && slices.Contains(a.MCPServers, m.ID) && m.CheckScope() == nil
 }
 
 func (a *IMAccount) checkReferences(ctx context.Context, tx bun.Tx) error {
-	return a.validateReferences(ctx, tx, false)
-}
-
-func (a *IMAccount) validateReferences(ctx context.Context, tx bun.Tx, saving bool) error {
-	if !a.validPersonalPolicy() {
-		return fmt.Errorf("%w: personal access requires one member, only that member as optional approver and no channels, DM reviewer, relays, workspace or background tasks", ErrIMAccess)
+	if !a.ValidAccess() {
+		return ErrIMAccess
 	}
 	var u User
 	if err := shareRow(ctx, tx, &u, "id = ?", a.OwnerID); err != nil {
@@ -208,10 +193,7 @@ func (a *IMAccount) validateReferences(ctx context.Context, tx bun.Tx, saving bo
 	}
 	var agent AgentConfig
 	if a.AgentConfigID != "" {
-		if !IsID(a.AgentConfigID) || shareRow(ctx, tx, &agent, "id = ?", a.AgentConfigID) != nil || !a.allowsAgent(&agent) {
-			if a.Personal() {
-				return fmt.Errorf("%w: select your own private agent with memory tools enabled", ErrIMAccess)
-			}
+		if !IsID(a.AgentConfigID) || shareRow(ctx, tx, &agent, "id = ?", a.AgentConfigID) != nil || !allowsIMAgent(a.OwnerID, &agent) {
 			return fmt.Errorf("%w: choose a visible agent with memory tools enabled", ErrIMAccess)
 		}
 	}
@@ -221,18 +203,10 @@ func (a *IMAccount) validateReferences(ctx context.Context, tx bun.Tx, saving bo
 			return fmt.Errorf("%w: select your own workspace", ErrIMAccess)
 		}
 	}
-	// Personal tools are optional at run time. Discovery and invocation recheck
-	// both selections and the current grant without blocking unrelated DMs.
-	if a.Personal() && !saving {
-		return nil
-	}
 	for _, id := range a.MCPServers {
 		var m McpServerConfig
-		if !IsID(id) || shareRow(ctx, tx, &m, "id = ?", id) != nil || !a.AllowsMCP(&m) || a.Personal() && !slices.Contains(agent.Tools, id) {
-			if a.Personal() {
-				return fmt.Errorf("%w: select enabled MCP servers on your private agent and use your own private OAuth server for Slack", ErrIMAccess)
-			}
-			return fmt.Errorf("%w: only enabled team MCP servers can be selected", ErrIMAccess)
+		if !IsID(id) || shareRow(ctx, tx, &m, "id = ?", id) != nil || !a.AllowsMCP(&m) {
+			return fmt.Errorf("%w: only enabled non-Slack shared MCP servers can be selected", ErrIMAccess)
 		}
 	}
 	return nil
@@ -241,8 +215,12 @@ func (a *IMAccount) validateReferences(ctx context.Context, tx bun.Tx, saving bo
 // SaveAccount resolves masked values under the same lock that advances the version.
 func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) error {
 	a.Name = strings.TrimSpace(a.Name)
+	a.Description = strings.TrimSpace(a.Description)
+	if err := validateIMBehavior(a.Name, a.Description, a.ResponseMode); err != nil {
+		return err
+	}
 	a.DMApprover = strings.TrimSpace(a.DMApprover)
-	if a.DMApprover != "" && !dmApproverID.MatchString(a.DMApprover) {
+	if (a.DMApprover != "" || a.UnifiedApprovals) && !dmApproverID.MatchString(a.DMApprover) {
 		return fmt.Errorf("%w: enter one Slack member ID for DM approvals", ErrIMAccess)
 	}
 	if a.Access == "" {
@@ -251,31 +229,25 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 	if a.Concurrency == 0 {
 		a.Concurrency = 4
 	}
-	if a.Name == "" || len([]rune(a.Name)) > 80 || a.Concurrency < 1 || a.Concurrency > 32 || (a.Access != "listed" && a.Access != "members" && !a.Personal()) {
-		return fmt.Errorf("%w: check name, access and concurrency (1–32)", ErrIMAccess)
+	if a.Concurrency < 1 || a.Concurrency > 32 || !a.ValidAccess() {
+		return fmt.Errorf("%w: check access and concurrency (1–32)", ErrIMAccess)
 	}
-	creating := a.ID == ""
+	if !IsID(a.ID) || !IsID(a.DefinitionID) {
+		return ErrIMAccess
+	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		var prev IMAccount
-		if creating {
-			a.ID = NewID()
-		} else {
-			if err := lockRow(ctx, tx, &prev, "id = ?", a.ID); err != nil {
-				return err
-			}
-			if prev.OwnerID != a.OwnerID {
-				return ErrNotFound
-			}
-			if a.Version != prev.Version {
-				return ErrIMConflict
-			}
-			// Existing sessions, chat memory and delivery retries keep their audience.
-			if prev.AppID != "" && (prev.Personal() != a.Personal() || prev.PersonalUser() != a.PersonalUser()) {
-				return fmt.Errorf("%w: create a separate installation to change personal mode or its member", ErrIMAccess)
-			}
-			if err := prev.openTokens(); err != nil {
-				return err
-			}
+		prev, err := lockConnection(ctx, tx, a.ID, a.OwnerID, a.Version)
+		if err != nil {
+			return err
+		}
+		if !a.sameDefinition(prev) {
+			return fmt.Errorf("%w: review and apply definition changes separately", ErrIMAccess)
+		}
+		if err := prev.checkPeers(ctx, tx, a.Peers); err != nil {
+			return err
+		}
+		if err := prev.openTokens(); err != nil {
+			return err
 		}
 		if a.BotToken == mask {
 			a.BotToken = prev.BotToken
@@ -286,7 +258,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		if a.Enabled && (a.AgentConfigID == "" || a.BotToken == "" || a.AppToken == "") {
 			return fmt.Errorf("%w: both tokens and an agent are required to connect", ErrIMAccess)
 		}
-		if err := a.validateReferences(ctx, tx, true); err != nil {
+		if err := a.checkReferences(ctx, tx); err != nil {
 			return err
 		}
 		if err := a.checkTaskTargets(ctx, tx); err != nil {
@@ -298,13 +270,6 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		a.UpdatedAt = time.Now().UTC()
 		a.BotToken = sealSecret("im_accounts.bot_token/"+a.ID, a.BotToken)
 		a.AppToken = sealSecret("im_accounts.app_token/"+a.ID, a.AppToken)
-		if creating {
-			a.CreatedAt = a.UpdatedAt
-			if _, err := tx.NewInsert().Model(a).Exec(ctx); err != nil {
-				return err
-			}
-			return saveAccountOptions(ctx, tx, a)
-		}
 		a.CreatedAt = prev.CreatedAt
 		if a.Name != prev.Name {
 			if err := rememberIMLabels(ctx, tx, a.ID, ""); err != nil {
@@ -317,12 +282,10 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		if err := saveAccountOptions(ctx, tx, a); err != nil {
 			return err
 		}
-		if a.AgentConfigID != "" {
-			if _, err := tx.NewUpdate().Model((*Session)(nil)).Set("agent_config_id = ?", a.AgentConfigID).Where("im_account_id = ? AND im_kind IN ('thread','derived')", a.ID).Exec(ctx); err != nil {
-				return err
-			}
+		if err := fenceIMVersion(ctx, tx, a.ID); err != nil {
+			return err
 		}
-		return fenceIMVersion(ctx, tx, a.ID)
+		return archiveRestrictedPlaces(ctx, tx, prev, a)
 	})
 }
 
@@ -341,6 +304,9 @@ func (s *IMStore) Disable(ctx context.Context, id string) error {
 }
 
 func fenceIMVersion(ctx context.Context, tx bun.Tx, id string) error {
+	if _, err := tx.NewDelete().Model((*IMMemoryProposal)(nil)).Where("account_id=?", id).Exec(ctx); err != nil {
+		return err
+	}
 	if err := invalidateFollowups(ctx, tx, id); err != nil {
 		return err
 	}
@@ -389,8 +355,27 @@ func (s *IMStore) Verify(ctx context.Context, a *IMAccount) error {
 // revokeIM fences outstanding work in the same transaction as removing
 // the user's role or the referenced agent.
 func revokeIM(ctx context.Context, tx bun.Tx, field, id string) error {
+	return revokeIMExcept(ctx, tx, field, id, "")
+}
+
+func revokeIMExcept(ctx context.Context, tx bun.Tx, field, id, keepOwner string) error {
+	if field == "agent_config_id" {
+		// An author cannot keep an agent public by referencing it in a definition.
+		q := tx.NewUpdate().Model((*IMDefinition)(nil)).Where("agent_config_id=?", id).
+			Set("scope=?", ScopePrivate).Set("agent_config_id=NULL").Set("version=version+1").Set("updated_at=?", time.Now().UTC())
+		if keepOwner != "" {
+			q = q.Where("(owner_id<>? OR scope=?)", keepOwner, ScopeGlobal)
+		}
+		if _, err := q.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	accounts := tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("?=?", bun.Ident(field), id)
+	if keepOwner != "" {
+		accounts = accounts.Where("owner_id<>?", keepOwner)
+	}
 	var ids []string
-	if err := rowLock(tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("?=?", bun.Ident(field), id), "UPDATE").Scan(ctx, &ids); err != nil {
+	if err := rowLock(accounts, "UPDATE").Scan(ctx, &ids); err != nil {
 		return err
 	}
 	for _, account := range ids {

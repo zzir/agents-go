@@ -1,4 +1,4 @@
-import { TASK_KIND_WORKFLOW, type ApprovalIdentity, type PendingCall, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
+import { TASK_KIND_WORKFLOW, type ApprovalIdentity, type PendingCall, type RunStartedEvent, type TaskRow, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import {
   ensureLiveTurn, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart,
@@ -222,11 +222,6 @@ export interface TaskRouterDeps {
   isDeleted: (sid: string) => boolean;
 }
 
-export interface TaskRunStarted {
-  session_id?: string; run_id: string; parent_session_id?: string; task_id?: string;
-  kind?: string; tool_call_id?: string; label?: string; attempt?: number; max_attempts?: number;
-}
-
 export interface ToolProgress {
   run_id: string;
   call_id: string;
@@ -243,7 +238,7 @@ export interface TaskWatch {
 export interface TaskRouter {
   // Every method answers whether the run was a background run and the event
   // was taken; false means the chat path owns it.
-  runStarted(p: TaskRunStarted): boolean;
+  runStarted(p: RunStartedEvent): boolean;
   taskUpdated(p: TaskRow): void;
   step(p: { run_id: string; delta: string }): boolean;
   reasoning(p: { run_id: string; delta: string }): boolean;

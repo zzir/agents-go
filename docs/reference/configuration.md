@@ -7,7 +7,7 @@ Configure `agents-server` at startup or while it runs
 |---|---|---|---|
 | **Process flags** | `agents-server --flag …` | At startup | Network, database, authentication and logging |
 | **Environment** | `AGENTS_*` variables | At startup | Keeping secrets off the command line |
-| **Runtime settings** | Server settings, IM or API | Live | Policies, limits and attachment storage |
+| **Runtime settings** | Server settings or API | Live | Policies, limits and attachment storage |
 
 Check `agents-server --help` for flag defaults and `GET /api/v1/setting-defs`
 for runtime defaults. The [settings table](#runtime-settings) is generated
@@ -69,8 +69,9 @@ The runtime and client libraries also honor their own variables
 ## Runtime settings
 
 Admins can change shared policies under **Settings → Administration → Server settings**.
-The [IM controls](../howto/workbench-im-slack.md) live in **IM**. Changes take
-effect on the next run, tick or connection.
+Members can review them under **Settings → Server settings**. The **IM** group
+controls [automatic replies and schedules](../howto/workbench-im-slack.md#pause-automatic-replies-and-schedules)
+and the [Slack relay limit](../howto/workbench-im-slack.md#let-one-app-ask-another).
 
 For API updates with `PUT /api/v1/settings/:key`, permissions and how to restore
 defaults, see the [settings API](protocol.md#settings--apiv1settings).
@@ -85,13 +86,13 @@ The table groups keys by their entry in the settings registry (invariant 40).
 | `trace_include_sensitive_data` | tracing | `true` | Record prompts, outputs and tool arguments in new runs' traces; off keeps timing and usage only. |
 | `trace_span_data_kb` | tracing | `1024` | Larger items, tool arguments or results are stored as markers. |
 | `log_sensitive_data` | logging | `false` | Include prompts, tool arguments and model output in SDK log records, shown at --log-level debug. |
-| `im_pause_proactive` | im | `false` | Skip scheduled runs and withhold unsent proactive messages. Incoming requests still work. |
-| `im_relay_limit` | im | `6` (max `100`) | Shared number of peer requests per thread since the last human mention. Set to 0 to disable relays. |
 | `approval_ttl_minutes` | limits | `1440` | Tool approval waits appear in the transcript. 0 disables the timeout. |
 | `max_tasks_per_session` | limits | `6` | The session checks this limit on concurrent tasks at each launch. |
 | `task_session_retention_days` | limits | — | Delete finished tasks and transcripts after this period. Results stay. 0 keeps all. |
 | `max_terminals_per_sandbox` | limits | `4` (max `32`) | Maximum number of interactive terminals open at once in a sandbox. |
 | `sandbox_idle_minutes` | limits | `30` | Stop containers with no run or terminal until the next run. 0 disables idle stop. |
+| `im_pause_proactive` | im | `false` | Applies to both modes and discards pending sends. DMs and @mentions still work. |
+| `im_relay_limit` | im | `6` (max `100`) | Peer requests per owner and thread since the last human mention. Set to 0 to disable relays. |
 | `s3_endpoint` | storage | — | S3-compatible API endpoint image attachments are uploaded to. Save probes the bucket first; Clear turns image input off. |
 | `s3_region` | storage | `auto` | Signing region. R2 and MinIO accept "auto"; AWS needs the bucket's real region. |
 | `s3_bucket` | storage | — | Bucket the images live in. It must allow PUBLIC READS — providers fetch them anonymously, as can anyone with a link. |

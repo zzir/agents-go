@@ -18,10 +18,11 @@ var ErrIMBinding = errors.New("this operation is unavailable in a Slack session"
 // imExecution is resolved from the stored session and run at every segment.
 // Only a workbench launch has no run yet when its grants are checked.
 type imExecution struct {
-	account *store.IMAccount
-	place   *store.IMPlace
-	thread  *store.IMConversation
-	run     *store.IMRun
+	account    *store.IMAccount
+	place      *store.IMPlace
+	thread     *store.IMConversation
+	run        *store.IMRun
+	wakeParent *store.IMRun
 }
 
 func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecution, error) {
@@ -43,7 +44,7 @@ func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecutio
 	if err != nil {
 		return nil, err
 	}
-	if p.AccountID != a.ID || a.Personal() && (!p.DM || p.UserID == "" || p.UserID != a.PersonalUser() || sess.WorkspaceID != "") {
+	if p.AccountID != a.ID || p.ChannelID == "" {
 		return nil, store.ErrIMAccess
 	}
 	switch sess.IMKind {
@@ -88,17 +89,20 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 		agentID != row.AgentConfigID || workspaceID != sess.WorkspaceID {
 		return nil, store.ErrIMAccess
 	}
-	if im.account.Personal() && (row.AllowRelay || row.Source == "peer" || row.Source == "wake" ||
-		row.Destination != "local" && row.Initiator != im.account.PersonalUser()) {
-		return nil, store.ErrIMAccess
-	}
 	switch row.Destination {
 	case "thread":
 		if sess.IMKind != "thread" || row.ThreadTS != im.thread.ThreadTS || row.ChannelID != im.place.ChannelID {
 			return nil, store.ErrIMAccess
 		}
 		switch row.Source {
-		case "slack", "peer", "wake":
+		case "slack", "peer":
+		case "wake":
+			if row.Proactive && im.account.ResponseMode == "active" && !im.place.DM {
+				im.wakeParent, err = r.Deps.IM.GetRun(ctx, row.ParentID)
+				if err != nil {
+					return nil, err
+				}
+			}
 		case "followup":
 			if err := r.checkFollowup(ctx, im, row); err != nil {
 				return nil, err
@@ -222,6 +226,7 @@ func (im *imExecution) announce(e *protocol.RunStarted) {
 	}
 	row := im.run
 	e.Origin, e.Source, e.Destination = "im", row.Source, row.Destination
+	e.Proactive = row.Proactive
 	e.InputID, e.ChannelID, e.Initiator = cmp.Or(row.InputID, row.InboundID), im.place.ChannelID, row.Initiator
 }
 
@@ -295,5 +300,12 @@ func (r *Runner) CancelIMRun(ctx context.Context, runID string) {
 }
 
 func (r *Runner) imCancelled(p *store.PendingApproval, reason string) {
-	r.imOutcome(&RunOutcome{RunID: p.RunID, SessionID: p.SessionID, Cancelled: true, CancelReason: reason})
+	out := &RunOutcome{RunID: p.RunID, SessionID: p.SessionID, Cancelled: true, CancelReason: reason}
+	for _, call := range p.ParsedToolCalls() {
+		if call.MemoryTool() {
+			out.OmitChannelReply = true
+			break
+		}
+	}
+	r.imOutcome(out)
 }

@@ -201,6 +201,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	}
 	// The tools read the run context's session, a task's parent's
 	// (trustSessionID). A reset mode implies the memory and history tools.
+	var proposals map[int]string
 	resetMode := err == nil && result.Config.Compaction.Enabled && result.Config.Compaction.ResetMode()
 	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode || result.Config.Session.SessionTools) {
 		mark := len(result.Agent.Tools)
@@ -213,8 +214,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		}
 		guidance := ""
 		if result.Config.Memory.Tools || resetMode {
-			result.Agent.Tools = append(result.Agent.Tools, r.memoryTools(ctx, ownerID, result)...)
+			tools := r.memoryTools(ctx, ownerID, result)
 			guidance = store.DefaultMemoryGuidance
+			if im.separateMemoryReview() {
+				proposals = r.bindMemoryProposals(im.run, tools, len(result.Agent.Tools))
+				guidance = automaticMemoryGuidance
+			}
+			result.Agent.Tools = append(result.Agent.Tools, tools...)
 		}
 		if resetMode {
 			result.Agent.Tools = append(result.Agent.Tools, agents.NewContextTool())
@@ -289,6 +295,11 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	if im != nil {
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
+			// Plan has folded named approvals into each predicate. Only the exact
+			// proposal tools skip that pause. Their planning and access gates stay.
+			if name, ok := proposals[i]; ok && t.Name == name {
+				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
+			}
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
 				if im.run.Source == "task" {
 					child, err := deps.Sessions.Get(ctx, im.run.SessionID)
@@ -425,9 +436,6 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		}
 		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.im.account.TaskCommands && !bc.background && bc.im.run.Source != "wake"
 		ac.Handoffs = nil
-		if bc.im.account.Personal() {
-			ac.Memory.AgentWrite = false
-		}
 	}
 	agent := &agents.Agent{
 		Name:                   ac.Name,
@@ -605,15 +613,16 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			continue
 		}
 		var hc store.HTTPMcpConfig
-		if store.DecodeConfig(row.Config, &hc) != nil {
+		if store.DecodeConfig(row.Config, &hc) != nil ||
+			store.IsSlackEndpoint(hc.Endpoint) && (row.Scope != store.ScopePrivate || ownerID == "" || row.OwnerID != ownerID) {
 			continue
 		}
 		exposed := mcpservers.ForAgent(srv, deps.McpManager, deps.McpServers, row)
 		if im != nil {
-			if !im.account.AllowsMCP(row) || !im.permitsGrant(ctx, row, hc) {
+			if !im.account.AllowsMCP(row) {
 				continue
 			}
-			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id, slackEndpoint: store.IsSlackEndpoint(hc.Endpoint)}
+			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id}
 		}
 		agent.MCPServers = append(agent.MCPServers, exposed)
 		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.PlanningTools(hc)})

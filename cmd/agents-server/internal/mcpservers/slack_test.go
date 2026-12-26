@@ -1,7 +1,7 @@
 package mcpservers
 
 import (
-	"errors"
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -41,27 +41,14 @@ func TestSlackUserVerification(t *testing.T) {
 	}
 }
 
-func TestSlackIdentityRequiresVerifiedPrivateGrant(t *testing.T) {
-	const config = `{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth"}`
-	cfg := store.McpServerConfig{Scope: store.ScopePrivate, Enabled: true, Config: []byte(config), OAuthToken: `{"access_token":"fake-token","slack_team_id":"T","slack_user_id":"U"}`}
-	if team, user, err := SlackIdentity(t.Context(), &cfg); err != nil || team != "T" || user != "U" {
-		t.Fatalf("identity: %s %s %v", team, user, err)
+func TestSlackConnectRejectsAnonymousConfig(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // A regression must not open a real connection.
+	cfg := &store.McpServerConfig{
+		Name: "slack", Config: store.McpConfigJSON(`{"endpoint":"https://mcp.slack.com/mcp"}`),
 	}
-	for _, mutate := range []func(*store.McpServerConfig){
-		func(c *store.McpServerConfig) { c.Enabled = false },
-		func(c *store.McpServerConfig) { c.Scope = store.ScopeGlobal },
-		func(c *store.McpServerConfig) { c.OAuthToken = `{"access_token":"unverified"}` },
-		func(c *store.McpServerConfig) { c.Config = []byte(strings.Replace(config, "https:", "http:", 1)) },
-		func(c *store.McpServerConfig) { c.Config = []byte(strings.Replace(config, "oauth", "header", 1)) },
-		func(c *store.McpServerConfig) {
-			c.Config = []byte(strings.Replace(config, `"auth_mode"`, `"headers":{"Authorization":"other"},"auth_mode"`, 1))
-		},
-	} {
-		c := cfg
-		mutate(&c)
-		if team, user, err := SlackIdentity(t.Context(), &c); !errors.Is(err, errSlackIdentity) || team != "" || user != "" {
-			t.Fatalf("unverified grant accepted: %v", err)
-		}
+	if err := NewManager(t.Context()).Connect(ctx, cfg); err == nil || !strings.Contains(err.Error(), "Slack OAuth") {
+		t.Fatalf("expected Slack authentication error, got %v", err)
 	}
 }
 

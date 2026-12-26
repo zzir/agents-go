@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
@@ -23,7 +22,7 @@ func authorizedTarget(ctx context.Context, client *slack.Client, a *store.IMAcco
 	if user != "" {
 		return authorize(ctx, client, a, channel, user)
 	}
-	if a.Personal() || !proactive || channel == "" || len(a.Channels) > 0 && !slices.Contains(a.Channels, channel) {
+	if !proactive || !a.AllowsChannel(channel) {
 		return slack.Channel{}, slack.User{}, store.ErrIMAccess
 	}
 	ch, err := client.Channel(ctx, channel)
@@ -35,9 +34,6 @@ func authorizedTarget(ctx context.Context, client *slack.Client, a *store.IMAcco
 
 // ValidateSchedule resolves the destination with the verified installation.
 func (s *Service) ValidateSchedule(ctx context.Context, a *store.IMAccount, t *store.IMSchedule) error {
-	if !a.PermitsSchedule(t.DM, t.UserID, t.AllowRelay) {
-		return store.ErrIMAccess
-	}
 	client := s.connected(a)
 	if client == nil {
 		return &slack.Error{Code: "disconnected", Retryable: true}
@@ -56,7 +52,7 @@ func (s *Service) ValidateSchedule(ctx context.Context, a *store.IMAccount, t *s
 		return client.CheckThread(ctx, t.ChannelID, t.ThreadTS)
 	}
 	if t.DM {
-		if t.UserID == "" || (a.Access != "members" && !slices.Contains(a.Members, t.UserID)) {
+		if !a.AllowsMember(t.UserID) {
 			return store.ErrIMAccess
 		}
 		u, err := client.User(ctx, t.UserID)
@@ -102,8 +98,6 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 		switch {
 		case t.Version != a.Version:
 			reason = "configuration changed"
-		case !a.PermitsSchedule(t.DM, t.UserID, t.AllowRelay):
-			reason = "target unavailable"
 		case s.proactivePaused(ctx):
 			reason = "proactive messages paused"
 		case t.Deadline != nil && !time.Now().Before(*t.Deadline):
@@ -145,12 +139,6 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 			continue
 		}
 		r, err := s.db.BeginSchedule(ctx, t)
-		if errors.Is(err, store.ErrIMDigestBusy) {
-			if err := s.db.SkipSchedule(ctx, t.ID, err.Error()); err != nil {
-				return err
-			}
-			continue
-		}
 		if errors.Is(err, store.ErrIMConflict) {
 			return nil
 		}
@@ -198,7 +186,7 @@ func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccoun
 		if err != nil {
 			return err
 		}
-		h, err := c.client.History(ctx, slack.HistoryQuery{
+		h, err := s.modelHistory(ctx, c.client, a, "", false, slack.HistoryQuery{
 			ChannelID: t.ChannelID, ThreadTS: t.ThreadTS, After: conv.SeenTS, Exclude: exclude, ExcludeFiles: files,
 		})
 		if err != nil {

@@ -1989,7 +1989,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a Slack account */
+        /** Create a disabled private Slack connection */
         post: {
             parameters: {
                 query?: never;
@@ -1997,10 +1997,10 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Account settings */
+            /** @description Connection name and reviewed definition */
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["handler.IMAccount"];
+                    "application/json": components["schemas"]["handler.NewIMConnection"];
                 };
             };
             responses: {
@@ -2215,6 +2215,86 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/accounts/{id}/apply-definition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply an IM definition revision to one owned connection */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Connection ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Current connection version and reviewed definition revision */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMDefinitionRevision"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.IMAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2478,6 +2558,340 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/im/definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible IM definitions */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMDefinition"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a private IM definition */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Reusable behavior */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMDefinitionInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMDefinition"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/definitions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an IM definition */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Definition ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMDefinition"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /** Replace IM behavior at the supplied version */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Definition ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Reusable behavior and version */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.imDefinitionUpdate"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMDefinition"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Delete an IM definition */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Current definition version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Definition ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/definitions/{id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change IM definition visibility
+         * @description Administrators can publish definitions using global agents. Administrators and authors can withdraw them. Existing connections retain their reviewed copies.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Definition ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Target scope and version */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.imDefinitionScopeChange"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMDefinition"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/im/emoji": {
         parameters: {
             query?: never;
@@ -2569,6 +2983,135 @@ export interface paths {
                 };
                 /** @description Bad Request */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/memory-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pending IM memory changes
+         * @description Returns up to ten proposals for connections owned by the caller, oldest first.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.IMMemoryProposal"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/im/memory-proposals/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject an IM memory change
+         * @description Only the connection owner can use this endpoint. A decision closes any matching Slack card without resuming the run.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Proposal ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Approve the proposed change or reject it */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.IMMemoryDecision"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -9512,10 +10055,10 @@ export interface components {
         };
         "handler.IMAccount": {
             /**
-             * @description Access defaults to listed. Personal pins one member and permits DMs only.
+             * @description Access defaults to listed. An empty member list then grants nobody access.
              * @enum {string}
              */
-            access?: "listed" | "members" | "personal";
+            access?: "listed" | "members";
             agent_config_id?: string;
             allow_scheduled_peers?: boolean;
             app_id?: string;
@@ -9529,12 +10072,16 @@ export interface components {
             bot_user_id?: string;
             can_read_files?: boolean;
             can_upload?: boolean;
-            /** @description Channels restricts joined channels. Empty allows all except in personal mode. */
+            /** @description Channels restricts the internal channels the bot has joined. Empty allows all of them. */
             channels?: string[];
             /** @description Concurrency limits simultaneous runs in different threads. Defaults to 4. */
             concurrency?: number;
+            /** @description DefinitionID identifies the source. Echo the applied fields unchanged when editing the connection. */
+            definition_id?: string;
+            definition_name?: string;
+            definition_version?: number;
             description?: string;
-            /** @description DMApprover receives approval notices for other members' private requests. Empty disables them. */
+            /** @description DMApprover receives private approval requests. Empty disables notifications. */
             dm_approver?: string;
             enabled?: boolean;
             error?: string;
@@ -9546,11 +10093,19 @@ export interface components {
             instructions?: string;
             mcp_servers?: string[];
             members?: string[];
+            memory_expires_at?: string;
+            /** @description MemoryPending counts reviewable memory proposals after complete reply delivery. */
+            memory_pending?: number;
             name?: string;
             owned?: boolean;
             owner_id?: string;
             peers?: string[];
             queued?: number;
+            /**
+             * @description ResponseMode defaults to passive. Active can join new discussions without a mention.
+             * @enum {string}
+             */
+            response_mode?: "passive" | "active";
             /** @enum {string} */
             status?: "disabled" | "connecting" | "connected" | "error";
             /** @description TaskAgents and TaskWorkflows are explicit allowlists, empty by default. */
@@ -9559,6 +10114,8 @@ export interface components {
             task_workflows?: string[];
             team_id?: string;
             uncertain?: number;
+            /** @description UnifiedApprovals routes channel and scheduled reviews to the DM approver, including eligible channel memory previews. */
+            unified_approvals?: boolean;
             /** @description Verified is set only after both tokens have proved the same installation. */
             verified?: boolean;
             verify_image_model?: boolean;
@@ -9567,11 +10124,25 @@ export interface components {
             vision_verified?: boolean;
             workspace_id?: string;
         };
+        "handler.IMDefinitionInput": {
+            agent_config_id?: string;
+            description?: string;
+            name?: string;
+            /** @enum {string} */
+            response_mode?: "passive" | "active";
+        };
+        "handler.IMDefinitionRevision": {
+            definition_version?: number;
+            version?: number;
+        };
         "handler.IMHistory": {
             conversation?: components["schemas"]["store.IMConversation"];
             deliveries?: components["schemas"]["store.IMOutbound"][];
             place?: components["schemas"]["store.IMPlace"];
             runs?: components["schemas"]["store.IMRun"][];
+        };
+        "handler.IMMemoryDecision": {
+            approve: boolean;
         };
         "handler.IMOverview": {
             accounts?: components["schemas"]["handler.IMAccount"][];
@@ -9579,6 +10150,7 @@ export interface components {
             disconnected?: number;
             /** @description Encrypted reports whether a storage key protects new credentials. */
             encrypted?: boolean;
+            memory_pending?: number;
             uncertain?: number;
         };
         "handler.IMResolution": {
@@ -9598,10 +10170,8 @@ export interface components {
             allow_relay?: boolean;
             brief?: string;
             channel_id?: string;
-            covered_until?: string;
             created_at?: string;
             deadline?: string;
-            digest?: boolean;
             dm?: boolean;
             enabled?: boolean;
             id?: string;
@@ -9669,6 +10239,11 @@ export interface components {
             name?: string;
             scope_id?: string;
             scope_kind?: string;
+        };
+        "handler.NewIMConnection": {
+            definition_id?: string;
+            definition_version?: number;
+            name?: string;
         };
         "handler.ServerInfo": {
             /**
@@ -9854,9 +10429,20 @@ export interface components {
         "handler.fireReq": {
             payload?: string;
         };
-        "handler.imManifestRequest": {
+        "handler.imDefinitionScopeChange": {
             /** @enum {string} */
-            access?: "listed" | "members" | "personal";
+            scope?: "global" | "private";
+            version?: number;
+        };
+        "handler.imDefinitionUpdate": {
+            agent_config_id?: string;
+            description?: string;
+            name?: string;
+            /** @enum {string} */
+            response_mode?: "passive" | "active";
+            version?: number;
+        };
+        "handler.imManifestRequest": {
             description?: string;
             file_replies?: boolean;
             image_reading?: boolean;
@@ -9914,20 +10500,20 @@ export interface components {
             updated_at?: string;
         };
         "handler.mcpServerReq": {
-            /** @description Config is the connection settings object (store.HTTPMcpConfig). */
+            /**
+             * @description Config is the connection settings object (store.HTTPMcpConfig).
+             *     Hosted Slack MCP requires OAuth or static headers with Authorization.
+             */
             config?: components["schemas"]["store.HTTPMcpConfig"];
             enabled?: boolean;
             name?: string;
-            /** @description Scope on create only: "global" (admin) or the "private" default. */
+            /** @description Scope defaults to private. Admins can create global servers except for Slack's hosted MCP server. */
             scope?: string;
             /** @description UpdatedAt on replace guards against overwriting a newer configuration. */
             updated_at?: string;
         };
         "handler.mcpToolInfo": {
-            /**
-             * @description BlockedInIM identifies tools excluded by the Slack tool policy even
-             *     when the team server is explicitly granted to an IM agent.
-             */
+            /** @description BlockedInIM identifies tools unavailable through IM. All hosted Slack tools are private. */
             blocked_in_im?: boolean;
             description?: string;
             /** @description Enabled reflects the server's tool selection, independent of IM policy. */
@@ -10743,6 +11329,21 @@ export interface components {
             session_id?: string;
             thread_ts?: string;
         };
+        "store.IMDefinition": {
+            /** @description An empty ID means that the definition needs a new agent before it can be used. */
+            agent_config_id?: string;
+            created_at?: string;
+            description?: string;
+            id?: string;
+            name?: string;
+            owner_id?: string;
+            /** @enum {string} */
+            response_mode?: "passive" | "active";
+            /** @enum {string} */
+            scope?: "private" | "global";
+            updated_at?: string;
+            version?: number;
+        };
         "store.IMFileDelivery": {
             id?: string;
             name?: string;
@@ -10758,8 +11359,22 @@ export interface components {
             original?: string;
             queue?: string;
         };
+        "store.IMMemoryProposal": {
+            account_id?: string;
+            created_at?: string;
+            expires_at?: string;
+            id?: string;
+            preview?: components["schemas"]["store.MemoryPreview"];
+            run_id?: string;
+            session_id?: string;
+            tool_name?: string;
+        };
         "store.IMOutbound": {
             account_id?: string;
+            /** @description ApprovalStatus is the shared decision state, independent of delivery status. */
+            approval_status?: string;
+            /** @description Archived deliveries may be reconciled but never resent. */
+            archived?: boolean;
             attempts?: number;
             channel_id?: string;
             created_at?: string;
@@ -10901,6 +11516,15 @@ export interface components {
             indexed?: boolean;
             omitted?: number;
             scope?: string;
+        };
+        "store.MemoryPreview": {
+            after?: string;
+            before?: string;
+            destination?: string;
+            error?: string;
+            path?: string;
+            paths?: string[];
+            version?: string;
         };
         "store.PromptProfile": {
             /** @description BackgroundChars is the suffix a background run is given; 0 on a chat run. */

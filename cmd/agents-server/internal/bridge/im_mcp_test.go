@@ -49,12 +49,17 @@ func TestIMMCPDiscoveryAndRevocation(t *testing.T) {
 	if err := deps.AgentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}
-	a := &store.IMAccount{ID: store.NewID(), Version: 1, Enabled: true, Verified: true, OwnerID: ac.OwnerID,
+	a := &store.IMAccount{Enabled: true, OwnerID: ac.OwnerID,
 		Name: "reader", AgentConfigID: ac.ID, Concurrency: 1, MCPServers: ac.Tools}
-	if _, err := db.NewInsert().Model(a).Exec(ctx); err != nil {
+	a.BotToken, a.AppToken = "bot", "app"
+	if err := testdb.CreateIMAccount(ctx, deps.IM, a, "mask"); err != nil {
 		t.Fatal(err)
 	}
-	im := &imExecution{account: a, run: &store.IMRun{Version: a.Version, CreatedAt: time.Now()}}
+	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
+	if err := deps.IM.Verify(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	im := &imExecution{account: a, run: &store.IMRun{AccountID: a.ID, AgentConfigID: ac.ID, Version: a.Version, CreatedAt: time.Now()}}
 	agent := &agents.Agent{}
 	attachMCPServers(ctx, deps, agent, ac.Tools, ac.OwnerID, im)
 	if len(agent.MCPServers) != 1 {
@@ -81,64 +86,7 @@ func TestIMMCPDiscoveryAndRevocation(t *testing.T) {
 	}
 }
 
-func TestPersonalSlackGrantAudience(t *testing.T) {
-	ctx := t.Context()
-	im := &imExecution{
-		account: &store.IMAccount{OwnerID: "owner", Access: "personal", TeamID: "T1", Members: store.StringList{"U1"}, MCPServers: store.StringList{"mcp"}},
-		place:   &store.IMPlace{DM: true, UserID: "U1"},
-		run:     &store.IMRun{Digest: true},
-	}
-	cfg := store.McpServerConfig{ID: "mcp", OwnerID: "owner", Scope: store.ScopePrivate, Enabled: true,
-		Config:     json.RawMessage(`{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth"}`),
-		OAuthToken: `{"access_token":"fixture","slack_team_id":"T1","slack_user_id":"U1"}`}
-	allowed := func(row store.McpServerConfig) bool {
-		var hc store.HTTPMcpConfig
-		return im.account.AllowsMCP(&row) && store.DecodeConfig(row.Config, &hc) == nil && im.permitsGrant(ctx, &row, hc)
-	}
-	if !allowed(cfg) {
-		t.Fatal("matching private OAuth grant refused")
-	}
-	for name, change := range map[string]func(*store.McpServerConfig){
-		"other user": func(c *store.McpServerConfig) {
-			c.OAuthToken = `{"access_token":"fixture","slack_team_id":"T1","slack_user_id":"U2"}`
-		},
-		"other team": func(c *store.McpServerConfig) {
-			c.OAuthToken = `{"access_token":"fixture","slack_team_id":"T2","slack_user_id":"U1"}`
-		},
-		"revoked": func(c *store.McpServerConfig) { c.OAuthToken = "" },
-		"no DM search": func(c *store.McpServerConfig) {
-			c.Config = json.RawMessage(`{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth","oauth_scopes":"search:read.public"}`)
-		},
-		"other owner":    func(c *store.McpServerConfig) { c.OwnerID = "someone" },
-		"published":      func(c *store.McpServerConfig) { c.Scope = store.ScopeGlobal },
-		"another server": func(c *store.McpServerConfig) { c.Config = json.RawMessage(`{"endpoint":"https://example.com/mcp"}`) },
-	} {
-		bad := cfg
-		change(&bad)
-		if allowed(bad) {
-			t.Error(name)
-		}
-	}
-	im.place.DM = false
-	if allowed(cfg) {
-		t.Fatal("channel admitted")
-	}
-	im.place.DM = true
-	im.place.UserID = "U2"
-	if allowed(cfg) {
-		t.Fatal("another DM admitted")
-	}
-}
-
-// Exercise the private grant, agent discovery and digest evidence together.
-// Only the transport points to the local fixture.
-func TestPersonalDigestMCPReadAndRevocation(t *testing.T) {
-	for _, name := range []string{"slack_search_public_and_private", "slack_search_public"} {
-		t.Run(name, func(t *testing.T) { testDigestSearch(t, name) })
-	}
-}
-
-func testDigestSearch(t *testing.T, search string) {
+func newSlackMCPFixture(t *testing.T, search string) (*AgentDeps, *store.AgentConfig, *store.McpServerConfig) {
 	t.Helper()
 	ctx := t.Context()
 	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "inbox", Version: "1"}, nil)
@@ -171,51 +119,69 @@ func testDigestSearch(t *testing.T, search string) {
 	if err := deps.AgentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}
+	return deps, ac, cfg
+}
+
+func TestPersonalSlackMCPIndependentOfIM(t *testing.T) {
+	ctx := t.Context()
+	const search = "slack_search_public_and_private"
+	deps, ac, _ := newSlackMCPFixture(t, search)
+	check := func(im *imExecution, want bool) {
+		t.Helper()
+		agent := &agents.Agent{}
+		attachMCPServers(ctx, deps, agent, ac.Tools, ac.OwnerID, im)
+		if !want {
+			if len(agent.MCPServers) != 0 {
+				t.Fatal("private server attached to IM")
+			}
+			return
+		}
+		if len(agent.MCPServers) != 1 {
+			t.Fatal("private server unavailable")
+		}
+		tools, err := agent.MCPServers[0].ListTools(ctx, nil, agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range tools {
+			if tool.Name == "inbox__"+search {
+				if _, err := tool.OnInvoke(ctx, nil, "{}"); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatal("missing Slack search tool")
+	}
+	check(nil, true) // No IM installation exists yet.
 	a := &store.IMAccount{Name: "reader", OwnerID: ac.OwnerID, AgentConfigID: ac.ID, Enabled: true,
-		Members: store.StringList{"U1"}, Access: "personal", MCPServers: ac.Tools, AppToken: "app", BotToken: "bot"}
-	if err := deps.IM.SaveAccount(ctx, a, "********"); err != nil {
+		Members: store.StringList{"U1", "U2"}, ResponseMode: "active", Description: "Help with research",
+		AppToken: "app", BotToken: "bot"}
+	if err := testdb.CreateIMAccount(ctx, deps.IM, a, "********"); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "UB1"
 	if err := deps.IM.Verify(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	def := &store.IMSchedule{OwnerID: ac.OwnerID, AccountID: a.ID, Name: "inbox", Brief: "Check for messages", Schedule: "@hourly",
-		UserID: "U1", ChannelID: "D1", DM: true, Digest: true, Silent: true, Enabled: true}
-	if err := deps.IM.SaveSchedule(ctx, def, a.Version, 5); err != nil {
-		t.Fatal(err)
+	im := &imExecution{account: a, place: &store.IMPlace{DM: true, UserID: "U1"},
+		run: &store.IMRun{AccountID: a.ID, AgentConfigID: ac.ID, Initiator: "U1", Source: "slack", Version: a.Version, CreatedAt: time.Now()}}
+	check(im, false)
+	a.MCPServers = ac.Tools
+	if err := deps.IM.SaveAccount(ctx, a, "********"); !errors.Is(err, store.ErrIMAccess) {
+		t.Fatalf("private server selection: %v", err)
 	}
-	tick, _, err := deps.IM.EnqueueSchedule(ctx, def, time.Now(), store.NewID(), "im_pause_proactive")
-	if err != nil {
-		t.Fatal(err)
+	// A stale selection cannot restore private access at runtime, even in the owner's DM.
+	for _, mode := range []string{"active", "passive"} {
+		a.ResponseMode = mode
+		im.place.DM, im.place.UserID, im.run.Initiator, im.run.Source = true, "U1", "U1", "slack"
+		check(im, false)
+		im.place.UserID, im.run.Initiator = "U2", "U2"
+		check(im, false)
+		im.place.DM, im.place.UserID, im.run.Initiator = false, "", "U1"
+		check(im, false)
+		im.run.Source = "schedule"
+		check(im, false)
 	}
-	r, err := deps.IM.BeginSchedule(ctx, tick)
-	if err != nil {
-		t.Fatal(err)
-	}
-	im := &imExecution{account: a, run: r, place: &store.IMPlace{DM: true, UserID: "U1"}}
-	agent := &agents.Agent{}
-	attachMCPServers(ctx, deps, agent, ac.Tools, ac.OwnerID, im)
-	if len(agent.MCPServers) != 1 {
-		t.Fatalf("attached %d servers", len(agent.MCPServers))
-	}
-	tools, err := agent.MCPServers[0].ListTools(ctx, nil, agent)
-	if err != nil || len(tools) != 1 || tools[0].Name != "inbox__"+search {
-		t.Fatalf("personal tools = %v, err = %v", tools, err)
-	}
-	if _, err := tools[0].OnInvoke(ctx, nil, "{}"); err != nil {
-		t.Fatal(err)
-	}
-	if err := deps.IM.Settle(ctx, r.ID, "completed", "NOTHING_TO_REPORT", []store.IMOutbound{{Kind: "reply", Text: "NOTHING_TO_REPORT", Part: 1, Parts: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if row, err := deps.IM.GetSchedule(ctx, def.ID); err != nil || (row.CoveredUntil != nil) != (search == "slack_search_public_and_private") {
-		t.Fatal("only a DM-capable search may advance the cutoff", err)
-	}
-	if err := deps.McpServers.ClearOAuthToken(ctx, cfg.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tools[0].OnInvoke(ctx, nil, "{}"); !errors.Is(err, store.ErrIMAccess) {
-		t.Fatalf("revoked grant still usable: %v", err)
-	}
+	check(nil, true)
 }

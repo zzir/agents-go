@@ -28,9 +28,9 @@ using this server. Separate configurations can have different selections.
 Check **Trust as read-only** only for tools you have reviewed. It allows
 planning and skips approval under **Ask before changes**. **Always ask**
 still requires approval. The provider's hint is advisory. Disabling a
-tool removes its trust. The IM column shows the additional Slack policy.
-Changing tool permissions preserves OAuth grants and cannot cancel a call
-already sent to the provider.
+tool removes its trust. The **IM access** column shows additional limits
+for IM bots. Changing tool permissions preserves OAuth grants and cannot
+cancel a call already sent to the provider.
 
 ## Slack connects but lists no tools
 
@@ -48,8 +48,9 @@ no tools for this connection. Requesting only `im:history` and
    leaves saved grants unchanged.
 3. Choose **Authorize**, review the requested permissions in Slack and sign
    in as the intended member. Reopen **Tool permissions** after connection.
-   For a [personal assistant](workbench-im-slack.md#use-a-personal-assistant),
-   check that the catalog includes a DM search tool.
+   For [personal Slack MCP](workbench-im-slack.md#connect-personal-slack-mcp),
+   check that the catalog includes a DM search tool. Test it in a private
+   workbench chat. IM bots cannot use this connection.
 
 ## The sign-in popup never appeared
 
@@ -101,8 +102,8 @@ the server's row from `GET /mcp-servers`.
   and that its `issuer` matches the callback value. This can differ when
   a gateway proxies the identity provider's endpoints.
 - **`true`** — a saved token exists. Check the token's audience and required
-  scopes. Review **Scopes** and the provider's configuration. For a
-  [personal Slack assistant](workbench-im-slack.md#use-a-personal-assistant),
+  scopes. Review **Scopes** and the provider's configuration. For
+  [personal Slack MCP](workbench-im-slack.md#connect-personal-slack-mcp),
   check the workspace and user you authorized.
 
 ### Start over

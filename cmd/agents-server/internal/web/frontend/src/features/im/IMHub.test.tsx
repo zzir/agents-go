@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode, type ComponentProps, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
+import type { IMDefinition } from '@/lib/api';
 import type { IMTab } from '@/lib/route';
 import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
-import { IMReplyNotice, IMSession } from './IMSession';
+import { IMReplyNotice, IMSession, useIMHistory } from './IMSession';
 import { IMHub } from './IMHub';
 import { IMAccountForm } from './IMAccountForm';
 import { IMMessageAttachment, IMMessageContext, IMMessageMeta } from './IMMessageMeta';
@@ -31,11 +32,13 @@ vi.mock('@primer/react', async () => {
       <a href={href} aria-current={current} onClick={onSelect}>{children} {counter}</a> }),
     ActionList: Object.assign(Box, { Item, LinkItem: 'a', LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
-    Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title }: { title: string }) => <div>{title}</div>,
+    Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title, description }: { title: string; description: ReactNode }) => <div>{title}{description}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     FormControl: Object.assign(({ children, disabled }: ComponentProps<'fieldset'>) =>
-      <fieldset disabled={disabled}>{children}</fieldset>, { Label: Box, Caption: Box }), Button, Link: Button,
+      <fieldset disabled={disabled}>{children}</fieldset>, { Label: Box, Caption: Box }), Button,
+    Link: (props: ComponentProps<'button'> & { href?: string }) => props.href
+      ? <a href={props.href}>{props.children}</a> : <Button {...props} />,
     TextInputWithTokens: Input, TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,
     Select: Object.assign(({ children, value, onChange, 'aria-label': label }: ComponentProps<'select'>) =>
       <select aria-label={label} value={value} onChange={onChange}>{children}</select>,
@@ -64,16 +67,30 @@ vi.mock('@primer/react/experimental', () => {
 });
 vi.mock('@/features/settings/serverInfo', () => ({ useServerInfo: () => ({ data: null }) }));
 vi.mock('@/components/AgentAvatar', () => ({ AgentAvatar: () => null }));
-vi.mock('@/components/AgentPicker', () => ({ AgentPicker: () => null, ScopeHint: () => null, collidingNames: () => new Set() }));
+vi.mock('@/components/AgentPicker', () => ({
+  AgentPicker: ({ agents, onChange }: { agents: { id: string; name: string }[]; onChange: (id: string) => void }) =>
+    agents.map(a => <button key={a.id} onClick={() => onChange(a.id)}>{a.name}</button>),
+  ScopeHint: () => null, collidingNames: () => new Set(),
+}));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div role="status">Loading…</div> }));
 vi.mock('@/features/chat/WorkspaceControls', () => ({ NewWorkspaceDialog: () => null }));
-vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me' } }) }));
+let role = 'admin';
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
+
+const definition: IMDefinition = {
+  id: 'source', name: 'Research assistant', owner_id: 'me', version: 1, scope: 'private',
+  description: 'Researcher', response_mode: 'passive', agent_config_id: 'agent', created_at: '', updated_at: '',
+};
+let definitions = [definition];
 
 const mine = {
+  definition_id: definition.id, definition_name: definition.name, definition_version: definition.version, response_mode: 'passive' as const,
   id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected' as const,
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
+let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number };
 const foreign = {
+  definition_id: 'source', definition_name: 'Foreign snapshot', definition_version: 1,
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
 };
 let canUpload: boolean | undefined;
@@ -81,10 +98,17 @@ let dmApprover: string | undefined;
 let images: { image_reading?: boolean; can_read_files?: boolean; vision_verified?: boolean; image_model?: string; image_provider?: string } = {};
 let acceptsImages = false;
 let rejectProbe = false;
-let files: { stage: string; status: string; reason?: string }[] = [];
+let files: { stage: string; status: string; reason?: string; archived?: boolean }[] = [];
 let others: (typeof mine & { uncertain?: number; queued?: number })[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
-const schedule = { account_id: 'a', id: 'sch', name: 'Daily digest', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
+const proposal = {
+  account_id: 'a', id: 'proposal', session_id: 'thread', run_id: 'run', tool_name: 'memory_write',
+  preview: { path: 'chat/notes.md', before: 'Draft', after: 'Review by Friday' },
+  expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+};
+let proposals: (typeof proposal)[] = [];
+let conflict = false;
+const schedule = { account_id: 'a', id: 'sch', name: 'Daily update', version: 8, schedule: '@daily', channel_id: 'C1', target_name: 'team', brief: 'Summarize', enabled: true };
 let deadline: string | undefined;
 let paused = false;
 let settingsFailed = false;
@@ -101,13 +125,53 @@ const requests: { path: string; method?: string; body?: Record<string, unknown> 
 const fetchMock = async (url: string, opts: RequestInit) => {
   const path = url.slice('/api/v1'.length);
   requests.push({ path, method: opts.method, body: opts.body ? JSON.parse(String(opts.body)) : undefined });
-  if (path === '/im/accounts') return Response.json({ accounts: [mine, foreign, ...others], encrypted: false });
+  const body = requests[requests.length - 1]?.body;
+  if (path === '/im/definitions' && opts.method === 'POST') {
+    const created = { ...definition, ...body, id: 'created' };
+    definitions = [...definitions, created];
+    return Response.json(created);
+  }
+  if (path === '/im/definitions/source' && opts.method === 'PUT') {
+    const updated = { ...definitions[0], ...body, version: definitions[0].version + 1 };
+    definitions = [updated];
+    return Response.json(updated);
+  }
+  if (path === '/im/definitions') return Response.json(definitions);
+  if (path === '/im/accounts' && opts.method === 'POST') {
+    const d = definitions.find(d => d.id === body?.definition_id)!;
+    const draft = { ...mine, id: 'draft', name: body?.name, status: 'disabled', enabled: false, verified: false,
+      version: 1, definition_id: d.id, definition_name: d.name, definition_version: d.version,
+      description: d.description, response_mode: d.response_mode, agent_config_id: d.agent_config_id,
+      team_id: '', bot_user_id: '', bot_token: '', app_token: '', access: 'listed', members: [], mcp_servers: [] };
+    return Response.json(draft);
+  }
+  if (path === '/im/accounts/draft' && opts.method === 'PUT') {
+    if (rejectProbe) return Response.json({ error: { message: 'Check Slack settings' } }, { status: 400 });
+    return Response.json({ ...body, owned: true, version: 2, id: 'draft' });
+  }
+  if (path === '/im/accounts') return Response.json({ accounts: [connection, foreign, ...others], encrypted: false });
+  if (path === '/im/accounts/a/apply-definition') {
+    const next = definitions[0];
+    return Response.json({ ...connection, version: 4, definition_version: next.version, definition_name: next.name,
+      description: next.description, response_mode: next.response_mode, agent_config_id: next.agent_config_id });
+  }
   if (path === '/approvals') return Response.json(approvals);
+  if (path === '/im/memory-proposals') return Response.json(proposals);
+  if (path === '/im/memory-proposals/proposal/decision' && opts.method === 'POST') {
+    if (conflict && body?.approve) return Response.json({ error: { message: 'Stale proposal' } }, { status: 409 });
+    if (!proposals.some(p => p.id === proposal.id)) return new Response(null, { status: 404 });
+    proposals = proposals.filter(p => p.id !== proposal.id);
+    return new Response(null, { status: 204 });
+  }
   if (path === '/setting-defs') return Response.json([
-    { key: 'im_pause_proactive', kind: 'bool', group: 'im', label: 'Pause proactive messages' },
+    { key: 'im_pause_proactive', kind: 'bool', group: 'im', label: 'Pause automatic Slack replies and schedules' },
     { key: 'im_relay_limit', kind: 'int', group: 'im', min: 0, max: 100, default: '6', label: 'Slack relay limit' },
     { key: 'other', kind: 'string', group: 'prompt', label: 'Ordinary setting' },
   ]);
+  if (path === '/settings/im_pause_proactive' && opts.method === 'PUT') {
+    paused = body?.value === 'true';
+    return Response.json(body);
+  }
   if (path === '/settings' && settingsFailed) return Response.json({ error: { message: 'Offline' } }, { status: 503 });
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im' && opts.method === 'POST' && lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
@@ -154,11 +218,15 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/im/accounts/a' && opts.method === 'PUT' && rejectProbe) {
     return Response.json({ error: { message: 'Image check failed' } }, { status: 400 });
   }
-  if (path === '/im/accounts/a') return Response.json({ ...mine, can_upload: canUpload, dm_approver: dmApprover, ...images });
-  if (path === '/im/manifest') return Response.json({ name: 'Scout' });
+  if (path === '/im/accounts/a') return Response.json({ ...connection, can_upload: canUpload, dm_approver: dmApprover, ...images });
+  if (path === '/im/manifest') return Response.json({
+    display_information: { name: 'Scout', description: 'Public DM privacy notice' },
+    features: { agent_view: { agent_description: 'Researcher' } },
+  });
   if (path === '/providers') return Response.json([{ id: 'provider', name: 'Team provider' }]);
   if (path === '/agents') return Response.json([{ id: 'agent', name: 'Writer', scope: 'global', memory: { memory_tools: true },
-    tools: ['team', 'personal'], behavior: { vision: acceptsImages }, model: 'team-model', provider_id: 'provider' }]);
+    tools: ['team', 'personal'], behavior: { vision: acceptsImages }, model: 'team-model', provider_id: 'provider' },
+    { id: 'new', name: 'Reader', scope: 'global', memory: { memory_tools: true } }]);
   if (path === '/mcp-servers') return Response.json([
     { id: 'team', scope: 'global', name: 'Shared server', enabled: true, status: 'connected' },
     { id: 'personal', scope: 'private', owner_id: 'me', name: 'My documents', enabled: true },
@@ -166,11 +234,10 @@ const fetchMock = async (url: string, opts: RequestInit) => {
       config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
     { id: 'foreign', scope: 'private', owner_id: 'other', name: 'Foreign documents', enabled: true },
     { id: 'global-slack', scope: 'global', name: 'Slack global', enabled: true, config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
-    { id: 'wrong-slack', scope: 'private', owner_id: 'me', name: 'Wrong Slack endpoint', enabled: true,
+    { id: 'wrong-slack', scope: 'global', name: 'Wrong Slack endpoint', enabled: true,
       config: { endpoint: 'https://mcp.slack.com/other', auth_mode: 'oauth' } },
     { id: 'unused', scope: 'global', name: 'Unused server', enabled: true },
   ]);
-  if (path === '/mcp-servers/private-slack/tools') return Response.json([]);
   if (path === '/mcp-servers/team/tools') return Response.json([
     { name: 'shared__slack_read_thread', description: 'Read a thread', blocked_in_im: false },
     { name: 'shared__relay', blocked_in_im: true, read_only_hint: true },
@@ -178,9 +245,9 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   ]);
   if (path === '/im/accounts/a/deliveries') return Response.json([
     ...(dmApprover ? [{ id: 'notice', account_id: 'a', target_name: dmApprover, dm: true, channel_id: 'D2',
-      session_id: 'request', kind: 'approval_dm', status: 'unknown', version: 4 }] : []),
-    ...files.map(({ status, stage, reason }, i) => ({
-      id: 'file-' + i, account_id: 'a', status, version: 6, channel_id: 'C1', kind: 'reply',
+      session_id: 'request', kind: 'approval_dm', status: 'unknown', approval_status: 'pending', version: 4 }] : []),
+    ...files.map(({ status, stage, reason, archived }, i) => ({
+      id: 'file-' + i, account_id: 'a', status, archived, version: 6, channel_id: 'C1', kind: 'reply',
       file: { id: 'F' + i, name: 'reply-' + i + '.md', size: 61440, stage, reason },
     })),
     { id: 'm', account_id: 'a', target_name: '#defects', status: 'unknown', version: 4, session_id: 's', channel_id: 'C1', kind: 'final', part: 1, parts: 2 },
@@ -211,6 +278,9 @@ beforeEach(async () => {
     disconnect() { observers.delete(this.callback); }
   });
   invalidate(/.*/);
+  role = 'admin';
+  connection = { ...mine };
+  definitions = [definition];
   others = [];
   dmApprover = undefined;
   canUpload = undefined;
@@ -218,6 +288,8 @@ beforeEach(async () => {
   acceptsImages = rejectProbe = false;
   files = [];
   approvals = [];
+  proposals = [];
+  conflict = false;
   deadline = undefined;
   paused = false;
   settingsFailed = false;
@@ -259,56 +331,335 @@ const input = (el: HTMLInputElement, text: string) => act(async () => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+describe('Unified IM agent editor', () => {
+  const newAgent = async () => {
+    await click('New agent');
+    await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Name]')!, 'Support');
+    await click('Writer');
+    await click('Active');
+    expect(buttons('Create agent')[0].disabled).toBe(true);
+    await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Description]')!, 'Answer order questions');
+  };
+
+  it('saves a private draft without a Slack account, then opens setup in place', async () => {
+    expect([...host.querySelectorAll('nav a')].map(a => a.getAttribute('href'))).toEqual(['#/im', '#/im/scheduled']);
+    await newAgent();
+    expect(host.querySelector('.im-form')?.textContent).toMatch(/General.*Slack app.*Permissions.*Advanced/);
+    expect(host.querySelector('.im-form')?.textContent).toContain('read and retain members’ DMs and shared DM memory');
+    expect(checkboxFor('Enable connection').checked).toBe(false);
+    await click('Create agent');
+    expect(requests.filter(r => r.method === 'POST')).toEqual([{
+      method: 'POST', path: '/im/definitions', body: { name: 'Support', description: 'Answer order questions', agent_config_id: 'agent', response_mode: 'active' },
+    }]);
+    expect(buttons('Support')[0].closest('li')!.textContent).toContain('Draft');
+    await click('Use');
+    expect(host.querySelector('.im-form')?.textContent).toContain('apply the manifest or add the privacy notice to the Slack app profile');
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe('Support');
+    expect(host.querySelectorAll('.im-form input[type=password]')).toHaveLength(2);
+    expect(buttons('Create connection')[0].disabled).toBe(false);
+    expect(onTabChange).not.toHaveBeenCalled();
+  });
+
+  it('creates behavior and Slack settings in one editor, retries only the failed private step', async () => {
+    await newAgent();
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Member IDs"]')!, 'U88');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="xoxb-…"]')!, 'test-bot');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="xapp-…"]')!, 'test-app');
+    await act(async () => { checkboxFor('Enable connection').click(); });
+    rejectProbe = true;
+    await click('Create agent');
+    const writes = () => requests.filter(r => r.method === 'POST' || r.method === 'PUT');
+    expect(writes().map(r => r.path)).toEqual(['/im/definitions', '/im/accounts', '/im/accounts/draft']);
+    expect(writes()[0].body).toEqual({ name: 'Support', description: 'Answer order questions', agent_config_id: 'agent', response_mode: 'active' });
+    expect(writes()[1].body).toEqual({ name: 'Support', definition_id: 'created', definition_version: 1 });
+    expect(writes()[2].body).toMatchObject({ name: 'Support', enabled: true, members: ['U88'], bot_token: 'test-bot', app_token: 'test-app',
+      version: 1, definition_id: 'created', definition_version: 1, response_mode: 'active' });
+    expect(host.querySelector('.im-form')?.textContent).toContain('Draft created. Check Slack settings');
+    rejectProbe = false;
+    await click('Save changes');
+    expect(writes().map(r => r.path)).toEqual(['/im/definitions', '/im/accounts', '/im/accounts/draft', '/im/accounts/draft']);
+    expect(writes()[3].body).toEqual(writes()[2].body);
+    expect(host.querySelector('.im-form')).toBeNull();
+  });
+
+  it('edits reusable behavior from a connected bot without silently updating Slack', async () => {
+    await click('Scout');
+    await click('Edit behavior');
+    expect(host.querySelectorAll('.im-form input[type=password]')).toHaveLength(0);
+    await click('Active');
+    await click('Save changes');
+    expect(requests.filter(r => r.method === 'PUT')).toEqual([{ path: '/im/definitions/source', method: 'PUT',
+      body: { name: definition.name, description: definition.description, response_mode: 'active', agent_config_id: 'agent', version: 1 } }]);
+    expect(host.querySelector('.im-form')?.textContent).toContain('follow-ups in that thread');
+    await click('Review changes');
+    expect(host.querySelector('[role=dialog]')?.textContent).toMatch(/Passive.*Active/);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('shows connected aliases once, filters by shared behavior and keeps redacted rows out of search', async () => {
+    definitions = [{ ...definition, owner_id: 'other', scope: 'global' }, { ...definition, id: 'local', name: 'Notes' }];
+    await click('Refresh');
+    const list = host.querySelector('ul[aria-label="IM agents"]')!;
+    expect(list.children.length).toBe(3);
+    const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Filter agents"]')!;
+    await act(async () => { filter.value = 'global'; filter.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(list.children.length).toBe(1);
+    expect(list.textContent).toContain('Scout');
+    expect(list.textContent).not.toContain('Notes');
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'private name');
+    expect(host.textContent).toContain('No matching agents');
+    await click('Clear filters');
+    expect(buttons('Scout')).toHaveLength(1);
+    expect(buttons('Notes')).toHaveLength(1);
+  });
+});
+
 describe('IM account boundaries', () => {
-  it('creates a personal draft with one member, DM approvals and no team permissions', async () => {
+  it.each(['im', 'im/scheduled'] as const)('limits members to definitions at %s without admin requests', async tab => {
+    await act(async () => { root.render(null); });
+    invalidate(/.*/);
+    requests.length = 0;
+    role = 'member';
+    definitions = [definition, { ...definition, id: 'shared', name: 'Published', scope: 'global', owner_id: 'other' },
+      { ...definition, id: 'secret', name: 'Foreign definition', owner_id: 'other' }];
+    await renderIM(tab);
+    if (tab !== 'im') {
+      expect(host.textContent).toContain('Only admins');
+      await click('View agents');
+      expect(onTabChange).toHaveBeenCalledWith('im');
+      await renderIM('im');
+    }
+    expect(host.querySelectorAll('nav a')).toHaveLength(1);
+    expect(host.querySelector('nav a')?.textContent).toBe('Agents 2');
+    expect(buttons('New agent')).toHaveLength(1);
+    expect(buttons('Use')).toHaveLength(0);
+    expect(host.textContent).toContain('Published');
+    expect(host.textContent).not.toMatch(/Foreign definition|Scout|Daily update|Manage credentials/);
+    function History() {
+      const result = useIMHistory('thread-id');
+      expect(result.accounts).toBeUndefined();
+      return null;
+    }
+    await act(async () => { root.render(<History />); });
+    expect(requests.map(r => r.path).sort()).toEqual(['/agents', '/im/definitions']);
+  });
+
+  it('drops open connection credentials and cached private definitions after an admin loses privileges', async () => {
+    definitions = [{ ...definition, owner_id: 'other', name: 'Private definition' }];
+    await click('Refresh');
     await click('Edit');
-    await input(host.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
-    await click('Personal');
-    expect(host.textContent).not.toMatch(/Channel IDs|DM approver member ID|Background tasks|Collaboration/);
-    const id = host.querySelector<HTMLInputElement>('input[placeholder=U123]')!;
-    await input(id, 'U2 U3');
-    expect(buttons('Save changes')[0].disabled).toBe(true);
-    await input(id, 'U2');
     await click('Manage credentials');
-    await click('Generate manifest');
-    expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({
-      name: 'Scout', description: 'Researcher', access: 'personal', file_replies: false, image_reading: false,
-    });
-    await act(async () => { checkboxFor('Review requests in my Slack DM').click(); });
-    // An enabled account needs a private agent. A new draft can be saved before connecting.
-    expect(buttons('Save changes')[0].disabled).toBe(true);
-    await act(async () => { root.render(<IMAccountForm initial={{ name: 'Private' }} accounts={[]} agents={[]} onClose={vi.fn()} />); });
-    await click('Personal');
-    await input(host.querySelector<HTMLInputElement>('input[placeholder=U123]')!, 'U2');
-    await act(async () => { checkboxFor('Review requests in my Slack DM').click(); });
-    await click('Create IM agent');
-    expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
-      access: 'personal', members: ['U2'], approvers: ['U2'], channels: [], dm_approver: '', peers: [],
-      workspace_id: '', task_agents: [], task_workflows: [], task_commands: false, mcp_servers: [],
+    expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
+    role = 'member';
+    requests.length = 0;
+    await renderIM('im');
+    expect(host.querySelector('input[type=password]')).toBeNull();
+    expect(host.textContent).not.toContain('Private definition');
+    expect(requests.map(r => r.path)).toEqual(['/im/definitions']);
+  });
+
+  it('reviews an exact global revision and applies only the two versions, retaining the local alias', async () => {
+    definitions = [{ ...definition, owner_id: 'other', scope: 'global', name: 'Published', version: 2,
+      description: 'Answer release questions', response_mode: 'active' }];
+    await click('Refresh');
+    expect(buttons('Review changes')).toHaveLength(1);
+    expect(host.textContent).not.toContain('Foreign snapshot');
+    await click('Edit');
+    expect(host.querySelector('.im-form')?.textContent).toContain('follow-ups in that thread');
+    const name = host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!;
+    await input(name, 'Unsaved');
+    expect(buttons('Review changes')[0].disabled).toBe(true);
+    await input(name, mine.name);
+    await click('Review changes');
+    const modal = host.querySelector('[role=dialog]')!;
+    expect(modal.textContent).toContain('v1 → v2');
+    expect(modal.textContent).toMatch(/Research assistant.*Published.*Passive.*Active.*Researcher.*Answer release questions/);
+    expect(modal.textContent).toContain('pending follow-ups');
+    expect(modal.textContent).not.toContain('********');
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+    await click('Apply update');
+    expect(requests.filter(r => r.method === 'POST')).toEqual([{
+      path: '/im/accounts/a/apply-definition', method: 'POST', body: { version: 3, definition_version: 2 },
+    }]);
+    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect(host.querySelector('.im-form')?.textContent).toContain('without a mention');
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe(mine.name);
+    expect(buttons('Review changes')).toHaveLength(0);
+  });
+
+  it('requires a disabled connection to change agents and warns about archived context and image verification', async () => {
+    definitions = [{ ...definition, version: 2, agent_config_id: 'new' }];
+    await click('Refresh');
+    await click('Review changes');
+    const modal = host.querySelector('[role=dialog]')!;
+    expect(modal.textContent).toMatch(/Writer.*Reader.*Disable this connection first/);
+    expect(modal.textContent).toMatch(/archives existing conversations.*chat memory.*clears image model verification/);
+    expect(buttons('Apply update')[0].disabled).toBe(true);
+    await click('Cancel');
+    connection.enabled = false;
+    connection.status = 'disabled';
+    await click('Refresh');
+    await click('Review changes');
+    expect(buttons('Apply update')[0].disabled).toBe(false);
+    await click('Apply update');
+    expect(requests.filter(r => r.path.endsWith('/apply-definition'))).toHaveLength(1);
+  });
+
+  it('prevents use or application after a missing agent or superseded revision', async () => {
+    definitions = [{ ...definition, version: 2 }];
+    await click('Refresh');
+    await click('Review changes');
+    expect(buttons('Apply update')[0].disabled).toBe(false);
+    definitions = [{ ...definition, version: 3, agent_config_id: '' }];
+    await act(async () => { invalidate(/^im:definitions:/); });
+    expect(buttons('Apply update')[0].disabled).toBe(true);
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('changed');
+    await click('Cancel');
+    await click('Review changes');
+    expect(buttons('Apply update')[0].disabled).toBe(true);
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('needs an available agent');
+    await click('Cancel');
+    await renderIM('im');
+    expect(buttons('Add connection')[0].disabled).toBe(true);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('keeps a snapshot after the source becomes another user’s private definition', async () => {
+    definitions = [{ ...definition, owner_id: 'other', name: 'Withdrawn', version: 2 }];
+    await click('Refresh');
+    expect(buttons('Review changes')).toHaveLength(0);
+    await click('Edit');
+    const editor = host.querySelector('.im-form')!;
+    expect(editor.textContent).toContain('original agent is unavailable');
+    expect(editor.textContent).toContain('Researcher');
+    expect(editor.textContent).not.toContain('Withdrawn');
+    await renderIM('im');
+    expect(buttons('Use')).toHaveLength(0);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('keeps the agent draft across Scheduled and blocks behavior edits until changes are resolved', async () => {
+    await click('Edit');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Unsaved');
+    expect(buttons('Edit behavior')[0].disabled).toBe(true);
+    await renderIM('im/scheduled');
+    await renderIM('im');
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe('Unsaved');
+  });
+
+  it('guards an additional connection and prevents setup against a superseded behavior', async () => {
+    await click('Add connection');
+    const name = host.querySelector<HTMLInputElement>('.im-form input[placeholder=Researcher]')!;
+    await input(name, 'Unsaved');
+    confirm.mockResolvedValueOnce(false);
+    await click('Cancel');
+    expect(confirm).toHaveBeenCalledWith(DISCARD_PROMPT);
+    expect(name.isConnected).toBe(true);
+    definitions = [{ ...definition, version: 2 }];
+    await act(async () => { invalidate(/^im:definitions:/); });
+    expect(buttons('Create connection')[0].disabled).toBe(true);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('preserves a read-only definition snapshot when changing channel permissions', async () => {
+    await click('Edit');
+    expect(buttons('Team')).toHaveLength(0);
+    expect(buttons('Personal')).toHaveLength(0);
+    expect(host.textContent).toContain('follow-ups in that thread');
+    await input(host.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
+    expect(buttons('Active')).toHaveLength(0);
+    expect(buttons('Passive')).toHaveLength(0);
+    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect([...host.querySelectorAll<HTMLInputElement>('.im-form input')].some(el => el.value === mine.description)).toBe(false);
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
+      definition_id: 'source', definition_version: 1, definition_name: definition.name, description: mine.description,
+      access: 'listed', response_mode: 'passive', channels: ['C1'], agent_config_id: 'agent',
     });
   });
 
-  it('locks installed personal identities and only offers authorized private and shared resources', async () => {
-    const initial = { ...mine, app_id: 'A1', access: 'personal' as const, members: ['U2'] };
+  it('applies the same Unicode limits to saved settings and manifest previews', async () => {
+    connection.description = '🔭'.repeat(300);
+    await click('Edit');
+    await click('Manage credentials');
+    const name = host.querySelector<HTMLInputElement>('input[placeholder="Researcher"]')!;
+    const checkButtons = (disabled: boolean) => {
+      expect(buttons('Generate manifest')[0].disabled).toBe(disabled);
+      expect(buttons('Save changes')[0].disabled).toBe(disabled);
+    };
+    await input(name, '🚀'.repeat(36));
+    checkButtons(true);
+    expect(host.textContent).toContain('Shorten the name to 35 characters');
+    await input(name, ' ' + '🚀'.repeat(35) + ' ');
+    checkButtons(false);
+    await click('Generate manifest');
+    await click('Save changes');
+    for (const req of [requests.find(r => r.path === '/im/manifest'), requests.find(r => r.method === 'PUT')]) {
+      expect(req?.body).toMatchObject({ name: '🚀'.repeat(35), description: '🔭'.repeat(300) });
+    }
+  });
+
+  it.each([
+    ['passive', '', false, true], ['active', '', true, true],
+    ['active', '🔭'.repeat(301), true, true], ['active', 'Answer release questions', false, false],
+  ] as const)('validates %s snapshot details for saving and manifest previews (%#)', async (response_mode, description, save, manifest) => {
+    const initial = { ...mine, description, response_mode };
+    const main = { id: 'agent', scope: 'global', memory: { memory_tools: true } };
+    await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[main]} onClose={vi.fn()} />); });
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
+    await click('Manage credentials');
+    expect(buttons('Generate manifest')[0].disabled).toBe(manifest);
+    expect(buttons('Save changes')[0].disabled).toBe(save);
+  });
+
+  it('retains a server exclusive to an allowed background agent on an active connection', async () => {
+    const initial = { ...mine, response_mode: 'active' as const, mcp_servers: ['team'], task_agents: ['helper'] };
+    const main = { id: 'agent', name: 'Planner', scope: 'global', memory: { memory_tools: true } };
+    const helper = { ...main, id: 'helper', name: 'Analyst', tools: ['team', 'personal', 'global-slack'] };
+    const other = { ...main, id: 'other', name: 'Writer', tools: ['unused'] };
+    await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[main, helper, other]} onClose={vi.fn()} />); });
+    await expand('Shared MCP servers');
+    expect(checkboxFor('Shared server').checked).toBe(true);
+    expect(host.textContent).not.toMatch(/My documents|Slack global|Unused server|Remove unavailable servers/);
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
+      response_mode: 'active', task_agents: ['helper'], mcp_servers: ['team'],
+    });
+  });
+
+  it.each(['active', 'passive'] as const)('exposes only shared tools in %s mode even on an agent with private Slack access', async response_mode => {
+    const initial = { ...mine, members: ['U2'], channels: ['C1'], response_mode };
     const agent = { id: 'agent', scope: 'private', owner_id: 'me', memory: { memory_tools: true },
       tools: ['team', 'personal', 'foreign', 'private-slack', 'global-slack', 'wrong-slack'] };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
-    expect(host.querySelector<HTMLInputElement>('input[placeholder=U123]')!.readOnly).toBe(true);
-    expect(buttons('Team')).toHaveLength(0);
-    await expand('MCP servers');
-    expect(host.textContent).toContain('My documents');
-    expect(host.textContent).toContain('Slack personal');
-    expect(host.textContent).not.toContain('Wrong Slack endpoint');
-    expect(host.textContent).toContain('Shared server');
-    expect(host.textContent).not.toMatch(/Slack global|Foreign documents/);
-    await act(async () => { checkboxFor('Slack personal').click(); });
-    expect(host.textContent).toContain('Slack returned no tools');
-    expect(host.textContent).toContain('Settings → MCP servers');
+    await expand('Shared MCP servers');
+    const hidden = /Slack personal|Slack global|My documents|Foreign documents|Wrong Slack endpoint/;
+    expect(host.textContent).not.toMatch(hidden);
+    await act(async () => { checkboxFor('Shared server').click(); });
+    expect(buttons('Passive')).toHaveLength(0);
+    expect(host.textContent).not.toMatch(hidden);
+    expect(checkboxFor('Shared server').checked).toBe(true);
+    expect(requests.filter(r => r.path.endsWith('/tools')).map(r => r.path)).toEqual(['/mcp-servers/team/tools']);
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
-      access: 'personal', members: ['U2'], mcp_servers: ['private-slack'],
+      response_mode, access: 'listed', members: ['U2'], channels: ['C1'], agent_config_id: 'agent', mcp_servers: ['team'],
     });
   });
+
+  it('requires removing a server that is no longer shared before saving', async () => {
+    const initial = { ...mine, mcp_servers: ['team', 'personal'] };
+    const agent = { id: 'agent', scope: 'global', memory: { memory_tools: true }, tools: ['team', 'personal'] };
+    await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
+    expect(buttons('Save changes')[0].disabled).toBe(true);
+    expect(host.textContent).toContain('Remove unavailable servers under Shared MCP servers before saving.');
+    await expand('Shared MCP servers');
+    await click('Remove unavailable servers (1)');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ mcp_servers: ['team'] });
+  });
+
   it('routes plain tab clicks in place and keeps modified clicks native', () => {
     const link = host.querySelector<HTMLAnchorElement>('a[href="#/im/scheduled"]')!;
     const clickTab = (keys: MouseEventInit) => {
@@ -325,26 +676,30 @@ describe('IM account boundaries', () => {
 
   it('counts only visible resources and opens an owned connection by name', async () => {
     expect(host.querySelector('a[aria-current=page]')?.textContent).toBe('Agents 2');
+    const list = host.querySelector('.hub-view:not([hidden])')!;
+    expect(list.textContent).not.toContain('including DMs');
+    expect(list.textContent).not.toContain('Personal, agent and global memory stay separate');
     expect(host.querySelector('a[href="#/im/scheduled"]')?.textContent).toBe('Scheduled 1');
     expect(requests.filter(r => r.path === '/triggers/im')).toHaveLength(1);
     expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
     await click('Scout');
+    expect(host.querySelector('.im-form')?.textContent).toContain('Personal, agent and global memory stay separate');
     expect(host.querySelector<HTMLInputElement>('.im-form input[placeholder=Researcher]')?.value).toBe('Scout');
   });
 
-  it('uses the same menu and owner-only warnings across agent table and compact views', async () => {
+  it('uses the same menu and owner-only warnings across wide and compact agent lists', async () => {
     const name = 'Support for the enterprise customer success team';
     others = [{ ...mine, id: 'second', name, uncertain: 2, queued: 3 }];
     await click('Refresh');
-    const table = host.querySelector('table[aria-labelledby="im-agents-title"]')!;
-    expect([...table.querySelectorAll('th')].map(el => el.textContent)).toEqual(['Slack agent', 'Configuration', 'Status', '']);
+    const list = host.querySelector('ul[aria-label="IM agents"]')!;
+    expect(list.children.length).toBe(3);
+    expect(buttons('Research assistant')).toHaveLength(0);
     expect(buttons('Deliveries')[0].closest('[role=menu]')).not.toBeNull();
     expect(buttons('Verify (2)')[0].closest('[role=menu]')).toBeNull();
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!;
     await input(search, 'writer');
     await resize(639);
-    const list = host.querySelector('ul[aria-labelledby="im-agents-title"]')!;
-    expect(table.isConnected).toBe(false);
+    expect(list.isConnected).toBe(true);
     expect(list.children.length).toBe(2);
     expect(list.textContent).toContain('3 queued');
     expect(buttons(name)).toHaveLength(1);
@@ -356,6 +711,97 @@ describe('IM account boundaries', () => {
     expect(buttons('Disable')).toHaveLength(3);
     await click('Verify (2)');
     expect(requests.some(r => r.path === '/im/accounts/second/deliveries')).toBe(true);
+  });
+
+  it.each(['Approve', 'Reject'])('reviews a delivered reply’s memory separately via %s', async action => {
+    proposals = [proposal, { ...proposal, id: 'other', account_id: 'b', preview: { ...proposal.preview, path: 'chat/foreign.md' } }];
+    expect(host.textContent).not.toContain('Memory proposals');
+    await act(async () => invalidate('im:memory-proposals'));
+    expect(host.textContent).toContain('Memory proposals 1');
+    expect(host.textContent).toContain('chat/notes.md');
+    expect(host.textContent).not.toMatch(/foreign.md|Review by Friday/);
+    await click('Open conversation');
+    expect(openSession).toHaveBeenCalledWith('thread');
+    await click('Review');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('already replied in Slack');
+    expect(dialog.textContent).toContain('Other threads in this channel');
+    expect(dialog.textContent).toContain('Draft');
+    expect(dialog.textContent).toContain('Review by Friday');
+    await click(action);
+    expect(requests.filter(r => r.method === 'POST')).toEqual([{
+      path: '/im/memory-proposals/proposal/decision', method: 'POST', body: { approve: action === 'Approve' },
+    }]);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).not.toContain('Memory proposals');
+  });
+
+  it('keeps rejection available after a stale memory decision and refreshes if another reviewer resolves it', async () => {
+    proposals = [proposal];
+    conflict = true;
+    await click('Refresh');
+    await click('Review');
+    await click('Approve');
+    expect(host.textContent).toContain('outdated proposal');
+    expect(buttons('Approve')[0].disabled).toBe(true);
+    expect(buttons('Reject')[0].disabled).toBe(false);
+    proposals = [];
+    await click('Reject');
+    expect(host.textContent).not.toContain('Memory proposals');
+    expect(requests.filter(r => r.path === '/im/memory-proposals')).toHaveLength(4);
+  });
+
+  it('hides memory proposals on Scheduled and blocks approval without a complete preview', async () => {
+    proposals = [{ ...proposal, tool_name: 'memory_delete' }];
+    await click('Refresh');
+    await click('Review');
+    expect(host.textContent).toContain('could not be previewed');
+    expect(buttons('Approve')[0].disabled).toBe(true);
+    await renderIM('im/scheduled');
+    expect(host.textContent).not.toContain('Memory proposals');
+    const reads = () => requests.filter(r => r.path === '/im/memory-proposals').length;
+    const initial = reads();
+    await act(async () => invalidate('im:memory-proposals'));
+    expect(reads()).toBe(initial);
+    await renderIM('im');
+    expect(reads()).toBe(initial + 1);
+    expect(host.textContent).toContain('Memory proposals 1');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('drops the open memory preview at expiry without posting a decision', async () => {
+    vi.useFakeTimers();
+    try {
+      proposals = [{ ...proposal, expires_at: new Date(Date.now() + 2000).toISOString() }];
+      await click('Refresh');
+      await click('Review');
+      expect(host.textContent).toContain('Review by Friday');
+      proposals = [];
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(host.textContent).not.toContain('Review by Friday');
+      expect(host.textContent).not.toContain('Memory proposals');
+      expect(requests.some(r => r.method === 'POST')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a full queue compact and closes a removed proposal instead of switching its decision target', async () => {
+    connection.memory_pending = 14;
+    proposals = Array.from({ length: 10 }, (_, i) => ({ ...proposal, id: String(i) }));
+    await click('Refresh');
+    expect(buttons('Review')).toHaveLength(0);
+    expect(host.textContent).toContain('14 memory proposals');
+    await click('Memory proposals 14');
+    expect(buttons('Review')).toHaveLength(10);
+    await click('Review');
+    expect(host.textContent).toContain('Review by Friday');
+    proposals.shift();
+    await act(async () => invalidate('im:memory-proposals'));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(buttons('Review')).toHaveLength(9);
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
   it('reviews unpublished schedules from either tab without opening history or exposing other requests', async () => {
@@ -380,27 +826,13 @@ describe('IM account boundaries', () => {
     expect(host.textContent).not.toContain('Scheduled approvals');
   });
 
-  it('uses the settings registry for the site-wide limit, keeps drafts and excludes IM from Server settings', async () => {
-    const settings = buttons('Site-wide IM settings')[0];
-    expect(settings.getAttribute('aria-expanded')).toBe('false');
-    await click('Site-wide IM settings');
-    expect(settings.getAttribute('aria-expanded')).toBe('true');
-    expect(host.textContent).toContain('Slack relay limit');
-    expect(host.textContent).not.toContain('Ordinary setting');
-    const relay = host.querySelector<HTMLInputElement>('input[type=number]')!;
-    expect(relay.placeholder).toBe('6');
-    await input(relay, '0');
-    await click('Site-wide IM settings');
-    expect(relay.closest('[hidden]')?.id).toBe(settings.getAttribute('aria-controls'));
-    await click('Edit');
-    await click('Cancel');
-    await click('Site-wide IM settings');
-    expect(host.querySelector<HTMLInputElement>('input[type=number]')!.value).toBe('0');
-    await click('Save');
-    expect(requests.find(r => r.method === 'PUT')).toMatchObject({ path: '/settings/im_relay_limit', body: { value: '0' } });
-    await act(async () => { root.render(<SettingsPanel />); });
-    expect(host.textContent).not.toContain('Slack relay limit');
-    expect(host.textContent).toContain('Ordinary setting');
+  it('keeps global controls out of both IM tabs and loads no settings definitions', async () => {
+    await renderIM('im/scheduled');
+    for (const label of ['Site-wide IM settings', 'Site-wide pause settings']) {
+      expect(host.querySelector('button[aria-label="' + label + '"]')).toBeNull();
+    }
+    expect(host.textContent).not.toMatch(/Slack relay limit|Pause automatic Slack replies|Ordinary setting|Manage in Settings/);
+    expect(requests.some(r => r.path === '/setting-defs')).toBe(false);
   });
 
   it('saves only selected peer connection IDs from this owner and workspace, separately from approvers', async () => {
@@ -430,6 +862,8 @@ describe('IM account boundaries', () => {
     await click('Edit');
     const field = host.querySelector<HTMLInputElement>('input[placeholder=U123]')!;
     expect(field.value).toBe('');
+    expect(checkboxFor('Send channel and scheduled approvals by DM')).toBeUndefined();
+    expect(host.textContent).toContain('Channel memory reviews stay in the workbench.');
     expect(host.textContent).toContain('Sensitive requests require workbench review');
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'U7\nU8' } });
@@ -438,8 +872,17 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('Enter one Slack member ID');
     expect(requests.some(r => r.method === 'PUT')).toBe(false);
     await input(field, ' U7 ');
+    const grant = checkboxFor('Send channel and scheduled approvals by DM');
+    expect(grant.checked).toBe(false);
+    await act(async () => { grant.click(); });
+    expect(grant.checked).toBe(true);
+    expect(host.textContent).not.toContain('Channel memory reviews stay in the workbench.');
+    expect(host.textContent).toContain('Channel approvals go to the DM approver only.');
+    await input(field, 'U9');
+    expect(grant.checked).toBe(false);
+    await act(async () => { grant.click(); });
     await click('Save changes');
-    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U7', approvers: [], members: [] });
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U9', unified_approvals: true, approvers: [], members: [] });
   });
 
   it('loads and clears an existing DM approver', async () => {
@@ -449,7 +892,7 @@ describe('IM account boundaries', () => {
     expect(field.value).toBe('U7');
     await input(field, '');
     await click('Save changes');
-    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: '' });
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: '', unified_approvals: false });
   });
 
   it('offers only workflows with every step agent explicitly selected', async () => {
@@ -604,7 +1047,7 @@ describe('IM account boundaries', () => {
     expect(host.querySelector('[role=dialog]')?.textContent).toContain('Verify delivery');
     await click('Close');
     expect(host.querySelector('[role=dialog]')).toBeNull();
-    expect(host.textContent).toContain('Verify in IM');
+    expect(host.querySelector('a[href="#/im"]')?.textContent).toBe('Verify in IM');
     expect(requests.some(r => r.method === 'POST')).toBe(false);
   });
 
@@ -633,6 +1076,21 @@ describe('IM account boundaries', () => {
     expect(dialog.querySelector('img')).toBeNull();
   });
 
+  it('distinguishes automatic replies from direct requests and scheduled runs', async () => {
+    const history = { runs: [
+      { id: 'auto', source: 'slack', proactive: true, initiator: 'U1', destination: 'thread', status: 'running' },
+      { id: 'mention', source: 'slack', initiator: 'U2', destination: 'thread', status: 'completed' },
+      { id: 'scheduled', source: 'schedule', proactive: true, initiator: 'U3', destination: 'root', status: 'completed' },
+    ] };
+    await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
+    expect(host.querySelector('.im-session-note[role=status]')?.textContent).toContain('Automatic reply → Slack thread');
+    await click('Sources and deliveries');
+    const rows = [...host.querySelectorAll('[role=dialog] details')].map(row => row.textContent);
+    expect(rows[0]).toMatch(/Automatic reply → Slack thread.*Message author.*U1/);
+    expect(rows[1]).toMatch(/Slack → Slack thread.*Initiator.*U2/);
+    expect(rows[2]).toMatch(/Scheduled → New Slack post.*Recipient.*U3/);
+  });
+
   it('separates relay origin, parent, original sender, approval expiry and actual receipt in a thread', async () => {
     const history = {
       place: { name: 'team', channel_id: 'C1' }, conversation: { thread_ts: '1.1' },
@@ -654,19 +1112,23 @@ describe('IM account boundaries', () => {
 
   it('keeps clean connections quiet and shows a site-wide pause across tabs', async () => {
     expect(host.textContent).not.toMatch(/0 queued|0 awaiting approval|0 to verify|paused site-wide/);
-    expect(buttons('Site-wide IM settings')[0].getAttribute('aria-expanded')).toBe('false');
     paused = true;
     await click('Refresh');
     const active = () => host.querySelector('.hub-view:not([hidden])')!.textContent;
-    expect(active()).toContain('paused site-wide');
+    const link = () => host.querySelector('.hub-view:not([hidden]) a[href$="?settings=general"]');
+    expect(active()).toContain('Automatic Slack replies and schedules are paused site-wide');
+    expect(active()).toContain('Mentions and DMs still work');
+    expect(link()?.textContent).toBe('Manage in Settings');
+    expect(link()?.getAttribute('href')).toBe('#/im?settings=general');
     await renderIM('im/scheduled');
     expect(active()).toContain('paused site-wide');
+    expect(link()?.getAttribute('href')).toBe('#/im/scheduled?settings=general');
     paused = false;
     await click('Refresh schedules');
     expect(host.textContent).not.toContain('paused site-wide');
   });
 
-  it('exposes a failed pause status refresh even while IM settings are collapsed', async () => {
+  it('reports a failed pause status refresh and clears it on retry', async () => {
     settingsFailed = true;
     await click('Refresh');
     expect(host.querySelector('.hub-view:not([hidden])')!.textContent).toContain('Could not load site-wide pause status');
@@ -688,6 +1150,27 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.path === '/im/accounts/b/disable' && r.method === 'POST')).toBe(true);
   });
 
+  it('shows DM handling before enabling and copies the Slack profile notice separately from the manifest', async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await click('Edit');
+    const form = host.querySelector('.im-form')!;
+    expect(form.textContent).toContain('Deleting a conversation keeps its shared memory');
+    expect(form.textContent).toContain('Saving here won’t update');
+    expect(form.querySelector('input[type=password]')).toBeNull();
+    await click('Manage credentials');
+    expect(buttons('Copy privacy notice')).toHaveLength(0);
+    await click('Generate manifest');
+    await click('Copy privacy notice');
+    expect(writeText).toHaveBeenCalledWith('Public DM privacy notice');
+    await click('Copy JSON');
+    expect(writeText).toHaveBeenLastCalledWith(form.querySelector('.im-manifest')!.textContent);
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
+    await act(async () => { checkboxFor('Read images').click(); });
+    expect(buttons('Copy privacy notice')).toHaveLength(0);
+    expect(form.textContent).toContain('Before reading the first DM image');
+  });
+
   it('only sends app details and optional scopes for a manifest, preserves secret masks and grants MCP explicitly', async () => {
     await click('Edit');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(0);
@@ -698,7 +1181,7 @@ describe('IM account boundaries', () => {
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     await click('Generate manifest');
     expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false, image_reading: false });
-    await expand('Team MCP servers');
+    await expand('Shared MCP servers');
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
     expect(host.textContent).not.toContain('Unused server');
@@ -713,7 +1196,7 @@ describe('IM account boundaries', () => {
 
   it('previews the server IM policy separately from the MCP read-only hint', async () => {
     await click('Edit');
-    await expand('Team MCP servers');
+    await expand('Shared MCP servers');
     const checkbox = checkboxFor('Shared server');
     expect(requests.some(r => r.path.endsWith('/tools'))).toBe(false);
     await act(async () => { checkbox.click(); });
@@ -864,20 +1347,32 @@ describe('IM account boundaries', () => {
     expect(host.querySelector('.im-form')).toBeNull();
   });
 
-  it('keeps new drafts disabled with an empty access list and no team grants', async () => {
-    await click('New agent');
-    expect(host.textContent).toMatch(/1\. Configure agent.*2\. Create Slack app.*3\. Install and connect/);
-    expect(host.textContent).not.toContain('Danger zone');
+  it('creates a disabled draft by revision without sending any credentials or grants', async () => {
+    await click('Add connection');
+    const panel = host.querySelector('.im-form')!;
+    expect(panel.textContent).toContain('Unique among your connections');
+    const name = panel.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!;
+    expect(name.value).toBe(definition.name);
     expect(checkboxFor('Enable connection').checked).toBe(false);
-    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Draft');
-    await click('Create IM agent');
-    expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toMatchObject({
-      enabled: false, file_replies: false, image_reading: false, access: 'listed', members: [], agent_config_id: '', workspace_id: '', mcp_servers: [],
-      task_agents: [], task_workflows: [], task_commands: false, allow_scheduled_peers: false,
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Member IDs"]')?.value).toBe('');
+    await expand('Shared MCP servers');
+    expect(checkboxFor('Shared server').checked).toBe(false);
+    await input(name, ' SCOUT ');
+    expect(buttons('Create connection')[0].disabled).toBe(true);
+    expect(panel.textContent).toContain('already have a connection');
+    await input(name, '🌲'.repeat(36));
+    expect(buttons('Create connection')[0].disabled).toBe(true);
+    await input(name, ' Draft ');
+    await click('Create connection');
+    expect(requests.find(r => r.path === '/im/accounts' && r.method === 'POST')?.body).toEqual({
+      name: 'Draft', definition_id: 'source', definition_version: 1,
     });
+    expect(onTabChange).not.toHaveBeenCalled();
+    expect(host.querySelector('.im-form')).toBeNull();
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
   });
 
-  it('keeps IM agent options in the editor until save and guards both exits', async () => {
+  it('keeps connection options in the editor until save and guards both exits', async () => {
     await click('Edit');
     const editor = host.querySelector('.hub-editor.im-form')!;
     expect(editor.querySelector('[role=switch]')).toBeNull();
@@ -917,8 +1412,9 @@ describe('IM account boundaries', () => {
     await click('Deliveries');
     const row = host.querySelector('.im-record')!;
     expect(row.textContent).toContain('Approval DM');
+    expect(row.textContent).toContain('Awaiting approval');
     expect(row.textContent).toContain('DM with U7');
-    expect(row.textContent).toContain('timestamp of the notification');
+    expect(row.textContent).toContain('notification timestamp');
     await expandRecord(0);
     expect(row.textContent).not.toMatch(/Scheduled post|Slack thread/);
     await click('Open request');
@@ -926,12 +1422,13 @@ describe('IM account boundaries', () => {
     const history = {
       place: { dm: true, channel_id: 'D1', user_id: 'U1' },
       runs: [{ id: 'r', source: 'slack', destination: 'thread', status: 'paused' }],
-      deliveries: [{ id: 'notice', run_id: 'r', kind: 'approval_dm', dm: true, target_name: 'U7', status: 'posted' }],
+      deliveries: [{ id: 'notice', run_id: 'r', kind: 'approval_dm', dm: true, target_name: 'U7', status: 'posted', approval_status: 'approved' }],
     };
     await act(async () => { root.render(<IMSession detached={false} history={history} error={null} reload={async () => {}} />); });
     await click('Sources and deliveries');
     expect(host.textContent).toContain('DM with U1');
     expect(host.querySelector('.im-source-detail')?.textContent).toContain('Approval DM to U7');
+    expect(host.querySelector('.im-source-detail')?.textContent).toContain('Approved');
   });
 
   it('filters the current delivery page and restores focus on return', async () => {
@@ -945,6 +1442,16 @@ describe('IM account boundaries', () => {
     await click('Back to agents');
     expect(document.activeElement).toBe(opener);
     expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('keeps receipt verification but removes retry for archived text deliveries', async () => {
+    files = [{ status: 'unknown', stage: 'fallback', archived: true }];
+    await click('Deliveries');
+    const row = host.querySelector<HTMLElement>('.im-record')!;
+    expect(row.textContent).toContain('Archived conversation');
+    expect(row.textContent).toContain('Mark as posted');
+    expect(row.textContent).toContain('Abandon');
+    expect(row.textContent).not.toContain('Retry');
   });
 
   it('verifies file shares by Slack message timestamp and never offers a duplicate share', async () => {
@@ -1005,25 +1512,6 @@ describe('IM account boundaries', () => {
 });
 
 describe('Scheduled Slack messages', () => {
-  it('locks personal digests to the account member and supplies editable weekday defaults', async () => {
-    const personal = { ...mine, access: 'personal' as const, members: ['U2'] };
-    await act(async () => { root.render(<IMScheduleForm accounts={[personal]} initial={{ account_id: mine.id }} onClose={vi.fn()} />); });
-    expect(host.textContent).toContain('U2');
-    expect(host.textContent).not.toMatch(/Slack channel ID|Allow scheduled relays/);
-    await act(async () => { checkboxFor('Slack digest').click(); });
-    expect(host.textContent).toContain('Weekdays at 09:00');
-    const clock = host.querySelector<HTMLInputElement>('input[type=time]')!;
-    expect(clock.value).toBe('09:00');
-    await input(clock, '08:15');
-    expect(host.textContent).toContain('Weekdays at 08:15');
-    expect(checkboxFor('Skip empty reports').checked).toBe(true);
-    expect(checkboxFor('Enable schedule').checked).toBe(false);
-    await click('Create schedule');
-    expect(requests.find(r => r.method === 'POST' && r.path === '/triggers/im')?.body).toEqual({
-      account_id: 'a', name: 'Slack digest', schedule: '15 8 * * 1-5', dm: true, user_id: 'U2',
-      digest: true, brief: expect.stringContaining('Summarize'), allow_relay: false, silent: true, enabled: false,
-    });
-  });
   const show = () => renderIM('im/scheduled');
   it('shows a loading state and retries a failed first connection read on a Scheduled deep link', async () => {
     act(() => root.render(null));
@@ -1040,7 +1528,7 @@ describe('Scheduled Slack messages', () => {
     expect(buttons('Retry')).toHaveLength(1);
     vi.stubGlobal('fetch', fetchMock);
     await click('Retry');
-    expect(active()).toContain('Daily digest');
+    expect(active()).toContain('Daily update');
     expect(active()).not.toMatch(/Offline|Foreign schedule/);
   });
 
@@ -1122,7 +1610,7 @@ describe('Scheduled Slack messages', () => {
     onceStatus = '';
     await act(async () => { invalidate('im:schedules'); });
     const registry = { set: vi.fn(), any: () => false };
-    const render = (tab: 'im' | 'im/scheduled') => act(async () => {
+    const render = (tab: IMTab) => act(async () => {
       root.render(<UnsavedContext value={registry}>{hub(tab)}</UnsavedContext>);
     });
     await render('im/scheduled');
@@ -1215,7 +1703,7 @@ describe('Scheduled Slack messages', () => {
     onceStatus = 'skipped';
     onceReason = 'configuration changed';
     await click('Refresh schedules');
-    expect(host.textContent).toContain('Schedule a new follow-up');
+    expect(host.textContent).toContain('Reschedule from the original thread');
     await click('original thread');
     expect(openSession).toHaveBeenCalledWith('original');
   });
@@ -1269,20 +1757,20 @@ describe('Scheduled Slack messages', () => {
     const rows = () => [...host.querySelectorAll('.hub-view:not([hidden]) .im-identity .im-title button')].map(el => el.textContent);
     expect(host.querySelector('table[aria-labelledby="im-schedules-title"] thead')?.textContent).toBe('ScheduleTimingLast run');
     expect(host.querySelector('table .im-timing.inline-meta-stack time')).not.toBeNull();
-    expect(rows()).toEqual(['Daily digest', 'Notes']);
+    expect(rows()).toEqual(['Daily update', 'Notes']);
     expect(host.textContent).toContain('Mondays at 09:00');
     expect(host.textContent).toContain('Failed');
     await resize(639);
     expect(host.querySelector('table[aria-labelledby="im-schedules-title"]')).toBeNull();
     expect(host.querySelector('ul[aria-labelledby="im-schedules-title"]')?.textContent).toContain('Mondays at 09:00');
     expect(host.querySelector('.im-schedule-meta .im-timing.inline-meta-gap time')).not.toBeNull();
-    expect(rows()).toEqual(['Daily digest', 'Notes']);
-    await filter('agent', 'second');
+    expect(rows()).toEqual(['Daily update', 'Notes']);
+    await filter('connection', 'second');
     expect(rows()).toEqual(['Notes']);
     await filter('status', 'enabled');
     expect(rows()).toEqual([]);
-    await filter('agent', '');
-    expect(rows()).toEqual(['Daily digest']);
+    await filter('connection', '');
+    expect(rows()).toEqual(['Daily update']);
     expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
   });
 
@@ -1298,37 +1786,39 @@ describe('Scheduled Slack messages', () => {
     expect(host.textContent).not.toContain('No scheduled run before the deadline');
   });
 
-  it('keeps unsaved changes when switching views and separates the site-wide pause from relay settings', async () => {
-    expect(host.textContent).not.toContain('Pause proactive messages');
+  it('reflects a resume in Server settings without losing a draft on the other IM tab', async () => {
+    paused = true;
+    await click('Refresh');
     await click('Edit');
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Unsaved');
     await show();
     const view = host.querySelector('.hub-view:not([hidden])')!;
-    await click('Site-wide pause settings');
-    expect(view.textContent).toContain('Pause proactive messages');
-    expect(view.textContent).not.toContain('Slack relay limit');
-    expect(view.textContent).not.toContain('Private name');
-    expect(view.textContent).not.toContain('Foreign schedule');
-    confirm.mockResolvedValueOnce(false);
-    const toggle = view.querySelector<HTMLButtonElement>('[role=switch]')!;
+    expect(view.textContent).toContain('Manage in Settings');
+    expect(view.textContent).not.toMatch(/Private name|Foreign schedule/);
+    await act(async () => { root.render(<>{hub('im/scheduled')}<SettingsPanel /></>); });
+    const toggle = host.querySelector<HTMLButtonElement>('[role=switch]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     await act(async () => { toggle.click(); });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(requests.some(r => r.method === 'PUT')).toBe(false);
-    await act(async () => { toggle.click(); });
-    expect(requests.find(r => r.method === 'PUT')).toMatchObject({ path: '/settings/im_pause_proactive', body: { value: 'true' } });
+    expect(requests.find(r => r.method === 'PUT')).toMatchObject({ path: '/settings/im_pause_proactive', body: { value: 'false' } });
+    expect(host.textContent).not.toContain('Manage in Settings');
     await renderIM('im');
     expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe('Unsaved');
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('creates a DM schedule with no channel, relay permission or server fields and an absolute deadline', async () => {
     await show();
     await click('New schedule');
+    expect(host.textContent).toContain('All channel members can see the post.');
+    expect(host.textContent).not.toContain('Active runs keep their destination.');
     const fill = (placeholder: string, text: string) => input(host.querySelector<HTMLInputElement>('input[placeholder="' + placeholder + '"]')!, text);
     await fill('Morning update', 'Morning news');
     await fill('C123', 'C1');
     await act(async () => { checkboxFor('Allow scheduled relays').click(); });
     await click('Direct message');
     expect(host.textContent).not.toContain('Allow scheduled relays');
+    expect(host.textContent).toContain('Saving opens a Slack DM with an allowed member.');
+    expect(host.textContent).not.toContain('All channel members can see the post.');
     await fill('U123', 'U1');
     expect(field('Frequency').value).toBe('daily');
     expect(time().value).toBe('09:00');
@@ -1363,6 +1853,7 @@ describe('Scheduled Slack messages', () => {
   it('confirms disabling a schedule on save and keeps its draft after a declined confirmation', async () => {
     await show();
     await click('Edit');
+    expect(host.textContent).toContain('Active runs keep their destination.');
     expect(host.querySelector('.im-form [role=switch]')).toBeNull();
     await act(async () => { checkboxFor('Enable schedule').click(); });
     expect(confirm).not.toHaveBeenCalled();
@@ -1433,7 +1924,7 @@ describe('Scheduled Slack messages', () => {
     const move = (rel: string) => act(async () => { link(rel)!.click(); });
     longHistory = true;
     await show();
-    await click('Daily digest');
+    await click('Daily update');
     expect(link('prev')).toBeNull();
     expect(buttons('Open conversation')).toHaveLength(50);
     await expandRecord(49);
@@ -1480,7 +1971,7 @@ describe('Scheduled Slack messages', () => {
 
   it('keeps a routine delivery and its expanded run accessible across width changes', async () => {
     await show();
-    await click('Daily digest');
+    await click('Daily update');
     await resize(320);
     const mail = host.querySelector<HTMLButtonElement>('.im-record button[aria-label="Deliveries"]')!;
     expect(mail.getAttribute('aria-expanded')).toBe('false');
@@ -1502,12 +1993,12 @@ describe('Scheduled Slack messages', () => {
     fireDelay = new Promise<void>(resolve => { finish = resolve; });
     await click('Run now');
     await resize(320);
-    expect(buttons('Actions for Daily digest')[0].disabled).toBe(true);
+    expect(buttons('Actions for Daily update')[0].disabled).toBe(true);
     await click('New schedule');
     await act(async () => { finish(); });
     expect(host.querySelector('.im-form')).not.toBeNull();
     await click('Cancel');
-    expect(buttons('Daily digest')).toHaveLength(1);
+    expect(buttons('Daily update')).toHaveLength(1);
     expect(buttons('Back to schedules')).toHaveLength(0);
     expect(requests.filter(r => r.path.endsWith('/fire'))).toHaveLength(1);
   });

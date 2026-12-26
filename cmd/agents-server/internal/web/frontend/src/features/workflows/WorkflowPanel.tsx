@@ -148,10 +148,10 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
     <HubPages hidden={hidden} detail={detail} contentRef={container}>
       <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium">
-          <PageHeader.Title as="h2">Workflow definitions</PageHeader.Title>
+          <PageHeader.Title as="h2">Workflows</PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Description>
-          Define a sequence of steps for agents to run in the background.
+          Set up steps for agents to run in the background.
         </PageHeader.Description>
       </PageHeader>
 

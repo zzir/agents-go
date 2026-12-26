@@ -17,26 +17,24 @@ import (
 type IMSchedule struct {
 	bun.BaseModel `bun:"table:im_schedules,alias:im_schedules"`
 
-	ID           string     `bun:"id,pk,type:uuid" json:"id"`
-	OwnerID      string     `bun:"owner_id,type:uuid,nullzero" json:"owner_id"`
-	AccountID    string     `bun:"account_id,type:uuid,nullzero" json:"account_id"`
-	Name         string     `json:"name"`
-	Schedule     string     `json:"schedule"`
-	Brief        string     `json:"brief"`
-	ChannelID    string     `bun:"channel_id" json:"channel_id"`
-	UserID       string     `bun:"user_id" json:"user_id"`
-	TargetName   string     `json:"target_name"`
-	DM           bool       `bun:"dm" json:"dm"`
-	Silent       bool       `json:"silent"`
-	Digest       bool       `bun:"digest,scanonly" json:"digest,omitempty"`
-	CoveredUntil *time.Time `bun:"covered_until,scanonly" json:"covered_until,omitempty"`
-	AllowRelay   bool       `json:"allow_relay"`
-	Enabled      bool       `json:"enabled"`
-	Deadline     *time.Time `json:"deadline,omitempty"`
-	Version      int        `json:"version"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	LastTickAt   time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
+	ID         string     `bun:"id,pk,type:uuid" json:"id"`
+	OwnerID    string     `bun:"owner_id,type:uuid,nullzero" json:"owner_id"`
+	AccountID  string     `bun:"account_id,type:uuid,nullzero" json:"account_id"`
+	Name       string     `json:"name"`
+	Schedule   string     `json:"schedule"`
+	Brief      string     `json:"brief"`
+	ChannelID  string     `bun:"channel_id" json:"channel_id"`
+	UserID     string     `bun:"user_id" json:"user_id"`
+	TargetName string     `json:"target_name"`
+	DM         bool       `bun:"dm" json:"dm"`
+	Silent     bool       `json:"silent"`
+	AllowRelay bool       `json:"allow_relay"`
+	Enabled    bool       `json:"enabled"`
+	Deadline   *time.Time `json:"deadline,omitempty"`
+	Version    int        `json:"version"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
 
 	// Only follow-ups have an absolute time and an existing thread.
 	RunAt      *time.Time `bun:"run_at,scanonly" json:"run_at,omitempty"`
@@ -84,6 +82,27 @@ type IMScheduleRun struct {
 	DueAt           time.Time  `json:"due_at"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// AfterScanRow preserves the original response on idempotent replays even
+// when PostgreSQL uses a different time zone. TimeZone is the user's choice.
+func (t *IMSchedule) AfterScanRow(context.Context) error {
+	t.CreatedAt, t.UpdatedAt, t.LastTickAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC(), t.LastTickAt.UTC()
+	for _, at := range []*time.Time{t.Deadline, t.RunAt, t.LastRunAt} {
+		if at != nil {
+			*at = at.UTC()
+		}
+	}
+	return nil
+}
+
+// AfterScanRow gives a replayed manual fire the same UTC timestamps.
+func (r *IMScheduleRun) AfterScanRow(context.Context) error {
+	r.CreatedAt, r.UpdatedAt, r.DueAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC(), r.DueAt.UTC()
+	if r.Deadline != nil {
+		*r.Deadline = r.Deadline.UTC()
+	}
+	return nil
 }
 
 // GetSchedule loads one rule. The caller checks ownership.
@@ -180,7 +199,7 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		if a.Version != accountVersion {
 			return ErrIMConflict
 		}
-		if !a.PermitsSchedule(t.DM, t.UserID, t.AllowRelay) || t.Digest && (!a.Personal() || t.RunAt != nil) {
+		if !a.ValidAccess() {
 			return ErrIMAccess
 		}
 		var prev IMSchedule
@@ -255,9 +274,6 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		if t.RunAt != nil {
 			return saveFollowup(ctx, tx, t, &a, creating)
 		}
-		if a.Personal() && (t.Digest || !creating) {
-			return saveDigest(ctx, tx, t)
-		}
 		return nil
 	})
 }
@@ -308,9 +324,6 @@ func (s *IMStore) DeleteSchedule(ctx context.Context, t *IMSchedule) error {
 			return fmt.Errorf("%w: finish pending runs and resolve outstanding deliveries before deletion", ErrIMConflict)
 		}
 		if err := retireQueuedTicks(ctx, tx, t.ID); err != nil {
-			return err
-		}
-		if err := deleteDigest(ctx, tx, t.ID); err != nil {
 			return err
 		}
 		_, err = tx.NewDelete().Model(&current).WherePK().Exec(ctx)
@@ -407,9 +420,6 @@ func (s *IMStore) EnqueueSchedule(ctx context.Context, expected *IMSchedule, due
 }
 
 func scheduleSkipReason(ctx context.Context, tx bun.Tx, a *IMAccount, run *IMScheduleRun, pauseKey string) (string, error) {
-	if !a.PermitsSchedule(run.DM, run.UserID, run.AllowRelay) {
-		return "personal destination changed", nil
-	}
 	if run.Deadline != nil && !run.CreatedAt.Before(*run.Deadline) {
 		return "deadline expired", nil
 	}

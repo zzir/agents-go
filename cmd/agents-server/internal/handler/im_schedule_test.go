@@ -64,7 +64,7 @@ func scheduleAccount(t *testing.T, st *store.Stores) (*store.User, *store.IMAcco
 		t.Fatal(err)
 	}
 	a := &store.IMAccount{Name: "Slack app", OwnerID: local.ID, Enabled: true, AgentConfigID: agent.ID, BotToken: "bot-secret", AppToken: "app-secret"}
-	if err := st.IM.SaveAccount(ctx, a, SecretMask); err != nil {
+	if err := testdb.CreateIMAccount(ctx, st.IM, a, SecretMask); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T", "A", "B", "U"
@@ -172,6 +172,7 @@ func TestIMScheduleRoutes(t *testing.T) {
 	call(member, "GET", "", "", 403)
 	call(member, "POST", "", body, 403)
 	call(foreign, "POST", "", body, 404)
+	call(owner, "POST", "", strings.Replace(body, "{", `{"digest":true,`, 1), 400)
 	for _, bad := range []string{"null", "{}", strings.Replace(body, "@hourly", "@every 1s", 1), strings.Replace(body, "U1", "", 1), strings.Replace(body, "report", strings.Repeat("x", bridge.FirePayloadLimit+1), 1)} {
 		call(owner, "POST", "", bad, 400)
 	}

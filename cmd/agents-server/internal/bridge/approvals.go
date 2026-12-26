@@ -494,7 +494,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if err != nil {
 			return "", err
 		}
-		if im.run.Source == "followup" && d.im.Click != nil {
+		if im.run.Source == "followup" && d.im.Click != nil && !d.im.Click.DM {
 			return "", store.ErrIMAccess
 		}
 		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {

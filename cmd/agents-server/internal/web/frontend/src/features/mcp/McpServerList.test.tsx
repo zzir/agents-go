@@ -8,12 +8,14 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { McpServerPanel } from './McpServerPanel';
 
-vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
+const me = vi.hoisted(() => ({ id: 'me', role: 'member' }));
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me }) }));
 
 const original = '2026-01-02T03:04:05Z';
 const refreshed = '2026-01-02T03:04:06Z';
 
 afterEach(() => {
+  me.role = 'member';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -153,6 +155,29 @@ it('shows a shared server’s planning tools and header names without exposing c
     expect(details.textContent).toContain('Update a file');
     expect(host.innerHTML).not.toContain('private-value');
     expect(host.querySelector('input, textarea, select, [role=switch]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('keeps Slack MCP private even when an admin can share other servers', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  me.role = 'admin';
+  const server = { status: 'disconnected', owner_id: 'me', scope: 'private', enabled: true };
+  vi.spyOn(api.mcpServers, 'list').mockResolvedValue([
+    { ...server, id: 'slack', name: 'Slack', config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
+    { ...server, id: 'other', name: 'Other', config: { endpoint: 'https://example.com/mcp' } },
+  ]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    const rows = [...host.querySelectorAll('.resource-row')];
+    expect(rows.find(row => row.textContent?.includes('Other'))?.textContent).toContain('Make global');
+    const slack = rows.find(row => row.textContent?.includes('Slack'));
+    expect(slack?.textContent).toContain('Edit');
+    expect(slack?.textContent).not.toContain('Make global');
   } finally {
     act(() => root.unmount());
   }

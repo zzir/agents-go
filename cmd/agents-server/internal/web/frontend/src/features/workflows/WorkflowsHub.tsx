@@ -34,7 +34,7 @@ export function WorkflowsHub({ tab, onTabChange, sessionId, tasksSig, onOpenRun 
   return (
     <div className="hub workflow-hub">
       <HubNav label="Workflows" active={tab} onChange={onTabChange} items={[
-        { tab: 'definitions', label: 'Definitions', icon: WorkflowIcon },
+        { tab: 'definitions', label: 'Workflow', icon: WorkflowIcon },
         { tab: 'triggers', label: 'Triggers', icon: ZapIcon },
         { tab: 'runs', label: 'Runs', icon: HistoryIcon },
       ]} />

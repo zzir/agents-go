@@ -6,12 +6,17 @@ export const IM_FORK = {
   content: 'The new conversation copies the selected history and session memory. It can use your personal memory and regular permissions. It has no Slack connection, chat memory or shared workspace.',
   confirmButtonContent: 'Fork privately',
 };
-export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages and chat memory remain. A new request in the Slack thread will start a fresh conversation.';
+export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages and chat memory remain. Pending card edits will still sync. A new request in the Slack thread will start a fresh conversation.';
 
 export type IMTarget = { runId: string; intent: 'local' | 'slack' };
 export type IMRun = ApiSchemas['store.IMRun'];
 export type IMHistory = ApiSchemas['handler.IMHistory'];
 export type IMSessionSource = ApiSchemas['handler.imSessionSource'];
+
+export function imPaused(settings: ApiSchemas['handler.SettingView'][] | null) {
+  const value = settings?.find(s => s.key === 'im_pause_proactive')?.value;
+  return /^(1|t|true)$/i.test(value?.trim() || '');
+}
 
 export function imSessionSource(source: IMSessionSource): string {
   const place = source.place && slackPlace({ name: source.place, dm: source.dm });

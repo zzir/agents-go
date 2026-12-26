@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { imMessages } from './imMessages';
 
 vi.mock('@/lib/apiCache', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/apiCache')>()), invalidate: vi.fn() }));
 const apiMock = vi.hoisted(() => ({
@@ -638,6 +639,19 @@ describe('useAgentSocket run events', () => {
 });
 
 describe('IM socket', () => {
+  it('marks automatic Slack turns on arrival and replay before history loads', async () => {
+    const t = await mount(() => S1);
+    const input = '[Alice · 2026-12-20 04:58 UTC]\nIs the release ready?';
+    const start = { session_id: S1, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', input, proactive: true };
+    for (let i = 0; i < 2; i++) {
+      t.sock().receive(EV.runStarted, start);
+      const view = imMessages(undefined, t.store[S1].liveIM);
+      expect(view.labels[RUN].source).toBe('Slack · automatic reply');
+      expect(view.find(RUN, input)?.source).toBe('Slack · automatic reply');
+    }
+    await t.unmount();
+  });
+
   it('rotates the version of calls carried over to a new pause and restores the current one from REST', async () => {
     const t = await mount(() => S1);
     const started = { session_id: S1, run_id: RUN, origin: 'im', source: 'peer', destination: 'thread' };
@@ -688,6 +702,7 @@ describe('IM socket', () => {
     const keys = vi.mocked(invalidate).mock.calls.map(args => args[0]);
     expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:approvals', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
     expect(keys.filter(k => k === 'im:accounts')).toHaveLength(1);
+    expect(keys.filter(k => k === 'im:memory-proposals')).toHaveLength(1);
     await t.unmount();
   });
 });

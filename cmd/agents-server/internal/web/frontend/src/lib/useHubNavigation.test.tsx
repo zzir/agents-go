@@ -68,6 +68,7 @@ describe('hub navigation', () => {
   it.each([
     ['definitions', 'triggers', 'im'],
     ['runs', 'definitions', 'im/scheduled'],
+    ['im', 'im/scheduled', 'definitions'],
     ['im/scheduled', 'im', 'runs'],
   ] as const)('keeps drafts within %s and asks before changing hubs', async (tab, adjacent, other) => {
     const move = vi.fn();
@@ -103,16 +104,19 @@ describe('hub navigation', () => {
     expect(location.hash).toBe('#/session/s/tasks/t');
   });
 
-  it('guards only a portal draft on Back to another tab, retaining page edits', async () => {
+  it.each([
+    ['definitions', 'runs'],
+    ['im', 'im/scheduled'],
+  ] as const)('guards only a portal draft on Back from %s to another tab, retaining page edits', async (tab, adjacent) => {
     const move = vi.fn();
-    act(() => root.render(<Probe tab="definitions" dialog />));
-    await act(async () => navigate('runs', move));
+    act(() => root.render(<Probe tab={tab} dialog />));
+    await act(async () => navigate(adjacent, move));
     expect(confirm).toHaveBeenCalledOnce();
     expect(move).not.toHaveBeenCalled();
     confirm.mockResolvedValueOnce(true);
-    await act(async () => navigate('runs', move));
-    act(() => root.render(<Probe tab="runs" />));
-    navigate('definitions', move);
+    await act(async () => navigate(adjacent, move));
+    act(() => root.render(<Probe tab={adjacent} />));
+    navigate(tab, move);
     expect(move).toHaveBeenCalledTimes(2);
     await act(async () => navigate(null, move));
     expect(confirm).toHaveBeenCalledTimes(3);

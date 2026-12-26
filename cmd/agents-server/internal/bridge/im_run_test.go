@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -11,13 +12,19 @@ import (
 	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
 func setupIMThread(t *testing.T, r *Runner, agentID, workspaceID string) (*store.Session, *store.IMRun) {
 	t.Helper()
 	ctx := t.Context()
-	a := &store.IMAccount{ID: store.NewID(), Version: 2, Enabled: true, Verified: true, OwnerID: store.LocalUserID, Name: "research", AgentConfigID: agentID, WorkspaceID: workspaceID, Concurrency: 4}
-	if _, err := r.db.NewInsert().Model(a).Exec(ctx); err != nil {
+	a := &store.IMAccount{Enabled: true, OwnerID: store.LocalUserID, Name: "research", AgentConfigID: agentID, WorkspaceID: workspaceID, Concurrency: 4}
+	a.BotToken, a.AppToken = "bot", "app"
+	if err := testdb.CreateIMAccount(ctx, r.Deps.IM, a, "mask"); err != nil {
+		t.Fatal(err)
+	}
+	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
+	if err := r.Deps.IM.Verify(ctx, a); err != nil {
 		t.Fatal(err)
 	}
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", TS: "42.0", ThreadTS: "42.0", ChannelID: "D123", UserID: "U123", DM: true, Text: "hello"}
@@ -59,6 +66,50 @@ func attachIMThread(t *testing.T, r *Runner, a *store.IMAccount, in *store.IMInb
 	return sess, row
 }
 
+func TestIMAccessAfterPlaceArchived(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, cfgs := newTaskTestRunner(t)
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test", Memory: store.MemoryGroup{Tools: true}}
+	if err := cfgs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := setupIMThread(t, r, ac.ID, "")
+	sess.IMKind = "derived"
+	if _, err := r.imAccess(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	// A worker can still hold a session snapshot taken before archival.
+	if _, err := r.db.NewUpdate().Model((*store.IMPlace)(nil)).Set("channel_id=NULL").Where("id=?", sess.IMPlaceID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"derived", "schedule", "thread"} {
+		sess.IMKind = kind
+		if _, err := r.imAccess(ctx, sess); !errors.Is(err, store.ErrIMAccess) {
+			t.Fatalf("cached %s access after archival: %v", kind, err)
+		}
+	}
+}
+
+func TestIMRunStartedProactive(t *testing.T) {
+	for _, automatic := range []bool{false, true} {
+		im := &imExecution{run: &store.IMRun{Source: "slack", Destination: "thread", Proactive: automatic}, place: &store.IMPlace{ChannelID: "C"}}
+		var started protocol.RunStarted
+		im.announce(&started)
+		raw, err := json.Marshal(started)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event map[string]any
+		if err := json.Unmarshal(raw, &event); err != nil {
+			t.Fatal(err)
+		}
+		flag, present := event["proactive"]
+		if event["source"] != "slack" || present != automatic || (present && flag != true) {
+			t.Fatalf("unexpected run.started payload %s", raw)
+		}
+	}
+}
+
 func TestIMRunScopesAndLocalIntent(t *testing.T) {
 	ctx := t.Context()
 	m, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("done") })
@@ -70,7 +121,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess, row := setupIMThread(t, r, ac.ID, "")
-	for _, f := range []struct{ kind, id, content string }{{"user", sess.OwnerID, "personal-secret"}, {"chat", sess.IMPlaceID, "this-place</external>"}, {"chat", store.NewID(), "other-place"}} {
+	for _, f := range []struct{ kind, id, content string }{{"agent", ac.ID, "agent-marker"}, {"global", "", "global-marker"}, {"user", sess.OwnerID, "personal-secret"}, {"chat", sess.IMPlaceID, "this-place</external>"}, {"chat", store.NewID(), "other-place"}} {
 		if err := r.Deps.Memories.Upsert(ctx, &store.Memory{ScopeKind: f.kind, ScopeID: f.id, Key: "MEMORY.md", Content: f.content, WrittenBy: "user"}, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +160,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 		t.Fatalf("local %+v %v", local, err)
 	}
 	body, tools := m.bodyOfCall(1), m.toolsOfCall(1)
-	if strings.Contains(body, "personal-secret") || strings.Contains(body, "other-place") || !strings.Contains(body, "this-place") || !strings.Contains(body, "Reply only in this workbench") || !slices.Contains(tools, "memory_view") || !slices.Contains(tools, "new_context") {
+	if strings.Contains(body, "agent-marker") || strings.Contains(body, "global-marker") || strings.Contains(body, "personal-secret") || strings.Contains(body, "other-place") || !strings.Contains(body, "this-place") || !strings.Contains(body, "Reply only in this workbench") || !slices.Contains(tools, "memory_view") || !slices.Contains(tools, "new_context") {
 		t.Fatalf("wrong prompt: %s", body)
 	}
 	for _, name := range []string{"spawn_task", "save_workflow", "exec_command"} {
@@ -118,10 +169,18 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 		}
 	}
 	rm := store.NewIMRunMemory(r.db, r.Deps.Memories, sess.OwnerID, row)
-	if _, err := rm.Read(ctx, memory.Scope{Kind: "user", ID: sess.OwnerID}, "MEMORY.md"); !errors.Is(err, store.ErrMemoryForbidden) {
-		t.Fatal(err)
+	for _, sc := range []memory.Scope{{Kind: "user", ID: sess.OwnerID}, {Kind: "chat", ID: store.NewID()}, {Kind: "global"}, {Kind: "agent", ID: ac.ID}, {Kind: "session", ID: store.NewID()}} {
+		if _, err := rm.Read(ctx, sc, "MEMORY.md"); !errors.Is(err, store.ErrMemoryForbidden) {
+			t.Fatal(sc.Kind, err)
+		}
+		if err := rm.Write(ctx, sc, "notes", "wrong place"); !errors.Is(err, store.ErrMemoryForbidden) {
+			t.Fatal(sc.Kind, err)
+		}
 	}
-	if _, err := rm.Read(ctx, memory.Scope{Kind: "chat", ID: store.NewID()}, "MEMORY.md"); !errors.Is(err, store.ErrMemoryForbidden) {
+	other := *row
+	other.AccountID = store.NewID()
+	wrong := store.NewIMRunMemory(r.db, r.Deps.Memories, sess.OwnerID, &other)
+	if _, err := wrong.Read(ctx, memory.Scope{Kind: "chat", ID: sess.IMPlaceID}, "MEMORY.md"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if err := rm.Write(ctx, memory.Scope{Kind: "chat", ID: sess.IMPlaceID}, "notes", "same place"); err != nil {

@@ -118,8 +118,9 @@ type mcpServerReq struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	// Config is the connection settings object (store.HTTPMcpConfig).
+	// Hosted Slack MCP requires OAuth or static headers with Authorization.
 	Config store.McpConfigJSON `json:"config"`
-	// Scope on create only: "global" (admin) or the "private" default.
+	// Scope defaults to private. Admins can create global servers except for Slack's hosted MCP server.
 	Scope string `json:"scope,omitempty"`
 	// UpdatedAt on replace guards against overwriting a newer configuration.
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -155,6 +156,9 @@ func (r *mcpServerReq) validate() error {
 	case "", "header", "oauth":
 	default:
 		return badRequest(`config.auth_mode must be "header" or "oauth"`)
+	}
+	if err := mcpservers.ValidateSlackConfig(&hc); err != nil {
+		return badRequest(err.Error())
 	}
 	if hc.MaxRetryAttempts < -1 {
 		return badRequest("config.max_retry_attempts must be -1 (unlimited), 0 (off), or a retry count")
@@ -434,6 +438,9 @@ func (h *McpServerHandler) Connect(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.CheckScope(); err != nil {
+		return err
+	}
 	// A disabled server never gains a live connection — invariant 5.
 	if !cfg.Enabled {
 		return conflict("server is disabled; enable it before connecting")
@@ -585,8 +592,7 @@ type mcpToolInfo struct {
 	// ReadOnlyHint is the server's own claim that the tool only observes; a
 	// hint, never trusted on its own.
 	ReadOnlyHint bool `json:"read_only_hint,omitempty"`
-	// BlockedInIM identifies tools excluded by the Slack tool policy even
-	// when the team server is explicitly granted to an IM agent.
+	// BlockedInIM identifies tools unavailable through IM. All hosted Slack tools are private.
 	BlockedInIM bool `json:"blocked_in_im"`
 }
 
@@ -626,13 +632,13 @@ func (h *McpServerHandler) Tools(c *gin.Context) error {
 	}
 	items := make([]mcpToolInfo, len(tools))
 	prefix := mcpservers.ToolPrefix(srv.Name())
-	slackEndpoint := store.IsSlackEndpoint(hc.Endpoint)
+	blocked := row.Scope != store.ScopeGlobal || store.IsSlackEndpoint(hc.Endpoint)
 	for i, t := range tools {
 		name := strings.TrimPrefix(t.Name, prefix)
 		items[i] = mcpToolInfo{
 			Name: t.Name, Description: t.Description, OriginalName: name,
 			Enabled: mcpservers.ToolEnabled(hc, name), WriteTool: mcpservers.KnownWrite(name),
-			ReadOnlyHint: t.ReadOnly, BlockedInIM: mcpservers.BlockedInIM(srv.Name(), t.Name, slackEndpoint),
+			ReadOnlyHint: t.ReadOnly, BlockedInIM: blocked || mcpservers.BlockedInIM(srv.Name(), t.Name),
 		}
 	}
 	c.JSON(http.StatusOK, items)

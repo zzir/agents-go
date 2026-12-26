@@ -95,7 +95,7 @@ func testSessionDeps(db *bun.DB, tune ...func(*SessionDeps)) SessionDeps {
 		Agents: store.NewAgentConfigStore(db), Profiles: store.NewContextProfileStore(db),
 		Users:      store.NewUserStore(db),
 		Workspaces: store.NewWorkspaceStore(db), Stopper: noopStopper{}, Compactor: noopCompactor{}, Statuses: noStatuses{},
-		Settings: settings.NewReader(store.NewSettingStore(db)),
+		Settings: settings.NewReader(store.NewSettingStore(db)), IMChanged: func(string, string) {},
 	}
 	for _, f := range tune {
 		f(&d)

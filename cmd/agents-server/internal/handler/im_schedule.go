@@ -155,8 +155,8 @@ func (h *IMScheduleHandler) Update(c *gin.Context) error {
 }
 
 func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
-	var req store.IMSchedule
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req IMScheduleView
+	if !decodeIMSettings(c, &req) || req.IMSchedule == nil {
 		return badRequest("invalid schedule, run time or deadline")
 	}
 	u, ok := server.CurrentUser(c)
@@ -166,7 +166,10 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	t := &store.IMSchedule{
 		OwnerID: u.ID, AccountID: req.AccountID, Name: strings.TrimSpace(req.Name),
 		Schedule: strings.TrimSpace(req.Schedule), Brief: strings.TrimSpace(req.Brief),
-		Enabled: req.Enabled, Silent: req.Silent, DM: req.DM, AllowRelay: req.AllowRelay && !req.DM, Deadline: req.Deadline, Digest: req.Digest,
+		Enabled: req.Enabled, Silent: req.Silent, DM: req.DM, AllowRelay: req.AllowRelay && !req.DM, Deadline: req.Deadline,
+	}
+	if t.Deadline != nil {
+		*t.Deadline = t.Deadline.UTC().Truncate(time.Microsecond)
 	}
 	if t.DM {
 		t.UserID = strings.TrimSpace(req.UserID)
@@ -193,7 +196,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	}
 	ctx := c.Request.Context()
 	if req.RunAt != nil {
-		replay, err := h.followup(ctx, t, &req, prev)
+		replay, err := h.followup(ctx, t, req.IMSchedule, prev)
 		if err != nil {
 			return err
 		}
@@ -218,12 +221,6 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	}
 	if a.OwnerID != t.OwnerID {
 		return errNotFound
-	}
-	if t.Digest && (!a.Personal() || t.RunAt != nil) {
-		return badRequest("Slack digests require a recurring personal DM schedule")
-	}
-	if !a.PermitsSchedule(t.DM, t.UserID, req.AllowRelay) {
-		return badRequest("personal schedules must target the linked member's DM without relays")
 	}
 	if prev != nil && !t.Enabled && t.DM == prev.DM && t.UserID == prev.UserID && (t.DM || t.ChannelID == prev.ChannelID) {
 		t.ChannelID, t.TargetName = prev.ChannelID, prev.TargetName

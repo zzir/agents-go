@@ -143,8 +143,8 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
       ))}
       {data && !error && total === 0 && (
         <HubEmpty icon={HistoryIcon} title="No workflow runs yet">
-          Run a workflow from <Link href={viewHash(null, null, 'definitions')}
-            onClick={e => navigate(e, onViewDefinitions)}>Definitions</Link> to see its progress here.
+          Start a run from <Link href={viewHash(null, null, 'definitions')}
+            onClick={e => navigate(e, onViewDefinitions)}>Workflow</Link> to track its progress here.
         </HubEmpty>
       )}
       {total > 0 && (

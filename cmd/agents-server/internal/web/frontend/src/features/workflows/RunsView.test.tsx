@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe('Workflow runs', () => {
-  it('labels the skeleton, disables refresh during load and links to Definitions when empty', async () => {
+  it('labels the skeleton, disables refresh during load and links to Workflow when empty', async () => {
     let finish!: (page: unknown) => void;
     vi.spyOn(api.tasks, 'list').mockReturnValue(new Promise(resolve => { finish = resolve; }));
     await render();
@@ -74,7 +74,9 @@ describe('Workflow runs', () => {
     await act(async () => finish({ total: 0, items: [] }));
     expect(refresh.disabled).toBe(false);
     expect(host.textContent).toContain('No workflow runs yet');
-    act(() => host.querySelector<HTMLAnchorElement>('a[href="#/workflows"]')!.click());
+    const workflow = host.querySelector<HTMLAnchorElement>('a[href="#/workflows"]')!;
+    expect(workflow.textContent).toBe('Workflow');
+    act(() => workflow.click());
     expect(onViewDefinitions).toHaveBeenCalledOnce();
   });
 

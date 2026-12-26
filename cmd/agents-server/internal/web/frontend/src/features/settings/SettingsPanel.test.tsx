@@ -34,10 +34,11 @@ const defs = [
   { group: 'tracing', key: 'trace_payload_retention_days', kind: 'int', label: 'Payload retention' },
   { group: 'tracing', key: 'trace_include_sensitive_data', kind: 'bool', label: 'Trace sensitive data', default: 'true' },
   { group: 'logging', key: 'log_sensitive_data', kind: 'bool', label: 'Log sensitive data', default: 'false' },
-  { group: 'im', key: 'im_relay_limit', kind: 'int', label: 'Slack relay limit' },
   { group: 'limits', key: 'approval_ttl_minutes', kind: 'int', label: 'Approval timeout', default: '1440' },
   { group: 'limits', key: 'max_tasks_per_session', kind: 'int', label: 'Background tasks', default: '6' },
   { group: 'limits', key: 'sandbox_idle_minutes', kind: 'int', label: 'Sandbox idle stop', default: '30' },
+  { group: 'im', key: 'im_pause_proactive', kind: 'bool', default: 'false', label: 'Pause automatic Slack replies and schedules' },
+  { group: 'im', key: 'im_relay_limit', kind: 'int', default: '6', max: 100, label: 'Slack relay limit' },
   { group: 'storage', key: 's3_bucket', kind: 'string', label: 'S3 bucket' },
   { group: 'storage', key: 's3_secret_access_key', kind: 'secret', label: 'S3 secret' },
   { group: 'storage', key: 's3_path_style', kind: 'bool', label: 'Path-style addressing', default: 'false' },
@@ -86,7 +87,7 @@ describe('Server settings', () => {
       { group: 'storage', key: 's3_public_base_url', kind: 'string', label: 'Public base URL' },
     ]);
     await mount(false);
-    const [instructions, privacy, limits, storage] = sections();
+    const [instructions, privacy, limits, , storage] = sections();
     expect(instructions.querySelector('textarea')).not.toBeNull();
     expect(privacy.querySelectorAll('input[type="number"]')).toHaveLength(2);
     expect(limits.querySelectorAll('input[type="number"]')).toHaveLength(3);
@@ -111,22 +112,89 @@ describe('Server settings', () => {
       { key: 'trace_retention_days', value: '0' },
       { key: 'log_sensitive_data', value: 'true' },
       { key: 'sandbox_idle_minutes', value: '0' },
+      { key: 'im_pause_proactive', value: 'true' },
+      { key: 'im_relay_limit', value: '0' },
       { key: 's3_bucket', value: 'private-bucket' },
     ]);
     await mount(true);
-    expect(sections()).toHaveLength(4);
+    expect(sections()).toHaveLength(5);
     expect(sections().every(s => !s.open)).toBe(true);
     const summaries = sections().map(s => s.querySelector('summary')!.textContent);
     expect(summaries[1]).toMatch(/prompts, replies and tool arguments.*Kept indefinitely.*Sensitive debug logs on/);
     expect(summaries[2]).toMatch(/24 hr.*6 tasks.*Idle stop off/);
-    expect(summaries[3]).toContain('Available to agents that accept images');
+    expect(summaries[3]).toMatch(/IM.*Paused.*Relays off/);
+    const im = sections()[3].querySelector('.server-policies')!;
+    expect(im.textContent).toMatch(/Pause automatic Slack replies and schedulesOn.*Slack relay limitRelays off/);
+    expect(summaries[4]).toContain('Available to agents that accept images');
     expect(host.textContent).toMatch(/Admins manage.*Shared prompt text.*Same as traces/);
-    expect(host.textContent).not.toMatch(/S3|private-bucket|Slack relay|Appearance/);
+    expect(host.textContent).not.toMatch(/S3|private-bucket|Appearance/);
     expect(host.querySelector('button, input, textarea, fieldset')).toBeNull();
     expect(host.textContent).toContain('unsealed');
     const info = host.querySelector('dl.server-info')!;
     expect([...info.querySelectorAll('dt')].map(el => el.textContent)).toEqual(['Version', 'Timezone', 'Credentials at rest']);
     expect([...info.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['v1', 'UTC', 'Unsealed']);
+  });
+
+  it.each(['#/im', '#/im/scheduled'])('opens just IM from %s and keeps relay drafts when collapsed', async view => {
+    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    const original = location.href;
+    try {
+      history.replaceState(null, '', view + '?settings=general');
+      await mount(false);
+    } finally {
+      history.replaceState(null, '', original);
+    }
+    const im = sections()[3];
+    expect(sections().filter(s => s.open)).toEqual([im]);
+    const summary = im.querySelector('summary')!;
+    expect(summary.textContent).toMatch(/IM.*Active.*6 relays/);
+    const relay = im.querySelector<HTMLInputElement>('input[type=number]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(relay, '0');
+      relay.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(summary);
+    expect(im.open).toBe(false);
+    expect(registry.any()).toBe(true);
+    await mount(false);
+    expect(im.open).toBe(false);
+    await click(summary);
+    expect(relay.value).toBe('0');
+    expect(summary.textContent).toContain('6 relays');
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'im_relay_limit', value: '0' }]);
+    await click(im.querySelector('[aria-label="Save Slack relay limit"]')!);
+    expect(save).toHaveBeenCalledWith('im_relay_limit', '0');
+    expect(summary.textContent).toContain('Relays off');
+    expect(registry.any()).toBe(false);
+  });
+
+  it('confirms a site-wide pause and reflects only the saved state in the switch and summary', async () => {
+    const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+    await mount(false);
+    const im = sections()[3];
+    const summary = im.querySelector('summary')!;
+    await click(summary);
+    const toggle = im.querySelector<HTMLButtonElement>('[role=switch]')!;
+    confirm.mockResolvedValueOnce(false);
+    await click(toggle);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: expect.stringContaining('all Slack bots'),
+      content: expect.stringMatching(/follow-ups.*unsent messages.*Mentions and DMs still work/),
+      confirmButtonType: 'danger',
+    }));
+    expect(save).not.toHaveBeenCalled();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(summary.textContent).toContain('Active');
+    save.mockRejectedValueOnce(new Error('Unavailable'));
+    await click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(summary.textContent).toContain('Active');
+    vi.mocked(api.settings.list).mockResolvedValue([{ key: 'im_pause_proactive', value: 'true' }]);
+    await click(toggle);
+    expect(save).toHaveBeenLastCalledWith('im_pause_proactive', 'true');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(summary.textContent).toContain('Paused');
+    expect(im.open).toBe(true);
   });
 
   it('keeps a distinct Save action in the numeric row and applies switches immediately', async () => {
@@ -216,7 +284,7 @@ describe('Server settings', () => {
   it('distinguishes a failed upload status check from disabled uploads and lets members retry', async () => {
     vi.mocked(api.attachments.config).mockRejectedValueOnce(new Error('Offline'));
     await mount(true);
-    const storage = sections()[3];
+    const storage = sections()[4];
     const summary = storage.querySelector('summary')!;
     expect(summary.textContent).toContain('Status unavailable');
     await click(summary);
@@ -233,7 +301,7 @@ describe('Server settings', () => {
     const test = vi.spyOn(api.attachments, 'storageTest').mockResolvedValue({});
     const save = vi.spyOn(api.attachments, 'storageSave').mockResolvedValue({});
     await mount(false);
-    const storage = sections()[3];
+    const storage = sections()[4];
     await click(storage.querySelector('summary')!);
     const button = (text: string) => [...storage.querySelectorAll('button')].find(b => b.textContent === text)!;
     expect(button('Save').closest('[role=menu]')).toBeNull();
@@ -266,7 +334,7 @@ describe('Server settings', () => {
       finish = () => resolve({});
     }));
     await mount(false);
-    const storage = sections()[3];
+    const storage = sections()[4];
     await click(storage.querySelector('summary')!);
     const button = (text: string) => [...storage.querySelectorAll('button')].find(b => b.textContent === text)!;
     const arrow = storage.querySelector<HTMLButtonElement>('[aria-label="More image upload actions"]')!;

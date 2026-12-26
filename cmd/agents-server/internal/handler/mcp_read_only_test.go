@@ -52,6 +52,40 @@ func TestMcpServerToolsIMPreview(t *testing.T) {
 			t.Fatalf("IM exclusion should be independent of the server's hint: %+v", tool)
 		}
 	}
+	if err := h.store.SetScope(ctx, cfg.ID, store.ScopePrivate, cfg.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	w = doJSON(t, engine, http.MethodGet, "/mcp-servers/"+cfg.ID+"/tools", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &tools); err != nil || w.Code != http.StatusOK || len(tools) != 2 {
+		t.Fatalf("private tools: %d %s", w.Code, w.Body.String())
+	}
+	for _, tool := range tools {
+		if !tool.BlockedInIM {
+			t.Fatalf("private tool listed for IM: %+v", tool)
+		}
+	}
+}
+
+func TestMcpServerHostedSlackCannotBePublished(t *testing.T) {
+	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mcpservers.NewManager(t.Context()), nil, "")
+	t.Cleanup(h.manager.CloseAll)
+	engine := newTestEngine()
+	engine.POST("/mcp-servers", wrap(h.Create))
+	engine.POST("/mcp-servers/:id/scope", wrap(h.SetScope))
+	const config = `"name":"inbox","config":{"endpoint":"https://mcp.slack.com/mcp","auth_mode":"oauth"}`
+	w := doJSON(t, engine, http.MethodPost, "/mcp-servers", `{"scope":"global",`+config+"}")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("global create: %d %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, engine, http.MethodPost, "/mcp-servers", "{"+config+"}")
+	var created mcpServerListItem
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != http.StatusCreated || created.Scope != store.ScopePrivate {
+		t.Fatalf("private create: %d %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, engine, http.MethodPost, "/mcp-servers/"+created.ID+"/scope", `{"scope":"global"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
+	}
 }
 
 func TestMcpServerStaleDraftCannotReenableTools(t *testing.T) {

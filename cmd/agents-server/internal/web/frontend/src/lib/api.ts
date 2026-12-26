@@ -6,6 +6,8 @@ import type { SessionOrigin } from '@/lib/sessionPages';
 // `npm run gen:api` keeps apiTypes.gen.ts matching it (CI checks that too).
 type S = components['schemas'];
 export type ApiSchemas = S;
+export type IMDefinition = Required<S['store.IMDefinition']>;
+export type IMDefinitionFields = Pick<IMDefinition, 'name' | 'description' | 'response_mode' | 'agent_config_id'>;
 export type ApproveAllRequest = S['handler.ApproveAllRequest'];
 
 const BASE = '/api/v1';
@@ -464,6 +466,19 @@ export const api = {
     list: () => request('/provider-types'),
   },
   im: {
+    listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
+    getDefinition: (id: string) => request<IMDefinition>(`/im/definitions/${id}`),
+    createDefinition: (data: IMDefinitionFields) =>
+      request<IMDefinition>('/im/definitions', { method: 'POST', body: JSON.stringify(data) }),
+    updateDefinition: (id: string, data: IMDefinitionFields & { version: number }) =>
+      request<IMDefinition>(`/im/definitions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    scopeDefinition: (id: string, scope: 'private' | 'global', version: number) =>
+      request<IMDefinition>(`/im/definitions/${id}/scope`, { method: 'PATCH', body: JSON.stringify({ scope, version }) }),
+    deleteDefinition: (id: string, version: number) =>
+      request<null>(`/im/definitions/${id}?version=${version}`, { method: 'DELETE' }),
+    memoryProposals: () => request<Required<S['store.IMMemoryProposal']>[]>('/im/memory-proposals'),
+    decideMemory: (id: string, approve: boolean) =>
+      request<null>(`/im/memory-proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ approve }) }),
     schedules: {
       ...crud<S['handler.IMScheduleView']>('/triggers/im'),
       delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
@@ -478,12 +493,18 @@ export const api = {
     },
     overview: () => request<S['handler.IMOverview']>('/im/accounts'),
     get: (id: string) => request<S['handler.IMAccount']>(`/im/accounts/${id}`),
-    save: (id: string | undefined, data: S['handler.IMAccount']) =>
-      request<S['handler.IMAccount']>(id ? `/im/accounts/${id}` : '/im/accounts', { method: id ? 'PUT' : 'POST', body: JSON.stringify(data) }),
+    createConnection: (data: { name: string; definition_id: string; definition_version: number }) =>
+      request<S['handler.IMAccount']>('/im/accounts', { method: 'POST', body: JSON.stringify(data) }),
+    applyDefinition: (id: string, version: number, definitionVersion: number) =>
+      request<S['handler.IMAccount']>(`/im/accounts/${id}/apply-definition`, {
+        method: 'POST', body: JSON.stringify({ version, definition_version: definitionVersion }),
+      }),
+    save: (id: string, data: S['handler.IMAccount']) =>
+      request<S['handler.IMAccount']>(`/im/accounts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     disable: (id: string) => request<null>(`/im/accounts/${id}/disable`, { method: 'POST' }),
     delete: (id: string, version: number) => request<null>(`/im/accounts/${id}?version=${version}`, { method: 'DELETE' }),
-    manifest: ({ name, description, file_replies, image_reading, access }: S['handler.imManifestRequest']) =>
-      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading, access }) }),
+    manifest: ({ name, description, file_replies, image_reading }: S['handler.imManifestRequest']) =>
+      request('/im/manifest', { method: 'POST', body: JSON.stringify({ name, description, file_replies, image_reading }) }),
     deliveries: (id: string) => request<S['store.IMOutbound'][]>(`/im/accounts/${id}/deliveries`),
     resolve: (id: string, message: string, data: S['handler.IMResolution']) =>
       request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),

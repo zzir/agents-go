@@ -3,6 +3,7 @@ import { act, useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FocusTrapHookSettings } from '@primer/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { IMEntry } from '@/features/im/IMEntry';
 import { AppShell } from './AppShell';
 
 const primer = vi.hoisted(() => ({
@@ -15,6 +16,13 @@ vi.mock('@primer/react', () => ({
     <button aria-label={label} aria-expanded={expanded} aria-controls={controls} data-description={description} onClick={onClick} ref={ref} />,
 }));
 vi.mock('./UserMenu', () => ({ UserMenu: () => <button aria-label="Account menu" /> }));
+
+let role = 'member';
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { role } }) }));
+vi.mock('@/lib/hooks', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/hooks')>(),
+  useApi: () => ({ data: { disconnected: 1 } }),
+}));
 
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
@@ -33,6 +41,8 @@ afterEach(() => {
 
 function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
   vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }));
+  role = admin ? 'admin' : 'member';
+  const onOpenIM = vi.fn();
   const onOpenHub = vi.fn();
   const onNewSession = vi.fn();
   const onSidebarSearch = vi.fn();
@@ -41,7 +51,7 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
     return (
       <AppShell mobileTitle="Session" onSettingsOpen={vi.fn()} sidebarPane={toggle => <>{toggle}<input /></>}
         waitingCount={waiting} onSidebarSearch={onSidebarSearch}
-        onNewSession={onNewSession} onOpenHub={onOpenHub} imEntry={admin && <button aria-label="IM" />}
+        onNewSession={onNewSession} onOpenHub={onOpenHub} imEntry={<IMEntry onOpen={onOpenIM} selected={false} />}
         sidebarOpen={open} onSidebarToggle={setOpen}>
         Chat
       </AppShell>
@@ -49,7 +59,7 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
   }
   const render = (waiting: number) => act(() => root.render(<Shell waiting={waiting} />));
   render(waitingCount);
-  return { onOpenHub, onNewSession, onSidebarSearch, render };
+  return { onOpenIM, onOpenHub, onNewSession, onSidebarSearch, render };
 }
 
 const labels = (area: string) => Array.from(host.querySelectorAll(area + ' button'), el => el.getAttribute('aria-label'));
@@ -58,10 +68,11 @@ const click = (label: string) => act(() => button(label).click());
 
 it.each([true, false])('groups desktop hubs at the bottom across collapse and expand (admin %s)', admin => {
   localStorage.setItem('paneWidth', '260');
-  const { onOpenHub, onNewSession } = mount(false, admin);
-  const hubs = admin ? ['Workflows', 'IM'] : ['Workflows'];
+  const { onOpenIM, onOpenHub, onNewSession } = mount(false, admin);
+  const hubs = ['Workflows', 'IM'];
   const list = host.querySelector('input');
   expect(labels('.sidebar-footer')).toEqual(['Account menu', ...hubs]);
+  click('IM');
   click('Workflows');
   const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
   handle.focus();
@@ -72,9 +83,12 @@ it.each([true, false])('groups desktop hubs at the bottom across collapse and ex
   expect(host.querySelector('.sidebar-footer')).toBeNull();
   expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', ...hubs, 'Account menu']);
   expect(labels('.sidebar-rail-foot')).toEqual([...hubs, 'Account menu']);
+  click('IM');
   click('Workflows');
   click('New');
   expect(onOpenHub).toHaveBeenCalledTimes(2);
+  expect(onOpenIM).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.im-count') !== null).toBe(admin);
   expect(onNewSession).toHaveBeenCalledOnce();
   click('Expand sidebar');
   expect(host.querySelector('input')).toBe(list);
@@ -122,9 +136,9 @@ it('searching from the rail expands and delegates focus to the search field', ()
   expect(document.activeElement).toBe(search);
 });
 
-it('keeps IM in the phone header even when the desktop rail was collapsed', () => {
+it.each([true, false])('keeps IM in the phone header even when the desktop rail was collapsed (admin %s)', admin => {
   localStorage.setItem('paneWidthCollapsed', '1');
-  mount(true, true);
+  mount(true, admin);
   expect(labels('.mobile-header-actions')).toEqual(['IM', 'Account menu']);
   expect(host.querySelector('.sidebar-rail, .sidebar-footer')).toBeNull();
   expect(button('Collapse sidebar')).toBeNull();
