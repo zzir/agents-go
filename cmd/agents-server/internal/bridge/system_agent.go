@@ -64,8 +64,24 @@ func ValidateSystemAgent(ctx context.Context, st *store.Stores, key, value strin
 	if value == "" || value == "off" || (value == "current" && allowsCurrent(key)) {
 		return nil
 	}
-	_, _, err := systemConfig(ctx, st, value)
-	return err
+	ac, pv, err := systemConfig(ctx, st, value)
+	if err != nil {
+		return err
+	}
+	return checkRole(ac, pv, key)
+}
+
+func checkRole(ac *store.AgentConfig, pv store.Provider, key string) error {
+	if ac.IsDecision() {
+		if key != settings.KeyCommandAgent && key != settings.KeyGuardrailAgent {
+			return errors.New("a decision agent can only review guardrails or commands")
+		}
+		return providers.ValidateDecision(pv)
+	}
+	if ac.Behavior.Purpose != "" || pv.Type == providers.TypeSystemOne {
+		return errBinding
+	}
+	return nil
 }
 
 func allowsCurrent(key string) bool {
@@ -103,7 +119,7 @@ func (d *AgentDeps) systemText(ctx context.Context, q systemRequest) (string, er
 		if !allowsCurrent(q.key) || q.current == "" {
 			return "", ErrSystemUnavailable
 		}
-		ac, err = d.AgentConfigs.Get(ctx, q.current)
+		ac, err = d.AgentConfigs.Runnable(ctx, q.current)
 		if err != nil || !store.Visible(ac.Scope, ac.OwnerID, q.owner, false) {
 			return "", ErrSystemUnavailable
 		}
@@ -111,9 +127,13 @@ func (d *AgentDeps) systemText(ctx context.Context, q systemRequest) (string, er
 	} else {
 		ac, pv, err = systemConfig(ctx, d.Stores, q.binding)
 	}
-	if err != nil || pv.ID == "" || ac.Model == "" {
+	if err != nil || pv.ID == "" || ac.Model == "" || ac.Behavior.Purpose != "" {
 		return "", ErrSystemUnavailable
 	}
+	return d.generateSystem(ctx, q, ac, pv, nil)
+}
+
+func (d *AgentDeps) generateSystem(ctx context.Context, q systemRequest, ac *store.AgentConfig, pv store.Provider, usage *providers.Decision) (string, error) {
 	provider, _, err := buildProvider(ctx, d, ac, pv)
 	if err != nil || provider == nil {
 		return "", ErrSystemUnavailable
@@ -126,24 +146,33 @@ func (d *AgentDeps) systemText(ctx context.Context, q systemRequest) (string, er
 	if pv.AuthMode == providers.AuthModeChatGPTLogin {
 		req.Settings.MaxTokens = nil
 	}
-	answer, _, err := singleResponse(ctx, model, req)
+	answer, _, err := singleResponse(ctx, model, req, usage)
 	if err != nil || answer == "" || len(answer) > 32768 {
 		return "", ErrSystemUnavailable
 	}
 	return answer, nil
 }
 
-func singleResponse(ctx context.Context, model agents.Model, req agents.ModelRequest) (string, bool, error) {
+func singleResponse(ctx context.Context, model agents.Model, req agents.ModelRequest, usage *providers.Decision) (string, bool, error) {
 	var answer string
 	for event, err := range model.StreamResponse(ctx, req) {
 		if err != nil || event == nil {
 			return "", false, ErrSystemUnavailable
 		}
 		switch event.Type {
-		case agents.EventResponseIncomplete:
-			return "", event.AsResponseIncomplete().Response.IncompleteDetails.Reason == "max_output_tokens", ErrSystemUnavailable
-		case agents.EventResponseCompleted:
-			resp := event.AsResponseCompleted().Response
+		case agents.EventResponseIncomplete, agents.EventResponseCompleted:
+			resp := event.Response
+			if usage != nil {
+				if resp.Usage.JSON.InputTokens.Valid() {
+					usage.InputTokens = &resp.Usage.InputTokens
+				}
+				if resp.Usage.JSON.OutputTokens.Valid() {
+					usage.OutputTokens = &resp.Usage.OutputTokens
+				}
+			}
+			if event.Type == agents.EventResponseIncomplete {
+				return "", resp.IncompleteDetails.Reason == "max_output_tokens", ErrSystemUnavailable
+			}
 			if len(resp.Output) == 0 || answer != "" {
 				return "", false, ErrSystemUnavailable
 			}

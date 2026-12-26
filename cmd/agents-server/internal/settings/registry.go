@@ -93,7 +93,7 @@ type Def struct {
 var defs = []Def{{
 	Key: KeyMemoryAgent, Kind: KindString, Group: GroupSystem, Label: "Memory curator", Default: "off", Description: "Propose session notes from recent messages. The owner reviews the diff before saving.",
 }, {
-	Key: KeyCommandAgent, Kind: KindString, Group: GroupSystem, Label: "Command reviewer", Default: "off", Description: "Review a command against the latest request. Enable advice or limited automatic approval per agent.",
+	Key: KeyCommandAgent, Kind: KindString, Group: GroupSystem, Label: "Command reviewer", Default: "off", Description: "Review commands against the latest request. Decision agents provide advice only, including in limited auto mode.",
 }, {
 	Key: KeyGuardrailAgent, Kind: KindString, Group: GroupSystem, Label: "Guardrail reviewer", Default: "off", Description: "Review model guardrails. A disabled or unavailable reviewer stops guarded runs.",
 }, {

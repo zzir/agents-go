@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { Banner, Button, CounterLabel, Flash, Link, RelativeTime } from '@primer/react';
 import { ClockIcon, DependabotIcon } from '@primer/octicons-react';
@@ -62,7 +63,7 @@ function agentsTab(count?: number) {
 
 function IMViews({ userId, admin, ...props }: HubProps & { userId: string; admin: boolean }) {
   const query = useApi(api.im.listDefinitions, [], 'im:definitions:' + userId + ':' + admin);
-  const agents = useApi(api.agents.list, [], 'agents');
+  const agents = useRunnableAgents();
   const notice = (query.loading && !query.data) || (agents.loading && !agents.data) ? <Loading kind="list" />
     : query.error ? <LoadError what="IM agents" error={query.error} onRetry={query.reload} />
     : agents.error ? <LoadError what="agents" error={agents.error} onRetry={agents.reload} /> : null;

@@ -14,6 +14,8 @@ import (
 // BehaviorGroup holds the run-behavior knobs. Booleans are stated POSITIVELY
 // (decisions §5.43); a knob whose default is ON uses *bool, nil meaning the default.
 type BehaviorGroup struct {
+	// Purpose is empty for a runnable agent or "decision" for a native reviewer.
+	Purpose            string `json:"purpose,omitempty"`
 	MaxTurns           int    `json:"max_turns,omitempty"`
 	HandoffDescription string `json:"handoff_description,omitempty"`
 	// ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on.

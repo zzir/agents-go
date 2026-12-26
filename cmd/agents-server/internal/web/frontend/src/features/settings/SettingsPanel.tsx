@@ -7,6 +7,7 @@ import { SecretInput } from '@/components/SecretInput';
 import { SplitButton } from '@/components/SplitButton';
 import { ToggleRow } from '@/components/ToggleRow';
 import { CheckboxRow } from '@/components/CheckboxRow';
+import { DecisionEvaluation } from './DecisionEvaluation';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
@@ -219,6 +220,7 @@ export function SettingsPanel() {
               {readOnly ? <PolicyList defs={fields} values={values} /> : (
                 <fieldset className="readonly-form server-fields" disabled={!!settingsError}>{rows(fields)}</fieldset>
               )}
+              {name === 'system_agents' && !readOnly && <DecisionEvaluation />}
             </SettingsGroup>
           );
         })}
@@ -515,7 +517,8 @@ export default SettingsPanel;
 
 function SystemAgentInput({ def, value, onChange }: { def: SettingDef; value: string; onChange: (v: string) => void }) {
   const { data, error } = useApi(api.agents.list, [], 'agents');
-  const agents = (data ?? []).filter(a => a.scope === 'global' && a.provider_id);
+  const review = ['system_guardrail_agent', 'system_command_review_agent'].includes(def.key);
+  const agents = (data ?? []).filter(a => a.scope === 'global' && a.provider_id && (!a.behavior?.purpose || review));
   const current = ['system_title_agent', 'system_summary_agent'].includes(def.key);
   return <Select value={value} onChange={e => onChange(e.target.value)} block>
     <Select.Option value="">Default ({def.default})</Select.Option>
@@ -523,6 +526,6 @@ function SystemAgentInput({ def, value, onChange }: { def: SettingDef; value: st
     {current && <Select.Option value="current">Current agent’s primary model</Select.Option>}
     {value && !['off', 'current'].includes(value) && !agents.some(a => a.id === value) &&
       <Select.Option value={value} disabled>{error ? 'Cannot load agents' : 'Unavailable agent'}</Select.Option>}
-    {agents.map(a => <Select.Option key={a.id} value={a.id!}>{a.name} · {a.model}</Select.Option>)}
+    {agents.map(a => <Select.Option key={a.id} value={a.id!}>{a.name} · {a.behavior?.purpose === 'decision' && 'Decision · '}{a.model}</Select.Option>)}
   </Select>;
 }

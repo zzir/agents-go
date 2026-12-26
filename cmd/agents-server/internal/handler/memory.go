@@ -493,7 +493,7 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 			return sc, false, false, errNotFound
 		}
 	case store.MemoryScopeAgent:
-		ac, err := h.agents.Get(ctx, id)
+		ac, err := h.agents.Runnable(ctx, id)
 		if err != nil {
 			if admin && errors.Is(err, store.ErrNotFound) && store.IsID(id) {
 				files, ferr := h.store.ListFiles(ctx, sc, "", 1)

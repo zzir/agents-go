@@ -417,6 +417,20 @@ switch.
 
 ## Tools and approvals
 
+### 5.167 Keep native decisions separate from execution
+
+A [decision agent](../reference/protocol.md#decision-agents) reuses an agent's
+identity, provider, model and sharing rules. An immutable purpose prevents a
+saved chat target from turning into a classifier. OpenAI decisions reuse
+the existing provider. System One has no generation backend. Keeping this in
+the workbench avoids adding a second runner or a classifier to the SDK.
+
+Native command choices remain advisory even at high confidence. A short
+choice cannot establish command effects or authorize an action. This costs
+a human review on eligible reads. Compare fixed examples on demand instead
+of copying live content to a second provider. Per-process totals lose history
+on restart and deliberately exclude prompts and session identifiers.
+
 ### 5.165 Review a real command pause
 
 [Command review](../reference/protocol.md#command-review) uses the SDK's

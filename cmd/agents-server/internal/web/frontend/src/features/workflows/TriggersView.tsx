@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useState } from 'react';
 import { Button, PageHeader } from '@primer/react';
 import { SearchIcon } from '@primer/octicons-react';
@@ -17,7 +18,7 @@ import { nameOf, type Named } from '@/lib/named';
 export function TriggersView({ sessionId, hidden }: { sessionId: string | null; hidden: boolean }) {
   const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.list() as Promise<Trigger[]>, [], 'triggers');
   const { data: workflows } = useApi<Named[]>(() => api.workflows.list() as Promise<Named[]>, [], 'workflows');
-  const { data: agents } = useApi<Named[]>(() => api.agents.list() as Promise<Named[]>, [], 'agents');
+  const { data: agents } = useRunnableAgents<Named>();
   const { data: sessions } = useApi<Named[]>(() => api.sessions.list() as Promise<Named[]>, [], 'sessions');
   const { data: server } = useServerInfo();
 

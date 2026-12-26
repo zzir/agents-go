@@ -97,6 +97,7 @@ cite it as `invariant 42`. For public contracts see the
 | 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. |
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
+| 145 | Restrict [decision agents](../reference/protocol.md#decision-agents) to guardrail and command review. Never auto-approve a native verdict. Compare only synthetic inputs and keep their usage separate. |
 | 144 | Session note curation proposes only `session/notes.md`. Require an explicit owner decision for the same leaf and version. Claim the proposal in the memory transaction. |
 | 142 | Recheck system model bindings at use. Borrow only the primary model. Keep summaries outside history and pin writes to owner, generation and active leaf. |
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |

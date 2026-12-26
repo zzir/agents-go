@@ -226,7 +226,7 @@ func (h *SessionHandler) Create(c *gin.Context) error {
 	if req.AgentConfigID != "" {
 		// A foreign private agent reads as absent to a member, 403 to an admin
 		// — decisions §5.29.
-		ac, err := h.Agents.Get(ctx, req.AgentConfigID)
+		ac, err := h.Agents.Runnable(ctx, req.AgentConfigID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
@@ -608,7 +608,7 @@ func (h *SessionHandler) Context(c *gin.Context) error {
 	// The window and the compaction threshold are the agent's; a session with
 	// no agent bound still reports its usage, without a denominator.
 	if sess.AgentConfigID != "" {
-		if ac, err := h.Agents.Get(ctx, sess.AgentConfigID); err == nil {
+		if ac, err := h.Agents.Runnable(ctx, sess.AgentConfigID); err == nil {
 			rep.Model = ac.Model
 			rep.ContextWindow = ac.ContextWindow
 			rep.CompactionEnabled = ac.Compaction.Enabled

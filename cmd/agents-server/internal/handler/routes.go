@@ -162,6 +162,8 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// The tool surface is assembled by BuildFullAgent, which lives with
 		// the playground handler's deps — not a CRUD concern.
 		agents.GET("/:id/tools", wrap(h.Playground.AgentTools))
+		agents.POST("/:id/decision-test", admin, wrap(h.Playground.TestDecisions))
+		agents.GET("/:id/decision-usage", admin, wrap(h.Playground.DecisionUsage))
 		agents.PUT("/:id", wrap(h.Agents.Update))
 		agents.DELETE("/:id", wrap(h.Agents.Delete))
 		// Scope flips authorize in the handler: promote is admin-only, demote

@@ -252,6 +252,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/{id}/decision-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a system reviewer
+         * @description Admin only. Sends five synthetic samples to the saved model. This may incur charges. No commands run or settings change.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Global agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.DecisionSample"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{id}/decision-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get live review totals since startup
+         * @description Admin only. Totals are per agent ID across model edits and exclude synthetic tests.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Global agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: components["schemas"]["bridge.DecisionUsage"];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/owner": {
         parameters: {
             query?: never;
@@ -5052,7 +5174,7 @@ export interface paths {
         put?: never;
         /**
          * Test a provider
-         * @description Lists the provider's models with the stored key — no tokens are spent — and reports how many it has; with a model in the body, whether the listing names it. A ChatGPT-login provider reports whether it is logged in instead. 502 when the key is refused or the endpoint cannot be reached; the detail never repeats the key.
+         * @description Lists models or reports ChatGPT sign-in status. With decision=true and a model ID, the owner or a global provider admin can send one billable synthetic classification.
          */
         post: {
             parameters: {
@@ -10056,6 +10178,21 @@ export interface components {
         };
         /** @enum {string} */
         "agents.Verbosity": "low" | "medium" | "high";
+        "bridge.DecisionSample": {
+            elapsed_ms?: number;
+            expected?: string;
+            name?: string;
+            result?: components["schemas"]["providers.Decision"];
+        };
+        "bridge.DecisionUsage": {
+            elapsed_ms?: number;
+            input_tokens?: number;
+            missing_input?: number;
+            missing_output?: number;
+            output_tokens?: number;
+            requests?: number;
+            unavailable?: number;
+        };
         "bridge.Fired": {
             agent?: string;
             /** @description Attempt counts the task's runs: 1 for the original, one more per retry. */
@@ -10812,16 +10949,20 @@ export interface components {
              *     update never moves it (POST /:id/scope does).
              */
             scope?: string;
-            /** @description Type selects "openai" (Responses, the default) or "chat_completions". */
+            /** @description Type selects openai (default), chat_completions or system_one. */
             type?: string;
         };
         "handler.providerTestReq": {
-            /** @description Model, when given, is checked against the listing. */
+            /** @description Decision sends one synthetic classification to the supplied model. */
+            decision?: boolean;
+            /** @description Model selects the decision model or checks for a model in the listing. */
             model?: string;
         };
         "handler.providerTestResp": {
+            decision?: components["schemas"]["providers.Decision"];
             /** @description Detail says what was checked; it never carries the key. */
             detail?: string;
+            elapsed_ms?: number;
             /** @description ModelCount is how many models the provider listed. */
             model_count?: number;
             /** @description ModelFound, with a model in the request, says whether the listing names it. */
@@ -11113,6 +11254,15 @@ export interface components {
         "providers.ChatGPTLoginResult": {
             authorize_url?: string;
         };
+        "providers.Decision": {
+            choice?: string;
+            confidence?: number;
+            input_tokens?: number;
+            output_tokens?: number;
+            probabilities?: {
+                [key: string]: number;
+            };
+        };
         "providers.ModelInfo": {
             id?: string;
         };
@@ -11124,6 +11274,7 @@ export interface components {
              *     list look like missing data and let a stale local fallback win.
              */
             auth_modes?: string[];
+            decision_api?: string;
             type?: string;
             unsupported?: string[];
         };
@@ -11265,6 +11416,8 @@ export interface components {
              *     included; the global system prompt is not prepended.
              */
             override_system_prompt?: boolean;
+            /** @description Purpose is empty for a runnable agent or "decision" for a native reviewer. */
+            purpose?: string;
             /**
              * @description ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
              *     turns) or "omit".
@@ -11743,7 +11896,7 @@ export interface components {
             owner_id?: string;
             /** @description Scope/OwnerID: row visibility and its permanent creator. */
             scope?: string;
-            /** @description Type selects the API format. "openai" (default) uses Responses, "chat_completions" uses Chat Completions. */
+            /** @description Type selects openai (default), chat_completions or the decision-only system_one protocol. */
             type?: string;
             updated_at?: string;
         };

@@ -15,7 +15,7 @@ var decisionSchema = verdictSchema("slack_participation", "reply", "skip", "stop
 // DecideParticipation classifies one message without tools, memory or session
 // state. Only an explicit output limit permits a second attempt.
 func (r *Runner) DecideParticipation(ctx context.Context, a *store.IMAccount, thread, latest string, joined bool, budget int64) (decision string, truncated bool) {
-	ac, err := r.Deps.AgentConfigs.Get(ctx, a.AgentConfigID)
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, a.AgentConfigID)
 	if err != nil || !store.Visible(ac.Scope, ac.OwnerID, a.OwnerID, false) || ac.Model == "" {
 		return "", false
 	}
@@ -41,7 +41,7 @@ func (r *Runner) DecideParticipation(ctx context.Context, a *store.IMAccount, th
 	if pv.AuthMode == providers.AuthModeChatGPTLogin {
 		req.Settings.MaxTokens = nil
 	}
-	answer, truncated, err := singleResponse(ctx, model, req)
+	answer, truncated, err := singleResponse(ctx, model, req, nil)
 	if err != nil {
 		return "", truncated
 	}

@@ -21,7 +21,7 @@ import { listEmpty } from '@/features/settings/listEmpty';
 import { useAgentSetup } from '@/features/settings/AgentSetup';
 import { openSettingsTab } from '@/features/settings/settingsLink';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
-import { DEFAULT_BASE_URL, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { DEFAULT_BASE_URL, decisionModel, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
@@ -69,11 +69,20 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   const [testing, setTesting] = useState(false);
   const [tested, setTested] = useState<TestOutcome | null>(null);
   const dirty = !!initial && (form.api_key !== initial.api_key || form.base_url !== initial.base_url || form.type !== initial.type || form.auth_mode !== initial.auth_mode);
-  const runTest = async () => {
+  const [model, setModel] = useState(decisionModel(form));
+  const runTest = async (decision = false) => {
     if (!providerId) return;
     setTesting(true);
     setTested(null);
     try {
+      if (decision) {
+        const r = await api.providers.testDecision(providerId, model.trim());
+        const d = r.decision;
+        const text = [r.ok ? 'Correct' : 'Unexpected choice', d?.choice, (r.elapsed_ms ?? 0) + ' ms',
+          'Tokens in/out ' + (d?.input_tokens ?? '—') + '/' + (d?.output_tokens ?? '—')].join(' · ');
+        setTested({ ok: !!r.ok, text });
+        return;
+      }
       const r = await api.providers.test(providerId);
       const text = initial?.auth_mode === 'chatgpt_login'
         ? (r.ok ? 'Signed in to ChatGPT' : 'Sign in to ChatGPT from the provider list.')
@@ -90,9 +99,12 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   const supportsChatGPT = meta?.type === 'openai' &&
     (providerFacts(providerTypes, form.type)?.auth_modes?.includes('chatgpt_login') ?? true);
   const chatgpt = supportsChatGPT && form.auth_mode === 'chatgpt_login';
+  const systemOne = meta?.type === 'system_one';
   const chat = meta?.type === 'chat_completions';
   const switchBackend = (type: string) => {
     if (type === meta?.value) return;
+    setTested(null);
+    setModel(decisionModel({ type }));
     setForm({ ...EMPTY, name: form.name, type });
   };
 
@@ -109,8 +121,8 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   // Keep an explicit destination in view throughout an edit. For the default
   // endpoint, leave the stored URL empty even after opening the disclosure.
   const baseURL = fc('Base URL', <TextInput block value={form.base_url}
-    onChange={e => set('base_url', e.target.value)} placeholder={DEFAULT_BASE_URL} />,
-    (chat ? 'Enter the API base URL without /chat/completions. ' : '') + 'Leave blank to use the server default.');
+    onChange={e => set('base_url', e.target.value)} placeholder={systemOne ? 'https://api.typesafe.ai/v1' : DEFAULT_BASE_URL} />,
+    systemOne ? 'HTTPS base URL without /systemone. For Bailian, replace WORKSPACE with the workspace ID and check the region.' : (chat ? 'Enter the API base URL without /chat/completions. ' : '') + 'Leave blank to use the server default.');
 
   return (
     <SettingsForm draft={form}>
@@ -133,7 +145,15 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
           {fc('API key', <SecretInput block value={form.api_key}
             onChange={e => set('api_key', e.target.value)} placeholder="sk-…" />,
             staleKeyHint ?? (initial?.api_key && !form.api_key ? 'Saving with an empty key removes the stored key.' : null))}
-          {chat || initialBaseURL ? baseURL : (
+          {systemOne && <Stack direction="horizontal" gap="condensed">
+            {['https://api.typesafe.ai/v1', 'https://WORKSPACE.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'].map((url, index) =>
+              <Button key={url} size="small" onClick={() => {
+                setForm(prev => ({ ...prev, base_url: url, api_key: '' }));
+                setModel(decisionModel({ type: form.type, base_url: url }));
+                setTested(null);
+              }}>{index ? 'Use Bailian URL' : 'Use Jev URL'}</Button>)}
+          </Stack>}
+          {systemOne || chat || initialBaseURL ? baseURL : (
             <div className="settings-groups">
               <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || 'Server default'}>
                 {baseURL}
@@ -141,9 +161,14 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
             </div>
           )}
         </>}
+        {providerId && !chatgpt && (systemOne || meta?.type === 'openai') &&
+          fc('Test decision model', <TextInput block value={model} disabled={testing} onChange={e => { setModel(e.target.value); setTested(null); }}
+            trailingAction={<TextInput.Action onClick={() => runTest(true)} disabled={testing || dirty || !model.trim()}>Test decision</TextInput.Action>} />,
+          'Sends one synthetic example to the saved endpoint. Charges may apply.')}
         {meta && providerId && (
           <div className="provider-test">
-            <Button size="small" onClick={runTest} disabled={testing || dirty}>{testing ? 'Testing…' : 'Test connection'}</Button>
+            {systemOne && testing && <span role="status">Testing…</span>}
+            {!systemOne && <Button size="small" onClick={() => runTest()} disabled={testing || dirty}>{testing ? 'Testing…' : 'Test connection'}</Button>}
             {dirty
               ? <span className="FormControl-caption">Save first — the test uses the stored key and endpoint</span>
               : tested && <span className={'FormControl-caption provider-test-result ' + (tested.ok ? 'provider-test-ok' : 'provider-test-bad')}>{tested.text}</span>}
@@ -151,7 +176,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
         )}
       </Stack>
       <FormActions saveLabel={providerId ? 'Save changes' : 'Create provider'}
-        saving={saving} saveDisabled={!meta || !!staleKeyHint} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
+        saving={saving} saveDisabled={!meta || !!staleKeyHint || (systemOne && (!form.api_key.trim() || !form.base_url.trim() || form.base_url.includes('WORKSPACE')))} onSave={() => onSave(form)} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
 }

@@ -5,6 +5,7 @@
 export interface ProviderTypeInfo {
   type: string;
   auth_modes?: string[];
+  decision_api?: string;
   unsupported?: string[];
 }
 
@@ -45,6 +46,12 @@ export const PROVIDERS: ProviderMeta[] = [
     label: 'Chat Completions',
     badge: 'Chat Completions',
   },
+  {
+    value: 'system_one',
+    type: 'system_one',
+    label: 'System One',
+    badge: 'System One',
+  },
 ];
 
 // Only an empty selector defaults to Responses. Retired backends need an explicit choice.
@@ -55,4 +62,11 @@ export function providerMeta(value: string | undefined): ProviderMeta | undefine
 /** The server-reported facts for a provider_type value, once fetched. */
 export function providerFacts(infos: ProviderTypeInfo[] | null | undefined, value: string | undefined): ProviderTypeInfo | undefined {
   return infos?.find(i => i.type === (value || 'openai'));
+}
+
+export function decisionModel(p?: { type?: string; base_url?: string }) {
+  if (!p) return '';
+  if (p.type !== 'system_one') return 'gpt-6-luna';
+  if (p.base_url?.includes('.maas.aliyuncs.com/')) return 'decision-model';
+  return p.base_url?.startsWith('https://api.typesafe.ai/') ? 'jev-1.16.0' : '';
 }

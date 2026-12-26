@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ActionList, ActionMenu, Button, Dialog, Heading, IconButton, Label, RelativeTime, Select, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
 import { ClockIcon, KebabHorizontalIcon, KeyIcon, PencilIcon, PlayIcon, StopIcon, TrashIcon, WebhookIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
@@ -281,7 +282,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   onCancel: () => void;
 }) {
   const { data: workflows } = useApi<Named[]>(() => fixedWorkflow ? Promise.resolve([fixedWorkflow]) : api.workflows.list() as Promise<Named[]>);
-  const { data: agents } = useApi<Named[]>(() => api.agents.list() as Promise<Named[]>, [], 'agents');
+  const { data: agents } = useRunnableAgents<Named>();
   const [busy, setBusy] = useState(false);
   const [original] = useState<TriggerFields>(() => initial ? {
     target: initial.target, workflow_id: initial.workflow_id || '', agent_config_id: initial.agent_config_id || '',

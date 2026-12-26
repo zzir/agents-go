@@ -17,6 +17,7 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, 
 import { useMe } from '@/lib/me';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
+import type { components } from '@/lib/apiTypes.gen';
 import { useApi, useCrud } from '@/lib/hooks';
 import { fc, seg } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -33,13 +34,13 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import './agent-form.css';
 import './agent-options.css';
 import { type Skill, type SkillGroup, groupSkills, qualifiedName } from '@/lib/skills';
-import { EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { decisionModel, EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // The agent-config REST payload nests these scalar settings under JSON group
 // objects. The form state stays flat, so flattenConfig lifts a loaded config's
 // group keys to the top level and nestConfig folds them back before saving.
 export const CONFIG_GROUPS: Record<string, string[]> = {
-  behavior: ['max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt'],
+  behavior: ['purpose', 'max_turns', 'handoff_description', 'tool_choice_reset', 'stop_at_tools', 'handoff_input_filter', 'max_tool_concurrency', 'tool_not_found_behavior', 'tool_loop', 'reasoning_item_id_policy', 'workflow_authoring', 'checklist', 'background_commands', 'subagents', 'vision', 'override_system_prompt'],
   resilience: ['retry_enabled', 'retry_policy', 'fallback_models'],
   guardrails: ['guardrails', 'output_schema'],
   session: ['history_limit', 'session_tools'],
@@ -183,6 +184,7 @@ const NUMERIC_FIELDS = {
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
 interface AgentFormData {
+  purpose?: string;
   name: string;
   avatar: string;
   description: string;
@@ -233,8 +235,7 @@ interface AgentFormData {
   model_settings?: string;
 }
 
-// The list fields as the form hands them back.
-type AgentLists = { handoffs: string[]; tools: string[]; skills: string[]; model_settings: string };
+type AgentPayload = components['schemas']['store.AgentConfig'];
 
 interface McpServer {
   id: string | number;
@@ -245,6 +246,7 @@ interface McpServer {
 }
 
 interface Agent {
+  behavior?: { purpose?: string };
   id: string | number;
   name: string;
   avatar?: string;
@@ -261,8 +263,10 @@ interface Agent {
 }
 
 // The referenced endpoints, for the pickers and the list. Name, type and
-// endpoint are all this panel needs — credentials never reach it.
+// endpoint select the protocol. Only a mask indicates a stored key.
 interface ProviderRef {
+  api_key?: string;
+  auth_mode?: string;
   id: string;
   name: string;
   type?: string;
@@ -273,7 +277,7 @@ interface ProviderRef {
 
 interface AgentFormProps {
   initial?: Partial<AgentFormData> & { id?: string | number; scope?: string; owner_id?: string };
-  onSave: (form: AgentFormData & AgentLists) => void;
+  onSave: (form: AgentPayload) => void;
   onCancel?: () => void;
   onDelete?: () => void;
   saving?: boolean;
@@ -404,14 +408,16 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   const set = <K extends keyof AgentFormData>(k: K, v: AgentFormData[K]) => setForm(prev => ({ ...prev, [k]: v }));
   // Summary is the default mode and the only one with a kept window and a
   // summary prompt.
+  const endpoint = providers?.find(p => p.id === form.provider_id);
+  const decision = form.purpose === 'decision' || (!initial && endpoint?.type === 'system_one');
   const summaryMode = !form.compaction_mode || form.compaction_mode === 'summary';
   const resetImplied = !!form.compaction_enabled && (form.compaction_mode === 'reset' || form.compaction_mode === 'hybrid');
   const approveList = form.approve_tools || [];
   // The saved agent's tool surface, for the list's suggestions; a new agent
   // has none yet, and the field takes any name.
   const { data: agentTools } = useApi<AgentToolInfo[]>(
-    () => initial?.id && !readOnly ? (api.agents.tools(initial.id) as Promise<AgentToolInfo[]>).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
-    [initial?.id, readOnly], initial?.id && !readOnly ? 'agent-tools:' + initial.id : undefined);
+    () => initial?.id && !readOnly && !decision ? (api.agents.tools(initial.id) as Promise<AgentToolInfo[]>).catch(() => [] as AgentToolInfo[]) : Promise.resolve([] as AgentToolInfo[]),
+    [initial?.id, readOnly, decision], initial?.id && !readOnly && !decision ? 'agent-tools:' + initial.id : undefined);
   // Every picker offers only what this agent may reference (decisions §5.29); a
   // create (blank or fork seed) lands private and the caller's, an edit keeps
   // the stored pair.
@@ -419,7 +425,9 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     ? { scope: initial.scope, owner_id: initial.owner_id }
     : { scope: 'private', owner_id: meId };
   const refOK = (row: { scope?: string; owner_id?: string }) => canReference(holder, row);
-  const visibleProviders = (providers || []).filter(refOK);
+  const visibleProviders = (providers || []).filter(p => refOK(p) && (decision
+    ? !!p.api_key && !p.auth_mode && !!providerFacts(providerTypes, p.type)?.decision_api
+    : p.type !== 'system_one'));
   const selectedProvider = visibleProviders.find(p => p.id === form.provider_id);
   const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
   const supportsTier = !unsupported.includes('service_tier');
@@ -439,7 +447,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
   // A selected id the loaded list lacks is dangling; before the list loads
   // nothing is counted or dropped.
   const danglingMcp = mcpServers ? danglingRefs(selectedMcp, visibleMcp.map(s => String(s.id))) : [];
-  const handoffTargets = (allAgents || []).filter(a => a.id !== initial?.id && refOK(a));
+  const handoffTargets = (allAgents || []).filter(a => a.id !== initial?.id && !a.behavior?.purpose && refOK(a));
   const handoffCollisions = collidingNames(handoffTargets);
   const toggleHandoff = (id: string | number) => {
     setSelectedHandoffs(prev => toggleListEntry(prev, String(id), !prev.includes(String(id))));
@@ -561,6 +569,9 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
 
   if (readOnly) {
     const providerName = (id: string) => visibleProviders.find(p => p.id === id)?.name || 'Unavailable';
+    if (decision) return <DetailList values={{
+      Name: form.name, Description: form.description, Purpose: 'Decision', Provider: providerName(form.provider_id), Model: form.model,
+    }} />;
     const skillsById = new Map(visibleSkills.map(s => [s.id, qualifiedName(s)]));
     return <>
       <DetailList values={{
@@ -633,6 +644,14 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
 
   const fields = (
     <Stack gap="normal" className="agent-form settings-editor-fields">
+      {fc('Purpose', <Select block name="purpose" disabled={!!initial?.id} value={decision ? 'decision' : ''} onChange={e => {
+        const purpose = e.target.value;
+        const keep = endpoint && (purpose ? endpoint.api_key && !endpoint.auth_mode && providerFacts(providerTypes, endpoint.type)?.decision_api : endpoint.type !== 'system_one');
+        setForm(prev => ({ ...prev, purpose, provider_id: keep ? prev.provider_id : '', model: keep && purpose ? decisionModel(endpoint) : '' }));
+      }}>
+        <Select.Option value="">General</Select.Option>
+        <Select.Option value="decision">Decision</Select.Option>
+      </Select>, decision ? 'For guardrails and command advice only. Share both provider and agent globally to use them in System Agents.' : null)}
       <div className="form-identity">
         <Stack gap="normal">
           {fc('Name', <TextInput value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('name', e.target.value)} placeholder="e.g. Code Assistant" block />)}
@@ -647,7 +666,11 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       <div className="settings-field-pair">
         <FormControl required>
           <FormControl.Label>Provider</FormControl.Label>
-          <Select name="provider_id" value={form.provider_id} onChange={e => set('provider_id', e.target.value)} block>
+          <Select name="provider_id" value={form.provider_id} onChange={e => {
+            const id = e.target.value;
+            if (!decision) set('provider_id', id);
+            else setForm(prev => ({ ...prev, purpose: 'decision', provider_id: id, model: decisionModel(visibleProviders.find(p => p.id === id)) }));
+          }} block>
             {/* An empty provider_id reaches no credential and the run fails
                 its pre-flight, so the empty value is a placeholder, not an
                 option that works. */}
@@ -666,10 +689,13 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           </FormControl.Caption>
         </FormControl>
         {/* Reset stale suggestions on a provider switch, keeping the draft model. */}
+        {decision ? fc('Decision model', <TextInput block name="model" value={form.model} placeholder={decisionModel(selectedProvider) || 'Model ID'}
+          onChange={e => set('model', e.target.value)} />) :
         <ModelPicker key={form.provider_id} providerId={selectedProvider && !retiredPrimary ? selectedProvider.id : ''}
-          value={form.model} onChange={model => set('model', model)} />
+          value={form.model} onChange={model => set('model', model)} />}
       </div>
 
+      {!decision && <>
       <div className="settings-field-pair">
         {fc('Reasoning effort',
           <Select name="reasoning_effort" block value={reasoningEffort} onChange={e => setReasoningEffort(e.target.value)}>
@@ -944,7 +970,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           </AgentOptionSection>
         </SettingsGroup>
       </div>
-
+      </>}
     </Stack>
   );
 
@@ -956,8 +982,13 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     }}>
       {fields}
       <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
-        saving={saving} saveDisabled={retiredPrimary || retiredFallback}
+        saving={saving} saveDisabled={decision ? !selectedProvider || !form.model.trim() : retiredPrimary || retiredFallback}
         onSave={() => {
+          if (decision) {
+            const { name, avatar, description, provider_id, model } = form;
+            onSave({ name, avatar, description, provider_id, model: model.trim(), behavior: { purpose: 'decision' } });
+            return;
+          }
           const ms: Record<string, unknown> = { ...preservedMs };
           const reasoning: Record<string, unknown> = { ...(initMs.reasoning as Record<string, unknown> | undefined) };
           if (reasoningEffort) reasoning.effort = reasoningEffort; else delete reasoning.effort;
@@ -1003,7 +1034,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
           const tools = selectedMcp.filter(id => !danglingMcp.includes(id));
           const skillIds = effectiveSkills.filter(id => !danglingSkills.includes(id));
           const flatPayload = { ...form, ...numbers, fallback_models, handoffs: selectedHandoffs, tools, skills: skillIds, model_settings };
-          onSave(nestConfig(flatPayload) as unknown as AgentFormData & AgentLists);
+          onSave(nestConfig(flatPayload));
         }}
         onCancel={onCancel}
         onDelete={onDelete}
@@ -1017,7 +1048,7 @@ export function AgentConfigPanel() {
   const isAdmin = me?.role === 'admin';
   const rowEditable = (a: Agent) => canEditRow(isAdmin, me?.id, a);
   const { items: agents, loading, error, adding, editing, startAdd, startEdit, cancel, save, saving, remove, reload } =
-    useCrud<Agent, AgentFormData & AgentLists>(api.agents, 'agents');
+    useCrud<Agent, AgentPayload>(api.agents, 'agents');
   const [query, setQuery] = useState('');
   const scopeFilter = useScopeFilter();
   const transfer = useTransfer({ kindLabel: 'Agents', setOwner: api.agents.setOwner, onDone: reload });
@@ -1069,7 +1100,7 @@ export function AgentConfigPanel() {
           leading: a => <AgentAvatar name={a.name} avatar={a.avatar} size={32} />,
           name: a => <ResourceName title={a.name} onOpen={() => startEdit(a)} badges={<ScopeBadge row={a} meId={me?.id} />} />,
           details: [
-            { header: 'Model', width: '30%', renderCell: a => a.model || 'No model' },
+            { header: 'Model', width: '30%', renderCell: a => a.behavior?.purpose === 'decision' ? 'Decision · ' + a.model : a.model || 'No model' },
             { header: 'Provider', width: '21%', renderCell: providerName },
           ],
           actions: a => (

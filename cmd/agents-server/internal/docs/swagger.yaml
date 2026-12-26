@@ -243,6 +243,34 @@ components:
       - VerbosityLow
       - VerbosityMedium
       - VerbosityHigh
+    bridge.DecisionSample:
+      properties:
+        elapsed_ms:
+          type: integer
+        expected:
+          type: string
+        name:
+          type: string
+        result:
+          $ref: '#/components/schemas/providers.Decision'
+      type: object
+    bridge.DecisionUsage:
+      properties:
+        elapsed_ms:
+          type: integer
+        input_tokens:
+          type: integer
+        missing_input:
+          type: integer
+        missing_output:
+          type: integer
+        output_tokens:
+          type: integer
+        requests:
+          type: integer
+        unavailable:
+          type: integer
+      type: object
     bridge.Fired:
       properties:
         agent:
@@ -1540,20 +1568,29 @@ components:
             update never moves it (POST /:id/scope does).
           type: string
         type:
-          description: Type selects "openai" (Responses, the default) or "chat_completions".
+          description: Type selects openai (default), chat_completions or system_one.
           type: string
       type: object
     handler.providerTestReq:
       properties:
+        decision:
+          description: Decision sends one synthetic classification to the supplied
+            model.
+          type: boolean
         model:
-          description: Model, when given, is checked against the listing.
+          description: Model selects the decision model or checks for a model in the
+            listing.
           type: string
       type: object
     handler.providerTestResp:
       properties:
+        decision:
+          $ref: '#/components/schemas/providers.Decision'
         detail:
           description: Detail says what was checked; it never carries the key.
           type: string
+        elapsed_ms:
+          type: integer
         model_count:
           description: ModelCount is how many models the provider listed.
           type: integer
@@ -2045,6 +2082,21 @@ components:
         authorize_url:
           type: string
       type: object
+    providers.Decision:
+      properties:
+        choice:
+          type: string
+        confidence:
+          type: number
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        probabilities:
+          additionalProperties:
+            type: number
+          type: object
+      type: object
     providers.ModelInfo:
       properties:
         id:
@@ -2062,6 +2114,8 @@ components:
             type: string
           type: array
           uniqueItems: false
+        decision_api:
+          type: string
         type:
           type: string
         unsupported:
@@ -2335,6 +2389,10 @@ components:
             OverrideSystemPrompt sends this agent's instructions alone, empty
             included; the global system prompt is not prepended.
           type: boolean
+        purpose:
+          description: Purpose is empty for a runnable agent or "decision" for a native
+            reviewer.
+          type: string
         reasoning_item_id_policy:
           description: |-
             ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
@@ -3113,8 +3171,8 @@ components:
           description: 'Scope/OwnerID: row visibility and its permanent creator.'
           type: string
         type:
-          description: Type selects the API format. "openai" (default) uses Responses,
-            "chat_completions" uses Chat Completions.
+          description: Type selects openai (default), chat_completions or the decision-only
+            system_one protocol.
           type: string
         updated_at:
           type: string
@@ -3774,6 +3832,80 @@ paths:
       security:
       - BearerAuth: []
       summary: Update agent
+      tags:
+      - agents
+  /agents/{id}/decision-test:
+    post:
+      description: Admin only. Sends five synthetic samples to the saved model. This
+        may incur charges. No commands run or settings change.
+      parameters:
+      - description: Global agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/bridge.DecisionSample'
+                type: array
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: Test a system reviewer
+      tags:
+      - agents
+  /agents/{id}/decision-usage:
+    get:
+      description: Admin only. Totals are per agent ID across model edits and exclude
+        synthetic tests.
+      parameters:
+      - description: Global agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  $ref: '#/components/schemas/bridge.DecisionUsage'
+                type: object
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: Get live review totals since startup
       tags:
       - agents
   /agents/{id}/owner:
@@ -6803,11 +6935,9 @@ paths:
       - providers
   /providers/{id}/test:
     post:
-      description: Lists the provider's models with the stored key — no tokens are
-        spent — and reports how many it has; with a model in the body, whether the
-        listing names it. A ChatGPT-login provider reports whether it is logged in
-        instead. 502 when the key is refused or the endpoint cannot be reached; the
-        detail never repeats the key.
+      description: Lists models or reports ChatGPT sign-in status. With decision=true
+        and a model ID, the owner or a global provider admin can send one billable
+        synthetic classification.
       parameters:
       - description: Provider ID
         in: path

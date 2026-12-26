@@ -204,3 +204,15 @@ func checkFallbackRefs(ctx context.Context, tx bun.Tx, entries FallbackModels, h
 	}
 	return nil
 }
+
+// IsDecision identifies a native reviewer, which cannot run a conversation.
+func (a AgentConfig) IsDecision() bool { return a.Behavior.Purpose == "decision" }
+
+// Runnable excludes reviewer IDs from execution and task references.
+func (s *AgentConfigStore) Runnable(ctx context.Context, id string) (*AgentConfig, error) {
+	a, err := s.Get(ctx, id)
+	if err == nil && a.Behavior.Purpose != "" {
+		return nil, ErrNotFound
+	}
+	return a, err
+}

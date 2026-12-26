@@ -52,12 +52,12 @@ func (r *Runner) resolveSpawnAgent(ctx context.Context, parentSessionID, name st
 	}
 	if rid, ok := r.hub.ActiveRunForSession(parentSessionID); ok {
 		if info, ok := r.hub.Info(rid); ok && info.AgentConfigID != "" {
-			return r.Deps.AgentConfigs.Get(ctx, info.AgentConfigID)
+			return r.Deps.AgentConfigs.Runnable(ctx, info.AgentConfigID)
 		}
 	}
 	// No live parent run snapshot (unlikely): the session's bound agent.
 	if sess.AgentConfigID != "" {
-		return r.Deps.AgentConfigs.Get(ctx, sess.AgentConfigID)
+		return r.Deps.AgentConfigs.Runnable(ctx, sess.AgentConfigID)
 	}
 	return nil, fmt.Errorf("spawn_task: no current agent to run the task as")
 }
@@ -77,12 +77,12 @@ func visibleRows[T any](ctx context.Context, s *store.CrudStore[T], ownerID stri
 // agentConfigByName resolves an agent by config name (or id) within ownerID's
 // view, own over global; the not-found error lists what exists.
 func (r *Runner) agentConfigByName(ctx context.Context, ownerID, name string) (*store.AgentConfig, error) {
-	if cfg, err := r.Deps.AgentConfigs.Get(ctx, name); err == nil {
+	if cfg, err := r.Deps.AgentConfigs.Runnable(ctx, name); err == nil {
 		if ownerID == "" || store.Visible(cfg.Scope, cfg.OwnerID, ownerID, false) {
 			return cfg, nil
 		}
 	}
-	cfgs, err := visibleRows(ctx, r.Deps.AgentConfigs.CrudStore, ownerID)
+	cfgs, err := r.runnableAgents(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,4 +320,9 @@ func (r *Runner) ReleaseSessionBinding(workspaceID string) {
 // keyed by the root chat session id (trustSessionID).
 func (r *Runner) ForgetSessionTrust(sessionID string) {
 	r.Deps.SandboxManager.Trust().Forget(sessionID)
+}
+
+func (r *Runner) runnableAgents(ctx context.Context, ownerID string) ([]store.AgentConfig, error) {
+	rows, err := visibleRows(ctx, r.Deps.AgentConfigs.CrudStore, ownerID)
+	return slices.DeleteFunc(rows, store.AgentConfig.IsDecision), err
 }

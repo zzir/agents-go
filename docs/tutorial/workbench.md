@@ -164,6 +164,28 @@ Only title generation starts enabled. Select **Off** to disable a task.
 Remove active model guardrails from agents before disabling their reviewer
 if you want those runs to continue.
 
+### Try a native decision model
+
+1. In **Providers**, save an API key for a compatible endpoint. Use the API
+   root without the operation suffix. Verify the model ID with the provider.
+2. Edit the saved provider and choose **Test decision** for one billable
+   synthetic request. Open **Agents → New agent**, choose **Decision** as the
+   purpose, then select the provider and enter its model ID. Share both rows
+   globally as an administrator.
+3. In **Server settings → System Agents**, open **Review usage and compare
+   models**. Choose one or two reviewers and run the test. It sends five
+   synthetic examples per reviewer. Compare errors as well as latency and
+   token usage. A dash means a missing measurement. Live usage excludes tests.
+4. Select the agent for **Guardrail reviewer** or **Command reviewer** and
+   save that setting. [Native reviews](../reference/protocol.md#decision-agents)
+   always leave pending commands for human approval, even in Limited auto.
+
+| Service | Backend | Base URL | Example model |
+|---|---|---|---|
+| [OpenAI](https://developers.openai.com/api/docs/guides/decisions) | OpenAI | Leave blank for the official endpoint | `gpt-6-luna` |
+| [TypeSafe Jev](https://api.typesafe.ai/openapi.json) | System One | `https://api.typesafe.ai/v1` | `jev-1.16.0` |
+| [Bailian](https://help.aliyun.com/zh/model-studio/decision-model-api) | System One | `https://WORKSPACE.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (replace `WORKSPACE` and check region) | `decision-model` |
+
 ## Steer a run
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**

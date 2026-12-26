@@ -26,10 +26,10 @@ import (
 	"github.com/zzir/agents-go/skills"
 )
 
-// AgentDeps is what building and running an agent draws on. Every field is
-// REQUIRED: the composition root injects it and NewRunner refuses a set missing
-// one, so nothing here nil-checks them — invariant 104.
+// AgentDeps holds dependencies for building and running agents. NewRunner
+// requires every exported field (invariant 104).
 type AgentDeps struct {
+	reviews decisionMeter
 	// Stores is every table's store, on the Runner's database.
 	*store.Stores
 	SettingReader     *settings.Reader
@@ -431,7 +431,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	result := &BuildResult{im: bc.im}
 
-	ac, err := deps.AgentConfigs.Get(ctx, configID)
+	ac, err := deps.AgentConfigs.Runnable(ctx, configID)
 	if err != nil {
 		return nil, fmt.Errorf("agent config %q not found — create one in Settings > Agents", configID)
 	}

@@ -356,7 +356,10 @@ recommend `allow` only for explicit, low-risk reads of the requested target,
 `block` for destructive or unsafe actions, and `ask` for other writes,
 mismatches and unclear requests.
 
-`auto` requires `on_change` without a listed command. Only the first pause
+[Decision agents](#decision-agents) advise only. Even `allow` requires a
+human decision on a pending command when a native reviewer is bound.
+
+For general reviewers, `auto` requires `on_change` without a listed command. Only the first pause
 of a direct, text-only personal turn qualifies. The reviewer receives the
 request and arguments. An explicit allow can approve one literal `pwd`,
 `pwd -L` or `pwd -P` in an unchanged local Docker workspace with no network
@@ -372,7 +375,7 @@ provider are used. Title and summary also allow `current` for the session's
 agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
 
-Titles, guardrail checks and command reviews allow up to 384 output tokens
+With a general agent, titles and reviews allow up to 384 output tokens
 including reasoning, except for ChatGPT login where the server omits the
 limit. On truncation, the title falls back to the first message, a model
 guardrail stops the run and command review leaves the decision to the user.
@@ -383,6 +386,35 @@ Open **Context → Session summary** to generate or refresh. Up to 64 recent
 user and assistant messages (16,000 characters) go to the configured provider.
 The summary is display-only. A changed leaf invalidates a pending write. New
 messages mark the existing summary stale. An unrelated branch hides it.
+
+### Decision agents
+
+Set `behavior.purpose` to `decision` on creation. Empty or omitted means
+general. Purpose is immutable. Supply identity fields, `provider_id` and
+`model`. Run configuration, prompts and fallback models are rejected.
+Only `system_guardrail_agent` and `system_command_review_agent` accept a
+decision agent. It cannot run a session, receive a handoff, execute a
+workflow or generate titles, summaries or memory proposals.
+
+A native reviewer receives one choice question with the policy and scoped
+content or the request and proposed command. The server uses the saved API
+key and an HTTPS base URL. It follows no redirects and makes no automatic
+retries. Time limits are 10 seconds for a guardrail and 8 for a command.
+A guardrail accepts only `allow`. Both `block` and `uncertain` trip it.
+Missing or invalid answers stop a guarded run and leave commands pending.
+Confidence and probabilities are diagnostic only.
+
+Two admin endpoints use the global agent ID and send `Cache-Control: no-store`.
+
+- `POST /agents/:id/decision-test` runs five fixed synthetic examples through
+  the reviewer. It returns each expected and actual label, elapsed milliseconds,
+  native confidence and probabilities when available, and reported input and
+  output tokens. The test can incur charges. It reads no session content,
+  executes no commands and changes no binding.
+- `GET /agents/:id/decision-usage` reports live `guardrail` and `command` counts,
+  unavailable results, cumulative elapsed milliseconds and reported tokens.
+  Missing counts are tracked separately from zero. Totals cover the current
+  process lifetime across model edits, excluding tests. No prompts are stored.
 
 ### Session note review
 
@@ -585,14 +617,17 @@ Agents and fallback entries name a provider by ID. The provider stores
 the credential, [masked on read](#secret-handling). Its `type` selects the
 protocol for all agents that reference it.
 
-| `type` | Generation endpoint | `auth_mode` |
+| `type` | Endpoint | `auth_mode` |
 |---|---|---|
-| `openai`, empty or omitted | `/responses` | Empty for API key, or [`chatgpt_login`](#chatgpt-oauth) |
+| `openai`, empty or omitted | `/responses` or `/decisions` (API key only) | Empty for API key, or [`chatgpt_login`](#chatgpt-oauth) |
 | `chat_completions` | `/chat/completions` | Empty for API key |
+| `system_one` | `/systemone` (decisions only) | Empty for API key |
 
 Set `base_url` to the API root including any path prefix. The client
 appends the operation path. An empty URL uses the SDK default, including
-the server's `OPENAI_BASE_URL` override. Slack image requests default to
+the server's `OPENAI_BASE_URL` override for generation.
+System One requires an explicit HTTPS URL and manual model IDs.
+OpenAI decisions and Slack image requests default to
 `https://api.openai.com/v1`. ChatGPT login rejects custom URLs.
 
 [Chat reasoning replay](../howto/models.md#replaying-reasoning-across-tool-calls)
@@ -603,9 +638,14 @@ Unpinned fallbacks inherit it. Other body fields remain intact.
 
 | Endpoint | Result |
 |---|---|
-| `GET /provider-types` | `type`, additional `auth_modes` and `unsupported` features |
+| `GET /provider-types` | `type`, additional `auth_modes`, optional `decision_api` and `unsupported` features |
 | `GET /providers/:id/models` | `{"id":"…"}` objects from `/models`, cached ten minutes per revision. Missing API key or ChatGPT login returns `409`. Upstream failure returns `502`. |
 | `POST /providers/:id/test` | Checks the listing without generating tokens. Returns `ok`, `detail`, `model_count` and optional `model_found` for a requested `model`. ChatGPT login reports sign-in status. Diagnostics omit credentials, URLs and upstream bodies. |
+
+An editor can send `{"decision":true,"model":"…"}` to the provider test
+endpoint for one billable synthetic question. The reply contains `ok`
+(the expected answer was selected), `decision` and `elapsed_ms`.
+System One requires this form of the test. Model listing returns `409`.
 
 Unsupported types such as `anthropic` remain visible but cannot make
 requests. To change backend, supply a supported destination and replace

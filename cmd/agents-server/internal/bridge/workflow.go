@@ -53,7 +53,7 @@ func (r *Runner) StartWorkflow(ctx context.Context, workflowID, parentSessionID,
 	}
 	// Every step's agent is checked up front (invariant 13).
 	for i := range wf.Steps {
-		if _, err := r.Deps.AgentConfigs.Get(ctx, wf.Steps[i].AgentConfigID); err != nil {
+		if _, err := r.Deps.AgentConfigs.Runnable(ctx, wf.Steps[i].AgentConfigID); err != nil {
 			return nil, fmt.Errorf("%w: step %d (%s) names no agent", ErrWorkflowUnavailable, i+1, wf.Steps[i].Name)
 		}
 	}
@@ -292,7 +292,7 @@ func (r *Runner) startWorkflowStep(ctx context.Context, req tasks.LaunchRequest,
 	if step.CompactBefore {
 		// Best effort, before the launch, with the step's own agent.
 		rootCtx := r.hub.rootCtx
-		ac, cerr := r.Deps.AgentConfigs.Get(rootCtx, step.AgentConfigID)
+		ac, cerr := r.Deps.AgentConfigs.Runnable(rootCtx, step.AgentConfigID)
 		if cerr == nil {
 			_, _, _, cerr = r.compactSessionAs(rootCtx, req.SessionID, ac)
 		}

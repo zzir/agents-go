@@ -153,7 +153,7 @@ func (h *TriggerHandler) bind(c *gin.Context) (*store.Trigger, error) {
 	}
 	// An agent target follows the same rule.
 	if t.AgentConfigID != "" {
-		ac, err := h.agents.Get(ctx, t.AgentConfigID)
+		ac, err := h.agents.Runnable(ctx, t.AgentConfigID)
 		if err != nil || !store.Visible(ac.Scope, ac.OwnerID, sess.OwnerID, false) {
 			return nil, badRequest("agent_config_id names no agent")
 		}

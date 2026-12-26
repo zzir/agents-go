@@ -130,6 +130,9 @@ func (e *ErrorHandlerEntry) staticHandler() agents.RunErrorHandler {
 // typed values exactly once, returning the first structural error unprefixed
 // (the caller adds "agent %q:"). No I/O, no external references.
 func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
+	if ac.Behavior.Purpose != "" {
+		return nil, fmt.Errorf("only general agents can run")
+	}
 	spec := &AgentSpec{}
 
 	// Enum fields are refused at save, not coerced at run.

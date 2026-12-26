@@ -236,3 +236,32 @@ func TestProviderMigrationRequiresExplicitCredentials(t *testing.T) {
 		t.Fatalf("new listing: %d %s, calls = %d", rec.Code, rec.Body.String(), calls.Load())
 	}
 }
+
+func TestProviderDecisionProbe(t *testing.T) {
+	var calls atomic.Int32
+	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/v1/systemone" {
+			t.Error("wrong test endpoint")
+		}
+		_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"package","confidence":0.9,"probabilities":{"package":1,"letter":0}}},"usage":{"input_tokens":11}}`))
+	}))
+	old := http.DefaultTransport
+	http.DefaultTransport = api.Client().Transport
+	t.Cleanup(func() { api.Close(); http.DefaultTransport = old })
+	ps := store.NewProviderStore(testdb.New(t))
+	p := &store.Provider{OwnerID: store.LocalUserID, Scope: store.ScopeGlobal, Name: "probe", Type: "system_one", BaseURL: api.URL + "/v1", APIKey: "sample"}
+	if err := ps.Create(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	h := NewProviderHandler(ps, nil)
+	test := func(user protocol.UserInfo) *httptest.ResponseRecorder {
+		return doJSON(t, providerEngine(h, user), http.MethodPost, "/providers/"+p.ID+"/test", `{"decision":true,"model":"m"}`)
+	}
+	if w := test(protocol.UserInfo{ID: store.NewID(), Role: store.RoleMember}); w.Code == 200 || calls.Load() != 0 {
+		t.Fatal("member used a shared provider for a billable test")
+	}
+	if w := test(protocol.UserInfo{ID: store.LocalUserID, Role: store.RoleAdmin}); w.Code != 200 || !strings.Contains(w.Body.String(), `"input_tokens":11`) || !strings.Contains(w.Body.String(), `"ok":true`) || calls.Load() != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
