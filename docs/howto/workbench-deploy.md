@@ -160,9 +160,11 @@ database checks apply. The weekly and release workflows run the complete
 PostgreSQL suites.
 
 Run `./scripts/ci.sh postgres` for the focused PostgreSQL checks or
-`./scripts/ci.sh postgres-full` for the complete suites. Both start a
-temporary PostgreSQL container unless you point `AGENTS_PG_TEST_DSN`
-at an existing disposable database. The test role needs permission
+`./scripts/ci.sh postgres-full` for the complete suites. Both commands and
+`./scripts/ci.sh --strict` start a temporary PostgreSQL container and remove
+it together with its anonymous data volume on exit, including test failures.
+Set `AGENTS_PG_TEST_DSN` to use an existing disposable database and skip
+Docker startup and cleanup. The test role needs permission
 to create schemas. Each fixture uses a fresh schema and drops it on cleanup.
 To run just the SDK SQL suite, set `TEST_DATABASE_URL` to the test database
 URL and run this command from the repository root.
