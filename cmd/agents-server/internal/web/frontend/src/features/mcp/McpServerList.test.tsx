@@ -8,9 +8,14 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { McpServerPanel } from './McpServerPanel';
 
-vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
+const me = vi.hoisted(() => ({ id: 'me', role: 'member' }));
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me }) }));
+
+const original = '2026-01-02T03:04:05Z';
+const refreshed = '2026-01-02T03:04:06Z';
 
 afterEach(() => {
+  me.role = 'member';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -18,7 +23,7 @@ afterEach(() => {
 it('applies a list toggle once and waits for the refreshed state before allowing edits', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('mcp-servers');
-  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true, updated_at: original };
   const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
   const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue({ ...server, enabled: false });
   const host = document.createElement('div');
@@ -47,7 +52,7 @@ it('applies a list toggle once and waits for the refreshed state before allowing
 it('tracks a bulk tool selection and preserves a newer enabled state on an unrelated save', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('mcp-servers');
-  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true };
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true, updated_at: original };
   const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
   const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue(server);
   vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);
@@ -59,14 +64,72 @@ it('tracks a bulk tool selection and preserves a newer enabled state on an unrel
     await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
     expect(set.mock.lastCall![1]).toBe(false);
     const button = (start: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(start))!;
-    act(() => button('Select the ones').click());
+    act(() => button('Trust suggested reads').click());
     expect(set.mock.lastCall![1]).toBe(true);
     expect(update).not.toHaveBeenCalled();
-    list.mockResolvedValue([{ ...server, status: 'disabled', enabled: false }]);
+    list.mockResolvedValue([{ ...server, status: 'disabled', enabled: false, updated_at: refreshed }]);
     await act(async () => invalidate('mcp-servers'));
     await act(async () => button('Save changes').click());
     expect(update).toHaveBeenCalledWith('docs', expect.objectContaining({
-      enabled: false, config: expect.objectContaining({ read_only_tools: ['read'] }),
+      enabled: false, updated_at: refreshed, config: expect.objectContaining({ read_only_tools: ['read'] }),
+    }));
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('keeps the editing revision when a refresh shows revoked tools', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true, updated_at: original,
+    config: { endpoint: 'https://example.com/mcp', enabled_tools: ['read'] } };
+  let current = server;
+  vi.stubGlobal('fetch', async () => Response.json([current]));
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue({ id: server.id });
+  vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
+    const button = (name: string) => [...host.querySelectorAll('button')].find(b => b.textContent === name)!;
+    act(() => button('Trust suggested reads').click());
+    current = { ...server, updated_at: refreshed, config: { ...server.config, enabled_tools: [] } };
+    await act(async () => invalidate('mcp-servers'));
+    await act(async () => button('Save changes').click());
+    expect(update).toHaveBeenCalledWith('docs', expect.objectContaining({ updated_at: original }));
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('loads tools on connection and keeps the draft across a clear-auth revision', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const server = { id: 'docs', name: 'Docs', status: 'connecting', owner_id: 'me', enabled: true, updated_at: original,
+    has_oauth_token: false, config: { endpoint: 'https://example.com/mcp', auth_mode: 'oauth' } };
+  let current = server;
+  vi.stubGlobal('fetch', async () => Response.json([current]));
+  const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue({ id: server.id });
+  const tools = vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);
+  vi.spyOn(api.mcpServers, 'clearOAuth').mockResolvedValue(null);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
+    expect(tools).not.toHaveBeenCalled();
+    current = { ...server, status: 'connected', has_oauth_token: true };
+    await act(async () => invalidate('mcp-servers'));
+    expect(tools).toHaveBeenCalledWith('docs');
+    const button = (name: string) => [...host.querySelectorAll('button')].find(b => b.textContent === name)!;
+    act(() => button('Trust suggested reads').click());
+    current = { ...server, status: 'needs_auth', updated_at: refreshed };
+    await act(async () => button('Clear auth').click());
+    expect(host.textContent).toContain('Connect this server to edit its tools.');
+    await act(async () => button('Save changes').click());
+    expect(update).toHaveBeenCalledWith('docs', expect.objectContaining({
+      updated_at: refreshed, config: expect.objectContaining({ read_only_tools: ['read'] }),
     }));
   } finally {
     act(() => root.unmount());
@@ -92,6 +155,65 @@ it('shows a shared server’s planning tools and header names without exposing c
     expect(details.textContent).toContain('Update a file');
     expect(host.innerHTML).not.toContain('private-value');
     expect(host.querySelector('input, textarea, select, [role=switch]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('keeps Slack MCP private even when an admin can share other servers', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  me.role = 'admin';
+  const server = { status: 'disconnected', owner_id: 'me', scope: 'private', enabled: true };
+  vi.spyOn(api.mcpServers, 'list').mockResolvedValue([
+    { ...server, id: 'slack', name: 'Slack', config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth' } },
+    { ...server, id: 'other', name: 'Other', config: { endpoint: 'https://example.com/mcp' } },
+  ]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    const rows = [...host.querySelectorAll('.resource-row')];
+    expect(rows.find(row => row.textContent?.includes('Other'))?.textContent).toContain('Make global');
+    const slack = rows.find(row => row.textContent?.includes('Slack'));
+    expect(slack?.textContent).toContain('Edit');
+    expect(slack?.textContent).not.toContain('Make global');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it('checks the Slack catalog on connection and warns only for a successful empty response', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidate('mcp-servers');
+  const slack = { id: 's', name: 'My search', owner_id: 'me', enabled: true, updated_at: original,
+    config: { endpoint: 'https://mcp.slack.com/mcp', auth_mode: 'oauth', enabled_tools: [] } };
+  const other = { ...slack, id: 'other', name: 'Slack', status: 'connected', config: { endpoint: 'https://example.com/mcp' } };
+  const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([{ ...slack, status: 'authorizing' }, other]);
+  const tools = vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const refresh = async (status: string, updated_at = original) => {
+    list.mockResolvedValue([{ ...slack, status, updated_at }, other]);
+    await act(async () => invalidate('mcp-servers'));
+  };
+  try {
+    await act(async () => root.render(<McpServerPanel />));
+    expect(tools).not.toHaveBeenCalled();
+    await refresh('connected');
+    expect(host.textContent).toContain('Connected');
+    expect(host.textContent).toContain('Slack returned no tools');
+    await refresh('connected');
+    expect(tools).toHaveBeenCalledExactlyOnceWith('s');
+    await refresh('connecting');
+    expect(host.textContent).not.toContain('Slack returned no tools');
+    tools.mockRejectedValueOnce(new Error('unavailable'));
+    await refresh('connected');
+    expect(host.textContent).not.toContain('Slack returned no tools');
+    tools.mockResolvedValueOnce([{ name: 's__read', original_name: 'read', enabled: false }]);
+    await refresh('connected', refreshed);
+    expect(tools).toHaveBeenCalledTimes(3);
+    expect(host.textContent).not.toContain('Slack returned no tools');
   } finally {
     act(() => root.unmount());
   }

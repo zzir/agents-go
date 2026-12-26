@@ -382,8 +382,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   );
 }
 
-// TriggersDialog is one workflow's triggers, from its row in the Definitions
-// list: the same rows and form as the hub's Triggers view, fixed to it.
+// Reuse the Triggers view's rows and form for one workflow.
 export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
   { workflowId: string; workflowName: string; sessionId: string | null; onClose: () => void }) {
   const { data: triggers, loading, error, reload } = useApi<Trigger[]>(() => api.triggers.listFor(workflowId) as Promise<Trigger[]>, [workflowId]);

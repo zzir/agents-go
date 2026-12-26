@@ -74,15 +74,15 @@ describe('HubEditor', () => {
     const root = createRoot(el);
     const onCancel = vi.fn();
     const editor = (props: Partial<ComponentProps<typeof HubEditor>>) => act(() => root.render(
-      <HubEditor parent="Definitions" title="Edit workflow" dirty onSave={vi.fn()}
+      <HubEditor parent="Workflow" title="Edit workflow" dirty onSave={vi.fn()}
         onDelete={vi.fn()} onCancel={onCancel} {...props}>Fields</HubEditor>,
     ));
     const buttons = () => [...el.querySelectorAll('button')];
     editor({ saving: true });
-    expect(buttons().map(b => b.textContent)).toEqual(['Definitions', 'Delete', 'Cancel', 'Save']);
+    expect(buttons().map(b => b.textContent)).toEqual(['Workflow', 'Delete', 'Cancel', 'Save']);
     expect(buttons().every(b => b.disabled)).toBe(true);
     editor({ cancelDisabled: true });
-    expect(buttons().filter(b => b.disabled).map(b => b.textContent)).toEqual(['Definitions', 'Delete', 'Cancel']);
+    expect(buttons().filter(b => b.disabled).map(b => b.textContent)).toEqual(['Workflow', 'Delete', 'Cancel']);
     editor({ error: 'Please try again' });
     expect(el.querySelector('.hub-save-bar [role="alert"]')?.textContent).toBe('Please try again');
     primer.answer = false;
@@ -101,7 +101,7 @@ describe('HubEditor', () => {
     const onCancel = vi.fn();
     act(() => root.render(
       <ReadOnlyContext value>
-        <HubEditor parent="Definitions" title="Release" dirty onSave={vi.fn()} onCancel={onCancel}>
+        <HubEditor parent="Workflow" title="Release" dirty onSave={vi.fn()} onCancel={onCancel}>
           <button>Step details</button>
         </HubEditor>
       </ReadOnlyContext>,

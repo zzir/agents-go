@@ -20,7 +20,12 @@ func TestManifest(t *testing.T) {
 	}
 	var manifest struct {
 		OAuth    struct{ Scopes map[string][]string } `json:"oauth_config"`
-		Features map[string]any
+		Display  struct{ Name, Description string }   `json:"display_information"`
+		Features struct {
+			Agent struct {
+				Description string `json:"agent_description"`
+			} `json:"agent_view"`
+		}
 		Settings struct {
 			Socket bool `json:"socket_mode_enabled"`
 			Events struct {
@@ -31,8 +36,16 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if !manifest.Settings.Socket || manifest.Features["agent_view"] == nil || len(manifest.OAuth.Scopes) != 1 ||
-		!slices.Contains(manifest.OAuth.Scopes["bot"], "im:read") || !slices.Equal(manifest.Settings.Events.Bot, []string{"app_mention", "message.im", "agent_session_stopped"}) {
+	privacy := manifest.Display.Description
+	if utf8.RuneCountInString(privacy) > 140 || !strings.Contains(privacy, "read and retain your DMs") ||
+		!strings.Contains(privacy, "shared DM memory") || !strings.Contains(privacy, "delete each separately") {
+		t.Fatal("missing or invalid Slack profile notice", privacy)
+	}
+	if manifest.Display.Name != strings.Repeat("机", 35) || manifest.Features.Agent.Description != strings.Repeat("人", 300) {
+		t.Fatal("profile notice displaced the name or role")
+	}
+	if !manifest.Settings.Socket || len(manifest.OAuth.Scopes) != 1 ||
+		!slices.Contains(manifest.OAuth.Scopes["bot"], "im:read") || !slices.Equal(manifest.Settings.Events.Bot, []string{"app_mention", "message.channels", "message.groups", "message.im", "agent_session_stopped"}) {
 		t.Fatal(string(raw))
 	}
 }

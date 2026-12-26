@@ -17,7 +17,7 @@ func lockInstallation(ctx context.Context, tx bun.Tx, id string, version int) (*
 	if err := lockRow(ctx, tx, &a, "id = ?", id); err != nil {
 		return nil, err
 	}
-	if !a.Enabled || !a.Verified || a.Version != version {
+	if !a.Enabled || !a.Verified || a.Version != version || !a.ValidAccess() {
 		return nil, ErrIMAccess
 	}
 	return &a, nil
@@ -36,9 +36,25 @@ func (s *IMStore) Receive(ctx context.Context, in *IMInbound) error {
 		in.Status = "received"
 		in.CreatedAt = time.Now().UTC()
 		in.UpdatedAt = in.CreatedAt
+		if in.Automatic() {
+			if in.EventType != "candidate" || in.BotID != "" || in.DM || in.UserID == "" {
+				return ErrIMAccess
+			}
+			if paused, err := imProactivePaused(ctx, tx, imPauseKey); err != nil || paused {
+				return err
+			}
+			if err := expireAutomatic(ctx, tx, in.AccountID, in.CreatedAt); err != nil {
+				return err
+			}
+			// Ordinary traffic must never fill the explicit request queue.
+			n, err := tx.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND event_type IN ('candidate','automatic') AND status IN ('received','queued')", in.AccountID).Count(ctx)
+			if err != nil || n >= 32 {
+				return err
+			}
+		}
 		if in.EventType == "message" {
 			for _, perUser := range []bool{true, false} {
-				q := tx.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND status IN ('received','queued')", in.AccountID)
+				q := tx.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND event_type='message' AND status IN ('received','queued')", in.AccountID)
 				limit := 256
 				if perUser {
 					q = q.Where("user_id=?", in.UserID)
@@ -67,13 +83,14 @@ func (s *IMStore) Receive(ctx context.Context, in *IMInbound) error {
 	})
 }
 
-// Queue returns a single ordered head per thread. Control events can pass a pause.
+// Queue returns one head per thread. Direct requests bypass unclaimed
+// automatic work, even when all decision slots are busy.
 func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error) {
 	var rows []IMInbound
 	err := s.db.NewSelect().Model(&rows).ColumnExpr("im_inbound.*, i.image_file_id").
 		Join("LEFT JOIN im_image_inputs AS i ON i.inbound_id=im_inbound.id").
 		Where("account_id=? AND status IN ('received','queued')", account).
-		OrderExpr("CASE WHEN event_type='message' THEN 1 ELSE 0 END, created_at, id").Scan(ctx)
+		OrderExpr("CASE WHEN event_type='message' THEN 1 WHEN event_type IN ('candidate','automatic') THEN 2 ELSE 0 END, created_at, id").Scan(ctx)
 	seen := map[string]bool{}
 	out := rows[:0]
 	for _, row := range rows {
@@ -81,7 +98,7 @@ func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error
 			row.ImageFileIDs = nil
 		}
 		key := row.ChannelID + "/" + row.ThreadTS
-		if row.EventType == "message" {
+		if row.EventType == "message" || row.Automatic() {
 			if seen[key] {
 				continue
 			}
@@ -92,6 +109,9 @@ func (s *IMStore) Queue(ctx context.Context, account string) ([]IMInbound, error
 	// Preserve the head of each individual thread, then give human heads priority.
 	slices.SortStableFunc(out, func(a, b IMInbound) int {
 		priority := func(i IMInbound) int {
+			if i.Automatic() {
+				return 3
+			}
 			if i.EventType != "message" {
 				return 0
 			}
@@ -111,7 +131,7 @@ func (s *IMStore) Reject(ctx context.Context, in IMInbound, reason string, notic
 		if _, err := lockInstallation(ctx, tx, in.AccountID, in.Version); err != nil {
 			return err
 		}
-		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("text=''").Set("files=NULL").Set("status='rejected'").Set("reason=?", reason).Set("updated_at=?", time.Now().UTC()).Where("id=? AND status IN ('queued','received')", in.ID).Exec(ctx)
+		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("text=''").Set("files=NULL").Set("status='rejected'").Set("action_value=''").Set("reason=?", reason).Set("updated_at=?", time.Now().UTC()).Where("id=? AND event_type=? AND status IN ('queued','received')", in.ID, in.EventType).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -162,35 +182,6 @@ func ensurePlace(ctx context.Context, tx bun.Tx, p *IMPlace) error {
 	return err
 }
 
-// ErrIMDisclosed retires a standalone retry after another post delivered the notice.
-var ErrIMDisclosed = errors.New("DM disclosure already posted")
-
-// Hold the installation lock. A queued standalone notice has priority over
-// scheduled roots. An uncertain send must be resolved before either can proceed.
-// A basic notice alone never covers sending an image to a provider.
-func dmDisclosed(ctx context.Context, tx bun.Tx, account, channel string, waitForNotice, image bool) (bool, error) {
-	var status string
-	q := tx.NewSelect().Model((*IMOutbound)(nil)).Column("status").
-		Where("account_id=? AND channel_id=? AND kind='disclosure'", account, channel).
-		Where("status IN ('posted','sending','unknown') OR (? AND NOT root AND status='pending')", waitForNotice)
-	if image {
-		q = q.Where("status<>'posted' OR EXISTS (?)", tx.NewSelect().TableExpr("im_image_disclosures AS d").ColumnExpr("1").
-			Join("JOIN im_image_bindings AS b ON b.provider_id=d.provider_id AND b.provider_updated_at=d.provider_updated_at").
-			Where("d.outbound_id=im_outbound.id AND b.account_id=im_outbound.account_id"))
-	}
-	err := q.OrderExpr("CASE WHEN status='posted' THEN 0 ELSE 1 END").Limit(1).Scan(ctx, &status)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if status != "posted" {
-		return false, ErrIMConflict
-	}
-	return true, nil
-}
-
 func createIMSession(ctx context.Context, tx bun.Tx, a *IMAccount, p *IMPlace, name string, hidden bool) (*Session, error) {
 	gen, err := session.NewGeneration()
 	if err != nil {
@@ -205,7 +196,7 @@ func createIMSession(ctx context.Context, tx bun.Tx, a *IMAccount, p *IMPlace, n
 }
 
 // Attach creates the place, session and thread binding in the same transaction.
-func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, disclosure string) (*IMConversation, error) {
+func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, imageNotice string) (*IMConversation, error) {
 	var conv IMConversation
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		a, err := lockInstallation(ctx, tx, in.AccountID, in.Version)
@@ -215,12 +206,25 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 		if in.ThreadTS == "" || p.AccountID != a.ID || p.ChannelID != in.ChannelID {
 			return ErrIMAccess
 		}
+		if in.EventType == "candidate" || in.Automatic() && (in.DM || p.DM) {
+			return ErrIMAccess
+		}
+		// Only an authorized human mention can displace pending automatic work.
+		if in.EventType == "message" && !in.DM && in.BotID == "" && in.Status == "received" {
+			if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).
+				Set("status='rejected'").Set("reason='superseded'").Set("text=''").Set("files=NULL").Set("updated_at=?", time.Now().UTC()).
+				Where("account_id=? AND channel_id=? AND thread_ts=?", a.ID, in.ChannelID, in.ThreadTS).
+				Where("? < ?", imTSOrder(bun.Ident("ts")), imTSOrder(in.TS)).
+				Where("event_type IN ('candidate','automatic') AND status IN ('received','queued')").Exec(ctx); err != nil {
+				return err
+			}
+		}
 		if err := enterRelay(ctx, tx, a, in); err != nil {
 			return err
 		}
-		notify := p.DM && in.Status == "received" && disclosure != ""
+		notify := p.DM && in.Status == "received" && imageNotice != "" && len(in.ImageFileIDs) > 0
 		if notify {
-			posted, err := dmDisclosed(ctx, tx, a.ID, p.ChannelID, true, len(in.ImageFileIDs) != 0)
+			posted, err := dmImageDisclosed(ctx, tx, a.ID, p.ChannelID, true)
 			if err != nil {
 				return err
 			}
@@ -243,7 +247,7 @@ func (s *IMStore) Attach(ctx context.Context, in *IMInbound, p *IMPlace, name, d
 			return err
 		}
 		if notify {
-			if err := insertPost(ctx, tx, &IMOutbound{AccountID: a.ID, SessionID: conv.SessionID, InboundID: in.ID, ChannelID: p.ChannelID, ThreadTS: in.ThreadTS, UserID: p.UserID, Kind: "disclosure", Text: disclosure}); err != nil {
+			if err := insertPost(ctx, tx, &IMOutbound{AccountID: a.ID, SessionID: conv.SessionID, InboundID: in.ID, ChannelID: p.ChannelID, ThreadTS: in.ThreadTS, UserID: p.UserID, Kind: "disclosure", Text: imageNotice}); err != nil {
 				return err
 			}
 		}
@@ -289,11 +293,12 @@ func (s *IMStore) HistoryExclusions(ctx context.Context, account, channel, root 
 
 // ThreadBusy keeps the public queue behind undecided calls and missing receipts.
 func (s *IMStore) ThreadBusy(ctx context.Context, account, channel, thread string) (bool, error) {
-	q := s.db.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND channel_id=? AND thread_ts=? AND status IN ('running','paused')", account, channel, thread)
+	q := s.db.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND channel_id=? AND thread_ts=? AND status IN ('running','paused')", account, channel, thread).
+		Where("NOT EXISTS (SELECT 1 FROM im_places l WHERE l.id=im_runs.place_id AND l.channel_id IS NULL)")
 	if busy, err := q.Exists(ctx); err != nil || busy {
 		return busy, err
 	}
-	return s.db.NewSelect().Model((*IMOutbound)(nil)).Where("account_id=? AND channel_id=? AND thread_ts=? AND status IN ('pending','sending','unknown','failed')", account, channel, thread).Exists(ctx)
+	return blockingPosts(s.db).Where("account_id=? AND channel_id=? AND thread_ts=?", account, channel, thread).Exists(ctx)
 }
 
 // StartLocal records a workbench turn with no Slack delivery obligation.
@@ -340,6 +345,16 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 		if err := a.checkReferences(ctx, tx); err != nil {
 			return err
 		}
+		if r.Source == "slack" && r.Proactive {
+			if r.Initiator == "" || r.AllowRelay || r.Generation != "" || r.Destination != "thread" {
+				return ErrIMAccess
+			}
+			if paused, err := imProactivePaused(ctx, tx, imPauseKey); err != nil {
+				return err
+			} else if paused {
+				return ErrIMAccess
+			}
+		}
 		if err := checkRelay(ctx, tx, a, r); err != nil {
 			return err
 		}
@@ -365,7 +380,25 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 		} else if busy {
 			return ErrIMConflict
 		}
-		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='running'").Set("run_id=?", r.ID).Where("id=? AND session_id=? AND status='queued' AND account_id=? AND channel_id=? AND thread_ts=?", r.InboundID, r.SessionID, a.ID, r.ChannelID, r.ThreadTS).Exec(ctx)
+		q := tx.NewUpdate().Model((*IMInbound)(nil))
+		if r.Source == "slack" && r.Proactive {
+			// A mention may have arrived during history lookup. Yield the slot,
+			// keeping this turn queued until the sender passes authorization.
+			pending, err := tx.NewSelect().Model((*IMInbound)(nil)).
+				Where("account_id=? AND channel_id=? AND thread_ts=?", a.ID, r.ChannelID, r.ThreadTS).
+				Where("event_type='message' AND bot_id='' AND NOT dm AND status IN ('received','queued')").Exists(ctx)
+			if err != nil {
+				return err
+			}
+			if pending {
+				return ErrIMConflict
+			}
+			q = q.Where("event_type='automatic' AND user_id=? AND bot_id='' AND NOT dm", r.Initiator).
+				Where("created_at>?", time.Now().UTC().Add(-automaticLifetime))
+		} else {
+			q = q.Where("event_type='message'")
+		}
+		res, err := q.Set("status='running'").Set("run_id=?", r.ID).Where("id=? AND session_id=? AND status='queued' AND account_id=? AND channel_id=? AND thread_ts=?", r.InboundID, r.SessionID, a.ID, r.ChannelID, r.ThreadTS).Exec(ctx)
 		if err != nil {
 			return err
 		}

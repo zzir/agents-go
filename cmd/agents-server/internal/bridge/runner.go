@@ -149,6 +149,8 @@ type RunOutcome struct {
 	CancelReason string
 	// Interrupted is a pause on an approval, already recorded when it is set.
 	Interrupted bool
+	// OmitChannelReply keeps a private review from producing a channel notice.
+	OmitChannelReply bool
 }
 
 // StartRun registers a new run for the session and launches it in the
@@ -691,7 +693,8 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 
 	finalText := res.FinalOutputString()
 	sendEvent(protocol.EventRunOutput, protocol.RunOutput{RunID: runID, FinalOutput: finalText})
-	return &RunOutcome{FinalText: finalText, RunID: runID, SessionID: sessionID}, nil
+	answer := built.im.channelAnswer(finalText, res.NewItems)
+	return &RunOutcome{FinalText: answer, RunID: runID, SessionID: sessionID, OmitChannelReply: answer == "" && finalText != ""}, nil
 }
 
 // StopRunAfterTurn asks the in-flight run to stop after its current turn; a

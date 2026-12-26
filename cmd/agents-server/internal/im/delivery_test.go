@@ -44,7 +44,7 @@ func testDeliveryService(t *testing.T, db *bun.DB) (*Service, *store.IMAccount) 
 		t.Fatal(err)
 	}
 	a := &store.IMAccount{OwnerID: agent.OwnerID, Name: "assistant", Enabled: true, AgentConfigID: agent.ID, BotToken: "bot", AppToken: "app", Members: store.StringList{"U1"}}
-	if err := s.db.SaveAccount(ctx, a, "********"); err != nil {
+	if err := testdb.CreateIMAccount(ctx, s.db, a, "********"); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T", "A", "B", "U"

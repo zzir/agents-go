@@ -17,6 +17,8 @@ import (
 // the refresh context needed to rebuild a REFRESHING source — invariant 11.
 type tokenPayload struct {
 	AccessToken  string    `json:"access_token"`
+	SlackTeamID  string    `json:"slack_team_id,omitempty"`
+	SlackUserID  string    `json:"slack_user_id,omitempty"`
 	TokenType    string    `json:"token_type,omitempty"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
 	Expiry       time.Time `json:"expiry"`
@@ -30,9 +32,16 @@ type tokenPayload struct {
 	Scopes       []string `json:"scopes,omitempty"`
 }
 
-// persistGrant writes the grant through the store — invariant 11. Failures are
-// logged, not returned; the write is detached from ctx's cancellation.
-func persistGrant(ctx context.Context, s *store.McpServerStore, configID string, ocfg *oauth2.Config, tok *oauth2.Token) {
+type grantTarget struct {
+	id             string
+	updatedAt      time.Time
+	verifySlack    func(context.Context, string) (string, string, error)
+	teamID, userID string
+}
+
+// persistGrant binds a verified grant to its current server configuration.
+// The write outlives the browser request, which may already have returned.
+func persistGrant(ctx context.Context, s *store.McpServerStore, target *grantTarget, ocfg *oauth2.Config, tok *oauth2.Token) error {
 	ctx = context.WithoutCancel(ctx)
 	log := logging.Ctx(ctx)
 	p := tokenPayload{
@@ -46,18 +55,27 @@ func persistGrant(ctx context.Context, s *store.McpServerStore, configID string,
 		ClientSecret: ocfg.ClientSecret,
 		Scopes:       ocfg.Scopes,
 	}
+	if target.verifySlack != nil {
+		team, user, err := target.verifySlack(ctx, tok.AccessToken)
+		if err != nil || target.teamID != "" && (team != target.teamID || user != target.userID) {
+			return errSlackIdentity
+		}
+		p.SlackTeamID, p.SlackUserID = team, user
+		target.teamID, target.userID = team, user
+	}
 	b, err := json.Marshal(p)
 	if err != nil {
-		log.Error("encoding MCP OAuth grant failed", "error", err, "mcp", configID)
-		return
+		return err
 	}
-	if err := s.SaveOAuthToken(ctx, configID, string(b)); err != nil {
-		log.Error("persisting MCP OAuth grant failed; connection works now but won't survive a restart", "error", err, "mcp", configID)
+	if err := s.SaveCurrentGrant(ctx, target.id, target.updatedAt, string(b)); err != nil {
+		log.Error("persisting MCP OAuth grant failed", "mcp", target.id)
+		return err
 	}
 	// The response's "scope" is what the server ACTUALLY granted.
 	if granted, _ := tok.Extra("scope").(string); granted != "" {
-		log.Info("mcp oauth grant persisted", "mcp", configID, "granted_scopes", granted)
+		log.Info("mcp oauth grant persisted", "mcp", target.id, "granted_scopes", granted)
 	}
+	return nil
 }
 
 // persistingTokenSource wraps a refreshing oauth2.TokenSource and re-persists
@@ -65,11 +83,11 @@ func persistGrant(ctx context.Context, s *store.McpServerStore, configID string,
 type persistingTokenSource struct {
 	// ctx is what a refresh persists under: oauth2.TokenSource takes no
 	// context, so it is captured here, detached from the caller's cancellation.
-	ctx      context.Context
-	inner    oauth2.TokenSource
-	cfg      *oauth2.Config
-	configID string
-	store    *store.McpServerStore
+	ctx    context.Context
+	inner  oauth2.TokenSource
+	cfg    *oauth2.Config
+	target grantTarget
+	store  *store.McpServerStore
 
 	mu   sync.Mutex
 	last *oauth2.Token // last persisted token; unchanged tokens are not re-written
@@ -77,40 +95,39 @@ type persistingTokenSource struct {
 
 // newPersistingSource wraps inner. last is the token already persisted (the
 // restored or just-persisted one), so serving it unchanged writes nothing.
-func newPersistingSource(ctx context.Context, inner oauth2.TokenSource, ocfg *oauth2.Config, configID string, s *store.McpServerStore, last *oauth2.Token) *persistingTokenSource {
+func newPersistingSource(ctx context.Context, inner oauth2.TokenSource, ocfg *oauth2.Config, target grantTarget, s *store.McpServerStore, last *oauth2.Token) *persistingTokenSource {
 	return &persistingTokenSource{
-		ctx:      context.WithoutCancel(ctx),
-		inner:    inner,
-		cfg:      ocfg,
-		configID: configID,
-		store:    s,
-		last:     last,
+		ctx:    context.WithoutCancel(ctx),
+		inner:  inner,
+		cfg:    ocfg,
+		target: target,
+		store:  s,
+		last:   last,
 	}
 }
 
 func (p *persistingTokenSource) Token() (*oauth2.Token, error) {
+	// Concurrent callers must wait for verification before using a rotated grant.
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	tok, err := p.inner.Token()
 	if err != nil || tok == nil {
 		return tok, err
 	}
-	p.mu.Lock()
 	changed := p.last == nil || tok.AccessToken != p.last.AccessToken ||
 		tok.RefreshToken != p.last.RefreshToken
 	if changed {
+		if err := persistGrant(p.ctx, p.store, &p.target, p.cfg, tok); err != nil {
+			return nil, err
+		}
 		p.last = tok
-	}
-	p.mu.Unlock()
-	// Persist outside the lock; concurrent callers of the same token see
-	// changed=false. (inner is a ReuseTokenSource, which serializes the refresh.)
-	if changed {
-		persistGrant(p.ctx, p.store, p.configID, p.cfg, tok)
 	}
 	return tok, nil
 }
 
 // restoredTokenSource rebuilds a token source from a persisted grant: refreshing
 // (invariant 11), static for a refresh-less valid token, nil for the interactive flow.
-func restoredTokenSource(ctx context.Context, configID, saved string, s *store.McpServerStore, hc *http.Client) oauth2.TokenSource {
+func restoredTokenSource(ctx context.Context, target grantTarget, saved string, s *store.McpServerStore, hc *http.Client) oauth2.TokenSource {
 	if saved == "" {
 		return nil
 	}
@@ -142,5 +159,6 @@ func restoredTokenSource(ctx context.Context, configID, saved string, s *store.M
 	// Mirror the SDK's refresh context: detached from the caller's
 	// cancellation, carrying the HTTP client oauth2 should use.
 	rctx := context.WithValue(context.WithoutCancel(ctx), oauth2.HTTPClient, hc)
-	return newPersistingSource(rctx, ocfg.TokenSource(rctx, tok), ocfg, configID, s, tok)
+	target.teamID, target.userID = p.SlackTeamID, p.SlackUserID
+	return newPersistingSource(rctx, ocfg.TokenSource(rctx, tok), ocfg, target, s, tok)
 }

@@ -15,7 +15,7 @@ type Event struct {
 	Text                             string
 	Files                            []string
 	ImageFileIDs                     []string `json:"-"`
-	DM                               bool
+	DM, Ordinary                     bool
 	ActionID, ActionValue, MessageTS string
 }
 
@@ -25,6 +25,9 @@ type HistoryQuery struct {
 	ChannelID, ThreadTS, After, Before string
 	Exclude                            map[string]bool
 	ExcludeFiles                       map[string]bool
+	// ContextFor restricts authors to human candidates and this installation.
+	// The caller still verifies current membership and delivery receipts.
+	ContextFor *Identity
 }
 
 // History contains the newest messages in chronological order.
@@ -44,18 +47,17 @@ type Message struct {
 type Post struct {
 	ChannelID, ThreadTS, Markdown, Ref string
 	StopToken, ApprovalToken           string
-	disclosure                         string
 	// Mentions contains approved Slack bot user IDs on the last reply only.
 	Mentions []string
-	// Only PostApprovalDM accepts a verified requester ID and optional workbench link.
-	Requester, WorkbenchURL string
+	// Review metadata is restricted to PostApprovalDM. Keep preview text out of notifications.
+	Requester, WorkbenchURL, ReviewChannel, ReviewPreview string
+	ScheduledReview                                       bool
 }
 
 // Root is the first fragment of a scheduled message. It must carry a delivery reference.
 type Root struct {
 	ChannelID, Markdown, Ref string
 	Mentions                 []string
-	Disclosure               string
 }
 
 // Status describes this agent's state. Slack applies the title and initiator on creation.

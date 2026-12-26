@@ -96,10 +96,22 @@ func TestPostApprovalDMRejectsInvalidTargets(t *testing.T) {
 		func(p *Post) { p.ChannelID = "D1,D2" }, func(p *Post) { p.ChannelID = "D" },
 		func(p *Post) { p.ThreadTS = "1.001" }, func(p *Post) { p.Ref = " " },
 		func(p *Post) { p.Mentions = []string{"U2"} }, func(p *Post) { p.StopToken = "stop" },
-		func(p *Post) { p.disclosure = "notice" }, func(p *Post) { p.Markdown = "" },
+		func(p *Post) { p.Markdown = "" },
 		func(p *Post) { p.Requester = "" }, func(p *Post) { p.Requester = "B1" },
 		func(p *Post) { p.Requester = "U1> <!here" }, func(p *Post) { p.Requester = "W1|fake" },
 		func(p *Post) { p.WorkbenchURL = "javascript:alert(1)" },
+		func(p *Post) { p.ReviewChannel = "D1" },
+		func(p *Post) { p.ReviewChannel = "C1> <!here" },
+		func(p *Post) { p.ScheduledReview = true },
+		func(p *Post) { p.ReviewPreview = "hidden"; p.ApprovalToken = "one" },
+		func(p *Post) { p.ReviewChannel = "C1"; p.ReviewPreview = "hidden" },
+		func(p *Post) {
+			p.ScheduledReview = true
+			p.Requester = ""
+			p.ReviewChannel = "C1"
+			p.ApprovalToken = "one"
+			p.ReviewPreview = "hidden"
+		},
 		func(p *Post) { p.WorkbenchURL = "https://user:pw@host" },
 		func(p *Post) { p.WorkbenchURL = "https://host/|fake><!here" },
 		func(p *Post) { p.WorkbenchURL = "https://host/#/session/abc> <@U2" },
@@ -150,6 +162,45 @@ func TestApprovalDMRootAction(t *testing.T) {
 	} {
 		if _, ok := action(bad); ok {
 			t.Error("accepted invalid root action", bad)
+		}
+	}
+}
+
+func TestApprovalDMNoticePrivacy(t *testing.T) {
+	const preview = "Create session/notes\n<@U2> <!channel> *sample*"
+	for _, scheduled := range []bool{false, true} {
+		c := webClient(t, func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Text   string
+				Blocks []struct {
+					Text struct {
+						Type, Text string
+						Emoji      *bool
+					}
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			if strings.Contains(body.Text, "session/") || strings.Contains(body.Text, "sample") {
+				t.Error("preview in notification fallback")
+			}
+			if scheduled {
+				if len(body.Blocks) != 3 || !strings.Contains(body.Blocks[0].Text.Text, "Scheduled request") || strings.Contains(body.Blocks[0].Text.Text, "<@") {
+					t.Error("scheduled card attributed to a user")
+				}
+			} else if len(body.Blocks) != 4 || body.Blocks[2].Text.Type != "plain_text" || body.Blocks[2].Text.Text != preview || body.Blocks[2].Text.Emoji == nil || *body.Blocks[2].Text.Emoji {
+				t.Error("preview must stay in a plain text block")
+			}
+			_, _ = fmt.Fprint(w, `{"ok":true,"channel":"D1","ts":"2.000001"}`)
+		})
+		p := Post{ScheduledReview: scheduled, ChannelID: "D1", Ref: "ref", Markdown: "Review", ApprovalToken: "one", WorkbenchURL: "https://workbench.test/#/im"}
+		if !scheduled {
+			p.Requester, p.ReviewChannel, p.ReviewPreview = "U1", "C1", preview
+		}
+		if _, err := c.PostApprovalDM(t.Context(), p); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

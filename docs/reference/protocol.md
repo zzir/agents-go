@@ -100,6 +100,10 @@ Hidden resources return `404`. Unauthorized changes to visible ones return
   workflows. Members can update their own published workflows. A name
   belonging to another author prompts for a new one.
 
+[IM definitions](#im-definitions) use the same visibility and edit rules.
+Creation is always private. Scope changes use a versioned `PATCH`.
+Only administrators can create private Slack connections.
+
 **Session content** belongs to the owner. Runs, tasks, approvals and
 triggers follow session access. Other users get `404`. Events reach only
 the owner's connections. Workflow and trigger starts require an owned session.
@@ -268,7 +272,8 @@ Pending approvals survive restarts. `GET /approvals` lists the caller's
 tool calls and workflow steps oldest first, including background tasks.
 Each includes `session_id` (the parent for tasks) and, when enabled, an expiry.
 There is no `all=true`. Unpublished Slack sessions stay hidden, but their approvals
-include `im_schedule_account_id`.
+include `im_schedule_account_id`. [IM memory proposals](#im-memory-proposals)
+use separate endpoints and never pause a run.
 
 **Single decisions.** Use the reviewed IDs from
 `GET /sessions/:id/approvals` or `run.tool_call`, even when extending trust.
@@ -404,10 +409,13 @@ Use streamable HTTP. A local stdio server needs an HTTP proxy such as
 | `retry_backoff_ms` | Initial exponential delay. `0` uses one second. |
 | `use_structured_content` | Use only the result's `structuredContent`. |
 | `protocol_version` | Pin a supported version such as `2025-11-25`. Empty selects the latest. |
-| `read_only_tools` | List each `original_name` allowed in planning. The server's hint alone grants no access. |
+| `enabled_tools` | Exact, case-sensitive `original_name` values available to agents. Omitting the field allows all tools, including later additions. An empty array disables all. Null is invalid. |
+| `read_only_tools` | Enabled tools trusted for planning and automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
+| `oauth_scopes` | Space-separated requested scopes for either client registration method. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
 
 Enabled servers connect at startup and reconnect after writes, including
-read-only list changes. Poll for `status` after a write.
+tool selection changes. Send the last seen `updated_at` on `PUT` to
+reject a stale edit with `409`. Poll for `status` after a write.
 
 | Status | Meaning |
 |---|---|
@@ -416,7 +424,7 @@ read-only list changes. Poll for `status` after a write.
 | `connecting` | Handshake in progress |
 | `needs_auth` | Connect to obtain an `authorize_url`. |
 | `authorizing` | Awaiting OAuth. Reconnecting replaces the attempt. Abandoned attempts expire after five minutes. |
-| `connected` | Tools available |
+| `connected` | Live connection. The server can return an [empty tool catalog](../howto/mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools). |
 
 `POST /mcp-servers/:id/connect` connects or returns an OAuth URL.
 Saved grants survive disabling and restarts
@@ -425,14 +433,29 @@ A rejected refresh token fails active calls and requires
 interactive authorization on reconnect. `DELETE /mcp-servers/:id/oauth-token`
 clears the grant. See [OAuth troubleshooting](../howto/mcp-oauth-troubleshooting.md).
 
-`GET /mcp-servers/:id/tools` returns `name`, `original_name`, `read_only_hint`
-and `blocked_in_im`. Disconnected servers return `409`, hidden ones `404`.
+`GET /mcp-servers/:id/tools` returns the complete catalog, including
+disabled tools. Each item has `name`, `original_name`, optional `description`,
+`enabled`, optional `read_only_hint`, `write_tool` and `blocked_in_im`.
+Disconnected servers return `409`, hidden ones `404`. Discovery and
+invocation recheck the saved configuration and connection. New pauses
+pin the server IDs and revisions for MCP calls in the interrupted response.
+Changing those bindings prevents replay and returns `409` on resume.
 
-IM preview and execution both block common Slack sending and access-changing
-methods, including gateway aliases. Slack-named tools or servers allow only
+[Personal Slack MCP](../howto/workbench-im-slack.md#connect-personal-slack-mcp)
+uses `https://mcp.slack.com/mcp` and the authorizing member's Slack
+permissions in ordinary workbench sessions. Servers on `mcp.slack.com`
+must stay private. The editor defaults to OAuth. The server rejects
+anonymous connections and requires the official HTTPS endpoint. An
+explicit static configuration requires an `Authorization` header.
+Clear the OAuth grant before transferring ownership.
+
+IM excludes private servers and the Slack MCP host, including in bot DMs,
+local turns in IM threads and scheduled posts. An IM tool requires a
+connected, enabled global server selected on both the executing agent
+and the IM account. The selector includes servers used exclusively by
+authorized task agents. IM blocks common Slack sending and access-changing methods,
+including gateway aliases. Slack-named tools or servers allow only
 recognized reads. Hints and planning settings cannot override exclusions.
-Use trusted global servers only. Even with `blocked_in_im: false`, the server
-must be enabled, connected and selected on both the agent and IM account.
 
 ### Settings — `/api/v1/settings`
 
@@ -621,7 +644,10 @@ Built-ins include `content_filter` (regex on input and tool input),
 `GET /memories/scopes` lists visible mounts and permissions, including
 `chat` mounts for Slack connections the caller owns. For `chat`, set
 `scope_id` to the place ID. Threads at that location share files, which
-survive deleting the last thread. Slack runs exclude personal `user` memory.
+survive deleting the last thread. IM runs can use only their own `session`
+files and `chat` files at the bound location on that connection. This
+excludes `global`, `agent` and `user` from prompts and memory tools, including
+local workbench turns in Slack sessions.
 
 Page through `GET /memories/files` by scope and read `GET /memories/:id`
 for one file. `GET /memories` includes bodies for global, visible agent and
@@ -847,7 +873,7 @@ the workflow does.
 
 | Type | Meaning |
 |---|---|
-| `run.started` | Prompt, attachment references and any task linkage |
+| `run.started` | Prompt, attachment references and any task linkage. Optional `proactive: true` mirrors the stored IM run. With `source: "slack"` it identifies an automatic channel reply. |
 | `run.agent_start` | Active agent and optional configuration ID |
 | `run.step`, `run.reasoning` | Text or reasoning `delta` for the run |
 | `run.message`, `run.reasoning_item` | Completed text replaces deltas. Deduplicate by `item_id`, falling back to text. |
@@ -867,7 +893,7 @@ the workflow does.
 | `session.workspace_bound` | First permanent workspace binding, announced once |
 | `session.status` | Current status from `GET /sessions`. Relist after reconnect because status events have no replay. |
 | `task.updated` | Merge by `task_id`. Sent on the run stream and to the owner's other connections. |
-| `im.changed` | Refresh the [Slack session or account](#im-connections-and-thread-delivery). |
+| `im.changed` | Refresh the [Slack session or account](#im-connections-and-thread-delivery) and [memory proposals](#im-memory-proposals). |
 | `trace.span` | Live span. `payload_omitted` marks payloads exceeding 256 KiB. Fetch the stored span for details. |
 
 With [`trace_include_sensitive_data`](configuration.md#runtime-settings)
@@ -957,11 +983,116 @@ lacks a sequence number to distinguish repeated deltas.
 
 ## IM connections and thread delivery
 
-Paths here are relative to `/api/v1/im`. Administrators create Slack
-`accounts`. Only the owner sees masked credentials and can replace an
-account with its current `version`. Other admins see redacted status and
-can disable it. `POST /manifest` and `GET /accounts/{id}/manifest` return
-credential-free manifests. See the [Slack guide](../howto/workbench-im-slack.md).
+Paths here are relative to `/api/v1/im`. A **definition** describes
+reusable behavior. A **connection** (`accounts` in REST) runs one Slack
+installation with its own grants and a reviewed copy of that behavior.
+See the [Slack guide](../howto/workbench-im-slack.md).
+
+### IM definitions
+
+Signed-in users can read their own and global definitions. Admins can
+inspect all definitions. The author can edit or delete a definition
+even after publication. Admins can delete any definition and edit global
+ones. Hidden rows return `404`. Disallowed edits on visible rows return `403`.
+
+| Request | Body and result |
+|---|---|
+| `GET /definitions` or `GET /definitions/{id}` | Array of visible definitions or one definition. No installation fields. |
+| `POST /definitions` | Send `name`, `description`, `response_mode` and `agent_config_id`. Returns `201` with a private definition owned by the caller at `version: 1`. A duplicate uses the same request with a new name. |
+| `PUT /definitions/{id}` | Replace the behavior fields with the current `version`. Returns the updated definition. |
+| `PATCH /definitions/{id}/scope` | Send `scope` and `version`. Only admins can publish (`global`). The author or an admin can withdraw (`private`). Returns the updated definition. |
+| `DELETE /definitions/{id}?version=N` | Removes the source and returns `204`. |
+
+Trimmed names use 1–35 Unicode code points. Definition and connection
+names are unique per owner in their respective lists. Comparisons use
+SQLite `NOCASE` or PostgreSQL `lower(name)`.
+The trimmed description uses up to 300 code points. `response_mode`
+defaults to `passive`. `active` requires a description. Select an agent
+with memory tools available. Private definitions can reference the
+author's private agents or global agents. Global definitions require a
+global agent. Edits and scope changes increment `version`. Stale writes
+return `409`. Publishing, editing, withdrawing or deleting a definition
+leaves existing connections unchanged.
+
+Definition creation and update timestamps use UTC. Schedule rules and
+execution history also return UTC instants on initial requests and
+replays. A one-time check preserves its separate IANA `time_zone` label.
+
+### Private Slack connections
+
+Only administrators can use `/accounts`. Only the connection owner can
+read its configuration, edit it or use its Slack credentials. Each
+Slack workspace and app pair identifies one installation.
+
+| Request | Body and result |
+|---|---|
+| `POST /accounts` | Only `name`, `definition_id` and the current `definition_version`. Use a global definition or your own private one. Returns `201` with a disabled connection at `version: 1`, no tokens or grants, an empty member list and concurrency 4. |
+| `GET /accounts` | The `accounts` list includes only `id`, `owned: false`, `enabled`, `version` and `status` for another admin's connection. |
+| `GET /accounts/{id}` | Owner view with installed behavior and masked tokens. Another owner gets `404`. |
+| `PUT /accounts/{id}` | Replace settings with the current `version`. Echo `definition_id`, `definition_name`, `definition_version`, `description`, `response_mode` and `agent_config_id` unchanged. Send `********` to keep a configured token or an empty string to remove it. |
+| `POST /accounts/{id}/apply-definition` | Only `version` and `definition_version`. Apply the latest accessible, newer revision of the same definition. Returns the updated connection. |
+| `POST /accounts/{id}/disable` | Any admin can stop the connection. Returns `204`. |
+
+Editing or deleting a connection requires its current version. Applying an
+update also checks the source version. A stale version returns `409`.
+A successful update increments the connection version and triggers
+verification when enabled. Applying a definition preserves the connection name,
+tokens and grants. Changing the agent ID requires a disabled connection,
+archives its conversations and chat memory and clears image verification.
+Changing only the mode preserves thread context. Pending one-time checks
+can be skipped on connection changes.
+
+The snapshot references a live agent by ID. Edits to that agent can affect
+later runs. Deleting the agent, removing memory tools or losing access
+to the agent invalidates affected references. Affected definitions become
+private with an empty `agent_config_id` and a new version. Affected
+connections lose their agent binding and are disabled. Removing admin
+access from the connection owner or disabling that user also disables
+their connections. Restoring eligibility never automatically enables them.
+
+`POST /manifest` and `GET /accounts/{id}/manifest` return credential-free
+manifests. A manifest requires a description. The preview accepts only
+`name`, `description` and the optional `file_replies` and `image_reading`
+flags. Unknown settings in a definition, manifest, account or schedule
+request return `400`.
+
+The manifest uses `features.agent_view.agent_description` for the supplied
+role and `display_information.description` for the notice about owner
+access, retention and separate deletion of DMs and shared memory.
+[Apply profile changes in Slack](../howto/workbench-im-slack.md#install-the-slack-app).
+
+### Audience and thread history
+
+`access` selects `listed` (default) or `members` (all internal full
+members). An empty member list admits nobody under `listed`. An empty
+`channels` list allows all joined internal channels. `response_mode`
+selects [when to reply](#automatic-channel-replies) independently of
+audience, MCP access, scheduled posts and peer grants.
+
+Both modes use the same [bot event subscriptions](../howto/workbench-im-slack.md#check-the-bots-event-subscriptions).
+The Slack bot and app-level tokens belong to one installation.
+[Personal Slack MCP](#mcp-servers--apiv1mcp-servers) is separate.
+
+**Model context.** Classification, replies and one-time checks filter
+Slack history before using it. Human authors must pass the installation's
+current member policy and internal membership checks. Omit unverified
+authors, other bots and messages from outside the workspace. Only reuse
+this bot's confirmed replies from the attached thread. Discard the
+names of files whose origin or uploader cannot be verified. Automatic
+channel inputs indicate unread attachments without sending file contents.
+A transient Slack failure while verifying a listed author makes the
+history unavailable. Direct requests mark a gap and retain the previous
+history cursor. Automatic candidates wait within their original lifetime.
+Scheduled follow-ups defer the check.
+
+Restricting a member list starts a fresh context for shared channels
+and for DMs that lose access. Restricting channels retires the removed
+channels. Removing peer access also resets shared channel context.
+The owner can read archived conversations. They cannot supply turns,
+summaries, chat memory or queued replies to a new session. Archiving
+cancels unsent and failed deliveries. In-flight messages remain eligible
+for receipt checks. An `archived: true` delivery cannot be retried and
+never blocks a new conversation at the same Slack timestamp.
 
 An `origin: "im"` session has a fixed account, location and binding.
 The owner reads thread history, injections and delivery states at
@@ -993,13 +1124,15 @@ concurrent decision invalidates the version.
 | `action` | Effect |
 |---|---|
 | `posted` | Confirm an unknown part with `posted_ts`. Opening posts and reviewer DMs require a matching Slack receipt, installation and delivery reference. |
-| `retry` | Resend through an enabled, verified account. Duplicates are possible. Unknown file shares cannot be retried. |
+| `retry` | Resend through an enabled, verified account. Duplicates are possible. Archived deliveries and unknown file shares cannot be retried. |
 | `abandon` | Cancel remaining parts |
 
 An unconfirmed post moves from `sending` to `unknown` on the first
 heartbeat after a minute. Missing delivery references require review.
-A scheduled DM can combine its opening fragment and privacy notice
-(`kind: "disclosure"`, `root: true`). Standalone notices omit `root`.
+Text DMs and scheduled posts carry no general privacy notice. A scheduled
+DM opens with `kind: "reply"` and `root: true`. Only reply fragments from
+that schedule run inherit the opening timestamp. A `disclosure` is an
+in-thread image notice.
 
 **Files.** Both features default off. Enable each on the account and
 manifest draft. Owner-only `can_upload` and `can_read_files` reflect
@@ -1013,30 +1146,170 @@ observed `files:write` and `files:read` permissions. Missing means unknown.
 - `image_reading` accepts private Slack images. Submit `verify_image_model: true`,
   the displayed `image_provider` name and `image_model`. The server checks
   the primary model with a generated image. `vision_verified` is read-only.
-  A new model or provider revision requires verification. DM images also
-  require a confirmed privacy notice covering that revision.
+  A new model or provider revision requires verification. Before reading
+  eligible DM images, the server requires a confirmed image notice for the
+  same connection, DM and provider revision.
 - One `image_status` covers the whole request. Values are `pending`, `sent`,
   `disabled`, `unsupported`, `unavailable`, `oversized`, `multiple` (too many
   attachments), `missing_scope`, `model_changed` and `failed`. A successful
   model response records `sent`. Approval resumes recheck access and file
   order. History omits temporary file IDs, private URLs and image bytes.
 
+### Automatic channel replies
+
+Permitted DMs and direct human `app_mention` events bypass the automatic
+decision. An overlapping `message` event cannot start a second run. Bots
+need a [peer grant](#im-approvals-and-peer-requests). Only human text in
+eligible internal channels can trigger automatic decisions.
+
+- `passive` (default) requires a confirmed bot reply to an authorized
+  human mention in the same thread. The reply must precede the follow-up
+  in Slack message time, even if callbacks arrive out of order.
+  Any allowed member can then follow up. While a mention reply is sending
+  or its receipt is unknown, a later callback can wait in the bounded
+  queue. Classification requires a confirmed, earlier Slack reply.
+  Scheduled, peer and automatic answers alone never open the thread.
+- `active` requires a nonempty public `description`. It also considers
+  ordinary messages in new or existing discussions. A reply to a top-level
+  message starts a thread below it.
+
+An authorized mention takes priority over automatic replies still waiting
+in that thread, including during history retrieval. A failed private
+access notice does not hold the shared thread. A one-second delay lets
+a newer message from the same speaker supersede an earlier candidate.
+Use Slack message time to compare callbacks. An ordinary message cannot
+override an already recognized stop.
+
+The primary model receives the bot name, description, participation flag,
+up to 3,000 characters of new text and up to eight earlier thread messages
+(600 characters each). A 90-second deadline covers lookups and classification.
+The first request allows 4,096 output tokens including reasoning. Only an
+explicit output-token limit triggers one retry, with fresh permission and
+history checks and an 8,192-token budget. ChatGPT login uses the provider's
+own output limits. Neither attempt uses tools, file contents, agent
+instructions, memory, session state or a fallback provider.
+
+Only a complete `reply` decision starts a restricted IM turn. `skip`,
+uncertain output, partial responses and failed decisions stay silent.
+Rejected candidates discard their bodies. A recognized
+`stop` or explicit member stop of a reply mutes automatic replies until
+a later completed mention or receipt cleanup after seven days.
+
+The service allows four concurrent decisions, 32 waiting automatic
+messages per installation and six automatic promotions per channel per
+minute, measured from promotion. Heartbeats and delivery updates do not
+extend that window. Pending automatic messages expire after five minutes
+even behind a blocked thread. These turns
+retain the human initiator with `source: "slack"` and `proactive: true`.
+They cannot relay. An interrupted
+automatic run leaves the channel silent during recovery. A background
+task returning to that run inherits the same rule. Only a successful
+nonempty answer may be posted to the channel. Native status is allowed.
+Automatic turns never post a fallback progress or stop message.
+[Private approvals](#im-approvals-and-peer-requests) are optional.
+
+The site-wide `im_pause_proactive` setting suspends automatic replies
+in both modes and skips scheduled starts. Direct mentions and DMs remain
+available. Resuming allows new automatic replies without replaying
+withheld work or changing which threads members have muted.
+
+### IM memory proposals
+
+Unmentioned channel turns in `active` mode with `source: "slack"` and
+`proactive: true` use this flow, including task results returning to
+the same turn. Scheduled work and its task results retain their existing
+approvals. The built-in `memory_write`, `memory_append`,
+`memory_edit`, `memory_move` and `memory_delete` tools propose changes to
+`session/` or `chat/` files. Both a staged change and a failed attempt
+return `applied: false` with the same instruction to finish the work.
+The workbench tool summary distinguishes the outcomes. The channel answer
+omits memory receipts and internal paths. A decision updates the review
+surfaces only. Other tools retain their approval rules.
+
+A proposal becomes available only after the run completes and every
+reply part has a confirmed Slack receipt. The owner's account overview
+reports `memory_pending` separately from paused runs in `awaiting`.
+Each owned account also reports its count and earliest `memory_expires_at`
+when applicable. Counts include all eligible proposals, even beyond the
+preview page. A proposal expires 24 hours after
+creation, including time spent waiting for delivery. A site-wide pause
+discards pending proposals. Changing or disabling a connection invalidates
+its proposals, including when applying an updated definition.
+
+Only the admin who owns the connection can use the proposal API.
+A designated Slack reviewer with `unified_approvals`, permission to ask
+and current channel membership can decide eligible proposals by DM.
+Thread approvers and bulk approvals have no authority over this queue.
+
+The DM shows the scope, path and complete proposed text for a new file
+or append. The path key is limited to 200 characters and the new text to
+1,800. Blank text, ambiguous controls, replacements, edits, moves and
+deletions require the owner. The notice for these omits the preview and
+buttons. A conflict leaves the file unchanged and the review pending.
+
+| Request | Result |
+|---|---|
+| `GET /memory-proposals` | `200` with up to 10 pending proposals across owned connections, oldest first. Each includes `id`, `account_id`, `session_id`, `run_id`, `tool_name`, `preview`, `created_at` and `expires_at`. Responses use `Cache-Control: no-store`. |
+| `POST /memory-proposals/{id}/decision` | Send only `{"approve":true}` to apply the reviewed change or `{"approve":false}` to discard it. Both return `204` and notify the owner via `im.changed`. |
+
+Approval rechecks the connection, permissions, session generation and
+reviewed file versions. The write and decision commit together. Neither
+decision resumes the model or sends another reply. The server updates
+the owner's list and edits any confirmed review card in place.
+
+- `400` indicates an invalid request or a violation of memory rules.
+- `403` means the caller lacks admin access.
+- `404` covers missing, expired, decided or inaccessible proposals.
+- `409` indicates a conflict such as a changed file. Refresh the list and
+  reject any outdated proposal still listed.
+
 ### IM approvals and peer requests
 
 Use the [reviewed run, pause and call IDs](#approvals--apiv1approvals)
-for each IM approval. IM enforces at least `on_change`, including local
+for each paused IM call. IM enforces at least `on_change`, including local
 turns. Grants apply once. Slack buttons use separate references. Review
-child tasks and one-time follow-ups in the workbench.
+child tasks and local turns in the workbench.
+
+Channel approval cards exclude built-in memory calls, including reads.
+In a mixed pause, only the other calls count toward the channel's card
+total. With private reviews disabled, the owner reviews memory calls in
+the workbench. The original participant's DM keeps its own approval flow.
 
 `dm_approver` names one reviewer independently of `members` and `approvers`.
 Empty disables notifications. Another member's DM can trigger an
 `approval_dm` for the same pause. `target_name` identifies the reviewer,
-`thread_ts` stays empty and `posted_ts` identifies the notice.
+`thread_ts` stays empty and `posted_ts` identifies the notice. The original
+approval card tells the requester that the reviewer can see their Slack
+identity and the operation type.
+
+`unified_approvals` defaults to false and requires a `dm_approver`. When
+enabled, approvals for channel requests, the reviewer's own requests,
+scheduled openings and follow-ups go to the reviewer privately. No approval
+is posted to the source channel. Channel reviews require current membership.
+Scheduled cards omit the brief and recipient. A private reviewer can decide
+`memory_view`, `memory_search`, `read_file`, `list_files` and eligible [memory proposals](#im-memory-proposals).
+Other tool notices direct the reviewer to the owner. No tool arguments,
+files or prior memory are forwarded.
+
+Both surfaces consume the same approval once. The server binds a click to
+the installation version, workspace, app, reviewer, DM, posted timestamp,
+session generation and exact interruption or proposal. A decision edits
+the existing card and clears the controls. Delivery records distinguish
+`status` from `approval_status`. An independent memory DM has `pause: 0`.
+A missing review DM receipt cannot delay thread messages, task results
+or one-time follow-ups. An actual tool pause still holds the thread.
+
+Deleting the session expires outstanding memory proposals. A verified
+card awaiting an edit keeps only routing identifiers and its final
+state until Slack confirms the edit or the connection is deleted. The
+edit queue stores no transcript, preview or button credential.
 
 A `peer` run keeps the human initiator, if any, and adds `sender_id`,
 `parent_id` and `generation`. Each receiver lists accepted senders in `peers`.
-`im_relay_limit` counts accepted requests across installations in a thread
-since the last human mention.
+Both connections must have the same owner and Slack workspace. Alias
+resolution, stops and `im_relay_limit` apply only to that owner's bots.
+The limit counts accepted requests in that thread since the last human
+mention.
 
 ### Scheduled messages
 
@@ -1052,7 +1325,7 @@ fresh UUID `request_id` and returns the execution. Reuse the ID on retry.
 Manual runs leave the cron baseline unchanged.
 
 A `schedule` run targets `root`. The first confirmed post exposes the
-thread session. Until then, approvals are available only in the workbench.
+thread session. A reviewer DM never publishes the session.
 Scheduled relays require `allow_relay`, the sender in the receiver's
 `peers` and `allow_scheduled_peers` on the receiver.
 

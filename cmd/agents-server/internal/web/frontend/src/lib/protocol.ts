@@ -2,6 +2,8 @@
 // Every ws.on/ws.send and RunError.code branch references these, never a string
 // literal, so a typo fails to compile — invariant 15. Keep in sync with the Go side.
 
+import type { AttachmentMeta } from './attachments';
+
 export const EV = {
   // client → server
   auth: 'auth',
@@ -128,6 +130,28 @@ export function parseTaskNotification(content: string | undefined | null): null 
   }
   const first = items[0];
   return { text, label: first ? first.label : null, taskId: first ? first.taskId : null, items };
+}
+
+export interface RunStartedEvent {
+  run_id: string;
+  session_id?: string;
+  input?: string;
+  attachments?: AttachmentMeta[];
+  origin?: string;
+  input_id?: string;
+  source?: string;
+  proactive?: boolean;
+  destination?: string;
+  channel_id?: string;
+  initiator?: string;
+  parent_session_id?: string;
+  parent_run_id?: string;
+  task_id?: string;
+  kind?: string;
+  tool_call_id?: string;
+  label?: string;
+  attempt?: number;
+  max_attempts?: number;
 }
 
 // The queues POST /runs/:id/inject takes (mirror of protocol.InjectQueue*).

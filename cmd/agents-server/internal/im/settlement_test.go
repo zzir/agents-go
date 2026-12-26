@@ -225,3 +225,81 @@ func TestIMSettlementCannotRestoreClaimedPause(t *testing.T) {
 		})
 	}
 }
+
+func TestIMDirectReplyDiagnostics(t *testing.T) {
+	ctx := t.Context()
+	shutdown, cancel := context.WithCancel(ctx)
+	cancel()
+	run := &store.IMRun{ID: store.NewID(), Source: "slack", Destination: "thread"}
+	for _, tc := range []struct {
+		ctx    context.Context
+		out    bridge.RunOutcome
+		status string
+		kind   string
+		text   string
+	}{
+		{ctx, bridge.RunOutcome{ErrMessage: "internal provider error"}, "failed", "error", "I couldn’t finish. Check what changed before trying again."},
+		{shutdown, bridge.RunOutcome{Cancelled: true}, "interrupted", "error", "I was interrupted. Check what changed before trying again."},
+		{ctx, bridge.RunOutcome{FinalText: " "}, "completed", "reply", "I finished without a text reply."},
+	} {
+		s := &Service{ctx: tc.ctx}
+		tc.out.RunID = run.ID
+		work := s.planOutcome(ctx, run, &tc.out)
+		if work.run.ID != run.ID || work.status != tc.status || len(work.posts) != 1 {
+			t.Fatalf("lost the run or its delivery for %s", tc.status)
+		}
+		if post := work.posts[0]; post.Kind != tc.kind || post.Text != tc.text {
+			t.Errorf("%s Slack reply = %s %q", tc.status, post.Kind, post.Text)
+		}
+	}
+}
+
+func TestIMAutomaticWakeDelivery(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, a := testDeliveryService(t, db)
+	parent := store.IMRun{
+		ID: store.NewID(), SessionID: store.NewID(), SessionGen: store.NewID(),
+		AccountID: a.ID, AgentConfigID: a.AgentConfigID, PlaceID: store.NewID(), Version: a.Version,
+		Source: "slack", Proactive: true, Destination: "thread", ChannelID: "C", ThreadTS: "1.000",
+		Initiator: "U1", Status: "completed",
+	}
+	if _, err := db.NewInsert().Model(&parent).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wake := parent
+	wake.ID, wake.ParentID, wake.Source, wake.Status = store.NewID(), parent.ID, "wake", "running"
+	for _, out := range []bridge.RunOutcome{
+		{}, {ErrMessage: "provider failed"}, {Interrupted: true}, {Cancelled: true},
+	} {
+		out.RunID, out.SessionID = wake.ID, wake.SessionID
+		work := s.planOutcome(ctx, &wake, &out)
+		if len(work.posts) != 0 {
+			t.Errorf("automatic wake exposed %s diagnostics to the channel", work.status)
+		}
+	}
+	restart := func(want int) {
+		t.Helper()
+		work, err := s.recoveryOutcome(ctx, &wake)
+		if err != nil || work.status != "interrupted" || len(work.posts) != want {
+			t.Fatalf("recovered %s with %d posts, want %d: %v", work.status, len(work.posts), want, err)
+		}
+		if want == 1 && work.posts[0].Text != interruptedReply {
+			t.Errorf("unexpected recovery message %q", work.posts[0].Text)
+		}
+	}
+	restart(0)
+	success := s.planOutcome(ctx, &wake, &bridge.RunOutcome{RunID: wake.ID, SessionID: wake.SessionID, FinalText: "42"})
+	if len(success.posts) != 1 || success.posts[0].Kind != "reply" || success.posts[0].Text != "42" {
+		t.Fatal("a completed answer should reach the original thread")
+	}
+	wake.ParentID = store.NewID()
+	restart(0)
+	wake.Proactive = false
+	restart(1)
+	wake.Proactive, wake.ParentID = true, parent.ID
+	if _, err := db.NewUpdate().Model(&parent).Set("source='schedule'").WherePK().Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restart(1)
+}

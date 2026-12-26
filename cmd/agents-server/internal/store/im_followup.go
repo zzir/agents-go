@@ -295,7 +295,7 @@ func (s *IMStore) ClaimFollowup(ctx context.Context, t *IMScheduleRun, r *IMRun)
 		for _, q := range []*bun.SelectQuery{
 			tx.NewSelect().Model((*IMInbound)(nil)).Where("account_id=? AND channel_id=? AND thread_ts=? AND status IN ('received','queued')", a.ID, tick.ChannelID, tick.ThreadTS),
 			tx.NewSelect().Model((*IMRun)(nil)).Where("session_id=? AND status IN ('running','paused')", tick.SessionID),
-			tx.NewSelect().Model((*IMOutbound)(nil)).Where("session_id=? AND status IN ('pending','sending','unknown','failed')", tick.SessionID),
+			blockingPosts(tx).Where("session_id=?", tick.SessionID),
 		} {
 			if busy, err := q.Exists(ctx); err != nil {
 				return err

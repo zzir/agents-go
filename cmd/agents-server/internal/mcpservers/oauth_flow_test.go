@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -135,7 +137,7 @@ func newFakeAS(t *testing.T) *fakeAS {
 // advertising PRM for the discovery chain. acceptToken decides which tokens
 // the resource server honors (nil: exactly the AS's issued token); one that
 // never accepts models an audience/scope mismatch, 401 after a successful authorize.
-func newProtectedMCP(t *testing.T, as *fakeAS, wrap func(http.Handler) http.Handler, acceptToken func(string) bool) *httptest.Server {
+func newProtectedMCP(t *testing.T, as *fakeAS, wrap func(http.Handler) http.Handler, acceptToken func(string) bool, scopes ...string) *httptest.Server {
 	t.Helper()
 	if acceptToken == nil {
 		acceptToken = func(tok string) bool { return tok == as.accessToken }
@@ -155,6 +157,7 @@ func newProtectedMCP(t *testing.T, as *fakeAS, wrap func(http.Handler) http.Hand
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:             rs.URL + "/mcp",
 		AuthorizationServers: []string{as.srv.URL},
+		ScopesSupported:      scopes,
 	}))
 	verifier := func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		if !acceptToken(token) {
@@ -341,5 +344,49 @@ func TestConnectWithOAuthSilentReconnectAfterRestart(t *testing.T) {
 	}
 	if !res.Connected || !mgr2.IsConnected(cfg2.ID) {
 		t.Fatalf("silent reconnect must come up on the saved grant, got %+v", res)
+	}
+}
+
+func TestOAuthPreregisteredScopes(t *testing.T) {
+	checkAuthorizationScopes(t, "client", "search:read.im im:history im:history", "im:history search:read.im")
+}
+
+func TestOAuthDynamicScopes(t *testing.T) {
+	checkAuthorizationScopes(t, "", "read", "read")
+	checkAuthorizationScopes(t, "", "", "read write")
+}
+
+// Dynamic registration and browser authorization are separate scope requests.
+func checkAuthorizationScopes(t *testing.T, clientID, scopes, want string) {
+	t.Helper()
+	as := newFakeAS(t)
+	rs := newProtectedMCP(t, as, nil, nil, "read", "write")
+	rows := store.NewMcpServerStore(testdb.New(t))
+	hc := store.HTTPMcpConfig{Endpoint: rs.URL + "/mcp", AuthMode: "oauth", OAuthClientID: clientID, OAuthScopes: scopes}
+	raw, _ := json.Marshal(hc)
+	cfg := &store.McpServerConfig{Name: "pre", Enabled: true, OwnerID: store.LocalUserID, Config: raw}
+	if err := rows.Create(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(t.Context())
+	t.Cleanup(mgr.CloseAll)
+	c := NewOAuthCoordinator(rows)
+	res, err := c.ConnectWithOAuth(t.Context(), mgr, cfg, &hc, "http://127.0.0.1:1/callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.supersedeInflight(cfg.ID) })
+	u, err := url.Parse(res.AuthorizeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The SDK unions granted and requested scopes in unspecified order.
+	got := strings.Fields(u.Query().Get("scope"))
+	slices.Sort(got)
+	if !slices.Equal(got, strings.Fields(want)) {
+		t.Fatalf("authorization requested scopes %v, want %q", got, want)
+	}
+	if got := u.Query().Get("client_id"); got == "" || clientID != "" && got != clientID {
+		t.Fatal("missing or incorrect OAuth client ID")
 	}
 }

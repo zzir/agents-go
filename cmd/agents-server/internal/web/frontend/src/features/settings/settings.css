@@ -1,7 +1,3 @@
-.im-settings-form {
-  max-width: 768px;
-}
-
 .settings-card-note {
   font-size: var(--base-text-size-xs);
   color: var(--fgColor-muted);

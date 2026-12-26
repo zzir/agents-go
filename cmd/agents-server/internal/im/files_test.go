@@ -56,7 +56,7 @@ func testIMFileReply(t *testing.T, mode string) {
 		text = strings.Repeat("0", maxReplyBytes+1)
 	case "peer", "disabled-peer":
 		peer := &store.IMAccount{OwnerID: a.OwnerID, Name: "colleague", Enabled: true, AgentConfigID: a.AgentConfigID, BotToken: "peer", AppToken: "other", Members: store.StringList{"U1"}}
-		if err := s.db.SaveAccount(ctx, peer, "mask"); err != nil {
+		if err := testdb.CreateIMAccount(ctx, s.db, peer, "mask"); err != nil {
 			t.Fatal(err)
 		}
 		peer.TeamID, peer.AppID, peer.BotID, peer.BotUserID = "T", "A2", "B2", "U2"

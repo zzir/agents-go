@@ -643,10 +643,10 @@ session when available.
 ### 5.123 Personal memory stays out of Slack
 
 Personal `user` memory follows its owner across ordinary sessions. Slack
-uses `chat` memory shared across threads at the same location. Agent or
-global memory could expose private notes to others. Personal writes by a
-model require an explicit agent setting and approval, which can pause
-unattended work.
+uses session files and `chat` memory shared across threads in the same
+location on one connection. Agent or global memory could expose private
+notes to other connections. Personal writes by a model require an explicit
+agent setting and approval, which can pause unattended work.
 
 [Rules 64 and 112](workbench-invariants.md#memory-and-context) · [Rule 115](workbench-invariants.md#slack-and-im)
 
@@ -1369,8 +1369,7 @@ revealed text.
 One administrator owns each Slack installation and its sessions. Local turns
 keep Slack restrictions. A shared inbox would expose private messages to
 unrelated staff. Personal accounts could bring private tools and grants into
-public conversations. The owner can read DMs, so the first DM requires a
-confirmed disclosure.
+public conversations. Members need to know [who can read their DMs](#5154-explain-dm-privacy-before-members-use-the-app).
 
 [Rules 114 and 115](workbench-invariants.md#slack-and-im) · [IM connections](../reference/protocol.md#im-connections-and-thread-delivery)
 
@@ -1389,8 +1388,8 @@ review.
 A verified final fragment identifies the recipient and thread generation.
 Checking the latest speaker could grant someone else's access. Relays use
 the original member's permissions. Scheduled requests need explicit permission
-on both sides. A shared hop limit bounds fan-out. Early events wait for the
-sender's receipt and can expire before delivery.
+on both sides. A hop limit shared by one owner's bots bounds fan-out.
+Early events wait for the sender's receipt and can expire before delivery.
 
 [Rule 118](workbench-invariants.md#slack-and-im) · [Peer requests](../reference/protocol.md#im-approvals-and-peer-requests)
 
@@ -1436,12 +1435,170 @@ changing the connection revision requires the owner to schedule a new check.
 ### 5.132 Verify each direction of a Slack file transfer
 
 Slack image requests recheck the complete ordered set and model access on
-each resume. DMs require a disclosure covering the provider revision.
+each resume. DM images require a notice covering the provider revision.
 Omitting an image could change the question. Retrying an uncertain file
 share as text could duplicate the answer, so later replies wait for
 verification or review.
 
 [Rules 114 and 117](workbench-invariants.md#slack-and-im) · [Slack file delivery](../reference/protocol.md#im-connections-and-thread-delivery)
+
+### 5.133 Keep MCP tool selection separate from trust
+
+An explicit selection by original name follows the server across reconnects
+and keeps later additions off. Missing selections retain legacy behavior.
+Hiding disabled tools from the settings catalog would prevent re-enabling
+them. Recheck each call against the connection and saved revision, accepting
+an extra lookup to invalidate stale handles. Tool edits keep OAuth intact.
+
+[Rule 89](workbench-invariants.md) · [MCP servers](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
+
+### 5.151 Separate Slack participation from personal tools
+
+Slack MCP uses the member's private OAuth grant in ordinary workbench
+sessions. IM uses the bot's credentials. Binding even one bot DM to a
+personal grant would tie the whole installation to the member's account
+and couple private searches to a shared audience. The cost of separation
+is that personal searches and summaries stay in the workbench.
+
+The default search scopes cover all four conversation types because
+DM-only scopes can leave the server with an empty catalog. The editor
+explains that reach and starts new servers with all tools off.
+
+A passive bot needs a human invitation and a confirmed reply. A scheduled
+or automatic post proves delivery alone. An active bot may join a new
+discussion. Requiring a mention for each follow-up breaks conversations.
+Running a tool-capable agent for every message risks unintended actions.
+Classify limited text first, persist a positive decision and check access
+again at launch. An authorized mention can supersede pending automatic work.
+
+This costs at least one primary-model request per classified candidate and can
+miss useful replies. Bound the backlog and concurrency. Skip failed
+decisions and keep direct requests available during a site-wide pause.
+
+[Rules 133 and 135](workbench-invariants.md#slack-and-im) · [Automatic replies](../reference/protocol.md#automatic-channel-replies)
+
+### 5.152 Apply Slack access policy to context and automatic replies
+
+Checking only the latest speaker allows an earlier excluded message or
+file name to reach the model through Slack history. Apply the member policy
+when assembling context, including for one-time checks. Keep only confirmed
+bot replies in the current thread. A filtered transcript cannot reliably
+remove quotations from summaries or chat memory. Archive affected sessions
+when grants narrow, accepting lost continuity and extra membership lookups.
+
+Order invitations and message bursts by Slack timestamps. Arrival order
+can turn an old callback into a new follow-up. Separate private access
+notices from public delivery ordering. Limit automatic work by actual
+promotion time so waiting heartbeats do not consume future capacity.
+
+Reasoning models can exhaust the output budget before producing a short
+decision. Allow one bounded retry after a token limit, with fresh access
+checks. This can add cost and latency. Guessing a positive decision on
+truncation would start a tool-capable run without confirmed intent.
+Carry the automatic reply policy through task recovery to keep diagnostics
+and approvals in the workbench.
+
+[Rules 135 and 136](workbench-invariants.md#slack-and-im) · [Automatic channel replies](../reference/protocol.md#automatic-channel-replies)
+
+### 5.153 Share IM definitions and pin each connection to a reviewed version
+
+Use the [configuration visibility rules](#529-configuration-rows-are-private-or-global)
+for IM definitions. A definition shares the bot's name, description,
+response mode and agent reference. Sharing a whole connection would give
+other users access to Slack identities, grants and conversations. Keep the
+[installation owner](#5125-one-administrator-owns-each-slack-installation)
+responsible for credentials and access. A new connection starts disabled
+with no members or grants. Resolve peer names and relay limits within
+that owner's Slack workspace.
+
+Following the latest definition automatically would let a change to active
+mode send channel messages to a model without the operator's review. Pin
+a copy and check both versions when the owner applies changes. Unpublishing
+a definition cannot stop installed copies. Administrators can disable a
+connection directly. The cost is a separate review per installation.
+
+The copy keeps a live reference to the chosen agent. Duplicating agent
+configuration would complicate revocation. Losing access disables affected
+connections. Replacing the agent requires disabling the connection and
+retiring old context, at the cost of thread continuity. Limit IM memory
+to the current session and the connection's chat at that location.
+
+[Rules 114, 115 and 137](workbench-invariants.md#slack-and-im) · [IM definitions](../reference/protocol.md#im-definitions)
+
+### 5.154 Explain DM privacy before members use the app
+
+Show owner access, retention and separate deletion of DMs and shared
+memory during connection setup and in the Slack app profile. A first
+reply or footer reaches the member after they have written to the bot.
+A separate message also adds a delivery that can block the first answer.
+Owners must update existing profiles in Slack and tell members how to
+reach them. The workbench cannot verify that a member read the profile.
+
+An image can reach a model provider with its own retention policy.
+Require a confirmed image notice before reading eligible DM images.
+Explain what a designated reviewer can see on the affected approval card.
+
+[Rule 114](workbench-invariants.md#slack-and-im) · [Slack setup](../howto/workbench-im-slack.md#install-the-slack-app)
+
+### 5.155 Review memory separately from active channel replies
+
+An active bot can decide to keep a meeting note while preparing its
+answer. Pausing the turn for that note blocks the thread and gives the
+member no indication of the wait. Automatically accepting the note would
+let a channel message change future context without the owner's consent.
+
+Stage a versioned change and let the model finish its answer.
+After Slack confirms the complete answer, the connection owner can
+review it in the workbench. Apply a single decision with the file write
+in one transaction. Neither decision resumes the model. Keep other tool
+approvals on the existing path.
+
+This costs temporary storage for a preview. A later turn may see the
+previous file contents and a competing edit can invalidate the proposal.
+Limit review to 24 hours and discard proposals when access changes.
+
+[Rule 138](workbench-invariants.md#slack-and-im) · [IM memory proposals](../reference/protocol.md#im-memory-proposals)
+
+### 5.156 Delegate selected reviews to a private Slack card
+
+Opt in per connection. A DM-only reviewer never inherits access to
+channel notes through an upgrade. Channel membership is checked on
+delivery and decision. Only an allowed member can see proposed additions
+to channel or thread memory. A limited preview keeps previous file
+contents private. The cost is an extra workbench visit for destructive,
+long or ambiguous changes and operations with private arguments.
+
+A second decision queue could disagree with the workbench. Use the same
+claim for both surfaces and change the confirmed DM in place. A delivery
+failure leaves workbench review available. Falling back to a channel card
+could disclose the request. An independent memory proposal never blocks
+an answer, even when Slack cannot deliver the review.
+
+Keep confirmed card destinations in a separate edit queue. Deleting
+the transcript first would strand active-looking buttons. The queue
+retains minimal Slack identifiers until an edit succeeds or the owner
+deletes the connection. It cannot authorize a decision.
+
+[Rules 119, 138 and 139](workbench-invariants.md#slack-and-im) · [Private approvals](../reference/protocol.md#im-approvals-and-peer-requests)
+
+### 5.157 Keep memory review status out of channel replies
+
+A pending notice in a channel becomes stale when someone decides the
+proposal privately. Editing the answer later would expose that decision
+to everyone and make delivery depend on another Slack request.
+
+Give the model the same instruction after either staging outcome. Keep
+the outcome in the owner's tool summary. Request a separate work block.
+Some models return prose anyway. Remove recognizable memory receipts
+by sentence or aside before preparing channel posts or files. Dropping a
+whole line could discard an unpunctuated answer and block its review.
+Leave the original workbench transcript intact. Keep memory calls out
+of in-channel approval counts, including when another tool pauses.
+
+Members cannot infer whether a note was saved from the channel reply.
+Without a private reviewer, the owner must check the workbench.
+
+[Rule 138](workbench-invariants.md#slack-and-im) · [IM memory proposals](../reference/protocol.md#im-memory-proposals)
 
 ## Retired decisions
 
@@ -1483,3 +1640,8 @@ Retired with the [Messages adapter](../howto/models.md#migrating-from-anthropic-
 
 Retired. See [spec §2.7i](../reference/spec.md#27i-progressive-tool-disclosure) for
 saved-state compatibility.
+
+### 5.134 Bind private Slack reads to a single DM
+
+Retired. [§5.151](#5151-separate-slack-participation-from-personal-tools)
+keeps personal Slack access in workbench sessions.

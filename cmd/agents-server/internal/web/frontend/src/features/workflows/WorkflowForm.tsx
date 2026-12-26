@@ -267,7 +267,7 @@ export function WorkflowForm({ editing = false, initial, onSave, onCancel, onDel
   const graph = branches(form.steps) && <EdgeGraph steps={form.steps} compact={compact} />;
   if (readOnly) {
     return (
-      <HubEditor parent="Definitions" title={form.name} dirty={false} onSave={save} onCancel={onCancel}>
+      <HubEditor parent="Workflow" title={form.name} dirty={false} onSave={save} onCancel={onCancel}>
         <WorkflowDetails form={form} agents={agents} />
         {graph}
       </HubEditor>
@@ -279,7 +279,7 @@ export function WorkflowForm({ editing = false, initial, onSave, onCancel, onDel
     form.steps.every(step => step.agent_config_id && step.prompt.trim());
 
   return (
-    <HubEditor parent="Definitions" title={editing ? 'Edit workflow' : 'New workflow'}
+    <HubEditor parent="Workflow" title={editing ? 'Edit workflow' : 'New workflow'}
       dirty={dirty} onSave={save} onCancel={onCancel} onDelete={onDelete} saving={saving}
       saveLabel={editing ? 'Save changes' : 'Create workflow'} saveDisabled={!complete || (editing && !dirty)}>
       <Stack as="section" className="hub-editor-section" gap="normal">

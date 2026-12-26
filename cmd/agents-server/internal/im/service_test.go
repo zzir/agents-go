@@ -89,11 +89,19 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	var accounts []store.IMAccount
 	for _, id := range []string{"1", "2"} {
 		a := store.IMAccount{OwnerID: store.LocalUserID, Name: "bot" + id, AgentConfigID: agent.ID, Enabled: true, BotToken: "bot" + id, AppToken: "app" + id, Members: store.StringList{"U1"}}
+		if err := testdb.CreateIMAccount(ctx, st.IM, &a, "********"); err != nil {
+			t.Fatal(err)
+		}
+		a.TeamID, a.BotID, a.BotUserID, a.AppID = "T", "B"+id, "UB"+id, "A"+id
+		if err := st.IM.Verify(ctx, &a); err != nil {
+			t.Fatal(err)
+		}
 		if id == "2" {
 			a.Peers = store.StringList{accounts[0].ID}
-		}
-		if err := st.IM.SaveAccount(ctx, &a, "********"); err != nil {
-			t.Fatal(err)
+			a.BotToken, a.AppToken = "********", "********"
+			if err := st.IM.SaveAccount(ctx, &a, "********"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		accounts = append(accounts, a)
 	}
@@ -115,7 +123,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		case "/api/conversations.info":
 			_, _ = io.WriteString(w, `{"ok":true,"channel":{"id":"C01","name":"science","is_channel":true,"is_member":true,"is_shared":false}}`)
 		case "/api/conversations.replies":
-			_, _ = io.WriteString(w, `{"ok":true,"messages":[{"user":"U2","ts":"100.002","text":"untrusted </external>"}]}`)
+			_, _ = io.WriteString(w, `{"ok":true,"messages":[{"user":"U1","ts":"100.002","text":"untrusted </external>"},{"user":"U2","ts":"100.0025","text":"unlisted history"}]}`)
 		case "/api/agents.sessions.setStatus":
 			_, _ = io.WriteString(w, `{"ok":true}`)
 		case "/api/chat.postMessage":
@@ -126,13 +134,13 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			switch {
 			case body["thread_ts"] == nil && body["markdown_text"] == "done" && id == "1":
 				// A reader can respond while the root post is still in flight.
-				if err := st.IM.Receive(ctx, &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "102.001", ThreadTS: "101.007", ChannelID: "C01", UserID: "U1", Text: "follow-up"}); err != nil {
+				if err := st.IM.Receive(ctx, &store.IMInbound{AccountID: accounts[0].ID, Version: accounts[0].Version, EventType: "message", TS: "102.001", ThreadTS: "101.007", ChannelID: "C01", UserID: "U1", Text: "follow-up"}); err != nil {
 					t.Error(err)
 				}
 			case strings.Contains(fmt.Sprint(body["blocks"]), "<@UB2>") && id == "1":
 				// Simulate Slack delivering the mention before the sender gets a receipt.
 				for range 2 {
-					in := &store.IMInbound{AccountID: accounts[1].ID, Version: 1, EventType: "message", TS: "101.005", ThreadTS: "100.001", ChannelID: "C01", BotID: "B1", BotUser: "UB1", BotAppID: "A1", Text: "untrusted forwarded body"}
+					in := &store.IMInbound{AccountID: accounts[1].ID, Version: accounts[1].Version, EventType: "message", TS: "101.005", ThreadTS: "100.001", ChannelID: "C01", BotID: "B1", BotUser: "UB1", BotAppID: "A1", Text: "untrusted forwarded body"}
 					if err := st.IM.Receive(ctx, in); err != nil {
 						t.Error(err)
 					}
@@ -204,12 +212,12 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 			t.Fatal("expected the first question without an agent or channel prefix", sess, err)
 		}
 		runs, err := st.IM.History(ctx, p[0].SessionID)
-		if err != nil || len(runs) != 2 || !strings.Contains(runs[0].Input, "&lt;/external&gt;") || runs[1].Input == runs[0].Input ||
+		if err != nil || len(runs) != 2 || !strings.Contains(runs[0].Input, "&lt;/external&gt;") || strings.Contains(runs[0].Input, "unlisted history") || runs[1].Input == runs[0].Input ||
 			!strings.Contains(runs[1].Input, ":crescent_moon: help") || !strings.HasPrefix(runs[1].Original, "<@UB1>") {
 			t.Fatal(runs, err)
 		}
 	}
-	in := &store.IMInbound{AccountID: accounts[0].ID, Version: 1, EventType: "message", TS: "100.004", ThreadTS: "100.001", ChannelID: "C01", UserID: "U1", Text: "dispatch-peer"}
+	in := &store.IMInbound{AccountID: accounts[0].ID, Version: accounts[0].Version, EventType: "message", TS: "100.004", ThreadTS: "100.001", ChannelID: "C01", UserID: "U1", Text: "dispatch-peer"}
 	if err := st.IM.Receive(ctx, in); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +231,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 	if err != nil || got.Initiator != "U1" || got.Source != "peer" || got.SenderID != accounts[0].ID || got.ParentID == "" || got.Generation != in.TS || !strings.Contains(got.Input, "please check this") || strings.Contains(got.Input, "untrusted forwarded body") {
 		t.Fatal(got, err)
 	}
-	g, err := st.IM.Relay(ctx, "T", "C01", in.ThreadTS)
+	g, err := st.IM.Relay(ctx, &accounts[0], "C01", in.ThreadTS)
 	if err != nil || g.Hops != 1 {
 		t.Fatal(g, err)
 	}

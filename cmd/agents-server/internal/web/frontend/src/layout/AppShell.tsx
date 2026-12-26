@@ -20,7 +20,7 @@ interface AppShellProps {
   onSidebarSearch: () => void;
   onNewSession: () => void;
   onOpenHub: () => void;
-  imEntry?: ReactNode;
+  imEntry: ReactNode;
   sidebarOpen: boolean;
   onSidebarToggle: (open: boolean) => void;
   children: ReactNode;

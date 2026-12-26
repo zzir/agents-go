@@ -32,8 +32,12 @@ resolved for that build.
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
 
-[Connect Slack](../../docs/howto/workbench-im-slack.md) for DM and channel
-threads, peer relays and scheduled reports. Review [background grants](../../docs/howto/workbench-im-slack.md#allow-background-work)
+Use [personal Slack MCP](../../docs/howto/workbench-im-slack.md#connect-personal-slack-mcp)
+to search Slack from a private workbench chat.
+[Create or share an IM agent](../../docs/howto/workbench-im-slack.md#create-and-share-an-im-agent)
+and [install a private Slack connection](../../docs/howto/workbench-im-slack.md#install-the-slack-app)
+for DMs, passive or active channel replies, relays and scheduled reports.
+Review [background grants](../../docs/howto/workbench-im-slack.md#allow-background-work)
 and [session tools](../../docs/howto/workbench-im-slack.md#let-an-agent-manage-local-sessions)
 before delegating work. See [Upgrades and rollback](../../docs/howto/workbench-deploy.md#upgrades-and-rollback)
 for database compatibility and backup steps.

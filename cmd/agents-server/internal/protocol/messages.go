@@ -191,6 +191,7 @@ type TerminalExit struct {
 
 // RunStarted notifies the client that a run has begun and carries its assigned run ID.
 type RunStarted struct {
+	Proactive   bool   `json:"proactive,omitempty"`
 	InputID     string `json:"input_id,omitempty"`
 	Origin      string `json:"origin,omitempty"`
 	Source      string `json:"source,omitempty"`

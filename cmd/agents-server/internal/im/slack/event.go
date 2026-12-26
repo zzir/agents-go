@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 type envelope struct {
@@ -57,15 +58,24 @@ func (m wireMessage) sender() (user, app string, ok bool) {
 		(profile.UserID == "" || profile.UserID == user) && (profile.AppID == "" || profile.AppID == app)
 }
 
-func (m wireMessage) files() []string {
+func (m wireMessage) human(team string) bool {
+	return m.User != "" && m.User != "USLACKBOT" && m.BotID == "" && m.AppID == "" && m.Subtype != "bot_message" &&
+		m.BotProfile.ID == "" && m.BotProfile.AppID == "" && m.BotProfile.UserID == "" && !m.BotProfile.Deleted &&
+		m.BotProfile.TeamID == "" && (m.Team == "" || m.Team == team)
+}
+
+func (f *wireFile) ownedBy(team, user string) bool {
+	return user != "" && f.User == user && !f.External &&
+		(f.SourceTeam == "" || f.SourceTeam == team) && (f.UserTeam == "" || f.UserTeam == team) &&
+		(f.Mode == "" || f.Mode == "hosted") && (f.FileAccess == "" || f.FileAccess == "visible")
+}
+
+func (m wireMessage) files(team string) []string {
 	var names []string
 	for _, file := range m.Files {
-		name := file.Name
-		if name == "" {
-			name = file.Title
-		}
-		if name == "" {
-			name = "attachment"
+		name := "attachment"
+		if file.ownedBy(team, m.User) {
+			name = cmp.Or(file.Name, file.Title, name)
 		}
 		names = append(names, name)
 	}
@@ -119,7 +129,7 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 			return Event{}, false
 		}
 		event.UserID = ""
-	} else if m.User == "" || m.AppID != "" || m.BotProfile.ID != "" || m.BotProfile.AppID != "" || m.BotProfile.UserID != "" {
+	} else if !m.human(id.TeamID) {
 		return Event{}, false
 	}
 	switch m.Type {
@@ -131,10 +141,19 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 			return Event{}, false
 		}
 	case "message":
-		if m.ChannelType != "im" {
+		switch m.ChannelType {
+		case "im":
+			event.DM = true
+		case "channel", "group":
+			// The dedicated app_mention envelope owns the receipt, regardless of arrival order.
+			if strings.Contains(m.Text, "<@"+id.BotUserID+">") || strings.Contains(m.Text, "<@"+id.BotUserID+"|") ||
+				strings.TrimSpace(m.Text) == "" || m.ThreadTS != "" && compareTS(m.TS, m.ThreadTS) < 0 {
+				return Event{}, false
+			}
+			event.Ordinary = true
+		default:
 			return Event{}, false
 		}
-		event.DM = true
 	default:
 		return Event{}, false
 	}
@@ -153,7 +172,9 @@ func (m wireMessage) inbound(eventID string, id Identity) (Event, bool) {
 	event.Type = "message"
 	event.TS = m.TS
 	event.Text = m.Text
-	event.Files = m.files()
+	if m.BotID == "" {
+		event.Files = m.files(id.TeamID)
+	}
 	event.ImageFileIDs = m.imageCandidates(id.TeamID)
 	return event, timestamp.MatchString(m.TS) && timestamp.MatchString(event.ThreadTS)
 }

@@ -6,7 +6,6 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -76,7 +75,8 @@ type BuildResult struct {
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
-	AgentIDs map[*agents.Agent]string
+	AgentIDs   map[*agents.Agent]string
+	mcpByAgent map[string][]attachedMCP
 
 	// Config is the agent config this was built from, as stored; runOptionsFor
 	// converts the knobs the SDK takes in another shape.
@@ -163,6 +163,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	bc := &agentBuildCtx{
 		stack:       make(map[string]bool),
 		cache:       make(map[string]*BuildResult),
+		mcpByAgent:  make(map[string][]attachedMCP),
 		workspaceID: workspaceID,
 		background:  background,
 		ownerID:     ownerID, im: im,
@@ -200,6 +201,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	}
 	// The tools read the run context's session, a task's parent's
 	// (trustSessionID). A reset mode implies the memory and history tools.
+	var proposals map[int]string
 	resetMode := err == nil && result.Config.Compaction.Enabled && result.Config.Compaction.ResetMode()
 	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode || result.Config.Session.SessionTools) {
 		mark := len(result.Agent.Tools)
@@ -212,8 +214,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		}
 		guidance := ""
 		if result.Config.Memory.Tools || resetMode {
-			result.Agent.Tools = append(result.Agent.Tools, r.memoryTools(ctx, ownerID, result)...)
+			tools := r.memoryTools(ctx, ownerID, result)
 			guidance = store.DefaultMemoryGuidance
+			if im.separateMemoryReview() {
+				proposals = r.bindMemoryProposals(im.run, tools, len(result.Agent.Tools))
+				guidance = automaticMemoryGuidance
+			}
+			result.Agent.Tools = append(result.Agent.Tools, tools...)
 		}
 		if resetMode {
 			result.Agent.Tools = append(result.Agent.Tools, agents.NewContextTool())
@@ -288,6 +295,11 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	if im != nil {
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
+			// Plan has folded named approvals into each predicate. Only the exact
+			// proposal tools skip that pause. Their planning and access gates stay.
+			if name, ok := proposals[i]; ok && t.Name == name {
+				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
+			}
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
 				if im.run.Source == "task" {
 					child, err := deps.Sessions.Get(ctx, im.run.SessionID)
@@ -303,6 +315,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		}
 	}
 	// Checklist and Plan can replace the entry agent with a clone.
+	result.mcpByAgent = bc.mcpByAgent
 	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
 	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
 	for id, built := range bc.cache {
@@ -371,6 +384,7 @@ type agentBuildCtx struct {
 	background bool
 	stack      map[string]bool
 	cache      map[string]*BuildResult
+	mcpByAgent map[string][]attachedMCP
 	// workspaceID is the session's bound workspace, applied to every sandbox
 	// toolset of this run — handoff targets included.
 	workspaceID string
@@ -478,7 +492,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
-	result.PlanReadOnly = planReadOnlyNames(attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im))
+	bc.mcpByAgent[configID] = attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im)
+	result.PlanReadOnly = planReadOnlyNames(bc.mcpByAgent[configID])
 
 	mark := len(agent.Tools)
 
@@ -577,8 +592,9 @@ func buildHandoffs(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, agen
 // attachedMCP is one server wired onto an agent: its name (the tool prefix)
 // and the tools its config lets plan mode call.
 type attachedMCP struct {
-	name     string
-	readOnly []string
+	id, name  string
+	updatedAt time.Time
+	readOnly  []string
 }
 
 // attachMCPServers wires the selected MCP servers, skipping any not connected
@@ -596,20 +612,20 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			logging.Ctx(ctx).Debug("MCP server not connected, skipping", "mcp_id", id)
 			continue
 		}
-		var exposed agents.MCPServer = srv
+		var hc store.HTTPMcpConfig
+		if store.DecodeConfig(row.Config, &hc) != nil ||
+			store.IsSlackEndpoint(hc.Endpoint) && (row.Scope != store.ScopePrivate || ownerID == "" || row.OwnerID != ownerID) {
+			continue
+		}
+		exposed := mcpservers.ForAgent(srv, deps.McpManager, deps.McpServers, row)
 		if im != nil {
-			if !slices.Contains(im.account.MCPServers, id) || row.Scope != store.ScopeGlobal || !row.Enabled {
+			if !im.account.AllowsMCP(row) {
 				continue
 			}
-			exposed = imMCP{MCPServer: srv, deps: deps, im: im, serverID: id}
+			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id}
 		}
 		agent.MCPServers = append(agent.MCPServers, exposed)
-		a := attachedMCP{name: srv.Name()}
-		var hc store.HTTPMcpConfig
-		if json.Unmarshal(row.Config, &hc) == nil {
-			a.readOnly = hc.ReadOnlyTools
-		}
-		attached = append(attached, a)
+		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.PlanningTools(hc)})
 	}
 	return attached
 }

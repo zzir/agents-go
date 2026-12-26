@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidate, PAGE_SIZE } from '@/lib/hooks';
 import { WorkflowPanel } from './WorkflowPanel';
+import { WorkflowsHub } from './WorkflowsHub';
 import type { Workflow } from './graph';
 import type { WorkflowFormData } from './WorkflowForm';
 
@@ -15,6 +16,10 @@ vi.mock('@primer/react', async () => {
   const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
   return {
+    UnderlineNav: Object.assign(({ children }: ComponentProps<'nav'>) => <nav>{children}</nav>, {
+      Item: ({ children, href, 'aria-current': current }: ComponentProps<'a'>) =>
+        <a href={href} aria-current={current}>{children}</a>,
+    }),
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     Stack: Box, Button, IconButton: Button, Label: 'span', Flash: Box, useConfirm: () => confirm,
     CounterLabel: 'span', Heading: Box,
@@ -109,7 +114,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Workflow definitions', () => {
+describe('Workflow management', () => {
+  it('labels the default tab Workflow and keeps its bookmark alongside Triggers and Runs', async () => {
+    list.mockResolvedValue([review]);
+    await act(async () => root.render(<WorkflowsHub tab="definitions" onTabChange={vi.fn()}
+      sessionId="s" tasksSig="" onOpenRun={vi.fn()} />));
+    const tabs = [...host.querySelectorAll('nav a')];
+    expect(tabs.map(tab => tab.textContent)).toEqual(['Workflow', 'Triggers', 'Runs']);
+    expect(tabs[0].getAttribute('aria-current')).toBe('page');
+    expect(tabs[0].getAttribute('href')).toBe('#/workflows');
+    expect(host.querySelector('h2')?.textContent).toBe('Workflows');
+    expect(names()).toEqual([review.name]);
+  });
+
   it('keeps stale rows on a failed refresh and shows the empty state only after retry succeeds', async () => {
     await render([review]);
     list.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue([]);
@@ -279,7 +296,7 @@ describe('Workflow editor', () => {
       .toEqual(['3000 tokens', '2 laps']);
     expect(limits.textContent).toContain('Max tokens3000');
     expect(limits.textContent).toContain('Max minutesUnlimited');
-    await act(async () => button('Definitions').click());
+    await act(async () => button('Workflow').click());
     expect(confirm).not.toHaveBeenCalled();
     expect(host.querySelector('.hub-detail')).toBeNull();
   });

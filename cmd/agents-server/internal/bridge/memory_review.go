@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,59 +110,27 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 		if !sess.IsIM() || sess.Detached() {
 			return store.ErrMemoryForbidden
 		}
-		owned, err := r.Deps.Memories.OwnsChat(ctx, sess.OwnerID, sess.IMPlaceID)
+		owned, err := r.Deps.Memories.ActiveChat(ctx, sess.OwnerID, sess.IMAccountID, sess.IMPlaceID)
 		if err != nil || !owned {
 			return store.ErrMemoryForbidden
 		}
 		sc.ID = sess.IMPlaceID
 	case store.MemoryScopeAgent:
-		a, err := r.Deps.AgentConfigs.Get(ctx, agentID)
-		if err != nil || !store.Visible(a.Scope, a.OwnerID, sess.OwnerID, false) {
+		if sess.IsIM() {
 			return store.ErrMemoryForbidden
 		}
-		if sess.IsIM() && (a.OwnerID != sess.OwnerID || !a.Memory.AgentWrite) {
+		a, err := r.Deps.AgentConfigs.Get(ctx, agentID)
+		if err != nil || !store.Visible(a.Scope, a.OwnerID, sess.OwnerID, false) {
 			return store.ErrMemoryForbidden
 		}
 		sc.ID = agentID
 	default:
 		return store.ErrMemoryForbidden
 	}
-	files, err := r.Deps.Memories.ListInfo(ctx, sc)
-	if err != nil {
-		return err
-	}
 	rev.Scope = sc
-	rev.Expected = memory.TargetVersions(c, files)
-	rev.Preview.Version = "new"
-	if len(rev.Expected) > 0 {
-		raw, _ := json.Marshal(rev.Expected)
-		sum := sha256.Sum256(raw)
-		rev.Preview.Version = fmt.Sprintf("%x", sum[:8])
-	}
-	var before string
-	if c.Op != "delete" && len(rev.Expected) > 0 {
-		row, err := r.Deps.Memories.GetByKey(ctx, sc, c.Key)
-		if err != nil || row.Version() != rev.Expected[0].Version {
-			return memory.ErrConflict
-		}
-		before = row.Content
-	}
-	p := store.MemoryPolicies[kind]
-	c.MaxBytes, c.MaxKeys, c.MaxIndexBytes = p.MaxBytes, p.MaxKeys, p.MaxIndexBytes
-	m, err := memory.Plan(c, files, before)
-	if err != nil {
-		return err
-	}
-	for _, key := range m.Delete {
-		rev.Preview.Paths = append(rev.Preview.Paths, kind+"/"+key)
-	}
-	switch c.Op {
-	case "move":
-		rev.Preview.Destination = kind + "/" + c.To
-	case "write", "append", "edit":
-		rev.Preview.Before, rev.Preview.After = before, m.Text
-	}
-	return nil
+	err = r.Deps.Memories.PreviewChange(ctx, sc, &c, &rev.Preview)
+	rev.Expected = c.Expected
+	return err
 }
 
 type reviewContextKey struct{}

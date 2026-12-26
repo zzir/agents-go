@@ -12,8 +12,8 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// IMApproval ties one public notice to one exact interruption. Only Slack
-// receives Token. OutboundID supplies the immutable audience and receipt.
+// IMApproval ties a review to its receipt. Tool pauses start at one.
+// Independent memory reviews use pause zero and the proposal ID as ApprovalID.
 type IMApproval struct {
 	bun.BaseModel `bun:"table:im_approvals,alias:ia"`
 
@@ -33,11 +33,22 @@ type IMApproval struct {
 	Status     string
 	DecidedBy  string
 	DecidedAt  time.Time `bun:"decided_at,nullzero"`
-	Updated    bool
 
 	// Only the IM service supplies a fixed summary for a second audience.
 	DMText    string `bun:"-" json:"-"`
 	DMButtons bool   `bun:"-" json:"-"`
+}
+
+// MemoryReview identifies a decision independent of a paused tool call.
+func (c *IMApproval) MemoryReview() bool { return c.Pause == 0 }
+
+// MemoryTool identifies the built-in calls whose reviews stay out of channels.
+func (c PendingToolCall) MemoryTool() bool {
+	switch c.ToolName {
+	case "memory_view", "memory_search", "memory_write", "memory_append", "memory_edit", "memory_move", "memory_delete":
+		return true
+	}
+	return false
 }
 
 // IMDecision binds the exact proposal shown to the decision maker. Click
@@ -159,27 +170,17 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 		}
 		validAudience := r.ChannelID == in.ChannelID && r.ThreadTS == in.ThreadTS
 		if isDMApproval(in) {
-			validAudience = r.CanNotifyDM(in.UserID) && r.ChannelID != in.ChannelID
+			validAudience = validReviewAudience(r, in.UserID, in.ChannelID)
+		} else if r.Destination != "thread" || r.Source == "followup" || (d.Call.MemoryTool() && !strings.HasPrefix(r.ChannelID, "D")) {
+			return ErrIMAccess
 		}
-		if r.Destination != "thread" || !validAudience ||
+		if card.MemoryReview() || !validAudience ||
 			card.SessionID != r.SessionID || card.SessionGen != r.SessionGen || card.RunID != r.ID ||
 			card.Pause != r.Pause || card.ApprovalID != d.Call.ApprovalID || card.CallID != d.Call.ToolCallID {
 			return ErrIMAccess
 		}
 		actor = in.UserID
-		action := "reject"
-		if d.Approve {
-			action = "approve"
-		}
-		res, err := tx.NewUpdate().Model((*IMInbound)(nil)).
-			Set("status='completed'").Set("updated_at=?", time.Now().UTC()).Set("action_value=''").
-			Set("session_id=?", r.SessionID).Set("run_id=?", r.ID).
-			Where("id=? AND status='received' AND event_type='action' AND action_id=? AND action_value=?", in.ID, action, in.ActionValue).
-			Where("account_id=? AND version=? AND user_id=? AND channel_id=? AND thread_ts=? AND message_ts=?", a.ID, a.Version, actor, in.ChannelID, in.ThreadTS, in.MessageTS).Exec(ctx)
-		if err != nil {
-			return err
-		}
-		if err := requireRows(res); err != nil {
+		if err := consumeClick(ctx, tx, in, r.SessionID, r.ID, d.Approve); err != nil {
 			return err
 		}
 	}
@@ -205,54 +206,27 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 	return nil
 }
 
+func consumeClick(ctx context.Context, tx bun.Tx, in *IMInbound, sessionID, runID string, approve bool) error {
+	action := "reject"
+	if approve {
+		action = "approve"
+	}
+	res, err := tx.NewUpdate().Model((*IMInbound)(nil)).
+		Set("status='completed'").Set("updated_at=?", time.Now().UTC()).Set("action_value=''").
+		Set("session_id=?", sessionID).Set("run_id=?", runID).
+		Where("id=? AND status='received' AND reason='' AND event_type='action' AND action_id=? AND action_value=?", in.ID, action, in.ActionValue).
+		Where("account_id=? AND version=? AND user_id=? AND channel_id=? AND thread_ts=? AND message_ts=?", in.AccountID, in.Version, in.UserID, in.ChannelID, in.ThreadTS, in.MessageTS).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireRows(res); err != nil {
+		return err
+	}
+	return nil
+}
+
 func retireApprovals(ctx context.Context, tx bun.Tx, runID, status string) error {
 	_, err := tx.NewUpdate().Model((*IMApproval)(nil)).Set("status=?", status).Set("decided_at=?", time.Now().UTC()).
 		Where("run_id=? AND status='pending'", runID).Exec(ctx)
-	return err
-}
-
-// IMCardUpdate targets an existing Slack message, never a new post.
-type IMCardUpdate struct {
-	OutboundID string
-	Status     string
-	ChannelID  string
-	UserID     string
-	PostedTS   string
-	Direct     bool
-}
-
-// CardUpdates leaves unresolved receipts alone until reconciliation. A manual
-// timestamp alone cannot authorize an edit of another message from the bot.
-func (s *IMStore) CardUpdates(ctx context.Context, a *IMAccount) ([]IMCardUpdate, error) {
-	var rows []IMCardUpdate
-	err := s.db.NewSelect().Model((*IMApproval)(nil)).
-		ColumnExpr("ia.outbound_id, ia.status, p.channel_id, p.user_id, p.posted_ts").
-		Join("JOIN im_outbound AS p ON p.id=ia.outbound_id AND p.account_id=ia.account_id").
-		Where("ia.account_id=? AND ia.team_id=? AND ia.app_id=?", a.ID, a.TeamID, a.AppID).
-		Where("ia.status<>'pending' AND ia.updated=? AND p.kind='approval' AND p.status='posted' AND p.error<>'confirmed'", false).
-		OrderExpr("ia.decided_at").Scan(ctx, &rows)
-	if err != nil {
-		return nil, err
-	}
-	var direct []IMCardUpdate
-	err = s.db.NewSelect().Model((*IMApproval)(nil)).
-		ColumnExpr("ad.outbound_id, ia.status, p.channel_id, p.user_id, p.posted_ts, TRUE AS direct").
-		Join("JOIN im_approval_dms ad ON ad.original_id=ia.outbound_id").
-		Join("JOIN im_outbound p ON p.id=ad.outbound_id AND p.account_id=ia.account_id").
-		Where("ia.account_id=? AND ia.team_id=? AND ia.app_id=?", a.ID, a.TeamID, a.AppID).
-		Where("ia.status<>'pending' AND NOT ad.updated AND p.kind='approval_dm' AND p.status='posted'").
-		OrderExpr("ia.decided_at").Scan(ctx, &direct)
-	return append(rows, direct...), err
-}
-
-// CardUpdated acknowledges an idempotent edit.
-func (s *IMStore) CardUpdated(ctx context.Context, u IMCardUpdate) error {
-	if u.Direct {
-		_, err := s.db.NewUpdate().Model((*imApprovalDM)(nil)).Set("updated=?", true).
-			Where("outbound_id=?", u.OutboundID).Exec(ctx)
-		return err
-	}
-	_, err := s.db.NewUpdate().Model((*IMApproval)(nil)).Set("updated=?", true).
-		Where("outbound_id=? AND status=?", u.OutboundID, u.Status).Exec(ctx)
 	return err
 }

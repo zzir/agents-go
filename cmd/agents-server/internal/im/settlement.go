@@ -126,7 +126,10 @@ func (s *Service) recoveryOutcome(ctx context.Context, r *store.IMRun) (settleme
 	case err == nil && r.Status != "paused":
 		return s.planOutcome(ctx, r, &bridge.RunOutcome{RunID: r.ID, SessionID: r.SessionID, Interrupted: true}), nil
 	case errors.Is(err, store.ErrNotFound):
-		return settlement{run: r, status: "interrupted", posts: []store.IMOutbound{{Kind: "error", Text: "Processing was interrupted. Check for side effects before trying again. Reference " + r.ID}}}, nil
+		if s.automaticReply(ctx, r) {
+			return settlement{run: r, status: "interrupted"}, nil
+		}
+		return settlement{run: r, status: "interrupted", posts: []store.IMOutbound{{Kind: "error", Text: interruptedReply}}}, nil
 	default:
 		return settlement{}, err
 	}

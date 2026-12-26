@@ -19,11 +19,16 @@ type IMAccount struct {
 	Version             int        `bun:"version" json:"version"`
 	AgentConfigID       string     `bun:"agent_config_id,type:uuid,nullzero" json:"agent_config_id"`
 	WorkspaceID         string     `bun:"workspace_id,type:uuid,nullzero" json:"workspace_id"`
+	DefinitionID        string     `bun:"definition_id,scanonly" json:"definition_id"`
+	DefinitionName      string     `bun:"definition_name,scanonly" json:"definition_name"`
+	DefinitionVersion   int        `bun:"definition_version,scanonly" json:"definition_version"`
+	ResponseMode        string     `bun:"response_mode,scanonly" json:"response_mode"`
 	Access              string     `bun:"access" json:"access"`
 	Members             StringList `bun:"members,type:text" json:"members"`
 	Channels            StringList `bun:"channels,type:text" json:"channels"`
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
 	DMApprover          string     `bun:"dm_approver,scanonly" json:"dm_approver"`
+	UnifiedApprovals    bool       `bun:"unified_approvals,scanonly" json:"unified_approvals"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
 	FileReplies         bool       `bun:"file_replies,scanonly" json:"file_replies"`
 	Peers               StringList `bun:"peers,type:text" json:"peers"`
@@ -184,6 +189,12 @@ type IMOutbound struct {
 
 	// Only the first fragment carries the file transfer or fallback record.
 	File *IMFileDelivery `bun:"rel:has-one,join:id=outbound_id" json:"file,omitempty"`
+
+	// Archived deliveries may be reconciled but never resent.
+	Archived bool `bun:"archived,scanonly" json:"archived,omitempty"`
+
+	// ApprovalStatus is the shared decision state, independent of delivery status.
+	ApprovalStatus string `bun:"approval_status,scanonly" json:"approval_status,omitempty"`
 
 	// Cached place name for account deliveries. Fall back to channel_id when absent.
 	TargetName string `bun:"target_name,scanonly" json:"target_name,omitempty"`

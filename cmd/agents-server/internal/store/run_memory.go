@@ -35,18 +35,15 @@ var _ memory.Store = (*RunMemory)(nil)
 
 // scope never takes a user id from the tool.
 func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, error) {
-	if rm.im != nil {
-		if sc.Kind == MemoryScopeUser || (sc.Kind == MemoryScopeSession && sc.ID != rm.im.SessionID) ||
-			(sc.Kind == MemoryScopeAgent && sc.ID != rm.im.AgentConfigID) {
-			return MemoryScope{}, ErrMemoryForbidden
-		}
+	if rm.im != nil && sc.Kind != MemoryScopeChat && (sc.Kind != MemoryScopeSession || sc.ID != rm.im.SessionID) {
+		return MemoryScope{}, ErrMemoryForbidden
 	}
 	switch sc.Kind {
 	case MemoryScopeChat:
 		if rm.im == nil || rm.im.PlaceID == "" || sc.ID != rm.im.PlaceID {
 			return MemoryScope{}, ErrMemoryForbidden
 		}
-		owned, err := rm.memories.OwnsChat(ctx, rm.ownerID, rm.im.PlaceID)
+		owned, err := rm.memories.ActiveChat(ctx, rm.ownerID, rm.im.AccountID, rm.im.PlaceID)
 		if err != nil {
 			return MemoryScope{}, err
 		}
@@ -151,10 +148,19 @@ func (rm *RunMemory) apply(ctx context.Context, ms MemoryScope, c memory.Change)
 
 // ApplyAs commits a user's or model's change under the scope's write rule.
 func (s *MemoryStore) ApplyAs(ctx context.Context, m *Memory, admin bool, c memory.Change) error {
+	return s.applyAs(ctx, m, admin, c, nil)
+}
+
+func (s *MemoryStore) applyAs(ctx context.Context, m *Memory, admin bool, c memory.Change, claim func(context.Context, bun.Tx) error) error {
 	if m.OwnerID == "" {
 		return ErrMemoryForbidden
 	}
 	return s.apply(ctx, m, c, func(ctx context.Context, tx bun.Tx) error {
+		if claim != nil {
+			if err := claim(ctx, tx); err != nil {
+				return err
+			}
+		}
 		switch MemoryPolicies[m.ScopeKind].Write {
 		case MemoryWriteAdmin:
 			if m.WrittenBy != MemoryWrittenByUser || !admin || m.ScopeID != "" {
@@ -174,16 +180,7 @@ func (s *MemoryStore) ApplyAs(ctx context.Context, m *Memory, admin bool, c memo
 			if sess.OwnerID != m.OwnerID || sess.Gen != m.Gen || sess.Detached() {
 				return ErrNotFound
 			}
-			if c.Key == ApprovedPlanKey || c.To == ApprovedPlanKey {
-				return fmt.Errorf("%w: %q holds the plan a person approved and is not yours to write", ErrMemoryForbidden, ApprovedPlanKey)
-			}
-			path := c.Key
-			if c.Op == "move" {
-				path = c.To
-			}
-			if c.Op != "delete" && (strings.HasPrefix(path, ApprovedPlanKey+"/") || strings.HasPrefix(path, ChecklistKey+"/")) {
-				return fmt.Errorf("%w: that directory would hide a workbench file", ErrMemoryForbidden)
-			}
+			return checkSessionMemoryPath(c)
 		case MemoryWriteAgentEditor:
 			var ac AgentConfig
 			if err := shareRow(ctx, tx, &ac, "id = ?", m.ScopeID); err != nil {
@@ -203,6 +200,20 @@ func (s *MemoryStore) ApplyAs(ctx context.Context, m *Memory, admin bool, c memo
 		}
 		return nil
 	})
+}
+
+func checkSessionMemoryPath(c memory.Change) error {
+	if c.Key == ApprovedPlanKey || c.To == ApprovedPlanKey {
+		return fmt.Errorf("%w: %q holds the plan a person approved and is not yours to write", ErrMemoryForbidden, ApprovedPlanKey)
+	}
+	path := c.Key
+	if c.Op == "move" {
+		path = c.To
+	}
+	if c.Op != "delete" && (strings.HasPrefix(path, ApprovedPlanKey+"/") || strings.HasPrefix(path, ChecklistKey+"/")) {
+		return fmt.Errorf("%w: that directory would hide a workbench file", ErrMemoryForbidden)
+	}
+	return nil
 }
 
 // memoryReader is the read-only store behind a reset's session snapshot.

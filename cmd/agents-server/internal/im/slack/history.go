@@ -115,6 +115,11 @@ func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 			default:
 				continue
 			}
+			if bot := q.ContextFor; bot != nil {
+				if m.Type != "" && m.Type != "message" || !m.human(bot.TeamID) && !m.sentBy(bot) {
+					continue
+				}
+			}
 			if len(m.Files) == 1 && q.ExcludeFiles[m.Files[0].ID] &&
 				m.matchesFileShare(id, q.ChannelID, q.ThreadTS, m.Files[0].ID) {
 				continue
@@ -127,7 +132,12 @@ func (c *Client) history(ctx context.Context, q HistoryQuery) (History, error) {
 				}
 			}
 			if q.ThreadTS != "" {
-				msg.Text, msg.Files = m.Text, m.files()
+				msg.Text = m.Text
+				if q.ContextFor != nil {
+					msg.Files = m.files(q.ContextFor.TeamID)
+				} else {
+					msg.Files = m.files(m.Team)
+				}
 			} else if msg.Ref == "" || (m.Subtype != "" && m.Subtype != "bot_message") {
 				continue
 			}

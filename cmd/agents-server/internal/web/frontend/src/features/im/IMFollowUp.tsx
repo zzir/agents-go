@@ -8,7 +8,7 @@ import { api, type ApiSchemas } from '@/lib/api';
 import { fc } from '@/lib/form';
 import { invalidate, useApi, useNowTicker } from '@/lib/hooks';
 import { toast } from '@/lib/toast';
-import { slackPlace } from '@/lib/im';
+import { imPaused, slackPlace } from '@/lib/im';
 import { UnsavedContext } from '@/lib/unsaved';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 import { requestId, wallTime, wallTimeChoices } from './imTiming';
@@ -48,7 +48,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [brief, setBrief] = useState(initial.brief || '');
   const [silent, setSilent] = useState(!!initial.silent);
   const { data: settings } = useApi(api.settings.list, [], 'settings');
-  const paused = settings?.some(s => s.key === 'im_pause_proactive' && s.value === 'true');
+  const paused = imPaused(settings);
   const [baseline] = useState(() => initialTiming(initial));
   const [{ zone, time, choice }, setTiming] = useState(baseline);
   const options = useMemo(() => wallTimeChoices(time, zone), [time, zone]);

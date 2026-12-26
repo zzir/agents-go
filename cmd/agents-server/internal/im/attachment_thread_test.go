@@ -46,6 +46,7 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"ok":true,"messages":[
 				{"ts":"100.001","user":"U2","files":[{"id":"FOLDER","user":"U2","name":"earlier.png","url_private":"private-link"}]},
+				{"ts":"100.0015","thread_ts":"100.001","user":"U1","files":[{"id":"FPAST","user":"U1","name":"allowed.png"}]},
 				{"ts":"100.002","thread_ts":"100.001","user":"U1","files":[{"id":"FCURRENT","user":"U1","name":"private.jpg"}]}
 			]}`)
 		case "/api/files.info":
@@ -59,14 +60,14 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 		case "/responses", "/v1/responses":
 			data, _ := io.ReadAll(req.Body)
 			body := string(data)
-			for _, secret := range []string{"private-link", "private.jpg", "FOLDER", "FCURRENT", "files-pri/"} {
+			for _, secret := range []string{"private-link", "private.jpg", "earlier.png", "FOLDER", "FPAST", "FCURRENT", "files-pri/"} {
 				if strings.Contains(body, secret) {
 					t.Error("private metadata reached model", secret)
 				}
 			}
 			switch models.Add(1) {
 			case 1:
-				if !strings.Contains(body, "Unread attachment · earlier.png") || strings.Count(body, "data:image/jpeg;base64,") != 1 {
+				if !strings.Contains(body, "Unread attachment · allowed.png") || strings.Count(body, "data:image/jpeg;base64,") != 1 {
 					t.Error("expected a history placeholder and one current JPEG")
 				}
 				fakeResponse(w, "first answer")

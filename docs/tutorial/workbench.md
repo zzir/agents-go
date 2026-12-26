@@ -190,7 +190,7 @@ On desktop, choose **Collapse sidebar** at the top left or drag the edge
 past its minimum width to switch to an icon rail. An amber dot on
 **Expand sidebar** means a session needs approval, even outside your filter.
 Choose **Expand sidebar** to restore your list or **Search** to start typing
-immediately. **New** stays at the top. **Workflows**, **IM** (admins only)
+immediately. **New** stays at the top. **Workflows**, **IM**
 and your account menu stay at the bottom.
 
 ## Replay a model call
@@ -285,10 +285,11 @@ below each name. Expand a built-in guardrail to read its description.
   **Import from GitHub…**. In **Memory**, the file tree and document share
   the same space in narrow panels. Choose **Files** to return to the tree.
 - Admins use **Administration → Server settings** to configure shared
-  instructions, privacy and tracing, run limits and
-  [image uploads](../howto/attachments.md). Enabling **Trace sensitive data**
-  or **Log sensitive data** asks for confirmation because it affects all
-  users. Members can open **Server settings**
+  instructions, privacy and tracing,
+  [IM policies](../howto/workbench-im-slack.md#pause-automatic-replies-and-schedules),
+  run limits and [image uploads](../howto/attachments.md). Enabling
+  **Trace sensitive data** or **Log sensitive data** asks for confirmation
+  because it affects all users. Members can open **Server settings**
   directly to review the active policies.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
@@ -302,11 +303,15 @@ and time.
 ## Automate it
 
 Open **Workflows** at the bottom of the desktop sidebar or from the session
-drawer on a phone. In **Definitions**, choose **New workflow**
+drawer on a phone. In **Workflow**, choose **New workflow**
 to put together a sequence of steps. Start it with **Run** or type
 `/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
 schedule or from a signed webhook. In **Runs**, click the workflow name to
 follow its steps in the session.
+
+In **IM → Agents**, [create a private IM agent](../howto/workbench-im-slack.md#create-and-share-an-im-agent)
+or duplicate a global one. Admins connect Slack apps on the same page
+and use **Scheduled** for messages and follow-ups.
 
 In **Workflows** and **IM**, switching tabs keeps full-page drafts. Closing
 an edited dialog, opening a session or leaving the hub asks before
@@ -321,8 +326,9 @@ starting with `#` identifies the view. Selecting the **Workflows** or
 
 | View | Address fragment |
 |---|---|
-| Workflows → Definitions, Triggers, Runs | `#/workflows`, `#/workflows/triggers`, `#/workflows/runs` |
-| IM → Agents, Scheduled | `#/im`, `#/im/scheduled` |
+| Workflows → Workflow, Triggers, Runs | `#/workflows`, `#/workflows/triggers`, `#/workflows/runs` |
+| IM → Agents | `#/im` |
+| IM → Scheduled (admins) | `#/im/scheduled` |
 | Conversation | `#/session/:id` |
 | Tasks list and task details | `#/session/:id/tasks`, `#/session/:id/tasks/:taskId` |
 | Traces list and run details | `#/session/:id/traces`, `#/session/:id/traces/:runId` |
@@ -330,7 +336,7 @@ starting with `#` identifies the view. Selecting the **Workflows** or
 
 Open **Settings** over any view in the table to include it in the bookmark.
 For example, `#/workflows?settings=agents` opens **Agents** over
-**Definitions**. To open **Agents** without a session or hub, use
+**Workflow**. To open **Agents** without a session or hub, use
 `#/?settings=agents`. An unrecognized path opens the empty view and
 ignores any Settings parameter.
 

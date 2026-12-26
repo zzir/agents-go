@@ -4,13 +4,14 @@ import { InlineMeta } from '@/components/InlineMeta';
 import './settings-group.css';
 
 // Native disclosure keeps drafts and validation mounted while closed.
-export function SettingsGroup({ title, summary, children }: {
+export function SettingsGroup({ title, summary, defaultOpen, children }: {
   title: string;
   summary?: ReactNode;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="settings-group">
+    <details className="settings-group" open={defaultOpen}>
       <summary>
         <span className="settings-group-title">{title}</span>
         <InlineMeta className="settings-group-summary">{summary}</InlineMeta>

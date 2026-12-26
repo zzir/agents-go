@@ -15,7 +15,7 @@ Open **Workflows** at the bottom of the desktop sidebar or icon rail.
 On a phone, open the session drawer and tap **Workflows** between **Search**
 and **New**.
 
-Choose **Definitions → New workflow**. Give it a name and description,
+Choose **Workflow → New workflow**. Give it a name and description,
 then choose an agent and write a prompt for each step. Expand a step's
 **Advanced options** for approvals, checks and branching, or expand
 **Budget per run** to set limits for the whole workflow.
@@ -35,7 +35,7 @@ or if it fails to render.
 Use the **…** menu to edit a workflow or manage its triggers. In the editor,
 the step name and agent sit together above the instructions. Choose **Save
 changes** at the bottom to apply edits. **Cancel** and the button back to
-**Definitions** ask before discarding a changed draft. Restoring the
+**Workflow** ask before discarding a changed draft. Restoring the
 original values clears the prompt, including for checkboxes.
 
 To create the same kind of workflow over REST, replace `<coder>`,

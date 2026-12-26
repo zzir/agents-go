@@ -162,6 +162,11 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 		if err := checkFallbackRefs(ctx, tx, ac.Resilience.FallbackModels, scope, owner); err != nil {
 			return err
 		}
+		if scope == ScopePrivate {
+			if err := revokeIMExcept(ctx, tx, "agent_config_id", id, owner); err != nil {
+				return err
+			}
+		}
 		if err := cancelAgentOrders(ctx, tx, id); err != nil {
 			return err
 		}

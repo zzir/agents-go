@@ -35,6 +35,16 @@ func (s *MemoryStore) OwnsChat(ctx context.Context, ownerID, placeID string) (bo
 		Join("JOIN im_accounts a ON a.id=p.account_id").Where("a.owner_id = ? AND p.id = ?", ownerID, placeID).Exists(ctx)
 }
 
+// ActiveChat limits model access to a live place on this exact connection.
+func (s *MemoryStore) ActiveChat(ctx context.Context, ownerID, accountID, placeID string) (bool, error) {
+	if !IsID(placeID) || !IsID(accountID) {
+		return false, nil
+	}
+	return s.db.NewSelect().TableExpr("im_places AS p").
+		Join("JOIN im_accounts a ON a.id=p.account_id").
+		Where("a.owner_id=? AND a.id=? AND p.id=? AND p.channel_id IS NOT NULL", ownerID, accountID, placeID).Exists(ctx)
+}
+
 // guardChat locks account then place so deletion cannot leave orphaned writes.
 func guardChat(ctx context.Context, tx bun.Tx, ownerID, placeID string) error {
 	p, err := getByID[IMPlace](ctx, tx, "place", placeID)
