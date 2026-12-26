@@ -350,6 +350,12 @@ stored call and `run.tool_call`. Values are `allow`, `ask`, `block` or
 `unavailable`. Human approval remains required. `once_only` removes standing
 grants for calls that cannot use them.
 
+A command card shows **Processing** while checks may still be in progress.
+A proposed call alone does not confirm execution. The reviewer should
+recommend `allow` only for explicit, low-risk reads of the requested target,
+`block` for destructive or unsafe actions, and `ask` for other writes,
+mismatches and unclear requests.
+
 `auto` requires `on_change` without a listed command. Only the first pause
 of a direct, text-only personal turn qualifies. The reviewer receives the
 request and arguments. An explicit allow can approve one literal `pwd`,
@@ -365,6 +371,11 @@ global provider under the same ownership rule. Only its primary model and
 provider are used. Title and summary also allow `current` for the session's
 agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
+
+Titles, guardrail checks and command reviews allow up to 384 output tokens
+including reasoning, except for ChatGPT login where the server omits the
+limit. On truncation, the title falls back to the first message, a model
+guardrail stops the run and command review leaves the decision to the user.
 
 `GET /sessions/:id/summary` returns availability and the latest summary on this
 branch. `POST` generates it for an idle personal session with no pending review.

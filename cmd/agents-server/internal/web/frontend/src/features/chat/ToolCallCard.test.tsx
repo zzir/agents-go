@@ -371,6 +371,16 @@ describe('tool output in a process group', () => {
     return { host, render, unmount: () => act(() => root.unmount()) };
   }
 
+  it('does not report execution while a command may still be under review', () => {
+    const t = timeline();
+    t.render({ ...running, progress: undefined });
+    expect(t.host.textContent).toContain('Processing command…');
+    expect(t.host.textContent).not.toMatch(/running/i);
+    t.render(running);
+    expect(t.host.textContent).toContain('Running exec_command…');
+    t.unmount();
+  });
+
   it('keeps both disclosures open for a reader through completion and history sync', () => {
     const t = timeline();
     t.render({ ...running, approval_id: 'v', status: 'approved' });

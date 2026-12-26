@@ -72,6 +72,9 @@ func allowsCurrent(key string) bool {
 	return key == settings.KeyTitleAgent || key == settings.KeySummaryAgent
 }
 
+// Titles and verdicts share their output budget with the model's reasoning.
+const shortTaskTokenLimit = 384
+
 type systemRequest struct {
 	key, binding, current, owner string
 	instructions, input          string

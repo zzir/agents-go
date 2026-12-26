@@ -311,6 +311,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
     : notRun ? 'not run — ' + (toolCall.not_run === 'superseded' ? 'superseded by a newer message' : 'stopped')
     : status === 'approved' ? 'approved'
     : pendingApproval ? 'pending'
+    : tool_name === 'exec_command' && !streaming ? 'processing…'
     : 'running…';
   const statusVariant = status === 'rejected' ? 'danger'
     : failed ? 'danger'

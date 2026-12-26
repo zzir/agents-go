@@ -28,6 +28,7 @@ func TestCommandReviewer(t *testing.T) {
 		direct                   bool
 	}{
 		{"assist", "pwd", "allow", "allow", true},
+		{"auto", "pwd", "ask", "ask", true},
 		{"auto", "pwd", "allow", "", true},
 		{"auto", "echo data", "allow", "allow", true},
 		{"auto", "pwd", "block", "block", true},
@@ -47,6 +48,7 @@ func TestCommandReviewer(t *testing.T) {
 				t.Fatal(err)
 			}
 			review := systemModel(t, func(_ int, b []byte) []any {
+				checkShortTaskBudget(t, b)
 				if !tc.direct || !strings.Contains(string(b), tc.cmd) {
 					t.Error("unexpected review input")
 				}

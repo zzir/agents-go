@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -56,7 +57,10 @@ func addSessionText(t *testing.T, r *Runner, id, text string) string {
 
 func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 	ctx := t.Context()
-	r, s, a := systemFixture(t, func(_ int, body []byte) []any {
+	r, s, a := systemFixture(t, func(call int, body []byte) []any {
+		if call == 1 {
+			checkShortTaskBudget(t, body)
+		}
 		if strings.Contains(string(body), "private instructions") || strings.Contains(string(body), `"tools":[{`) || !strings.Contains(string(body), "outline") {
 			t.Error("unexpected context")
 		}
@@ -112,6 +116,16 @@ func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 	}
 }
 
+func checkShortTaskBudget(t *testing.T, body []byte) {
+	t.Helper()
+	var req struct {
+		MaxOutputTokens int `json:"max_output_tokens"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.MaxOutputTokens != 384 {
+		t.Errorf("expected bounded space for reasoning and answer, got %d tokens, error %v", req.MaxOutputTokens, err)
+	}
+}
+
 func TestModelGuardrailDecisions(t *testing.T) {
 	for _, tc := range []struct {
 		answer string
@@ -127,6 +141,7 @@ func TestModelGuardrailDecisions(t *testing.T) {
 		t.Run(tc.answer, func(t *testing.T) {
 			ctx := t.Context()
 			r, _, a := systemFixture(t, func(_ int, b []byte) []any {
+				checkShortTaskBudget(t, b)
 				if !strings.Contains(string(b), "new-message") || strings.Contains(string(b), "old-message") {
 					t.Error("wrong scope")
 				}
