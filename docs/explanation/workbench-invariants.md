@@ -70,7 +70,7 @@ cite it as `invariant 42`. For public contracts see the
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
 | 76 | Sort by `updated_at`. Transcript changes and planning transitions move it. Renaming, generating titles and changing pins leave it unchanged. |
-| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted content. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
+| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Clip generated and workflow session titles to 40 runes including the ellipsis. Strip enclosing Markdown from generated names and first-line fallbacks. Reserve space for `(fork N)` within 256 runes. |
 | 82 | Fence the session tree during transfer or branch changes. A live run anywhere returns 409. Block new runs and resumes until release, then drain pending wake-ups. |
 
