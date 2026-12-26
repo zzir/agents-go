@@ -88,13 +88,13 @@ const fullMarked = createMarked({
   },
 });
 
-self.onmessage = (e: MessageEvent<{ id: number; text: string }>) => {
-  const { id, text } = e.data;
+self.onmessage = (e: MessageEvent<{ id: number; text: string; language?: 'json' }>) => {
+  const { id, text, language } = e.data;
   let html: string;
   try {
-    html = fullMarked.parse(text) as string;
+    html = language ? hljs.highlight(text, { language }).value : fullMarked.parse(text) as string;
   } catch {
-    html = `<pre>${escapeHTML(text)}</pre>`;
+    html = language ? '' : `<pre>${escapeHTML(text)}</pre>`;
   }
   self.postMessage({ id, html });
 };

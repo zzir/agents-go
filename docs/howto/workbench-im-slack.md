@@ -59,9 +59,9 @@ admin identity.
    reset or hybrid compaction. Choose a global agent if you plan to share.
 3. Choose a [response mode](#choose-when-to-reply) and enter a public
    description of up to 300 characters.
-4. Leave Slack settings untouched and select **Create agent** to save a
-   private draft. Admins can also [connect a Slack app](#install-the-slack-app)
-   on this page before saving.
+4. Select **Create agent** to save a private draft. Admins can expand
+   **Connect Slack** to [install a Slack app](#install-the-slack-app)
+   before saving. Collapsing the section keeps your changes.
 
 Once connected, the bot appears under its local name. Each additional
 installation gets its own row. **Mine** includes agents you authored and
@@ -154,8 +154,10 @@ replies and scheduled work keep their usual approval flow.
 ### Check the bot's event subscriptions
 
 For an installed bot, choose **Slack app → Manage credentials →
-Generate manifest**. In Slack, open **Event Subscriptions → Subscribe to
-bot events** and compare the subscriptions with the manifest.
+Generate manifest**. The dialog previews the current form, including
+unsaved file options. Generating or copying the JSON leaves both the
+connection and the Slack app unchanged. In Slack, open **Event Subscriptions
+→ Subscribe to bot events** and compare the subscriptions with the preview.
 
 | Event | What the bot receives |
 |---|---|
@@ -196,9 +198,9 @@ requires no inbound webhook.
 1. In **IM → Agents**, choose **Use** on your own or a global agent.
    For another installation, choose **… → Add connection**. Give each
    connection a unique name among your bots (35 characters max). If
-   you're creating an agent, continue on the same page. Under **Slack
-   app**, select any file options before choosing **Generate manifest →
-   Copy JSON**. Both file options start off.
+   you're creating an agent, expand **Connect Slack** on the same page.
+   Under **Slack app → Files and images**, select any file options before
+   choosing **Generate manifest → Copy JSON**. Both file options start off.
 2. In [Your Apps](https://api.slack.com/apps), choose **Create New App →
    From a manifest**. Select the workspace, paste the JSON and review
    permissions. Adjust the display name if Slack rejects the username.
@@ -311,7 +313,8 @@ member in the workbench as well to archive affected conversations.
 
 ## Send a long answer as a file
 
-Under **Slack app**, enable **Send long replies as files** and save.
+Under **Slack app → Files and images**, enable **Send long replies as
+files** and save.
 Add `files:write` to Bot Token Scopes and
 [reinstall](https://docs.slack.dev/app-management/distribution/).
 Reconnect and check the permission label. Turning off either file feature
@@ -334,8 +337,8 @@ Choose **Abandon** to close without confirmation.
 1. Choose a primary model with vision. In the agent editor, enable
    **Tools & access → Accept image input**.
 2. Add `files:read` and reinstall the Slack app. Enable **Slack app →
-   Read images** and check the permission label. Uploads require a separate
-   grant.
+   Files and images → Read images** and check the permission label.
+   Uploads require a separate grant.
 3. Review the provider and model. Select **Verify the image model on save**.
    The provider may charge for the single-image color test. Verify again
    after changing the primary model or editing its provider.
@@ -376,10 +379,11 @@ a failed check.
 
 ## Add Slack approvers
 
-Open your connection under **IM → Agents**. Enter **Approver member IDs**
-separated by spaces, commas or newlines and save. Reviewers need access
-to the original conversation. In a DM only the listed participant can
-decide in-thread. Set **Who can ask in Slack** separately.
+Open your connection under **IM → Agents** and expand **Approvals**.
+Enter **Approver member IDs** separated by spaces, commas or newlines
+and save. Reviewers need access to the original conversation. In a DM
+only the listed participant can decide in-thread. Set **Who can ask in
+Slack** separately.
 
 Channel approvers never receive memory review cards in the thread.
 Without private reviews, the owner decides memory calls in the workbench.
@@ -393,7 +397,7 @@ for **Approval expired**.
 
 ### Send private requests to a designated reviewer
 
-1. In **IM → Agents**, edit the connection. Under **Permissions**, set
+1. In **IM → Agents**, edit the connection. Under **Approvals**, set
    **DM approver member ID** to a full member's Slack ID. Leave it empty
    to disable notifications. Enable Slack **Interactivity** and grant
    `im:write`. Set `--base-url` for links to the workbench.
@@ -429,7 +433,7 @@ child tasks and local work in the workbench.
    workspace. Invite both bots to a test channel and allow the original
    member and channel on both.
 2. To let Researcher ask Analyst, select **Researcher** under **Analyst →
-   Collaboration**. Grant the reverse direction separately.
+   Advanced → Collaboration**. Grant the reverse direction separately.
 3. Ask Researcher to send a direct request on its own line using the
    connection name, e.g. `@Analyst please verify the total`. Check
    the final fragment for a live mention and the thread for Analyst's reply.
@@ -521,9 +525,10 @@ edits, lost access, thread deletion or a site-wide pause.
 ## Manage conversations and delivery
 
 **Set access.** Start without a workspace. If files are needed, bind a
-dedicated workspace and review each change or command. Existing threads
-keep their workspace. Under **Shared MCP servers**, choose global servers
-assigned to the selected agent or an allowed task agent. Each agent
+dedicated workspace under **Advanced → Workspace** and review each change
+or command. Existing threads keep their workspace. Under **Advanced →
+Shared MCP servers**, choose global servers assigned to the selected
+agent or an allowed task agent. Each agent
 can use only its own selections. Review **Available in IM** and
 **Excluded from IM**. Slack actions are filtered by tool name. Share only
 tools and data suitable for every allowed member.
@@ -576,15 +581,15 @@ See the [IM protocol](../reference/protocol.md#im-connections-and-thread-deliver
 
 ## Allow background work
 
-Background work starts disabled. Under **Background tasks**, select
+Background work starts disabled. Under **Advanced → Background tasks**, select
 permitted agents, including the bound agent for self-delegation. Enable
 subagents on the bound agent. For workflows, select every step's agent
 and the workflow. Grants are rechecked at each step, approval and retry.
 
 For long commands, bind a workspace. Enable **Tools & access → Run long
-commands in the background** on the agent and **Background commands** on
-the installation. Review each command separately. Commands run once.
-Check side effects before requesting another run.
+commands in the background** on the agent and **Advanced → Workspace →
+Background commands** on the installation. Review each command separately.
+Commands run once. Check side effects before requesting another run.
 
 Review child tool calls and paused workflow steps in the workbench.
 Background agents cannot delegate again or use personal memory.

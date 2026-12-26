@@ -6,8 +6,8 @@ export function hasMemory(a: ApiSchemas['store.AgentConfig']) {
 
 export function responseModeHint(mode?: string) {
   return mode === 'active'
-    ? 'The model checks eligible channel messages and can reply without a mention.'
-    : 'Mention the bot first. After it replies, allowed members can ask follow-ups in that thread.';
+    ? 'The model checks posts and may reply without a mention.'
+    : 'After a mention and reply, ask follow-ups in that thread.';
 }
 
 type Account = ApiSchemas['handler.IMAccount'];

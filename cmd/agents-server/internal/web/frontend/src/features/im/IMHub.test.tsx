@@ -32,6 +32,7 @@ vi.mock('@primer/react', async () => {
       <a href={href} aria-current={current} onClick={onSelect}>{children} {counter}</a> }),
     ActionList: Object.assign(Box, { Item, LinkItem: 'a', LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
+    Truncate: ({ children, title }: ComponentProps<'span'>) => <span title={title}>{children}</span>,
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title, description }: { title: string; description: ReactNode }) => <div>{title}{description}</div>,
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
@@ -321,6 +322,14 @@ const click = (text: string, index = 0) => act(async () => { buttons(text)[index
 const section = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.im-form .disclosure-header')]
   .find(el => el.textContent?.startsWith(text))!;
 const expand = (text: string) => act(async () => { section(text).click(); });
+const group = (title: string) => [...host.querySelectorAll<HTMLDetailsElement>('.im-form .settings-group')]
+  .find(el => el.querySelector('.settings-group-title')?.textContent === title)!;
+const toggleGroup = (title: string) => act(async () => {
+  const details = group(title);
+  const toggled = new Promise(resolve => details.addEventListener('toggle', resolve, { once: true }));
+  details.querySelector('summary')!.click();
+  await toggled;
+});
 const expandRecord = (index: number) => act(async () => {
   host.querySelectorAll<HTMLButtonElement>('.hub-view:not([hidden]) .im-record-summary .disclosure-header')[index].click();
 });
@@ -344,9 +353,14 @@ describe('Unified IM agent editor', () => {
   it('saves a private draft without a Slack account, then opens setup in place', async () => {
     expect([...host.querySelectorAll('nav a')].map(a => a.getAttribute('href'))).toEqual(['#/im', '#/im/scheduled']);
     await newAgent();
+    expect(section('Connect Slack').getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('.im-form')?.textContent).not.toContain('Permissions');
+    expect(host.querySelector('.im-form input[type=password]')).toBeNull();
+    await expand('Connect Slack');
     expect(host.querySelector('.im-form')?.textContent).toMatch(/General.*Slack app.*Permissions.*Advanced/);
-    expect(host.querySelector('.im-form')?.textContent).toContain('read and retain members’ DMs and shared DM memory');
+    expect(host.querySelector('.im-form')?.textContent).toContain('read and retain DMs and shared DM memory');
     expect(checkboxFor('Enable connection').checked).toBe(false);
+    await expand('Connect Slack');
     await click('Create agent');
     expect(requests.filter(r => r.method === 'POST')).toEqual([{
       method: 'POST', path: '/im/definitions', body: { name: 'Support', description: 'Answer order questions', agent_config_id: 'agent', response_mode: 'active' },
@@ -362,10 +376,18 @@ describe('Unified IM agent editor', () => {
 
   it('creates behavior and Slack settings in one editor, retries only the failed private step', async () => {
     await newAgent();
+    await expand('Connect Slack');
     await input(host.querySelector<HTMLInputElement>('input[aria-label="Member IDs"]')!, 'U88');
     await input(host.querySelector<HTMLInputElement>('input[placeholder="xoxb-…"]')!, 'test-bot');
-    await input(host.querySelector<HTMLInputElement>('input[placeholder="xapp-…"]')!, 'test-app');
     await act(async () => { checkboxFor('Enable connection').click(); });
+    await expand('Connect Slack');
+    expect(section('Connect Slack').textContent).toContain('Both tokens required');
+    expect(buttons('Create agent')[0].disabled).toBe(true);
+    await expand('Connect Slack');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="xapp-…"]')!, 'test-app');
+    await expand('Connect Slack');
+    expect(section('Connect Slack').textContent).toContain('Will enable on save');
+    expect(host.querySelector('.im-form input[type=password]')).toBeNull();
     rejectProbe = true;
     await click('Create agent');
     const writes = () => requests.filter(r => r.method === 'POST' || r.method === 'PUT');
@@ -380,6 +402,82 @@ describe('Unified IM agent editor', () => {
     expect(writes().map(r => r.path)).toEqual(['/im/definitions', '/im/accounts', '/im/accounts/draft', '/im/accounts/draft']);
     expect(writes()[3].body).toEqual(writes()[2].body);
     expect(host.querySelector('.im-form')).toBeNull();
+  });
+
+  it('retries a failed manifest preview and returns to the unsaved Slack draft on Escape', async () => {
+    await newAgent();
+    await expand('Connect Slack');
+    const token = host.querySelector<HTMLInputElement>('input[placeholder="xoxb-…"]')!;
+    await input(token, 'test-bot');
+    vi.stubGlobal('fetch', (url: string, opts: RequestInit) => url.endsWith('/im/manifest')
+      ? Response.json({ error: { message: 'Preview unavailable' } }, { status: 503 }) : fetchMock(url, opts));
+    await click('Generate manifest');
+    const dialog = host.querySelector('[role=dialog]')!;
+    expect(dialog.textContent).toContain('Preview unavailable');
+    expect(buttons('Copy JSON')).toHaveLength(0);
+    vi.stubGlobal('fetch', fetchMock);
+    await click('Retry');
+    expect(dialog.querySelector('pre code')?.textContent).toContain('Public DM privacy notice');
+    expect(dialog.textContent).not.toContain('test-bot');
+    await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    expect(host.querySelector('input[placeholder="xoxb-…"]')).toBe(token);
+    expect(token.value).toBe('test-bot');
+    expect(requests.filter(r => r.method === 'POST').map(r => r.path)).toEqual(['/im/manifest']);
+  });
+
+  it('keeps access visible and retains file, approval and advanced changes when collapsed', async () => {
+    await click('Scout');
+    const memberIDs = host.querySelector('.im-form [aria-label="Member IDs"]')!;
+    expect(memberIDs.closest('details')).toBeNull();
+    for (const title of ['Files and images', 'Approvals', 'Advanced']) expect(group(title).open).toBe(false);
+    await toggleGroup('Files and images');
+    await act(async () => checkboxFor('Send long replies as files').click());
+    await toggleGroup('Files and images');
+    expect(group('Files and images').querySelector('summary')!.textContent).toContain('File replies');
+    await toggleGroup('Approvals');
+    await input(group('Approvals').querySelector<HTMLInputElement>('input[placeholder=U123]')!, 'U88');
+    await toggleGroup('Approvals');
+    expect(group('Approvals').querySelector('summary')!.textContent).toContain('Slack reviewers configured');
+    await toggleGroup('Advanced');
+    await input(group('Advanced').querySelector<HTMLInputElement>('input[type=number]')!, '7');
+    await toggleGroup('Advanced');
+    expect(group('Advanced').querySelector('summary')!.textContent).toContain('Concurrency');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
+      file_replies: true, dm_approver: 'U88', concurrency: 7, access: 'listed',
+    });
+  });
+
+  it('names the collapsed group for invalid Slack settings before creating any records', async () => {
+    await newAgent();
+    await expand('Connect Slack');
+    await toggleGroup('Approvals');
+    const reviewer = group('Approvals').querySelector<HTMLInputElement>('input[placeholder=U123]')!;
+    await input(reviewer, 'C123');
+    await toggleGroup('Approvals');
+    await click('Create agent');
+    expect(host.textContent).toContain('Approvals → DM approver member ID');
+    await toggleGroup('Approvals');
+    await input(reviewer, 'W123');
+    await toggleGroup('Advanced');
+    await input(group('Advanced').querySelector<HTMLInputElement>('input[type=number]')!, '33');
+    await toggleGroup('Advanced');
+    await click('Create agent');
+    expect(host.textContent).toContain('Choose 1–32 concurrent threads under Advanced.');
+    expect(requests.some(r => r.method === 'POST')).toBe(false);
+  });
+
+  it('lets a reader expand a long description even when the source is gone', async () => {
+    connection.description = 'Help the team with customer questions. '.repeat(6);
+    definitions = [];
+    await click('Refresh');
+    await click('Scout');
+    const preview = section('Description');
+    expect(preview.querySelector('[title]')?.getAttribute('title')).toBe(connection.description);
+    await expand('Description');
+    expect(preview.closest('.disclosure')!.querySelector('.disclosure-body')?.textContent).toBe(connection.description);
+    expect(buttons('Save changes')[0].disabled).toBe(true);
   });
 
   it('edits reusable behavior from a connected bot without silently updating Slack', async () => {
@@ -448,7 +546,7 @@ describe('IM account boundaries', () => {
     definitions = [{ ...definition, owner_id: 'other', name: 'Private definition' }];
     await click('Refresh');
     await click('Edit');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     role = 'member';
     requests.length = 0;
@@ -581,7 +679,7 @@ describe('IM account boundaries', () => {
   it('applies the same Unicode limits to saved settings and manifest previews', async () => {
     connection.description = '🔭'.repeat(300);
     await click('Edit');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     const name = host.querySelector<HTMLInputElement>('input[placeholder="Researcher"]')!;
     const checkButtons = (disabled: boolean) => {
       expect(buttons('Generate manifest')[0].disabled).toBe(disabled);
@@ -593,6 +691,7 @@ describe('IM account boundaries', () => {
     await input(name, ' ' + '🚀'.repeat(35) + ' ');
     checkButtons(false);
     await click('Generate manifest');
+    await click('Close');
     await click('Save changes');
     for (const req of [requests.find(r => r.path === '/im/manifest'), requests.find(r => r.method === 'PUT')]) {
       expect(req?.body).toMatchObject({ name: '🚀'.repeat(35), description: '🔭'.repeat(300) });
@@ -607,7 +706,7 @@ describe('IM account boundaries', () => {
     const main = { id: 'agent', scope: 'global', memory: { memory_tools: true } };
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[main]} onClose={vi.fn()} />); });
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     expect(buttons('Generate manifest')[0].disabled).toBe(manifest);
     expect(buttons('Save changes')[0].disabled).toBe(save);
   });
@@ -653,7 +752,8 @@ describe('IM account boundaries', () => {
     await act(async () => { root.render(<IMAccountForm initial={initial} accounts={[]} agents={[agent]} onClose={vi.fn()} />); });
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
     expect(buttons('Save changes')[0].disabled).toBe(true);
-    expect(host.textContent).toContain('Remove unavailable servers under Shared MCP servers before saving.');
+    expect(host.textContent).toContain('Remove unavailable servers under Advanced → Shared MCP servers before saving.');
+    await toggleGroup('Advanced');
     await expand('Shared MCP servers');
     await click('Remove unavailable servers (1)');
     await click('Save changes');
@@ -683,6 +783,7 @@ describe('IM account boundaries', () => {
     expect(requests.filter(r => r.path === '/triggers/im')).toHaveLength(1);
     expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
     await click('Scout');
+    await click('How access affects memory');
     expect(host.querySelector('.im-form')?.textContent).toContain('Personal, agent and global memory stay separate');
     expect(host.querySelector<HTMLInputElement>('.im-form input[placeholder=Researcher]')?.value).toBe('Scout');
   });
@@ -1155,32 +1256,57 @@ describe('IM account boundaries', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await click('Edit');
     const form = host.querySelector('.im-form')!;
+    expect(form.textContent).toContain('read and retain DMs');
+    await click('How access affects memory');
     expect(form.textContent).toContain('Deleting a conversation keeps its shared memory');
-    expect(form.textContent).toContain('Saving here won’t update');
     expect(form.querySelector('input[type=password]')).toBeNull();
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
+    expect(form.textContent).toContain('Saving here won’t update');
     expect(buttons('Copy privacy notice')).toHaveLength(0);
     await click('Generate manifest');
+    const dialog = host.querySelector('[role=dialog]')!;
+    const json = dialog.querySelector('pre[aria-label="Manifest JSON"] code')!.textContent!;
+    expect(JSON.parse(json).display_information.description).toBe('Public DM privacy notice');
     await click('Copy privacy notice');
     expect(writeText).toHaveBeenCalledWith('Public DM privacy notice');
+    expect(dialog.querySelector('[role=status]')?.textContent).toBe('Privacy notice copied');
     await click('Copy JSON');
-    expect(writeText).toHaveBeenLastCalledWith(form.querySelector('.im-manifest')!.textContent);
+    expect(writeText).toHaveBeenLastCalledWith(json);
+    expect(dialog.querySelector('[role=status]')?.textContent).toBe('JSON copied');
+    await click('Close');
+    expect(form.querySelector('.im-manifest')).toBeNull();
     expect(requests.some(r => r.method === 'PUT')).toBe(false);
     await act(async () => { checkboxFor('Read images').click(); });
     expect(buttons('Copy privacy notice')).toHaveLength(0);
     expect(form.textContent).toContain('Before reading the first DM image');
   });
 
+  it('dismisses the manifest on tab changes without reopening it or losing the connection draft', async () => {
+    await click('Edit');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Renamed');
+    await toggleGroup('Manage credentials');
+    await click('Generate manifest');
+    expect(host.querySelector('[role=dialog] .im-manifest')).not.toBeNull();
+    await renderIM('im/scheduled');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    await renderIM('im');
+    expect(host.querySelector('[role=dialog]')).toBeNull();
+    expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe('Renamed');
+    expect(buttons('Generate manifest')).toHaveLength(1);
+    expect(requests.filter(r => r.path === '/im/manifest')).toHaveLength(1);
+  });
+
   it('only sends app details and optional scopes for a manifest, preserves secret masks and grants MCP explicitly', async () => {
     await click('Edit');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(0);
-    await click('Installation details');
+    await toggleGroup('Installation details');
     expect(host.textContent).toContain('Workspace ID');
     expect(host.textContent).not.toContain('********');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
     await click('Generate manifest');
     expect(requests.find(r => r.path === '/im/manifest')?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: false, image_reading: false });
+    await click('Close');
     await expand('Shared MCP servers');
     expect(host.textContent).toContain('Shared server');
     expect(host.textContent).not.toContain('My documents');
@@ -1219,14 +1345,16 @@ describe('IM account boundaries', () => {
     await click('Edit');
     expect(checkboxFor('Send long replies as files').checked).toBe(false);
     expect(host.textContent).toContain('Missing');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     await click('Generate manifest');
     expect(host.querySelector('.im-manifest')).not.toBeNull();
+    await click('Close');
     await act(async () => { checkboxFor('Send long replies as files').click(); });
     expect(host.querySelector('.im-manifest')).toBeNull();
     expect(host.textContent).toContain('reinstall the app');
     await click('Generate manifest');
     expect(requests.filter(r => r.path === '/im/manifest')[1]?.body).toEqual({ name: 'Scout', description: 'Researcher', file_replies: true, image_reading: false });
+    await click('Close');
     await click('Save changes');
     const saved = requests.find(r => r.method === 'PUT')?.body;
     expect(saved).toMatchObject({ file_replies: true });
@@ -1235,19 +1363,26 @@ describe('IM account boundaries', () => {
 
   it('only displays a granted file scope for the same credentials', async () => {
     canUpload = true;
+    acceptsImages = true;
+    images = { image_reading: true, vision_verified: true, can_read_files: true };
+    await act(async () => { invalidate('agents'); });
     await click('Edit');
+    await toggleGroup('Files and images');
+    await act(async () => { checkboxFor('Send long replies as files').click(); });
     expect(host.textContent).toContain('Granted');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'updated');
     expect(host.textContent).not.toContain('Granted');
     expect(host.textContent).toContain('Not checked');
+    expect(host.textContent).not.toContain('reinstall the app');
   });
 
   it('can generate a read-only Slack file manifest before Vision is available, without saving the feature', async () => {
     images = { can_read_files: false };
     await click('Edit');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     await click('Generate manifest');
+    await click('Close');
     expect(checkboxFor('Read images').checked).toBe(false);
     await act(async () => { checkboxFor('Read images').click(); });
     expect(host.querySelector('.im-manifest')).toBeNull();
@@ -1294,6 +1429,7 @@ describe('IM account boundaries', () => {
     await act(async () => { invalidate('agents'); });
     await click('Edit');
     expect(host.textContent).toContain('Verification is out of date');
+    expect(group('Files and images').open).toBe(true);
     await act(async () => { checkboxFor('Verify the image model on save').click(); });
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ image_reading: true, verify_image_model: true,
@@ -1317,10 +1453,11 @@ describe('IM account boundaries', () => {
 
   it('retains a replacement token on collapse and saves an unblurred approver ID', async () => {
     await click('Edit');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'replacement');
-    await click('Manage credentials');
+    await toggleGroup('Manage credentials');
     expect(host.textContent).toContain('Credentials changed');
+    expect(host.querySelector('.im-form input[type=password]')).toBeNull();
     expect(host.textContent).not.toContain('replacement');
     expect(buttons('Disable')[0].disabled).toBe(true);
     await input(host.querySelector<HTMLInputElement>('input[aria-label="Approver member IDs"]')!, 'U2');
