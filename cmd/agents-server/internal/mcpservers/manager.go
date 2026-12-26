@@ -130,6 +130,9 @@ func (m *Manager) ConnectHTTPWithOAuth(ctx context.Context, cfg *store.McpServer
 // connect handshakes cfg's server over hc's transport, with oauthHandler when
 // the server authorizes, and installs it; a no-op when already connected.
 func (m *Manager) connect(ctx context.Context, cfg *store.McpServerConfig, hc store.HTTPMcpConfig, oauthHandler auth.OAuthHandler) error {
+	if err := ValidateSlackConfig(&hc); err != nil {
+		return err
+	}
 	done, hctx, gen, err := m.beginConnect(ctx, cfg.ID)
 	if err != nil || done {
 		return err // already connected (nil) or another connect is in flight
@@ -173,6 +176,10 @@ func (m *Manager) Reconcile(desired *store.McpServerConfig, oauth *OAuthCoordina
 // anything else plainly. A failure is only logged, as what.
 func (m *Manager) connectStored(ctx context.Context, cfg *store.McpServerConfig, oauth *OAuthCoordinator, what string) {
 	log := logging.Ctx(ctx)
+	if err := cfg.CheckScope(); err != nil {
+		log.Warn("mcp "+what+" failed", "error", err, "mcp", cfg.Name)
+		return
+	}
 	if !IsOAuthConfig(cfg) {
 		if err := m.Connect(ctx, cfg); err != nil {
 			log.Warn("mcp "+what+" failed", "error", err, "mcp", cfg.Name)

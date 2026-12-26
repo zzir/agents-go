@@ -44,7 +44,7 @@ cite it as `invariant 42`. For public contracts see the
 | 10 | Ignore client-supplied OAuth tokens. Keep stored tokens server-side and expose only presence flags. Preserve grants on edits subject to rule 55. |
 | 11 | Persist tokens and refresh credentials together through `persistGrant`, including rotations. Live and restored connections share the same refreshing token source. |
 | 13 | A missing guardrail blocks agent construction. Filter missing skill and MCP IDs and show the count to the user. |
-| 55 | Changing an MCP endpoint, authentication mode or client ID clears its OAuth grant in the same transaction. |
+| 55 | Changing an MCP endpoint, authentication mode, client ID or effective scope set clears its OAuth grant in the same transaction. Reject stale callbacks and refreshes. Keep hosted Slack MCP private. Clear its OAuth grant before transferring ownership. |
 | 71 | Invalid, expired or revoked credentials cost a guess and return 401. Lookup failures return 503 without charge. On WebSocket recheck, retry lookup failures next frame. Disconnect on invalid credentials or a user or role change. |
 
 ## Storage and concurrency
@@ -125,7 +125,7 @@ cite it as `invariant 42`. For public contracts see the
 | 33 | Only a person can enable plan mode. Apply `plan` under the run reservation. Omission preserves the session phase, a fork copies it and approved `submit_plan` clears it. |
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
-| 89 | Plan mode admits only explicitly listed MCP tools. Store original names in `ReadOnlyTools` and prefix on assembly. Ignore remote `readOnlyHint`. |
+| 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Only explicitly trusted, enabled tools can enter planning. Ignore remote `readOnlyHint` for authorization. |
 | 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Commands use their own gate. `approve_tools` can only add review. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
@@ -172,8 +172,8 @@ cite it as `invariant 42`. For public contracts see the
 | 49 | Refresh sandbox status on workspace change, menu open and run start or end. Accept only the latest response for the current workspace. On failure keep prior status or offer Start. |
 | 53 | Derive `supports` from `sandboxKinds` for every row. The UI uses those capabilities. Only the configuration form branches on sandbox type. |
 | 81 | Hiding the terminal panel keeps shells alive. Closing a tab or page ends its shell. |
-| 133 | Count runs and terminals even after eviction. Only new work can supersede a deferred stop. Start the idle timer after the last holder releases. Once stopping, block new acquisitions across all workspace generations until the stop finishes. |
-| 134 | Register a new E2B instance only if the workspace still has the expected runtime generation and previous instance ID. On conflict discard the losing client and destroy its unclaimed instance. |
+| 140 | Count runs and terminals even after eviction. Only new work can supersede a deferred stop. Start the idle timer after the last holder releases. Once stopping, block new acquisitions across all workspace generations until the stop finishes. |
+| 141 | Register a new E2B instance only if the workspace still has the expected runtime generation and previous instance ID. On conflict discard the losing client and destroy its unclaimed instance. |
 
 ## Images and attachments
 
@@ -208,8 +208,15 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 114 | Only the installation owner sees IM sessions, including admin lists and notifications. Pin identities and destinations from server records. Private forks drop the binding and workspace. Confirm disclosure on first DM delivery, including schedules. Before [model access to DM images](../reference/protocol.md#im-connections-and-thread-delivery), require disclosure covering the current provider revision. |
-| 115 | Apply IM restrictions on local starts, steering and resumes. Exclude personal memory, standing grants and unlisted MCP servers. Filter MCP discovery and previews identically. Review workspace changes. Keep chat files after the last thread is deleted. |
+| 114 | Only the installation owner sees IM sessions, including admin lists and notifications. Pin identities and destinations from server records. Private forks drop the binding and workspace. Put general DM privacy information in setup and the Slack app profile. Before [reading DM images](../reference/protocol.md#im-connections-and-thread-delivery), require a confirmed notice covering the current provider revision. |
+| 115 | Apply IM restrictions on local starts, steering and resumes. Limit memory to this session and its connection's chat at the current location. Exclude standing grants and unlisted MCP servers. Filter MCP discovery and previews identically. Review workspace changes. Keep chat files after the last thread is deleted. |
+| 133 | Keep personal Slack MCP in ordinary workbench sessions. IM excludes private servers and the Slack MCP host in every location, including bot DMs. Require both agent and installation selection for global servers. |
+| 134 | Retired with [§5.134b](decisions.md#5134b-bind-private-slack-reads-to-a-single-dm). |
+| 135 | Prioritize authorized mentions over pending automatic replies. Require a confirmed reply to a human mention before passive follow-ups in Slack time. Classify ordinary text without tools and recheck access at launch. Preserve recognized stops. Keep interrupted automatic runs and their wake-ups silent. |
+| 136 | Filter Slack history by verified author and current grants before every model request that fetches history. Exclude unlisted messages and attachments. Restrict bot history to confirmed replies in the attached conversation. Archive affected shared context when grants narrow. |
+| 137 | Share only IM behavior and an eligible agent reference. An admin can install their own or a global definition into a disabled private connection. Check both versions on explicit updates. Changing agents requires disabling and archiving old context. Scope relays by owner, workspace and thread. |
+| 138 | Keep memory reviews in the workbench and authorized DMs. Channel answers contain the work alone. Active automatic replies and their task results stage [memory proposals](../reference/protocol.md#im-memory-proposals) without pausing. Require confirmed delivery, a single authorized decision, current grants and unchanged file versions before writing. Never resume or send another reply on a proposal decision. |
+| 139 | Require an explicit connection grant for [private reviews](../reference/protocol.md#im-approvals-and-peer-requests) beyond other members' DMs. Check the reviewer and source on send and click. Exclude private inputs and prior memory. Consume one decision across surfaces and edit only the verified card. Preserve pending edits across session deletion without retaining a preview or capability. |
 | 116 | Record installation, channel and message timestamp before acknowledging. Reserve before claiming. Advance history only on persisted input. Pauses release compute. Pauses and transient access failures keep queue position. Retire permanently unreachable requests. |
 | 117 | Commit checked results and ordered posts together. Retry only segment writes or versioned receipts. Keep local output local. Block on uncertainty. Verify roots by app and reference in the original conversation, shares by bot, file and thread. Never resend uncertain shares, substitute text or replay verified shares. |
 | 118 | Only a verified final fragment can address peers in the original channel thread. Check the originator's grant per recipient, or both sides' scheduled permissions. Open once per human timestamp. Commit each receipt with its hop. Only the stopping run can acknowledge a peer stop. |

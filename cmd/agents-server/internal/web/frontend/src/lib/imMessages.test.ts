@@ -19,6 +19,15 @@ describe('IM message presentation', () => {
     expect(imMessages({ runs: [{ ...run, source: 'unknown' }] }).find('r', input)).toBeUndefined();
   });
 
+  it('labels an automatic Slack reply on the message and trace using the run metadata', () => {
+    const text = '[Alice · ' + stamp + ']\nIs the release ready?';
+    const auto = { ...run, input: text, original: 'Is the release ready?', proactive: true };
+    const view = imMessages({ runs: [auto, { ...auto, id: 'direct', proactive: false }] });
+    expect(view.find('r', text)).toMatchObject({ author: 'Alice', source: 'Slack · automatic reply', body: auto.original });
+    expect(view.labels.r.source).toBe('Slack · automatic reply');
+    expect(view.labels.direct.source).toBe('Slack');
+  });
+
   it('shows live Slack input before the receipt and lets the durable row take precedence', () => {
     const live = { ...run, original: undefined, status: 'running' };
     expect(imMessages(undefined, live).find('r', input)?.body).toBe(body);

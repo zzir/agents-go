@@ -22,7 +22,15 @@ func testIMAccount(t *testing.T) (*Stores, *IMAccount) {
 	if err := st.AgentConfigs.Create(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	a := &IMAccount{OwnerID: LocalUserID, Name: "assistant", Enabled: true, AgentConfigID: agent.ID, BotToken: "bot-secret", AppToken: "app-secret"}
+	d := &IMDefinition{OwnerID: LocalUserID, Name: "assistant", AgentConfigID: agent.ID}
+	if err := st.IM.CreateDefinition(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.IM.CreateConnection(ctx, d.OwnerID, d.Name, d.ID, d.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Enabled, a.BotToken, a.AppToken = true, "bot-secret", "app-secret"
 	if err := st.IM.SaveAccount(ctx, a, "********"); err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +39,24 @@ func testIMAccount(t *testing.T) (*Stores, *IMAccount) {
 		t.Fatal(err)
 	}
 	return st, a
+}
+
+func applyTestBehavior(t *testing.T, db *IMStore, a *IMAccount) {
+	t.Helper()
+	ctx := t.Context()
+	d, err := db.Definitions().Get(ctx, a.DefinitionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ResponseMode, d.Description = a.ResponseMode, a.Description
+	if err := db.UpdateDefinition(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyDefinition(ctx, a.OwnerID, a.ID, a.Version, d.Version); err != nil {
+		t.Fatal(err)
+	}
+	a.Version++
+	a.DefinitionVersion, a.Description = d.Version, d.Description
 }
 
 func TestIMDeliveryPlacesAreAccountScoped(t *testing.T) {
@@ -285,5 +311,103 @@ func TestIMDurableQueueAndFragmentRecovery(t *testing.T) {
 	}
 	if err := db.DeleteAccount(ctx, a.ID, a.OwnerID, a.Version+1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIMAccountPublicTextLimits(t *testing.T) {
+	st, a := testIMAccount(t)
+	ctx := t.Context()
+	name := strings.Repeat("🚀", 35)
+	desc := strings.Repeat("🔭", 300)
+	a.Name, a.Description = " "+name+" ", desc+" "
+	applyTestBehavior(t, st.IM, a)
+	if err := st.IM.SaveAccount(ctx, a, "********"); err != nil || a.Name != name || a.Description != desc {
+		t.Fatal("valid Slack name and description", err)
+	}
+	a.Name = name + "x"
+	if err := st.IM.SaveAccount(ctx, a, "********"); !errors.Is(err, ErrIMAccess) {
+		t.Fatal("accepted name longer than the manifest limit", err)
+	}
+	if err := validateIMBehavior(name, desc+"x", a.ResponseMode); !errors.Is(err, ErrIMAccess) {
+		t.Fatal("accepted description longer than the manifest limit", err)
+	}
+}
+
+func TestIMRejectsUnsupportedAccess(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	draft := &IMAccount{Name: "assistant", OwnerID: a.OwnerID, Access: "personal", Members: StringList{"U1"}}
+	if err := st.IM.SaveAccount(ctx, draft, "********"); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("unsupported access accepted: %v", err)
+	}
+	if _, err := st.IM.db.NewUpdate().Model(a).Set("access = ?", draft.Access).WherePK().Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.IM.Credentials(ctx, a.ID, a.Version); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("unsupported access received credentials: %v", err)
+	}
+	if _, err := st.IM.CheckAccount(ctx, a.ID, a.Version); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("unsupported access allowed to launch: %v", err)
+	}
+	a.Access = "members"
+	if err := st.IM.SaveAccount(ctx, a, "********"); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("unsupported access changed to members: %v", err)
+	}
+}
+
+func TestIMOnlySelectedTeamMCP(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	cfg := &McpServerConfig{Name: "lookup", Scope: ScopeGlobal, Enabled: true, OwnerID: a.OwnerID,
+		Config: json.RawMessage(`{"endpoint":"https://example.com/mcp"}`)}
+	if err := st.McpServers.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	a.MCPServers = StringList{cfg.ID}
+	child := &AgentConfig{Name: "researcher", OwnerID: a.OwnerID, Model: "test", Memory: MemoryGroup{Tools: true}, Tools: a.MCPServers}
+	if err := st.AgentConfigs.Create(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	a.TaskAgents = StringList{child.ID}
+	a.BotToken, a.AppToken = "********", "********"
+	if err := st.IM.SaveAccount(ctx, a, "********"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.Verify(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	agent, err := st.AgentConfigs.Get(ctx, a.AgentConfigID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &IMRun{AccountID: a.ID, Version: a.Version, AgentConfigID: child.ID, Source: "task"}
+	if _, err := st.IM.CheckMCPAccount(ctx, run, cfg.ID); err != nil {
+		t.Fatalf("delegated server: %v", err)
+	}
+	run.Source = "slack"
+	if _, err := st.IM.CheckMCPAccount(ctx, run, cfg.ID); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("child tools exposed to a parent: %v", err)
+	}
+	run.AgentConfigID = a.AgentConfigID
+	if _, err := st.IM.CheckMCPAccount(ctx, run, cfg.ID); !errors.Is(err, ErrIMAccess) {
+		t.Fatalf("unselected server: %v", err)
+	}
+	agent.Tools = a.MCPServers
+	if err := st.AgentConfigs.Update(ctx, agent.ID, agent, nil); err != nil {
+		t.Fatal(err)
+	}
+	current, err := st.IM.CheckMCPAccount(ctx, run, cfg.ID)
+	if err != nil || !current.AllowsMCP(cfg) {
+		t.Fatalf("selected team server: %v", err)
+	}
+	other := *cfg
+	other.Scope = ScopePrivate
+	if current.AllowsMCP(&other) {
+		t.Fatal("private server allowed in IM")
+	}
+	other.Scope = ScopeGlobal
+	other.Config = json.RawMessage(`{"endpoint":"https://mcp.slack.com/mcp"}`)
+	if current.AllowsMCP(&other) {
+		t.Fatal("hosted Slack server allowed in IM")
 	}
 }

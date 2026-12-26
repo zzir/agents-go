@@ -97,13 +97,46 @@ func eventFrame(msg string) envelope {
 	return envelope{Type: "events_api", EnvelopeID: "env", Payload: json.RawMessage(fmt.Sprintf(callback, msg))}
 }
 
+func TestOrdinaryChannelMessage(t *testing.T) {
+	const raw = `{"type":"message","channel_type":"group","channel":"C1","user":"U2","ts":"12.003","thread_ts":"12.001","text":"question"}`
+	for _, kind := range []string{"group", "channel"} {
+		msg, ok := eventFrame(strings.Replace(raw, "group", kind, 1)).event(installation)
+		if !ok || !msg.Ordinary || msg.DM || msg.ThreadTS != "12.001" {
+			t.Fatal(kind, msg)
+		}
+	}
+	for _, pair := range [][2]string{
+		{"group", "mpim"}, {"U2", "U1"}, {"question", "<@U1> ask"}, {"question", "<@U1|bot> ask"}, {"question", " "},
+		{"12.003", "11.999"}, {`"text":`, `"bot_id":"B3","text":`}, {`"text":`, `"subtype":"message_changed","text":`},
+		{`"text":`, `"app_id":"A2","text":`}, {`"text":`, `"bot_profile":{"id":"B3"},"text":`},
+	} {
+		if _, ok := eventFrame(strings.Replace(raw, pair[0], pair[1], 1)).event(installation); ok {
+			t.Error("invalid ordinary event", pair)
+		}
+	}
+	if e, ok := eventFrame(mention).event(installation); !ok || e.Ordinary {
+		t.Error("dedicated mention lost priority")
+	}
+}
+
+func TestUnverifiedAttachmentNames(t *testing.T) {
+	for _, file := range []string{
+		`"user":"U3"`, `"user":""`, `"user":"U2","source_team":"T2"`, `"user":"U2","is_external":true`,
+	} {
+		e, ok := eventFrame(fmt.Sprintf(`{"type":"app_mention","channel":"C1","user":"U2","ts":"12.001","files":[{"id":"F1","name":"private.jpg",%s}]}`, file)).event(installation)
+		if !ok || len(e.Files) != 1 || e.Files[0] != "attachment" || len(e.ImageFileIDs) != 0 {
+			t.Error("expected only a generic unread indicator", e)
+		}
+	}
+}
+
 func TestInboundFiltering(t *testing.T) {
 	for _, tc := range []struct {
 		message, kind, root string
 		dm                  bool
 	}{
 		{mention, "message", "123.000001", false},
-		{`{"type":"message","channel_type":"im","channel":"D1","user":"U2","ts":"123.000002","thread_ts":"123.000001","subtype":"file_share","files":[{"name":"foo"}]}`, "message", "123.000001", true},
+		{`{"type":"message","channel_type":"im","channel":"D1","user":"U2","ts":"123.000002","thread_ts":"123.000001","subtype":"file_share","files":[{"name":"foo","user":"U2"}]}`, "message", "123.000001", true},
 		{`{"type":"app_mention","subtype":"thread_broadcast","channel":"C1","user":"U2","ts":"456.012345","thread_ts":"1.000001"}`, "message", "1.000001", false},
 		{`{"type":"agent_session_stopped","channel":"C1","user":"U3","event_ts":"5.001122","thread_ts":"1.000001","streaming_message_ts":[]}`, "stop", "1.000001", false},
 	} {
@@ -117,6 +150,7 @@ func TestInboundFiltering(t *testing.T) {
 		{"T1", "T2"}, {"A1", "A2"}, {"U1", "U9"}, {"U2", "U1"}, {"is_bot\":true", "is_bot\":false"},
 		{`"is_bot":true`, `"is_bot":true,"is_enterprise_install":true`},
 		{`"text":`, `"bot_id":"B1","text":`},
+		{`"text":`, `"app_id":"A2","text":`},
 		{`"text":`, `"subtype":"message_changed","text":`},
 		{`"text":`, `"subtype":"bot_message","text":`},
 		{`"text":`, `"subtype":"channel_join","text":`},

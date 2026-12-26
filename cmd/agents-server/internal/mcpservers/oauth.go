@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +20,18 @@ import (
 )
 
 const oauthPendingTimeout = 5 * time.Minute
+
+// OAuthScopes canonicalizes the scope set for both grant identity and the
+// authorization request. Never default Slack to its whole advertised catalog.
+func OAuthScopes(hc store.HTTPMcpConfig) []string {
+	scopes := strings.Fields(hc.OAuthScopes)
+	if len(scopes) == 0 && store.IsSlackEndpoint(hc.Endpoint) {
+		// Slack can return an empty tool catalog with only DM scopes.
+		return []string{"im:history", "search:read.im", "search:read.mpim", "search:read.private", "search:read.public"}
+	}
+	slices.Sort(scopes)
+	return slices.Compact(scopes)
+}
 
 // silentRedirectURL satisfies the handler constructor on non-interactive
 // (saved-token) connects; a registration endpoint may see it — never a live flow.
@@ -181,6 +195,12 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 	fetcher, phase := newConnectFetcher(cfg.Name, urlCh, codeCh)
 
 	httpClient := oauthHTTPClient
+	target := grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
+	if officialSlackMCP(hc.Endpoint) {
+		target.verifySlack = func(ctx context.Context, token string) (string, string, error) {
+			return verifySlackUser(ctx, token, nil)
+		}
+	}
 
 	handlerCfg := &auth.AuthorizationCodeHandlerConfig{
 		RedirectURL:              redirectURI,
@@ -193,21 +213,29 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 		NewTokenSource: func(rctx context.Context, ocfg *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
 			// Persistence rides the caller's context for its logger, not rctx,
 			// which the SDK derives from its own background root.
-			persistGrant(ctx, c.store, cfg.ID, ocfg, tok)
-			return newPersistingSource(ctx, ocfg.TokenSource(rctx, tok), ocfg, cfg.ID, c.store, tok), nil
+			if err := persistGrant(ctx, c.store, &target, ocfg, tok); err != nil {
+				return nil, err
+			}
+			return newPersistingSource(ctx, ocfg.TokenSource(rctx, tok), ocfg, target, c.store, tok), nil
 		},
 		// A restored grant refreshes through the same persisting machinery as a
 		// live one (invariant 11); nil triggers the interactive flow.
-		InitialTokenSource: restoredTokenSource(ctx, cfg.ID, cfg.OAuthToken, c.store, httpClient),
+		InitialTokenSource: restoredTokenSource(ctx, target, cfg.OAuthToken, c.store, httpClient),
 	}
+	scopes := OAuthScopes(*hc)
 	if preregistered != nil {
 		handlerCfg.PreregisteredClient = preregistered
-	} else {
+	}
+	// Registration metadata alone does not constrain the SDK's authorization request.
+	if len(scopes) > 0 {
+		handlerCfg.ScopeFilter = func([]string) []string { return slices.Clone(scopes) }
+	}
+	if preregistered == nil {
 		handlerCfg.DynamicClientRegistrationConfig = &auth.DynamicClientRegistrationConfig{
 			Metadata: &oauthex.ClientRegistrationMetadata{
 				ClientName:   "agents-go",
 				RedirectURIs: []string{redirectURI},
-				Scope:        hc.OAuthScopes,
+				Scope:        strings.Join(scopes, " "),
 				// RFC 7591 defaults to authorization_code only; many servers
 				// issue a refresh token only when it is advertised.
 				GrantTypes: []string{"authorization_code", "refresh_token"},

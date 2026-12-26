@@ -239,3 +239,25 @@ func TestIMScheduleHistoryCursor(t *testing.T) {
 		t.Fatal("unexpected extra page", end, err)
 	}
 }
+
+func TestPGIMReplayTimestamps(t *testing.T) {
+	ctx := t.Context()
+	db := pgTestDB(t)
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(ctx, "SET TIME ZONE 'Asia/Singapore'"); err != nil {
+		t.Fatal(err)
+	}
+	var d IMDefinition
+	var rule IMSchedule
+	var run IMScheduleRun
+	for _, model := range []any{&d, &rule, &run} {
+		if err := db.NewRaw("SELECT TIMESTAMPTZ '2026-01-01 12:00:00+08' AS created_at").Scan(ctx, model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, stamp := range []time.Time{d.CreatedAt, rule.CreatedAt, run.CreatedAt} {
+		if got := stamp.Format(time.RFC3339); got != "2026-01-01T04:00:00Z" {
+			t.Errorf("response timestamp changed on replay: %s", got)
+		}
+	}
+}

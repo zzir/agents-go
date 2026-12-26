@@ -17,6 +17,8 @@ func (s *Service) VerifyIMVision(ctx context.Context, ownerID, agentID string) (
 	return s.runner.VerifyIMVision(ctx, ownerID, agentID)
 }
 
+const dmImageNotice = "The primary model provider may receive and retain your images. Extracted text may appear in replies, history and memory."
+
 func imageIntent(a *store.IMAccount, client *slack.Client, in *store.IMInbound) string {
 	switch {
 	case len(in.Files) == 0 || in.BotID != "" || in.SenderID != "" || in.UserID == "":

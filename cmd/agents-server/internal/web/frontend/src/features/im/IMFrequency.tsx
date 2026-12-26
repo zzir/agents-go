@@ -35,7 +35,8 @@ export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange, c
     <>
       <div className="hub-field-pair">
         {fc('Frequency', <Select block value={frequency} onChange={e => change({ frequency: e.target.value as Frequency })}>
-          {Object.entries(choices).map(([key, label]) => <Select.Option key={key} value={key}>{label}</Select.Option>)}
+          {Object.entries(choices).map(([key, label]) =>
+            <Select.Option key={key} value={key}>{label}</Select.Option>)}
         </Select>)}
         {frequency === 'hourly' && fc('Minute', <Select block value={Number(time.slice(-2))}
           onChange={e => change({ time: (time.slice(0, 2) || '09') + ':' + pad(Number(e.target.value)) })}>

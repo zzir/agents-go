@@ -575,11 +575,20 @@ components:
           description: Concurrency limits simultaneous runs in different threads.
             Defaults to 4.
           type: integer
+        definition_id:
+          description: DefinitionID identifies the source. Echo the applied fields
+            unchanged when editing the connection.
+          type: string
+        definition_name:
+          type: string
+        definition_version:
+          type: integer
         description:
+          maxLength: 300
           type: string
         dm_approver:
-          description: DMApprover receives approval notices for other members' private
-            requests. Empty disables them.
+          description: DMApprover receives private approval requests. Empty disables
+            notifications.
           type: string
         enabled:
           type: boolean
@@ -607,7 +616,15 @@ components:
             type: string
           type: array
           uniqueItems: false
+        memory_expires_at:
+          type: string
+        memory_pending:
+          description: MemoryPending counts reviewable memory proposals after complete
+            reply delivery.
+          type: integer
         name:
+          maxLength: 35
+          minLength: 1
           type: string
         owned:
           type: boolean
@@ -620,6 +637,13 @@ components:
           uniqueItems: false
         queued:
           type: integer
+        response_mode:
+          description: ResponseMode defaults to passive. Active can join new discussions
+            without a mention.
+          enum:
+          - passive
+          - active
+          type: string
         status:
           enum:
           - disabled
@@ -645,6 +669,10 @@ components:
           type: string
         uncertain:
           type: integer
+        unified_approvals:
+          description: UnifiedApprovals routes channel and scheduled reviews to the
+            DM approver, including eligible channel memory previews.
+          type: boolean
         verified:
           description: Verified is set only after both tokens have proved the same
             installation.
@@ -658,6 +686,30 @@ components:
           type: boolean
         workspace_id:
           type: string
+      type: object
+    handler.IMDefinitionInput:
+      properties:
+        agent_config_id:
+          type: string
+        description:
+          maxLength: 300
+          type: string
+        name:
+          maxLength: 35
+          minLength: 1
+          type: string
+        response_mode:
+          enum:
+          - passive
+          - active
+          type: string
+      type: object
+    handler.IMDefinitionRevision:
+      properties:
+        definition_version:
+          type: integer
+        version:
+          type: integer
       type: object
     handler.IMHistory:
       properties:
@@ -676,6 +728,13 @@ components:
           type: array
           uniqueItems: false
       type: object
+    handler.IMMemoryDecision:
+      properties:
+        approve:
+          type: boolean
+      required:
+      - approve
+      type: object
     handler.IMOverview:
       properties:
         accounts:
@@ -690,6 +749,8 @@ components:
         encrypted:
           description: Encrypted reports whether a storage key protects new credentials.
           type: boolean
+        memory_pending:
+          type: integer
         uncertain:
           type: integer
       type: object
@@ -849,6 +910,17 @@ components:
         scope_id:
           type: string
         scope_kind:
+          type: string
+      type: object
+    handler.NewIMConnection:
+      properties:
+        definition_id:
+          type: string
+        definition_version:
+          type: integer
+        name:
+          maxLength: 35
+          minLength: 1
           type: string
       type: object
     handler.ServerInfo:
@@ -1124,15 +1196,48 @@ components:
         payload:
           type: string
       type: object
+    handler.imDefinitionScopeChange:
+      properties:
+        scope:
+          enum:
+          - global
+          - private
+          type: string
+        version:
+          type: integer
+      type: object
+    handler.imDefinitionUpdate:
+      properties:
+        agent_config_id:
+          type: string
+        description:
+          maxLength: 300
+          type: string
+        name:
+          maxLength: 35
+          minLength: 1
+          type: string
+        response_mode:
+          enum:
+          - passive
+          - active
+          type: string
+        version:
+          type: integer
+      type: object
     handler.imManifestRequest:
       properties:
         description:
+          maxLength: 300
+          minLength: 1
           type: string
         file_replies:
           type: boolean
         image_reading:
           type: boolean
         name:
+          maxLength: 35
+          minLength: 1
           type: string
       type: object
     handler.imSessionSource:
@@ -1177,13 +1282,10 @@ components:
     handler.mcpServerListItem:
       properties:
         config:
+          $ref: '#/components/schemas/store.HTTPMcpConfig'
           description: |-
             Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
             with the API as a raw object.
-          items:
-            type: integer
-          type: array
-          uniqueItems: false
         created_at:
           type: string
         enabled:
@@ -1216,28 +1318,34 @@ components:
     handler.mcpServerReq:
       properties:
         config:
-          description: Config is the connection settings object (store.HTTPMcpConfig).
-          items:
-            type: integer
-          type: array
-          uniqueItems: false
+          $ref: '#/components/schemas/store.HTTPMcpConfig'
+          description: |-
+            Config is the connection settings object (store.HTTPMcpConfig).
+            Hosted Slack MCP requires OAuth or static headers with Authorization.
         enabled:
           type: boolean
         name:
           type: string
         scope:
-          description: 'Scope on create only: "global" (admin) or the "private" default.'
+          description: Scope defaults to private. Admins can create global servers
+            except for Slack's hosted MCP server.
+          type: string
+        updated_at:
+          description: UpdatedAt on replace guards against overwriting a newer configuration.
           type: string
       type: object
     handler.mcpToolInfo:
       properties:
         blocked_in_im:
-          description: |-
-            BlockedInIM identifies tools excluded by the Slack tool policy even
-            when the team server is explicitly granted to an IM agent.
+          description: BlockedInIM identifies tools unavailable through IM. All hosted
+            Slack tools are private.
           type: boolean
         description:
           type: string
+        enabled:
+          description: Enabled reflects the server's tool selection, independent of
+            IM policy.
+          type: boolean
         name:
           description: |-
             Name is the tool as an agent sees it: the server's prefix and the tool's
@@ -1252,6 +1360,9 @@ components:
           description: |-
             ReadOnlyHint is the server's own claim that the tool only observes; a
             hint, never trusted on its own.
+          type: boolean
+        write_tool:
+          description: WriteTool marks a known write that cannot be trusted for planning.
           type: boolean
       type: object
     handler.memoryDeleteReq:
@@ -2461,6 +2572,70 @@ components:
         output_schema:
           type: string
       type: object
+    store.HTTPMcpConfig:
+      properties:
+        auth_mode:
+          description: |-
+            AuthMode is "" or "header" for static headers, "oauth" for the OAuth 2.1
+            authorization code flow.
+          type: string
+        enabled_tools:
+          description: |-
+            EnabledTools uses original server names. A nil list preserves legacy
+            discovery; a saved empty list deliberately exposes nothing.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        headers:
+          additionalProperties:
+            type: string
+          description: Headers are added to every request, e.g. an Authorization or
+            API-key header.
+          type: object
+        max_retry_attempts:
+          description: |-
+            MaxRetryAttempts retries a failed list_tools/call_tool; 0 disables, -1
+            retries indefinitely; a call_tool is retried only when the connection
+            could not be made.
+          type: integer
+        oauth_client_id:
+          description: |-
+            OAuthClientID is a pre-registered client id; empty uses dynamic client
+            registration.
+          type: string
+        oauth_client_secret:
+          description: OAuthClientSecret is the corresponding client secret (if pre-registered).
+          type: string
+        oauth_scopes:
+          description: OAuthScopes are the OAuth scopes to request during authorization.
+          type: string
+        protocol_version:
+          description: |-
+            ProtocolVersion pins the MCP protocol version spoken to this server (one the
+            client implements, e.g. 2025-11-25); empty is the client's latest.
+          type: string
+        read_only_tools:
+          description: |-
+            ReadOnlyTools are the tools of this server plan mode lets the model call
+            while planning, by the server's own name.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        retry_backoff_ms:
+          description: |-
+            RetryBackoffMs is the base delay for exponential backoff; 0 leaves the
+            SDK default (1s).
+          type: integer
+        use_structured_content:
+          description: |-
+            UseStructuredContent takes a tool result's structuredContent alone, for
+            servers that fill only that field.
+          type: boolean
+      type: object
     store.IMConversation:
       properties:
         gap:
@@ -2477,6 +2652,40 @@ components:
           type: string
         thread_ts:
           type: string
+      type: object
+    store.IMDefinition:
+      properties:
+        agent_config_id:
+          description: An empty ID means that the definition needs a new agent before
+            it can be used.
+          type: string
+        created_at:
+          type: string
+        description:
+          maxLength: 300
+          type: string
+        id:
+          type: string
+        name:
+          maxLength: 35
+          minLength: 1
+          type: string
+        owner_id:
+          type: string
+        response_mode:
+          enum:
+          - passive
+          - active
+          type: string
+        scope:
+          enum:
+          - private
+          - global
+          type: string
+        updated_at:
+          type: string
+        version:
+          type: integer
       type: object
     store.IMFileDelivery:
       properties:
@@ -2506,10 +2715,36 @@ components:
         queue:
           type: string
       type: object
+    store.IMMemoryProposal:
+      properties:
+        account_id:
+          type: string
+        created_at:
+          type: string
+        expires_at:
+          type: string
+        id:
+          type: string
+        preview:
+          $ref: '#/components/schemas/store.MemoryPreview'
+        run_id:
+          type: string
+        session_id:
+          type: string
+        tool_name:
+          type: string
+      type: object
     store.IMOutbound:
       properties:
         account_id:
           type: string
+        approval_status:
+          description: ApprovalStatus is the shared decision state, independent of
+            delivery status.
+          type: string
+        archived:
+          description: Archived deliveries may be reconciled but never resent.
+          type: boolean
         attempts:
           type: integer
         channel_id:
@@ -2761,6 +2996,26 @@ components:
         omitted:
           type: integer
         scope:
+          type: string
+      type: object
+    store.MemoryPreview:
+      properties:
+        after:
+          type: string
+        before:
+          type: string
+        destination:
+          type: string
+        error:
+          type: string
+        path:
+          type: string
+        paths:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        version:
           type: string
       type: object
     store.PromptProfile:
@@ -4517,10 +4772,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/handler.IMAccount'
-              description: Account settings
+              $ref: '#/components/schemas/handler.NewIMConnection'
+              description: Connection name and reviewed definition
               summary: account
-        description: Account settings
+        description: Connection name and reviewed definition
         required: true
       responses:
         "201":
@@ -4549,7 +4804,7 @@ paths:
           description: Bad Request
       security:
       - BearerAuth: []
-      summary: Create a Slack account
+      summary: Create a disabled private Slack connection
       tags:
       - im
   /im/accounts/{id}:
@@ -4676,6 +4931,60 @@ paths:
       security:
       - BearerAuth: []
       summary: Replace a Slack account at the supplied version
+      tags:
+      - im
+  /im/accounts/{id}/apply-definition:
+    post:
+      parameters:
+      - description: Connection ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMDefinitionRevision'
+              description: Current connection version and reviewed definition revision
+              summary: revision
+        description: Current connection version and reviewed definition revision
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.IMAccount'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Apply an IM definition revision to one owned connection
       tags:
       - im
   /im/accounts/{id}/deliveries:
@@ -4837,6 +5146,239 @@ paths:
       summary: Get the Slack app manifest for this account
       tags:
       - im
+  /im/definitions:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/store.IMDefinition'
+                type: array
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: List visible IM definitions
+      tags:
+      - im
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMDefinitionInput'
+              description: Reusable behavior
+              summary: definition
+        description: Reusable behavior
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMDefinition'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Create a private IM definition
+      tags:
+      - im
+  /im/definitions/{id}:
+    delete:
+      parameters:
+      - description: Definition ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Current definition version
+        in: query
+        name: version
+        required: true
+        schema:
+          type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Delete an IM definition
+      tags:
+      - im
+    get:
+      parameters:
+      - description: Definition ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMDefinition'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: Get an IM definition
+      tags:
+      - im
+    put:
+      parameters:
+      - description: Definition ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.imDefinitionUpdate'
+              description: Reusable behavior and version
+              summary: definition
+        description: Reusable behavior and version
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMDefinition'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Replace IM behavior at the supplied version
+      tags:
+      - im
+  /im/definitions/{id}/scope:
+    patch:
+      description: Administrators can publish definitions using global agents. Administrators
+        and authors can withdraw them. Existing connections retain their reviewed
+        copies.
+      parameters:
+      - description: Definition ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.imDefinitionScopeChange'
+              description: Target scope and version
+              summary: scope
+        description: Target scope and version
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.IMDefinition'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Change IM definition visibility
+      tags:
+      - im
   /im/emoji:
     get:
       responses:
@@ -4894,6 +5436,82 @@ paths:
       summary: Generate a Slack manifest from a draft
       tags:
       - im
+  /im/memory-proposals:
+    get:
+      description: Returns up to ten proposals for connections owned by the caller,
+        oldest first.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/store.IMMemoryProposal'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+      security:
+      - BearerAuth: []
+      summary: List pending IM memory changes
+      tags:
+      - im
+  /im/memory-proposals/{id}/decision:
+    post:
+      description: Only the connection owner can use this endpoint. A decision closes
+        any matching Slack card without resuming the run.
+      parameters:
+      - description: Proposal ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.IMMemoryDecision'
+              description: Approve the proposed change or reject it
+              summary: decision
+        description: Approve the proposed change or reject it
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+      security:
+      - BearerAuth: []
+      summary: Approve or reject an IM memory change
+      tags:
+      - im
   /im/sessions/{id}:
     get:
       parameters:
@@ -4945,9 +5563,11 @@ paths:
       - mcp-servers
     post:
       description: config is {endpoint, headers, auth_mode, oauth_*, protocol_version,
-        …} (streamable HTTP); endpoint must be an absolute http(s) URL; protocol_version
-        pins the MCP protocol version (empty = latest). Header values and oauth_client_secret
-        are write-only (******** mask semantics).
+        enabled_tools, read_only_tools, …} (streamable HTTP); endpoint must be an
+        absolute http(s) URL. Omit enabled_tools for all tools or supply an array
+        of original names ([] for none). Only enabled tools other than known writes
+        can be trusted in read_only_tools. Header values and oauth_client_secret are
+        write-only (******** mask semantics).
       requestBody:
         content:
           application/json:
@@ -5043,8 +5663,9 @@ paths:
       tags:
       - mcp-servers
     put:
-      description: Full replace; flipping enabled disconnects/reconnects the server.
-        Masked secrets keep their stored values.
+      description: Full replace. Supply the last updated_at to reject stale edits.
+        Changing enabled disconnects or reconnects the server. Masked secrets keep
+        their stored values.
       parameters:
       - description: MCP server ID
         in: path
@@ -5080,6 +5701,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: configuration changed or duplicate name
         "500":
           content:
             application/json:
@@ -5270,7 +5897,7 @@ paths:
           description: Bad Gateway
       security:
       - BearerAuth: []
-      summary: List MCP server tools
+      summary: List the complete MCP server catalog, including disabled tools
       tags:
       - mcp-servers
   /mcp-servers/oauth/callback:

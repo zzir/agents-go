@@ -31,6 +31,22 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 	_ = s.settle(ctx, s.planOutcome(ctx, r, out))
 }
 
+// Proactive wakes inherit the original audience. If the parent is gone,
+// keep diagnostics and approval details in the workbench.
+func (s *Service) automaticReply(ctx context.Context, r *store.IMRun) bool {
+	if !r.Proactive {
+		return false
+	}
+	if r.Source != "wake" {
+		return r.Source == "slack"
+	}
+	parent, err := s.db.GetRun(ctx, r.ParentID)
+	return err != nil || parent.AccountID != r.AccountID || parent.SessionID != r.SessionID ||
+		parent.SessionGen != r.SessionGen || parent.Source == "slack"
+}
+
+const interruptedReply = "I was interrupted. Check what changed before trying again."
+
 func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.RunOutcome) settlement {
 	status, kind, text := "completed", "reply", out.FinalText
 	switch {
@@ -42,7 +58,7 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 			status, text = "expired", "The approval request expired."
 		}
 		if s.ctx != nil && s.ctx.Err() != nil {
-			status, kind, text = "interrupted", "error", "Interrupted during shutdown. Check for side effects before trying again. Reference "+out.RunID
+			status, kind, text = "interrupted", "error", interruptedReply
 		}
 	case out.ErrCode == bridge.CodeIMImage:
 		status, kind, text = "failed", "error", imageNotice(r.ImageStatus)
@@ -53,25 +69,29 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 			text = "The primary model received the image input earlier, but I could not continue. Check for side effects before trying again."
 		}
 	case out.ErrCode != "" || out.ErrMessage != "":
-		status, kind, text = "failed", "error", "I could not complete this request. Check for side effects before retrying. Reference "+out.RunID
+		status, kind, text = "failed", "error", "I couldn’t finish. Check what changed before trying again."
 	case strings.TrimSpace(text) == "":
-		text = "The run completed without a text reply. Reference " + out.RunID
+		text = "I finished without a text reply."
 	}
 	if status == "completed" && r.ImageStatus != "" && r.ImageStatus != "sent" {
 		text = imageNotice(r.ImageStatus) + "\n\n" + text
 	}
 	var posts []store.IMOutbound
 	switch {
-	case r.Source == "followup" && status != "completed":
-		// Scheduled checks, including their approvals, stay private until a result is ready.
-		posts = nil
-	case r.Destination == "thread" && status == "paused":
+	case status == "paused" && r.Destination != "local":
 		var err error
 		posts, err = s.approvalPosts(ctx, r)
 		if err != nil {
 			logging.Ctx(ctx).Warn("IM approval notice unavailable", "run_id", r.ID)
-			posts = []store.IMOutbound{{Kind: kind, Text: "Waiting for workbench approval."}}
 		}
+	case (status != "completed" || strings.TrimSpace(out.FinalText) == "") && s.automaticReply(ctx, r):
+		// Never interrupt a discussion with diagnostics for an unsolicited answer.
+		posts = nil
+	case out.OmitChannelReply && !strings.HasPrefix(r.ChannelID, "D"):
+		posts = nil
+	case r.Source == "followup" && status != "completed":
+		// Scheduled checks, including their approvals, stay private until a result is ready.
+		posts = nil
 	case r.Destination != "local":
 		posts = s.replyPosts(ctx, r, kind, text)
 	}
@@ -123,7 +143,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	var mentions []string
 	if r != nil {
 		if p.Kind == "stopped" && r.Generation != "" {
-			g, err := s.db.Relay(ctx, a.TeamID, p.ChannelID, p.ThreadTS)
+			g, err := s.db.Relay(ctx, a, p.ChannelID, p.ThreadTS)
 			if err == nil && g.Generation == r.Generation && g.Stopped && g.StopRunID != r.ID {
 				return s.db.Receipt(ctx, p, "cancelled", "", "stop already acknowledged", 0)
 			}
@@ -148,17 +168,18 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return err
 		}
 	}
-	if p.Root && (p.ScheduleRunID == "" || p.Part != 1 || p.ThreadTS != "" || ch.DM != (p.UserID != "") ||
-		(p.Kind != "reply" && (!ch.DM || p.Kind != "disclosure"))) {
+	if p.Root && (p.ScheduleRunID == "" || p.Part != 1 || p.ThreadTS != "" || ch.DM != (p.UserID != "") || p.Kind != "reply") {
 		return store.ErrIMAccess
 	}
-	if !p.Root && p.Kind == "disclosure" {
-		// An owner may retry an earlier notice after enabling image reading.
-		p.Text = disclosure(a)
+	if p.Kind == "disclosure" {
+		if !ch.DM || !a.ImageReading {
+			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
+		}
+		p.Text = dmImageNotice
 	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
-		if errors.Is(err, store.ErrIMDisclosed) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "already disclosed", 0)
+		if errors.Is(err, store.ErrIMImageNoticeObsolete) {
+			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
 		}
 		return err
 	}
@@ -169,9 +190,6 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	switch {
 	case p.Root:
 		root := slack.Root{ChannelID: p.ChannelID, Markdown: p.Text, Ref: p.ID, Mentions: mentions}
-		if p.Kind == "disclosure" {
-			root.Disclosure = disclosure(a)
-		}
 		ts, err = c.client.PostRoot(ctx, root)
 	case !ch.DM && (p.Kind == "denied" || p.Kind == "refusal"):
 		err = c.client.Ephemeral(ctx, p.ChannelID, p.ThreadTS, p.UserID, p.Text)

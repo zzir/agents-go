@@ -142,7 +142,10 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
       const { input, earlier, notice } = slackContext(run.input);
       const h = header(input);
       if (!h) return;
-      if (run.source === 'slack') return { ...h, ...withAttachments(h.body, run, account?.bot_user_id), source: 'Slack', earlier, notice };
+      if (run.source === 'slack') return {
+        ...h, ...withAttachments(h.body, run, account?.bot_user_id), earlier, notice,
+        source: run.proactive ? 'Slack · automatic reply' : 'Slack',
+      };
       const mention = '@' + account?.name;
       const body = account?.name && h.body.startsWith(mention) && /^\s/.test(h.body.slice(mention.length))
         ? h.body.slice(mention.length).trimStart() || h.body : h.body;

@@ -10,6 +10,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
 func saveIMFollowup(t *testing.T, r *Runner, origin *store.IMRun, at time.Time) *store.IMSchedule {
@@ -173,7 +174,7 @@ func imClockFixture(t *testing.T, expr string, enabled bool) (*TriggerScheduler,
 		t.Fatal(err)
 	}
 	a := &store.IMAccount{OwnerID: store.LocalUserID, Name: "Bot", Enabled: true, AgentConfigID: agent.ID, BotToken: "bot", AppToken: "app"}
-	if err := r.Deps.IM.SaveAccount(ctx, a, "mask"); err != nil {
+	if err := testdb.CreateIMAccount(ctx, r.Deps.IM, a, "mask"); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
@@ -244,8 +245,12 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 	if changes != 2 || wakes != 2 || len(audits) != 1 || audits[0].Actor.ID != def.OwnerID || audits[0].Resource != def.ID {
 		t.Fatal("unexpected notifications", changes, wakes, audits)
 	}
+	a, err := db.GetAccount(ctx, def.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	def.Enabled = false
-	if err := db.SaveSchedule(ctx, def, 1, 50); err != nil {
+	if err := db.SaveSchedule(ctx, def, a.Version, 50); err != nil {
 		t.Fatal(err)
 	}
 	s.SyncIM(ctx, def)
@@ -253,7 +258,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		t.Fatal("disabled rule still scheduled")
 	}
 	def.Enabled = true
-	if err := db.SaveSchedule(ctx, def, 1, 50); err != nil {
+	if err := db.SaveSchedule(ctx, def, a.Version, 50); err != nil {
 		t.Fatal(err)
 	}
 	s.reconcile(ctx)

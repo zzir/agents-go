@@ -16,18 +16,14 @@ import (
 var imageFileID = regexp.MustCompile(`^F[A-Za-z0-9]{1,63}$`)
 
 func (f *wireFile) nativeImage(team, user string) bool {
-	return imageFileID.MatchString(f.ID) && user != "" && f.User == user && !f.External &&
-		(f.SourceTeam == "" || f.SourceTeam == team) && (f.UserTeam == "" || f.UserTeam == team) &&
-		(f.Mode == "" || f.Mode == "hosted") && (f.FileAccess == "" || f.FileAccess == "visible") &&
+	return imageFileID.MatchString(f.ID) && f.ownedBy(team, user) &&
 		(f.MIME == "" || f.MIME == "image/jpeg" || f.MIME == "image/png")
 }
 
 // Keep the complete, ordered list or nothing. Picking a subset could change
 // the meaning of an instruction referring to the position of an attachment.
 func (m *wireMessage) imageCandidates(team string) []string {
-	if len(m.Files) == 0 || len(m.Files) > imlimits.MaxImages || m.BotID != "" || m.AppID != "" || m.BotProfile.ID != "" || m.User == "" ||
-		m.BotProfile.AppID != "" || m.BotProfile.UserID != "" || m.BotProfile.Deleted ||
-		(m.Team != "" && m.Team != team) {
+	if len(m.Files) == 0 || len(m.Files) > imlimits.MaxImages || !m.human(team) {
 		return nil
 	}
 	ids := make([]string, 0, len(m.Files))

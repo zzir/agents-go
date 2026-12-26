@@ -2,7 +2,7 @@ import type { AttachmentMeta } from '@/lib/attachments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IMRun } from './im';
 import { WSClient } from '@/lib/ws';
-import { EV, ERR, type InjectQueue, type PendingCall, type RunDiagnostic, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
+import { EV, ERR, type InjectQueue, type PendingCall, type RunDiagnostic, type RunStartedEvent, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
 import { buildTimeline, type DisplayExtra, type EntryView, type TimelineEntry, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
@@ -563,7 +563,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       if (sid) updateSS(sid, s => (s.streaming || s.reasoning ? { ...s, streaming: '', reasoning: '' } : s));
     };
 
-    ws.on(EV.runStarted, (p: { origin?: string; input_id?: string; source?: string; destination?: string; channel_id?: string; initiator?: string; session_id?: string; run_id: string; input?: string; attachments?: AttachmentMeta[]; parent_session_id?: string; task_id?: string; kind?: string; tool_call_id?: string; label?: string; attempt?: number; max_attempts?: number }) => {
+    ws.on(EV.runStarted, (p: RunStartedEvent) => {
       // A background task run (a sub-agent's, a workflow step's) is the router's alone.
       if (tasks.runStarted(p)) return;
       if (p.origin === 'im') {
@@ -588,7 +588,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
         const appended = ensureLiveTurn(s.messages, p.run_id, p.input, p.attachments) || s.messages;
         return {
           ...s, running: true, compacting: false, diagnostics: [], liveRunId: p.run_id,
-          liveIM: p.origin === 'im' ? { id: p.run_id, input: p.input, source: p.source, destination: p.destination,
+          liveIM: p.origin === 'im' ? { id: p.run_id, input: p.input, source: p.source, proactive: p.proactive, destination: p.destination,
             channel_id: p.channel_id, initiator: p.initiator, status: 'running' } : undefined,
           loaded: true,
           messages: supersedePendingApprovals(appended, p.run_id) || appended,
@@ -952,12 +952,14 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
         changedTimer = undefined;
         invalidate('im:accounts');
         invalidate('im:approvals');
+        invalidate('im:memory-proposals');
         invalidate('im:schedules');
         invalidate(/^im:schedule-runs:/);
         invalidate(SESSION_LISTS);
         if (accountChanged) invalidate(/^im:history:/);
         else sessions.forEach(id => invalidate('im:history:' + id));
-        accounts.forEach(id => invalidate('im:deliveries:' + id));
+        if (accountChanged && !accounts.size) invalidate(/^im:deliveries:/);
+        else accounts.forEach(id => invalidate('im:deliveries:' + id));
         if (accountChanged || sessions.has(eventsRef.current.activeSession() || '')) eventsRef.current.onIMChanged?.();
         sessions.clear();
         accounts.clear();

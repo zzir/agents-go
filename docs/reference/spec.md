@@ -656,7 +656,7 @@ depends on whether output has started.
   or deadline expiry. This takes precedence over the command timeout.
 - `ExecResult.TimedOut` means `ExecRequest.Timeout` killed the process.
   The result retains collected output even if reading the tail fails.
-- Docker gives [best-effort cleanup](../explanation/decisions.md#5153-bound-docker-cleanup-after-cancellation)
+- Docker gives [best-effort cleanup](../explanation/decisions.md#5160-bound-docker-cleanup-after-cancellation)
   its own deadlines. Cleanup can delay the return but does not change the
   command's timeout or cancellation result.
 - `ExecStream` writes output as it arrives. `sandbox.Exec` buffers each

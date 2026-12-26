@@ -70,6 +70,8 @@ type SessionDeps struct {
 	Statuses SessionStatuser
 	// Settings resolves the attachment public base URL for message views.
 	Settings *settings.Reader
+	// IMChanged refreshes the owner's review counts after deleting a Slack session.
+	IMChanged func(ownerID, accountID string)
 }
 
 // SessionHandler serves CRUD endpoints for chat sessions and their entries.
@@ -85,8 +87,8 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 	case d.Sessions == nil, d.Traces == nil, d.Agents == nil,
 		d.Profiles == nil, d.Users == nil, d.Workspaces == nil:
 		panic("handler: SessionDeps has a nil store")
-	case d.Stopper == nil, d.Compactor == nil, d.Statuses == nil, d.Settings == nil:
-		panic("handler: SessionDeps has a nil stopper, compactor, statuses or settings")
+	case d.Stopper == nil, d.Compactor == nil, d.Statuses == nil, d.Settings == nil, d.IMChanged == nil:
+		panic("handler: SessionDeps has a nil stopper, compactor, statuses, settings or IM notification")
 	}
 	return &SessionHandler{SessionDeps: d}
 }
@@ -456,6 +458,9 @@ func (h *SessionHandler) Delete(c *gin.Context) error {
 		h.Stopper.ReleaseSessionBinding(boundWorkspace)
 	}
 	h.Stopper.ForgetSessionTrust(id)
+	if sess.IMAccountID != "" {
+		h.IMChanged(sess.OwnerID, sess.IMAccountID)
+	}
 	c.Status(http.StatusNoContent)
 	return nil
 }

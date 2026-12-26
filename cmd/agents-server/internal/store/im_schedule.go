@@ -84,6 +84,27 @@ type IMScheduleRun struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
+// AfterScanRow preserves the original response on idempotent replays even
+// when PostgreSQL uses a different time zone. TimeZone is the user's choice.
+func (t *IMSchedule) AfterScanRow(context.Context) error {
+	t.CreatedAt, t.UpdatedAt, t.LastTickAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC(), t.LastTickAt.UTC()
+	for _, at := range []*time.Time{t.Deadline, t.RunAt, t.LastRunAt} {
+		if at != nil {
+			*at = at.UTC()
+		}
+	}
+	return nil
+}
+
+// AfterScanRow gives a replayed manual fire the same UTC timestamps.
+func (r *IMScheduleRun) AfterScanRow(context.Context) error {
+	r.CreatedAt, r.UpdatedAt, r.DueAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC(), r.DueAt.UTC()
+	if r.Deadline != nil {
+		*r.Deadline = r.Deadline.UTC()
+	}
+	return nil
+}
+
 // GetSchedule loads one rule. The caller checks ownership.
 func (s *IMStore) GetSchedule(ctx context.Context, id string) (*IMSchedule, error) {
 	if !IsID(id) {
@@ -177,6 +198,9 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		}
 		if a.Version != accountVersion {
 			return ErrIMConflict
+		}
+		if !a.ValidAccess() {
+			return ErrIMAccess
 		}
 		var prev IMSchedule
 		creating := t.ID == ""

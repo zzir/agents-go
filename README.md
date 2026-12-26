@@ -48,7 +48,7 @@ session needs only the binary, a browser and a model provider.
 - **Fork** continues a conversation in a new session. **Regenerate** tries another answer in the same session. For regular chats, both share the original workspace files.
 - **Approvals** let you review tool calls and reject them with a reason. For commands, you can approve once or grant trust for the session.
 - **[Sandboxes](docs/tutorial/workbench.md#give-it-a-sandbox)** run commands in Docker on a local or remote daemon, or in an E2B-compatible service.
-- **[Slack](docs/howto/workbench-im-slack.md)** gives each thread a workbench session. Review deliveries and approvals or [schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message).
+- **[Slack](docs/howto/workbench-im-slack.md)** supports [personal search](docs/howto/workbench-im-slack.md#connect-personal-slack-mcp) in workbench chats. [Share IM agents](docs/howto/workbench-im-slack.md#create-and-share-an-im-agent) while keeping each Slack connection private. A bot can [answer mentions or join relevant discussions](docs/howto/workbench-im-slack.md#choose-when-to-reply) and [schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message).
 
 The workbench also supports MCP servers with OAuth, Agent Skills, background
 tasks, [workflows](docs/howto/workflows.md), [images](docs/howto/attachments.md)

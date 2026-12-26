@@ -44,7 +44,7 @@ func (r *Runner) checkWakeParent(ctx context.Context, root *store.IMRun) error {
 	if root.Source != "peer" {
 		return nil
 	}
-	g, err := r.Deps.IM.Relay(ctx, a.TeamID, root.ChannelID, root.ThreadTS)
+	g, err := r.Deps.IM.Relay(ctx, a, root.ChannelID, root.ThreadTS)
 	if err != nil {
 		return err
 	}

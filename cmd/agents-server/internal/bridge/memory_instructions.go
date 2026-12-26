@@ -21,14 +21,21 @@ const (
 
 // memoryInstructions composes only mounts this particular agent can read.
 func memoryInstructions(ctx context.Context, db *store.MemoryStore, agent, owner string, reader bool, im *imExecution) (string, []store.MemoryLayer, error) {
-	scopes := []store.MemoryScope{{Kind: store.MemoryScopeGlobal}}
-	if agent != "" {
-		scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeAgent, ID: agent})
-	}
+	var scopes []store.MemoryScope
 	if im != nil {
-		scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeChat, ID: im.place.ID})
-	} else if owner != "" {
-		scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeUser, ID: owner})
+		owned, err := db.ActiveChat(ctx, owner, im.account.ID, im.place.ID)
+		if err != nil || !owned {
+			return "", nil, err
+		}
+		scopes = []store.MemoryScope{{Kind: store.MemoryScopeChat, ID: im.place.ID}}
+	} else {
+		scopes = []store.MemoryScope{{Kind: store.MemoryScopeGlobal}}
+		if agent != "" {
+			scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeAgent, ID: agent})
+		}
+		if owner != "" {
+			scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeUser, ID: owner})
+		}
 	}
 	var blocks []string
 	var layers []store.MemoryLayer

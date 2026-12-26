@@ -231,6 +231,9 @@ func TestIMApprovalDMLateReceipt(t *testing.T) {
 	if err := f.db.Receipt(ctx, &checks[0], "posted", f.click.MessageTS, "verified", 0); err != nil {
 		t.Fatal(err)
 	}
+	if err := NewSessionStore(f.db.db).Delete(ctx, f.run.SessionID); err != nil {
+		t.Fatal(err)
+	}
 	if edits, err := f.db.CardUpdates(ctx, f.account); err != nil || len(edits) != 2 || edits[0].Status != "expired" || edits[1].Status != "expired" {
 		t.Fatal("late notice did not expire", edits, err)
 	}

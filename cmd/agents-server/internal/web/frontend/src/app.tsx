@@ -953,9 +953,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   );
 
   const main = isIMTab(hubTab) ? (
-    isAdmin ? <UnsavedContext value={hubEdits}>
+    <UnsavedContext value={hubEdits}>
       <React.Suspense fallback={null}><IMHub tab={hubTab} onTabChange={selectTab} openSession={id => handleSelectSession(id, 'im')} /></React.Suspense>
-    </UnsavedContext> : <Flash variant="warning">Only admins can manage Slack connections.</Flash>
+    </UnsavedContext>
   ) : hubTab ? (
     <UnsavedContext value={hubEdits}>
       <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
@@ -983,7 +983,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       <MeContext value={meState}>
         <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
         <AppShell mobileTitle={mobileTitle} waitingCount={waiting}
-          imEntry={isAdmin && <IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
+          imEntry={<IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
           onNewSession={handleNewSession} onOpenHub={openWorkflows}
           onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>

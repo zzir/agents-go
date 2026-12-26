@@ -20,6 +20,7 @@ import (
 
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
 // Read the synthetic challenge off the wire. No answer or color data is
@@ -108,7 +109,7 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 	a := &store.IMAccount{OwnerID: store.LocalUserID, Name: "vision", Enabled: true, AgentConfigID: ac.ID, WorkspaceID: workspaceID, BotToken: "bot", AppToken: "app",
 		ImageReading: true, ImageModel: ac.Model, ImageProviderID: ac.ProviderID, ImageProviderUpdatedAt: pv.UpdatedAt}
 	db := r.Deps.IM
-	if err := db.SaveAccount(ctx, a, "mask"); err != nil {
+	if err := testdb.CreateIMAccount(ctx, db, a, "mask"); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"

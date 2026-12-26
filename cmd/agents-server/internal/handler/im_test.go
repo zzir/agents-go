@@ -34,17 +34,21 @@ func TestSmallManifestUnderCompressionFloor(t *testing.T) {
 }
 
 type imTestService struct {
-	synced, woken []string
-	verifyVision  func(ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
-	verifyRoot    func(a *store.IMAccount, p *store.IMOutbound, ts string) bool
+	synced, woken  []string
+	proposalOwners []string
+	verifyVision   func(ownerID, agentID string) (*store.AgentConfig, *store.Provider, error)
+	verifyRoot     func(a *store.IMAccount, p *store.IMOutbound, ts string) bool
 }
 
 func (s *imTestService) Sync(_ context.Context, id string) error {
 	s.synced = append(s.synced, id)
 	return nil
 }
-func (*imTestService) Status(string) (string, string)           { return "disabled", "safe_test_code" }
-func (s *imTestService) Wake(id string)                         { s.woken = append(s.woken, id) }
+func (*imTestService) Status(string) (string, string) { return "disabled", "safe_test_code" }
+func (s *imTestService) Wake(id string)               { s.woken = append(s.woken, id) }
+func (s *imTestService) MemoryProposalsChanged(ownerID string) {
+	s.proposalOwners = append(s.proposalOwners, ownerID)
+}
 func (*imTestService) FileScope(*store.IMAccount, string) *bool { return nil }
 func (*imTestService) VerifyFileReceipt(context.Context, *store.IMAccount, *store.IMOutbound, string) bool {
 	return false
@@ -92,6 +96,38 @@ func TestIMEmoji(t *testing.T) {
 	}
 }
 
+func imJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func imDraft(t *testing.T, st *store.Stores, e *gin.Engine, owner, name, description, agentID string) IMAccount {
+	t.Helper()
+	ctx := t.Context()
+	if agentID == "" {
+		ac := &store.AgentConfig{Name: "Math", OwnerID: owner, Memory: store.MemoryGroup{Tools: true}}
+		if err := st.AgentConfigs.Create(ctx, ac); err != nil {
+			t.Fatal(err)
+		}
+		agentID = ac.ID
+	}
+	d := &store.IMDefinition{Name: name, OwnerID: owner, Description: description, AgentConfigID: agentID}
+	if err := st.IM.CreateDefinition(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	data := imJSON(t, NewIMConnection{Name: name, DefinitionID: d.ID, DefinitionVersion: d.Version})
+	body := imCall(t, e, http.MethodPost, "/accounts", data, 201)
+	var row IMAccount
+	if err := json.Unmarshal([]byte(body), &row); err != nil || row.IMSettings == nil || row.DefinitionID != d.ID || row.DefinitionVersion != 1 || row.Enabled || row.AppToken != "" || row.BotToken != "" || len(row.Members) != 0 {
+		t.Fatal("unexpected connection", err, body)
+	}
+	return row
+}
+
 func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	ctx := t.Context()
 	st := store.NewStores(testdb.New(t))
@@ -109,29 +145,38 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	imCall(t, member, http.MethodPost, "/manifest", draft, 403)
 	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","enabled":true}`, 400)
 	imCall(t, owner, http.MethodPost, "/manifest", `{"name":"invalid"}`, 400)
-	v := imCall(t, owner, http.MethodPost, "/accounts", draft, 201)
-	var row IMAccount
-	if err := json.Unmarshal([]byte(v), &row); err != nil {
-		t.Fatal(err)
-	}
+	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","response_mode":"other"}`, 400)
+	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"invalid","response_mode":"active"}`, 400)
+	imCall(t, owner, http.MethodPost, "/accounts", draft, 400)
+	row := imDraft(t, st, owner, local.ID, "Private bot", "Workspace notes", "")
 	if row.IMSettings == nil || !row.Owned || row.OwnerID != local.ID || row.ID == "" || row.Version != 1 || row.Verified || row.TeamID != "" ||
-		row.AppToken != SecretMask || row.BotToken != SecretMask || row.Access != "listed" || row.Concurrency != 4 || row.Channels == nil {
-		t.Fatalf("unexpected account %s", v)
+		row.Access != "listed" || row.ResponseMode != "passive" || row.Concurrency != 4 || row.Channels == nil {
+		t.Fatal("unexpected account", row)
 	}
 	path := "/accounts/" + row.ID
+	row.BotToken, row.AppToken, row.Members = "xoxb-secret", "xapp-secret", []string{"U1"}
+	v := imCall(t, owner, http.MethodPut, path, imJSON(t, row), 200)
+	if strings.Count(v, SecretMask) != 2 {
+		t.Fatal("missing credential masks")
+	}
 	if got := imCall(t, owner, http.MethodGet, path, "", 200); got != v {
 		t.Fatalf("inconsistent view: %s", got)
 	}
 	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
-	if preview := imCall(t, owner, http.MethodPost, "/manifest", draft, 200); preview != manifest || !strings.Contains(preview, "Private bot") {
+	const manifestDraft = `{"name":"Private bot","description":"Workspace notes"}`
+	if preview := imCall(t, owner, http.MethodPost, "/manifest", manifestDraft, 200); preview != manifest || !strings.Contains(preview, "Private bot") {
 		t.Error("draft and saved manifests differ")
 	}
 	if got := imCall(t, owner, http.MethodGet, path+"/deliveries", "", 200); got != "[]" {
 		t.Fatalf("empty deliveries: %s", got)
 	}
+	imCall(t, owner, http.MethodPut, path, strings.Replace(v, `"response_mode":"passive"`, `"response_mode":"active"`, 1), 400)
 	updated := imCall(t, owner, http.MethodPut, path, v, 200)
+	if !strings.Contains(updated, `"response_mode":"passive"`) || !strings.Contains(manifest, "message.channels") || !strings.Contains(manifest, "message.groups") {
+		t.Fatal("missing response policy or channel subscriptions")
+	}
 	stored, err := st.IM.GetAccount(ctx, row.ID)
-	if err != nil || stored.Version != 2 || stored.BotToken != "xoxb-secret" || stored.AppToken != "xapp-secret" {
+	if err != nil || stored.Version != 3 || stored.ResponseMode != "passive" || stored.BotToken != "xoxb-secret" || stored.AppToken != "xapp-secret" {
 		t.Fatal("mask round trip lost the original credentials", err)
 	}
 	imCall(t, owner, http.MethodPut, path, v, 409)
@@ -139,7 +184,7 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 		imCall(t, foreign, http.MethodGet, path+suffix, "", 404)
 	}
 	imCall(t, foreign, http.MethodPut, path, updated, 404)
-	imCall(t, foreign, http.MethodDelete, path+"?version=2", "", 404)
+	imCall(t, foreign, http.MethodDelete, path+"?version=3", "", 404)
 	imCall(t, member, http.MethodPost, path+"/disable", "", 403)
 	redacted := imCall(t, foreign, http.MethodGet, "/accounts", "", 200)
 	var result struct {
@@ -150,16 +195,50 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 		t.Fatal("overview", redacted)
 	}
 	r := result.Accounts[0]
-	if len(r) != 5 || r["id"] != row.ID || r["owned"] != false || r["version"] != float64(2) || r["enabled"] != false || r["status"] != "disabled" {
+	if len(r) != 5 || r["id"] != row.ID || r["owned"] != false || r["version"] != float64(3) || r["enabled"] != false || r["status"] != "disabled" {
 		t.Fatal("unexpected foreign projection", redacted)
 	}
 	imCall(t, foreign, http.MethodPost, path+"/disable", "", 204)
 	if len(svc.synced) != 3 || svc.synced[2] != row.ID {
 		t.Fatal("missed synchronization", svc.synced)
 	}
-	imCall(t, owner, http.MethodDelete, path+"?version=2", "", 409)
-	imCall(t, owner, http.MethodDelete, path+"?version=3", "", 204)
+	imCall(t, owner, http.MethodDelete, path+"?version=3", "", 409)
+	imCall(t, owner, http.MethodDelete, path+"?version=4", "", 204)
 	imCall(t, owner, http.MethodGet, path, "", 404)
+}
+
+func TestIMApplyReviewedDefinition(t *testing.T) {
+	ctx := t.Context()
+	st := store.NewStores(testdb.New(t))
+	u, err := st.Users.EnsureLocalUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &imTestService{}
+	owner := imEngine(st, svc, protocol.UserInfo{ID: u.ID, Role: store.RoleAdmin})
+	row := imDraft(t, st, owner, u.ID, "Calculator", "Compute totals", "")
+	d, err := st.IM.Definitions().Get(ctx, row.DefinitionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ResponseMode = "active"
+	if err := st.IM.UpdateDefinition(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	path := "/accounts/" + row.ID + "/apply-definition"
+	req := imJSON(t, IMDefinitionRevision{Version: row.Version, DefinitionVersion: d.Version})
+	imCall(t, imEngine(st, svc, adminUser), "POST", path, req, 404)
+	imCall(t, imEngine(st, svc, memberUser), "POST", path, req, 403)
+	imCall(t, owner, "POST", path, strings.TrimSuffix(req, "}")+`,"enabled":true}`, 400)
+	if len(svc.synced) != 0 {
+		t.Fatal("unauthorized synchronization")
+	}
+	saved := imCall(t, owner, "POST", path, req, 200)
+	imCall(t, owner, "POST", path, req, 409)
+	var result IMAccount
+	if json.Unmarshal([]byte(saved), &result) != nil || result.IMSettings == nil || result.Enabled || result.ResponseMode != "active" || result.DefinitionVersion != d.Version || len(svc.synced) != 1 || svc.synced[0] != row.ID {
+		t.Fatal("bad revision", saved)
+	}
 }
 
 func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
@@ -174,7 +253,7 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &store.IMAccount{OwnerID: local.ID, Name: "team", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret", Enabled: true}
-	if err := st.IM.SaveAccount(ctx, a, SecretMask); err != nil {
+	if err := testdb.CreateIMAccount(ctx, st.IM, a, SecretMask); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
@@ -246,7 +325,7 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 		t.Fatal("resolution missing", after)
 	}
 	imCall(t, owner, http.MethodPost, "/accounts/"+a.ID+"/disable", "", 204)
-	imCall(t, owner, http.MethodDelete, "/accounts/"+a.ID+"?version=2", "", 204)
+	imCall(t, owner, http.MethodDelete, "/accounts/"+a.ID+"?version=3", "", 204)
 	imCall(t, owner, http.MethodGet, history, "", 404)
 }
 
@@ -257,15 +336,17 @@ func TestIMFileReplyOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
-	const draft = `{"name":"Reports","description":"Markdown reports","file_replies":true,"can_upload":true}`
-	body := imCall(t, owner, http.MethodPost, "/accounts", draft, 201)
+	row := imDraft(t, st, owner, local.ID, "Reports", "Markdown reports", "")
+	row.FileReplies = true
+	body := imCall(t, owner, http.MethodPut, "/accounts/"+row.ID, imJSON(t, row), 200)
 	var saved IMAccount
 	if err := json.Unmarshal([]byte(body), &saved); err != nil || !saved.FileReplies || saved.CanUpload != nil {
 		t.Fatal(err, body)
 	}
 	path := "/accounts/" + saved.ID
 	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
-	if preview := imCall(t, owner, http.MethodPost, "/manifest", draft, 200); preview != manifest || !strings.Contains(preview, "files:write") || strings.Contains(preview, "files:read") {
+	const manifestDraft = `{"name":"Reports","description":"Markdown reports","file_replies":true}`
+	if preview := imCall(t, owner, http.MethodPost, "/manifest", manifestDraft, 200); preview != manifest || !strings.Contains(preview, "files:write") || strings.Contains(preview, "files:read") {
 		t.Fatal(preview)
 	}
 	saved.FileReplies = false
@@ -329,14 +410,15 @@ func TestIMImageReadingConsentAndBinding(t *testing.T) {
 		ImageReading: true, ImageModel: ac.Model, ImageProvider: pv.Name, VisionVerified: true,
 	}}
 	// Preview is independent of verification and never grants the write scope.
-	preview := imCall(t, owner, http.MethodPost, "/manifest", body(draft), 200)
+	preview := imCall(t, owner, http.MethodPost, "/manifest", `{"name":"Scout","description":"Check images","image_reading":true}`, 200)
 	if !strings.Contains(preview, "files:read") || strings.Contains(preview, "files:write") {
 		t.Fatal("wrong image manifest scopes", preview)
 	}
 	imCall(t, owner, http.MethodPost, "/accounts", body(draft), 400)
-	draft.ImageReading = false
-	saved := account(imCall(t, owner, http.MethodPost, "/accounts", body(draft), 201))
-	path := "/accounts/" + saved.ID
+	draft = imDraft(t, st, owner, local.ID, "Scout", "Check images", ac.ID)
+	draft.BotToken, draft.AppToken, draft.Enabled = "xoxb-secret", "xapp-secret", true
+	path := "/accounts/" + draft.ID
+	saved := account(imCall(t, owner, http.MethodPut, path, body(draft), 200))
 	if saved.VisionVerified || saved.ImageModel != ac.Model || saved.ImageProvider != pv.Name {
 		t.Fatal("expected the current unverified target")
 	}
@@ -398,5 +480,20 @@ func TestIMImageReadingConsentAndBinding(t *testing.T) {
 	manifest := imCall(t, owner, http.MethodGet, path+"/manifest", "", 200)
 	if disabled.VisionVerified || disabled.ImageReading || strings.Contains(manifest, "files:read") || !strings.Contains(manifest, "files:write") || calls != 3 {
 		t.Fatal("disabling image reading should only drop the image grant")
+	}
+}
+
+func TestIMRejectsUnsupportedAudience(t *testing.T) {
+	st := store.NewStores(testdb.New(t))
+	local, err := st.Users.EnsureLocalUser(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	imCall(t, owner, http.MethodPost, "/accounts", `{"name":"Assistant","private_slack_user":"U1"}`, 400)
+	imCall(t, owner, http.MethodPost, "/manifest", `{"name":"Assistant","description":"Answer questions","access":"personal"}`, 400)
+	for _, mode := range []string{"active", "passive"} {
+		draft := `{"name":"Assistant","description":"Answer questions","response_mode":"` + mode + `","access":"personal","members":["U1"]}`
+		imCall(t, owner, http.MethodPost, "/accounts", draft, 400)
 	}
 }

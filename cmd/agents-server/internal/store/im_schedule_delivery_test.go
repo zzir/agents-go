@@ -106,7 +106,7 @@ func TestIMScheduleReceiptBeforeMapping(t *testing.T) {
 	if err != nil || final.Status != "posted" || final.SessionID != sess.ID {
 		t.Fatal(final, err)
 	}
-	if g, err := db.Relay(ctx, a.TeamID, "C", root); err != nil || g.Hops != 0 {
+	if g, err := db.Relay(ctx, a, "C", root); err != nil || g.Hops != 0 {
 		t.Fatal(g, err)
 	}
 }

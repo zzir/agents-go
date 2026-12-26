@@ -182,18 +182,21 @@ Tables are created automatically on startup:
 | `mcp_servers`       | MCP server configurations                                                           |
 | `skills`            | Stored `SKILL.md` documents (name/description denormalized from frontmatter)        |
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
+| `im_definitions` | [Private and global IM behavior](workbench-im-slack.md#create-and-share-an-im-agent), author and version |
+| `im_connection_snapshots` | Definition ID, name, revision and response mode applied to each private connection |
 | `im_session_titles` | Manual renames and original labels for generated Slack conversation titles |
-| `im_approvals`, `im_relays` | One-use card references and shared per-thread relay limits |
-| `im_dm_approvers`, `im_approval_dms` | Designated DM reviewers and the links between private review cards and original approvals |
+| `im_approvals`, `im_relays` | One-use card references and per-owner, per-thread relay counts and stop state |
+| `im_dm_approvers`, `im_unified_reviewers`, `im_approval_dms` | Private reviewers, explicit grants for channel and scheduled reviews, and links from DM cards to decisions |
+| `im_memory_proposals` | Temporary versioned memory changes awaiting delivery and review |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
-| `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and the original thread and due time for each follow-up |
-| `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply digests, Slack file IDs, sharing stages and text fallback reasons |
+| `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and follow-up targets |
+| `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply checksums, Slack file IDs, sharing stages and text fallback reasons |
 | `im_image_bindings`, `im_image_disclosures` | Verified primary model and provider revision, and the DM notices that cover that revision |
 | `im_image_inputs` | Temporary Slack file references and image processing status. The workbench keeps the image bytes in memory. |
 | `session_orders` | Pending local instructions and the source session and generation |
 | `memories` | Global, personal, agent, session and IM location memory files |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
-| `settings`          | Global key-value settings                                                           |
+| `settings` | [Server policies](../reference/configuration.md#runtime-settings), including the IM pause and Slack relay limit |
 | `sandboxes`         | Sandbox rows: where it runs (`docker` / `e2b`) and what runs on it                  |
 | `workspaces`        | Per-user working trees on a sandbox (decisions §5.28); storage derived from the ids |
 | `guardrails`        | Custom guardrail definitions                                                        |
@@ -213,6 +216,14 @@ Tables are created automatically on startup:
 
 ## Upgrades and rollback
 
+**Upgrading a database with the previous IM schema requires a fresh
+database.** The relay key now includes the connection owner, and
+connection names are unique per owner. There is no conversion of
+previous Slack accounts to definitions and reviewed connections.
+Back up the old installation before switching. Recreate the
+[IM agents and connections](workbench-im-slack.md#create-and-share-an-im-agent)
+and verify their access lists before enabling them.
+
 **Upgrading from v0.6.0 requires a fresh SQLite or PostgreSQL database.**
 Its `sessions` table lacks the IM origin and binding fields. Startup creates
 missing tables and indexes but refuses incompatible schemas
@@ -229,8 +240,7 @@ Use a disposable database for that probe.
    and encryption key for rollback.
 3. Start the new server with a different database path or DSN if a fresh
    database is required. After a restart, check **IM → Agents → Verify**
-   before retrying interrupted sends. Existing Slack connections start
-   with file replies and image reading off if they predate those options.
+   before retrying interrupted sends.
 
 **Check pending approvals before a rollback.** A database can have compatible
 tables and still hold pauses the older server cannot read. This build writes

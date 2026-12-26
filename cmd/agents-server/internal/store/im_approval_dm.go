@@ -19,9 +19,24 @@ type imDMApprover struct {
 	UserID    string
 }
 
+// An existing private-request reviewer gets no additional access without an explicit grant.
+type imUnifiedReviewer struct {
+	bun.BaseModel `bun:"table:im_unified_reviewers"`
+	AccountID     string `bun:"account_id,pk,type:uuid"`
+	UserID        string
+}
+
 var dmApproverID = regexp.MustCompile(`^[UW][A-Z0-9]{1,63}$`)
 
 func saveDMApprover(ctx context.Context, tx bun.Tx, a *IMAccount) error {
+	if _, err := tx.NewDelete().Model((*imUnifiedReviewer)(nil)).Where("account_id=?", a.ID).Exec(ctx); err != nil {
+		return err
+	}
+	if a.UnifiedApprovals {
+		if _, err := tx.NewInsert().Model(&imUnifiedReviewer{AccountID: a.ID, UserID: a.DMApprover}).Exec(ctx); err != nil {
+			return err
+		}
+	}
 	d := &imDMApprover{AccountID: a.ID, UserID: a.DMApprover}
 	if d.UserID == "" {
 		_, err := tx.NewDelete().Model(d).WherePK().Exec(ctx)
@@ -38,8 +53,35 @@ func (r *IMRun) CanNotifyDM(reviewer string) bool {
 		r.Destination == "thread" && strings.HasPrefix(r.ChannelID, "D") && r.ThreadTS != "" && !r.Proactive && !r.Withheld
 }
 
-// imApprovalDM is a second receipt for one IMApproval. Each audience gets
-// its own capability and edit acknowledgement. Only the original has a decision.
+// PrivateReview routes non-local requests to the designated reviewer only.
+// Another member's DM retains its own disclosure and separate review receipt.
+func (r *IMRun) PrivateReview(a *IMAccount) bool {
+	return a.UnifiedApprovals && r.privateReviewFor(a.DMApprover)
+}
+
+func (r *IMRun) privateReviewFor(reviewer string) bool {
+	if reviewer == "" || r.Withheld || r.ChannelID == "" || r.CanNotifyDM(reviewer) {
+		return false
+	}
+	if r.Source == "schedule" {
+		return r.Destination == "root" && r.ScheduleRunID != "" && r.Proactive
+	}
+	if r.Destination != "thread" || r.ThreadTS == "" {
+		return false
+	}
+	switch r.Source {
+	case "slack":
+		return r.Initiator != ""
+	case "followup", "peer":
+		return true
+	case "wake":
+		return !strings.HasPrefix(r.ChannelID, "D") || r.Initiator == reviewer
+	}
+	return false
+}
+
+// A DM has its own capability and delivery receipt. For a private-only request
+// the original and DM point to the same physical message.
 type imApprovalDM struct {
 	bun.BaseModel `bun:"table:im_approval_dms,alias:ad"`
 
@@ -47,7 +89,6 @@ type imApprovalDM struct {
 	OriginalID string `bun:"original_id,type:uuid"`
 	Token      string `json:"-"`
 	Buttons    bool
-	Updated    bool
 }
 
 func insertApprovalDM(ctx context.Context, tx bun.Tx, r *IMRun, original *IMOutbound) error {
@@ -70,6 +111,30 @@ func insertApprovalDM(ctx context.Context, tx bun.Tx, r *IMRun, original *IMOutb
 		return err
 	}
 	_, err := tx.NewInsert().Model(&imApprovalDM{OutboundID: post.ID, OriginalID: original.ID, Token: NewTriggerSecret(), Buttons: card.DMButtons}).Exec(ctx)
+	return err
+}
+
+func insertPrivateReview(ctx context.Context, tx bun.Tx, r *IMRun, p *IMOutbound) error {
+	var a IMAccount
+	if err := selectAccounts(tx, &a).Where("im_accounts.id=?", r.AccountID).Scan(ctx); err != nil {
+		return err
+	}
+	if !r.PrivateReview(&a) || a.Version != r.Version || p.Approval == nil ||
+		p.Approval.ApprovalID == "" || p.Approval.CallID == "" || p.Kind != "approval_dm" {
+		return ErrIMAccess
+	}
+	p.AccountID, p.SessionID, p.RunID, p.UserID = a.ID, r.SessionID, r.ID, a.DMApprover
+	if err := insertPost(ctx, tx, p); err != nil {
+		return err
+	}
+	card := p.Approval
+	card.AccountID, card.TeamID, card.AppID, card.Version = a.ID, a.TeamID, a.AppID, a.Version
+	card.SessionID, card.SessionGen, card.RunID, card.Pause = r.SessionID, r.SessionGen, r.ID, p.Pause
+	card.OutboundID, card.Token, card.Status = p.ID, NewTriggerSecret(), "pending"
+	if _, err := tx.NewInsert().Model(card).Exec(ctx); err != nil {
+		return err
+	}
+	_, err := tx.NewInsert().Model(&imApprovalDM{OutboundID: p.ID, OriginalID: p.ID, Token: NewTriggerSecret(), Buttons: card.DMButtons}).Exec(ctx)
 	return err
 }
 
@@ -104,6 +169,7 @@ func dmApprovalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInb
 		Join("JOIN im_approvals ia ON ia.outbound_id=ad.original_id AND ia.account_id=p.account_id AND ia.run_id=p.run_id AND ia.session_id=p.session_id AND ia.pause=p.pause").
 		Join("JOIN im_dm_approvers d ON d.account_id=p.account_id AND d.user_id=p.user_id").
 		Where("ia.status='pending' AND ia.version=? AND ia.team_id=? AND ia.app_id=?", a.Version, a.TeamID, a.AppID).
+		Where("(ad.original_id<>ad.outbound_id OR EXISTS (SELECT 1 FROM im_unified_reviewers u WHERE u.account_id=p.account_id AND u.user_id=p.user_id))").
 		Where("ad.token=? AND ad.buttons AND p.account_id=? AND p.user_id=? AND p.channel_id=? AND p.thread_ts=''",
 			in.ActionValue, a.ID, in.UserID, in.ChannelID).
 		Scan(ctx, &receipt.Status, &receipt.PostedTS, &card.OutboundID)
@@ -126,4 +192,44 @@ func dmApprovalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInb
 		return nil, ErrNotFound
 	}
 	return &card, err
+}
+
+// An approval in the same DM is a separate root for the reviewer themself.
+func validReviewAudience(r *IMRun, user, channel string) bool {
+	if r.CanNotifyDM(user) {
+		return r.ChannelID != channel
+	}
+	if !r.privateReviewFor(user) {
+		return false
+	}
+	return !strings.HasPrefix(r.ChannelID, "D") || (r.Initiator == user) == (channel == r.ChannelID)
+}
+
+func checkReviewSend(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, p *IMOutbound) error {
+	if r.Version != a.Version || !validReviewAudience(r, p.UserID, p.ChannelID) {
+		return ErrIMAccess
+	}
+	var card IMApproval
+	err := tx.NewSelect().Model(&card).
+		Join("JOIN im_approval_dms ad ON ad.original_id=ia.outbound_id").
+		Where("ad.outbound_id=? AND ia.account_id=? AND ia.run_id=? AND ia.pause=?", p.ID, a.ID, r.ID, p.Pause).
+		Where("ia.status='pending' AND ia.version=? AND ia.team_id=? AND ia.app_id=? AND ia.session_gen=?", a.Version, a.TeamID, a.AppID, r.SessionGen).
+		Where("(ad.original_id<>ad.outbound_id OR EXISTS (SELECT 1 FROM im_unified_reviewers u WHERE u.account_id=ia.account_id AND u.user_id=?))", p.UserID).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if card.MemoryReview() {
+		if r.Status != "completed" || !a.AllowsMember(p.UserID) {
+			return ErrIMAccess
+		}
+		_, err := reviewProposal(ctx, tx, a.OwnerID, card.ApprovalID, r.ID)
+		return err
+	}
+	if r.Status != "paused" || r.Pause != p.Pause {
+		return ErrIMAccess
+	}
+	return nil
 }

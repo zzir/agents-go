@@ -9,9 +9,10 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// IMRelay shares the current generation across all installations in a thread.
+// IMRelay shares a generation across one owner's installations in a thread.
 type IMRelay struct {
 	bun.BaseModel `bun:"table:im_relays,alias:im_relays"`
+	OwnerID       string `bun:"owner_id,pk,type:uuid"`
 	TeamID        string `bun:",pk"`
 	ChannelID     string `bun:",pk"`
 	ThreadTS      string `bun:",pk"`
@@ -22,21 +23,52 @@ type IMRelay struct {
 	UpdatedAt     time.Time
 }
 
+func (a *IMAccount) peerQuery(db bun.IDB, rows any) *bun.SelectQuery {
+	return db.NewSelect().Model(rows).Where("owner_id=? AND team_id=? AND team_id<>'' AND id<>?", a.OwnerID, a.TeamID, a.ID)
+}
+
+// PeerAccounts scopes even alias resolution to the connection owner's workspace.
+func (s *IMStore) PeerAccounts(ctx context.Context, a *IMAccount) ([]IMAccount, error) {
+	var rows []IMAccount
+	err := a.peerQuery(s.db, &rows).
+		ExcludeColumn("bot_token", "app_token", "instructions").OrderExpr("name ASC").Scan(ctx)
+	return rows, err
+}
+
+func (a *IMAccount) checkPeers(ctx context.Context, tx bun.Tx, ids StringList) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, id := range ids {
+		if !IsID(id) {
+			return ErrIMAccess
+		}
+	}
+	n, err := a.peerQuery(tx, (*IMAccount)(nil)).Where("id IN (?)", bun.List(ids)).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if n != int64(len(ids)) {
+		return ErrIMAccess
+	}
+	return nil
+}
+
 // The original human message timestamp identifies its generation, including
 // a single post addressed to several installations. A late request can run
 // but cannot roll back this high-water mark or reactivate a stopped chain.
-func startRelay(ctx context.Context, tx bun.Tx, team, channel, root, gen string) error {
-	r := &IMRelay{TeamID: team, ChannelID: channel, ThreadTS: root, Generation: gen, UpdatedAt: time.Now().UTC()}
-	_, err := tx.NewInsert().Model(r).On("CONFLICT (team_id,channel_id,thread_ts) DO UPDATE").
+func startRelay(ctx context.Context, tx bun.Tx, a *IMAccount, channel, root, gen string) error {
+	r := &IMRelay{OwnerID: a.OwnerID, TeamID: a.TeamID, ChannelID: channel, ThreadTS: root, Generation: gen, UpdatedAt: time.Now().UTC()}
+	_, err := tx.NewInsert().Model(r).On("CONFLICT (owner_id,team_id,channel_id,thread_ts) DO UPDATE").
 		Set("generation=EXCLUDED.generation").Set("hops=0").Set("stopped=FALSE").Set("stop_run_id=''").Set("updated_at=EXCLUDED.updated_at").
 		Where("im_relays.generation < EXCLUDED.generation").Exec(ctx)
 	return err
 }
 
-// Relay returns the generation shared by all installations at this root.
-func (s *IMStore) Relay(ctx context.Context, team, channel, root string) (*IMRelay, error) {
+// Relay returns the owner's current generation in this workspace and thread.
+func (s *IMStore) Relay(ctx context.Context, a *IMAccount, channel, root string) (*IMRelay, error) {
 	var r IMRelay
-	err := s.db.NewSelect().Model(&r).Where("team_id=? AND channel_id=? AND thread_ts=?", team, channel, root).Scan(ctx)
+	err := s.db.NewSelect().Model(&r).Where("owner_id=? AND team_id=? AND channel_id=? AND thread_ts=?", a.OwnerID, a.TeamID, channel, root).Scan(ctx)
 	return &r, err
 }
 
@@ -51,7 +83,7 @@ func enterRelay(ctx context.Context, tx bun.Tx, a *IMAccount, in *IMInbound) err
 	}
 	if in.BotID == "" {
 		in.Generation = in.TS
-		return startRelay(ctx, tx, a.TeamID, in.ChannelID, in.ThreadTS, in.TS)
+		return startRelay(ctx, tx, a, in.ChannelID, in.ThreadTS, in.TS)
 	}
 	if in.Generation == "" || in.ParentID == "" || !slices.Contains(a.Peers, in.SenderID) {
 		return ErrIMRelay
@@ -60,7 +92,7 @@ func enterRelay(ctx context.Context, tx bun.Tx, a *IMAccount, in *IMInbound) err
 		return nil
 	}
 	res, err := tx.NewUpdate().Model((*IMRelay)(nil)).Set("hops=hops+1").Set("updated_at=?", time.Now().UTC()).
-		Where("team_id=? AND channel_id=? AND thread_ts=? AND generation=? AND NOT stopped AND hops<?", a.TeamID, in.ChannelID, in.ThreadTS, in.Generation, in.RelayLimit).Exec(ctx)
+		Where("owner_id=? AND team_id=? AND channel_id=? AND thread_ts=? AND generation=? AND NOT stopped AND hops<?", a.OwnerID, a.TeamID, in.ChannelID, in.ThreadTS, in.Generation, in.RelayLimit).Exec(ctx)
 	if err != nil {
 		return err
 	}
@@ -108,7 +140,7 @@ func (s *IMStore) StopRelay(ctx context.Context, r *IMRun) ([]IMRun, error) {
 			return err
 		}
 		res, err := tx.NewUpdate().Model((*IMRelay)(nil)).Set("stopped=TRUE").Set("stop_run_id=?", r.ID).Set("updated_at=?", time.Now().UTC()).
-			Where("team_id=? AND channel_id=? AND thread_ts=? AND generation=? AND NOT stopped", a.TeamID, r.ChannelID, r.ThreadTS, r.Generation).Exec(ctx)
+			Where("owner_id=? AND team_id=? AND channel_id=? AND thread_ts=? AND generation=? AND NOT stopped", a.OwnerID, a.TeamID, r.ChannelID, r.ThreadTS, r.Generation).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -116,7 +148,7 @@ func (s *IMStore) StopRelay(ctx context.Context, r *IMRun) ([]IMRun, error) {
 		if err != nil || n == 0 {
 			return err
 		}
-		accounts := tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("team_id=?", a.TeamID)
+		accounts := tx.NewSelect().Model((*IMAccount)(nil)).Column("id").Where("owner_id=? AND team_id=?", a.OwnerID, a.TeamID)
 		filter := "account_id IN (?) AND channel_id=? AND thread_ts=? AND generation=?"
 		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("status='cancelled'").Set("updated_at=?", time.Now().UTC()).Set("text=''").Set("files=NULL").Where(filter, accounts, r.ChannelID, r.ThreadTS, r.Generation).Where("bot_id<>'' AND status IN ('queued','received')").Exec(ctx); err != nil {
 			return err
@@ -146,7 +178,7 @@ func checkRelay(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun) error {
 		return nil
 	}
 	var g IMRelay
-	if err := rowLock(tx.NewSelect().Model(&g).Where("team_id=? AND channel_id=? AND thread_ts=?", a.TeamID, r.ChannelID, r.ThreadTS), "SHARE").Scan(ctx); err != nil {
+	if err := rowLock(tx.NewSelect().Model(&g).Where("owner_id=? AND team_id=? AND channel_id=? AND thread_ts=?", a.OwnerID, a.TeamID, r.ChannelID, r.ThreadTS), "SHARE").Scan(ctx); err != nil {
 		return err
 	}
 	if g.Stopped || g.Generation != r.Generation {

@@ -86,6 +86,8 @@ func testPrivateApproval(t *testing.T, mode string) {
 				}
 				if msg["markdown_text"] == "finished" {
 					replies.Add(1)
+				} else if !strings.Contains(body, "Approval requested") || !strings.Contains(body, "your Slack identity and the type of operation") {
+					t.Error("expected the reviewer notice only on the approval request", body)
 				}
 			case "D2":
 				if blocked || msg["thread_ts"] != nil || !strings.Contains(body, "<@U1>") || !strings.Contains(body, "https://workbench.test/#/session/") ||
@@ -124,20 +126,6 @@ func testPrivateApproval(t *testing.T, mode string) {
 	s.accounts[a.ID] = c
 	in := receiveDM(t, s, a, "100.001", "100.001")
 	if err := s.dispatch(ctx, c, a, in); err != nil {
-		t.Fatal(err)
-	}
-	disclosure := nextDM(t, s, a)
-	if disclosure.Kind != "disclosure" {
-		t.Fatal("missing privacy notice")
-	}
-	if err := s.db.Receipt(ctx, disclosure, "posted", "100.002", "", 0); err != nil {
-		t.Fatal(err)
-	}
-	queue, err := s.db.Queue(ctx, a.ID)
-	if err != nil || len(queue) != 1 {
-		t.Fatal("missing queued request", err)
-	}
-	if err := s.dispatch(ctx, c, a, &queue[0]); err != nil {
 		t.Fatal(err)
 	}
 	var run store.IMRun
@@ -198,5 +186,174 @@ func testPrivateApproval(t *testing.T, mode string) {
 	}
 	if notices.Load() != want || edits.Load() != want+1 || replies.Load() != 1 || models.Load() != 2 {
 		t.Fatal("unexpected effects", notices.Load(), edits.Load(), replies.Load(), models.Load())
+	}
+}
+
+func TestIMChannelMemoryReviewsStayPrivate(t *testing.T) {
+	ctx := t.Context()
+	s, a := testDeliveryService(t, testdb.New(t))
+	run := beginDM(t, s, a)
+	run.Source, run.Destination, run.ChannelID, run.ThreadTS = "slack", "thread", "C1", "1.002"
+	run.Proactive, run.ScheduleRunID = false, ""
+	var calls []store.PendingToolCall
+	for _, name := range []string{"memory_view", "memory_search", "memory_write", "memory_append", "memory_edit", "memory_move", "memory_delete"} {
+		calls = append(calls, store.PendingToolCall{ToolName: name, ApprovalID: store.NewID(), ToolCallID: name})
+	}
+	raw, err := json.Marshal(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &store.PendingApproval{RunID: run.ID, SessionID: run.SessionID, State: "{}", ToolCalls: raw}
+	if err := s.runner.Deps.PendingApprovals.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if posts, err := s.approvalPosts(ctx, run); err != nil || len(posts) != 0 {
+		t.Fatal("memory review reached a channel without private approvals", posts, err)
+	}
+	run.ChannelID = "D1"
+	if posts, err := s.approvalPosts(ctx, run); err != nil || len(posts) != len(calls) {
+		t.Fatal("original DM lost its notices", posts, err)
+	}
+}
+
+func TestIMUnifiedApprovalRouting(t *testing.T) {
+	ctx := t.Context()
+	s, a := testDeliveryService(t, testdb.New(t))
+	st := s.runner.Deps.Stores
+	a.Approvers, a.DMApprover, a.UnifiedApprovals = store.StringList{"U1"}, "U1", true
+	if err := s.db.SaveAccount(ctx, a, "mask"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Verify(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	r := beginDM(t, s, a)
+	read := store.PendingToolCall{ToolCallID: "one", ApprovalID: store.NewID(), ToolName: "memory_view", Arguments: "private-input"}
+	raw, _ := json.Marshal([]store.PendingToolCall{read})
+	if err := st.PendingApprovals.Save(ctx, &store.PendingApproval{SessionID: r.SessionID, RunID: r.ID, State: "{}", ToolCalls: raw}); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"slack", "wake", "followup", "peer"} {
+		thread := *r
+		thread.Source, thread.ChannelID, thread.Destination, thread.ThreadTS = source, "C1", "thread", "1.001"
+		for _, active := range []bool{true, false} {
+			thread.Proactive = active
+			posts, err := s.approvalPosts(ctx, &thread)
+			if err != nil || len(posts) != 1 || posts[0].Kind != "approval_dm" || !posts[0].Approval.DMButtons || strings.Contains(posts[0].Text, "private-input") {
+				t.Fatalf("%s private routing failed: %v", source, err)
+			}
+		}
+	}
+	posts, err := s.approvalPosts(ctx, r)
+	if err != nil || len(posts) != 1 || posts[0].Kind != "approval_dm" {
+		t.Fatal("schedule did not use private review", err)
+	}
+	if err := s.db.Settle(ctx, r.ID, "paused", "", posts); err != nil {
+		t.Fatal(err)
+	}
+	post := nextDM(t, s, a)
+	if post.Root || post.ScheduleRunID != "" || post.ChannelID != "" || post.Kind != "approval_dm" || post.UserID != "U1" {
+		t.Fatal("notice published a schedule")
+	}
+	token, err := s.db.ApprovalToken(ctx, post)
+	if err != nil || token == "" {
+		t.Fatal("no token", err)
+	}
+	post.ChannelID = "D1"
+	if err := s.db.Sending(ctx, post, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Receipt(ctx, post, "posted", "2.001", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := st.Sessions.Get(ctx, r.SessionID)
+	if err != nil || !sess.Hidden {
+		t.Fatal("DM published a private session", err)
+	}
+	click := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "action", DM: true, ActionID: "approve", ActionValue: token, MessageTS: "2.001", ChannelID: "D1", ThreadTS: "2.001", TS: "action:3.001", UserID: "U1"}
+	if err := s.db.Receive(ctx, click); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := st.PendingApprovals.Get(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.db.GetRun(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Resume(ctx, current, store.IMDecision{Pending: pending, Call: read, Approve: true, Click: click}); err != nil {
+		t.Fatal(err)
+	}
+	current, err = s.db.GetRun(ctx, r.ID)
+	if err != nil || current.Status != "running" || current.Destination != "root" || current.Initiator != "U1" {
+		t.Fatal("altered scheduled destination", err)
+	}
+	if _, err := s.db.ApprovalForClick(ctx, a, click); err == nil {
+		t.Fatal("accepted repeated schedule decision")
+	}
+}
+
+func TestIMReviewerSensitiveTools(t *testing.T) {
+	for _, tool := range []string{"memory_view", "memory_search", "read_file", "list_files"} {
+		text, buttons := reviewerNotice(store.PendingToolCall{ToolName: tool, Arguments: "private-args"}, 1, 1)
+		if !buttons || strings.Contains(text, "private-") {
+			t.Errorf("unexpected %s notice: %q", tool, text)
+		}
+	}
+	for _, tool := range []string{"memory_write", "memory_edit", "memory_delete", "submit_plan", "exec_command", "apply_patch", "write_file", "unknown-private"} {
+		text, buttons := reviewerNotice(store.PendingToolCall{ToolName: tool, Arguments: "private-args", MemoryPreview: &store.MemoryPreview{Path: "session/private-file", Before: "private-note"}}, 1, 1)
+		if buttons || strings.Contains(text, "private-") {
+			t.Errorf("unsafe %s approval: %q", tool, text)
+		}
+	}
+}
+
+func TestIMScheduledRootLeavesPrivateReceiptIndependent(t *testing.T) {
+	ctx := t.Context()
+	s, a := testDeliveryService(t, testdb.New(t))
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Approvers, a.DMApprover, a.UnifiedApprovals = store.StringList{"U1"}, "U1", true
+	check(s.db.SaveAccount(ctx, a, "mask"))
+	check(s.db.Verify(ctx, a))
+	r := beginDM(t, s, a)
+	call := store.PendingToolCall{ToolCallID: "call", ApprovalID: store.NewID(), ToolName: "memory_view", Arguments: "{}"}
+	raw, _ := json.Marshal([]store.PendingToolCall{call})
+	pa := s.runner.Deps.PendingApprovals
+	check(pa.Save(ctx, &store.PendingApproval{SessionID: r.SessionID, RunID: r.ID, State: "{}", ToolCalls: raw}))
+	posts, err := s.approvalPosts(ctx, r)
+	check(err)
+	check(s.db.Settle(ctx, r.ID, "paused", "", posts))
+	dm := nextDM(t, s, a)
+	dm.ChannelID = "D1"
+	check(s.db.Sending(ctx, dm, a.Version))
+	check(s.db.Receipt(ctx, dm, "unknown", "", "lost", 0))
+	pending, err := pa.Get(ctx, r.ID)
+	check(err)
+	current, err := s.db.GetRun(ctx, r.ID)
+	check(err)
+	check(s.db.Resume(ctx, current, store.IMDecision{Pending: pending, Call: call, Approve: true}))
+	check(s.db.Settle(ctx, r.ID, "completed", "news", []store.IMOutbound{{Kind: "reply", Text: "news", Part: 1, Parts: 1}}))
+	root := nextDM(t, s, a)
+	check(s.db.Sending(ctx, root, a.Version))
+	check(s.db.Receipt(ctx, root, "posted", "10.001", "", 0))
+	card, err := s.db.GetPost(ctx, dm.ID)
+	check(err)
+	busy, err := s.db.ThreadBusy(ctx, a.ID, "D1", "10.001")
+	check(err)
+	if busy || card.ThreadTS != "" || card.Generation != "" || card.Status != "unknown" || card.ScheduleRunID != "" {
+		t.Errorf("root delivered but private card status=%q thread=%q; business thread busy=%v", card.Status, card.ThreadTS, busy)
+	}
+
+	check(s.db.ResolvePost(ctx, a, card.ID, card.Version, "posted", "9.001"))
+	updates, err := s.db.CardUpdates(ctx, a)
+	check(err)
+	if len(updates) != 1 || !updates[0].Direct || updates[0].PostedTS != "9.001" || updates[0].Status != "approved" {
+		t.Fatal("late DM receipt lost the workbench decision", updates)
 	}
 }

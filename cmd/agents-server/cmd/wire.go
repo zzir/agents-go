@@ -147,7 +147,7 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 				Sessions: st.Sessions, Traces: st.Traces, Agents: st.AgentConfigs,
 				Profiles: st.ContextProfiles, Users: st.Users,
 				Workspaces: st.Workspaces, Stopper: svc.Runner, Compactor: svc.Runner, Statuses: svc.Runner,
-				Settings: st.SettingReader,
+				Settings: st.SettingReader, IMChanged: ws.IMChanged,
 			}),
 			Runs:        handler.NewRunHandler(svc.Runner),
 			Approvals:   handler.NewApprovalHandler(st.PendingApprovals, svc.Runner),

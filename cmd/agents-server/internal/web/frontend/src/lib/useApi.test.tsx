@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client';
 // hooks.ts imports useConfirm; Primer's dist drags CSS vitest can't load.
 vi.mock('@primer/react', () => ({ useConfirm: () => async () => true }));
 import { invalidate, useApi } from '@/lib/hooks';
+import { fetchShared, getCached } from '@/lib/apiCache';
+import { useMeLoader } from '@/lib/me';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -36,6 +38,27 @@ describe('useApi shared cache', () => {
     expect(c.last().loading).toBe(false);
     expect(c.last().data).toEqual(['a']);
     await a.unmount(); await b.unmount(); await c.unmount();
+  });
+
+  it('drops cached and in-flight private IM data before another in-place sign-in', async () => {
+    const account = await mount('im:accounts', async () => ['private alias']);
+    await account.unmount();
+    let resolve!: (value: string[]) => void;
+    const pending = fetchShared('im:schedules', () => new Promise<string[]>(done => { resolve = done; }));
+    function SignedOut() {
+      useMeLoader(false);
+      return null;
+    }
+    const root = createRoot(document.createElement('div'));
+    await act(async () => { root.render(<SignedOut />); });
+    resolve(['private schedule']);
+    await pending;
+    expect(getCached('im:accounts')).toBeUndefined();
+    expect(getCached('im:schedules')).toBeUndefined();
+    const next = await mount('im:accounts', async () => ['new account']);
+    expect(next.last().data).toEqual(['new account']);
+    await next.unmount();
+    await act(async () => { root.unmount(); });
   });
 
   it('a reload anywhere reaches every consumer of the key', async () => {

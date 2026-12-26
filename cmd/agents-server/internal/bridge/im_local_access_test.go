@@ -7,6 +7,7 @@ import (
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
 // A tool can be discovered before an admin loses their role and invoked
@@ -31,7 +32,7 @@ func TestIMLocalToolsAfterOwnerDemotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &store.IMAccount{Name: "reader", OwnerID: owner, AgentConfigID: ac.ID, Enabled: true, BotToken: "bot", AppToken: "app"}
-	if err := st.IM.SaveAccount(ctx, a, "********"); err != nil {
+	if err := testdb.CreateIMAccount(ctx, st.IM, a, "********"); err != nil {
 		t.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T", "A", "B", "UB"
@@ -57,7 +58,7 @@ func TestIMLocalToolsAfterOwnerDemotion(t *testing.T) {
 	read := toolNamed(t, built.Agent.Tools, "memory_view")
 	mounts, err := read.OnInvoke(ctx, tc, `{"path":""}`)
 	text, _ := mounts.ModelOutput().(string)
-	if err != nil || !strings.Contains(text, "chat/") || strings.Contains(text, "user/") {
+	if err != nil || !strings.Contains(text, "chat/") || strings.Contains(text, "user/") || strings.Contains(text, "agent/") || strings.Contains(text, "global/") {
 		t.Fatalf("unexpected IM mounts: %s, %v", text, err)
 	}
 	if err := r.previewMemory(ctx, sess.ID, ac.ID, &memoryReview{Tool: "memory_write", Args: `{"path":"agent/index","text":"mine"}`}); !errors.Is(err, store.ErrMemoryForbidden) {

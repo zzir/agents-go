@@ -155,8 +155,8 @@ func (h *IMScheduleHandler) Update(c *gin.Context) error {
 }
 
 func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
-	var req store.IMSchedule
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req IMScheduleView
+	if !decodeIMSettings(c, &req) || req.IMSchedule == nil {
 		return badRequest("invalid schedule, run time or deadline")
 	}
 	u, ok := server.CurrentUser(c)
@@ -167,6 +167,9 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 		OwnerID: u.ID, AccountID: req.AccountID, Name: strings.TrimSpace(req.Name),
 		Schedule: strings.TrimSpace(req.Schedule), Brief: strings.TrimSpace(req.Brief),
 		Enabled: req.Enabled, Silent: req.Silent, DM: req.DM, AllowRelay: req.AllowRelay && !req.DM, Deadline: req.Deadline,
+	}
+	if t.Deadline != nil {
+		*t.Deadline = t.Deadline.UTC().Truncate(time.Microsecond)
 	}
 	if t.DM {
 		t.UserID = strings.TrimSpace(req.UserID)
@@ -193,7 +196,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 	}
 	ctx := c.Request.Context()
 	if req.RunAt != nil {
-		replay, err := h.followup(ctx, t, &req, prev)
+		replay, err := h.followup(ctx, t, req.IMSchedule, prev)
 		if err != nil {
 			return err
 		}

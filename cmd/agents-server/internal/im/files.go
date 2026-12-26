@@ -55,7 +55,7 @@ func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *st
 		return nil
 	}
 	if strings.Contains(text, "@") && !strings.HasPrefix(r.ChannelID, "D") {
-		rows, err := s.db.IMAccounts(ctx)
+		rows, err := s.db.PeerAccounts(ctx, a)
 		if err != nil {
 			return nil
 		}

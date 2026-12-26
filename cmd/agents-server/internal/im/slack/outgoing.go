@@ -19,7 +19,7 @@ type metadata struct {
 
 // Post requires a thread root even for errors and control messages.
 func (c *Client) Post(ctx context.Context, p Post) (string, error) {
-	if !timestamp.MatchString(p.ThreadTS) || p.Requester != "" || p.WorkbenchURL != "" {
+	if !timestamp.MatchString(p.ThreadTS) || p.Requester != "" || p.WorkbenchURL != "" || p.ReviewChannel != "" || p.ReviewPreview != "" || p.ScheduledReview {
 		return "", &Error{Code: "invalid_arguments"}
 	}
 	return c.post(ctx, p)
@@ -30,7 +30,7 @@ func (c *Client) PostRoot(ctx context.Context, root Root) (string, error) {
 	if strings.TrimSpace(root.Ref) == "" || !destinationID.MatchString(root.ChannelID) {
 		return "", &Error{Code: "invalid_arguments"}
 	}
-	return c.post(ctx, Post{ChannelID: root.ChannelID, Markdown: root.Markdown, Ref: root.Ref, Mentions: root.Mentions, disclosure: root.Disclosure})
+	return c.post(ctx, Post{ChannelID: root.ChannelID, Markdown: root.Markdown, Ref: root.Ref, Mentions: root.Mentions})
 }
 
 var destinationID = regexp.MustCompile(`^[CDG][A-Za-z0-9_-]+$`)
@@ -42,8 +42,11 @@ func isDMID(id string) bool {
 // PostApprovalDM opens a separate notice in a verified reviewer's DM.
 // A missing approval token leaves the decision in the workbench.
 func (c *Client) PostApprovalDM(ctx context.Context, p Post) (string, error) {
-	if !isDMID(p.ChannelID) || p.ThreadTS != "" || strings.TrimSpace(p.Ref) == "" || !mentionID.MatchString(p.Requester) ||
-		p.StopToken != "" || p.disclosure != "" || len(p.Mentions) != 0 {
+	if !isDMID(p.ChannelID) || p.ThreadTS != "" || strings.TrimSpace(p.Ref) == "" || (!p.ScheduledReview && !mentionID.MatchString(p.Requester)) ||
+		(p.ScheduledReview && p.Requester != "") ||
+		(p.ReviewChannel != "" && (!destinationID.MatchString(p.ReviewChannel) || isDMID(p.ReviewChannel))) ||
+		(p.ReviewPreview != "" && (p.ReviewChannel == "" || p.ApprovalToken == "" || p.ScheduledReview || utf8.RuneCountInString(p.ReviewPreview) > 2600)) ||
+		p.StopToken != "" || len(p.Mentions) != 0 {
 		return "", &Error{Code: "invalid_arguments"}
 	}
 	if raw := p.WorkbenchURL; raw != "" {
@@ -105,27 +108,24 @@ func (c *Client) post(ctx context.Context, p Post) (string, error) {
 func (p Post) format(args map[string]any, text string) error {
 	control := p.StopToken != "" || p.ApprovalToken != ""
 	switch {
-	case ((control || p.disclosure != "") && len(p.Mentions) > 0) || (p.StopToken != "" && p.ApprovalToken != ""):
+	case (control && len(p.Mentions) > 0) || (p.StopToken != "" && p.ApprovalToken != ""):
 		return &Error{Code: "invalid_arguments"}
-	case p.disclosure != "":
-		// Keep the notice in the same root without displacing a full first fragment.
-		notice := inert(p.disclosure)
-		args["blocks"] = []any{
-			map[string]any{"type": "section", "text": map[string]string{"type": "plain_text", "text": notice}},
-			map[string]string{"type": "markdown", "text": text},
-		}
-		fallback := []rune(notice + "\n\n" + text)
-		args["text"] = string(fallback[:min(len(fallback), 4000)])
-	case control || p.Requester != "":
+	case control || p.Requester != "" || p.ScheduledReview:
 		if utf8.RuneCountInString(text) > 3000 || len(p.StopToken) > 2000 || len(p.ApprovalToken) > 2000 {
 			return &Error{Code: "invalid_blocks"}
 		}
 		var blocks []any
 		fallback := text
-		if p.Requester != "" {
-			// Only a verified user ID and workbench link can enter Slack markup.
-			header := "Requested by <@" + p.Requester + ">"
-			fallback = "Requested by " + p.Requester + "\n" + text
+		if p.Requester != "" || p.ScheduledReview {
+			// Only fixed labels and verified IDs enter Slack markup.
+			header := "Scheduled request"
+			if !p.ScheduledReview {
+				header = "Requested by <@" + p.Requester + ">"
+				fallback = "Requested by " + p.Requester + "\n" + text
+			}
+			if p.ReviewChannel != "" {
+				header += " · <#" + p.ReviewChannel + ">"
+			}
 			if p.WorkbenchURL != "" {
 				header += " · <" + p.WorkbenchURL + "|Open in workbench>"
 				fallback += "\n" + p.WorkbenchURL
@@ -136,6 +136,9 @@ func (p Post) format(args map[string]any, text string) error {
 			blocks = append(blocks, map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": header, "verbatim": true}})
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "text": map[string]string{"type": "plain_text", "text": text}})
+		if p.ReviewPreview != "" {
+			blocks = append(blocks, map[string]any{"type": "section", "text": map[string]any{"type": "plain_text", "emoji": false, "text": p.ReviewPreview}})
+		}
 		if control {
 			var buttons []any
 			if p.ApprovalToken != "" {
