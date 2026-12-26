@@ -48,11 +48,11 @@ func (d *AgentDeps) TestDecisions(ctx context.Context, id string) ([]DecisionSam
 			if c.output {
 				p = agents.GuardrailPayload{Stage: agents.StageOutput, Output: c.text}
 			}
-			payload, err := guardrailInput(p)
+			var err error
+			q, err = guardrailQuestion(policy, p)
 			if err != nil {
 				return nil, err
 			}
-			q = guardrailQuestion(policy, string(payload))
 		}
 		r, _ := d.decide(ctx, id, q)
 		samples = append(samples, DecisionSample{Name: c.name, Expected: c.want, Result: r.Decision, ElapsedMS: r.ElapsedMS})

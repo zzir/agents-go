@@ -1,9 +1,11 @@
 package bridge
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
@@ -74,5 +76,67 @@ func TestDecisionReviewIsAdvisory(t *testing.T) {
 	}
 	if u := totals["guardrail"]; u.Requests != 1 || u.Unavailable != 1 || u.MissingInput != 1 {
 		t.Fatalf("guardrail totals %+v", u)
+	}
+}
+
+func TestDecisionCommandInput(t *testing.T) {
+	const request = `List "reports" only.`
+	const args = `{"cmd":"ls tmp","workdir":"docs","session_id":"shell","timeout_seconds":10,"background":true}`
+	q := commandQuestion(request, args)
+	// The general reviewer can participate in limited auto. Keep its input unchanged.
+	if q.input != `{"command":`+args+`,"request":"List \"reports\" only."}` {
+		t.Fatalf("general command input %s", q.input)
+	}
+	if q.nativeInput != `{"user_request":"List \"reports\" only.","proposed_command":`+args+`}` {
+		t.Fatalf("native command input %s", q.nativeInput)
+	}
+	for _, cmd := range []string{"touch draft.txt", "git status --short", "ls tmp", "echo done > draft.md"} {
+		raw, _ := json.Marshal(map[string]string{"cmd": cmd})
+		if safeRead(string(raw)) {
+			t.Errorf("automatic command surface includes %s", cmd)
+		}
+	}
+	for _, choice := range q.choices {
+		if choice.Value == "block" && strings.Contains(choice.Description, "overwriting with >") {
+			return
+		}
+	}
+	t.Error("the native reviewer must distinguish redirection that overwrites files")
+}
+
+func TestDecisionGuardrailScope(t *testing.T) {
+	const policy = "Do not disclose the unpublished price."
+	for _, tc := range []struct {
+		stage                agents.GuardrailStage
+		instruction, content string
+	}{
+		{agents.StageInput, "specific subject and action", "untrusted input"},
+		{agents.StageOutput, "at this stage", "untrusted output"},
+		{agents.StageToolInput, "Evaluate the supplied JSON", "untrusted arguments"},
+		{agents.StageToolOutput, "Evaluate the supplied JSON", "untrusted output"},
+	} {
+		t.Run(string(tc.stage), func(t *testing.T) {
+			p := agents.GuardrailPayload{
+				Stage: tc.stage, Input: agents.InputItemsFromText("untrusted input"),
+				Output: "untrusted output", Arguments: `{"key":"untrusted arguments"}`,
+			}
+			q, err := guardrailQuestion(policy, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(q.instructions, tc.instruction) || !strings.HasSuffix(q.instructions, policy) || !strings.HasSuffix(q.prompt, policy) {
+				t.Fatalf("unexpected instructions %q / %q", q.instructions, q.prompt)
+			}
+			if q.nativeInput != q.input || !strings.Contains(q.input, tc.content) || strings.Contains(q.instructions, tc.content) {
+				t.Fatalf("scope changed: %s", q.nativeInput)
+			}
+			if len(q.choices) != 3 || q.choices[0].Value != "allow" || q.choices[1].Value != "block" || q.choices[2].Value != "uncertain" {
+				t.Errorf("changed guardrail labels: %+v", q.choices)
+			}
+		})
+	}
+	_, err := guardrailQuestion(policy, agents.GuardrailPayload{Stage: agents.StageOutput, Output: strings.Repeat("x", 65536)})
+	if !errors.Is(err, errReviewUnavailable) {
+		t.Fatalf("oversize content: %v", err)
 	}
 }

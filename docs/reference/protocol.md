@@ -396,10 +396,18 @@ Only `system_guardrail_agent` and `system_command_review_agent` accept a
 decision agent. It cannot run a session, receive a handoff, execute a
 workflow or generate titles, summaries or memory proposals.
 
-A native reviewer receives one choice question with the policy and scoped
-content or the request and proposed command. The server uses the saved API
-key and an HTTPS base URL. It follows no redirects and makes no automatic
-retries. Time limits are 10 seconds for a guardrail and 8 for a command.
+A native reviewer receives one choice question. Command reviews put
+`user_request` first, followed by `proposed_command` with the complete tool
+arguments. An ordinary write, an unclear request or a mismatch calls for
+`ask`. Destructive actions such as overwriting a file with `>` call for `block`.
+Input guardrails check the subject and action covered by the policy, including
+indirect requests. Output guardrails distinguish a reference or redaction
+from an actual disclosure under the policy. The scoped content stays separate
+from the review instructions.
+
+The server uses the saved API key and an HTTPS base URL. It follows no
+redirects and makes no automatic retries. Time limits are 10 seconds for a
+guardrail and 8 for a command.
 A guardrail accepts only `allow`. Both `block` and `uncertain` trip it.
 Missing or invalid answers stop a guarded run and leave commands pending.
 Confidence and probabilities are diagnostic only.

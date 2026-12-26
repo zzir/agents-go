@@ -32,11 +32,11 @@ var guardrailSchema = verdictSchema("guardrail", "allow", "block", "uncertain")
 var errReviewUnavailable = errors.New("guardrail reviewer unavailable")
 
 func (d *AgentDeps) reviewGuardrail(ctx context.Context, policy string, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
-	data, err := guardrailInput(p)
-	if err != nil || len(data) > 65536 {
-		return agents.GuardrailDecision{}, errReviewUnavailable
+	q, err := guardrailQuestion(policy, p)
+	if err != nil {
+		return agents.GuardrailDecision{}, err
 	}
-	result, err := d.decide(ctx, "", guardrailQuestion(policy, string(data)))
+	result, err := d.decide(ctx, "", q)
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
 			return agents.GuardrailDecision{}, ctx.Err()

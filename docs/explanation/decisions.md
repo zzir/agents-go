@@ -417,6 +417,20 @@ switch.
 
 ## Tools and approvals
 
+### 5.168 Distinguish requested intent from proposed command effects
+
+[Native review](../reference/protocol.md#decision-agents) puts the request
+before the full command and names each field by its role. Keep a single
+choice question. In paired synthetic evaluations, clearer field names
+reduced incorrect allow recommendations for wrong targets. An explicit
+overwrite criterion also distinguished destructive redirection from ordinary
+writes. Changing the criterion alone introduced other incorrect recommendations.
+
+Input and output guardrails use stage-specific wording with the same policy,
+scope and fail-closed behavior. These changes cost additional input tokens.
+Keep the general reviewer's existing input and approval gates unchanged.
+A model score alone never authorizes a command.
+
 ### 5.167 Keep native decisions separate from execution
 
 A [decision agent](../reference/protocol.md#decision-agents) reuses an agent's
