@@ -6771,6 +6771,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session summary */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.SummaryView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Session summary */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.SummaryView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/tasks": {
         parameters: {
             query?: never;
@@ -9994,6 +10056,10 @@ export interface components {
         };
         /** @enum {string} */
         "bridge.RunStatus": "running" | "interrupted" | "completed" | "error" | "cancelled";
+        "bridge.SummaryView": {
+            enabled?: boolean;
+            summary?: components["schemas"]["store.SessionSummary"];
+        };
         "bridge.TaskInfo": {
             agent?: string;
             /** @description Attempt counts the task's runs: 1 for the original, one more per retry. */
@@ -11647,6 +11713,11 @@ export interface components {
             history_limit?: number;
             /** @description SessionTools enables reading visible history and starting local derived sessions. */
             session_tools?: boolean;
+        };
+        "store.SessionSummary": {
+            stale?: boolean;
+            text?: string;
+            updated_at?: string;
         };
         "store.Skill": {
             /**

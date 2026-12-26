@@ -417,6 +417,13 @@ components:
       - RunCompleted
       - RunErrored
       - RunCancelled
+    bridge.SummaryView:
+      properties:
+        enabled:
+          type: boolean
+        summary:
+          $ref: '#/components/schemas/store.SessionSummary'
+      type: object
     bridge.TaskInfo:
       properties:
         agent:
@@ -3210,6 +3217,15 @@ components:
           description: SessionTools enables reading visible history and starting local
             derived sessions.
           type: boolean
+      type: object
+    store.SessionSummary:
+      properties:
+        stale:
+          type: boolean
+        text:
+          type: string
+        updated_at:
+          type: string
       type: object
     store.Skill:
       properties:
@@ -7944,6 +7960,47 @@ paths:
       summary: Start run
       tags:
       - runs
+  /sessions/{id}/summary:
+    get:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bridge.SummaryView'
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Session summary
+      tags:
+      - sessions
+    post:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bridge.SummaryView'
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Session summary
+      tags:
+      - sessions
   /sessions/{id}/tasks:
     get:
       description: Lists the session's sub-agent tasks, workflow executions and background

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
-import { ActionList, Button, TextInput, Textarea, FormControl, Heading, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
+import { ActionList, Select, Button, TextInput, Textarea, FormControl, Heading, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ResourceRow } from '@/components/ResourceRow';
@@ -40,6 +40,7 @@ interface SettingDef {
 
 const GROUP_TITLES: Record<string, string> = {
   prompt: 'Shared instructions',
+  system_agents: 'System Agents',
   tracing: 'Privacy and tracing',
   limits: 'Run limits',
   im: 'IM',
@@ -280,6 +281,7 @@ function settingCaption(def: SettingDef): string {
 }
 
 function SettingInput({ def, draft, setDraft }: { def: SettingDef; draft: string; setDraft: (v: string) => void }) {
+  if (def.group === 'system_agents') return <SystemAgentInput def={def} value={draft} onChange={setDraft} />;
   switch (def.kind) {
     case 'text':
       // Grows with its content (to a cap) so a long prompt never becomes a
@@ -510,3 +512,17 @@ function ServerSection() {
 }
 
 export default SettingsPanel;
+
+function SystemAgentInput({ def, value, onChange }: { def: SettingDef; value: string; onChange: (v: string) => void }) {
+  const { data, error } = useApi(api.agents.list, [], 'agents');
+  const agents = (data ?? []).filter(a => a.scope === 'global' && a.provider_id);
+  const current = ['system_title_agent', 'system_summary_agent'].includes(def.key);
+  return <Select value={value} onChange={e => onChange(e.target.value)} block>
+    <Select.Option value="">Default ({def.default})</Select.Option>
+    <Select.Option value="off">Off</Select.Option>
+    {current && <Select.Option value="current">Current agent’s primary model</Select.Option>}
+    {value && !['off', 'current'].includes(value) && !agents.some(a => a.id === value) &&
+      <Select.Option value={value} disabled>{error ? 'Cannot load agents' : 'Unavailable agent'}</Select.Option>}
+    {agents.map(a => <Select.Option key={a.id} value={a.id!}>{a.name} · {a.model}</Select.Option>)}
+  </Select>;
+}

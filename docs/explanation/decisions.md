@@ -1321,6 +1321,14 @@ identities require manual selection.
 
 ## Workbench interface
 
+### 5.163 Reuse primary models for system tasks
+
+[System Agents](../reference/protocol.md#system-agents) issue bounded
+requests with fixed instructions. Rebuilding a complete agent would expose
+its tools and context and could start another title request. The single
+primary has no fallback. Summaries require an explicit request and one
+extra row per summarized session to avoid changing compaction or replay.
+
 ### 5.92 Inspector headers describe the selected view
 
 The Inspector header keeps the current view's icon, name and count. Repeating

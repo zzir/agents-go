@@ -53,12 +53,15 @@ const (
 // The groups the panel renders as sections, in the order defs are listed. A
 // group's defs sit together: the panel opens a section wherever the group changes.
 const (
-	GroupIM      = "im"
-	GroupPrompt  = "prompt"
-	GroupTracing = "tracing"
-	GroupLogging = "logging"
-	GroupLimits  = "limits"
-	GroupStorage = "storage"
+	GroupSystem     = "system_agents"
+	KeyTitleAgent   = "system_title_agent"
+	KeySummaryAgent = "system_summary_agent"
+	GroupIM         = "im"
+	GroupPrompt     = "prompt"
+	GroupTracing    = "tracing"
+	GroupLogging    = "logging"
+	GroupLimits     = "limits"
+	GroupStorage    = "storage"
 )
 
 // Def is one global setting: what it is called, what it holds, what it means
@@ -85,6 +88,10 @@ type Def struct {
 // defs is the table. Order is panel order: the prompt first (what every
 // agent inherits), then the diagnostics and the caps.
 var defs = []Def{{
+	Key: KeyTitleAgent, Kind: KindString, Group: GroupSystem, Label: "Session title", Default: "current", Description: "Name new personal sessions after the first accepted input. Only the selected model and provider are used.",
+}, {
+	Key: KeySummaryAgent, Kind: KindString, Group: GroupSystem, Label: "Session summary", Default: "off", Description: "Summarize the active conversation on request. This sends recent messages to the selected provider.",
+}, {
 	Key:         KeySystemPrompt,
 	Kind:        KindText,
 	Group:       GroupPrompt,

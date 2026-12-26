@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
@@ -55,17 +54,9 @@ func (r *Runner) DecideParticipation(ctx context.Context, a *store.IMAccount, th
 	if pv.AuthMode == providers.AuthModeChatGPTLogin {
 		req.Settings.MaxTokens = nil
 	}
-	var answer string
-	for event, err := range model.StreamResponse(ctx, req) {
-		if err != nil || event == nil {
-			return "", false
-		}
-		switch event.Type {
-		case agents.EventResponseIncomplete:
-			return "", event.AsResponseIncomplete().Response.IncompleteDetails.Reason == "max_output_tokens"
-		case agents.EventResponseCompleted:
-			answer = session.ExtractOutputText(event.AsResponseCompleted().Response.Output)
-		}
+	answer, truncated, err := singleResponse(ctx, model, req)
+	if err != nil {
+		return "", truncated
 	}
 	return participationDecision(answer), false
 }

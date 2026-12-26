@@ -370,9 +370,42 @@ function SessionContext({ sessionId, running, reloadKey, onClose, onCompact, onS
               )}
             </>
           )}
+          <SessionSummary sessionId={sessionId} running={running} reloadKey={reloadKey} />
           <SessionMemory sessionId={sessionId} running={running} reloadKey={reloadKey} />
         </div>
       )}
     </SidePanel>
+  );
+}
+
+function SessionSummary({ sessionId, running, reloadKey }: Pick<ContextPanelProps, 'sessionId' | 'running' | 'reloadKey'>) {
+  const { data, reload } = useApi(() => api.sessions.summary(sessionId), [sessionId, running, reloadKey]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!data?.enabled && !data?.summary) return null;
+  async function refresh() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await api.sessions.summary(sessionId, true);
+      await reload();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="ctx-sec">
+      <div className="ctx-cap"><h3>Session summary</h3>
+        {data.enabled && <Button size="small" disabled={running || busy} onClick={() => void refresh()}>
+          {busy ? 'Summarizing…' : data.summary ? 'Refresh' : 'Summarize'}
+        </Button>}
+      </div>
+      {data.summary?.stale && <div className="ctx-line">New messages since this summary</div>}
+      {data.summary && <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.summary.text}</div>}
+      {data.enabled && <p className="ctx-line">Sends recent messages to the configured model without changing chat history.</p>}
+      {failed && <div role="alert">Could not summarize this session. Check the model and try again when the session is idle.</div>}
+    </section>
   );
 }

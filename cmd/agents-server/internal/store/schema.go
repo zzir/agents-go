@@ -15,6 +15,7 @@ import (
 // verifySchema probes.
 var schemaModels = []any{
 	(*Session)(nil),
+	(*SessionSummary)(nil),
 	(*SessionOrder)(nil),
 	(*IMRelay)(nil),
 	(*IMApproval)(nil),

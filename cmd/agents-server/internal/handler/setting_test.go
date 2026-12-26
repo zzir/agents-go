@@ -24,8 +24,9 @@ func newSettingEngine(t *testing.T) (*gin.Engine, *store.SettingStore) {
 func newSettingEngineAs(t *testing.T, user protocol.UserInfo) (*gin.Engine, *store.SettingStore) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	st := store.NewSettingStore(testdb.New(t))
-	h := NewSettingHandler(st)
+	stores := store.NewStores(testdb.New(t))
+	st := stores.Settings
+	h := NewSettingHandler(stores)
 	e := gin.New()
 	e.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
 	e.GET("/settings", wrap(h.List))

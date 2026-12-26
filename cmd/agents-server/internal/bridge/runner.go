@@ -583,7 +583,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	}
 
 	if spec.fresh && task == nil && im == nil && spec.wakeParentRunID == "" && !spec.withholdTrust {
-		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, agent.Model, spec.input, provider, sendEvent)
+		go r.maybeGenerateTitle(r.hub.rootCtx, sessionID, built.Config.ID, spec.input, sendEvent)
 	}
 
 	out, err = r.finishResult(res, runID, sessionID, workspaceID, built, sendEvent)

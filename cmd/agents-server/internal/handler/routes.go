@@ -117,6 +117,8 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		owned.GET("/messages", wrap(h.Sessions.Messages))
 		owned.GET("/context", wrap(h.Sessions.Context))
 		owned.POST("/compact", wrap(h.Sessions.Compact))
+		owned.GET("/summary", wrap(h.Sessions.Summary))
+		owned.POST("/summary", wrap(h.Sessions.Summary))
 		owned.POST("/fork", wrap(h.Sessions.Fork))
 		owned.POST("/branch", wrap(h.Sessions.Branch))
 		owned.GET("/traces", wrap(h.Traces.ListBySession))

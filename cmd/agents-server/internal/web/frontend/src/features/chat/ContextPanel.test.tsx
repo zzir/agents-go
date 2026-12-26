@@ -36,9 +36,10 @@ vi.mock('@primer/react/experimental', () => {
 vi.mock('@primer/octicons-react', () => ({ MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null, TrashIcon: () => null, ChevronRightIcon: () => null }));
 vi.mock('@/layout/SidePanel', () => ({ SidePanel: ({ children }: { children?: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div>loading</div> }));
+const summary = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ enabled: false })));
 vi.mock('@/lib/api', () => ({
   api: {
-    sessions: { context },
+    sessions: { summary, context },
     memories: {
       delete: deleteSpy,
       files: async () => ({ can_delete: true, files: [
@@ -212,4 +213,15 @@ describe('ContextPanel', () => {
     expect(compact).toHaveBeenCalledTimes(1);
     unmount();
   });
+});
+
+it('refreshes a stale display summary only on request', async () => {
+  summary.mockResolvedValueOnce({ enabled: true, summary: { text: 'Earlier', stale: true } })
+    .mockResolvedValueOnce({}).mockResolvedValueOnce({ enabled: true, summary: { text: 'Updated' } });
+  const { host, unmount } = await mount();
+  expect(host.textContent).toContain('New messages since this summary');
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Refresh')!.click());
+  expect(summary).toHaveBeenCalledWith('s1', true);
+  expect(host.textContent).toContain('Updated');
+  unmount();
 });

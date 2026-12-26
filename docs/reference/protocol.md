@@ -348,6 +348,21 @@ Tool events and already persisted intermediate steps have separate scopes.
 Guarded runs disable sensitive SDK logging and tracing. Length limits count
 UTF-8 bytes. Built-in names are reserved. Rename conflicting stored checks.
 
+### System Agents
+
+Administrators choose a global agent owned by an active administrator with a
+global provider under the same ownership rule. Only its primary model and
+provider are used. Title and summary also allow `current` for the session's
+agent. `off` disables generation. Titles default to `current` and never replace
+a manual name. Summary generation defaults to `off`.
+
+`GET /sessions/:id/summary` returns availability and the latest summary on this
+branch. `POST` generates it for an idle personal session with no pending review.
+Open **Context → Session summary** to generate or refresh. Up to 64 recent
+user and assistant messages (16,000 characters) go to the configured provider.
+The summary is display-only. A changed leaf invalidates a pending write. New
+messages mark the existing summary stale. An unrelated branch hides it.
+
 ### Tasks — `/api/v1/tasks`
 
 Tasks report results to their parent session through the SDK's

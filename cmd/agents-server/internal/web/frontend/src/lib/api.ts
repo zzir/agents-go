@@ -265,6 +265,7 @@ export const api = {
     // when a run ends.
     context: (id: string | number) => request(`/sessions/${id}/context`),
     // Forces one compaction pass now; {compacted:false} means nothing to fold.
+    summary: (id: string, generate = false) => request<S['bridge.SummaryView']>('/sessions/' + id + '/summary', { method: generate ? 'POST' : 'GET' }),
     compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
     memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
     approvals: (id: string | number) => request(`/sessions/${id}/approvals`),

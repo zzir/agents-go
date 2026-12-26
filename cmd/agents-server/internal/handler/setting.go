@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -12,12 +13,13 @@ import (
 
 // SettingHandler serves endpoints for reading and writing key-value settings.
 type SettingHandler struct {
-	store *store.SettingStore
+	store  *store.SettingStore
+	stores *store.Stores
 }
 
 // NewSettingHandler returns a handler backed by the given store.
-func NewSettingHandler(s *store.SettingStore) *SettingHandler {
-	return &SettingHandler{store: s}
+func NewSettingHandler(s *store.Stores) *SettingHandler {
+	return &SettingHandler{store: s.Settings, stores: s}
 }
 
 // SettingView is a stored setting as the API returns it: the value (masked for
@@ -134,6 +136,11 @@ func (h *SettingHandler) Set(c *gin.Context) error {
 	// The attachment-storage section saves as ONE group — workbench invariant 58.
 	if settings.IsS3Key(key) {
 		return badRequest("attachment-storage keys are saved together — use the Attachment storage form (PUT /attachments/storage)")
+	}
+	if d, ok := settings.Lookup(key); ok && d.Group == settings.GroupSystem {
+		if err := bridge.ValidateSystemAgent(ctx, h.stores, key, req.Value); err != nil {
+			return badRequest(err.Error())
+		}
 	}
 	// A client echoing the mask keeps the stored secret, resolved inside the
 	// transaction; validated AFTER the mask resolves.

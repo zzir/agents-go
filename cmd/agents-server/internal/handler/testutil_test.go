@@ -80,7 +80,7 @@ func (noStatuses) SessionStatuses(context.Context, string, []string) (bridge.Ses
 }
 func (noStatuses) PublishSessionStatus(context.Context, string) {}
 
-// noopCompactor is a SessionCompactor that finds nothing to fold.
+// noopActions covers a SessionActions that finds nothing to fold.
 type noopCompactor struct{}
 
 func (noopCompactor) CompactSession(context.Context, string) (bool, int, int, error) {
@@ -94,7 +94,7 @@ func testSessionDeps(db *bun.DB, tune ...func(*SessionDeps)) SessionDeps {
 		Sessions: store.NewSessionStore(db), Traces: store.NewTraceStore(db),
 		Agents: store.NewAgentConfigStore(db), Profiles: store.NewContextProfileStore(db),
 		Users:      store.NewUserStore(db),
-		Workspaces: store.NewWorkspaceStore(db), Stopper: noopStopper{}, Compactor: noopCompactor{}, Statuses: noStatuses{},
+		Workspaces: store.NewWorkspaceStore(db), Stopper: noopStopper{}, Actions: noopCompactor{}, Statuses: noStatuses{},
 		Settings: settings.NewReader(store.NewSettingStore(db)), IMChanged: func(string, string) {},
 	}
 	for _, f := range tune {
@@ -126,4 +126,8 @@ func mkSandboxRow(t *testing.T, db *bun.DB) string {
 		t.Fatalf("create sandbox: %v", err)
 	}
 	return sb.ID
+}
+
+func (noopCompactor) SessionSummary(context.Context, string, string, bool) (bridge.SummaryView, error) {
+	return bridge.SummaryView{}, nil
 }

@@ -37,9 +37,9 @@ type RunStopper interface {
 	WithSessionTreeFenced(ctx context.Context, sessionID string, fn func() error) error
 }
 
-// SessionCompactor runs one forced compaction pass on a session outside any
-// run (the bridge's Runner). compacted=false with a nil error means nothing to fold.
-type SessionCompactor interface {
+// SessionActions runs explicit operations on an idle session.
+type SessionActions interface {
+	SessionSummary(context.Context, string, string, bool) (bridge.SummaryView, error)
 	CompactSession(ctx context.Context, sessionID string) (compacted bool, beforeItems, afterItems int, err error)
 }
 
@@ -62,10 +62,10 @@ type SessionDeps struct {
 	// whether that account owns a bound session's workspace (SetOwner's gate).
 	Users      *store.UserStore
 	Workspaces *store.WorkspaceStore
-	// Stopper stops the session tree before a delete's cascade; Compactor is
-	// the manual compaction pass. Both the bridge Runner.
-	Stopper   RunStopper
-	Compactor SessionCompactor
+	// Stopper stops the session tree before a delete's cascade; Actions covers
+	// manual session actions. Both the bridge Runner.
+	Stopper RunStopper
+	Actions SessionActions
 	// Statuses derives the status each listed session carries.
 	Statuses SessionStatuser
 	// Settings resolves the attachment public base URL for message views.
@@ -87,7 +87,7 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 	case d.Sessions == nil, d.Traces == nil, d.Agents == nil,
 		d.Profiles == nil, d.Users == nil, d.Workspaces == nil:
 		panic("handler: SessionDeps has a nil store")
-	case d.Stopper == nil, d.Compactor == nil, d.Statuses == nil, d.Settings == nil, d.IMChanged == nil:
+	case d.Stopper == nil, d.Actions == nil, d.Statuses == nil, d.Settings == nil, d.IMChanged == nil:
 		panic("handler: SessionDeps has a nil stopper, compactor, statuses, settings or IM notification")
 	}
 	return &SessionHandler{SessionDeps: d}
@@ -654,7 +654,7 @@ type CompactResponse struct {
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/compact [post]
 func (h *SessionHandler) Compact(c *gin.Context) error {
-	compacted, before, after, err := h.Compactor.CompactSession(c.Request.Context(), c.Param("id"))
+	compacted, before, after, err := h.Actions.CompactSession(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		if errors.Is(err, bridge.ErrCompactionUnavailable) {
 			return badRequest(err.Error())
@@ -743,4 +743,35 @@ func branchName(name, label string) string {
 	}
 	// The suffix must fit inside the cap a rename is held to.
 	return store.ClipRunes(base, maxNameLen-len([]rune(suffix))) + suffix
+}
+
+// Summary reads or refreshes the display summary for a personal session.
+//
+//	@Summary	Session summary
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.SummaryView
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/summary [get]
+//	@Router		/sessions/{id}/summary [post]
+func (h *SessionHandler) Summary(c *gin.Context) error {
+	u, _ := server.CurrentUser(c)
+	view, err := h.Actions.SessionSummary(c.Request.Context(), c.Param("id"), u.ID, c.Request.Method == http.MethodPost)
+	if err != nil {
+		return systemTaskError(err)
+	}
+	c.JSON(http.StatusOK, view)
+	return nil
+}
+
+func systemTaskError(err error) error {
+	switch {
+	case errors.Is(err, bridge.ErrSystemDisabled):
+		return badRequest(err.Error())
+	case errors.Is(err, store.ErrSessionChanged), errors.Is(err, bridge.ErrSessionAwaitingApproval):
+		return conflict(err.Error())
+	default:
+		return err
+	}
 }
