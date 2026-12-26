@@ -3,6 +3,8 @@ package sandboxes
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +28,84 @@ func specGen(workspaceID, env string, gen int64) Spec {
 	return Spec{
 		Sandbox:   &store.Sandbox{ID: "sb", Name: "local", Type: "docker", Config: []byte(`{"image":"i"}`)},
 		Workspace: &store.Workspace{ID: workspaceID, OwnerID: "owner-1", SandboxID: "sb", Name: workspaceID, Env: env, RuntimeGen: gen},
+	}
+}
+
+func TestManagerLosingInstanceClaimRollsBackAndReloads(t *testing.T) {
+	var killed atomic.Bool
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /sandboxes/old/connect":
+			http.NotFound(w, r)
+		case "POST /sandboxes":
+			_, _ = w.Write([]byte(`{"sandboxID":"late"}`))
+		case "DELETE /sandboxes/late":
+			killed.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		case "GET /sandboxes/winner":
+			_, _ = w.Write([]byte(`{"state":"paused"}`))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	m := NewManager()
+	defer m.CloseAll()
+	spec := specGen("p", "", 7)
+	spec.Sandbox.Type = "e2b"
+	spec.Sandbox.Config = []byte(`{"api_url":"` + api.URL + `","api_key":"test","template_id":"base"}`)
+	spec.Workspace.InstanceRef = "old"
+	m.SetInstanceRefWriter(func(_ context.Context, id string, gen int64, previous, ref string) error {
+		if id != "p" || gen != 7 || previous != "old" || ref != "late" {
+			t.Errorf("unexpected claim: %s %d %s -> %s", id, gen, previous, ref)
+		}
+		return store.ErrRevisionConflict
+	})
+	if err := m.EnsureRunning(t.Context(), spec); !errors.Is(err, store.ErrRevisionConflict) || !killed.Load() {
+		t.Fatalf("losing claim: err=%v killed=%v", err, killed.Load())
+	}
+	spec.Workspace.InstanceRef = "winner"
+	if state, err := m.Status(t.Context(), spec); err != nil || state != sandbox.StateStopped {
+		t.Fatalf("reloaded state = %v, %v; want winner's paused state", state, err)
+	}
+}
+
+func TestManagerDeferredStopUsesCurrentE2BInstance(t *testing.T) {
+	var pauses atomic.Int64
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/sandboxes/current/pause" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		pauses.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer api.Close()
+	m := NewManager()
+	defer m.CloseAll()
+	spec := testSpec("p")
+	spec.Sandbox.Type = "e2b"
+	spec.Sandbox.Config = []byte(`{"api_url":"` + api.URL + `","api_key":"test","template_id":"base"}`)
+	_, release, err := m.Acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// The older holder never knew the ID claimed by the next generation.
+	m.RetireWorkspace("p", 2)
+	spec.Workspace.RuntimeGen = 2
+	spec.Workspace.InstanceRef = "current"
+	for range 2 {
+		if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped || pauses.Load() != 0 {
+			t.Fatalf("Stop = %v, %v; pauses = %d, want deferred", stopped, err, pauses.Load())
+		}
+	}
+	release()
+	if pauses.Load() != 1 {
+		t.Fatalf("pauses after release = %d, want 1 on the current instance", pauses.Load())
 	}
 }
 
@@ -83,7 +163,8 @@ func TestSandboxManagerEvictionDefersToHolders(t *testing.T) {
 
 	m.EvictWorkspace("wd")
 	m.mu.Lock()
-	doomed, refs := inst1.doomed, inst1.refs
+	_, doomed := m.draining[inst1]
+	refs := inst1.refs
 	m.mu.Unlock()
 	if !doomed || refs != 2 {
 		t.Fatalf("after eviction with holders: doomed=%v refs=%d, want doomed with 2 refs", doomed, refs)
@@ -665,6 +746,10 @@ func (l *lifecycleSandbox) Stop(context.Context) error {
 
 func (l *lifecycleSandbox) Status(context.Context) (sandbox.State, error) { return l.state, nil }
 
+func (l *lifecycleSandbox) Address(context.Context) (string, string, error) {
+	return "instance", "example.test", nil
+}
+
 func lifecycleManager(t *testing.T) (*Manager, *lifecycleSandbox) {
 	t.Helper()
 	m := NewManager()
@@ -740,7 +825,7 @@ func TestManagerStopDefersToHolders(t *testing.T) {
 		t.Errorf("stops = %d, want 0 — the holder was still working", sb.stops)
 	}
 	m.mu.Lock()
-	doomed := held.doomed
+	_, doomed := m.draining[held]
 	m.mu.Unlock()
 	if !doomed {
 		t.Error("the instance was not doomed, so a later acquire could still join it")
@@ -751,6 +836,175 @@ func TestManagerStopDefersToHolders(t *testing.T) {
 	}
 	if sb.closes.Load() != 1 {
 		t.Errorf("closes after the last release = %d, want 1", sb.closes.Load())
+	}
+}
+
+func TestManagerDeferredStopSurvivesControlRequests(t *testing.T) {
+	for _, action := range []string{"status", "address", "stop", "status after edit"} {
+		t.Run(action, func(t *testing.T) {
+			m, sb := lifecycleManager(t)
+			spec := testSpec("p")
+			_, release, err := m.Acquire(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+				t.Fatalf("first Stop = %v, %v; want deferred", stopped, err)
+			}
+			switch action {
+			case "status", "status after edit":
+				if action == "status after edit" {
+					spec.Workspace.RuntimeGen++
+					m.RetireWorkspace("p", spec.Workspace.RuntimeGen)
+				}
+				if _, err := m.Status(t.Context(), spec); err != nil {
+					t.Fatal(err)
+				}
+			case "address":
+				if _, _, err := m.Address(t.Context(), spec); err != nil {
+					t.Fatal(err)
+				}
+			case "stop":
+				if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+					t.Fatalf("second Stop = %v, %v; want deferred", stopped, err)
+				}
+			}
+			if sb.stops != 0 {
+				t.Fatal("stopped while a terminal was still open")
+			}
+			release()
+			if sb.stops != 1 {
+				t.Fatalf("stops after release = %d, want 1", sb.stops)
+			}
+		})
+	}
+}
+
+func TestManagerFailedStatusBuildDoesNotLoseDeferredStop(t *testing.T) {
+	m, sb := lifecycleManager(t)
+	spec := testSpec("p")
+	_, release, err := m.Acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+		t.Fatalf("Stop = %v, %v; want deferred", stopped, err)
+	}
+	m.RetireWorkspace("p", 2)
+	dialErr := errors.New("dial failed")
+	m.buildOverride = func(Spec) (sandbox.Sandbox, error) {
+		release() // the last terminal exits while the status client is dialing
+		return nil, dialErr
+	}
+	if _, err := m.Status(t.Context(), specGen("p", "", 2)); !errors.Is(err, dialErr) {
+		t.Fatalf("Status = %v, want dial error", err)
+	}
+	if sb.stops != 1 {
+		t.Fatalf("stops after failed status = %d, want 1", sb.stops)
+	}
+}
+
+func TestManagerStopWaitsForSupersededHolders(t *testing.T) {
+	m, sb := lifecycleManager(t)
+	spec := testSpec("p")
+	_, first, err := m.Acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first()
+	if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+		t.Fatalf("first Stop = %v, %v; want deferred", stopped, err)
+	}
+	_, second, err := m.Acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second()
+	if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+		t.Fatalf("second Stop = %v, %v; want deferred", stopped, err)
+	}
+	second()
+	if sb.stops != 0 {
+		t.Fatal("stopped while the original terminal was still open")
+	}
+	first()
+	if sb.stops != 1 {
+		t.Fatalf("stops after both releases = %d, want 1", sb.stops)
+	}
+}
+
+func TestManagerSuccessorIdleWaitsForOlderHolder(t *testing.T) {
+	m, _ := lifecycleManager(t)
+	defer m.CloseAll()
+	m.SetIdleTimeout(func() time.Duration { return time.Hour })
+	spec := testSpec("p")
+	_, release, err := m.Acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if stopped, err := m.Stop(t.Context(), spec); err != nil || stopped {
+		t.Fatalf("Stop = %v, %v; want deferred", stopped, err)
+	}
+	next, done, err := m.acquire(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if next.idle != nil {
+		t.Fatal("armed an idle stop with the original terminal still open")
+	}
+	release()
+	if next.idle == nil {
+		t.Fatal("no idle stop after the last holder left")
+	}
+}
+
+func TestManagerIdleExpiryChecksLateRetiredHolder(t *testing.T) {
+	m, sb := lifecycleManager(t)
+	defer m.CloseAll()
+	m.SetIdleTimeout(func() time.Duration { return time.Hour })
+	m.RetireWorkspace("p", 2)
+	current, done, err := m.acquire(specGen("p", "", 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	_, release, err := m.Acquire(testSpec("p")) // read before the edit, acquired after
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	m.idleExpire(current, current.idleGen)
+	if sb.stops != 0 {
+		t.Fatal("idle stop interrupted a holder of a retired generation")
+	}
+}
+
+func TestManagerOldIdleCallbackCannotShortenNewWindow(t *testing.T) {
+	m, sb := lifecycleManager(t)
+	defer m.CloseAll()
+	m.SetIdleTimeout(func() time.Duration { return time.Hour })
+	inst, done, err := m.acquire(testSpec("p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	old := inst.idleGen
+	_, done, err = m.Acquire(testSpec("p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	m.idleExpire(inst, old)
+	if sb.stops != 0 {
+		t.Fatal("a delayed callback stopped a newly idle sandbox")
+	}
+	m.idleExpire(inst, inst.idleGen)
+	if sb.stops != 1 {
+		t.Fatalf("stops after the current window = %d, want 1", sb.stops)
 	}
 }
 
@@ -804,6 +1058,12 @@ func (b *blockingStopSandbox) Stop(context.Context) error {
 // racing the stop waits until it completes and then builds fresh — it must
 // never build against the container mid-stop.
 func TestManagerAcquireWaitsOutUserStop(t *testing.T) {
+	t.Run("same generation", func(t *testing.T) { testAcquireDuringStop(t, 1) })
+	t.Run("after edit", func(t *testing.T) { testAcquireDuringStop(t, 2) })
+}
+
+func testAcquireDuringStop(t *testing.T, gen int64) {
+	t.Helper()
 	m := NewManager()
 	blocking := &blockingStopSandbox{stopping: make(chan struct{}), release: make(chan struct{})}
 	fresh := &closeCountingSandbox{}
@@ -825,11 +1085,14 @@ func TestManagerAcquireWaitsOutUserStop(t *testing.T) {
 		stopped <- ok
 	}()
 	<-blocking.stopping
+	if gen > 1 {
+		m.RetireWorkspace("p", gen)
+	}
 
 	// The Stop is mid-flight. A concurrent acquire must block on gone.
 	got := make(chan *sandboxInstance, 1)
 	go func() {
-		inst, r, err := m.acquire(testSpec("p"))
+		inst, r, err := m.acquire(specGen("p", "", gen))
 		if err != nil {
 			t.Error(err)
 			got <- nil
@@ -840,6 +1103,7 @@ func TestManagerAcquireWaitsOutUserStop(t *testing.T) {
 	}()
 	select {
 	case <-got:
+		close(blocking.release)
 		t.Fatal("acquire returned while the user Stop was still in flight")
 	case <-time.After(50 * time.Millisecond):
 	}
@@ -887,7 +1151,7 @@ func TestManagerDeferredStopSupersededByNewAcquire(t *testing.T) {
 
 // detachCountingSandbox tells a detach from a close, as the docker backend does.
 type detachCountingSandbox struct {
-	closeCountingSandbox
+	lifecycleSandbox
 	detaches atomic.Int64
 }
 
@@ -926,7 +1190,9 @@ func TestReleaseDetachesWhenASuccessorHoldsTheWorkspace(t *testing.T) {
 	want(0, 1, 0)
 
 	// The same for a deferred user Stop that new work overtook.
-	m.stopWorkspaceOnRelease("p")
+	if stopped, err := m.Stop(t.Context(), specGen("p", "", 2)); err != nil || stopped {
+		t.Fatalf("Stop = %v, %v; want deferred", stopped, err)
+	}
 	_, rel3, err := m.Acquire(specGen("p", "", 2)) // built[2]
 	if err != nil {
 		t.Fatal(err)
@@ -945,4 +1211,21 @@ func TestReleaseDetachesWhenASuccessorHoldsTheWorkspace(t *testing.T) {
 	m.RetireWorkspace("p", 4)
 	rel4()
 	want(3, 0, 1)
+
+	// Retiring an idle successor must not stop an older, still-held container.
+	_, held, err := m.Acquire(specGen("p", "", 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held()
+	m.RetireWorkspace("p", 5)
+	_, done, err := m.Acquire(specGen("p", "", 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	m.RetireWorkspace("p", 6)
+	want(5, 1, 0)
+	held()
+	want(4, 0, 1)
 }

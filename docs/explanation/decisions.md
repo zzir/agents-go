@@ -1053,6 +1053,53 @@ restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
 
+### 5.158 Track sandbox holders after eviction
+
+Removing a client from the cache prevents new work from joining it, but
+does not release its terminals or runs. Counting only cached clients lets
+a second stop interrupt them. Treating a status read as work would instead
+cancel the stop. Count draining clients until release. Keep the newest
+client for a deferred stop and reload the stored E2B target at pause time.
+The extra read covers a request that waited through a configuration edit
+or a new instance claim. A failed lookup cannot confirm a successful pause.
+
+Docker can stop the named container during an ordinary client close.
+Reserve the workspace before dropping the lock for that operation, even
+when an edit evicts an idle client. A new acquisition may have to wait
+for the daemon, but cannot adopt a container midway through shutdown.
+
+[Rule 140](workbench-invariants.md#workspaces-and-sandboxes) · [§5.66](#566-replacing-a-sandbox-can-preserve-its-container)
+
+### 5.159 Claim a remote instance against the workspace snapshot
+
+Provisioning can outlast an edit or race another client in the same
+generation. An unconditional write can lose the winning instance's files
+and leave it running. Compare both the generation and previous instance
+ID in one update. A losing request fails and must retry with fresh state.
+If an evicted holder wins, replace any same-generation client that cached
+the previous ID or transfer the pending pause to the winner. Existing
+holders keep their references until they finish.
+
+[Rule 141](workbench-invariants.md#workspaces-and-sandboxes) · [§5.34](#534-one-backend-for-e2b-compatible-services)
+
+### 5.160 Bound Docker cleanup after cancellation
+
+Reusing a cancelled context skips cleanup. Detaching without a deadline
+can block the caller indefinitely. Give each cleanup attempt a separate
+budget so removal can still run after a failed kill. An unreachable daemon
+may leave resources for the operator to remove.
+
+[Spec §2.7m](../reference/spec.md#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending)
+
+### 5.161 Name output files per execution
+
+Call IDs can repeat across sessions or match after sanitizing. A timestamp
+alone cannot separate concurrent calls. Add a random component shared by
+both streams of one execution. The paths are longer and must be read from
+the result.
+
+[Spec §2.7v](../reference/spec.md#27v-exec-output-past-the-cap)
+
 ## Accounts and access
 
 ### 5.29 Configuration rows are private or global
@@ -1442,7 +1489,7 @@ verification or review.
 
 [Rules 114 and 117](workbench-invariants.md#slack-and-im) · [Slack file delivery](../reference/protocol.md#im-connections-and-thread-delivery)
 
-### 5.133 Keep MCP tool selection separate from trust
+### 5.133b Keep MCP tool selection separate from trust
 
 An explicit selection by original name follows the server across reconnects
 and keeps later additions off. Missing selections retain legacy behavior.
@@ -1641,7 +1688,7 @@ Retired with the [Messages adapter](../howto/models.md#migrating-from-anthropic-
 Retired. See [spec §2.7i](../reference/spec.md#27i-progressive-tool-disclosure) for
 saved-state compatibility.
 
-### 5.134 Bind private Slack reads to a single DM
+### 5.134b Bind private Slack reads to a single DM
 
 Retired. [§5.151](#5151-separate-slack-participation-from-personal-tools)
 keeps personal Slack access in workbench sessions.

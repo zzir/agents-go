@@ -67,6 +67,34 @@ func TestCodeTool_SpillsTruncatedOutput(t *testing.T) {
 	}
 }
 
+func TestSpillPathsSeparateRepeatedCalls(t *testing.T) {
+	dir := t.TempDir()
+	cmd, sb := backgroundCommand(t, dir, "echo background", time.Minute)
+	tool := CodeTool(sb, CodeToolConfig{SpillDir: ".agents/exec", MaxOutputBytes: 16})
+	seen := make(map[string]bool)
+	for range 3 {
+		res, err := cmd.Run(t.Context(), sb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := res.Details["stdout_path"].(string)
+		out, err := tool.OnInvoke(t.Context(), &agents.ToolContext{ToolCallID: cmd.CallID},
+			`{"cmd":"echo foreground-foreground"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{p, savedPath(t, out.ModelOutput().(string))} {
+			if seen[name] {
+				t.Fatalf("reused output path %q", name)
+			}
+			seen[name] = true
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, p)); err != nil || string(got) != "background\n" {
+			t.Fatalf("background file now contains %q, %v", got, err)
+		}
+	}
+}
+
 // Past the capture cap the file has a hole too, and both the marker and the
 // file say so instead of calling it the full output.
 func TestCodeTool_SpillPastTheCaptureCapIsHonest(t *testing.T) {
@@ -206,8 +234,8 @@ func TestSpillID(t *testing.T) {
 	if got := spillID(strings.Repeat("z", 50)); len(got) != 40 {
 		t.Errorf("len = %d, want 40", len(got))
 	}
-	if got := spillID("///"); len(got) != 16 {
-		t.Errorf("no usable call id should yield 8 random bytes, got %q", got)
+	if got := spillStamp("///"); strings.Contains(got, "/") || got == spillStamp("///") {
+		t.Errorf("no usable call id should still yield a distinct file name, got %q", got)
 	}
 }
 

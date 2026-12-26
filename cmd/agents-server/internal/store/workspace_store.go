@@ -139,19 +139,24 @@ func checkMove(ctx context.Context, tx bun.Tx, workspaceID string, next *Sandbox
 	return nil
 }
 
-// SetInstanceRef records a backend's handle on the workspace's sandbox: a plain
-// overwrite that moves neither counter.
-func (s *WorkspaceStore) SetInstanceRef(ctx context.Context, id, ref string) error {
+// SetInstanceRef claims the instance only if neither the configuration nor the
+// previous instance changed during provisioning. Neither counter moves.
+func (s *WorkspaceStore) SetInstanceRef(ctx context.Context, id string, gen int64, previous, ref string) error {
 	res, err := s.db.NewUpdate().Model((*Workspace)(nil)).
 		Set("instance_ref = ?", ref).
 		Where("id = ?", id).
+		Where("runtime_gen = ?", gen).
+		Where("COALESCE(instance_ref, '') = ?", previous).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("recording the sandbox for workspace %s: %w", id, err)
 	}
-	// No row: the workspace was deleted mid-provision, and the backend kills the sandbox.
-	if n, aerr := res.RowsAffected(); aerr == nil && n == 0 {
-		return fmt.Errorf("recording the sandbox for workspace %s: %w", id, ErrNotFound)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking the sandbox claim for workspace %s: %w", id, err)
+	}
+	if n == 0 {
+		return s.staleOrMissing(ctx, id)
 	}
 	return nil
 }

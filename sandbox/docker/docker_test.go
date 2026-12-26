@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/client"
 
 	"github.com/zzir/agents-go/sandbox"
 )
@@ -359,6 +360,11 @@ func fakeEphemeralDaemon(t *testing.T) (host string, acted *[]string) {
 			_, _ = w.Write(mux.Bytes()) // then EOF: the follow broke, the process runs on
 		case strings.HasSuffix(p, "/containers/cid/wait"):
 			<-r.Context().Done() // answers only when the client gives up
+		case strings.HasSuffix(p, "/containers/cid/exec"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"cleanup"}`))
+		case strings.HasSuffix(p, "/exec/cleanup/start"):
+			w.WriteHeader(http.StatusOK)
 		case strings.HasSuffix(p, "/containers/cid/kill"):
 			mu.Lock()
 			actions = append(actions, "kill")
@@ -405,6 +411,37 @@ func TestExecEphemeralWaitHonorsTimeout(t *testing.T) {
 	}
 	if !slices.Contains(*acted, "kill") {
 		t.Errorf("actions = %v, want the timed-out container killed", *acted)
+	}
+}
+
+func TestCleanupRequestsHaveIndependentDeadlines(t *testing.T) {
+	host, _ := fakeEphemeralDaemon(t)
+	var requests []string
+	cli, err := client.New(client.WithHost(host), client.WithHTTPResponseHook(func(resp *http.Response) {
+		req := resp.Request
+		p := req.URL.Path
+		if req.Method != http.MethodDelete && !strings.HasSuffix(p, "/kill") && !strings.HasSuffix(p, "/exec") && !strings.HasSuffix(p, "/cleanup/start") {
+			return
+		}
+		requests = append(requests, p)
+		if deadline, ok := req.Context().Deadline(); !ok || time.Until(deadline) > 10*time.Second {
+			t.Errorf("cleanup request %s lacks a deadline within 10s", p)
+		}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	sb := &Sandbox{cli: cli, opts: Options{Image: "img"}}
+	res, err := sandbox.Exec(t.Context(), sb, sandbox.ExecRequest{Cmd: []string{"sleep", "5"}, Timeout: 100 * time.Millisecond})
+	if err != nil || !res.TimedOut {
+		t.Fatalf("ephemeral exec = %+v, %v; want timeout", res, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	sb.killExec(ctx, "cid", "marker")
+	if len(requests) != 4 {
+		t.Fatalf("cleanup requests = %v, want kill, remove and both persistent exec requests", requests)
 	}
 }
 

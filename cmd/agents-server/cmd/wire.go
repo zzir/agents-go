@@ -80,6 +80,14 @@ func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protoco
 		Sandboxes:  sandboxes.NewManager(),
 	}
 	svc.Sandboxes.SetInstanceRefWriter(st.Workspaces.SetInstanceRef)
+	svc.Sandboxes.SetWorkspaceLoader(func(ctx context.Context, id string) (sandboxes.Spec, error) {
+		ws, err := st.Workspaces.Get(ctx, id)
+		if err != nil {
+			return sandboxes.Spec{}, err
+		}
+		sb, err := st.Sandboxes.Get(ctx, ws.SandboxID)
+		return sandboxes.Spec{Workspace: ws, Sandbox: sb}, err
+	})
 	svc.Sandboxes.SetIdleTimeout(func() time.Duration {
 		return time.Duration(st.SettingReader.Int(context.Background(), settings.KeySandboxIdleMinutes)) * time.Minute
 	})

@@ -172,6 +172,8 @@ cite it as `invariant 42`. For public contracts see the
 | 49 | Refresh sandbox status on workspace change, menu open and run start or end. Accept only the latest response for the current workspace. On failure keep prior status or offer Start. |
 | 53 | Derive `supports` from `sandboxKinds` for every row. The UI uses those capabilities. Only the configuration form branches on sandbox type. |
 | 81 | Hiding the terminal panel keeps shells alive. Closing a tab or page ends its shell. |
+| 140 | Count runs and terminals after eviction. Only new work can supersede a deferred stop. Start the idle timer after the last holder releases. Block acquisitions across generations during any stop, including a Docker close on eviction. |
+| 141 | Claim an E2B instance against the runtime generation and previous ID. Discard a losing client and destroy its unclaimed instance. A late winner replaces stale cached or pending clients. Reload the stored target before pausing. |
 
 ## Images and attachments
 
@@ -209,7 +211,7 @@ cite it as `invariant 42`. For public contracts see the
 | 114 | Only the installation owner sees IM sessions, including admin lists and notifications. Pin identities and destinations from server records. Private forks drop the binding and workspace. Put general DM privacy information in setup and the Slack app profile. Before [reading DM images](../reference/protocol.md#im-connections-and-thread-delivery), require a confirmed notice covering the current provider revision. |
 | 115 | Apply IM restrictions on local starts, steering and resumes. Limit memory to this session and its connection's chat at the current location. Exclude standing grants and unlisted MCP servers. Filter MCP discovery and previews identically. Review workspace changes. Keep chat files after the last thread is deleted. |
 | 133 | Keep personal Slack MCP in ordinary workbench sessions. IM excludes private servers and the Slack MCP host in every location, including bot DMs. Require both agent and installation selection for global servers. |
-| 134 | Retired with [§5.134](decisions.md#5134-bind-private-slack-reads-to-a-single-dm). |
+| 134 | Retired with [§5.134b](decisions.md#5134b-bind-private-slack-reads-to-a-single-dm). |
 | 135 | Prioritize authorized mentions over pending automatic replies. Require a confirmed reply to a human mention before passive follow-ups in Slack time. Classify ordinary text without tools and recheck access at launch. Preserve recognized stops. Keep interrupted automatic runs and their wake-ups silent. |
 | 136 | Filter Slack history by verified author and current grants before every model request that fetches history. Exclude unlisted messages and attachments. Restrict bot history to confirmed replies in the attached conversation. Archive affected shared context when grants narrow. |
 | 137 | Share only IM behavior and an eligible agent reference. An admin can install their own or a global definition into a disabled private connection. Check both versions on explicit updates. Changing agents requires disabling and archiving old context. Scope relays by owner, workspace and thread. |

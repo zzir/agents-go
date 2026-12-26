@@ -527,7 +527,7 @@ func (h *WorkspaceHandler) SandboxStart(c *gin.Context) error {
 // SandboxStop releases the compute, keeping the working tree.
 //
 //	@Summary		Stop the workspace's sandbox
-//	@Description	Stops the workspace's background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false and the sandbox stops after the last user releases it. Owner or admin.
+//	@Description	Stops background commands first and keeps the working tree. If a run or terminal still uses the sandbox, stopped is false. The sandbox stops after the last holder releases it unless new work takes over. Status or address checks and repeated stop requests do not cancel a pending stop. Owner or admin.
 //	@Tags			workspaces
 //	@Produce		json
 //	@Param			id	path		string	true	"Workspace id"

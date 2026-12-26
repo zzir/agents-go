@@ -34,6 +34,8 @@ const (
 	// logMaxSize caps the json-file container log on the daemon's disk; output
 	// returned to the caller is capped separately, well below this.
 	logMaxSize = "10m"
+	// Bound daemon operations that cannot rely on the caller's deadline.
+	daemonOpTimeout = 10 * time.Second
 	// fingerprintLabel marks a persistent container as this package's, carrying
 	// a hash of its security-relevant options; adoptNamed needs an exact match
 	// (decisions §5.19).
@@ -224,9 +226,7 @@ func (s *Sandbox) lookupRunning(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.containerID == id {
-		// WithoutCancel: a canceled ctx would skip the remove while the ID
-		// is dropped below, leaking the dead container forever.
-		_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		s.removeContainer(ctx, id)
 		s.containerID = ""
 	}
 	return "", nil
@@ -262,7 +262,7 @@ func (s *Sandbox) createContainer(ctx context.Context) (string, error) {
 		}
 		// Remove by the INSPECTED id — the name could have changed
 		// hands since. RemoveVolumes reaps only an anonymous volume.
-		_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		s.removeContainer(ctx, id)
 		created, err = s.cli.ContainerCreate(ctx, createOpts)
 		if err != nil {
 			return "", fmt.Errorf("docker sandbox: recreate after config change: %w", err)
@@ -270,23 +270,17 @@ func (s *Sandbox) createContainer(ctx context.Context) (string, error) {
 	}
 	id := created.ID
 
-	// Cleanup must not use ctx directly: a failure caused by ctx ending would
-	// make a ctx-bound remove fail too and leak the container.
-	rmCtx := context.WithoutCancel(ctx)
-	remove := func() {
-		_, _ = s.cli.ContainerRemove(rmCtx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-	}
 	tarball, terr := buildTar(nil)
 	if terr != nil {
-		remove()
+		s.removeContainer(ctx, id)
 		return "", terr
 	}
 	if _, err := s.cli.CopyToContainer(ctx, id, client.CopyToContainerOptions{DestinationPath: workDir, Content: tarball}); err != nil {
-		remove()
+		s.removeContainer(ctx, id)
 		return "", fmt.Errorf("docker sandbox: copy files: %w", err)
 	}
 	if _, err := s.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
-		remove()
+		s.removeContainer(ctx, id)
 		return "", fmt.Errorf("docker sandbox: start: %w", err)
 	}
 	s.containerID = id
@@ -413,20 +407,20 @@ func (s *Sandbox) execPersistent(ctx context.Context, req sandbox.ExecRequest, s
 	// The CALLER's ending is checked first, else its deadline would read as this
 	// command's own timeout (spec §2.7m).
 	if err := ctx.Err(); err != nil {
-		s.killExec(context.WithoutCancel(ctx), id, marker)
+		s.killExec(ctx, id, marker)
 		return nil, err
 	}
 	if ectx.Err() == context.DeadlineExceeded {
 		res.TimedOut = true
 		res.ExitCode = -1
 		// Kill the exec process so it doesn't linger in the container.
-		s.killExec(context.WithoutCancel(ctx), id, marker)
+		s.killExec(ctx, id, marker)
 		return res, nil
 	}
 	if cerr != nil {
 		// The stream broke with the process still running, and this container
 		// outlives the call — leaving it would leak a process per failure.
-		s.killExec(context.WithoutCancel(ctx), id, marker)
+		s.killExec(ctx, id, marker)
 		return nil, fmt.Errorf("docker sandbox: exec read: %w", cerr)
 	}
 
@@ -506,7 +500,7 @@ func (s *Sandbox) execEphemeral(ctx context.Context, req sandbox.ExecRequest, st
 	if tctx.Err() == context.DeadlineExceeded {
 		res.TimedOut = true
 		res.ExitCode = -1
-		_, _ = s.cli.ContainerKill(context.WithoutCancel(ctx), id, client.ContainerKillOptions{Signal: "KILL"})
+		s.killContainer(ctx, id)
 		return res, nil
 	}
 
@@ -526,7 +520,7 @@ func (s *Sandbox) execEphemeral(ctx context.Context, req sandbox.ExecRequest, st
 		if tctx.Err() == context.DeadlineExceeded {
 			res.TimedOut = true
 			res.ExitCode = -1
-			_, _ = s.cli.ContainerKill(context.WithoutCancel(ctx), id, client.ContainerKillOptions{Signal: "KILL"})
+			s.killContainer(ctx, id)
 		} else if werr != nil {
 			return nil, fmt.Errorf("docker sandbox: wait: %w", werr)
 		}
@@ -548,7 +542,7 @@ func (s *Sandbox) startEphemeral(ctx context.Context, req sandbox.ExecRequest) (
 	}
 	id := created.ID
 	remove := func() {
-		_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		s.removeContainer(ctx, id)
 	}
 
 	// Copies the request files in before start; with none the tar is empty and
@@ -657,9 +651,28 @@ func newExecMarker() string {
 	return hex.EncodeToString(b)
 }
 
+// Cleanup starts after cancellation and must not wait forever on a dead daemon.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), daemonOpTimeout)
+}
+
+func (s *Sandbox) removeContainer(ctx context.Context, id string) {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	_, _ = s.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+}
+
+func (s *Sandbox) killContainer(ctx context.Context, id string) {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
+	_, _ = s.cli.ContainerKill(ctx, id, client.ContainerKillOptions{Signal: "KILL"})
+}
+
 // killExec best-effort kills a timed-out exec (and descendants) by scanning
 // /proc/*/environ for its marker; a scrubbed re-exec escapes, limits backstop.
 func (s *Sandbox) killExec(ctx context.Context, containerID, marker string) {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
 	script := fmt.Sprintf(
 		`for d in /proc/[0-9]*; do if tr '\0' '\n' < "$d/environ" 2>/dev/null | grep -qxF %s; then p=${d#/proc/}; kill -9 -"$p" 2>/dev/null; kill -9 "$p" 2>/dev/null; fi; done`,
 		sandbox.ShellQuote(execMarkerEnv+"="+marker))
@@ -678,14 +691,12 @@ func (s *Sandbox) Close() error {
 	s.containerID = ""
 	s.mu.Unlock()
 	if id != "" {
-		// Close takes no context, so the bound is self-imposed, as for the
-		// terminal ops: a hung daemon must not hang Close forever.
-		ctx, cancel := context.WithTimeout(context.Background(), terminalOpTimeout)
-		defer cancel()
 		if s.opts.Persistent && s.opts.KeepOnClose {
+			ctx, cancel := context.WithTimeout(context.Background(), daemonOpTimeout)
+			defer cancel()
 			_ = stopContainer(ctx, s.cli, id)
 		} else {
-			_, _ = s.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			s.removeContainer(context.Background(), id)
 		}
 	}
 	s.disconnect()
