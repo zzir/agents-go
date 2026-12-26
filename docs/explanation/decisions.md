@@ -131,6 +131,14 @@ writes.
 
 ## Runs and handoffs
 
+### 5.164 Check input at the receiving boundary
+
+[Input checks](../reference/spec.md#26-guardrails) can limit inspection to
+new items. Running every entry check again on every model call would repeat
+work and expose unrelated history. The workbench opts into synchronous
+target checks on handoff. They see the target view and cost an extra decision
+when the target uses a model guardrail. An uncertain result stops the run.
+
 ### 5.1 Handoffs switch agents within a run
 
 A handoff switches the active agent during a run. A predefined graph would

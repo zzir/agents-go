@@ -1749,7 +1749,7 @@ export interface paths {
         put?: never;
         /**
          * Create guardrail
-         * @description stages: any of input|output|tool_input|tool_output; mode: regex|max_length; config: {pattern} or {max_length}.
+         * @description stages: any of input|output|tool_input|tool_output; mode: regex|max_length|model; config: {pattern}, {max_length} or {policy,input_scope}.
          */
         post: {
             parameters: {
@@ -11310,7 +11310,7 @@ export interface components {
             created_at?: string;
             description?: string;
             id?: string;
-            /** @description regex | max_length */
+            /** @description regex | max_length | model */
             mode?: string;
             name?: string;
             /**
@@ -11325,7 +11325,7 @@ export interface components {
              * @description Guardrails is a JSON array of guardrail names; each carries the stages it
              *     inspects.
              */
-            guardrails?: string;
+            guardrails?: string[];
             output_schema?: string;
         };
         "store.HTTPMcpConfig": {

@@ -126,3 +126,12 @@ replaced by a notice, so the next run knows the tool already ran
 ([spec §2.5](../reference/spec.md#25-session-persistence-boundaries)).
 
 A runnable program covering all of this — one guardrail across three stages, plus a `Blocking` gate — is [examples/guardrails](../../examples/guardrails/main.go).
+
+## Check new input and handoffs
+
+Use `p.NewInput` to scan just the submitted batch. Use `p.Input` to include
+loaded history at run start. To gate each handoff, set
+`ExecOptions.RunHandoffInputGuardrails` and attach input checks to targets.
+The target checks its filtered request synchronously, including history
+retained by the filters. Both fields contain that view. A replacement
+becomes the target's local input. See the [example](../../examples/guardrails/main.go).

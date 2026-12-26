@@ -47,7 +47,7 @@ func TestRunPanicFailsTheRunWithAnError(t *testing.T) {
 	pid := testProvider(t, runner.db, "endpoint", "k", srv.URL)
 	ac := &store.AgentConfig{
 		OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test", ProviderID: pid,
-		Guardrails: store.GuardrailGroup{Guardrails: `["max_input_length"]`},
+		Guardrails: store.GuardrailGroup{Guardrails: []string{"max_input_length"}},
 	}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)

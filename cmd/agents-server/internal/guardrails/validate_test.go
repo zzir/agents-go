@@ -58,7 +58,7 @@ func TestGuardrailInspectsTheStageItRanAt(t *testing.T) {
 		Stages: []string{"input", "output", "tool_input", "tool_output"},
 		Mode:   "regex",
 		Config: []byte(`{"pattern":"secret"}`),
-	})
+	}, nil)
 	if g == nil {
 		t.Fatal("buildFromDef returned nil for a valid multi-stage definition")
 	}
@@ -105,7 +105,7 @@ func TestGuardrailInspectsTheStageItRanAt(t *testing.T) {
 func TestBuildFromDefRejectsAnUnknownStage(t *testing.T) {
 	if g := buildFromDef(&store.Guardrail{
 		Name: "n", Stages: []string{"sideways"}, Mode: "max_length",
-	}); g != nil {
+	}, nil); g != nil {
 		t.Errorf("built a guardrail with no usable stage: %v", g.Stages)
 	}
 }
@@ -117,7 +117,7 @@ func TestBuiltinsResolveLikeStoredDefinitions(t *testing.T) {
 	guardrails := store.NewGuardrailStore(testdb.New(t))
 	r := NewResolver(guardrails)
 
-	built, err := r.Build(ctx, `["content_filter","max_input_length"]`)
+	built, err := r.Build(ctx, []string{"content_filter", "max_input_length"}, nil)
 	if err != nil || len(built) != 2 {
 		t.Fatalf("Build = %d guardrails, %v; want both built-ins", len(built), err)
 	}
@@ -143,7 +143,7 @@ func TestBuiltinsResolveLikeStoredDefinitions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	own, err := r.Build(ctx, `["content_filter"]`)
+	own, err := r.Build(ctx, []string{"content_filter"}, nil)
 	if err == nil {
 		t.Fatalf("a stored row must not shadow the built-in of its name: %+v, %v", own, err)
 	}
@@ -158,7 +158,7 @@ func TestCatalogFailureStopsResolution(t *testing.T) {
 	if _, err := r.List(t.Context()); err == nil {
 		t.Fatal("catalog error hidden")
 	}
-	if _, err := r.Build(t.Context(), `["content_filter"]`); err == nil {
+	if _, err := r.Build(t.Context(), []string{"content_filter"}, nil); err == nil {
 		t.Fatal("fell back to builtin")
 	}
 }

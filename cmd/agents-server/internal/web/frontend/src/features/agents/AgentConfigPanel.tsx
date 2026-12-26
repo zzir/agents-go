@@ -196,7 +196,7 @@ interface AgentFormData {
   retry_enabled: boolean;
   retry_policy: string;
   fallback_models: FallbackEntry[];
-  guardrails: string;
+  guardrails: string[];
   output_schema: string;
   error_handlers: string;
   history_limit: string;
@@ -360,7 +360,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
       tool_choice_reset: true, stop_at_tools: '',
       retry_enabled: false, retry_policy: '',
       fallback_models: [],
-      guardrails: '', output_schema: '', error_handlers: '',
+      guardrails: [], output_schema: '', error_handlers: '',
       history_limit: '',
       session_tools: false,
       // New agents default to a bounded fan-out; an existing agent keeps its
@@ -545,7 +545,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
     || (form.tool_not_found_behavior && !RETURN_TO_MODEL.has(form.tool_not_found_behavior));
   const retrySummary = summary(form.retry_enabled && 'Retries on', countLabel(fallbacks.length, 'fallback'));
   const outputSummary = summary(
-    form.guardrails && 'Guardrails', form.output_schema && 'Output schema', form.error_handlers && 'Error handlers',
+    form.guardrails?.length > 0 && 'Guardrails', form.output_schema && 'Output schema', form.error_handlers && 'Error handlers',
   );
   const advancedSummary = summary(
     form.override_system_prompt && 'Global prompt overridden',
@@ -618,7 +618,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             'Fallback models': fallbacks.length ? <InlineMeta mode="stack">
               {fallbacks.map((e, i) => <InlineMeta key={i}>{providerName(fallbackProviderId(e))}{e.model || form.model}</InlineMeta>)}
             </InlineMeta> : null,
-            Guardrails: form.guardrails,
+            Guardrails: form.guardrails?.join(', '),
             'Output schema': form.output_schema,
             'Error handlers': form.error_handlers,
           }} />
@@ -928,12 +928,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
 
           <AgentOptionSection title="Guardrails & output" summary={outputSummary || 'Plain text'}
             onExpand={() => setShowGuardrails(true)}>
-            {showGuardrails && <GuardrailChoices value={form.guardrails || ''} onChange={v => set('guardrails', v)} />}
-            <details className="agent-json" data-field="guardrails">
-              <summary>Edit guardrails as JSON</summary>
-              <JsonField label="Guardrails (JSON)" value={form.guardrails || ''} onChange={v => set('guardrails', v)}
-                placeholder='["content_filter","max_output_length"]' caption="Enter an array of guardrail names. Each name applies to all its configured stages." />
-            </details>
+            {showGuardrails && <GuardrailChoices value={form.guardrails ?? []} onChange={v => set('guardrails', v)} />}
             <div data-field="output_schema">
               <JsonField label="Output schema (JSON Schema)" value={form.output_schema || ''} onChange={v => set('output_schema', v)} placeholder='{"type":"object","properties":{...},"required":[...]}' caption="Structured output JSON Schema — leave empty for plain text" multiline rows={3} />
             </div>
@@ -977,7 +972,7 @@ function AgentForm({ initial, onSave, onCancel, onDelete, saving, mcpServers, sk
             if (error) { invalid('extra_body', error); return; }
           }
           for (const [key, label] of [
-            ['retry_policy', 'Retry policy'], ['guardrails', 'Guardrails'],
+            ['retry_policy', 'Retry policy'],
             ['output_schema', 'Output schema'], ['error_handlers', 'Error handlers'],
           ] as const) {
             if (!form[key]) continue;

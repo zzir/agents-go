@@ -2547,7 +2547,7 @@ components:
         id:
           type: string
         mode:
-          description: regex | max_length
+          description: regex | max_length | model
           type: string
         name:
           type: string
@@ -2568,7 +2568,10 @@ components:
           description: |-
             Guardrails is a JSON array of guardrail names; each carries the stages it
             inspects.
-          type: string
+          items:
+            type: string
+          type: array
+          uniqueItems: false
         output_schema:
           type: string
       type: object
@@ -4613,8 +4616,8 @@ paths:
       tags:
       - guardrails
     post:
-      description: 'stages: any of input|output|tool_input|tool_output; mode: regex|max_length;
-        config: {pattern} or {max_length}.'
+      description: 'stages: any of input|output|tool_input|tool_output; mode: regex|max_length|model;
+        config: {pattern}, {max_length} or {policy,input_scope}.'
       requestBody:
         content:
           application/json:

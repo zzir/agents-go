@@ -10,20 +10,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-var decisionSchema = func() agents.OutputSchema {
-	schema, err := agents.NewDynamicOutputSchema("slack_participation", map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"decision": map[string]any{"type": "string", "enum": []any{"reply", "skip", "stop"}},
-		},
-		"required":             []any{"decision"},
-		"additionalProperties": false,
-	}, true)
-	if err != nil {
-		panic(err)
-	}
-	return schema
-}()
+var decisionSchema = verdictSchema("slack_participation", "reply", "skip", "stop")
 
 // DecideParticipation classifies one message without tools, memory or session
 // state. Only an explicit output limit permits a second attempt.

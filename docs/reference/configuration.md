@@ -80,6 +80,7 @@ The table groups keys by their entry in the settings registry (invariant 40).
 <!-- settings-table:begin — generated from internal/settings/registry.go by `make settings-doc` -->
 | Key | Group | Default | Meaning |
 |---|---|---|---|
+| `system_guardrail_agent` | system_agents | `off` | Review model guardrails. A disabled or unavailable reviewer stops guarded runs. |
 | `system_title_agent` | system_agents | `current` | Name new personal sessions after the first accepted input. Only the selected model and provider are used. |
 | `system_summary_agent` | system_agents | `off` | Summarize the active conversation on request. This sends recent messages to the selected provider. |
 | `system_prompt` | prompt | — | Prepended to every agent unless it overrides it. Keep it tool-agnostic; machine-specific instructions go in a sandbox's Prompt. |

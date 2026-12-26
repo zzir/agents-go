@@ -209,6 +209,7 @@ type runner struct {
 	// inputGuardrailsRan keeps an overflow retry of the first turn from
 	// running the input guardrails again.
 	inputGuardrailsRan bool
+	handoffGate        bool
 
 	// inputRace holds the first turn's racing input guardrails; the loop's
 	// deferred stop cancels them on any exit.
@@ -562,6 +563,7 @@ func (r *runner) handleHandoff(ctx context.Context, st *turnState, step *singleS
 		slog.String("from", st.agent.Name), slog.String("to", step.NewAgent.Name))
 	r.agentSpan.Set("ended_by", "handoff")
 	st.agent = step.NewAgent
+	r.handoffGate = r.opts.Exec.RunHandoffInputGuardrails
 	st.runStartHooks = true
 	if !r.emit(&AgentUpdatedStreamEvent{NewAgent: st.agent}) {
 		return loopReturn(nil, errConsumerStopped)
@@ -665,6 +667,12 @@ func (r *runner) callModelOnce(ctx context.Context, turn int, model Model, req M
 		}
 		req.SystemInstructions, req.Input = edited.Instructions, edited.Input
 	}
+	if r.handoffGate {
+		if err := r.screenHandoff(ctx, &req); err != nil {
+			return modelCallOutcome{err: r.fail(err)}
+		}
+	}
+	r.handoffGate = false
 	r.log.Debug(ctx, "calling model",
 		slog.Int("turn", turn),
 		slog.Int("input_items", len(req.Input)),

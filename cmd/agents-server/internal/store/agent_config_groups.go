@@ -155,8 +155,8 @@ func (l FallbackModels) InlineKeyAt() int {
 type GuardrailGroup struct {
 	// Guardrails is a JSON array of guardrail names; each carries the stages it
 	// inspects.
-	Guardrails   string `json:"guardrails,omitempty"`
-	OutputSchema string `json:"output_schema,omitempty"`
+	Guardrails   []string `json:"guardrails,omitempty"`
+	OutputSchema string   `json:"output_schema,omitempty"`
 }
 
 // SessionGroup holds session/prompt settings. There is no

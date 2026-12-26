@@ -576,7 +576,7 @@ type Guardrail struct {
 	// Stages are the run stages this guardrail inspects: input, output,
 	// tool_input, tool_output.
 	Stages    []string        `bun:"stages,type:text"   json:"stages"`
-	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length
+	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length | model
 	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
 	CreatedAt time.Time       `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time       `bun:"updated_at,notnull" json:"updated_at"`
@@ -584,8 +584,10 @@ type Guardrail struct {
 
 // GuardrailConfig is the parsed Config payload for a Guardrail.
 type GuardrailConfig struct {
-	Pattern   string `json:"pattern,omitempty"`
-	MaxLength int    `json:"max_length,omitempty"`
+	Policy     string `json:"policy,omitempty"`
+	InputScope string `json:"input_scope,omitempty"`
+	Pattern    string `json:"pattern,omitempty"`
+	MaxLength  int    `json:"max_length,omitempty"`
 }
 
 // PendingApproval is a run paused for tool approval, persisted across

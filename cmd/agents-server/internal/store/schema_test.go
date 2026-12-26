@@ -158,3 +158,32 @@ func TestMigrateWildcardApproval(t *testing.T) {
 		t.Fatalf("migration: %v, %v", got, err)
 	}
 }
+
+func TestMigrateGuardrailNames(t *testing.T) {
+	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := t.Context()
+	if err := CreateSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	configs := NewAgentConfigStore(db)
+	a := &AgentConfig{Name: "legacy", OwnerID: LocalUserID, Model: "m"}
+	if err := configs.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.NewUpdate().Model(a).WherePK().Set("guardrails=?", `{"guardrails":"[\"content_filter\"]","output_schema":"{}"}`).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := CreateSchema(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := configs.Get(ctx, a.ID)
+	if err != nil || strings.Join(got.Guardrails.Guardrails, ",") != "content_filter" || got.Guardrails.OutputSchema != "{}" {
+		t.Fatal("lost guardrail settings", err)
+	}
+}

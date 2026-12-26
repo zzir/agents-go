@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -22,16 +23,11 @@ func NewResolver(s *store.GuardrailStore) *Resolver {
 	return &Resolver{store: s}
 }
 
-// Build resolves a JSON array of guardrail names into SDK guardrails; a
-// malformed list or an unknown name fails the build (invariant 13).
-func (r *Resolver) Build(ctx context.Context, namesJSON string) ([]agents.Guardrail, error) {
-	var names []string
-	if namesJSON == "" {
-		return nil, nil
-	}
-	if err := json.Unmarshal([]byte(namesJSON), &names); err != nil {
-		return nil, fmt.Errorf("guardrails is not valid JSON: %w", err)
-	}
+// Review checks one untrusted payload with a site-selected model.
+type Review func(context.Context, string, agents.GuardrailPayload) (agents.GuardrailDecision, error)
+
+// Build resolves one ordered list of names against the catalog.
+func (r *Resolver) Build(ctx context.Context, names []string, review Review) ([]agents.Guardrail, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
@@ -57,7 +53,7 @@ func (r *Resolver) Build(ctx context.Context, namesJSON string) ([]agents.Guardr
 				return nil, fmt.Errorf("guardrail %q: %w", name, err)
 			}
 		}
-		g := buildFromDef(&def)
+		g := buildFromDef(&def, review)
 		if g == nil {
 			return nil, fmt.Errorf("invalid guardrail %q", name)
 		}
@@ -89,6 +85,13 @@ func ValidateDef(g *store.Guardrail) error {
 		}
 	}
 	switch g.Mode {
+	case "model":
+		if strings.TrimSpace(cfg.Policy) == "" || len(cfg.Policy) > 4096 {
+			return fmt.Errorf("model policy requires 1 to 4096 bytes")
+		}
+		if cfg.InputScope != "" && cfg.InputScope != "new" && cfg.InputScope != "context" {
+			return fmt.Errorf("unknown model input scope")
+		}
 	case "regex":
 		if cfg.Pattern == "" {
 			return fmt.Errorf("regex guardrail requires a non-empty config.pattern")
@@ -101,7 +104,7 @@ func ValidateDef(g *store.Guardrail) error {
 			return fmt.Errorf("max_length must not be negative")
 		}
 	default:
-		return fmt.Errorf("mode must be regex or max_length, got %q", g.Mode)
+		return fmt.Errorf("mode must be regex, max_length or model, got %q", g.Mode)
 	}
 	return nil
 }
@@ -116,8 +119,8 @@ func validStage(s string) bool {
 
 // ValidateNames reports the first guardrail name that is malformed or
 // unresolvable, for save-time rejection.
-func (r *Resolver) ValidateNames(ctx context.Context, namesJSON string) error {
-	_, err := r.Build(ctx, namesJSON)
+func (r *Resolver) ValidateNames(ctx context.Context, names []string) error {
+	_, err := r.Build(ctx, names, nil)
 	return err
 }
 
@@ -170,7 +173,7 @@ func stagesOf(names []string) []agents.GuardrailStage {
 	return out
 }
 
-func buildFromDef(g *store.Guardrail) *agents.Guardrail {
+func buildFromDef(g *store.Guardrail, review Review) *agents.Guardrail {
 	var cfg store.GuardrailConfig
 	_ = json.Unmarshal(g.Config, &cfg)
 
@@ -180,6 +183,16 @@ func buildFromDef(g *store.Guardrail) *agents.Guardrail {
 	}
 
 	switch g.Mode {
+	case "model":
+		return &agents.Guardrail{Stages: stages, Name: g.Name, Blocking: true, Run: func(ctx context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
+			if review == nil {
+				return agents.GuardrailDecision{}, fmt.Errorf("model reviewer unavailable")
+			}
+			if p.Stage == agents.StageInput && cfg.InputScope != "context" {
+				p.Input = p.NewInput
+			}
+			return review(ctx, cfg.Policy, p)
+		}}
 	case "regex":
 		if cfg.Pattern == "" {
 			return nil

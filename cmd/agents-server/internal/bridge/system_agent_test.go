@@ -108,3 +108,46 @@ func TestSystemAgentIsolationAndSessionSummary(t *testing.T) {
 		t.Fatalf("private binding: %v", err)
 	}
 }
+
+func TestModelGuardrailDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		answer string
+		action agents.GuardrailAction
+		fail   bool
+	}{
+		{`{"decision":"allow"}`, agents.GuardrailAllow, false},
+		{`{"decision":"block"}`, agents.GuardrailTrip, false},
+		{`{"decision":"uncertain"}`, agents.GuardrailTrip, false},
+		{`{"decision":"block","decision":"allow"}`, 0, true},
+		{`{"decision":"allow","reason":"private"}`, 0, true},
+	} {
+		t.Run(tc.answer, func(t *testing.T) {
+			ctx := t.Context()
+			r, _, a := systemFixture(t, func(_ int, b []byte) []any {
+				if !strings.Contains(string(b), "new-message") || strings.Contains(string(b), "old-message") {
+					t.Error("wrong scope")
+				}
+				return sayOutput(tc.answer)
+			})
+			g := &store.Guardrail{Name: "review", Mode: "model", Config: []byte(`{"policy":"no secrets"}`), Stages: []string{"input"}}
+			if err := r.Deps.Guardrails.Create(ctx, g); err != nil {
+				t.Fatal(err)
+			}
+			checks, err := r.Deps.GuardrailResolver.Build(ctx, []string{g.Name}, r.Deps.reviewGuardrail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := agents.GuardrailPayload{Stage: agents.StageInput, Input: agents.InputItemsFromText("old-message"), NewInput: agents.InputItemsFromText("new-message")}
+			if _, err := checks[0].Run(ctx, nil, p); !errors.Is(err, errReviewUnavailable) {
+				t.Fatal("disabled reviewer allowed input")
+			}
+			if err := r.Deps.Settings.Set(ctx, settings.KeyGuardrailAgent, a.ID); err != nil {
+				t.Fatal(err)
+			}
+			d, err := checks[0].Run(ctx, nil, p)
+			if tc.fail != errors.Is(err, errReviewUnavailable) || (!tc.fail && d.Action != tc.action) {
+				t.Fatalf("verdict %v: %v", d, err)
+			}
+		})
+	}
+}

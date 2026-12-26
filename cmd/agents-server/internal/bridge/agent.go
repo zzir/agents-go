@@ -472,8 +472,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	result.ErrorHandlers = spec.ErrorHandlers.BuildErrorHandlers()
 
 	// A guardrail that cannot be resolved fails the build — invariant 13.
-	if ac.Guardrails.Guardrails != "" {
-		gs, gerr := deps.GuardrailResolver.Build(ctx, ac.Guardrails.Guardrails)
+	if len(ac.Guardrails.Guardrails) > 0 {
+		gs, gerr := deps.GuardrailResolver.Build(ctx, ac.Guardrails.Guardrails, deps.reviewGuardrail)
 		if gerr != nil {
 			return nil, fmt.Errorf("agent %q: %w", ac.Name, gerr)
 		}

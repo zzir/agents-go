@@ -348,6 +348,14 @@ Tool events and already persisted intermediate steps have separate scopes.
 Guarded runs disable sensitive SDK logging and tracing. Length limits count
 UTF-8 bytes. Built-in names are reserved. Rename conflicting stored checks.
 
+**Model guardrails.** `guardrails.guardrails` is an array of names. Startup
+converts old encoded lists. Choose a reviewer under System Agents, then
+create a `model` check with `config.policy` and `input_scope` set to `new`
+(default) or `context`. Handoffs inspect the filtered target request.
+Only `allow` passes. `block` and `uncertain` trip the guardrail. Malformed
+responses, unavailable reviewers, payloads over 64 KiB and the 10 second
+deadline stop the run. No raw verdict is returned to the client.
+
 ### System Agents
 
 Administrators choose a global agent owned by an active administrator with a

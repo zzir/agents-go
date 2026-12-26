@@ -71,7 +71,7 @@ func (r *runner) firstTurnInputGuardrails(
 	if len(blocking) > 0 {
 		_, gerr := r.guardStage(StageInput, func() ([]GuardrailResult, error) {
 			res, gerr := runStageConcurrent(ctx, r.rc, blocking,
-				GuardrailPayload{Stage: StageInput, Agent: startAgent, Input: out.original})
+				GuardrailPayload{Stage: StageInput, Agent: startAgent, Input: out.original, NewInput: r.userInput})
 			if repl, ok := inputReplacement(res); ok {
 				// Replace means the model must see the replacement: rebuild THIS
 				// turn's input from it, or the model gets the original.
@@ -105,7 +105,7 @@ func (r *runner) firstTurnInputGuardrails(
 		go func() {
 			gspan := r.trace.StartGuardrailSpan("input", parentID)
 			res, gerr := runStageConcurrent(gctx, r.rc, parallel,
-				GuardrailPayload{Stage: StageInput, Agent: startAgent, Input: payloadInput})
+				GuardrailPayload{Stage: StageInput, Agent: startAgent, Input: payloadInput, NewInput: r.userInput})
 			annotateGuardrailSpan(gspan, res)
 			if gerr != nil {
 				gspan.SetError(gerr.Error(), nil)
@@ -131,7 +131,7 @@ func (r *runner) takeScreened(ctx context.Context, agent *Agent, take func() []I
 		return items, nil
 	}
 	res, err := r.guardStage(StageInput, func() ([]GuardrailResult, error) {
-		return runStageConcurrent(ctx, r.rc, guards, GuardrailPayload{Stage: StageInput, Agent: agent, Input: items})
+		return runStageConcurrent(ctx, r.rc, guards, GuardrailPayload{Stage: StageInput, Agent: agent, Input: items, NewInput: items})
 	})
 	if err != nil {
 		if _, tripped := errors.AsType[*GuardrailTripwireError](err); tripped {
@@ -264,4 +264,28 @@ func (r *runner) runGuardrails(agent *Agent) []Guardrail {
 	out = append(out, r.opts.Guardrails...)
 	out = append(out, agent.Guardrails...)
 	return out
+}
+
+// Entry checks have already run. Inspect only the new target's filtered view.
+func (r *runner) screenHandoff(ctx context.Context, req *ModelRequest) error {
+	st := r.state
+	checks := selectStage(st.agent.Guardrails, StageInput)
+	if len(checks) == 0 {
+		return nil
+	}
+	if r.opts.Conversation.UsePreviousResponseID || r.opts.Conversation.ConversationID != "" {
+		return NewUserError("handoff input guardrails require locally managed history")
+	}
+	results, err := r.guardStage(StageInput, func() ([]GuardrailResult, error) {
+		return runStageConcurrent(ctx, r.rc, checks, GuardrailPayload{Stage: StageInput, Agent: st.agent, Input: req.Input, NewInput: req.Input})
+	})
+	if err != nil {
+		return err
+	}
+	if replacement, ok := inputReplacement(results); ok {
+		req.Input = replacement
+		st.originalInput = replacement
+		r.restartGenerated()
+	}
+	return nil
 }
