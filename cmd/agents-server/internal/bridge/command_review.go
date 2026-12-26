@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
@@ -23,7 +22,7 @@ func (b *BuildResult) onceOnly(item *agents.ToolApprovalItem) bool {
 
 // Review an actual pause, after the pre-approval guardrails. The model has
 // no access to the run state and cannot widen a host decision.
-func (r *Runner) reviewCommand(ctx context.Context, b *BuildResult, res *agents.RunResult, input, sid, runID, owner string) bool {
+func (r *Runner) reviewCommand(ctx context.Context, b *BuildResult, res *agents.RunResult, ctrl *agents.RunControl, input, sid, runID, owner string) bool {
 	mode := b.Config.Approval.CommandReview
 	if (mode != "assist" && mode != "auto") || res == nil || res.State == nil || len(res.Interruptions) != 1 || input == "" {
 		return false
@@ -37,15 +36,15 @@ func (r *Runner) reviewCommand(ctx context.Context, b *BuildResult, res *agents.
 		return false
 	}
 	result, err := r.Deps.decide(ctx, "", commandQuestion(input, item.Arguments))
-	if err != nil {
+	if !r.hub.finishCommandReview(runID, ctrl, res.State) || err != nil {
 		return false
 	}
 	b.commandReview = result.Choice
 	// Native decisions are advisory even when the caller opts into limited auto.
-	if mode != "auto" || result.Native || result.Choice != "allow" || b.onceOnly(item) || !res.State.PendingInput.Empty() {
+	if mode != "auto" || result.Native || result.Choice != "allow" || b.onceOnly(item) {
 		return false
 	}
-	if !singleCommand(res.State) || !safeRead(item.Arguments) || !r.sameLocalSandbox(ctx, b, sid, owner) || ctx.Err() != nil {
+	if !singleCommand(res.State) || !sandboxes.AutomaticRead(item.Arguments) || !r.sameLocalSandbox(ctx, b, sid, owner) || ctx.Err() != nil {
 		return false
 	}
 	res.State.Approve(item, false)
@@ -74,27 +73,6 @@ func singleCommand(state *agents.RunState) bool {
 	return n == 1
 }
 
-// Keep the initial automatic surface small enough to compare literally.
-func safeRead(args string) bool {
-	var cmd struct {
-		Cmd        string `json:"cmd"`
-		Workdir    string `json:"workdir"`
-		Timeout    int    `json:"timeout_seconds"`
-		Session    string `json:"session_id"`
-		Background bool   `json:"background"`
-	}
-	dec := json.NewDecoder(strings.NewReader(args))
-	dec.DisallowUnknownFields()
-	if !json.Valid([]byte(args)) || dec.Decode(&cmd) != nil || cmd.Background || cmd.Session != "" || cmd.Workdir != "" || cmd.Timeout < 0 || cmd.Timeout > 30 {
-		return false
-	}
-	switch cmd.Cmd {
-	case "pwd", "pwd -P", "pwd -L":
-		return true
-	}
-	return false
-}
-
 func (r *Runner) sameLocalSandbox(ctx context.Context, b *BuildResult, sid, owner string) bool {
 	scope, ok := b.commandScopes[b.Config.ID]
 	if !ok {
@@ -115,4 +93,24 @@ func (r *Runner) sameLocalSandbox(ctx context.Context, b *BuildResult, sid, owne
 	spec.AgentID = b.Config.ID
 	var cfg store.DockerConfig
 	return spec.CommandScope() == scope && json.Unmarshal(spec.Sandbox.Config, &cfg) == nil && cfg.Host == "" && (cfg.Network == "" || cfg.Network == "none")
+}
+
+// Close the personal input queue under the same lock as Inject. A reviewer
+// saw only the original request, so later directions require a human.
+func (h *RunHub) finishCommandReview(runID string, ctrl *agents.RunControl, state *agents.RunState) bool {
+	rec := h.record(runID)
+	if rec == nil {
+		return false
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.ctrl != ctrl {
+		return false
+	}
+	rec.ctrl = nil
+	if !state.PendingInput.Empty() {
+		return false
+	}
+	state.PendingInput = ctrl.Pending()
+	return state.PendingInput.Empty() && rec.injected == 0 && !rec.info.GracefulStop
 }

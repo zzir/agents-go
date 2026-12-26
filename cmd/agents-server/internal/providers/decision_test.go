@@ -36,7 +36,11 @@ func TestDecisionProtocols(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"allow","confidence":0.6,"probabilities":{"allow":0.8,"block":0.2}}},"usage":{"input_tokens":20}}`))
 		case "/invalid/systemone":
-			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"allow","confidence":1,"probabilities":{"allow":0.3,"block":0.7}}}}`))
+			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"allow","confidence":1,"probabilities":{"allow":0.3,"block":0.7}}},"usage":{"input_tokens":20,"output_tokens":0}}`))
+		case "/invalid/decisions":
+			_, _ = w.Write([]byte(`{"answers":[],"usage":{"input_tokens":20,"output_tokens":0}}`))
+		case "/duplicate/systemone":
+			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"block","choice":"allow","confidence":1,"probabilities":{"allow":1,"block":0}}}}`))
 		case "/redirect/systemone":
 			http.Redirect(w, r, "/compatible-mode/v1/systemone", http.StatusTemporaryRedirect)
 		default:
@@ -52,7 +56,8 @@ func TestDecisionProtocols(t *testing.T) {
 		typ, path string
 		ok        bool
 	}{
-		{TypeOpenAI, "/v1", true}, {TypeSystemOne, "/compatible-mode/v1/", true}, {TypeSystemOne, "/invalid", false}, {TypeSystemOne, "/redirect", false},
+		{TypeOpenAI, "/v1", true}, {TypeSystemOne, "/compatible-mode/v1/", true}, {TypeSystemOne, "/invalid", false}, {TypeOpenAI, "/invalid", false},
+		{TypeSystemOne, "/duplicate", false}, {TypeSystemOne, "/redirect", false},
 	} {
 		p.Type, p.BaseURL = tc.typ, srv.URL+tc.path
 		d, err := Decide(t.Context(), p, "test", "data", "policy", choices)
@@ -60,6 +65,12 @@ func TestDecisionProtocols(t *testing.T) {
 			t.Fatalf("%s: %v", tc.path, err)
 		}
 		if !tc.ok {
+			if d.Choice != "" || d.Confidence != nil || d.Probabilities != nil {
+				t.Errorf("returned an invalid verdict: %+v", d)
+			}
+			if tc.path == "/invalid" && (d.InputTokens == nil || *d.InputTokens != 20 || d.OutputTokens == nil || *d.OutputTokens != 0) {
+				t.Errorf("lost reported usage: %+v", d)
+			}
 			continue
 		}
 		if d.Choice != "allow" || d.InputTokens == nil || *d.InputTokens != 20 || d.Confidence == nil || *d.Confidence != 0.6 || (tc.typ == TypeSystemOne) != (d.OutputTokens == nil) {
@@ -68,7 +79,7 @@ func TestDecisionProtocols(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Decide(ctx, p, "test", "data", "policy", choices); err == nil || hits.Load() != 4 {
+	if _, err := Decide(ctx, p, "test", "data", "policy", choices); err == nil || hits.Load() != 6 {
 		t.Fatal("canceled, retried or redirected a request")
 	}
 }

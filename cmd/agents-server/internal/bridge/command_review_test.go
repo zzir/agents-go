@@ -4,13 +4,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
 func TestAutomaticCommandSurface(t *testing.T) {
 	for _, args := range []string{`{"cmd":"pwd; echo x"}`, `{"cmd":"pwd","session_id":"p"}`, `{"cmd":"pwd","background":true}`, `{"cmd":"pwd","workdir":"other"}`, `{"cmd":"pwd","timeout_seconds":99}`, `{"cmd":"pwd","extra":true}`} {
-		if safeRead(args) {
+		if sandboxes.AutomaticRead(args) {
 			t.Errorf("allowed %s", args)
 		}
 	}
@@ -80,6 +83,42 @@ func TestCommandReviewer(t *testing.T) {
 			call := pausedCommand(t, r, s.ID, id)
 			if (tc.want == "skip" && call.CommandReview != "") || (tc.want != "skip" && call.CommandReview != tc.want) {
 				t.Fatalf("advice %q, want %q", call.CommandReview, tc.want)
+			}
+		})
+	}
+}
+
+func TestCommandReviewPreservesLateInput(t *testing.T) {
+	for _, action := range []string{"steer", "consumed", "stop", "pending"} {
+		t.Run(action, func(t *testing.T) {
+			h := NewRunHub(t.Context())
+			if _, _, err := h.register("r", "s", "", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			ctrl := &agents.RunControl{}
+			h.setControl("r", ctrl)
+			switch action {
+			case "steer":
+				if ok, err := h.Inject("r", protocol.InjectQueueSteer, "wait"); !ok || err != nil {
+					t.Fatalf("inject: %v, %v", ok, err)
+				}
+			case "consumed":
+				h.nextInjection("r")
+			case "stop":
+				h.StopAfterTurn("r")
+			}
+			state := &agents.RunState{}
+			if action == "pending" {
+				state.PendingInput.Steer = agents.InputItemsFromText("wait")
+			}
+			if h.finishCommandReview("r", ctrl, state) {
+				t.Error("accepted a review of an outdated request")
+			}
+			if (action == "steer" || action == "pending") && len(state.PendingInput.Steer) != 1 {
+				t.Error("steer missing from paused state")
+			}
+			if ok, _ := h.Inject("r", protocol.InjectQueueSteer, "late"); ok {
+				t.Error("input accepted after snapshot")
 			}
 		})
 	}

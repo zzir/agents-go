@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"sync"
 )
@@ -125,17 +126,33 @@ func (s *TrustStore) Forget(id string) {
 	maps.DeleteFunc(s.withheld, func(_ string, w withheldRun) bool { return w.sessionID == id })
 }
 
+type commandArgs struct {
+	Cmd            string `json:"cmd"`
+	Workdir        string `json:"workdir"`
+	SessionID      string `json:"session_id"`
+	Background     bool   `json:"background"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
+
+// Reject duplicate, mis-cased or unknown fields before granting any trust.
+func foreground(args string) (commandArgs, bool) {
+	var a commandArgs
+	err := jsonv2.Unmarshal([]byte(args), &a, jsonv2.RejectUnknownMembers(true))
+	return a, err == nil && a.Cmd != "" && a.SessionID == "" && !a.Background
+}
+
+// AutomaticRead admits only a literal directory query with default shell state.
+func AutomaticRead(args string) bool {
+	a, ok := foreground(args)
+	return ok && a.Workdir == "" && a.TimeoutSeconds >= 0 && a.TimeoutSeconds <= 30 &&
+		(a.Cmd == "pwd" || a.Cmd == "pwd -P" || a.Cmd == "pwd -L")
+}
+
 // CommandHash covers an exact foreground command in a fresh shell. Stateful
 // and background calls always need their own decision.
 func CommandHash(argsJSON string) string {
-	var a struct {
-		Cmd            string `json:"cmd"`
-		Workdir        string `json:"workdir"`
-		SessionID      string `json:"session_id"`
-		Background     bool   `json:"background"`
-		TimeoutSeconds int    `json:"timeout_seconds"`
-	}
-	if json.Unmarshal([]byte(argsJSON), &a) != nil || a.Cmd == "" || a.SessionID != "" || a.Background {
+	a, ok := foreground(argsJSON)
+	if !ok {
 		return ""
 	}
 	data, _ := json.Marshal(a)

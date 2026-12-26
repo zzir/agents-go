@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
@@ -74,7 +75,7 @@ func TestDecisionReviewIsAdvisory(t *testing.T) {
 	if u := totals["command"]; u.Requests != 1 || u.Unavailable != 0 || u.InputTokens != 31 || u.MissingOutput != 0 {
 		t.Fatalf("command totals %+v", u)
 	}
-	if u := totals["guardrail"]; u.Requests != 1 || u.Unavailable != 1 || u.MissingInput != 1 {
+	if u := totals["guardrail"]; u.Requests != 1 || u.Unavailable != 1 || u.InputTokens != 31 || u.MissingInput != 0 || u.MissingOutput != 0 {
 		t.Fatalf("guardrail totals %+v", u)
 	}
 }
@@ -92,7 +93,7 @@ func TestDecisionCommandInput(t *testing.T) {
 	}
 	for _, cmd := range []string{"touch draft.txt", "git status --short", "ls tmp", "echo done > draft.md"} {
 		raw, _ := json.Marshal(map[string]string{"cmd": cmd})
-		if safeRead(string(raw)) {
+		if sandboxes.AutomaticRead(string(raw)) {
 			t.Errorf("automatic command surface includes %s", cmd)
 		}
 	}

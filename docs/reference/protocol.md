@@ -365,7 +365,10 @@ request and arguments. An explicit allow can approve one literal `pwd`,
 `pwd -L` or `pwd -P` in an unchanged local Docker workspace with no network
 or configured environment. No custom directory, background execution,
 persistent shell, sibling call or timeout over 30 seconds qualifies. All
-other outcomes use human review. Automatic approvals are audited by run ID.
+other outcomes use human review. Duplicate, unknown or mis-cased argument
+names also prevent reuse of command grants. A stop request or additional input
+during review invalidates the recommendation. Accepted queued input stays
+with the paused run. Automatic approvals are audited by run ID.
 
 ### System Agents
 
@@ -421,7 +424,8 @@ Two admin endpoints use the global agent ID and send `Cache-Control: no-store`.
   executes no commands and changes no binding.
 - `GET /agents/:id/decision-usage` reports live `guardrail` and `command` counts,
   unavailable results, cumulative elapsed milliseconds and reported tokens.
-  Missing counts are tracked separately from zero. Totals cover the current
+  Missing counts are tracked separately from zero. A rejected classification
+  still counts any valid usage reported with it. Totals cover the current
   process lifetime across model edits, excluding tests. No prompts are stored.
 
 ### Session note review

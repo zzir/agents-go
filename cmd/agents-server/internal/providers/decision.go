@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"math"
@@ -66,7 +67,15 @@ func Decide(ctx context.Context, p store.Provider, model, input, instructions st
 		d, err = openAIDecision(ctx, client, p, model, input, instructions, choices)
 	}
 	if err != nil || ctx.Err() != nil || !d.valid(choices) {
-		return Decision{}, errDecision
+		// A rejected answer may still have billed usage. Never return its verdict.
+		usage := Decision{}
+		if d.InputTokens != nil && *d.InputTokens >= 0 {
+			usage.InputTokens = d.InputTokens
+		}
+		if d.OutputTokens != nil && *d.OutputTokens >= 0 {
+			usage.OutputTokens = d.OutputTokens
+		}
+		return usage, errDecision
 	}
 	return d, nil
 }
@@ -104,25 +113,30 @@ func openAIDecision(ctx context.Context, client *http.Client, p store.Provider, 
 		q.Choices = append(q.Choices, sdk.DecisionNewParamsQuestionChoiceChoice{Value: sdk.DecisionNewParamsQuestionChoiceChoiceValueUnion{OfString: sdk.String(c.Value)}, Description: sdk.String(c.Description)})
 	}
 	result, err := api.Decisions.New(ctx, sdk.DecisionNewParams{Model: model, Input: sdk.DecisionNewParamsInputUnion{OfString: sdk.String(input)}, Questions: []sdk.DecisionNewParamsQuestionUnion{{OfChoice: &q}}})
-	if err != nil || len(result.Answers) != 1 {
+	if err != nil || result == nil || !jsontext.Value(result.RawJSON()).IsValid() {
 		return Decision{}, errDecision
 	}
-	a, ok := result.Answers[0].AsAny().(sdk.DecisionAnswerChoice)
-	if !ok || a.Name != "review" || !a.JSON.Confidence.Valid() || len(a.Probabilities) != len(choices) {
-		return Decision{}, errDecision
-	}
-	d := Decision{Choice: a.Choice.AsString(), Confidence: &a.Confidence, Probabilities: make(map[string]float64)}
-	for _, v := range a.Probabilities {
-		if !v.JSON.Probability.Valid() {
-			return Decision{}, errDecision
-		}
-		d.Probabilities[v.Value.AsString()] = v.Probability
-	}
+	var d Decision
 	if result.Usage.JSON.InputTokens.Valid() {
 		d.InputTokens = &result.Usage.InputTokens
 	}
 	if result.Usage.JSON.OutputTokens.Valid() {
 		d.OutputTokens = &result.Usage.OutputTokens
+	}
+	if len(result.Answers) != 1 {
+		return d, errDecision
+	}
+	a, ok := result.Answers[0].AsAny().(sdk.DecisionAnswerChoice)
+	if !ok || a.Name != "review" || !a.JSON.Confidence.Valid() || len(a.Probabilities) != len(choices) {
+		return d, errDecision
+	}
+	d.Choice, d.Confidence = a.Choice.AsString(), &a.Confidence
+	d.Probabilities = make(map[string]float64)
+	for _, v := range a.Probabilities {
+		if !v.JSON.Probability.Valid() {
+			return d, errDecision
+		}
+		d.Probabilities[v.Value.AsString()] = v.Probability
 	}
 	return d, nil
 }
@@ -164,17 +178,19 @@ func systemOne(ctx context.Context, client *http.Client, p store.Provider, model
 	}
 	const limit = 64 << 10
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &out) != nil || len(out.Answers) != 1 {
+	if err != nil || len(raw) > limit || !jsontext.Value(raw).IsValid() || json.Unmarshal(raw, &out) != nil {
 		return Decision{}, errDecision
 	}
+	d := Decision{InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
 	a := out.Answers["review"]
-	if a.Type != "choice" {
-		return Decision{}, errDecision
+	if len(out.Answers) != 1 || a.Type != "choice" {
+		return d, errDecision
 	}
-	d := Decision{Choice: a.Choice, Confidence: a.Confidence, Probabilities: make(map[string]float64), InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
+	d.Choice, d.Confidence = a.Choice, a.Confidence
+	d.Probabilities = make(map[string]float64)
 	for k, v := range a.Probabilities {
 		if v == nil {
-			return Decision{}, errDecision
+			return d, errDecision
 		}
 		d.Probabilities[k] = *v
 	}

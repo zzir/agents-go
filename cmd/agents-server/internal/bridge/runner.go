@@ -582,7 +582,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// always follows the ordinary durable approval path.
 	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.withholdTrust
 	if err == nil && personal && spec.direct && len(spec.attachmentIDs) == 0 && ctrl.Pending().Empty() {
-		if r.reviewCommand(ctx, built, res, spec.input, sessionID, runID, ownerID) {
+		if r.reviewCommand(ctx, built, res, ctrl, spec.input, sessionID, runID, ownerID) {
+			r.hub.setControl(runID, ctrl)
 			sendEvent(protocol.EventRunDiagnostic, protocol.RunDiagnostic{RunID: runID, Type: "command_review", Message: "Approved one read-only command for this request."})
 			res, err = r.drainStream(agents.ResumeRunWith(runCtx, res.State, opts, ctrl), runID, sendEvent, &partial, built.AgentIDs)
 		}

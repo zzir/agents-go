@@ -145,3 +145,16 @@ func TestCommandGrantScope(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandTrustRequiresUnambiguousArguments(t *testing.T) {
+	for _, args := range []string{`{"cmd":"pwd","cmd":"pwd"}`, `{"CMD":"pwd"}`, `{"cmd":"pwd","other":1}`, `{"cmd":"pwd","Background":false}`} {
+		if AutomaticRead(args) || CommandHash(args) != "" {
+			t.Errorf("eligible for trust: %s", args)
+		}
+	}
+	for _, args := range []string{`{"cmd":"pwd"}`, `{"cmd":"pwd -L","timeout_seconds":30}`, `{"cmd":"pwd -P","session_id":"","background":false}`} {
+		if !AutomaticRead(args) || CommandHash(args) == "" {
+			t.Errorf("not recognized: %s", args)
+		}
+	}
+}
