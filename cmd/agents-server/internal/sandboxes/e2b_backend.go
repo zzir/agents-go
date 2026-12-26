@@ -23,6 +23,32 @@ func (e2bBackend) Open(spec Spec) (sandbox.Sandbox, error) {
 	return e2bsb.New(opts)
 }
 
+// A stop can outlive every client that knew the current ID. Reload it while
+// acquisitions are fenced. A new E2B client performs no provisioning on Stop.
+func (m *Manager) pause(ctx context.Context, id string, lc sandbox.Lifecycle) error {
+	if _, remote := lc.(*e2bsb.Sandbox); !remote || m.loadWorkspace == nil {
+		return lc.Stop(ctx)
+	}
+	spec, err := m.loadWorkspace(ctx, id)
+	if err != nil {
+		return err
+	}
+	if spec.Workspace == nil || spec.Sandbox == nil || spec.Workspace.ID != id ||
+		spec.Sandbox.Type != "e2b" || spec.Workspace.SandboxID != spec.Sandbox.ID {
+		return fmt.Errorf("workspace %s no longer targets the requested sandbox", id)
+	}
+	opts, err := e2bOptions(spec)
+	if err != nil {
+		return err
+	}
+	current, err := e2bsb.New(opts)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	return current.Stop(ctx)
+}
+
 // Reclaim kills the sandbox; on these services the sandbox IS the storage.
 func (e2bBackend) Reclaim(ctx context.Context, spec Spec) error {
 	if spec.Workspace.InstanceRef == "" {

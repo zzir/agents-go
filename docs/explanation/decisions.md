@@ -1058,10 +1058,15 @@ restrictions must implement them in their own policy or tool wrapper.
 Removing a client from the cache prevents new work from joining it, but
 does not release its terminals or runs. Counting only cached clients lets
 a second stop interrupt them. Treating a status read as work would instead
-cancel the stop. Count draining clients until release. Retain the client
-that received the stop, even if it finishes first: an earlier holder may
-not know the current E2B ID. Once a stop begins, even a new configuration
-must wait for the shared compute to stop before it can start work.
+cancel the stop. Count draining clients until release. Keep the newest
+client for a deferred stop and reload the stored E2B target at pause time.
+The extra read covers a request that waited through a configuration edit
+or a new instance claim. A failed lookup cannot confirm a successful pause.
+
+Docker can stop the named container during an ordinary client close.
+Reserve the workspace before dropping the lock for that operation, even
+when an edit evicts an idle client. A new acquisition may have to wait
+for the daemon, but cannot adopt a container midway through shutdown.
 
 [Rule 140](workbench-invariants.md#workspaces-and-sandboxes) · [§5.66](#566-replacing-a-sandbox-can-preserve-its-container)
 
@@ -1071,6 +1076,9 @@ Provisioning can outlast an edit or race another client in the same
 generation. An unconditional write can lose the winning instance's files
 and leave it running. Compare both the generation and previous instance
 ID in one update. A losing request fails and must retry with fresh state.
+If an evicted holder wins, replace any same-generation client that cached
+the previous ID or transfer the pending pause to the winner. Existing
+holders keep their references until they finish.
 
 [Rule 141](workbench-invariants.md#workspaces-and-sandboxes) · [§5.34](#534-one-backend-for-e2b-compatible-services)
 

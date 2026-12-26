@@ -86,19 +86,6 @@ func (i *sandboxInstance) detach() {
 	})
 }
 
-// stop pauses the compute (Lifecycle.Stop) before releasing the connection:
-// for e2b that pause is the only thing that ends the billed sandbox.
-func (i *sandboxInstance) stop() {
-	if lc, ok := i.sb.(sandbox.Lifecycle); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
-		if err := lc.Stop(ctx); err != nil {
-			logging.Ctx(ctx).Warn("stopping a workspace sandbox", "workspace", i.key.workspaceID, "error", err)
-		}
-		cancel()
-	}
-	i.close()
-}
-
 // Manager caches sandbox instances keyed by (workspace, runtime generation),
 // reference-counted: runs and terminals Acquire and release, and an eviction
 // defers to the last holder (sandboxInstance).
@@ -107,7 +94,7 @@ type Manager struct {
 	instances map[sandboxKey]*sandboxInstance
 	// Evicted clients can still hold the same compute as their replacements.
 	draining map[*sandboxInstance]struct{}
-	// Retain the client that received Stop. Older holders may not know its E2B ID.
+	// A deferred stop follows the current client even if it releases first.
 	pending map[string]*sandboxInstance
 	// A stop fences the shared compute across all generations, even after an edit.
 	stopping map[string]chan struct{}
@@ -125,6 +112,8 @@ type Manager struct {
 	// writeInstanceRef persists a backend's handle on a workspace's sandbox; a
 	// remote build refuses without it.
 	writeInstanceRef func(ctx context.Context, workspaceID string, gen int64, previous, ref string) error
+	// Resolve the actual E2B target after the last holder and any claims have finished.
+	loadWorkspace func(context.Context, string) (Spec, error)
 	// idleAfter, when set, is how long an unreferenced instance lives (0 =
 	// never), read per release; the eviction STOPS the container (decisions §5.28).
 	idleAfter func() time.Duration
@@ -137,6 +126,11 @@ func (m *Manager) SetIdleTimeout(fn func() time.Duration) { m.idleAfter = fn }
 // is persisted.
 func (m *Manager) SetInstanceRefWriter(fn func(ctx context.Context, workspaceID string, gen int64, previous, ref string) error) {
 	m.writeInstanceRef = fn
+}
+
+// SetWorkspaceLoader supplies the current workspace and its sandbox for remote stops.
+func (m *Manager) SetWorkspaceLoader(load func(context.Context, string) (Spec, error)) {
+	m.loadWorkspace = load
 }
 
 // NewManager creates an empty Manager.
@@ -227,10 +221,11 @@ func (m *Manager) acquireInstance(spec Spec, control bool) (*sandboxInstance, fu
 		m.mu.Lock()
 		inst.sb, inst.buildErr = sb, err
 		if m.instances[key] == inst {
+			pending := m.pending[key.workspaceID]
 			switch {
 			case err != nil || m.retired[key.workspaceID] > key.gen || m.closed:
 				m.evictLocked(key)
-			case pending != nil && m.pending[key.workspaceID] == pending:
+			case pending != nil:
 				// Only a successful replacement takes over responsibility for stopping.
 				delete(m.pending, key.workspaceID)
 				if pending.refs == 0 {
@@ -302,7 +297,7 @@ func (m *Manager) release(inst *sandboxInstance) {
 		return
 	}
 	delete(m.draining, inst)
-	if m.drainingRefsLocked(id) != 0 {
+	if m.stopping[id] != nil || m.drainingRefsLocked(id) != 0 {
 		m.mu.Unlock()
 		if draining {
 			inst.detach()
@@ -324,12 +319,16 @@ func (m *Manager) release(inst *sandboxInstance) {
 			m.armIdleLocked(current, idle)
 		}
 	}
-	m.mu.Unlock()
 	if superseded {
+		m.mu.Unlock()
 		inst.detach()
-	} else {
-		inst.close()
+		return
 	}
+	// Docker Close stops a named container. A new client must not adopt it yet.
+	m.stopping[id] = make(chan struct{})
+	m.mu.Unlock()
+	inst.close()
+	m.finishStop(id)
 }
 
 func (m *Manager) armIdleLocked(inst *sandboxInstance, idle time.Duration) {
@@ -361,21 +360,25 @@ func (m *Manager) idleExpire(inst *sandboxInstance, gen uint64) {
 
 // stopFenced pauses the compute outside the lock while acquires wait.
 func (m *Manager) stopFenced(inst *sandboxInstance) {
-	inst.stop()
-	m.finishStop(inst)
+	if lc, ok := inst.sb.(sandbox.Lifecycle); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+		if err := m.pause(ctx, inst.key.workspaceID, lc); err != nil {
+			logging.Ctx(ctx).Warn("stopping a workspace sandbox", "workspace", inst.key.workspaceID, "error", err)
+		}
+		cancel()
+	}
+	inst.close()
+	m.finishStop(inst.key.workspaceID)
 }
 
-func (m *Manager) finishStop(inst *sandboxInstance) {
-	id := inst.key.workspaceID
+func (m *Manager) finishStop(id string) {
 	m.mu.Lock()
 	idle := m.evictWorkspaceLocked(id)
 	close(m.stopping[id])
 	delete(m.stopping, id)
 	m.mu.Unlock()
 	for _, other := range idle {
-		if other != inst {
-			other.detach()
-		}
+		other.detach()
 	}
 }
 
@@ -398,35 +401,45 @@ func (m *Manager) evictLocked(key sandboxKey) (toClose *sandboxInstance) {
 	return inst
 }
 
-// evict drops matching clients after applying the fence. An idle client must
-// not stop shared compute while another generation still has holders.
+// evict drops matching clients after applying the fence. Preserve compute for
+// surviving clients and fence any Close that could stop a shared container.
 func (m *Manager) evict(fence func(), match func(sandboxKey) bool) {
-	var idle []*sandboxInstance
-	held := make(map[string]bool)
+	idle := make(map[string][]*sandboxInstance)
+	keep := make(map[string]bool)
 	m.mu.Lock()
 	if fence != nil {
 		fence()
 	}
 	for inst := range m.draining {
-		held[inst.key.workspaceID] = true
+		keep[inst.key.workspaceID] = true
 	}
-	for key, inst := range m.instances {
-		if inst.refs > 0 {
-			held[key.workspaceID] = true
-		}
+	for key := range m.instances {
 		if !match(key) || m.stopping[key.workspaceID] != nil {
+			keep[key.workspaceID] = true
 			continue
 		}
 		if i := m.evictLocked(key); i != nil {
-			idle = append(idle, i)
+			idle[key.workspaceID] = append(idle[key.workspaceID], i)
+		} else {
+			keep[key.workspaceID] = true
+		}
+	}
+	for id := range idle {
+		if !keep[id] {
+			m.stopping[id] = make(chan struct{})
 		}
 	}
 	m.mu.Unlock()
-	for _, inst := range idle {
-		if held[inst.key.workspaceID] {
-			inst.detach()
-		} else {
-			inst.close()
+	for id, clients := range idle {
+		for _, inst := range clients {
+			if keep[id] {
+				inst.detach()
+			} else {
+				inst.close()
+			}
+		}
+		if !keep[id] {
+			m.finishStop(id)
 		}
 	}
 }
@@ -562,13 +575,6 @@ func ToolSurface() []*agents.Tool {
 // buildSandbox hands spec to its target type's backend, with the callback a
 // remote backend needs to remember what it provisioned.
 func (m *Manager) buildSandbox(spec Spec, inst *sandboxInstance) (sandbox.Sandbox, error) {
-	if m.buildOverride != nil {
-		return m.buildOverride(spec)
-	}
-	b, err := backendFor(spec)
-	if err != nil {
-		return nil, err
-	}
 	key := inst.key
 	// E2B serializes provisioning callbacks, including replacements after a 404.
 	previous := spec.Workspace.InstanceRef
@@ -586,10 +592,44 @@ func (m *Manager) buildSandbox(spec Spec, inst *sandboxInstance) (sandbox.Sandbo
 			m.mu.Unlock()
 			return err
 		}
+		m.claimed(inst)
 		previous = ref
 		return nil
 	}
+	if m.buildOverride != nil {
+		return m.buildOverride(spec)
+	}
+	b, err := backendFor(spec)
+	if err != nil {
+		return nil, err
+	}
 	return b.Open(spec)
+}
+
+// A draining client can win a claim after another client cached the old ID.
+// Keep the winner for the pending pause or the next acquisition, never both.
+func (m *Manager) claimed(inst *sandboxInstance) {
+	key := inst.key
+	id := key.workspaceID
+	m.mu.Lock()
+	var stale *sandboxInstance
+	if owner := m.pending[id]; owner != nil {
+		if owner != inst && owner.key.gen <= key.gen {
+			m.pending[id] = inst
+			if owner.refs == 0 {
+				delete(m.draining, owner)
+				stale = owner
+			}
+		}
+	} else if current := m.instances[key]; current != nil && current != inst && key.gen >= m.retired[id] {
+		stale = m.evictLocked(key)
+		delete(m.draining, inst)
+		m.instances[key] = inst
+	}
+	m.mu.Unlock()
+	if stale != nil {
+		stale.detach()
+	}
 }
 
 // EnsureRunning provisions the workspace's sandbox and readies it for commands
@@ -615,31 +655,43 @@ func (m *Manager) Stop(ctx context.Context, spec Spec) (stopped bool, err error)
 		return false, err
 	}
 	defer release()
-	lc, ok := inst.sb.(sandbox.Lifecycle)
-	if !ok {
-		return false, fmt.Errorf("%s sandbox: %w", spec.Sandbox.Type, sandbox.ErrLifecycleUnsupported)
-	}
 	m.mu.Lock()
 	id := inst.key.workspaceID
 	if m.pending[id] != nil {
 		m.mu.Unlock()
 		return false, nil
 	}
-	if m.instances[inst.key] != inst || m.workspaceRefsLocked(id) != 1 {
+	// The request may have read its spec before an edit or a late claim.
+	owner := inst
+	for key, current := range m.instances {
+		if key.workspaceID == id && key.gen >= owner.key.gen && current.sb != nil {
+			owner = current
+		}
+	}
+	lc, ok := owner.sb.(sandbox.Lifecycle)
+	if !ok {
+		m.mu.Unlock()
+		return false, fmt.Errorf("%s sandbox: %w", spec.Sandbox.Type, sandbox.ErrLifecycleUnsupported)
+	}
+	if m.workspaceRefsLocked(id) != 1 {
 		idle := m.evictWorkspaceLocked(id)
-		m.pending[id] = inst
+		m.pending[id] = owner
+		m.draining[owner] = struct{}{}
 		m.mu.Unlock()
 		for _, i := range idle {
-			i.detach()
+			if i != owner {
+				i.detach()
+			}
 		}
 		return false, nil
 	}
 	m.stopping[id] = make(chan struct{})
 	m.mu.Unlock()
-	err = lc.Stop(ctx)
+	err = m.pause(ctx, id, lc)
 	// Docker Close can retry a failed stop. Finish it before admitting new work.
-	inst.close()
-	m.finishStop(inst)
+	owner.close()
+	release()
+	m.finishStop(id)
 	return err == nil, err
 }
 

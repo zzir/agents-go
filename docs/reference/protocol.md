@@ -732,7 +732,9 @@ Check `storage_error` for unreclaimed storage
 
 Use `/workspaces/:id/sandbox` for compute. Idle instances stop after
 `sandbox_idle_minutes` (zero disables this) and restart on demand.
-Stopping a Docker container preserves installed packages.
+Stopping a Docker container preserves installed packages. A new run waits
+for a container stop already in progress, including during configuration
+changes. E2B pauses the instance registered when the last holder releases.
 
 | Request | Result |
 |---|---|
