@@ -40,6 +40,20 @@ Personal and agent proposal switches control writes. Review each change
 again if its files changed after the proposal. See
 [permissions and limits](../reference/protocol.md#memories--apiv1memories).
 
+## Review session notes
+
+An administrator can select a **Memory curator** under
+[System Agents](../tutorial/workbench.md#configure-system-agents).
+In a personal conversation, finish any pending tool reviews and wait for
+the run to end. Open **Context → Session memory → Organize session notes**.
+
+Read the proposed changes to `notes.md`. Check that the notes contain no
+credentials and that decisions are still accurate. Choose **Save notes** to
+apply the displayed changes or **Discard** to keep the current file.
+If the conversation or file changes, request a fresh proposal. See the
+[review contract](../reference/protocol.md#session-note-review) for data
+sent to the provider and review limits.
+
 ## Manage files
 
 - Select a file to preview it. Choose **Edit** or its menu for **Source**

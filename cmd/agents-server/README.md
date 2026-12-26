@@ -29,6 +29,7 @@ then gzip) and `npm audit --omit=dev --audit-level=high` afterward.
 `package-lock.json` is gitignored, so CI audits the dependency tree it
 resolved for that build.
 
+See [Configure System Agents](../../docs/tutorial/workbench.md#configure-system-agents) for the built-in model tasks.
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
 

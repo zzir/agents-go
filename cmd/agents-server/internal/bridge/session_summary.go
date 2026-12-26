@@ -63,15 +63,8 @@ func (r *Runner) SessionSummary(ctx context.Context, id, owner string, generate 
 
 // Only visible messages on the active branch enter secondary model requests.
 func (r *Runner) sessionMessages(ctx context.Context, s *store.Session) (string, json.RawMessage, error) {
-	if rid, live := r.hub.ActiveRunForSession(s.ID); live {
-		return "", nil, ErrSessionBusy{RunID: rid}
-	}
-	rows, err := r.Deps.PendingApprovals.ListBySession(ctx, s.ID)
-	if err != nil {
+	if err := r.sessionIdle(ctx, s.ID); err != nil {
 		return "", nil, err
-	}
-	if len(rows) > 0 {
-		return "", nil, ErrSessionAwaitingApproval
 	}
 	es := store.NewEntryStoreFor(r.db, s.Ref())
 	leaf, err := es.Leaf(ctx)
@@ -108,4 +101,18 @@ func (r *Runner) sessionMessages(ctx context.Context, s *store.Session) (string,
 	slices.Reverse(messages)
 	data, err := json.Marshal(messages)
 	return leaf, data, err
+}
+
+func (r *Runner) sessionIdle(ctx context.Context, id string) error {
+	if rid, live := r.hub.ActiveRunForSession(id); live {
+		return ErrSessionBusy{RunID: rid}
+	}
+	rows, err := r.Deps.PendingApprovals.ListBySession(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(rows) > 0 {
+		return ErrSessionAwaitingApproval
+	}
+	return nil
 }

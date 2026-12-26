@@ -6468,6 +6468,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/memory-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session memory proposal */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.NoteReview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Session memory proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.NoteReview"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/memory-proposal/{proposal}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide session memory proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                    /** @description Proposal ID */
+                    proposal: string;
+                };
+                cookie?: never;
+            };
+            /** @description Approve or discard the proposal */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.noteDecision"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/memory/{key}": {
         parameters: {
             query?: never;
@@ -10021,6 +10127,11 @@ export interface components {
             /** @description Verbosity constrains response verbosity: "low", "medium" or "high". */
             verbosity?: components["schemas"]["agents.Verbosity"];
         };
+        "bridge.NoteReview": {
+            enabled?: boolean;
+            no_change?: boolean;
+            proposal?: components["schemas"]["store.SessionNoteProposal"];
+        };
         "bridge.PendingCall": {
             approval_id?: string;
             created_at?: string;
@@ -10622,6 +10733,9 @@ export interface components {
             scope_kind?: string;
             /** @description Version pins the current file, required for a rename. */
             version?: string;
+        };
+        "handler.noteDecision": {
+            approve: boolean;
         };
         "handler.playgroundReq": {
             /** @description AgentConfigID selects whose provider credentials and default model to use. */
@@ -11715,6 +11829,11 @@ export interface components {
             history_limit?: number;
             /** @description SessionTools enables reading visible history and starting local derived sessions. */
             session_tools?: boolean;
+        };
+        "store.SessionNoteProposal": {
+            expires_at?: string;
+            id?: string;
+            preview?: components["schemas"]["store.MemoryPreview"];
         };
         "store.SessionSummary": {
             stale?: boolean;

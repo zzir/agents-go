@@ -6,6 +6,7 @@ import { SidePanel } from '@/layout/SidePanel';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { SessionMemoryTree, formatBytes, useDeleteMemory, type MemoryFile } from '@/features/memory/MemoryTree';
+import { MemoryChange } from '@/features/chat/MemoryChange';
 import { Loading } from '@/components/Loading';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -220,7 +221,33 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
   const files = data?.files || [];
   const file = files.find(f => f.id === open);
   const remove = useDeleteMemory(scope, files, () => void reload());
-  if (!error && !files.length) return null;
+  const notes = useApi(() => api.sessions.notes(sessionId), [sessionId, running, reloadKey]);
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState('');
+  const proposal = notes.data?.proposal;
+  const preview = proposal?.preview;
+  const enabled = notes.data?.enabled;
+  async function review(approve?: boolean) {
+    if (working) return;
+    setWorking(true);
+    setNotice('');
+    try {
+      if (approve === undefined) {
+        const result = await api.sessions.notes(sessionId, true);
+        if (result.no_change) setNotice('No changes suggested.');
+      } else if (proposal?.id) {
+        await api.sessions.decideNotes(sessionId, proposal.id, approve);
+        if (approve) await reload();
+        setNotice(approve ? 'Session notes saved.' : 'Suggestion discarded.');
+      }
+    } catch {
+      setNotice('Could not complete the review. Check the session and request a fresh suggestion.');
+    } finally {
+      await notes.reload();
+      setWorking(false);
+    }
+  }
+  if (!error && !files.length && !enabled && !proposal) return null;
   const total = files.reduce((n, r) => n + r.bytes, 0);
   return (
     <section className="ctx-sec">
@@ -230,6 +257,21 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
         {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh session memory" disabled={loading} onClick={() => void reload()} />}
       </div>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
+      {enabled && !proposal && (
+        <>
+          <p className="ctx-line">Send recent messages and notes.md to the curator. Review the proposed changes before saving.</p>
+          <Button size="small" disabled={running || working} onClick={() => void review()}>{working ? 'Preparing…' : 'Organize session notes'}</Button>
+        </>
+      )}
+      {proposal && preview?.path && (
+        <div>
+          <MemoryChange tool="memory_write" preview={{ ...preview, path: preview.path }} />
+          <p className="ctx-line">Only this session’s notes will change. Review expires after 30 minutes.</p>
+          <Button size="small" variant="primary" disabled={!enabled || running || working} onClick={() => void review(true)}>Save notes</Button>{' '}
+          <Button size="small" disabled={working} onClick={() => void review(false)}>Discard</Button>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
       <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
         onDelete={data?.can_delete && !error ? remove : undefined}>
         {file && <SessionFile key={file.id + ':' + file.version} file={file} />}

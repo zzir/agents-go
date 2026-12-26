@@ -97,7 +97,8 @@ cite it as `invariant 42`. For public contracts see the
 | 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. |
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
-| 140 | Recheck system model bindings at use. Borrow only the primary model. Keep summaries outside history and pin writes to owner, generation and active leaf. |
+| 144 | Session note curation proposes only `session/notes.md`. Require an explicit owner decision for the same leaf and version. Claim the proposal in the memory transaction. |
+| 142 | Recheck system model bindings at use. Borrow only the primary model. Keep summaries outside history and pin writes to owner, generation and active leaf. |
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
@@ -127,7 +128,7 @@ cite it as `invariant 42`. For public contracts see the
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Only explicitly trusted, enabled tools can enter planning. Ignore remote `readOnlyHint` for authorization. |
-| 141 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
+| 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |

@@ -419,7 +419,7 @@ switch.
 
 ### 5.165 Review a real command pause
 
-[Command review](../reference/protocol.md#system-agents) uses the SDK's
+[Command review](../reference/protocol.md#command-review) uses the SDK's
 interruption after tool guardrails. A classifier alone cannot prove the
 effects of shell syntax. Automatic approval therefore covers a small set of
 literal directory queries on isolated local Docker workspaces. This leaves
@@ -429,7 +429,7 @@ more calls for people and avoids a parallel shell parser or approval engine.
 
 [Standing decisions](../reference/spec.md#27-tools) apply to a single agent
 and tool. Names alone could grant unrelated handoff targets access. The
-[workbench](../reference/protocol.md) also pins workspace
+[workbench](../reference/protocol.md#approvals--apiv1approvals) also pins workspace
 generation and sandbox revision. Older unscoped grants are dropped and
 unverifiable command pauses require restarting. Guarded answers lose live
 text deltas so rejected text never reaches subscribers before the verdict.
@@ -635,6 +635,14 @@ conformance suites, with separate workbench tests for compaction and forks.
 [Architecture](architecture.md#packages) · [Spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract)
 
 ## Memory and instructions
+
+### 5.166 Require review for personal session notes
+
+[The curator](../reference/protocol.md#session-note-review) reuses the
+memory planner, preview and conditional write. Restricting it to a single
+session file avoids a model-selected target or long-lived user memory
+changes. A separate pending diff survives reload and requires one row per
+session. There is no background sweep or automatic write.
 
 ### 5.62 Memory scopes share one store
 

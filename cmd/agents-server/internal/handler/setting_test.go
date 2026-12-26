@@ -177,3 +177,20 @@ func TestStorageSettingsAreReadByAdminsOnly(t *testing.T) {
 		t.Fatalf("admin listing = %s, want the storage keys in", w.Body)
 	}
 }
+
+func TestSystemAgentSettings(t *testing.T) {
+	e, _ := newSettingEngine(t)
+	for _, tc := range []struct {
+		key, value string
+		status     int
+	}{
+		{settings.KeyTitleAgent, "current", 200}, {settings.KeySummaryAgent, "current", 200},
+		{settings.KeyMemoryAgent, "current", 400}, {settings.KeyGuardrailAgent, "current", 400},
+		{settings.KeyCommandAgent, store.NewID(), 400}, {settings.KeyMemoryAgent, "off", 200},
+	} {
+		w := doJSON(t, e, http.MethodPut, "/settings/"+tc.key, `{"value":"`+tc.value+`"}`)
+		if w.Code != tc.status {
+			t.Fatalf("%s status %d, want %d", tc.key, w.Code, tc.status)
+		}
+	}
+}

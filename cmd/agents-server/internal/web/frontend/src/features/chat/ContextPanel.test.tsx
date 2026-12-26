@@ -36,10 +36,12 @@ vi.mock('@primer/react/experimental', () => {
 vi.mock('@primer/octicons-react', () => ({ MeterIcon: () => null, SyncIcon: () => null, FileDirectoryIcon: () => null, FileIcon: () => null, TrashIcon: () => null, ChevronRightIcon: () => null }));
 vi.mock('@/layout/SidePanel', () => ({ SidePanel: ({ children }: { children?: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div>loading</div> }));
+const notes = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ enabled: false })));
+const decideNotes = vi.hoisted(() => vi.fn(async () => null));
 const summary = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ enabled: false })));
 vi.mock('@/lib/api', () => ({
   api: {
-    sessions: { summary, context },
+    sessions: { summary, notes, decideNotes, context },
     memories: {
       delete: deleteSpy,
       files: async () => ({ can_delete: true, files: [
@@ -223,5 +225,18 @@ it('refreshes a stale display summary only on request', async () => {
   await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Refresh')!.click());
   expect(summary).toHaveBeenCalledWith('s1', true);
   expect(host.textContent).toContain('Updated');
+  unmount();
+});
+
+it('shows the proposed diff before sending a session note decision', async () => {
+  const pending = { enabled: true, proposal: { id: 'proposal', preview: { path: 'session/notes.md', after: 'Keep this decision' } } };
+  notes.mockResolvedValueOnce({ enabled: true }).mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
+  const { host, unmount } = await mount();
+  const click = async (name: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
+  await click('Organize session notes');
+  expect(host.textContent).toContain('Keep this decision');
+  expect(decideNotes).not.toHaveBeenCalled();
+  await click('Save notes');
+  expect(decideNotes).toHaveBeenCalledWith('s1', 'proposal', true);
   unmount();
 });

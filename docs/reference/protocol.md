@@ -341,22 +341,9 @@ ignores standing grants
 ([invariant 84](../explanation/workbench-invariants.md#triggers-and-automation)).
 IM grants apply once.
 
-**Guardrails.** Workbench input checks finish before generation. Tool input
-checks precede review. An output check anywhere in the graph suppresses live
-message and reasoning events. Read the accepted answer from `run.output`.
-Tool events and already persisted intermediate steps have separate scopes.
-Guarded runs disable sensitive SDK logging and tracing. Length limits count
-UTF-8 bytes. Built-in names are reserved. Rename conflicting stored checks.
+### Command review
 
-**Model guardrails.** `guardrails.guardrails` is an array of names. Startup
-converts old encoded lists. Choose a reviewer under System Agents, then
-create a `model` check with `config.policy` and `input_scope` set to `new`
-(default) or `context`. Handoffs inspect the filtered target request.
-Only `allow` passes. `block` and `uncertain` trip the guardrail. Malformed
-responses, unavailable reviewers, payloads over 64 KiB and the 10 second
-deadline stop the run. No raw verdict is returned to the client.
-
-**Command review.** Set `system_command_review_agent` and opt in on the
+Set `system_command_review_agent` and opt in on the
 calling agent with `approval.command_review`. The default is `off`. In
 `assist` mode a single pending command can carry `command_review` on the
 stored call and `run.tool_call`. Values are `allow`, `ask`, `block` or
@@ -385,6 +372,25 @@ Open **Context → Session summary** to generate or refresh. Up to 64 recent
 user and assistant messages (16,000 characters) go to the configured provider.
 The summary is display-only. A changed leaf invalidates a pending write. New
 messages mark the existing summary stale. An unrelated branch hides it.
+
+### Session note review
+
+Set `system_memory_agent` to an eligible global agent to enable **Context →
+Session memory → Organize session notes**. The default is `off`. Only the
+session owner can request this operation on an idle personal session.
+It sends the same recent messages as a summary and the complete `notes.md`
+file to the selected provider. Input and proposed files are limited to 16 KiB
+each. The provider cannot choose the destination.
+
+Session notes and summary responses use `Cache-Control: no-store`.
+`GET /sessions/:id/memory-proposal` reads the current suggestion. `POST`
+generates a proposed diff, replacing the previous suggestion when successful.
+Neither writes memory. `POST /sessions/:id/memory-proposal/:proposal/decision`
+takes `{"approve":true}` to apply the preview or `{"approve":false}` to
+discard it. A decision consumes the proposal once. Expiry (30 minutes),
+a different active leaf or owner, or a concurrent file edit prevents a
+write. Expiry disables approval. Replacement and session deletion remove
+the stored preview. No run resumes or posts a reply.
 
 ### Tasks — `/api/v1/tasks`
 
@@ -686,7 +692,21 @@ or `409` for a disabled trigger or either wait condition above.
 
 Agents reference guardrails by unique name. Missing names fail the build.
 Built-ins include `content_filter` (regex on input and tool input),
-`max_input_length` and `max_output_length` (50,000 bytes each, even though the error message says `chars`).
+`max_input_length` and `max_output_length` (50,000 UTF-8 bytes each).
+
+Workbench input checks finish before generation. Tool input
+checks precede review. An output check anywhere in the graph suppresses live
+message and reasoning events. Read the accepted answer from `run.output`.
+Tool events and already persisted intermediate steps have separate scopes.
+Guarded runs disable sensitive SDK logging and tracing. Built-in names are reserved. Rename conflicting stored checks.
+
+**Model guardrails.** `guardrails.guardrails` is an array of names. Startup
+converts old encoded lists. Choose a reviewer under System Agents, then
+create a `model` check with `config.policy` and `input_scope` set to `new`
+(default) or `context`. Handoffs inspect the filtered target request.
+Only `allow` passes. `block` and `uncertain` trip the guardrail. Malformed
+responses, unavailable reviewers, payloads over 64 KiB and the 10 second
+deadline stop the run. No raw verdict is returned to the client.
 
 ### Memories — `/api/v1/memories`
 

@@ -143,6 +143,27 @@ return focus to the corresponding button in the session header.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
+## Configure System Agents
+
+As an administrator, open **Server settings → System Agents**. Select and
+save a model for each task you want. A named agent and its provider must
+both be global and owned by active administrators. Check that the provider
+can receive the conversation data for this task. System tasks use the
+primary model with their own instructions, without the agent's tools,
+memory or fallbacks.
+
+| Task | Try it |
+|---|---|
+| Session title | Leave **Current agent’s primary model** as the default or choose a shared model. Send a first message to an unnamed chat. |
+| Session summary | Choose a model. In an idle personal chat, select **Context → Session summary → Summarize**. This leaves the conversation history intact. |
+| Guardrail reviewer | Choose a shared model, create a **Model** guardrail and enter a policy. Select its stages and enable it in the agent’s **Guardrails & output** section. [Check failure behavior](../reference/protocol.md#guardrails--apiv1guardrails) before using it in production. |
+| Command reviewer | Choose a shared model. In the agent editor, select **Ask before changes** and **Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
+| Memory curator | Choose a shared model and [review a session note proposal](../howto/workbench-memory.md#review-session-notes). |
+
+Only title generation starts enabled. Select **Off** to disable a task.
+Remove active model guardrails from agents before disabling their reviewer
+if you want those runs to continue.
+
 ## Steer a run
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**

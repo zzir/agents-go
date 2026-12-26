@@ -17,6 +17,7 @@ import (
 var schemaModels = []any{
 	(*Session)(nil),
 	(*SessionSummary)(nil),
+	(*SessionNoteProposal)(nil),
 	(*SessionOrder)(nil),
 	(*IMRelay)(nil),
 	(*IMApproval)(nil),

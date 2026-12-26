@@ -349,6 +349,15 @@ components:
           description: 'Verbosity constrains response verbosity: "low", "medium" or
             "high".'
       type: object
+    bridge.NoteReview:
+      properties:
+        enabled:
+          type: boolean
+        no_change:
+          type: boolean
+        proposal:
+          $ref: '#/components/schemas/store.SessionNoteProposal'
+      type: object
     bridge.PendingCall:
       properties:
         approval_id:
@@ -1410,6 +1419,13 @@ components:
         version:
           description: Version pins the current file, required for a rename.
           type: string
+      type: object
+    handler.noteDecision:
+      properties:
+        approve:
+          type: boolean
+      required:
+      - approve
       type: object
     handler.playgroundReq:
       properties:
@@ -3224,6 +3240,15 @@ components:
           description: SessionTools enables reading visible history and starting local
             derived sessions.
           type: boolean
+      type: object
+    store.SessionNoteProposal:
+      properties:
+        expires_at:
+          type: string
+        id:
+          type: string
+        preview:
+          $ref: '#/components/schemas/store.MemoryPreview'
       type: object
     store.SessionSummary:
       properties:
@@ -7757,6 +7782,79 @@ paths:
       security:
       - BearerAuth: []
       summary: List session memory
+      tags:
+      - sessions
+  /sessions/{id}/memory-proposal:
+    get:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bridge.NoteReview'
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Session memory proposal
+      tags:
+      - sessions
+    post:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bridge.NoteReview'
+          description: OK
+      security:
+      - BearerAuth: []
+      summary: Session memory proposal
+      tags:
+      - sessions
+  /sessions/{id}/memory-proposal/{proposal}/decision:
+    post:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Proposal ID
+        in: path
+        name: proposal
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.noteDecision'
+              description: Approve or discard the proposal
+              summary: decision
+        description: Approve or discard the proposal
+        required: true
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Decide session memory proposal
       tags:
       - sessions
   /sessions/{id}/memory/{key}:

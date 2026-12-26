@@ -452,7 +452,7 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	}
 	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
 	for _, model := range []any{
-		(*SessionSummary)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
+		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
 		(*PendingApproval)(nil), (*ContextProfile)(nil), (*Trigger)(nil), (*Wakeup)(nil),
 	} {
 		if _, err := tx.NewDelete().Model(model).

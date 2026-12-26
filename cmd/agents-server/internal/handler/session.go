@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
@@ -39,6 +40,8 @@ type RunStopper interface {
 
 // SessionActions runs explicit operations on an idle session.
 type SessionActions interface {
+	SessionNotes(context.Context, string, string, bool) (bridge.NoteReview, error)
+	DecideNotes(context.Context, string, string, string, bool) error
 	SessionSummary(context.Context, string, string, bool) (bridge.SummaryView, error)
 	CompactSession(ctx context.Context, sessionID string) (compacted bool, beforeItems, afterItems int, err error)
 }
@@ -756,6 +759,7 @@ func branchName(name, label string) string {
 //	@Router		/sessions/{id}/summary [get]
 //	@Router		/sessions/{id}/summary [post]
 func (h *SessionHandler) Summary(c *gin.Context) error {
+	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
 	view, err := h.Actions.SessionSummary(c.Request.Context(), c.Param("id"), u.ID, c.Request.Method == http.MethodPost)
 	if err != nil {
@@ -767,6 +771,10 @@ func (h *SessionHandler) Summary(c *gin.Context) error {
 
 func systemTaskError(err error) error {
 	switch {
+	case errors.Is(err, memory.ErrConflict):
+		return conflict("Session notes changed. Request a fresh proposal.")
+	case errors.Is(err, memory.ErrInvalid):
+		return badRequest("Session notes must fit in 16 KiB.")
 	case errors.Is(err, bridge.ErrSystemDisabled):
 		return badRequest(err.Error())
 	case errors.Is(err, store.ErrSessionChanged), errors.Is(err, bridge.ErrSessionAwaitingApproval):
@@ -774,4 +782,53 @@ func systemTaskError(err error) error {
 	default:
 		return err
 	}
+}
+
+// Notes reads or generates a single proposed session memory change.
+//
+//	@Summary	Session memory proposal
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.NoteReview
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/memory-proposal [get]
+//	@Router		/sessions/{id}/memory-proposal [post]
+func (h *SessionHandler) Notes(c *gin.Context) error {
+	c.Header("Cache-Control", "no-store")
+	u, _ := server.CurrentUser(c)
+	v, err := h.Actions.SessionNotes(c.Request.Context(), c.Param("id"), u.ID, c.Request.Method == http.MethodPost)
+	if err != nil {
+		return systemTaskError(err)
+	}
+	c.JSON(http.StatusOK, v)
+	return nil
+}
+
+type noteDecision struct {
+	Approve *bool `json:"approve" binding:"required"`
+}
+
+// DecideNotes resolves the displayed session proposal.
+//
+//	@Summary	Decide session memory proposal
+//	@Tags		sessions
+//	@Accept		json
+//	@Param		id			path	string			true	"Session ID"
+//	@Param		proposal	path	string			true	"Proposal ID"
+//	@Param		decision	body	noteDecision	true	"Approve or discard the proposal"
+//	@Success	204
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/memory-proposal/{proposal}/decision [post]
+func (h *SessionHandler) DecideNotes(c *gin.Context) error {
+	var req noteDecision
+	if err := c.ShouldBindJSON(&req); err != nil || req.Approve == nil {
+		return badRequest("set approve to true or false")
+	}
+	u, _ := server.CurrentUser(c)
+	if err := h.Actions.DecideNotes(c.Request.Context(), c.Param("id"), u.ID, c.Param("proposal"), *req.Approve); err != nil {
+		return systemTaskError(err)
+	}
+	c.Status(http.StatusNoContent)
+	return nil
 }
