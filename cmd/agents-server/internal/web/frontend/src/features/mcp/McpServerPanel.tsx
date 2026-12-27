@@ -20,8 +20,9 @@ import { useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { headersToText, parseHeadersText } from '@/lib/headers';
-import { numberDraft, parseWholeNumber } from '@/lib/numericField';
+import { draftInteger, numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
+import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { isSlackOAuth, SLACK_DEFAULT_SCOPES, SLACK_EMPTY_CATALOG, slackMcpEndpoint } from './slackMcp';
 import { ToolPermissions, type McpTool } from './ToolPermissions';
@@ -125,8 +126,12 @@ export function flatten(s: Partial<McpServer>): McpFormData {
   };
 }
 
-// Throws on invalid JSON in Args / Headers, or a retry number that is not one,
-// so the caller blocks the save instead of silently saving an empty value.
+const missingClientID = (form: McpFormData) =>
+  form.auth_mode === 'oauth' && !!form.oauth_client_secret && !form.oauth_client_id.trim();
+
+const CLIENT_ID_ERROR = 'Enter the client ID or clear the client secret to use automatic registration.';
+
+// Refuse invalid drafts before replacing the saved configuration.
 export function pack(form: McpFormData): Partial<McpServer> {
   const base: Partial<McpServer> = { name: form.name, enabled: form.enabled };
   const config: McpServerConfig = { endpoint: form.endpoint.trim() };
@@ -139,6 +144,7 @@ export function pack(form: McpFormData): Partial<McpServer> {
     if (headers) config.headers = headers;
   }
   if (form.auth_mode === 'oauth') {
+    if (missingClientID(form)) throw new Error(CLIENT_ID_ERROR);
     config.auth_mode = 'oauth';
     if (form.oauth_client_id) config.oauth_client_id = form.oauth_client_id;
     if (form.oauth_client_secret) config.oauth_client_secret = form.oauth_client_secret;
@@ -177,6 +183,13 @@ function SlackCatalogStatus({ server }: { server: McpServer }) {
   return tools?.length === 0 ? <span role="status" style={{ color: 'var(--fgColor-attention)' }}>{SLACK_EMPTY_CATALOG}</span> : null;
 }
 
+function permissionSummary(form: McpFormData) {
+  const count = form.enabled_tools?.length;
+  const enabled = count === undefined ? 'All tools, including new tools' : count ? count + ' selected' : 'No tools enabled';
+  const trusted = form.read_only_tools.length;
+  return trusted ? [enabled, trusted === 1 ? '1 trusted read' : trusted + ' trusted reads'] : enabled;
+}
+
 export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAuth }: McpFormProps) {
   const [draft, setForm] = useState<McpFormData>(() => flatten(initial || { config: { enabled_tools: [] } }));
   const [authCleared, setAuthCleared] = useState(false);
@@ -201,57 +214,90 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
     if (ok) setAuthCleared(true);
   };
 
+  const needsClientID = missingClientID(form);
+  const oauthFields = isOAuth && <>
+    {fc('Client ID', <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)}
+      placeholder={slack ? 'Slack app client ID' : 'Automatic registration'} monospace />,
+      slack ? 'Enter the client ID and secret of your Slack app with MCP enabled.'
+        : 'Leave blank for automatic registration. Enter an ID only for a registered client.',
+      { error: needsClientID ? CLIENT_ID_ERROR : undefined })}
+    {(slack || form.oauth_client_id || needsClientID) && fc('Client secret',
+      <SecretInput aria-label="Client secret" block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
+      slack ? 'Register the workbench callback at /api/v1/mcp-servers/oauth/callback.' : 'Only required for confidential clients.')}
+    {fc('Scopes', <TokenListInput ariaLabel="OAuth scopes" placeholder={slack ? 'Use Slack defaults' : 'Use server defaults'}
+      values={form.oauth_scopes.split(/\s+/).filter(Boolean)}
+      onChange={vals => set('oauth_scopes', vals.join(' '))} />,
+      'Changing scopes requires a new authorization.')}
+  </>;
+  const retries = draftInteger(form.max_retry_attempts);
+  const backoff = draftInteger(form.retry_backoff_ms);
+  const invalidRetries = !Number.isSafeInteger(retries) || retries < -1;
+  const invalidBackoff = !Number.isSafeInteger(backoff) || backoff < 0;
+  const advanced = [
+    retries === -1 ? 'Unlimited retries' : retries > 0 && `${retries} ${retries === 1 ? 'retry' : 'retries'}`,
+    form.protocol_version, form.use_structured_content && 'Structured content',
+  ].filter(Boolean).join(' · ');
+  const oauth = [
+    form.oauth_client_id ? 'Registered client' : 'Automatic registration',
+    form.oauth_scopes || 'Server scopes',
+  ].join(' · ');
   const fields = (
     <Stack gap="normal" className="settings-editor-fields">
-      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />)}
+      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />, null, { required: true })}
       {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />,
         sharedSlack ? 'Slack MCP requires a private server. Create a new MCP server for this connection.'
-          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null)}
+          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null, { required: true })}
       {fc('Authentication',
         <Select value={form.auth_mode} onChange={e => set('auth_mode', e.target.value)}>
           {AUTH_MODES.filter(m => !slack || m.value).map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
-        </Select>, slack && !sharedSlack ? 'Slack MCP is private. Authorize with your Slack user account via OAuth and select this server on a workbench agent. IM bots cannot use this connection.' : null,
+        </Select>, slack && !sharedSlack ? 'Slack MCP is private. IM bots cannot use this connection.' : null,
       )}
       {isHeader && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption={slack ? 'Include an Authorization header. Choose OAuth to authorize with Slack instead.' : 'Sent with every request, e.g. an auth or API-key header. Leave empty for none.'} />}
-      {isOAuth && fc('Client ID',
-        <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)}
-          placeholder={slack ? 'Slack app client ID' : 'Automatic registration'} monospace />,
-        slack ? 'Enter the client ID and secret of the Slack app with MCP enabled. Register the workbench callback at /api/v1/mcp-servers/oauth/callback.'
-          : 'Enter a pre-registered client ID or leave blank. With an HTTPS base URL, the workbench uses its client ID metadata document (CIMD) when supported. Otherwise it uses dynamic registration.',
-      )}
-      {isOAuth && form.oauth_client_id && fc('Client secret',
-        <SecretInput block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
-      )}
-      {isOAuth && fc('Scopes',
-        <TokenListInput ariaLabel="OAuth scopes" placeholder={slack ? 'Use Slack defaults' : 'read write'}
-          values={form.oauth_scopes.split(/\s+/).filter(Boolean)}
-          onChange={vals => set('oauth_scopes', vals.join(' '))} />,
-        (slack ? `Leave empty to request ${SLACK_DEFAULT_SCOPES}. These allow reading DM history and searching public and private channels, DMs and group DMs you can access. ` :
-          'Leave empty to use the server’s suggested scopes. ') + 'Changing scopes requires a new authorization.',
-      )}
+      {isOAuth && slack && <>
+        {oauthFields}
+        {!form.oauth_scopes && <div className="FormControl-caption">
+          Default access includes DM history and search in public and private channels, DMs and group DMs.
+          <details><summary>View Slack scopes</summary>{SLACK_DEFAULT_SCOPES}</details>
+        </div>}
+      </>}
       {canClearAuth && fc('Saved authorization',
         <Button onClick={handleClearAuth} variant="danger" disabled={clearing}>Clear auth</Button>,
-        'Disconnects and deletes the saved OAuth token; the next connect asks for authorization again.',
+        'Disconnects this server and removes its saved authorization.',
       )}
-      {fc('Max retry attempts', <TextInput block type="number" min={-1} value={form.max_retry_attempts} placeholder="0" onChange={e => set('max_retry_attempts', e.target.value)} />, '0 = no retries, -1 = retry indefinitely; a call_tool is retried only when the connection could not be made')}
-      {Number(form.max_retry_attempts.trim() || 0) !== 0 && fc('Retry backoff (ms)', <TextInput block type="number" min={0} value={form.retry_backoff_ms} placeholder="0" onChange={e => set('retry_backoff_ms', e.target.value)} />, 'Base delay for exponential backoff (0 = default 1000ms)')}
-      {fc('Protocol version',
-        <Select value={form.protocol_version} onChange={e => set('protocol_version', e.target.value)}>
-          {PROTOCOL_VERSIONS.map(v => <Select.Option key={v.value} value={v.value}>{v.label}</Select.Option>)}
-        </Select>,
-        'Choose an older version if the server drops its subscription stream. Saving reconnects the server.',
-      )}
-      {connected && initial.connection && <div className="settings-details">
-        <DetailList values={connectionDetails(initial)} />
-      </div>}
-      <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
-        description="Use a tool result's structuredContent field exclusively (for servers that only populate it)" />
-      <ToolPermissions existing={!!initial} connected={connected} tools={tools}
-        emptyMessage={isSlackOAuth(initial?.config) ? SLACK_EMPTY_CATALOG +
-          ' To use the defaults, leave Scopes empty and save. For an older grant, choose Clear auth, then Authorize again.' : undefined}
-        enabled={form.enabled_tools} trusted={form.read_only_tools}
-        onChange={(enabled_tools, read_only_tools) => setForm(old => ({ ...old, enabled_tools, read_only_tools }))} />
       <CheckboxRow label="Enabled" checked={form.enabled} onChange={v => set('enabled', v)} />
+      <div className="settings-groups">
+        {isOAuth && !slack && <SettingsGroup title="OAuth settings" summary={needsClientID
+          ? <span className="settings-field-error">Check client ID</span> : oauth}>
+          <Stack gap="normal">{oauthFields}</Stack>
+        </SettingsGroup>}
+        <SettingsGroup title="Tool permissions" summary={permissionSummary(form)}>
+          <ToolPermissions existing={!!initial} connected={connected} tools={tools}
+            emptyMessage={isSlackOAuth(initial?.config) ? SLACK_EMPTY_CATALOG +
+              ' To use the defaults, leave Scopes empty and save. For an older grant, choose Clear auth, then Authorize again.' : undefined}
+            enabled={form.enabled_tools} trusted={form.read_only_tools}
+            onChange={(enabled_tools, read_only_tools) => setForm(old => ({ ...old, enabled_tools, read_only_tools }))} />
+        </SettingsGroup>
+        <SettingsGroup title="Advanced" summary={invalidRetries || invalidBackoff
+          ? <span className="settings-field-error">Check retry settings</span> : advanced || 'Default'}>
+          <Stack gap="normal">
+            {fc('Max retry attempts', <TextInput block type="number" min={-1} value={form.max_retry_attempts}
+              placeholder="0" onChange={e => set('max_retry_attempts', e.target.value)} />,
+            'Use 0 for no retries or −1 for unlimited retries.', { error: invalidRetries ? 'Enter a whole number of −1 or more.' : undefined })}
+            {(retries !== 0 || invalidBackoff) && fc('Retry backoff (ms)', <TextInput block type="number" min={0} value={form.retry_backoff_ms}
+              placeholder="1000" onChange={e => set('retry_backoff_ms', e.target.value)} />,
+            'Initial delay between retries. Leave blank or enter 0 for 1000 ms.', { error: invalidBackoff ? 'Enter a nonnegative whole number.' : undefined })}
+            {fc('Protocol version',
+              <Select block value={form.protocol_version} onChange={e => set('protocol_version', e.target.value)}>
+                {PROTOCOL_VERSIONS.map(v => <Select.Option key={v.value} value={v.value}>{v.label}</Select.Option>)}
+              </Select>, 'Use Latest unless the server needs a specific version. Saving reconnects the server.')}
+            <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
+              description="Use only structured results from tools that provide them." />
+          </Stack>
+        </SettingsGroup>
+        {connected && initial.connection && <SettingsGroup title="Connection details" summary={initial.connection.server_name}>
+          <div className="settings-details"><DetailList values={connectionDetails(initial)} /></div>
+        </SettingsGroup>}
+      </div>
     </Stack>
   );
   return (
@@ -259,7 +305,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
-        saveDisabled={clearing || sharedSlack || slackEndpoint === 'unsupported'}
+        saveDisabled={clearing || sharedSlack || slackEndpoint === 'unsupported' || needsClientID || invalidRetries || invalidBackoff}
         onSave={() => {
           let packed: Partial<McpServer>;
           try { packed = pack(form); }
@@ -333,32 +379,46 @@ function McpDetails({ server }: { server: McpServer }) {
   const f = flatten(server);
   const tools = useServerTools(server);
   const emptyCatalog = isSlackOAuth(server.config) ? SLACK_EMPTY_CATALOG : 'The server lists no tools.';
-  return <DetailList values={{
-    Name: server.name,
-    Endpoint: f.endpoint,
-    Status: STATUS_TEXT[server.status] || server.status,
-    Authentication: AUTH_MODES.find(m => m.value === f.auth_mode)?.label ?? f.auth_mode,
-    'Header names': Object.keys(server.config?.headers ?? {}).join(', '),
-    ...(f.auth_mode === 'oauth' && {
-      'Client ID': f.oauth_client_id || 'Automatic registration',
-      'Client secret': f.oauth_client_secret ? SECRET_MASK : null,
-      Scopes: f.oauth_scopes,
-      Authorization: server.has_oauth_token ? 'Saved' : 'Not saved',
-    }),
-    'Max retry attempts': f.max_retry_attempts === '-1' ? 'Unlimited' : f.max_retry_attempts || '0',
-    'Retry backoff (ms)': f.retry_backoff_ms,
-    'Requested protocol': f.protocol_version || PROTOCOL_VERSIONS[0].label,
-    ...connectionDetails(server),
-    'Structured content': f.use_structured_content,
-    'Allowed while planning': f.read_only_tools.join(', ') || 'None',
-    'Enabled tools': f.enabled_tools === undefined ? 'All, including new tools' : f.enabled_tools.join(', ') || 'None',
-    'Tool catalog': tools?.length ? tools.map(tool => (
-      <div key={tool.original_name}>
-        <code>{tool.original_name}</code>{tool.enabled === false && ' (disabled)'}{tool.blocked_in_im && ' (excluded from IM)'}{tool.read_only_hint && ' (marked read-only)'}
-        {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
-      </div>
-    )) : tools?.length === 0 && server.status === 'connected' ? emptyCatalog : null,
-  }} />;
+  return <>
+    <DetailList values={{
+      Name: server.name,
+      Endpoint: f.endpoint,
+      Status: STATUS_TEXT[server.status] || server.status,
+      Authentication: AUTH_MODES.find(m => m.value === f.auth_mode)?.label ?? f.auth_mode,
+      'Header names': Object.keys(server.config?.headers ?? {}).join(', '),
+      ...(f.auth_mode === 'oauth' && {
+        'Client ID': f.oauth_client_id || 'Automatic registration',
+        'Client secret': f.oauth_client_secret ? SECRET_MASK : null,
+        Scopes: f.oauth_scopes,
+        Authorization: server.has_oauth_token ? 'Saved' : 'Not saved',
+      }),
+    }} />
+    <div className="settings-groups">
+      <SettingsGroup title="Tool permissions" summary={permissionSummary(f)}>
+        <DetailList values={{
+          'Allowed while planning': f.read_only_tools.join(', ') || 'None',
+          'Enabled tools': f.enabled_tools === undefined ? 'All, including new tools' : f.enabled_tools.join(', ') || 'None',
+          'Tool catalog': tools?.length ? tools.map(tool => (
+            <div key={tool.original_name}>
+              <code>{tool.original_name}</code>{tool.enabled === false && ' (disabled)'}{tool.blocked_in_im && ' (excluded from IM)'}{tool.read_only_hint && ' (marked read-only)'}
+              {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
+            </div>
+          )) : tools?.length === 0 && server.status === 'connected' ? emptyCatalog : null,
+        }} />
+      </SettingsGroup>
+      <SettingsGroup title="Advanced" summary={f.protocol_version || 'Latest protocol'}>
+        <DetailList values={{
+          'Max retry attempts': f.max_retry_attempts === '-1' ? 'Unlimited' : f.max_retry_attempts || '0',
+          'Retry backoff (ms)': f.retry_backoff_ms,
+          'Requested protocol': f.protocol_version || PROTOCOL_VERSIONS[0].label,
+          'Structured content': f.use_structured_content,
+        }} />
+      </SettingsGroup>
+      {server.status === 'connected' && server.connection && <SettingsGroup title="Connection details" summary={server.connection.server_name}>
+        <DetailList values={connectionDetails(server)} />
+      </SettingsGroup>}
+    </div>
+  </>;
 }
 
 export function McpServerPanel() {

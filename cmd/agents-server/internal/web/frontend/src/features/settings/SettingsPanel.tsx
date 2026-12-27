@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, type ChangeEvent, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useRef, type ChangeEvent, type ReactNode } from 'react';
 import { ActionList, Select, Button, TextInput, Textarea, FormControl, Heading, Stack, PageHeader, Label, Flash, useConfirm } from '@primer/react';
 import { LoadError } from '@/components/LoadError';
 import { InlineMeta } from '@/components/InlineMeta';
@@ -7,6 +7,8 @@ import { SecretInput } from '@/components/SecretInput';
 import { SplitButton } from '@/components/SplitButton';
 import { ToggleRow } from '@/components/ToggleRow';
 import { CheckboxRow } from '@/components/CheckboxRow';
+import { useReviewerTarget } from './AgentSetup';
+import { openSettingsTab } from './settingsLink';
 import { DecisionEvaluation } from './DecisionEvaluation';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -63,6 +65,10 @@ function duration(minutes: number): string {
 
 function groupSummary(group: string, values: Record<string, string>): ReactNode {
   switch (group) {
+    case 'system_agents': {
+      const tasks = Object.values(values);
+      return `${tasks.filter(v => v && v !== 'off').length} of ${tasks.length} enabled`;
+    }
     case 'prompt':
       return values.system_prompt ? 'Applied unless an agent opts out' : 'No shared instructions';
     case 'tracing': {
@@ -183,8 +189,8 @@ export function SettingsPanel() {
     {defsError && <LoadError what="setting definitions" error={defsError} onRetry={retryDefs} />}
     {settingsError && <LoadError what="server settings" error={settingsError} onRetry={reload} />}
   </>;
-  const rows = (definitions: SettingDef[]) => definitions.map(def => (
-    <SettingRow key={def.key} def={def} value={getValue(def.key)}
+  const rows = (definitions: SettingDef[], agents?: SystemAgents) => definitions.map(def => (
+    <SettingRow key={def.key} def={def} value={getValue(def.key)} agents={agents}
       saving={saving[def.key]} onSave={v => handleSave(def.key, v)} />
   ));
 
@@ -217,10 +223,11 @@ export function SettingsPanel() {
           return (
             <SettingsGroup key={name} title={GROUP_TITLES[name] || name} summary={groupSummary(name, values)}
               defaultOpen={name === 'im' && openIM}>
-              {readOnly ? <PolicyList defs={fields} values={values} /> : (
-                <fieldset className="readonly-form server-fields" disabled={!!settingsError}>{rows(fields)}</fieldset>
-              )}
-              {name === 'system_agents' && !readOnly && <DecisionEvaluation />}
+              {name === 'system_agents'
+                ? <SystemAgentFields defs={fields} values={values} disabled={!!settingsError} rows={rows} />
+                : readOnly ? <PolicyList defs={fields} values={values} /> : (
+                  <fieldset className="readonly-form server-fields" disabled={!!settingsError}>{rows(fields)}</fieldset>
+                )}
             </SettingsGroup>
           );
         })}
@@ -231,14 +238,71 @@ export function SettingsPanel() {
   );
 }
 
+type SystemAgents = Awaited<ReturnType<typeof api.agents.list>>;
+const isReview = (key: string) => key === 'system_guardrail_agent' || key === 'system_command_review_agent';
+
+function SystemAgentFields({ defs, values, disabled, rows }: {
+  defs: SettingDef[];
+  values: Record<string, string>;
+  disabled: boolean;
+  rows: (defs: SettingDef[], agents: SystemAgents) => ReactNode;
+}) {
+  const readOnly = useReadOnly();
+  const { data, error, reload } = useApi(api.agents.list, [], 'agents');
+  const agents = (data ?? []).filter(a => a.scope === 'global' && a.provider_id && a.model);
+  const [target, clearTarget] = useReviewerTarget();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target || !panel.current) return;
+    const group = panel.current.closest('details');
+    if (!group) return;
+    group.open = true;
+    const field = panel.current.querySelector<HTMLElement>(`select[name="${target}"]`) ?? group.querySelector('summary');
+    field?.focus();
+    field?.scrollIntoView?.({ block: 'center' });
+    clearTarget('');
+  }, [target, clearTarget]);
+
+  const display = (value: string) => {
+    if (value === 'off') return 'Off';
+    if (value === 'current') return 'Current agent’s primary model';
+    return agents.find(a => a.id === value)?.name ?? 'Unavailable agent';
+  };
+  const sessionKeys = ['system_title_agent', 'system_summary_agent', 'system_memory_agent'];
+  const sessions = defs.filter(d => !isReview(d.key)).sort((a, b) => sessionKeys.indexOf(a.key) - sessionKeys.indexOf(b.key));
+  const reviews = defs.filter(d => isReview(d.key));
+  function section(title: string, fields: SettingDef[]) {
+    if (!fields.length) return null;
+    return <section>
+      <h3 className="system-agent-heading">{title}</h3>
+      {readOnly
+        ? <PolicyList defs={fields} values={Object.fromEntries(fields.map(d => [d.key, display(values[d.key])]))} />
+        : <fieldset className="readonly-form server-fields" disabled={disabled}>{rows(fields, agents)}</fieldset>}
+    </section>;
+  }
+  return <div className="system-agent-fields" ref={panel}>
+    {error && <LoadError what="agents" error={error} onRetry={reload} />}
+    {section('Session management', sessions)}
+    {section('Review', reviews)}
+    {!readOnly && data && !error && !agents.some(a => !a.behavior?.purpose) && (
+      <div className="system-agent-setup">
+        <span>{agents.length ? 'Session tasks need a general agent.' : 'No global agents available.'} Make both the provider and agent global under active admin accounts.</span>
+        <Button size="small" onClick={() => openSettingsTab('agents')}>Manage agents</Button>
+      </div>
+    )}
+    {!readOnly && !!agents.length && <div className="settings-groups"><DecisionEvaluation /></div>}
+  </div>;
+}
+
 interface SettingRowProps {
+  agents?: SystemAgents;
   def: SettingDef;
   value: string;
   saving?: boolean;
   onSave: (value: string) => Promise<void>;
 }
 
-function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
+function SettingRow({ def, value, saving, onSave, agents }: SettingRowProps) {
   const [draft, setDraft] = useState(value);
   const changed = draft !== value;
   useEffect(() => { setDraft(value); }, [value]);
@@ -248,7 +312,7 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
     return <ToggleRow label={def.label} description={def.description} checked={boolOf(def, value)}
       loading={saving} onChange={on => void onSave(String(on))} />;
   }
-  const caption = settingCaption(def);
+  const caption = agents ? def.description : settingCaption(def);
   // The row stays mounted after its Save, so the draft against the stored
   // value is its dirty flag, not the edits since mount.
   return (
@@ -256,7 +320,7 @@ function SettingRow({ def, value, saving, onSave }: SettingRowProps) {
       <FormControl className={def.kind === 'int' ? 'server-setting server-setting-number' : 'server-setting'}>
         <FormControl.Label>{def.label}</FormControl.Label>
         {caption && <FormControl.Caption>{caption}</FormControl.Caption>}
-        <SettingInput def={def} draft={draft} setDraft={setDraft} />
+        {agents ? systemAgentInput(def, draft, setDraft, agents) : settingInput(def, draft, setDraft)}
         {changed && (
           <Button onClick={() => onSave(draft)} aria-label={`Save ${def.label}`} disabled={saving} variant="primary" size="small">
             {saving ? 'Saving…' : 'Save'}
@@ -282,8 +346,8 @@ function settingCaption(def: SettingDef): string {
   return [def.description, def.default ? `Default: ${def.default}.` : null].filter(Boolean).join(' ');
 }
 
-function SettingInput({ def, draft, setDraft }: { def: SettingDef; draft: string; setDraft: (v: string) => void }) {
-  if (def.group === 'system_agents') return <SystemAgentInput def={def} value={draft} onChange={setDraft} />;
+// Keep the actual Primer input a direct child of FormControl for label and caption wiring.
+function settingInput(def: SettingDef, draft: string, setDraft: (v: string) => void) {
   switch (def.kind) {
     case 'text':
       // Grows with its content (to a cap) so a long prompt never becomes a
@@ -452,7 +516,7 @@ function StorageForm({ defs, getValue, onSaved, disabled }: StorageProps) {
         <FormControl key={def.key}>
           <FormControl.Label>{def.label}</FormControl.Label>
           {def.description && <FormControl.Caption>{def.description}</FormControl.Caption>}
-          <SettingInput def={def} draft={draft[def.key] ?? ''} setDraft={v => setDraft(prev => ({ ...prev, [def.key]: v }))} />
+          {settingInput(def, draft[def.key] ?? '', v => setDraft(prev => ({ ...prev, [def.key]: v })))}
         </FormControl>
       ))}
       <Stack direction="horizontal" justify="end">
@@ -515,17 +579,15 @@ function ServerSection() {
 
 export default SettingsPanel;
 
-function SystemAgentInput({ def, value, onChange }: { def: SettingDef; value: string; onChange: (v: string) => void }) {
-  const { data, error } = useApi(api.agents.list, [], 'agents');
-  const review = ['system_guardrail_agent', 'system_command_review_agent'].includes(def.key);
-  const agents = (data ?? []).filter(a => a.scope === 'global' && a.provider_id && (!a.behavior?.purpose || review));
+function systemAgentInput(def: SettingDef, value: string, onChange: (v: string) => void, all: SystemAgents) {
+  const agents = all.filter(a => !a.behavior?.purpose || isReview(def.key));
   const current = ['system_title_agent', 'system_summary_agent'].includes(def.key);
-  return <Select value={value} onChange={e => onChange(e.target.value)} block>
-    <Select.Option value="">Default ({def.default})</Select.Option>
-    <Select.Option value="off">Off</Select.Option>
+  return <Select name={def.key} value={value} onChange={e => onChange(e.target.value)} block>
+    <Select.Option value="">{def.default === 'current' ? 'Use default (current agent)' : 'Use default (off)'}</Select.Option>
+    <Select.Option value="off">{def.default === 'off' ? 'Keep off' : 'Off'}</Select.Option>
     {current && <Select.Option value="current">Current agent’s primary model</Select.Option>}
     {value && !['off', 'current'].includes(value) && !agents.some(a => a.id === value) &&
-      <Select.Option value={value} disabled>{error ? 'Cannot load agents' : 'Unavailable agent'}</Select.Option>}
+      <Select.Option value={value} disabled>Unavailable agent</Select.Option>}
     {agents.map(a => <Select.Option key={a.id} value={a.id!}>{a.name} · {a.behavior?.purpose === 'decision' && 'Decision · '}{a.model}</Select.Option>)}
   </Select>;
 }

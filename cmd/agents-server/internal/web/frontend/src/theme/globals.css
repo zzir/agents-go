@@ -822,6 +822,9 @@ a:hover {
     min-width: 0;
 }
 
+.settings-field-warning { color: var(--fgColor-attention); }
+.settings-field-error { color: var(--fgColor-danger); }
+
 /* Primer wraps both text fields and selects in the same control. */
 .settings-panel :is(.settings-editor, .settings-groups) [data-component="TextInput"] {
     width: 100%;
@@ -904,6 +907,27 @@ a:hover {
 
     .settings-panel {
         --settings-inset: var(--base-size-16);
+    }
+
+    .settings-panel [data-component="ButtonGroup"] button,
+    .settings-editor .form-actions button,
+    .settings-editor .settings-groups button[data-size][data-variant="default"],
+    .system-agent-fields button[data-size] {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .settings-panel [data-component="ButtonGroup"] > div {
+        margin-inline-end: 0;
+    }
+
+    .settings-editor :is(input, textarea, select) {
+        font-size: 16px;
+    }
+
+    .settings-editor [data-component="TextInput"]:has(input, select),
+    .system-agent-fields [data-component="TextInput"]:has(select) {
+        min-height: 44px;
     }
 
     /* A responsive SegmentedControl becomes a menu button on phones. */

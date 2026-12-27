@@ -150,8 +150,10 @@ it('shows a shared server’s planning tools and header names without exposing c
   try {
     await act(async () => root.render(<McpServerPanel />));
     await act(async () => host.querySelector<HTMLButtonElement>('.resource-row-title button')!.click());
-    const details = host.querySelector('dl')!;
-    expect(details.textContent).toContain('Authorization');
+    expect(host.querySelector('dl')!.textContent).toContain('Authorization');
+    const details = host.querySelector('.settings-groups')!;
+    expect(details.querySelector('details[open]')).toBeNull();
+    expect(details.querySelectorAll('details')).toHaveLength(3);
     expect(details.textContent).toContain('search, fetch');
     expect(details.textContent).toContain('Update a file');
     expect(details.textContent).toContain('Docs API 1.3');

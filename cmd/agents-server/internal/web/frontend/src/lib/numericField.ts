@@ -5,13 +5,18 @@ export function numberDraft(n: number | undefined | null): string {
   return n ? String(n) : '';
 }
 
+export function draftInteger(raw: string): number {
+  const s = raw.trim();
+  if (s === '') return 0;
+  return /^-?\d+$/.test(s) ? Number(s) : NaN;
+}
+
 // parseWholeNumber reads a whole-number draft: empty is 0, and anything that
 // is not an integer throws with the field's label, for the save to refuse.
 export function parseWholeNumber(raw: string, label: string): number {
-  const s = raw.trim();
-  if (s === '') return 0;
-  if (!/^-?\d+$/.test(s)) throw new Error(`${label} is not a whole number — fix or clear it before saving`);
-  return Number(s);
+  const value = draftInteger(raw);
+  if (!Number.isSafeInteger(value)) throw new Error(`${label} is not a whole number — fix or clear it before saving`);
+  return value;
 }
 
 // parseOptionalPositive reads a count that may be left out: empty is 0, the

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ActionList, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
-import { CommentDiscussionIcon } from '@primer/octicons-react';
+import { ChatIcon } from '@primer/octicons-react';
 import { RowMenu, actionsColumn } from '@/components/ListTable';
 import { OwnerDialog } from '@/components/TransferDialog';
 import { api, type ApiSchemas } from '@/lib/api';
@@ -86,7 +86,7 @@ export function SessionsPanel() {
         {s.updated_at && <time dateTime={s.updated_at}>{formatTime(s.updated_at)}</time>}
       </InlineMeta>}
       match={(s, q) => `${s.name || ''} ${ownerLabel(labelFor, s.owner_id)} ${workspaceOf(s)}`.toLowerCase().includes(q)}
-      empty={{ icon: CommentDiscussionIcon, heading: 'No sessions', text: 'Sessions list here as members start them.' }}
+      empty={{ icon: ChatIcon, heading: 'No sessions', text: 'Sessions list here as members start them.' }}
     >
       {/* The session and the task sessions serving it move together. */}
       {reassigning ? (

@@ -43,7 +43,6 @@ export function ToolPermissions({ existing, connected, tools, emptyMessage, enab
 
   return (
     <div className="form-group mcp-permissions">
-      <div className="form-group-title">Tool permissions</div>
       {!existing ? <p className="FormControl-caption">Tools start disabled. After connecting, edit this server to enable individual tools.</p>
         : !connected || !tools?.length ? <div className="FormControl-caption">
           {!connected ? 'Connect this server to edit its tools.'

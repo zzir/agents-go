@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decisionModel, EFFORT_OPTIONS, providerFacts, providerMeta } from '@/lib/providers';
+import { decisionModel, EFFORT_OPTIONS, providerFacts, providerMeta, supportsDecisions } from '@/lib/providers';
 
 describe('provider metadata', () => {
   const facts = [{ type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'chat_completions', auth_modes: [] }];
@@ -22,6 +22,18 @@ describe('provider metadata', () => {
 });
 
 describe('decision model suggestions', () => {
+  it('checks registered decision support, authentication mode and the API root', () => {
+    const types = [{ type: 'openai', decision_api: 'decisions' }, { type: 'system_one', decision_api: 'systemone' }];
+    expect(supportsDecisions({}, types)).toBe(true);
+    expect(supportsDecisions({ auth_mode: 'chatgpt_login' }, types)).toBe(false);
+    expect(supportsDecisions({ type: 'chat_completions' }, types)).toBe(false);
+    expect(supportsDecisions({ type: 'openai' }, [])).toBe(false);
+    expect(supportsDecisions({ type: 'system_one' }, types)).toBe(false);
+    for (const base_url of ['http://example.org', 'https://example.org/decisions/', 'https://example.org/%73ystemone', 'https://example.org/?token=demo']) {
+      expect(supportsDecisions({ base_url }, types)).toBe(false);
+    }
+  });
+
   const suggest = (base_url: string) => decisionModel({ type: 'system_one', base_url });
 
   it('recognizes the HTTPS provider hostname independently of case, port and path', () => {

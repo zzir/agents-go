@@ -44,27 +44,29 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 Open **Settings** from the account menu at the bottom of the sidebar.
 
 1. Open **Providers → New provider**, enter a name and choose **Backend**.
-   - **OpenAI (Responses API)** accepts an API key or **ChatGPT sign-in**.
-     With a key, use **Custom endpoint** for another Responses service.
+   - **OpenAI** accepts an API key or **ChatGPT sign-in** for Responses.
+     With an API key you can also use [decision models](#try-a-native-decision-model).
+     Open **Custom endpoint** to use your own API root.
    - **Chat Completions** uses an API key. For another service, enter its
      **Base URL** without `/chat/completions`. For example, use
      `https://api.deepseek.com` and a DeepSeek key for `deepseek-flash`.
 
    Use HTTPS for remote endpoints. HTTP works for `localhost` or a loopback
    IP on the server. Choose **Create provider** and finish signing in if
-   prompted. Reopen it and choose **Test connection** to check the model
+   prompted. Reopen it and choose **Test provider → Test connection** to check the model
    list or sign-in status. A gateway without `/models` needs a manual model ID.
 2. On the provider's row, choose **… → New agent** to start with that
    provider selected. You can also start from **Agents → New agent** or choose
    **… → Make a copy** on a shared agent to create your own private version.
 3. Give the agent a name. Select the avatar beside it to choose a picture.
-   Search the provider's models or enter a model ID. You can set
-   **Reasoning effort** and, where supported, **Service tier** here.
+   Search the provider's models or enter a model ID. Open **Model settings**
+   to set **Reasoning effort** and, where supported, **Service tier**.
    Add instructions if needed, check the approval mode and choose **Create agent**.
 
-**Tools & access** controls what the agent can use. **Advanced** includes
-model parameters, history, limits, retries and guardrails. Both sections
-can stay closed. Workbench runs have no turn limit by default. To set one,
+**Tools & access** controls what the agent can use. **Model settings**
+also includes **Model parameters**. **Advanced** contains history, limits,
+retries and guardrails. All three sections can stay closed.
+Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
 
@@ -145,8 +147,10 @@ task execution unchanged.
 
 ## Configure System Agents
 
-As an administrator, open **Server settings → System Agents**. Select and
-save a model for each task you want. A named agent and its provider must
+As an administrator, open **Server settings → System Agents**. The summary
+counts enabled tasks, including defaults. Under **Session management** or
+**Review**, select and save a model for each task. Choose **Use default**
+to follow the server default. A named agent and its provider must
 both be global and owned by active administrators. Check that the provider
 can receive the conversation data for this task. System tasks use the
 primary model with their own instructions, without the agent's tools,
@@ -154,31 +158,38 @@ memory or fallbacks.
 
 | Task | Try it |
 |---|---|
-| Session title | Leave **Current agent’s primary model** as the default or choose a shared model. Send a first message to an unnamed chat. |
+| Session title | Leave **Use default (current agent)** selected or choose a shared model. Send a first message to an unnamed chat. |
 | Session summary | Choose a model. In an idle personal chat, select **Context → Session summary → Summarize**. This leaves the conversation history intact. |
 | Guardrail reviewer | Choose a shared model, create a **Model** guardrail and enter a policy. Select its stages and enable it in the agent’s **Guardrails & output** section. [Check failure behavior](../reference/protocol.md#guardrails--apiv1guardrails) before using it in production. |
-| Command reviewer | Choose a shared model. In the agent editor, select **Ask before changes** and **Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
+| Command reviewer | Choose a shared model. In the agent editor, select **Approval mode → Ask before changes**, then **Command review → Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
 | Memory curator | Choose a shared model and [review session notes or personal preferences](../howto/workbench-memory.md#review-session-notes). |
 
 [Evaluate titles, summaries and session notes](../howto/generation-evaluation.md)
 with synthetic conversations before choosing a shared model.
 
-Only title generation starts enabled. Select **Off** to disable a task.
+Only title generation starts enabled. Select **Off** or **Keep off** to disable a task.
 Remove active model guardrails from agents before disabling their reviewer
 if you want those runs to continue.
 
+**Limited auto** is available for a general command reviewer with **Ask
+before changes** and no separate approval rule for `exec_command`. A
+decision agent can advise on pending commands but cannot approve them.
+
 ### Try a native decision model
 
-1. In **Providers**, save an API key for a compatible endpoint. Use the API
-   root without the operation suffix. The System One form suggests model IDs
-   for recognized Bailian and Jev HTTPS hostnames. For other hosts, enter
-   the model ID manually. Verify the ID with the provider.
-2. Edit the saved provider and choose **Test decision** for one billable
-   synthetic request. Open **Agents → New agent**, choose **Decision** as the
-   purpose, then select the provider and enter its model ID. Share both rows
-   globally as an administrator.
-3. In **Server settings → System Agents**, open **Review usage and compare
-   models**. Choose one or two reviewers and run the test. It sends five
+1. In **Providers**, choose **OpenAI** or **System One** and save an API key.
+   OpenAI uses `https://api.openai.com/v1` for decisions if the URL is blank.
+   For System One, enter the HTTPS API root without `/systemone`.
+   Reopen the provider and choose **Test provider → Test decision** if you
+   want to send one billable synthetic request.
+2. On the provider's row, choose **… → New decision agent**. You can also
+   open the arrow beside **New agent** in **Agents** and select **New decision
+   agent**, then choose a provider. Check the suggested model ID for OpenAI
+   or a recognized Bailian or Jev host. Enter the ID manually for other hosts.
+   Name and create the agent. As an administrator, choose **Make global**
+   on the provider first and then on the agent.
+3. In **Server settings → System Agents**, open **Usage and model comparison**.
+   Choose one or two reviewers and run the test. It sends five
    synthetic examples per reviewer. Compare errors as well as latency and
    token usage. A dash means a missing measurement. Use **Refresh** under
    either reviewer to update its live usage without running another test.

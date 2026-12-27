@@ -6,11 +6,11 @@ import { createRoot } from 'react-dom/client';
 // Keep native checkbox behavior in the editor.
 vi.mock('@primer/react', () => ({
   Button: ({ children, onClick, disabled }: { children?: ReactNode; onClick?: () => void; disabled?: boolean }) => <button type="button" onClick={onClick} disabled={disabled}>{children}</button>,
-  TextInput: ({ monospace: _monospace, ...p }: Record<string, unknown>) => <input {...(p as object)} />,
+  TextInput: ({ monospace: _monospace, block: _block, ...p }: Record<string, unknown>) => <input {...(p as object)} />,
   Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   Select: Object.assign(
-    ({ children, ...p }: { children?: ReactNode }) => <select {...(p as object)}>{children}</select>,
+    ({ children, block: _block, ...p }: { children?: ReactNode; block?: boolean }) => <select {...(p as object)}>{children}</select>,
     { Option: ({ children, ...p }: { children?: ReactNode }) => <option {...(p as object)}>{children}</option> },
   ),
   Stack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -21,14 +21,14 @@ vi.mock('@primer/react', () => ({
 }));
 // The field wrappers (lib/form) render as plain boxes.
 vi.mock('@/lib/form', () => ({
-  fc: (_label: string, control: ReactNode, caption?: ReactNode) => <div>{control}{caption}</div>,
+  fc: (_label: string, control: ReactNode, caption?: ReactNode, opts?: { error?: string }) => <div>{control}{opts?.error || caption}</div>,
   seg: () => null,
 }));
 vi.mock('@/components/FormActions', () => ({
   FormActions: ({ onSave, onCancel, saveDisabled }: { onSave: () => void; onCancel?: () => void; saveDisabled?: boolean }) =>
     <div><button type="button" onClick={onSave} disabled={saveDisabled}>Save</button>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}</div>,
 }));
-vi.mock('@/components/SecretInput', () => ({ SecretInput: (p: Record<string, unknown>) => <input {...(p as object)} /> }));
+vi.mock('@/components/SecretInput', () => ({ SecretInput: ({ monospace: _monospace, block: _block, ...p }: Record<string, unknown>) => <input {...(p as object)} /> }));
 vi.mock('@/components/TokenListInput', () => ({ TokenListInput: () => null }));
 vi.mock('@/components/CrudPanel', () => ({ CrudPanel: () => null, RowActionsMenu: () => null, ScopeBadge: () => null }));
 vi.mock('@/components/ScopeFilter', () => ({ useScopeFilter: () => null }));
@@ -58,7 +58,13 @@ describe('plan-mode allowance of an MCP server', () => {
     };
     try {
       await act(async () => root.render(<McpForm initial={{ ...initial, status: 'connected' }} onSave={onSave} />));
-      expect(host.textContent).toContain('CIMD');
+      expect(host.textContent).not.toContain('CIMD');
+      expect([...host.querySelectorAll('.settings-group-title')].map(t => t.textContent)).toEqual([
+        'OAuth settings', 'Tool permissions', 'Advanced', 'Connection details',
+      ]);
+      expect(host.querySelector('details[open]')).toBeNull();
+      expect(host.querySelector('input[placeholder="Automatic registration"]')!.closest('details')).not.toBeNull();
+      expect(host.querySelector('input[type=number]')!.closest('details')!.querySelector('summary')!.textContent).toContain('Advanced');
       expect(host.querySelector('dl')?.textContent).toContain('Catalog 3.0');
       expect(host.querySelector('dl')?.textContent).toContain('2025-11-25');
       expect(host.querySelector('dl')?.textContent).toContain('Resource subscriptions');
@@ -66,6 +72,75 @@ describe('plan-mode allowance of an MCP server', () => {
       expect(onSave.mock.lastCall![0]).toEqual({ name: 'files', enabled: true, config: initial.config });
       await act(async () => root.render(<McpForm initial={{ ...initial, status: 'disconnected' }} onSave={onSave} />));
       expect(host.querySelector('dl')).toBeNull();
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('keeps custom OAuth and retry drafts when sections close and blocks invalid retries', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const initial = { id: 'm', name: 'files', enabled: true, status: 'disconnected' as const,
+      config: { endpoint: 'https://example.com/mcp', auth_mode: 'oauth', oauth_client_id: 'demo', oauth_scopes: 'read' } };
+    try {
+      await act(async () => root.render(<McpForm initial={initial} onSave={onSave} />));
+      const retries = host.querySelector<HTMLInputElement>('input[type=number]')!;
+      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      const change = (value: string) => act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(retries, value);
+        retries.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(host.querySelector('summary')!.textContent).toContain('Registered client');
+      expect(host.querySelectorAll('input[type=number]')).toHaveLength(1);
+      const details = retries.closest('details')!;
+      details.open = true;
+      expect(host.querySelector('summary')!.textContent).toContain('read');
+      change('1e2');
+      expect(save.disabled).toBe(true);
+      change('-2');
+      details.open = false;
+      expect(save.disabled).toBe(true);
+      expect(details.querySelector('summary')!.textContent).toContain('Check retry settings');
+      details.open = true;
+      change('2');
+      expect(host.querySelectorAll('input[type=number]')).toHaveLength(2);
+      details.open = false;
+      expect(details.querySelector('summary')!.textContent).toContain('2 retries');
+      act(() => save.click());
+      expect(onSave.mock.lastCall![0].config).toEqual({ ...initial.config, max_retry_attempts: 2 });
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('keeps the client secret visible until the client ID is restored or the secret is explicitly cleared', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const config = { endpoint: 'https://example.org/mcp', auth_mode: 'oauth', oauth_client_id: 'demo', oauth_client_secret: '********' };
+    const change = (field: HTMLInputElement, value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    try {
+      await act(async () => root.render(<McpForm initial={{ id: 's', name: 'Docs', enabled: true, status: 'disconnected', config }} onSave={onSave} />));
+      const id = host.querySelector<HTMLInputElement>('input[placeholder="Automatic registration"]')!;
+      const secret = () => host.querySelector<HTMLInputElement>('input[aria-label="Client secret"]');
+      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      change(id, '');
+      expect(secret()?.value).toBe('********');
+      expect(host.querySelector('summary')!.textContent).toContain('Check client ID');
+      expect(host.textContent).toContain('clear the client secret');
+      expect(save.disabled).toBe(true);
+      change(id, 'demo');
+      act(() => save.click());
+      expect(onSave.mock.lastCall![0].config).toEqual(config);
+      change(id, '');
+      change(secret()!, '');
+      expect(save.disabled).toBe(false);
+      act(() => save.click());
+      expect(onSave.mock.lastCall![0].config).toEqual({ endpoint: config.endpoint, auth_mode: 'oauth' });
     } finally {
       act(() => root.unmount());
     }

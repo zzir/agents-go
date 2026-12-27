@@ -1,3 +1,28 @@
+.system-agent-fields {
+  display: grid;
+  gap: var(--base-size-20);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.system-agent-heading {
+  font-size: var(--base-text-size-md);
+  margin: 0 0 var(--base-size-8);
+}
+
+.system-agent-setup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+  font-size: var(--base-text-size-sm);
+  color: var(--fgColor-muted);
+}
+
+.system-agent-setup > span {
+  flex: 1 1 18rem;
+}
+
 .server-fields,
 .server-metadata {
   container-type: inline-size;
@@ -67,6 +92,13 @@
 
   .server-fields .server-setting-number > [data-component="TextInput"] {
     align-self: center;
+  }
+}
+
+@container (min-width: 600px) {
+  .system-agent-fields .server-setting {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 48%) 4.5rem;
+    grid-template-areas: "label input save" "caption caption caption";
   }
 }
 

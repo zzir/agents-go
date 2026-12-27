@@ -9,7 +9,9 @@ import { DetailList } from '@/components/DetailList';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
-import { useCrud } from '@/lib/hooks';
+import { useApi, useCrud } from '@/lib/hooks';
+import { SystemAgentsLink } from '@/features/settings/AgentSetup';
+import { LoadError } from '@/components/LoadError';
 import { fc } from '@/lib/form';
 import { BADGE } from '@/lib/badges';
 import { toast } from '@/lib/toast';
@@ -62,6 +64,16 @@ const STAGE_LABELS: Record<string, string> = {
 };
 const MODES = ['regex', 'max_length', 'model'] as const;
 const MODE_LABELS: Record<string, string> = { regex: 'Regex pattern', max_length: 'Max length', model: 'Model' };
+
+function ReviewerStatus() {
+  const { data, error, reload } = useApi(api.settings.list, [], 'settings');
+  const id = data?.find(row => row.key === 'system_guardrail_agent')?.value;
+  if (error) return <LoadError what="reviewer settings" error={error} onRetry={reload} />;
+  if (!data || (id && id !== 'off')) return null;
+  return <div role="status" className="settings-field-warning">
+    Guarded runs will stop until you choose a guardrail reviewer in <SystemAgentsLink setting="system_guardrail_agent" />.
+  </div>;
+}
 
 function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: GuardrailFormProps) {
   const [form, setForm] = useState<GuardrailFormData>(initial || {
@@ -126,16 +138,17 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           ))}
         </SegmentedControl>,
       )}
+      {form.mode === 'model' && <ReviewerStatus />}
       {form.mode === 'model' && fc('Policy',
         <Textarea block rows={4} value={policy} onChange={e => setPolicy(e.target.value)} />,
-        'Requires a reviewer in System Agents. Uncertain decisions block the run.',
+        'Only an explicit allow decision passes this check.', { required: true },
       )}
       {form.mode === 'model' && stages.includes('input') && fc('Review input',
         <Select value={inputScope} onChange={e => setInputScope(e.target.value)}>
           <Select.Option value="new">New input only</Select.Option>
           <Select.Option value="context">Include conversation history</Select.Option>
         </Select>,
-        'Handoff checks inspect the filtered input offered to the target.',
+        inputScope === 'context' ? 'Also sends conversation history to the reviewer.' : 'Reviews new input. Handoffs use the filtered request sent to the next agent.',
       )}
       {form.mode === 'regex' && fc('Pattern',
         <TextInput block
@@ -186,6 +199,9 @@ export function GuardrailPanel() {
       Description: editing.description,
       Stages: stageNames(editing),
       Mode: MODE_LABELS[editing.mode] || editing.mode,
+      Policy: editing.mode === 'model' ? editing.config?.policy : null,
+      'Review input': editing.mode === 'model' && editing.stages.includes('input')
+        ? (editing.config?.input_scope === 'context' ? 'Include conversation history' : 'New input only') : null,
       Pattern: editing.mode === 'regex' ? editing.config?.pattern : null,
       'Max length': editing.mode === 'max_length' ? editing.config?.max_length : null,
     }} />
