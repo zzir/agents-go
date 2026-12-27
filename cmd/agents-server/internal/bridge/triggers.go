@@ -559,7 +559,7 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 	if sess.Hidden {
 		return nil, fmt.Errorf("session %s is a task's own; a trigger prompts a conversation", t.SessionID)
 	}
-	agent, err := s.runner.Deps.AgentConfigs.Get(ctx, t.AgentConfigID)
+	agent, err := s.runner.Deps.AgentConfigs.Runnable(ctx, t.AgentConfigID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			// The trigger stands, to be re-pointed: refused, not faulted.

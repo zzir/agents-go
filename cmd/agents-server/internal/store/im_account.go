@@ -167,7 +167,7 @@ func (s *IMStore) checkAccount(ctx context.Context, id string, version int) (*IM
 }
 
 func allowsIMAgent(owner string, agent *AgentConfig) bool {
-	return Visible(agent.Scope, agent.OwnerID, owner, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
+	return agent.Behavior.Purpose == "" && Visible(agent.Scope, agent.OwnerID, owner, false) && (agent.Memory.Tools || (agent.Compaction.Enabled && agent.Compaction.ResetMode()))
 }
 
 // ValidAccess admits only the explicit member and workspace policies.

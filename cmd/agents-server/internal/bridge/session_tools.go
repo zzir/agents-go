@@ -42,7 +42,7 @@ func (r *Runner) toolSession(ctx context.Context, tc *agents.ToolContext, agent 
 	if err != nil || !src.CanReadSession(src) || src.AgentConfigID != agent || src.IsIM() != (im != nil) {
 		return nil, errSessionTarget
 	}
-	cfg, err := r.Deps.AgentConfigs.Get(ctx, agent)
+	cfg, err := r.Deps.AgentConfigs.Runnable(ctx, agent)
 	if err != nil || !cfg.Session.SessionTools || !store.Visible(cfg.Scope, cfg.OwnerID, src.OwnerID, false) {
 		return nil, errSessionTarget
 	}

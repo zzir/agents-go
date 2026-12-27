@@ -226,19 +226,19 @@ func ClipRunes(s string, n int) string {
 }
 
 // NameIfDefault sets the name only while the session still carries the
-// default one — the title generator's CAS. Reports whether the write took.
-func (s *SessionStore) NameIfDefault(ctx context.Context, id, name string) (bool, error) {
+// default one, the same generation and the same owner.
+func (s *SessionStore) NameIfDefault(ctx context.Context, sess *Session, name string) (bool, error) {
 	res, err := s.db.NewUpdate().Model((*Session)(nil)).
 		Set("name = ?", name).
-		Where("id = ?", id).
+		Where("id = ? AND gen = ? AND owner_id = ?", sess.ID, sess.Gen, sess.OwnerID).
 		Where("name = ?", DefaultSessionName).Where("origin <> 'im'").
 		Exec(ctx)
 	if err != nil {
-		return false, fmt.Errorf("naming session %s: %w", id, err)
+		return false, fmt.Errorf("naming session %s: %w", sess.ID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("naming session %s: %w", id, err)
+		return false, fmt.Errorf("naming session %s: %w", sess.ID, err)
 	}
 	return n > 0, nil
 }
@@ -390,6 +390,11 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 		if n == 0 {
 			return ErrNotFound
 		}
+		for _, model := range []any{(*SessionNoteProposal)(nil), (*noteProgress)(nil)} {
+			if _, err := tx.NewDelete().Model(model).Where("session_id IN (?) AND owner_id<>?", bun.List(tree), ownerID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		_, err = tx.NewDelete().Model((*SessionOrder)(nil)).
 			Where("(parent_id=? OR session_id=?) AND owner_id<>?", id, id, ownerID).Exec(ctx)
 		return err
@@ -452,7 +457,7 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	}
 	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
 	for _, model := range []any{
-		(*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
+		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*noteProgress)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
 		(*PendingApproval)(nil), (*ContextProfile)(nil), (*Trigger)(nil), (*Wakeup)(nil),
 	} {
 		if _, err := tx.NewDelete().Model(model).

@@ -207,7 +207,7 @@ func (h *IMHandler) describeVision(ctx context.Context, a *store.IMAccount, out 
 	if a.AgentConfigID == "" {
 		return
 	}
-	ac, err := h.st.AgentConfigs.Get(ctx, a.AgentConfigID)
+	ac, err := h.st.AgentConfigs.Runnable(ctx, a.AgentConfigID)
 	if err != nil || !store.Visible(ac.Scope, ac.OwnerID, a.OwnerID, false) || ac.ProviderID == "" {
 		return
 	}

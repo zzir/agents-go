@@ -78,6 +78,9 @@ func buildProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, 
 	if err != nil {
 		return nil, providers.Def{}, err // unreachable after validation; fail loud, never default
 	}
+	if def.Type == providers.TypeSystemOne {
+		return nil, def, fmt.Errorf("only decision agents can use System One")
+	}
 	apiKey := pv.APIKey
 	var chatgptCreds *providers.ChatGPTCredentials
 	if pv.AuthMode == providers.AuthModeChatGPTLogin {

@@ -130,6 +130,9 @@ func (e *ErrorHandlerEntry) staticHandler() agents.RunErrorHandler {
 // typed values exactly once, returning the first structural error unprefixed
 // (the caller adds "agent %q:"). No I/O, no external references.
 func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
+	if ac.Behavior.Purpose != "" {
+		return nil, fmt.Errorf("only general agents can run")
+	}
 	spec := &AgentSpec{}
 
 	// Enum fields are refused at save, not coerced at run.
@@ -174,13 +177,22 @@ func DecodeAgentSpec(ac *store.AgentConfig) (*AgentSpec, error) {
 		spec.OutputType = os
 	}
 
+	switch ac.Approval.CommandReview {
+	case "", "off", "assist":
+	case "auto":
+		if ac.Approval.Mode != store.ApprovalModeOnChange || slices.Contains(ac.Approval.ApproveTools, execCommandToolName) {
+			return nil, fmt.Errorf("automatic command review requires on_change without an explicit exec_command rule")
+		}
+	default:
+		return nil, fmt.Errorf("unknown command review mode")
+	}
 	switch ac.Approval.Mode {
 	case "", store.ApprovalModeNever, store.ApprovalModeOnChange, store.ApprovalModeAlways:
 	default:
 		return nil, fmt.Errorf("approval mode %q: use never, on_change, always, or leave it unset", ac.Approval.Mode)
 	}
 	// "*" would route exec_command around its per-command gate (invariant 90).
-	if ac.Approval.Asks() && slices.Contains(ac.Approval.ApproveTools, "*") {
+	if slices.Contains(ac.Approval.ApproveTools, "*") {
 		return nil, fmt.Errorf("approve_tools %q: with approval mode %s, name the tools to add or leave the list empty", "*", ac.Approval.Mode)
 	}
 

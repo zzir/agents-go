@@ -254,7 +254,7 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess, row := setupIMThread(t, r, ac.ID, ordinary.WorkspaceID)
-	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll()
+	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll(testCommandScope(t, r, ac.ID, ordinary.WorkspaceID))
 	if _, err := r.StartIMRun(row.ID, sess.ID, ac.ID, sess.WorkspaceID, row.Input, func() error { return r.Deps.IM.Claim(ctx, row) }); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Deps.SandboxManager.Trust().Forget(sess.ID)
-	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll()
+	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll(testCommandScope(t, r, ac.ID, ordinary.WorkspaceID))
 	fresh, err := NewRunner(context.Background(), r.db, r.Deps)
 	if err != nil {
 		t.Fatal(err)

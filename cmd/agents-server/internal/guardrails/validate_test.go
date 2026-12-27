@@ -58,7 +58,7 @@ func TestGuardrailInspectsTheStageItRanAt(t *testing.T) {
 		Stages: []string{"input", "output", "tool_input", "tool_output"},
 		Mode:   "regex",
 		Config: []byte(`{"pattern":"secret"}`),
-	})
+	}, nil)
 	if g == nil {
 		t.Fatal("buildFromDef returned nil for a valid multi-stage definition")
 	}
@@ -105,19 +105,19 @@ func TestGuardrailInspectsTheStageItRanAt(t *testing.T) {
 func TestBuildFromDefRejectsAnUnknownStage(t *testing.T) {
 	if g := buildFromDef(&store.Guardrail{
 		Name: "n", Stages: []string{"sideways"}, Mode: "max_length",
-	}); g != nil {
+	}, nil); g != nil {
 		t.Errorf("built a guardrail with no usable stage: %v", g.Stages)
 	}
 }
 
 // A built-in resolves through the same builder as a stored definition, a
-// stored row of the same name winning; its listing carries no config.
+// stored row of the same name failing; its listing carries no config.
 func TestBuiltinsResolveLikeStoredDefinitions(t *testing.T) {
 	ctx := context.Background()
 	guardrails := store.NewGuardrailStore(testdb.New(t))
 	r := NewResolver(guardrails)
 
-	built, err := r.Build(ctx, `["content_filter","max_input_length"]`)
+	built, err := r.Build(ctx, []string{"content_filter", "max_input_length"}, nil)
 	if err != nil || len(built) != 2 {
 		t.Fatalf("Build = %d guardrails, %v; want both built-ins", len(built), err)
 	}
@@ -125,7 +125,14 @@ func TestBuiltinsResolveLikeStoredDefinitions(t *testing.T) {
 	if err != nil || d.Action != agents.GuardrailTrip {
 		t.Errorf("content_filter on an injection phrase: action = %v, %v; want a trip", d.Action, err)
 	}
-	for _, def := range r.List(ctx) {
+	catalog, err := r.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !built[0].Blocking {
+		t.Fatal("nonblocking input")
+	}
+	for _, def := range catalog {
 		if def.Name == "content_filter" && len(def.Config) != 0 {
 			t.Errorf("a built-in's listing carries config %s", def.Config)
 		}
@@ -136,8 +143,22 @@ func TestBuiltinsResolveLikeStoredDefinitions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	own, err := r.Build(ctx, `["content_filter"]`)
-	if err != nil || len(own) != 1 || own[0].Stages[0] != agents.StageOutput {
-		t.Fatalf("a stored row must shadow the built-in of its name: %+v, %v", own, err)
+	own, err := r.Build(ctx, []string{"content_filter"}, nil)
+	if err == nil {
+		t.Fatalf("a stored row must not shadow the built-in of its name: %+v, %v", own, err)
+	}
+}
+
+func TestCatalogFailureStopsResolution(t *testing.T) {
+	db := testdb.New(t)
+	r := NewResolver(store.NewGuardrailStore(db))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.List(t.Context()); err == nil {
+		t.Fatal("catalog error hidden")
+	}
+	if _, err := r.Build(t.Context(), []string{"content_filter"}, nil); err == nil {
+		t.Fatal("fell back to builtin")
 	}
 }

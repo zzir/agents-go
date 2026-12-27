@@ -53,12 +53,18 @@ const (
 // The groups the panel renders as sections, in the order defs are listed. A
 // group's defs sit together: the panel opens a section wherever the group changes.
 const (
-	GroupIM      = "im"
-	GroupPrompt  = "prompt"
-	GroupTracing = "tracing"
-	GroupLogging = "logging"
-	GroupLimits  = "limits"
-	GroupStorage = "storage"
+	GroupSystem       = "system_agents"
+	KeyTitleAgent     = "system_title_agent"
+	KeyMemoryAgent    = "system_memory_agent"
+	KeyCommandAgent   = "system_command_review_agent"
+	KeyGuardrailAgent = "system_guardrail_agent"
+	KeySummaryAgent   = "system_summary_agent"
+	GroupIM           = "im"
+	GroupPrompt       = "prompt"
+	GroupTracing      = "tracing"
+	GroupLogging      = "logging"
+	GroupLimits       = "limits"
+	GroupStorage      = "storage"
 )
 
 // Def is one global setting: what it is called, what it holds, what it means
@@ -85,6 +91,16 @@ type Def struct {
 // defs is the table. Order is panel order: the prompt first (what every
 // agent inherits), then the diagnostics and the caps.
 var defs = []Def{{
+	Key: KeyMemoryAgent, Kind: KindString, Group: GroupSystem, Label: "Memory curator", Default: "off", Description: "Propose session notes or personal preferences from new messages. The owner reviews each diff before saving.",
+}, {
+	Key: KeyCommandAgent, Kind: KindString, Group: GroupSystem, Label: "Command reviewer", Default: "off", Description: "Review commands against the latest request. Decision agents provide advice only, including in limited auto mode.",
+}, {
+	Key: KeyGuardrailAgent, Kind: KindString, Group: GroupSystem, Label: "Guardrail reviewer", Default: "off", Description: "Review model guardrails. A disabled or unavailable reviewer stops guarded runs.",
+}, {
+	Key: KeyTitleAgent, Kind: KindString, Group: GroupSystem, Label: "Session title", Default: "current", Description: "Name new personal sessions after the first accepted input. Only the selected model and provider are used.",
+}, {
+	Key: KeySummaryAgent, Kind: KindString, Group: GroupSystem, Label: "Session summary", Default: "off", Description: "Summarize the active conversation on request. This sends recent messages to the selected provider.",
+}, {
 	Key:         KeySystemPrompt,
 	Kind:        KindText,
 	Group:       GroupPrompt,

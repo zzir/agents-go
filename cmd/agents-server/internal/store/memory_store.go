@@ -96,10 +96,11 @@ func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin boo
 // orphan ids an admin can clean up.
 func (s *MemoryStore) MemoryAgents(ctx context.Context, callerID string, admin bool) ([]AgentConfig, []string, error) {
 	var agents []AgentConfig
-	q := s.db.NewSelect().Model(&agents).Column("id", "name", "owner_id", "scope", "avatar")
+	q := s.db.NewSelect().Model(&agents).Column("id", "name", "owner_id", "scope", "avatar", "behavior")
 	if err := visibleTo(q, callerID, admin).OrderExpr("name ASC, id ASC").Scan(ctx); err != nil {
 		return nil, nil, err
 	}
+	agents = slices.DeleteFunc(agents, AgentConfig.IsDecision)
 	if !admin {
 		return agents, nil, nil
 	}

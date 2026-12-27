@@ -162,7 +162,7 @@ type Provider struct {
 
 	ID   string `bun:"id,pk,type:uuid" json:"id"`
 	Name string `bun:"name,notnull" json:"name"`
-	// Type selects the API format. "openai" (default) uses Responses, "chat_completions" uses Chat Completions.
+	// Type selects openai (default), chat_completions or the decision-only system_one protocol.
 	Type string `bun:"type"      json:"type,omitempty"`
 	// AuthMode is "" (API key) or a mode the backend offers, validated on save.
 	AuthMode string `bun:"auth_mode" json:"auth_mode,omitempty"`
@@ -575,20 +575,19 @@ type Guardrail struct {
 	Description string `bun:"description"        json:"description"`
 	// Stages are the run stages this guardrail inspects: input, output,
 	// tool_input, tool_output.
-	Stages []string        `bun:"stages,type:text"   json:"stages"`
-	Mode   string          `bun:"mode,notnull"       json:"mode"` // regex | max_length
-	Config json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
-	// Blocking, at the input stage, runs the guardrail before the first model
-	// call as a gate; no effect at other stages.
-	Blocking  bool      `bun:"blocking" json:"blocking"`
-	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
-	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
+	Stages    []string        `bun:"stages,type:text"   json:"stages"`
+	Mode      string          `bun:"mode,notnull"       json:"mode"` // regex | max_length | model
+	Config    json.RawMessage `bun:"config,type:text,nullzero" json:"config,omitempty"`
+	CreatedAt time.Time       `bun:"created_at,notnull" json:"created_at"`
+	UpdatedAt time.Time       `bun:"updated_at,notnull" json:"updated_at"`
 }
 
 // GuardrailConfig is the parsed Config payload for a Guardrail.
 type GuardrailConfig struct {
-	Pattern   string `json:"pattern,omitempty"`
-	MaxLength int    `json:"max_length,omitempty"`
+	Policy     string `json:"policy,omitempty"`
+	InputScope string `json:"input_scope,omitempty"`
+	Pattern    string `json:"pattern,omitempty"`
+	MaxLength  int    `json:"max_length,omitempty"`
 }
 
 // PendingApproval is a run paused for tool approval, persisted across
@@ -626,6 +625,8 @@ const (
 type PendingToolCall struct {
 	ApprovalID    string         `json:"approval_id,omitempty"`
 	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
+	CommandReview string         `json:"command_review,omitempty"`
+	OnceOnly      bool           `json:"once_only,omitempty"`
 	ToolCallID    string         `json:"tool_call_id"`
 	ToolName      string         `json:"tool_name"`
 	Arguments     string         `json:"arguments"`

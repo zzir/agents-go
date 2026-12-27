@@ -13,7 +13,7 @@ import (
 )
 
 // Guardrail config must round-trip as a JSON OBJECT (the API-wide contract for
-// config blobs), and the list endpoint must carry config+blocking — the edit
+// config blobs), and the list endpoint must carry config — the edit
 // form initializes from list items, so a projection that drops them silently
 // wipes the stored values on the next save. The panel once sent config as a
 // stringified JSON payload and every save failed with 400.
@@ -34,7 +34,7 @@ func TestGuardrailConfigObjectRoundTrip(t *testing.T) {
 	}
 
 	// Object config is accepted.
-	good := `{"name":"g","stages":["input"],"mode":"regex","config":{"pattern":"secret"},"blocking":true}`
+	good := `{"name":"g","stages":["input"],"mode":"regex","config":{"pattern":"secret"}}`
 	w := doJSON(t, engine, http.MethodPost, "/guardrails", good)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: got %d (body %s)", w.Code, w.Body.String())
@@ -63,12 +63,9 @@ func TestGuardrailConfigObjectRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(stored.Config, &cfg); err != nil || cfg.Pattern != "secret" {
 		t.Fatalf("list config = %s (err %v), want pattern secret", stored.Config, err)
 	}
-	if !stored.Blocking {
-		t.Fatal("list dropped blocking")
-	}
 
 	// Editing from the list item round-trips without losing the config.
-	upd := `{"name":"g","stages":["input"],"mode":"regex","config":{"pattern":"updated"},"blocking":false}`
+	upd := `{"name":"g","stages":["input"],"mode":"regex","config":{"pattern":"updated"}}`
 	w = doJSON(t, engine, http.MethodPut, "/guardrails/"+stored.ID, upd)
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: got %d (body %s)", w.Code, w.Body.String())

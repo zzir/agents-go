@@ -251,6 +251,8 @@ type TimelineEntry = UserEntry | SystemEntry | TurnEntry | CompactionEntry;
 interface ToolCallPatch {
   approvalRunId?: string;
   approval_id?: string;
+  command_review?: string;
+  once_only?: boolean;
   memory_preview?: ToolCall['memory_preview'];
   output?: string;
   status?: string | null;

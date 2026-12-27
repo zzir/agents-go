@@ -58,7 +58,7 @@ func main() {
 		Stages:   []agents.GuardrailStage{agents.StageInput},
 		Blocking: true,
 		Run: func(ctx context.Context, rc *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
-			if scanFor(p.Input, "homework") {
+			if scanFor(p.NewInput, "homework") {
 				return agents.Trip("homework request"), nil
 			}
 			return agents.Allow(nil), nil
@@ -80,7 +80,7 @@ func main() {
 		Guardrails:   []agents.Guardrail{redact, refuseHomework},
 	}
 
-	opts := agents.RunOptions{Model: agents.ModelOptions{Provider: provider}}
+	opts := agents.RunOptions{Exec: agents.ExecOptions{RunHandoffInputGuardrails: true}, Model: agents.ModelOptions{Provider: provider}}
 
 	// 1. Redaction: the card number never reaches the model.
 	res, err := agents.RunSync(context.Background(), agent,

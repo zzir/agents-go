@@ -43,7 +43,7 @@ cite it as `invariant 42`. For public contracts see the
 | 9 | Mask reads with `********`. Resolve that mask under the row revision or transaction only when the type and base URL match. Empty clears a secret. Other values replace it. |
 | 10 | Ignore client-supplied OAuth tokens. Keep stored tokens server-side and expose only presence flags. Preserve grants on edits subject to rule 55. |
 | 11 | Persist tokens and refresh credentials together through `persistGrant`, including rotations. Live and restored connections share the same refreshing token source. |
-| 13 | A missing guardrail blocks agent construction. Filter missing skill and MCP IDs and show the count to the user. |
+| 13 | Unresolved checks block construction. Gate input before generation and publish guarded answers after review. Filter missing skill and MCP IDs and show the count to the user. |
 | 55 | Changing an MCP endpoint, authentication mode, client ID or effective scope set clears its OAuth grant in the same transaction. Reject stale callbacks and refreshes. Keep hosted Slack MCP private. Clear its OAuth grant before transferring ownership. |
 | 71 | Invalid, expired or revoked credentials cost a guess and return 401. Lookup failures return 503 without charge. On WebSocket recheck, retry lookup failures next frame. Disconnect on invalid credentials or a user or role change. |
 
@@ -70,7 +70,7 @@ cite it as `invariant 42`. For public contracts see the
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
 | 76 | Sort by `updated_at`. Transcript changes and planning transitions move it. Renaming, generating titles and changing pins leave it unchanged. |
-| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted content. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
+| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Clip generated and workflow session titles to 40 runes including the ellipsis. Strip enclosing Markdown from generated names and first-line fallbacks. Reserve space for `(fork N)` within 256 runes. |
 | 82 | Fence the session tree during transfer or branch changes. A live run anywhere returns 409. Block new runs and resumes until release, then drain pending wake-ups. |
 
@@ -97,6 +97,9 @@ cite it as `invariant 42`. For public contracts see the
 | 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. |
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
+| 145 | Restrict [decision agents](../reference/protocol.md#decision-agents) to guardrail and command review. Never auto-approve a native verdict. Compare only synthetic inputs and keep their usage separate. |
+| 144 | Curate `session/notes.md` or, with rule 112 and memory tools, `user/MEMORY.md`. Require explicit owner acceptance for the same scope, leaf and version. Advance the matching cursor on no change or atomically with the reviewed write. |
+| 142 | Recheck system model bindings at use. Borrow only the primary model. Pin automatic titles to the owner and generation. Keep summaries outside history and pin writes to the owner, generation and active leaf. |
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
@@ -126,7 +129,8 @@ cite it as `invariant 42`. For public contracts see the
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Only explicitly trusted, enabled tools can enter planning. Ignore remote `readOnlyHint` for authorization. |
-| 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Commands use their own gate. `approve_tools` can only add review. |
+| 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
+| 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
 

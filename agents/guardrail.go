@@ -71,6 +71,9 @@ type GuardrailPayload struct {
 
 	// Input is the run input under inspection (StageInput).
 	Input []InputItem
+	// NewInput contains only the submitted items or the injected batch.
+	// On a handoff, it is the full filtered input offered to the target.
+	NewInput []InputItem
 	// Output is the run's final output (StageOutput) or a tool's result
 	// (StageToolOutput).
 	Output any

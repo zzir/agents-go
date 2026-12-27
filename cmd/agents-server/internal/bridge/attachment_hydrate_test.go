@@ -122,7 +122,7 @@ func TestRunAttachmentGates(t *testing.T) {
 		if res.ErrCode != protocol.CodeConfigError || !strings.Contains(res.ErrMessage, "not found") {
 			t.Fatalf("outcome = %q %q, want config error naming the missing attachment", res.ErrCode, res.ErrMessage)
 		}
-		// The failed turn keeps its prompt, never the id that failed validation.
+		// Neither the attachment nor unchecked input may enter history.
 		entries, err := mustStore(t, db, sess.ID).Entries(ctx, session.Cursor{})
 		if err != nil {
 			t.Fatal(err)
@@ -139,8 +139,8 @@ func TestRunAttachmentGates(t *testing.T) {
 				prompt = true
 			}
 		}
-		if !prompt {
-			t.Error("the failed run did not persist its prompt")
+		if prompt {
+			t.Error("persisted an unchecked prompt")
 		}
 	})
 

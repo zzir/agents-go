@@ -22,6 +22,7 @@ import (
 // Spec is everything one workspace's sandbox is built from: the sandbox — where
 // it runs and what it runs — and the workspace whose tree it mounts.
 type Spec struct {
+	AgentID   string
 	Sandbox   *store.Sandbox
 	Workspace *store.Workspace
 	// SaveInstanceRef records the handle a service minted for this workspace's
@@ -152,18 +153,18 @@ func (m *Manager) Trust() *TrustStore { return m.trust }
 // commandGate is exec_command's per-call approval gate: required unless the
 // session trusted this command (or all), or the run's own trust did when it
 // carries one. The session id rides in RunContext.Context.
-func (m *Manager) commandGate(ctx context.Context, rc *agents.RunContext, argsJSON string, _ string) (bool, error) {
+func (m *Manager) commandGate(ctx context.Context, rc *agents.RunContext, argsJSON string, scope CommandScope) (bool, error) {
 	if rc == nil {
 		return true, nil
 	}
 	if own := runTrust(ctx); own != nil {
-		return !own.trusted(CommandHash(argsJSON)), nil
+		return !own.trusted(scope, CommandHash(argsJSON)), nil
 	}
 	sid, _ := rc.Context.(string)
 	if sid == "" {
 		return true, nil // no session context → be safe, require approval
 	}
-	return !m.trust.ForSession(sid).trusted(CommandHash(argsJSON)), nil
+	return !m.trust.ForSession(sid).trusted(scope, CommandHash(argsJSON)), nil
 }
 
 // Acquire returns the cached sandbox for spec's workspace, building one if
@@ -549,7 +550,10 @@ func (m *Manager) SandboxTools(spec Spec, commandApproval bool, background Backg
 	_, codeCfg.Sessions = sb.(sandbox.TerminalOpener)
 	codeCfg.RegisterCloser = func(c io.Closer) { pools = append(pools, c) }
 	if commandApproval {
-		codeCfg.NeedsApprovalFunc = m.commandGate
+		scope := spec.CommandScope()
+		codeCfg.NeedsApprovalFunc = func(ctx context.Context, rc *agents.RunContext, args, _ string) (bool, error) {
+			return m.commandGate(ctx, rc, args, scope)
+		}
 	}
 	fileCfg := sandbox.FileToolConfig{MaxOutputBytes: fileToolMaxOutputBytes}
 	tools := []*agents.Tool{sandbox.CodeTool(sb, codeCfg)}

@@ -143,6 +143,59 @@ return focus to the corresponding button in the session header.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
+## Configure System Agents
+
+As an administrator, open **Server settings → System Agents**. Select and
+save a model for each task you want. A named agent and its provider must
+both be global and owned by active administrators. Check that the provider
+can receive the conversation data for this task. System tasks use the
+primary model with their own instructions, without the agent's tools,
+memory or fallbacks.
+
+| Task | Try it |
+|---|---|
+| Session title | Leave **Current agent’s primary model** as the default or choose a shared model. Send a first message to an unnamed chat. |
+| Session summary | Choose a model. In an idle personal chat, select **Context → Session summary → Summarize**. This leaves the conversation history intact. |
+| Guardrail reviewer | Choose a shared model, create a **Model** guardrail and enter a policy. Select its stages and enable it in the agent’s **Guardrails & output** section. [Check failure behavior](../reference/protocol.md#guardrails--apiv1guardrails) before using it in production. |
+| Command reviewer | Choose a shared model. In the agent editor, select **Ask before changes** and **Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
+| Memory curator | Choose a shared model and [review session notes or personal preferences](../howto/workbench-memory.md#review-session-notes). |
+
+[Evaluate titles, summaries and session notes](../howto/generation-evaluation.md)
+with synthetic conversations before choosing a shared model.
+
+Only title generation starts enabled. Select **Off** to disable a task.
+Remove active model guardrails from agents before disabling their reviewer
+if you want those runs to continue.
+
+### Try a native decision model
+
+1. In **Providers**, save an API key for a compatible endpoint. Use the API
+   root without the operation suffix. The System One form suggests model IDs
+   for recognized Bailian and Jev HTTPS hostnames. For other hosts, enter
+   the model ID manually. Verify the ID with the provider.
+2. Edit the saved provider and choose **Test decision** for one billable
+   synthetic request. Open **Agents → New agent**, choose **Decision** as the
+   purpose, then select the provider and enter its model ID. Share both rows
+   globally as an administrator.
+3. In **Server settings → System Agents**, open **Review usage and compare
+   models**. Choose one or two reviewers and run the test. It sends five
+   synthetic examples per reviewer. Compare errors as well as latency and
+   token usage. A dash means a missing measurement. Use **Refresh** under
+   either reviewer to update its live usage without running another test.
+   Live usage excludes tests.
+4. Select the agent for **Guardrail reviewer** or **Command reviewer** and
+   save that setting. [Native reviews](../reference/protocol.md#decision-agents)
+   always leave pending commands for human approval, even in Limited auto.
+
+For a larger comparison, [run the review corpus](../howto/review-evaluation.md)
+from the server module with 194 cases or 254 including command intent tests.
+
+| Service | Backend | Base URL | Example model |
+|---|---|---|---|
+| [OpenAI](https://developers.openai.com/api/docs/guides/decisions) | OpenAI | Leave blank for the official endpoint | `gpt-6-luna` |
+| [TypeSafe Jev](https://api.typesafe.ai/openapi.json) | System One | `https://api.typesafe.ai/v1` | `jev-1.16.0` |
+| [Bailian](https://help.aliyun.com/zh/model-studio/decision-model-api) | System One | `https://WORKSPACE.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (replace `WORKSPACE` and check region) | `decision-model` |
+
 ## Steer a run
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**

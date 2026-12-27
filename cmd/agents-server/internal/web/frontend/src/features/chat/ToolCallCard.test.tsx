@@ -67,6 +67,14 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
+  it('keeps review advice separate from command authority', () => {
+    const m = mount({ ...pending('exec_command', { cmd: 'pwd' }), once_only: true, command_review: 'block' });
+    expect(m.host.textContent).toContain('Reviewer recommends rejecting');
+    expect(m.host.textContent).not.toContain('Trust this command');
+    expect(m.approve).not.toHaveBeenCalled();
+    m.unmount();
+  });
+
   it('binds ordinary command trust, keyboard approval and rejection to the displayed pause', () => {
     const decision = { run_id: 'r', approval_id: 'current' };
     const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: 'current' });
@@ -362,6 +370,16 @@ describe('tool output in a process group', () => {
     ));
     return { host, render, unmount: () => act(() => root.unmount()) };
   }
+
+  it('does not report execution while a command may still be under review', () => {
+    const t = timeline();
+    t.render({ ...running, progress: undefined });
+    expect(t.host.textContent).toContain('Processing command…');
+    expect(t.host.textContent).not.toMatch(/running/i);
+    t.render(running);
+    expect(t.host.textContent).toContain('Running exec_command…');
+    t.unmount();
+  });
 
   it('keeps both disclosures open for a reader through completion and history sync', () => {
     const t = timeline();

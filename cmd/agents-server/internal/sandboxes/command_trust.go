@@ -5,41 +5,54 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"sync"
 )
 
-// CommandTrust records a session's exec_command approval grants: an "approve
-// all" flag, plus the set of exact commands (hash of cmd+workdir) the user
-// approved for the rest of the session. The zero value is ready to use.
-type CommandTrust struct {
-	mu         sync.RWMutex
-	approveAll bool
-	approved   map[string]bool
+// CommandScope pins approvals to the executor that the user reviewed.
+type CommandScope struct {
+	AgentID, WorkspaceID, SandboxID string
+	Generation, Revision            int64
 }
 
-func (t *CommandTrust) trusted(hash string) bool {
+// CommandScope identifies this workspace and its sandbox revision.
+func (s Spec) CommandScope() CommandScope {
+	return CommandScope{s.AgentID, s.Workspace.ID, s.Sandbox.ID, s.Workspace.RuntimeGen, s.Sandbox.Revision}
+}
+
+type commandGrant struct {
+	scope CommandScope
+	hash  string
+}
+
+// CommandTrust holds exact and all-command grants for one session or run.
+type CommandTrust struct {
+	mu       sync.RWMutex
+	approved map[commandGrant]bool
+}
+
+func (t *CommandTrust) trusted(scope CommandScope, hash string) bool {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.approveAll || t.approved[hash]
+	return hash != "" && (t.approved[commandGrant{scope, "*"}] || t.approved[commandGrant{scope, hash}])
 }
 
-// AllowCommand trusts one exact command (a CommandHash) for the session.
-func (t *CommandTrust) AllowCommand(hash string) {
+// AllowCommand grants a specific foreground command.
+func (t *CommandTrust) AllowCommand(scope CommandScope, hash string) {
+	if hash == "" {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.approved == nil {
-		t.approved = make(map[string]bool)
+		t.approved = make(map[commandGrant]bool)
 	}
-	t.approved[hash] = true
+	t.approved[commandGrant{scope, hash}] = true
 }
 
-// AllowAll trusts every command for the session.
-func (t *CommandTrust) AllowAll() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.approveAll = true
-}
+// AllowAll grants fresh foreground commands for one executor.
+func (t *CommandTrust) AllowAll(scope CommandScope) { t.AllowCommand(scope, "*") }
 
 // TrustStore maps a session id to its CommandTrust, in memory: trust resets on restart.
 type TrustStore struct {
@@ -113,14 +126,36 @@ func (s *TrustStore) Forget(id string) {
 	maps.DeleteFunc(s.withheld, func(_ string, w withheldRun) bool { return w.sessionID == id })
 }
 
-// CommandHash canonicalizes an exec_command argsJSON to a stable key: exact,
-// not prefix — only a byte-identical (cmd, workdir) pair matches.
+type commandArgs struct {
+	Cmd            string `json:"cmd"`
+	Workdir        string `json:"workdir"`
+	SessionID      string `json:"session_id"`
+	Background     bool   `json:"background"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
+
+// Reject duplicate, mis-cased or unknown fields before granting any trust.
+func foreground(args string) (commandArgs, bool) {
+	var a commandArgs
+	err := jsonv2.Unmarshal([]byte(args), &a, jsonv2.RejectUnknownMembers(true))
+	return a, err == nil && a.Cmd != "" && a.SessionID == "" && !a.Background
+}
+
+// AutomaticRead admits only a literal directory query with default shell state.
+func AutomaticRead(args string) bool {
+	a, ok := foreground(args)
+	return ok && a.Workdir == "" && a.TimeoutSeconds >= 0 && a.TimeoutSeconds <= 30 &&
+		(a.Cmd == "pwd" || a.Cmd == "pwd -P" || a.Cmd == "pwd -L")
+}
+
+// CommandHash covers an exact foreground command in a fresh shell. Stateful
+// and background calls always need their own decision.
 func CommandHash(argsJSON string) string {
-	var a struct {
-		Cmd     string `json:"cmd"`
-		Workdir string `json:"workdir"`
+	a, ok := foreground(argsJSON)
+	if !ok {
+		return ""
 	}
-	_ = json.Unmarshal([]byte(argsJSON), &a)
-	sum := sha256.Sum256([]byte(a.Cmd + "\x00" + a.Workdir))
+	data, _ := json.Marshal(a)
+	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

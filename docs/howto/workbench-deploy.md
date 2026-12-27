@@ -195,6 +195,9 @@ Tables are created automatically on startup:
 | `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply checksums, Slack file IDs, sharing stages and text fallback reasons |
 | `im_image_bindings`, `im_image_disclosures` | Verified primary model and provider revision, and the DM notices that cover that revision |
 | `im_image_inputs` | Temporary Slack file references and image processing status. The workbench keeps the image bytes in memory. |
+| `session_note_proposals` | One pending session or personal file diff per ordinary session |
+| `session_note_progress` | Last reviewed message per session and destination |
+| `session_summaries` | Latest display summary with owner, generation and branch leaf |
 | `session_orders` | Pending local instructions and the source session and generation |
 | `memories` | Global, personal, agent, session and IM location memory files |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
@@ -217,6 +220,13 @@ Tables are created automatically on startup:
 | `triggers`          | Cron and webhook starts filed on a session (see [Workflows](../reference/protocol.md#workflows--apiv1workflows)) |
 
 ## Upgrades and rollback
+
+Back up a compatible database before the first start. Startup rewrites
+legacy wildcard approvals and double-encoded guardrail lists. Update API
+clients to send arrays of names. Restore the backup for an older binary
+that requires encoded strings. Restart command pauses saved before executor
+pinning. Check [guardrail names](../reference/protocol.md#guardrails--apiv1guardrails)
+for collisions with reserved names.
 
 **Upgrading a database with the previous IM schema requires a fresh
 database.** The relay key now includes the connection owner, and

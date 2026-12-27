@@ -117,6 +117,11 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		owned.GET("/messages", wrap(h.Sessions.Messages))
 		owned.GET("/context", wrap(h.Sessions.Context))
 		owned.POST("/compact", wrap(h.Sessions.Compact))
+		owned.GET("/memory-proposal", wrap(h.Sessions.Notes))
+		owned.POST("/memory-proposal", wrap(h.Sessions.Notes))
+		owned.POST("/memory-proposal/:proposal/decision", wrap(h.Sessions.DecideNotes))
+		owned.GET("/summary", wrap(h.Sessions.Summary))
+		owned.POST("/summary", wrap(h.Sessions.Summary))
 		owned.POST("/fork", wrap(h.Sessions.Fork))
 		owned.POST("/branch", wrap(h.Sessions.Branch))
 		owned.GET("/traces", wrap(h.Traces.ListBySession))
@@ -157,6 +162,8 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// The tool surface is assembled by BuildFullAgent, which lives with
 		// the playground handler's deps — not a CRUD concern.
 		agents.GET("/:id/tools", wrap(h.Playground.AgentTools))
+		agents.POST("/:id/decision-test", admin, wrap(h.Playground.TestDecisions))
+		agents.GET("/:id/decision-usage", admin, wrap(h.Playground.DecisionUsage))
 		agents.PUT("/:id", wrap(h.Agents.Update))
 		agents.DELETE("/:id", wrap(h.Agents.Delete))
 		// Scope flips authorize in the handler: promote is admin-only, demote

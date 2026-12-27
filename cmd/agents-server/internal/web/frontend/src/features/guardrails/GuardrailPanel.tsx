@@ -1,12 +1,11 @@
 import { useState, type ChangeEvent } from 'react';
-import { TextInput, Label, SegmentedControl, Stack, Checkbox, FormControl } from '@primer/react';
+import { Textarea, Select, TextInput, Label, SegmentedControl, Stack, Checkbox, FormControl } from '@primer/react';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { useReadOnly } from '@/lib/access';
 import { searchRows } from '@/lib/listFilter';
 import { FormActions } from '@/components/FormActions';
 import { SettingsForm } from '@/components/SettingsForm';
 import { DetailList } from '@/components/DetailList';
-import { CheckboxRow } from '@/components/CheckboxRow';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
@@ -19,6 +18,8 @@ import { numberDraft, parseOptionalPositive } from '@/lib/numericField';
 // config travels as a JSON object in both directions (the API-wide contract
 // for config blobs) — never as a stringified JSON payload.
 interface GuardrailConfig {
+  policy?: string;
+  input_scope?: string;
   pattern?: string;
   max_length?: number;
 }
@@ -33,7 +34,6 @@ interface Guardrail {
   stages: string[];
   mode: string;
   config?: GuardrailConfig;
-  blocking?: boolean;
 }
 
 interface GuardrailFormData {
@@ -42,7 +42,6 @@ interface GuardrailFormData {
   stages: string[];
   mode: string;
   config?: GuardrailConfig;
-  blocking?: boolean;
 }
 
 interface GuardrailFormProps {
@@ -61,13 +60,15 @@ const STAGE_LABELS: Record<string, string> = {
   tool_input: 'Tool arguments',
   tool_output: 'Tool result',
 };
-const MODES = ['regex', 'max_length'] as const;
-const MODE_LABELS: Record<string, string> = { regex: 'Regex pattern', max_length: 'Max length' };
+const MODES = ['regex', 'max_length', 'model'] as const;
+const MODE_LABELS: Record<string, string> = { regex: 'Regex pattern', max_length: 'Max length', model: 'Model' };
 
 function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: GuardrailFormProps) {
   const [form, setForm] = useState<GuardrailFormData>(initial || {
-    name: '', description: '', stages: ['input'], mode: 'regex', blocking: false,
+    name: '', description: '', stages: ['input'], mode: 'regex',
   });
+  const [policy, setPolicy] = useState(initial?.config?.policy ?? '');
+  const [inputScope, setInputScope] = useState(initial?.config?.input_scope ?? 'new');
   const [pattern, setPattern] = useState<string>(initial?.config?.pattern || '');
   const [maxLength, setMaxLength] = useState(numberDraft(initial?.config?.max_length));
   const set = (k: keyof GuardrailFormData, v: string | boolean | string[]) => setForm(prev => ({ ...prev, [k]: v }));
@@ -77,6 +78,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
   const handleSave = () => {
     let config: GuardrailConfig;
     if (form.mode === 'regex') config = { pattern };
+    else if (form.mode === 'model') config = { policy, input_scope: inputScope };
     else {
       try { config = { max_length: parseOptionalPositive(maxLength, 'Max length') }; }
       catch (e) { toast.error((e as Error).message); return; }
@@ -124,6 +126,17 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           ))}
         </SegmentedControl>,
       )}
+      {form.mode === 'model' && fc('Policy',
+        <Textarea block rows={4} value={policy} onChange={e => setPolicy(e.target.value)} />,
+        'Requires a reviewer in System Agents. Uncertain decisions block the run.',
+      )}
+      {form.mode === 'model' && stages.includes('input') && fc('Review input',
+        <Select value={inputScope} onChange={e => setInputScope(e.target.value)}>
+          <Select.Option value="new">New input only</Select.Option>
+          <Select.Option value="context">Include conversation history</Select.Option>
+        </Select>,
+        'Handoff checks inspect the filtered input offered to the target.',
+      )}
       {form.mode === 'regex' && fc('Pattern',
         <TextInput block
           value={pattern}
@@ -142,16 +155,12 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           onChange={(e: ChangeEvent<HTMLInputElement>) => setMaxLength(e.target.value)}
           placeholder="4096"
         />,
-        'Maximum character count',
-      )}
-      {stages.includes('input') && (
-        <CheckboxRow label="Blocking" checked={!!form.blocking} onChange={v => set('blocking', v)}
-          description="At the input stage, gate the model call instead of racing it; a tripwire then prevents the call." />
+        'Maximum size in UTF-8 bytes',
       )}
     </Stack>
   );
   return (
-    <SettingsForm draft={{ ...form, blocking: !!form.blocking, stages: [...stages].sort(), pattern, maxLength }}>
+    <SettingsForm draft={{ ...form, stages: [...stages].sort(), pattern, maxLength, policy, inputScope }}>
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
@@ -179,7 +188,6 @@ export function GuardrailPanel() {
       Mode: MODE_LABELS[editing.mode] || editing.mode,
       Pattern: editing.mode === 'regex' ? editing.config?.pattern : null,
       'Max length': editing.mode === 'max_length' ? editing.config?.max_length : null,
-      Blocking: editing.stages?.includes('input') ? !!editing.blocking : null,
     }} />
   ) : adding ? <GuardrailForm saving={saving} onSave={save} onCancel={cancel} />
     : editing ? <GuardrailForm saving={saving} initial={editing} onSave={save} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} />

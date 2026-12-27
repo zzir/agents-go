@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import './chat.css';
 import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { ActionMenu, ActionList, Link } from '@primer/react';
@@ -202,7 +203,7 @@ export function ChatView({
   }, [sessionId, saveSessionWorkspace]);
 
   const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
-  const { data: agentConfigs, error: agentsError, reload: reloadAgents } = useApi<AgentConfig[]>(() => api.agents.list() as Promise<AgentConfig[]>, [], 'agents');
+  const { data: agentConfigs, error: agentsError, reload: reloadAgents } = useRunnableAgents<AgentConfig>();
   // Whether the composer can send at all; null agents are a list not yet in
   // hand, never "no agents".
   const gate = composerGate(agentConfigs, agentsError);

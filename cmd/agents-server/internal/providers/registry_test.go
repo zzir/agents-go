@@ -27,6 +27,12 @@ func TestProviderRegistryInvariants(t *testing.T) {
 			t.Errorf("type %q is empty or duplicated", d.Type)
 		}
 		seen[d.Type] = true
+		if d.Type == TypeSystemOne {
+			if d.DecisionAPI != "systemone" || d.build != nil {
+				t.Fatal("System One must be decision-only")
+			}
+			continue
+		}
 		if d.build == nil || d.ListModels == nil {
 			t.Errorf("%s: missing constructor or model listing", d.Type)
 		}
@@ -67,6 +73,9 @@ func TestOpenAILoopbackHTTPRequiresExplicitKeyAndURL(t *testing.T) {
 
 func TestImageProvidersNeverRedirectPosts(t *testing.T) {
 	for _, def := range providerDefs {
+		if def.build == nil {
+			continue
+		}
 		t.Run(def.Type, func(t *testing.T) {
 			var attempts, redirected atomic.Int32
 			other := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

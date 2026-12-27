@@ -311,6 +311,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
     : notRun ? 'not run — ' + (toolCall.not_run === 'superseded' ? 'superseded by a newer message' : 'stopped')
     : status === 'approved' ? 'approved'
     : pendingApproval ? 'pending'
+    : tool_name === 'exec_command' && !streaming ? 'processing…'
     : 'running…';
   const statusVariant = status === 'rejected' ? 'danger'
     : failed ? 'danger'
@@ -386,10 +387,16 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
       {blocked && (
         <p role="alert">{preview?.error || 'No valid preview is available.'} Reject this request and ask the agent to propose the change again.</p>
       )}
+      {pendingApproval && toolCall.command_review && (
+        <p className="color-fg-muted">{toolCall.command_review === 'allow' ? 'Reviewer suggests approval. Check the command before deciding.'
+          : toolCall.command_review === 'block' ? 'Reviewer recommends rejecting this command.'
+          : toolCall.command_review === 'ask' ? 'Reviewer needs your judgment.'
+          : 'Reviewer unavailable. Check the command manually.'}</p>
+      )}
       {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
       {pendingApproval && canDecide && (onApprove || onReject) && (
         <div className="ToolCallCard-approval" key={toolCall.approval_id}>
-          {blocked ? null : tool_name === 'exec_command' && !im ? (
+          {blocked ? null : tool_name === 'exec_command' && !im && !toolCall.once_only ? (
             <>
               <Button size="small" variant="primary" onClick={() => decide(approve)}>
                 Approve once

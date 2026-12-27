@@ -132,6 +132,9 @@ type ExecOptions struct {
 	// PreApprovalToolInputGuardrails runs a tool's input guardrails before its
 	// approval interruption; a rejection answers without asking. Off by default.
 	PreApprovalToolInputGuardrails bool
+	// RunHandoffInputGuardrails gates a target's first model request on
+	// its own input checks after filtering. Requires client-managed history.
+	RunHandoffInputGuardrails bool
 
 	// HandoffInputFilter is the default for a handoff without its own
 	// Handoff.InputFilter (NestHandoffHistory folds prior history).

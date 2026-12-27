@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useEffect, useState } from 'react';
 import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
 import { HubPages } from '@/components/HubPages';
@@ -104,7 +105,7 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
   const rowEditable = (w: Workflow) => canEditRow(isAdmin, me?.id, w);
   const { items: workflows, loading, error, adding, editing, startAdd, startEdit, cancel, save, saving, remove, reload } =
     useCrud<Workflow, WorkflowFormData>(api.workflows, 'workflows');
-  const { data: agents } = useApi<AgentRef[]>(() => api.agents.list() as Promise<AgentRef[]>);
+  const { data: agents } = useRunnableAgents<AgentRef>();
   // A template pre-fills the add form; cleared when the form closes.
   const [template, setTemplate] = useState<WorkflowFormData | null>(null);
   const [running, setRunning] = useState<Workflow | null>(null);

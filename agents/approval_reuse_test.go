@@ -109,12 +109,10 @@ func TestNestedApprovalDoesNotSettleParentCall(t *testing.T) {
 				t.Fatal(err)
 			}
 			r, err = agents.ResumeRunSync(t.Context(), state, agents.RunOptions{})
-			if err != nil || childRan != tc.approve || parentRan != (tc.always && tc.approve) {
+			if err != nil || childRan != tc.approve || parentRan {
 				t.Fatalf("child ran=%v parent ran=%v error=%v", childRan, parentRan, err)
 			}
-			if tc.always {
-				agentstest.AssertFinalOutput(t, r, "done")
-			} else if len(r.Interruptions) != 1 || r.Interruptions[0].Agent != parent {
+			if len(r.Interruptions) != 1 || r.Interruptions[0].Agent != parent {
 				t.Fatalf("expected a fresh parent approval, got %v", r)
 			}
 			if after, err := state.MarshalJSON(); err != nil || string(before) != string(after) {

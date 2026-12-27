@@ -8,6 +8,7 @@ import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
 import { AgentConfigPanel } from '@/features/agents/AgentConfigPanel';
 import { ProviderPanel } from '@/features/providers/ProviderPanel';
+import { DecisionEvaluation } from './DecisionEvaluation';
 import { AgentSetup } from './AgentSetup';
 
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'admin' } }) }));
@@ -65,7 +66,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
     if (opts.body) writes.push(JSON.parse(String(opts.body)));
     if (url === '/api/v1/providers') return Response.json(providers);
-    if (url === '/api/v1/provider-types') return Response.json([{ type: 'chat_completions', unsupported }]);
+    if (url === '/api/v1/provider-types') return Response.json([{ type: 'chat_completions', unsupported }, { type: 'openai', decision_api: 'decisions' }, { type: 'system_one', decision_api: 'systemone' }]);
     if (url === '/api/v1/agents') return Response.json([agent]);
     if (url.endsWith('/models')) modelRequests.push(url);
     if (url === '/api/v1/providers/team/models') return Response.json([
@@ -328,4 +329,53 @@ describe('Provider to agent setup', () => {
     expect(model().value).toBe('deepseek-flash');
     expect(registry.set).toHaveBeenCalledWith(expect.any(String), true);
   });
+});
+
+it('saves a decision agent without generation defaults or model listing', async () => {
+  providers.push({ id: 'jev', type: 'system_one', name: 'Jev', scope: 'global', api_key: '********' });
+  try {
+    await render();
+    await create('Jev');
+    expect(endpoint()).toBe('jev');
+    expect([...provider().options].map(o => o.value)).toEqual(['', 'jev']);
+    expect(host.querySelector('section [name=reasoning_effort]')).toBeNull();
+    type(nameField(), 'Review');
+    type(model(), 'jev-latest');
+    await action('Create agent');
+    expect(modelRequests).toEqual([]);
+    expect(writes[writes.length - 1]).toEqual({ name: 'Review', avatar: '', description: '', behavior: { purpose: 'decision' }, model: 'jev-latest', provider_id: 'jev' });
+  } finally {
+    providers.pop();
+  }
+});
+
+it('only sends synthetic samples after a click and distinguishes missing tokens from zero', async () => {
+  agent = { ...sharedAgent, behavior: { purpose: 'decision' } };
+  const test = vi.spyOn(api.agents, 'decisionTest').mockResolvedValue([
+    { name: 'Read', expected: 'allow', elapsed_ms: 123, result: { choice: 'allow', input_tokens: 20, output_tokens: 0 } },
+    { name: 'Write', expected: 'ask', elapsed_ms: 77, result: { choice: 'unavailable' } },
+  ]);
+  try {
+    await act(async () => root.render(<DecisionEvaluation />));
+    const pick = host.querySelector('select')!;
+    const run = host.querySelector('button')!;
+    expect(run.disabled).toBe(true);
+    await act(async () => {
+      pick.value = sharedAgent.id;
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const refresh = host.querySelector<HTMLButtonElement>('button[aria-label="Refresh usage for Writer · Decision · example"]')!;
+    expect(refresh).not.toBeNull();
+    await act(async () => refresh.click());
+    expect(test).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('5 synthetic requests');
+    await act(async () => run.click());
+    expect(test).toHaveBeenCalledExactlyOnceWith(sharedAgent.id);
+    expect(host.textContent).toContain('1/2 correct · 100 ms avg');
+    expect(host.textContent).toContain('20/0');
+    expect(host.textContent).toContain('—/—');
+    expect(host.textContent).toContain('unavailable (expected ask)');
+  } finally {
+    test.mockRestore();
+  }
 });

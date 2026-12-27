@@ -93,6 +93,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
   let failedCount = 0;
   let runningTool: string | null = null;
   let runningToolCount = 0;
+  let commandWithoutProgress = false;
   for (const p of parts) {
     if (p.type === 'tools') {
       stepCount += p.toolCalls.length;
@@ -100,6 +101,8 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
         if (tc.needs_approval && !tc.status) pendingCount++;
         else if (tc.is_error && tc.status !== 'rejected') failedCount++;
         else if (tc.output === null && (!tc.status || tc.status === 'approved')) {
+          // A command call can still be waiting for its checks and reviewer.
+          if (tc.tool_name === 'exec_command' && !tc.progress && !tc.status) commandWithoutProgress = true;
           runningToolCount++;
           runningTool ??= tc.tool_name;
         }
@@ -119,6 +122,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
   let label = stepCount + (stepCount === 1 ? ' step' : ' steps');
   if (active) {
     if (compacting) label = 'Compacting context…';
+    else if (commandWithoutProgress) label = runningToolCount > 1 ? 'Processing tools…' : 'Processing command…';
     else if (runningToolCount > 1) label = 'Running ' + runningToolCount + ' tools…';
     else if (runningTool) label = 'Running ' + runningTool + '…';
     else label = reasoning ? 'Thinking…' : 'Working…';

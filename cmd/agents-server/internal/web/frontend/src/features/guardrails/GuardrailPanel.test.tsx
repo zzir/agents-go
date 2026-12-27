@@ -29,7 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('tracks the blocking option, stage membership and mode as one draft', async () => {
+it('tracks stage membership and mode as one draft', async () => {
   vi.spyOn(api.guardrails, 'list').mockResolvedValue([custom]);
   const update = vi.spyOn(api.guardrails, 'update');
   const set = vi.fn();
@@ -37,12 +37,7 @@ it('tracks the blocking option, stage membership and mode as one draft', async (
   await act(async () => host.querySelector<HTMLButtonElement>('tbody th button')!.click());
   const dirty = () => set.mock.lastCall![1];
   const checks = () => host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
-  expect(checks()).toHaveLength(5);
-  expect(host.querySelector('[role=switch]')).toBeNull();
-  act(() => checks()[4].click());
-  expect(dirty()).toBe(true);
-  act(() => checks()[4].click());
-  expect(dirty()).toBe(false);
+  expect(checks()).toHaveLength(4);
   act(() => checks()[0].click());
   expect(checks()).toHaveLength(4);
   expect(dirty()).toBe(true);

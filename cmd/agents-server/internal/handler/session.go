@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/server"
@@ -37,9 +38,11 @@ type RunStopper interface {
 	WithSessionTreeFenced(ctx context.Context, sessionID string, fn func() error) error
 }
 
-// SessionCompactor runs one forced compaction pass on a session outside any
-// run (the bridge's Runner). compacted=false with a nil error means nothing to fold.
-type SessionCompactor interface {
+// SessionActions runs explicit operations on an idle session.
+type SessionActions interface {
+	SessionNotes(context.Context, string, string, string) (bridge.NoteReview, error)
+	DecideNotes(context.Context, string, string, string, string, bool) error
+	SessionSummary(context.Context, string, string, bool) (bridge.SummaryView, error)
 	CompactSession(ctx context.Context, sessionID string) (compacted bool, beforeItems, afterItems int, err error)
 }
 
@@ -62,10 +65,10 @@ type SessionDeps struct {
 	// whether that account owns a bound session's workspace (SetOwner's gate).
 	Users      *store.UserStore
 	Workspaces *store.WorkspaceStore
-	// Stopper stops the session tree before a delete's cascade; Compactor is
-	// the manual compaction pass. Both the bridge Runner.
-	Stopper   RunStopper
-	Compactor SessionCompactor
+	// Stopper stops the session tree before a delete's cascade; Actions covers
+	// manual session actions. Both the bridge Runner.
+	Stopper RunStopper
+	Actions SessionActions
 	// Statuses derives the status each listed session carries.
 	Statuses SessionStatuser
 	// Settings resolves the attachment public base URL for message views.
@@ -87,7 +90,7 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 	case d.Sessions == nil, d.Traces == nil, d.Agents == nil,
 		d.Profiles == nil, d.Users == nil, d.Workspaces == nil:
 		panic("handler: SessionDeps has a nil store")
-	case d.Stopper == nil, d.Compactor == nil, d.Statuses == nil, d.Settings == nil, d.IMChanged == nil:
+	case d.Stopper == nil, d.Actions == nil, d.Statuses == nil, d.Settings == nil, d.IMChanged == nil:
 		panic("handler: SessionDeps has a nil stopper, compactor, statuses, settings or IM notification")
 	}
 	return &SessionHandler{SessionDeps: d}
@@ -223,7 +226,7 @@ func (h *SessionHandler) Create(c *gin.Context) error {
 	if req.AgentConfigID != "" {
 		// A foreign private agent reads as absent to a member, 403 to an admin
 		// — decisions §5.29.
-		ac, err := h.Agents.Get(ctx, req.AgentConfigID)
+		ac, err := h.Agents.Runnable(ctx, req.AgentConfigID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
@@ -605,7 +608,7 @@ func (h *SessionHandler) Context(c *gin.Context) error {
 	// The window and the compaction threshold are the agent's; a session with
 	// no agent bound still reports its usage, without a denominator.
 	if sess.AgentConfigID != "" {
-		if ac, err := h.Agents.Get(ctx, sess.AgentConfigID); err == nil {
+		if ac, err := h.Agents.Runnable(ctx, sess.AgentConfigID); err == nil {
 			rep.Model = ac.Model
 			rep.ContextWindow = ac.ContextWindow
 			rep.CompactionEnabled = ac.Compaction.Enabled
@@ -654,7 +657,7 @@ type CompactResponse struct {
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/compact [post]
 func (h *SessionHandler) Compact(c *gin.Context) error {
-	compacted, before, after, err := h.Compactor.CompactSession(c.Request.Context(), c.Param("id"))
+	compacted, before, after, err := h.Actions.CompactSession(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		if errors.Is(err, bridge.ErrCompactionUnavailable) {
 			return badRequest(err.Error())
@@ -743,4 +746,114 @@ func branchName(name, label string) string {
 	}
 	// The suffix must fit inside the cap a rename is held to.
 	return store.ClipRunes(base, maxNameLen-len([]rune(suffix))) + suffix
+}
+
+// Summary reads or refreshes the display summary for a personal session.
+//
+//	@Summary	Session summary
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id	path		string	true	"Session ID"
+//	@Success	200	{object}	bridge.SummaryView
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/summary [get]
+//	@Router		/sessions/{id}/summary [post]
+func (h *SessionHandler) Summary(c *gin.Context) error {
+	c.Header("Cache-Control", "no-store")
+	u, _ := server.CurrentUser(c)
+	view, err := h.Actions.SessionSummary(c.Request.Context(), c.Param("id"), u.ID, c.Request.Method == http.MethodPost)
+	if err != nil {
+		return systemTaskError(err)
+	}
+	c.JSON(http.StatusOK, view)
+	return nil
+}
+
+func systemTaskError(err error) error {
+	switch {
+	case errors.Is(err, memory.ErrConflict):
+		return conflict("The memory file changed. Request a fresh proposal.")
+	case errors.Is(err, store.ErrMemoryScope):
+		return badRequest("Choose session or user memory.")
+	case errors.Is(err, store.ErrMemoryForbidden):
+		return forbidden("Personal memory proposals are disabled for this agent.")
+	case errors.Is(err, bridge.ErrLongNoteMessage):
+		return badRequest(err.Error())
+	case errors.Is(err, memory.ErrTooLarge), errors.Is(err, memory.ErrLimit):
+		return badRequest("The proposal exceeds the memory quota. The personal index must fit in 8 KiB.")
+	case errors.Is(err, bridge.ErrSystemUnavailable):
+		return unavailable(bridge.ErrSystemUnavailable.Error())
+	case errors.Is(err, bridge.ErrSensitiveNotes):
+		return badRequest("Remove credentials from the target file before curating.")
+	case errors.Is(err, memory.ErrInvalid):
+		return badRequest("Session notes must fit in 16 KiB.")
+	case errors.Is(err, bridge.ErrSystemDisabled):
+		return badRequest(err.Error())
+	case errors.Is(err, store.ErrSessionChanged), errors.Is(err, bridge.ErrSessionAwaitingApproval):
+		return conflict(err.Error())
+	default:
+		return err
+	}
+}
+
+// Notes reads or generates a single proposed session memory change.
+//
+//	@Summary	Session memory proposal
+//	@Tags		sessions
+//	@Produce	json
+//	@Param		id		path		string	true	"Session ID"
+//	@Param		scope	query		string	false	"POST destination (default session)"	Enums(session,user)
+//	@Success	200		{object}	bridge.NoteReview
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/memory-proposal [get]
+//	@Router		/sessions/{id}/memory-proposal [post]
+func (h *SessionHandler) Notes(c *gin.Context) error {
+	c.Header("Cache-Control", "no-store")
+	u, _ := server.CurrentUser(c)
+	var scope string
+	if c.Request.Method == http.MethodPost {
+		scope = c.DefaultQuery("scope", store.MemoryScopeSession)
+		if scope == "" {
+			return badRequest("Missing memory scope.")
+		}
+	}
+	v, err := h.Actions.SessionNotes(c.Request.Context(), c.Param("id"), u.ID, scope)
+	if err != nil {
+		return systemTaskError(err)
+	}
+	c.JSON(http.StatusOK, v)
+	return nil
+}
+
+type noteDecision struct {
+	// Scope must match the displayed destination for approval. Omission selects session.
+	Scope   string `json:"scope,omitempty" enums:"session,user"`
+	Approve *bool  `json:"approve" binding:"required"`
+}
+
+// DecideNotes resolves the displayed session proposal.
+//
+//	@Summary	Decide session memory proposal
+//	@Tags		sessions
+//	@Accept		json
+//	@Param		id			path	string			true	"Session ID"
+//	@Param		proposal	path	string			true	"Proposal ID"
+//	@Param		decision	body	noteDecision	true	"Approve or discard the proposal"
+//	@Success	204
+//	@Security	BearerAuth
+//	@Router		/sessions/{id}/memory-proposal/{proposal}/decision [post]
+func (h *SessionHandler) DecideNotes(c *gin.Context) error {
+	var req noteDecision
+	if err := c.ShouldBindJSON(&req); err != nil || req.Approve == nil {
+		return badRequest("set approve to true or false")
+	}
+	u, _ := server.CurrentUser(c)
+	if req.Scope == "" {
+		req.Scope = store.MemoryScopeSession
+	}
+	if err := h.Actions.DecideNotes(c.Request.Context(), c.Param("id"), u.ID, c.Param("proposal"), req.Scope, *req.Approve); err != nil {
+		return systemTaskError(err)
+	}
+	c.Status(http.StatusNoContent)
+	return nil
 }

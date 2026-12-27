@@ -76,7 +76,7 @@ func runIMTaskTest(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	sess, row := setupIMThread(t, r, ac.ID, ordinary.WorkspaceID)
-	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll()
+	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll(testCommandScope(t, r, ac.ID, ordinary.WorkspaceID))
 	a, err := r.Deps.IM.GetAccount(ctx, row.AccountID)
 	if err != nil {
 		t.Fatal(err)

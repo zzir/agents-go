@@ -17,6 +17,8 @@ vi.mock('@primer/react', async () => {
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
     Heading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
     Stack: Box, Flash: Box, Label: Box,
+    Select: Object.assign(({ children, value, onChange }: ComponentProps<'select'>) =>
+      <select value={value} onChange={onChange}>{children}</select>, { Option: 'option' }),
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
     TextInput: ({ type, value, onChange, block }: ComponentProps<'input'> & { block?: boolean }) =>
       <input type={type} value={value} onChange={onChange} data-block={block} />,
@@ -346,4 +348,19 @@ describe('Server settings', () => {
     expect(button('Save').disabled).toBe(false);
     expect(arrow.disabled).toBe(false);
   });
+});
+
+it('offers only global agent bindings for the curator and allows current for titles', async () => {
+  vi.mocked(api.settings.defs).mockResolvedValue([
+    { group: 'system_agents', key: 'system_title_agent', label: 'Title', kind: 'string', default: 'current' },
+    { group: 'system_agents', key: 'system_memory_agent', label: 'Curator', kind: 'string', default: 'off' },
+  ]);
+  vi.spyOn(api.agents, 'list').mockResolvedValue([
+    { id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
+    { id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
+  ]);
+  await mount(false);
+  const [title, curator] = host.querySelectorAll('select');
+  expect(Array.from(title.options, o => o.value)).toEqual(['', 'off', 'current', 'shared']);
+  expect(Array.from(curator.options, o => o.value)).toEqual(['', 'off', 'shared']);
 });

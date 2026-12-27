@@ -131,6 +131,14 @@ writes.
 
 ## Runs and handoffs
 
+### 5.164 Check input at the receiving boundary
+
+[Input checks](../reference/spec.md#26-guardrails) can limit inspection to
+new items. Running every entry check again on every model call would repeat
+work and expose unrelated history. The workbench opts into synchronous
+target checks on handoff. They see the target view and cost an extra decision
+when the target uses a model guardrail. An uncertain result stops the run.
+
 ### 5.1 Handoffs switch agents within a run
 
 A handoff switches the active agent during a run. A predefined graph would
@@ -409,6 +417,51 @@ switch.
 
 ## Tools and approvals
 
+### 5.168 Distinguish requested intent from proposed command effects
+
+[Native review](../reference/protocol.md#decision-agents) puts the request
+before the full command and names each field by its role. Keep a single
+choice question. In paired synthetic evaluations, clearer field names
+reduced incorrect allow recommendations for wrong targets. An explicit
+overwrite criterion also distinguished destructive redirection from ordinary
+writes. Changing the criterion alone introduced other incorrect recommendations.
+
+Input and output guardrails use stage-specific wording with the same policy,
+scope and fail-closed behavior. These changes cost additional input tokens.
+Keep the general reviewer's existing input and approval gates unchanged.
+A model score alone never authorizes a command.
+
+### 5.167 Keep native decisions separate from execution
+
+A [decision agent](../reference/protocol.md#decision-agents) reuses an agent's
+identity, provider, model and sharing rules. An immutable purpose prevents a
+saved chat target from turning into a classifier. OpenAI decisions reuse
+the existing provider. System One has no generation backend. Keeping this in
+the workbench avoids adding a second runner or a classifier to the SDK.
+
+Native command choices remain advisory even at high confidence. A short
+choice cannot establish command effects or authorize an action. This costs
+a human review on eligible reads. Compare fixed examples on demand instead
+of copying live content to a second provider. Per-process totals lose history
+on restart and deliberately exclude prompts and session identifiers.
+
+### 5.165 Review a real command pause
+
+[Command review](../reference/protocol.md#command-review) uses the SDK's
+interruption after tool guardrails. A classifier alone cannot prove the
+effects of shell syntax. Automatic approval therefore covers a small set of
+literal directory queries on isolated local Docker workspaces. This leaves
+more calls for people and avoids a parallel shell parser or approval engine.
+
+### 5.162 Bind approval decisions to their executor
+
+[Standing decisions](../reference/spec.md#27-tools) apply to a single agent
+and tool. Names alone could grant unrelated handoff targets access. The
+[workbench](../reference/protocol.md#approvals--apiv1approvals) also pins workspace
+generation and sandbox revision. Older unscoped grants are dropped and
+unverifiable command pauses require restarting. Guarded answers lose live
+text deltas so rejected text never reaches subscribers before the verdict.
+
 ### 5.46 A tool panic takes the tool-error path
 
 A panic inside a tool follows the same error policy as a returned failure,
@@ -610,6 +663,30 @@ conformance suites, with separate workbench tests for compaction and forks.
 [Architecture](architecture.md#packages) · [Spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract)
 
 ## Memory and instructions
+
+### 5.166 Require review for personal session notes
+
+[The curator](../reference/protocol.md#session-note-review) reuses the
+memory planner, preview and conditional write. A separate pending diff
+survives reload and requires one row per session. The original session-only
+limit was extended in [§5.170](#5170-curate-one-destination-at-a-time).
+There is no background sweep or automatic write.
+
+### 5.170 Curate one destination at a time
+
+The owner explicitly chooses session notes or the personal index. Only
+the latter receives the existing personal index. It excludes assistant
+messages and other transcripts. An existing personal proposal grant is required.
+Restricting replacements to a unique original bullet prevents counting
+errors from changing an unrelated line. Ambiguous lines require manual
+editing. Reviewers still need to judge meaning and relevance.
+
+Keep a message cursor per session and destination. Replaying the latest
+window can lose intervening messages and reintroduce obsolete preferences.
+Independent cursors cost a small table and a manual request per batch.
+A stale file requires a fresh diff instead of an automatic merge.
+
+[Rule 112](workbench-invariants.md#memory-and-context) · [Rule 144](workbench-invariants.md#providers-and-replay) · [Review contract](../reference/protocol.md#session-note-review)
 
 ### 5.62 Memory scopes share one store
 
@@ -1311,6 +1388,33 @@ identities require manual selection.
 [Replay](../reference/protocol.md#playground--apiv1playground) · [Rule 129](workbench-invariants.md#providers-and-replay)
 
 ## Workbench interface
+
+### 5.169 Limit credential exposure in generated session metadata
+
+[System Agents](../reference/protocol.md#system-agents) mask recognizable
+credentials before clipping conversation text. A prompt alone cannot keep
+a credential out of a request or a fallback title. Refuse to send an
+existing notes file with a match. Rewriting a masked copy could silently
+destroy the original value. Accept false positives and keep manual editing
+available. Reviewers still need the actual evidence.
+
+In a 50-title comparison, seven DeepSeek Flash responses spent all 384
+tokens on reasoning. With 1,024 tokens all 50 completed. Disabling reasoning
+also avoided truncation but produced more overlong titles. A long summary also ran
+out of room at 1,024 tokens. Allow 2,048 for summaries and notes and accept
+the higher worst-case cost. Review budgets and approval rules stay unchanged.
+
+### 5.163 Reuse primary models for system tasks
+
+[System Agents](../reference/protocol.md#system-agents) issue bounded
+requests with fixed instructions. Rebuilding a complete agent would expose
+its tools and context and could start another title request. The single
+primary has no fallback. Summaries require an explicit request and one
+extra row per summarized session to avoid changing compaction or replay.
+
+Require a single complete answer. Picking the first text can hide a refusal
+or a conflicting verdict. A provider that splits an answer across messages
+will need a fresh request or human review.
 
 ### 5.92 Inspector headers describe the selected view
 

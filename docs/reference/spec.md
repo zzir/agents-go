@@ -434,6 +434,12 @@ See [context and memory limits](#context-and-memory-limits) for defaults.
 
 ### 2.6 Guardrails
 
+- `NewInput` contains only the submitted batch, including for steering.
+  `Input` keeps the full initial run input or injected batch.
+- With `RunHandoffInputGuardrails`, both fields carry the filtered target
+  input. The target checks it before its first call and any overflow retries
+  of that call. These checks require locally managed history.
+
 - Both run modes use `Guardrail` checks from `RunOptions`, then the active
   agent, then the called tool for tool stages.
 - Results include `Allow` decisions. `Trip` aborts the run with
@@ -487,7 +493,9 @@ An empty result without an error succeeds.
 #### Approval
 
 - A [recorded decision](../explanation/decisions.md#574-exact-decisions-take-priority-over-standing-approvals)
-  settles the call. An exact decision takes precedence over a standing one.
+  settles the call. Exact decisions win over standing decisions. Standing
+  decisions match the agent and tool together. State 1.11 discards old
+  unscoped grants when reading an earlier pause.
 - Otherwise `NeedsApprovalFunc` overrides `NeedsApproval`. `Agent.ApproveTools`
   can require approval by name or `"*"`. One pending call
   [pauses the entire turn](#22-ordering-within-a-turn).
@@ -1208,6 +1216,7 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | `MaxTurns` | 10 | `MaxTurnsUnlimited` (`-1`) disables the limit |
 | [`RetryPolicy`](#model-retries) | 3 total attempts, 500 ms base delay, multiplier 2, 30 s cap | Equal jitter. Both timeouts are off. Set `MaxAttempts: 1` for a single attempt. |
 | `Overflow.MaxRetries` | 0 | [Context overflow](#25g-context-overflow) |
+| Handoff input checks | Off | `RunHandoffInputGuardrails` waits for target checks. |
 | [Input guardrails](#26-guardrails) | Concurrent with the model | `Blocking` waits for the check. Injected input always waits. |
 | [Session writes](#25-session-persistence-boundaries) | After each turn | Final output must pass its guardrails |
 | [Run state registry](#resuming-a-paused-run) | `Agent.Name` | Use stable keys for duplicate names |

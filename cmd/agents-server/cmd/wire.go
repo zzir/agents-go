@@ -154,7 +154,7 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 			Sessions: handler.NewSessionHandler(handler.SessionDeps{
 				Sessions: st.Sessions, Traces: st.Traces, Agents: st.AgentConfigs,
 				Profiles: st.ContextProfiles, Users: st.Users,
-				Workspaces: st.Workspaces, Stopper: svc.Runner, Compactor: svc.Runner, Statuses: svc.Runner,
+				Workspaces: st.Workspaces, Stopper: svc.Runner, Actions: svc.Runner, Statuses: svc.Runner,
 				Settings: st.SettingReader, IMChanged: ws.IMChanged,
 			}),
 			Runs:        handler.NewRunHandler(svc.Runner),
@@ -165,7 +165,7 @@ func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL st
 			IM:          handler.NewIMHandler(st.Stores, svc.IM, info.CredentialsSealed),
 			IMSchedules: handler.NewIMScheduleHandler(st.IM, svc.IM, svc.Scheduler),
 			Memories:    handler.NewMemoryHandler(st.Memories, st.Sessions, st.AgentConfigs),
-			Settings:    handler.NewSettingHandler(st.Settings),
+			Settings:    handler.NewSettingHandler(st.Stores),
 			Skills:      handler.NewSkillHandler(st.Skills),
 			Providers:   handler.NewProviderHandler(st.Providers, svc.ChatGPT),
 			Workflows:   handler.NewWorkflowHandler(st.Workflows, st.AgentConfigs, st.Sessions, svc.Runner),

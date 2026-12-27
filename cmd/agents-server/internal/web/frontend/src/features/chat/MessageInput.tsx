@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, typ
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon } from '@primer/octicons-react';
 import type { Drafts } from '@/lib/drafts';
-import { onComposerInsert } from '@/lib/composer';
+import { consumeDraft, registerComposer } from '@/lib/composer';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { fetchAttachmentConfig, imageAffordance, uploadAttachment, isImageFile, type AttachmentMeta, type AttachmentConfig } from '@/lib/attachments';
@@ -184,7 +184,7 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
 
   // Receive text injected from elsewhere in the app (e.g. terminal output
   // quoted via the panel's quote button): append on its own line and focus.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const insert = (injected: string) => {
       setText(prev => {
         const next = prev ? (prev.endsWith('\n') ? prev : prev + '\n') + injected : injected;
@@ -193,8 +193,12 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
       });
       textareaRef.current?.focus();
     };
-    onComposerInsert({ drafts, sessionId, insert });
-    return () => onComposerInsert(null);
+    const consume = (sent: string, images: Set<string>) => {
+      setText(current => current === sent ? '' : current);
+      if (images.size) setAtts(current => current.filter(a => !a.meta || !images.has(a.meta.id)));
+    };
+    registerComposer({ drafts, sessionId, insert, consume });
+    return () => registerComposer(null);
   }, [drafts, sessionId, saveDraft]);
 
   // Slash commands: offered while the box holds only a command prefix, narrowed
@@ -248,18 +252,11 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
     try {
       const accepted = onLocalSend ? await onLocalSend(trimmed) : await onSend(trimmed, images);
       if (!accepted) return;
-      // A quote, another tab or a remounted composer can change either draft in flight.
-      setText(current => current === text ? '' : current);
-      if (loadDraft(sessionId) === text) clearDraft(sessionId);
-      if (!images) return;
-      const sent = new Set(images.map(a => a.id));
+      const sent = new Set(images?.map(a => a.id));
+      consumeDraft(drafts, sessionId, text, sent);
       for (const a of atts) {
         if (a.meta && sent.has(a.meta.id) && a.localUrl.startsWith('blob:')) URL.revokeObjectURL(a.localUrl);
       }
-      setAtts(current => current.filter(a => !a.meta || !sent.has(a.meta.id)));
-      const saved = loadAttachmentDraft(sessionId);
-      const remaining = saved.filter(a => !sent.has(a.id));
-      if (remaining.length !== saved.length) saveAttachmentDraft(sessionId, remaining);
     } catch {
       toast.error('Could not send the message. Check the conversation before trying again.');
     } finally {

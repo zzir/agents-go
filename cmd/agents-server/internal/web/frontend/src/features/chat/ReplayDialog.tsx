@@ -1,3 +1,4 @@
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { memo, useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { Button, CounterLabel, Dialog, SegmentedControl, Textarea, type SelectPanelItemInput } from '@primer/react';
 import { ChevronDownIcon, ChevronUpIcon, PlayIcon } from '@primer/octicons-react';
@@ -45,7 +46,7 @@ function toolGroup(name: string): string {
 
 // Replay sends one model call without creating a session or executing tools.
 export function ReplayDialog({ data, attachments, onClose }: { data: PayloadRecord; attachments?: AttachmentMeta[]; onClose: () => void }) {
-  const { data: agentList, error: agentsError } = useApi<AgentOption[]>(() => api.agents.list() as Promise<AgentOption[]>, [], 'agents');
+  const { data: agentList, error: agentsError } = useRunnableAgents<AgentOption>();
   const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
   const [selectedId, setSelectedId] = useState<string>();

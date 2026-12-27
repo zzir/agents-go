@@ -46,6 +46,8 @@ func runOptionsFor(built *BuildResult, sess *session.Session, provider agents.Mo
 			HistoryLimit: built.Config.Session.HistoryLimit,
 		},
 		Exec: agents.ExecOptions{
+			PreApprovalToolInputGuardrails: true,
+			RunHandoffInputGuardrails:      true,
 			// Workbench agents have no turn cap unless configured. Passing
 			// zero through to the SDK would select its ten-turn default.
 			MaxTurns:              cmp.Or(built.Config.Behavior.MaxTurns, agents.MaxTurnsUnlimited),

@@ -34,7 +34,7 @@ func (r *Runner) imParent(ctx context.Context, sess *store.Session, runID string
 		(row.Status != "running" && row.Status != "paused" && row.Status != "completed") {
 		return nil, store.ErrIMAccess
 	}
-	ac, err := r.Deps.AgentConfigs.Get(ctx, row.AgentConfigID)
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, row.AgentConfigID)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (r *Runner) taskAgent(ctx context.Context, im *imExecution, id string) (*st
 	if !slices.Contains(im.account.TaskAgents, id) {
 		return nil, store.ErrIMAccess
 	}
-	ac, err := r.Deps.AgentConfigs.Get(ctx, id)
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (r *Runner) resolveIMTask(ctx context.Context, parent *store.Session, id st
 		if !im.account.TaskCommands || parent.WorkspaceID == "" {
 			return tasks.Spec{}, store.ErrIMAccess
 		}
-		cfg, err = r.Deps.AgentConfigs.Get(ctx, im.account.AgentConfigID)
+		cfg, err = r.Deps.AgentConfigs.Runnable(ctx, im.account.AgentConfigID)
 		if err == nil && !cfg.Behavior.BackgroundCommands {
 			return tasks.Spec{}, store.ErrIMAccess
 		}

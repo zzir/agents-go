@@ -108,6 +108,41 @@ describe('MessageInput account changes', () => {
 describe('MessageInput ordinary sends', () => {
   const image = { id: 'one', url: '/one' };
 
+  it('clears accepted text and images from the replacement composer on the first turn', async () => {
+    const drafts = draftsFor('u1');
+    drafts.saveAttachmentDraft('s1', [image]);
+    let accept!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { accept = resolve; });
+    const empty = mount({ drafts, onSend: () => pending });
+    empty.type('first');
+    empty.key('Enter');
+    empty.unmount();
+    const dock = mount({ drafts });
+    expect(dock.textarea().value).toBe('first');
+    expect(dock.host.querySelector('img')).not.toBeNull();
+    await act(async () => accept(true));
+    expect(dock.textarea().value).toBe('');
+    expect(dock.host.querySelector('img')).toBeNull();
+    dock.unmount();
+  });
+
+  it('does not consume identical text in another session after a late acceptance', async () => {
+    const drafts = draftsFor('u1');
+    let accept!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { accept = resolve; });
+    const first = mount({ drafts, onSend: () => pending });
+    first.type('same');
+    first.key('Enter');
+    first.unmount();
+    const next = mount({ drafts, sessionId: 's2' });
+    next.type('same');
+    await act(async () => accept(true));
+    expect(next.textarea().value).toBe('same');
+    expect(drafts.loadDraft('s2')).toBe('same');
+    expect(drafts.loadDraft('s1')).toBe('');
+    next.unmount();
+  });
+
   it('keeps New text and images if another tab switches accounts during session creation', async () => {
     const drafts = draftsFor('a');
     drafts.saveAttachmentDraft('', [image]);

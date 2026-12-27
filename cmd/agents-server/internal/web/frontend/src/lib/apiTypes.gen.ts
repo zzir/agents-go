@@ -252,6 +252,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/{id}/decision-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a system reviewer
+         * @description Admin only. Sends five synthetic samples to the saved model. This may incur charges. No commands run or settings change.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Global agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.DecisionSample"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{id}/decision-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get live review totals since startup
+         * @description Admin only. Totals are per agent ID across model edits and exclude synthetic tests.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Global agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: components["schemas"]["bridge.DecisionUsage"];
+                        };
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/owner": {
         parameters: {
             query?: never;
@@ -1749,7 +1871,7 @@ export interface paths {
         put?: never;
         /**
          * Create guardrail
-         * @description stages: any of input|output|tool_input|tool_output; mode: regex|max_length; config: {pattern} or {max_length}.
+         * @description stages: any of input|output|tool_input|tool_output; mode: regex|max_length|model; config: {pattern}, {max_length} or {policy,input_scope}.
          */
         post: {
             parameters: {
@@ -5052,7 +5174,7 @@ export interface paths {
         put?: never;
         /**
          * Test a provider
-         * @description Lists the provider's models with the stored key — no tokens are spent — and reports how many it has; with a model in the body, whether the listing names it. A ChatGPT-login provider reports whether it is logged in instead. 502 when the key is refused or the endpoint cannot be reached; the detail never repeats the key.
+         * @description Lists models or reports ChatGPT sign-in status. With decision=true and a model ID, the owner or a global provider admin can send one billable synthetic classification.
          */
         post: {
             parameters: {
@@ -6468,6 +6590,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/memory-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session memory proposal */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description POST destination (default session) */
+                    scope?: "session" | "user";
+                };
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.NoteReview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Session memory proposal */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description POST destination (default session) */
+                    scope?: "session" | "user";
+                };
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.NoteReview"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/memory-proposal/{proposal}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide session memory proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                    /** @description Proposal ID */
+                    proposal: string;
+                };
+                cookie?: never;
+            };
+            /** @description Approve or discard the proposal */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.noteDecision"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/memory/{key}": {
         parameters: {
             query?: never;
@@ -6761,6 +6995,68 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session summary */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.SummaryView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Session summary */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.SummaryView"];
                     };
                 };
             };
@@ -9888,6 +10184,21 @@ export interface components {
         };
         /** @enum {string} */
         "agents.Verbosity": "low" | "medium" | "high";
+        "bridge.DecisionSample": {
+            elapsed_ms?: number;
+            expected?: string;
+            name?: string;
+            result?: components["schemas"]["providers.Decision"];
+        };
+        "bridge.DecisionUsage": {
+            elapsed_ms?: number;
+            input_tokens?: number;
+            missing_input?: number;
+            missing_output?: number;
+            output_tokens?: number;
+            requests?: number;
+            unavailable?: number;
+        };
         "bridge.Fired": {
             agent?: string;
             /** @description Attempt counts the task's runs: 1 for the original, one more per retry. */
@@ -9959,6 +10270,14 @@ export interface components {
             /** @description Verbosity constrains response verbosity: "low", "medium" or "high". */
             verbosity?: components["schemas"]["agents.Verbosity"];
         };
+        "bridge.NoteReview": {
+            enabled?: boolean;
+            more?: boolean;
+            no_change?: boolean;
+            personal?: boolean;
+            proposal?: components["schemas"]["store.SessionNoteProposal"];
+            up_to_date?: boolean;
+        };
         "bridge.PendingCall": {
             approval_id?: string;
             created_at?: string;
@@ -9994,6 +10313,10 @@ export interface components {
         };
         /** @enum {string} */
         "bridge.RunStatus": "running" | "interrupted" | "completed" | "error" | "cancelled";
+        "bridge.SummaryView": {
+            enabled?: boolean;
+            summary?: components["schemas"]["store.SessionSummary"];
+        };
         "bridge.TaskInfo": {
             agent?: string;
             /** @description Attempt counts the task's runs: 1 for the original, one more per retry. */
@@ -10032,7 +10355,6 @@ export interface components {
             tool_call_id?: string;
         };
         "guardrails.Def": {
-            blocking?: boolean;
             config?: number[];
             description?: string;
             id?: string;
@@ -10558,6 +10880,14 @@ export interface components {
             /** @description Version pins the current file, required for a rename. */
             version?: string;
         };
+        "handler.noteDecision": {
+            approve: boolean;
+            /**
+             * @description Scope must match the displayed destination for approval. Omission selects session.
+             * @enum {string}
+             */
+            scope?: "session" | "user";
+        };
         "handler.playgroundReq": {
             /** @description AgentConfigID selects whose provider credentials and default model to use. */
             agent_config_id?: string;
@@ -10633,16 +10963,20 @@ export interface components {
              *     update never moves it (POST /:id/scope does).
              */
             scope?: string;
-            /** @description Type selects "openai" (Responses, the default) or "chat_completions". */
+            /** @description Type selects openai (default), chat_completions or system_one. */
             type?: string;
         };
         "handler.providerTestReq": {
-            /** @description Model, when given, is checked against the listing. */
+            /** @description Decision sends one synthetic classification to the supplied model. */
+            decision?: boolean;
+            /** @description Model selects the decision model or checks for a model in the listing. */
             model?: string;
         };
         "handler.providerTestResp": {
+            decision?: components["schemas"]["providers.Decision"];
             /** @description Detail says what was checked; it never carries the key. */
             detail?: string;
+            elapsed_ms?: number;
             /** @description ModelCount is how many models the provider listed. */
             model_count?: number;
             /** @description ModelFound, with a model in the request, says whether the listing names it. */
@@ -10934,6 +11268,15 @@ export interface components {
         "providers.ChatGPTLoginResult": {
             authorize_url?: string;
         };
+        "providers.Decision": {
+            choice?: string;
+            confidence?: number;
+            input_tokens?: number;
+            output_tokens?: number;
+            probabilities?: {
+                [key: string]: number;
+            };
+        };
         "providers.ModelInfo": {
             id?: string;
         };
@@ -10945,6 +11288,7 @@ export interface components {
              *     list look like missing data and let a stale local fallback win.
              */
             auth_modes?: string[];
+            decision_api?: string;
             type?: string;
             unsupported?: string[];
         };
@@ -11048,9 +11392,11 @@ export interface components {
             approval_mode?: string;
             /**
              * @description ApproveTools names tools that pause for approval before each call in
-             *     every mode; ["*"] means every tool.
+             *     every mode. Use always to cover every tool.
              */
             approve_tools?: string[];
+            /** @description CommandReview enables advice or constrained one-call approval for direct personal requests. */
+            command_review?: string;
         };
         "store.AuditEvent": {
             /** @description Action is "METHOD /route/pattern" for REST, or a dotted name (ws.run.create, ws.approval, terminal.open). */
@@ -11084,6 +11430,8 @@ export interface components {
              *     included; the global system prompt is not prepended.
              */
             override_system_prompt?: boolean;
+            /** @description Purpose is empty for a runnable agent or "decision" for a native reviewer. */
+            purpose?: string;
             /**
              * @description ReasoningItemIDPolicy is "" / "preserve" (keep reasoning-item ids across
              *     turns) or "omit".
@@ -11241,16 +11589,11 @@ export interface components {
             provider_type?: string;
         };
         "store.Guardrail": {
-            /**
-             * @description Blocking, at the input stage, runs the guardrail before the first model
-             *     call as a gate; no effect at other stages.
-             */
-            blocking?: boolean;
             config?: number[];
             created_at?: string;
             description?: string;
             id?: string;
-            /** @description regex | max_length */
+            /** @description regex | max_length | model */
             mode?: string;
             name?: string;
             /**
@@ -11265,7 +11608,7 @@ export interface components {
              * @description Guardrails is a JSON array of guardrail names; each carries the stages it
              *     inspects.
              */
-            guardrails?: string;
+            guardrails?: string[];
             output_schema?: string;
         };
         "store.HTTPMcpConfig": {
@@ -11526,6 +11869,18 @@ export interface components {
             paths?: string[];
             version?: string;
         };
+        "store.NotePreview": {
+            after?: string;
+            before?: string;
+            destination?: string;
+            error?: string;
+            more?: boolean;
+            path?: string;
+            paths?: string[];
+            replaces?: boolean;
+            through?: string;
+            version?: string;
+        };
         "store.PromptProfile": {
             /** @description BackgroundChars is the suffix a background run is given; 0 on a chat run. */
             background_chars?: number;
@@ -11567,7 +11922,7 @@ export interface components {
             owner_id?: string;
             /** @description Scope/OwnerID: row visibility and its permanent creator. */
             scope?: string;
-            /** @description Type selects the API format. "openai" (default) uses Responses, "chat_completions" uses Chat Completions. */
+            /** @description Type selects openai (default), chat_completions or the decision-only system_one protocol. */
             type?: string;
             updated_at?: string;
         };
@@ -11653,6 +12008,17 @@ export interface components {
             history_limit?: number;
             /** @description SessionTools enables reading visible history and starting local derived sessions. */
             session_tools?: boolean;
+        };
+        "store.SessionNoteProposal": {
+            expires_at?: string;
+            id?: string;
+            preview?: components["schemas"]["store.NotePreview"];
+            stale?: boolean;
+        };
+        "store.SessionSummary": {
+            stale?: boolean;
+            text?: string;
+            updated_at?: string;
         };
         "store.Skill": {
             /**

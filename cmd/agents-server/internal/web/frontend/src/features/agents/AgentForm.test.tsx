@@ -136,7 +136,7 @@ describe('agent settings groups', () => {
     save();
     expect(draft.save).toHaveBeenCalledWith(expect.objectContaining({
       behavior: expect.objectContaining({ subagents: true, max_turns: 0, max_tool_concurrency: 8, vision: false }),
-      approval: { approval_mode: 'never', approve_tools: [] }, skills: [], tools: [], model_settings: '',
+      approval: { approval_mode: 'never', approve_tools: [], command_review: 'off' }, skills: [], tools: [], model_settings: '',
     }));
   });
 
@@ -232,11 +232,10 @@ describe('agent settings groups', () => {
     expect(historyBox.checked).toBe(history);
   });
 
-  it('selects guardrails without dropping unlisted rules or losing the raw editor', () => {
-    draft.editing = { id: 'a', owner_id: 'me', guardrails: { guardrails: '["legacy_rule"]' } };
+  it('selects guardrails without dropping unlisted rules', () => {
+    draft.editing = { id: 'a', owner_id: 'me', guardrails: { guardrails: ['legacy_rule'] } };
     render();
-    const json = host.querySelector<HTMLInputElement>('[data-field=guardrails] input')!;
-    const section = json.closest<HTMLDetailsElement>('.agent-option-section')!;
+    const section = [...host.querySelectorAll<HTMLDetailsElement>('.agent-option-section')].find(el => el.textContent?.includes('Guardrails & output'))!;
     act(() => {
       section.open = true;
       section.dispatchEvent(new Event('toggle'));
@@ -245,11 +244,11 @@ describe('agent settings groups', () => {
     expect(rules).toHaveLength(2);
     expect(rules[1].checked).toBe(true);
     act(() => rules[0].click());
-    expect(json.value).toBe('["legacy_rule","content_filter"]');
-    type(json, '["content_filter"]');
+    expect(rules[1].checked).toBe(true);
+    act(() => rules[1].click());
     expect(section.querySelectorAll('[aria-label=Guardrails] input:checked')).toHaveLength(1);
     save();
-    expect(draft.save.mock.calls[0][0].guardrails.guardrails).toBe('["content_filter"]');
+    expect(draft.save.mock.calls[0][0].guardrails.guardrails).toEqual(['content_filter']);
   });
 
   it('keeps hidden custom values and flags unavailable tools before saving', () => {
@@ -279,7 +278,6 @@ describe('agent settings groups', () => {
     ['[name=history_limit]', '2.5'],
     ['[data-field=extra_body] input', '{'],
     ['[data-field=extra_body] input', '[]'],
-    ['[data-field=guardrails] input', '['],
   ])('reveals and focuses invalid input in a collapsed group (%s)', (selector, value) => {
     render();
     const input = host.querySelector<HTMLInputElement>(selector)!;
@@ -363,7 +361,7 @@ describe('agent settings groups', () => {
     draft.editing = {
       id: 'a', name: 'Shared', owner_id: 'admin', scope: 'global',
       instructions: 'Keep every line.\nIncluding this one.', context_window: 12000,
-      behavior: { subagents: false }, approval: { approve_tools: ['*'] },
+      behavior: { subagents: false }, approval: { approval_mode: 'always' },
     };
     render();
     expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);

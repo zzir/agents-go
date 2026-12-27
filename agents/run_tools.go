@@ -329,7 +329,7 @@ func (r *runner) partitionByApproval(ctx context.Context, agent *Agent, runs []t
 		// A recorded decision wins before anything else, so NeedsApprovalFunc's
 		// side effects or errors never re-fire for a resolved call.
 		if store != nil {
-			if decision, decided := store.decisionFor(run.Call.Name, run.Call.CallID); decided {
+			if decision, decided := store.decisionFor(agent, run.Call.Name, run.Call.CallID); decided {
 				if !decision.approved {
 					msg := decision.message
 					msg = cmp.Or(msg, DefaultRejectionMessage)

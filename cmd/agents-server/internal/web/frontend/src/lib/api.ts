@@ -265,6 +265,9 @@ export const api = {
     // when a run ends.
     context: (id: string | number) => request(`/sessions/${id}/context`),
     // Forces one compaction pass now; {compacted:false} means nothing to fold.
+    notes: (id: string, scope?: 'session' | 'user') => request<S['bridge.NoteReview']>('/sessions/' + id + '/memory-proposal' + (scope ? '?scope=' + scope : ''), { method: scope ? 'POST' : 'GET' }),
+    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') => request('/sessions/' + id + '/memory-proposal/' + proposal + '/decision', { method: 'POST', body: JSON.stringify({ approve, scope }) }),
+    summary: (id: string, generate = false) => request<S['bridge.SummaryView']>('/sessions/' + id + '/summary', { method: generate ? 'POST' : 'GET' }),
     compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
     memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),
     approvals: (id: string | number) => request(`/sessions/${id}/approvals`),
@@ -295,6 +298,8 @@ export const api = {
   },
   agents: {
     ...crud<S['store.AgentConfig']>('/agents'),
+    decisionTest: (id: string) => request<S['bridge.DecisionSample'][]>(`/agents/${id}/decision-test`, { method: 'POST' }),
+    decisionUsage: (id: string) => request<Record<string, S['bridge.DecisionUsage']>>(`/agents/${id}/decision-usage`),
     setScope: setScope('/agents'),
     setOwner: setOwner('/agents'),
     // The agent's CURRENT tool surface as schema-only definitions, each with
@@ -402,6 +407,7 @@ export const api = {
     // The provider's live model list (cached ten minutes server-side).
     models: (id: string) => request<S['providers.ModelInfo'][]>(`/providers/${id}/models`),
     // Lists the models with the stored key; a model name is looked up in the list.
+    testDecision: (id: string, model: string) => request<S['handler.providerTestResp']>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify({ model, decision: true }) }),
     test: (id: string, model?: string) => request<S['handler.providerTestResp']>(`/providers/${id}/test`, { method: 'POST', body: JSON.stringify(model ? { model } : {}) }),
   },
   // Workspaces carry a name, a template and an environment; the target is fixed at

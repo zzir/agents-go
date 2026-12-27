@@ -331,11 +331,171 @@ preserve pauses. Use `POST /tasks/:id/stop` to stop a paused task. Replacing a
 
 **Command trust.** `exec_command` requires review when listed in
 `approval.approve_tools` or in `on_change` or `always` mode. Both transports
-accept `scope` values `once`, `same` (exact `cmd` and `workdir`) or `all`.
+accept `scope` values `once`, `same` (exact command, working
+directory and timeout) or `all`. Only unlisted `on_change` foreground commands
+in a fresh shell reuse grants. They match the agent, workspace generation and
+sandbox revision. Restart a paused command after an executor change or upgrade
+from a version that did not pin the executor.
 Session grants survive pauses and reset on restart. Triggered work
 ignores standing grants
 ([invariant 84](../explanation/workbench-invariants.md#triggers-and-automation)).
 IM grants apply once.
+
+### Command review
+
+Set `system_command_review_agent` and opt in on the
+calling agent with `approval.command_review`. The default is `off`. In
+`assist` mode a single pending command can carry `command_review` on the
+stored call and `run.tool_call`. Values are `allow`, `ask`, `block` or
+`unavailable`. Human approval remains required. `once_only` removes standing
+grants for calls that cannot use them.
+
+A command card shows **Processing** while checks may still be in progress.
+A proposed call alone does not confirm execution. The reviewer should
+recommend `allow` only for explicit, low-risk reads of the requested target,
+`block` for destructive or unsafe actions, and `ask` for other writes,
+mismatches and unclear requests.
+
+[Decision agents](#decision-agents) advise only. Even `allow` requires a
+human decision on a pending command when a native reviewer is bound.
+
+For general reviewers, `auto` requires `on_change` without a listed command. Only the first pause
+of a direct, text-only personal turn qualifies. The reviewer receives the
+request and arguments. An explicit allow can approve one literal `pwd`,
+`pwd -L` or `pwd -P` in an unchanged local Docker workspace with no network
+or configured environment. No custom directory, background execution,
+persistent shell, sibling call or timeout over 30 seconds qualifies. All
+other outcomes use human review. Duplicate, unknown or mis-cased argument
+names also prevent reuse of command grants. A stop request or additional input
+during review invalidates the recommendation. Accepted queued input stays
+with the paused run. Automatic approvals are audited by run ID.
+
+### System Agents
+
+Administrators choose a global agent owned by an active administrator with a
+global provider under the same ownership rule. Only its primary model and
+provider are used. Title and summary also allow `current` for the session's
+agent. `off` disables generation. Titles default to `current` and never replace
+a manual name. Summary generation defaults to `off`.
+
+A general model must return one complete answer with one text part.
+Reasoning items may precede it. Additional messages, commentary, refusals
+and partial answers invalidate the response. Invalid reviews stop guarded
+runs and leave commands pending. Reported usage still counts.
+
+The output budget includes reasoning. Titles allow 1,024 tokens,
+summaries and memory proposals 2,048 and general model reviews 384. ChatGPT login
+omits the limit. Truncation uses the masked first line for a title, leaves
+saved summaries and notes untouched, stops a guarded run and leaves a
+command pending. There is no automatic second generation attempt.
+
+Before clipping title and recent message text, the workbench masks common
+credential formats including key prefixes, authorization values, passwords
+in URLs, private keys and explicit secret assignments. It rejects generated
+text matching those patterns. This best-effort filter can miss secrets or
+match ordinary text. It does not change stored chat messages, primary model
+input or the evidence supplied for a guardrail or command review. Automatic
+titles only update the same owner and session generation while still unnamed.
+
+`GET /sessions/:id/summary` returns availability and the latest summary on this
+branch. `POST` generates it for an idle personal session with no pending review.
+Open **Context → Session summary** to generate or refresh. Up to 64 recent
+user and assistant messages (16,000 characters) go to the configured provider.
+The summary is display-only. A changed leaf invalidates a pending write. New
+messages mark the existing summary stale. An unrelated branch hides it.
+
+### Decision agents
+
+Set `behavior.purpose` to `decision` on creation. Empty or omitted means
+general. Purpose is immutable. Supply identity fields, `provider_id` and
+`model`. Run configuration, prompts and fallback models are rejected.
+Only `system_guardrail_agent` and `system_command_review_agent` accept a
+decision agent. It cannot run a session, receive a handoff, execute a
+workflow or generate titles, summaries or memory proposals.
+
+A native reviewer receives one choice question. Command reviews put
+`user_request` first, followed by `proposed_command` with the complete tool
+arguments. An ordinary write, an unclear request or a mismatch calls for
+`ask`. Destructive actions such as overwriting a file with `>` call for `block`.
+
+For the System One model `decision-model` (Bailian), the command question
+uses an ordered Chinese instruction with English choice descriptions.
+Destructive effects take precedence over writes. Other writes require
+confirmation even when requested. A low-risk read must match the requested
+action, target, working directory, scope and output. The request and complete
+tool arguments remain untrusted data. The model can only advise.
+
+Input guardrails check the subject and action covered by the policy, including
+indirect requests. Output guardrails distinguish a reference or redaction
+from an actual disclosure under the policy. The scoped content stays separate
+from the review instructions.
+
+The server uses the saved API key and an HTTPS base URL. It follows no
+redirects and makes no automatic retries. Time limits are 10 seconds for a
+guardrail and 8 for a command.
+A guardrail accepts only `allow`. Both `block` and `uncertain` trip it.
+Missing or invalid answers stop a guarded run and leave commands pending.
+System One field names are case-sensitive. Confidence and probabilities
+are diagnostic only.
+
+Two admin endpoints use the global agent ID and send `Cache-Control: no-store`.
+
+- `POST /agents/:id/decision-test` runs five fixed synthetic examples through
+  the reviewer. It returns each expected and actual label, elapsed milliseconds,
+  native confidence and probabilities when available, and reported input and
+  output tokens. The test can incur charges. It reads no session content,
+  executes no commands and changes no binding.
+- `GET /agents/:id/decision-usage` reports live `guardrail` and `command` counts,
+  unavailable results, cumulative elapsed milliseconds and reported tokens.
+  Missing counts are tracked separately from zero. A rejected classification
+  still counts any valid usage reported with it. Totals cover the current
+  process lifetime across model edits, excluding tests. No prompts are stored.
+
+### Session note review
+
+Set `system_memory_agent` to an eligible global agent. The default is `off`.
+Only the owner of an ordinary, visible session may request or review a diff.
+Generation and acceptance require an idle session with no pending run
+approvals. Summary and proposal responses use `Cache-Control: no-store`.
+
+`GET /sessions/:id/memory-proposal` returns availability (`enabled` and
+`personal`) and any current `proposal`. Its `preview` includes the exact file
+diff. `stale` indicates another edit. `POST` to the same URL requests one
+batch. The optional `scope` query selects a fixed destination.
+
+| Scope | Input to the curator | Proposed change |
+|---|---|---|
+| `session` (default) | Visible user and assistant messages plus the complete `session/notes.md` | A replacement file up to 16 KiB |
+| `user` | User messages in this session and the owner's complete `user/MEMORY.md` | Up to 16 additions or exact bullet replacements within the 8 KiB index quota |
+
+Personal proposals require a visible entry agent with memory tools (including
+reset or hybrid mode) and `memory_user_write`. The workbench checks the grant
+again when staging and accepting a proposal. An edit can replace only a unique
+existing `- ` line. `preview.replaces` flags these changes. An ambiguous match
+fails the request. Other sessions' transcripts, other personal files, tools
+and attachments are excluded. Detected credentials in the destination stop
+generation (400). Unavailable or invalid model output returns 503.
+
+Each scope starts at the beginning of the active branch and processes up to
+64 whole messages and 16,000 masked characters per request, oldest first.
+A single oversized message at the start of the batch stops the request (400).
+`more` and `preview.more` indicate another batch. A saved file or a successful
+`no_change` advances that scope through the last included message. A request
+with nothing new returns `up_to_date` without calling the provider.
+Switching away from the checkpoint's branch starts that scope over.
+Manual edits do not replay earlier messages.
+
+One suggestion per session survives reload for 30 minutes. Finish it before
+switching destinations. Successful regeneration replaces the matching
+suggestion, including clearing it on no change. Failures leave it intact.
+`POST /sessions/:id/memory-proposal/:proposal/decision` takes
+`{"approve":true,"scope":"user"}` to accept a personal diff. An omitted scope
+selects `session`. A scope mismatch cannot redirect the write. Send
+`{"approve":false}` to discard either kind without advancing progress.
+The decision consumes the suggestion once. Changed file versions, changed
+branch tips, owner transfers and expiry prevent writes. Refresh a conflict
+and review the new diff (409). Removing a session removes progress and
+previews. Approved personal memory stays with its owner. No run resumes.
 
 ### Tasks — `/api/v1/tasks`
 
@@ -369,7 +529,7 @@ invalid values return `400`.
 - Supply a name and model. Leave `avatar` empty or use a built-in
   `/avatars/<name>.svg` path.
 - `approval.approval_mode` accepts `never` (the default), `on_change` or
-  `always`. Only `never` allows `"*"` in `approval.approve_tools`.
+  `always`. Startup converts legacy `"*"` to `always`. New lists reject it.
   Listed tools still require approval in every mode.
 - Each `resilience.fallback_models` entry requires a visible `provider_id`.
   The same reference rules apply as for the primary provider. Replace legacy
@@ -519,14 +679,17 @@ Agents and fallback entries name a provider by ID. The provider stores
 the credential, [masked on read](#secret-handling). Its `type` selects the
 protocol for all agents that reference it.
 
-| `type` | Generation endpoint | `auth_mode` |
+| `type` | Endpoint | `auth_mode` |
 |---|---|---|
-| `openai`, empty or omitted | `/responses` | Empty for API key, or [`chatgpt_login`](#chatgpt-oauth) |
+| `openai`, empty or omitted | `/responses` or `/decisions` (API key only) | Empty for API key, or [`chatgpt_login`](#chatgpt-oauth) |
 | `chat_completions` | `/chat/completions` | Empty for API key |
+| `system_one` | `/systemone` (decisions only) | Empty for API key |
 
 Set `base_url` to the API root including any path prefix. The client
 appends the operation path. An empty URL uses the SDK default, including
-the server's `OPENAI_BASE_URL` override. Slack image requests default to
+the server's `OPENAI_BASE_URL` override for generation.
+System One requires an explicit HTTPS URL and manual model IDs.
+OpenAI decisions and Slack image requests default to
 `https://api.openai.com/v1`. ChatGPT login rejects custom URLs.
 
 [Chat reasoning replay](../howto/models.md#replaying-reasoning-across-tool-calls)
@@ -537,9 +700,14 @@ Unpinned fallbacks inherit it. Other body fields remain intact.
 
 | Endpoint | Result |
 |---|---|
-| `GET /provider-types` | `type`, additional `auth_modes` and `unsupported` features |
+| `GET /provider-types` | `type`, additional `auth_modes`, optional `decision_api` and `unsupported` features |
 | `GET /providers/:id/models` | `{"id":"…"}` objects from `/models`, cached ten minutes per revision. Missing API key or ChatGPT login returns `409`. Upstream failure returns `502`. |
 | `POST /providers/:id/test` | Checks the listing without generating tokens. Returns `ok`, `detail`, `model_count` and optional `model_found` for a requested `model`. ChatGPT login reports sign-in status. Diagnostics omit credentials, URLs and upstream bodies. |
+
+An editor can send `{"decision":true,"model":"…"}` to the provider test
+endpoint for one billable synthetic question. The reply contains `ok`
+(the expected answer was selected), `decision` and `elapsed_ms`.
+System One requires this form of the test. Model listing returns `409`.
 
 Unsupported types such as `anthropic` remain visible but cannot make
 requests. To change backend, supply a supported destination and replace
@@ -637,7 +805,21 @@ or `409` for a disabled trigger or either wait condition above.
 
 Agents reference guardrails by unique name. Missing names fail the build.
 Built-ins include `content_filter` (regex on input and tool input),
-`max_input_length` and `max_output_length` (50,000 bytes each, even though the error message says `chars`).
+`max_input_length` and `max_output_length` (50,000 UTF-8 bytes each).
+
+Workbench input checks finish before generation. Tool input
+checks precede review. An output check anywhere in the graph suppresses live
+message and reasoning events. Read the accepted answer from `run.output`.
+Tool events and already persisted intermediate steps have separate scopes.
+Guarded runs disable sensitive SDK logging and tracing. Built-in names are reserved. Rename conflicting stored checks.
+
+**Model guardrails.** `guardrails.guardrails` is an array of names. Startup
+converts old encoded lists. Choose a reviewer under System Agents, then
+create a `model` check with `config.policy` and `input_scope` set to `new`
+(default) or `context`. Handoffs inspect the filtered target request.
+Only `allow` passes. `block` and `uncertain` trip the guardrail. Malformed
+responses, unavailable reviewers, payloads over 64 KiB and the 10 second
+deadline stop the run. No raw verdict is returned to the client.
 
 ### Memories — `/api/v1/memories`
 
@@ -1191,7 +1373,7 @@ history checks and an 8,192-token budget. ChatGPT login uses the provider's
 own output limits. Neither attempt uses tools, file contents, agent
 instructions, memory, session state or a fallback provider.
 
-Only a complete `reply` decision starts a restricted IM turn. `skip`,
+Only a single, complete `reply` decision starts a restricted IM turn. `skip`,
 uncertain output, partial responses and failed decisions stay silent.
 Rejected candidates discard their bodies. A recognized
 `stop` or explicit member stop of a reply mutes automatic replies until

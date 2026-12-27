@@ -30,28 +30,28 @@ func TestCommandGate(t *testing.T) {
 	rc := &agents.RunContext{Context: "sess1"}
 
 	// nil rc / no session context → require approval (fail safe).
-	if need, _ := m.commandGate(context.Background(), nil, args, ""); !need {
+	if need, _ := m.commandGate(context.Background(), nil, args, CommandScope{}); !need {
 		t.Fatal("nil rc → should require approval")
 	}
-	if need, _ := m.commandGate(context.Background(), &agents.RunContext{}, args, ""); !need {
+	if need, _ := m.commandGate(context.Background(), &agents.RunContext{}, args, CommandScope{}); !need {
 		t.Fatal("no session → should require approval")
 	}
 	// Fresh session, untrusted → require approval.
-	if need, _ := m.commandGate(context.Background(), rc, args, ""); !need {
+	if need, _ := m.commandGate(context.Background(), rc, args, CommandScope{}); !need {
 		t.Fatal("untrusted → should require approval")
 	}
 	// Trust this exact command → no approval; a different command still requires it.
-	m.Trust().ForSession("sess1").AllowCommand(CommandHash(args))
-	if need, _ := m.commandGate(context.Background(), rc, args, ""); need {
+	m.Trust().ForSession("sess1").AllowCommand(CommandScope{}, CommandHash(args))
+	if need, _ := m.commandGate(context.Background(), rc, args, CommandScope{}); need {
 		t.Fatal("trusted command → should NOT require approval")
 	}
-	if need, _ := m.commandGate(context.Background(), rc, `{"cmd":"rm -rf x"}`, ""); !need {
+	if need, _ := m.commandGate(context.Background(), rc, `{"cmd":"rm -rf x"}`, CommandScope{}); !need {
 		t.Fatal("different command in trusted session → should still require approval")
 	}
 	// AllowAll → nothing in that session requires approval.
-	m.Trust().ForSession("sess2").AllowAll()
+	m.Trust().ForSession("sess2").AllowAll(CommandScope{})
 	rc2 := &agents.RunContext{Context: "sess2"}
-	if need, _ := m.commandGate(context.Background(), rc2, `{"cmd":"anything"}`, ""); need {
+	if need, _ := m.commandGate(context.Background(), rc2, `{"cmd":"anything"}`, CommandScope{}); need {
 		t.Fatal("approveAll → should NOT require approval")
 	}
 }
@@ -60,9 +60,9 @@ func TestCommandGate(t *testing.T) {
 // actually gone from the map rather than emptied.
 func TestTrustStoreForget(t *testing.T) {
 	s := NewTrustStore()
-	s.ForSession("sess1").AllowAll()
+	s.ForSession("sess1").AllowAll(CommandScope{})
 	s.Forget("sess1")
-	if s.ForSession("sess1").trusted(CommandHash(`{"cmd":"ls"}`)) {
+	if s.ForSession("sess1").trusted(CommandScope{}, CommandHash(`{"cmd":"ls"}`)) {
 		t.Fatal("a forgotten session's trust survived")
 	}
 	s.Forget("sess1") // ForSession above re-created it; drop it again
@@ -81,30 +81,30 @@ func TestCommandGateReadsTheRunsOwnTrust(t *testing.T) {
 	m := NewManager()
 	ls, rm := `{"cmd":"ls","workdir":""}`, `{"cmd":"rm -rf x","workdir":""}`
 	rc := &agents.RunContext{Context: "sess1"}
-	m.Trust().ForSession("sess1").AllowAll()
+	m.Trust().ForSession("sess1").AllowAll(CommandScope{})
 
 	own := m.Trust().WithholdRun("sess1", "run-a")
 	ctx, cancel := context.WithCancel(WithRunTrust(context.Background(), own))
 	defer cancel()
-	if need, _ := m.commandGate(ctx, rc, ls, ""); !need {
+	if need, _ := m.commandGate(ctx, rc, ls, CommandScope{}); !need {
 		t.Fatal("a run on its own grants used the session's standing trust")
 	}
-	own.AllowCommand(CommandHash(ls))
-	if need, _ := m.commandGate(ctx, rc, ls, ""); need {
+	own.AllowCommand(CommandScope{}, CommandHash(ls))
+	if need, _ := m.commandGate(ctx, rc, ls, CommandScope{}); need {
 		t.Fatal("the command this run's card trusted still asks")
 	}
-	if need, _ := m.commandGate(ctx, rc, rm, ""); !need {
+	if need, _ := m.commandGate(ctx, rc, rm, CommandScope{}); !need {
 		t.Fatal("trusting one command let a different one through")
 	}
-	own.AllowAll()
-	if need, _ := m.commandGate(ctx, rc, rm, ""); need {
+	own.AllowAll(CommandScope{})
+	if need, _ := m.commandGate(ctx, rc, rm, CommandScope{}); need {
 		t.Fatal("the run's own \"all\" still asks")
 	}
-	if need, _ := m.commandGate(context.Background(), rc, rm, ""); need {
+	if need, _ := m.commandGate(context.Background(), rc, rm, CommandScope{}); need {
 		t.Fatal("a run of the same session without its own trust should read the session's")
 	}
 	// The run's grants are its own: another session's ordinary run sees none of them.
-	if need, _ := m.commandGate(context.Background(), &agents.RunContext{Context: "sess2"}, rm, ""); !need {
+	if need, _ := m.commandGate(context.Background(), &agents.RunContext{Context: "sess2"}, rm, CommandScope{}); !need {
 		t.Fatal("a run's own grant leaked to another session")
 	}
 }
@@ -127,5 +127,34 @@ func TestTrustStoreWithheldRuns(t *testing.T) {
 	}
 	if s.RunTrust("run-b") == nil {
 		t.Fatal("forgetting one session dropped another's withheld run")
+	}
+}
+
+func TestCommandGrantScope(t *testing.T) {
+	var trust CommandTrust
+	scope := CommandScope{"a", "w", "s", 1, 2}
+	trust.AllowAll(scope)
+	for _, other := range []CommandScope{{"b", "w", "s", 1, 2}, {"a", "w2", "s", 1, 2}, {"a", "w", "s2", 1, 2}, {"a", "w", "s", 2, 2}, {"a", "w", "s", 1, 3}} {
+		if trust.trusted(other, CommandHash(`{"cmd":"ls"}`)) {
+			t.Fatal("grant crossed scope")
+		}
+	}
+	for _, args := range []string{`{"cmd":"ls","session_id":"shell"}`, `{"cmd":"ls","background":true}`, `{`} {
+		if trust.trusted(scope, CommandHash(args)) {
+			t.Fatal("unreviewable grant")
+		}
+	}
+}
+
+func TestCommandTrustRequiresUnambiguousArguments(t *testing.T) {
+	for _, args := range []string{`{"cmd":"pwd","cmd":"pwd"}`, `{"CMD":"pwd"}`, `{"cmd":"pwd","other":1}`, `{"cmd":"pwd","Background":false}`} {
+		if AutomaticRead(args) || CommandHash(args) != "" {
+			t.Errorf("eligible for trust: %s", args)
+		}
+	}
+	for _, args := range []string{`{"cmd":"pwd"}`, `{"cmd":"pwd -L","timeout_seconds":30}`, `{"cmd":"pwd -P","session_id":"","background":false}`} {
+		if !AutomaticRead(args) || CommandHash(args) == "" {
+			t.Errorf("not recognized: %s", args)
+		}
 	}
 }

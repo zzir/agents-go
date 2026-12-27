@@ -70,6 +70,7 @@ func (c *modelListCache) put(key string, models []providers.ModelInfo) {
 // errModelListNeedsKey is a listing asked of a provider with no API key to
 // ask with — a ChatGPT login's token does not list models.
 var errModelListNeedsKey = errors.New("model listing needs an API key")
+var errManualModel = errors.New("this provider uses a manually entered model ID")
 
 // listModels answers the provider's live model list, from the cache when
 // fresh; the error is the backend's, with the key never in it.
@@ -80,6 +81,9 @@ func (h *ProviderHandler) listModels(ctx context.Context, pv *store.Provider) ([
 	}
 	if pv.AuthMode == providers.AuthModeChatGPTLogin || pv.APIKey == "" {
 		return nil, errModelListNeedsKey
+	}
+	if def.ListModels == nil {
+		return nil, errManualModel
 	}
 	key := pv.ID + "@" + pv.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	if models, ok := h.models.get(key); ok {
@@ -126,7 +130,7 @@ func (h *ProviderHandler) Models(c *gin.Context) error {
 	}
 	models, err := h.listModels(c.Request.Context(), pv)
 	if err != nil {
-		if errors.Is(err, errModelListNeedsKey) {
+		if errors.Is(err, errModelListNeedsKey) || errors.Is(err, errManualModel) {
 			return conflict(err.Error())
 		}
 		return upstream(err.Error())
@@ -137,13 +141,17 @@ func (h *ProviderHandler) Models(c *gin.Context) error {
 
 // providerTestReq is Test's optional body.
 type providerTestReq struct {
-	// Model, when given, is checked against the listing.
+	// Decision sends one synthetic classification to the supplied model.
+	Decision bool `json:"decision,omitempty"`
+	// Model selects the decision model or checks for a model in the listing.
 	Model string `json:"model,omitempty"`
 }
 
 // providerTestResp is what a provider test answers.
 type providerTestResp struct {
-	OK bool `json:"ok"`
+	Decision  *providers.Decision `json:"decision,omitempty"`
+	ElapsedMS int64               `json:"elapsed_ms,omitempty"`
+	OK        bool                `json:"ok"`
 	// Detail says what was checked; it never carries the key.
 	Detail string `json:"detail,omitempty"`
 	// ModelCount is how many models the provider listed.
@@ -155,7 +163,7 @@ type providerTestResp struct {
 // Test checks the provider's key and endpoint by listing its models.
 //
 //	@Summary		Test a provider
-//	@Description	Lists the provider's models with the stored key — no tokens are spent — and reports how many it has; with a model in the body, whether the listing names it. A ChatGPT-login provider reports whether it is logged in instead. 502 when the key is refused or the endpoint cannot be reached; the detail never repeats the key.
+//	@Description	Lists models or reports ChatGPT sign-in status. With decision=true and a model ID, the owner or a global provider admin can send one billable synthetic classification.
 //	@Tags			providers
 //	@Accept			json
 //	@Produce		json
@@ -175,6 +183,24 @@ func (h *ProviderHandler) Test(c *gin.Context) error {
 	if err := bindOptional(c, &req); err != nil {
 		return err
 	}
+	if req.Decision {
+		if err := editableRow(c, pv.Scope, pv.OwnerID); err != nil {
+			return err
+		}
+		if strings.TrimSpace(req.Model) == "" || providers.ValidateDecision(*pv) != nil {
+			return badRequest("select a decision model and an API key provider supporting decisions")
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+		defer cancel()
+		started := time.Now()
+		answer, err := providers.Decide(ctx, *pv, req.Model, "The package arrived on Friday.", "What arrived?", []providers.Choice{{Value: "package", Description: "A package"}, {Value: "letter", Description: "A letter"}})
+		if err != nil {
+			return upstream("decision unavailable")
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, providerTestResp{OK: answer.Choice == "package", Decision: &answer, ElapsedMS: time.Since(started).Milliseconds()})
+		return nil
+	}
 	if pv.AuthMode == providers.AuthModeChatGPTLogin {
 		if pv.ChatGPTToken == "" {
 			c.JSON(http.StatusOK, providerTestResp{OK: false, Detail: "chatgpt_not_logged_in"})
@@ -182,6 +208,9 @@ func (h *ProviderHandler) Test(c *gin.Context) error {
 		}
 		c.JSON(http.StatusOK, providerTestResp{OK: true, Detail: "chatgpt_logged_in"})
 		return nil
+	}
+	if pv.Type == providers.TypeSystemOne {
+		return badRequest("test a decision model with decision=true and a model ID")
 	}
 	models, err := h.listModels(c.Request.Context(), pv)
 	if err != nil {
@@ -209,7 +238,7 @@ func (h *ProviderHandler) Test(c *gin.Context) error {
 // timestamps and the ChatGPT token are the server's.
 type providerReq struct {
 	Name string `json:"name"`
-	// Type selects "openai" (Responses, the default) or "chat_completions".
+	// Type selects openai (default), chat_completions or system_one.
 	Type string `json:"type,omitempty"`
 	// AuthMode defaults to API key. Only "openai" supports "chatgpt_login".
 	AuthMode string `json:"auth_mode,omitempty"`

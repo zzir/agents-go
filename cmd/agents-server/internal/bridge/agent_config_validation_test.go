@@ -28,7 +28,7 @@ func TestBuildFullAgentFailsOnBadCriticalConfig(t *testing.T) {
 		{"inexpressible output_schema", func(a *store.AgentConfig) {
 			a.Guardrails.OutputSchema = `{"type":"object","additionalProperties":{"type":"string"}}`
 		}, "output_schema"},
-		{"unknown guardrail", func(a *store.AgentConfig) { a.Guardrails.Guardrails = `["no_such_guardrail"]` }, "not found"},
+		{"unknown guardrail", func(a *store.AgentConfig) { a.Guardrails.Guardrails = []string{"no_such_guardrail"} }, "not found"},
 		{"wrong-typed model_settings", func(a *store.AgentConfig) { a.ModelSettings = `{"temperature":"hot"}` }, "model_settings"},
 		{"malformed retry_policy", func(a *store.AgentConfig) {
 			a.Resilience.RetryEnabled = true
@@ -51,7 +51,7 @@ func TestBuildFullAgentFailsOnBadCriticalConfig(t *testing.T) {
 	}
 
 	// A built-in guardrail name resolves and builds fine.
-	ok := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "ok", Model: "gpt-test", Guardrails: store.GuardrailGroup{Guardrails: `["content_filter"]`}}
+	ok := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "ok", Model: "gpt-test", Guardrails: store.GuardrailGroup{Guardrails: []string{"content_filter"}}}
 	if err := s.Create(ctx, ok); err != nil {
 		t.Fatalf("create ok: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestBuildFullAgentPromotesGuardrailsToRunLevel(t *testing.T) {
 		Name:  "guarded",
 		Model: "gpt-test",
 		Guardrails: store.GuardrailGroup{
-			Guardrails: `["content_filter", "max_output_length"]`,
+			Guardrails: []string{"content_filter", "max_output_length"},
 		},
 	}
 	if err := s.Create(ctx, ac); err != nil {
@@ -85,6 +85,9 @@ func TestBuildFullAgentPromotesGuardrailsToRunLevel(t *testing.T) {
 	if len(built.Agent.Guardrails) != 0 {
 		t.Errorf("root agent still carries %d guardrail(s); they should be lifted to the run level",
 			len(built.Agent.Guardrails))
+	}
+	if !built.guarded || !built.reviewOutput || built.LogSensitive || built.TraceIncludeSensitive {
+		t.Fatal("guardrail delivery policy")
 	}
 	if len(built.RunGuardrails) != 2 {
 		t.Errorf("RunGuardrails = %d, want 2 (one input + one output)", len(built.RunGuardrails))

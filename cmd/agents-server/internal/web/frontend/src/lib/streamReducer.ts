@@ -219,6 +219,8 @@ export function appendToolCall(msgs: Msgs, tc: ToolCall, flushed: string): Msgs 
   const patched = patchToolCall(msgs, tc.tool_call_id, {
     tool_name: tc.tool_name, arguments: tc.arguments, needs_approval: tc.needs_approval,
     ...(tc.approval_id && { approval_id: tc.approval_id, approvalRunId: tc.approvalRunId }),
+    ...(tc.command_review && { command_review: tc.command_review }),
+    ...(tc.once_only && { once_only: true }),
     ...(tc.memory_preview && { memory_preview: tc.memory_preview }),
   }, tc.approvalRunId);
   if (patched) return patched;

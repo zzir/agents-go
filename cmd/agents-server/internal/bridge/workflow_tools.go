@@ -119,7 +119,7 @@ func (r *Runner) saveWorkflowDescription(ctx context.Context, ownerID string) st
 		"that spawn_task(workflow=<name>) runs in the background. Saving under a name that exists replaces that definition " +
 		"(executions in flight keep their snapshot). Steps, agents and edges are named, not numbered. " +
 		"Every save is shown to the person for approval before it is written; a definition that would not save is refused to you at once instead.")
-	list, err := visibleRows(ctx, r.Deps.AgentConfigs.CrudStore, ownerID)
+	list, err := r.runnableAgents(ctx, ownerID)
 	if err != nil {
 		logging.Ctx(ctx).Warn("save_workflow: listing agents for the description", "error", err)
 	}
@@ -249,7 +249,7 @@ func stepCount(n int) string {
 // globalAgentByName finds the GLOBAL agent config going by name in the
 // caller's view; nil (no error) when none does.
 func (r *Runner) globalAgentByName(ctx context.Context, ownerID, name string) (*store.AgentConfig, error) {
-	cfgs, err := visibleRows(ctx, r.Deps.AgentConfigs.CrudStore, ownerID)
+	cfgs, err := r.runnableAgents(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +410,7 @@ func (r *Runner) specOfWorkflow(ctx context.Context, wf *store.Workflow) workflo
 		agent, ok := agentNames[s.AgentConfigID]
 		if !ok {
 			agent = s.AgentConfigID
-			if ac, err := r.Deps.AgentConfigs.Get(ctx, s.AgentConfigID); err == nil {
+			if ac, err := r.Deps.AgentConfigs.Runnable(ctx, s.AgentConfigID); err == nil {
 				agent = ac.Name
 			}
 			agentNames[s.AgentConfigID] = agent

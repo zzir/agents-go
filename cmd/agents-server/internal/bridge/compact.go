@@ -35,7 +35,7 @@ func (r *Runner) CompactSession(ctx context.Context, sessionID string) (compacte
 	if sess.AgentConfigID == "" {
 		return false, 0, 0, fmt.Errorf("%w: the session has no agent bound", ErrCompactionUnavailable)
 	}
-	ac, err := r.Deps.AgentConfigs.Get(ctx, sess.AgentConfigID)
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, sess.AgentConfigID)
 	if err != nil {
 		return false, 0, 0, fmt.Errorf("%w: loading agent config: %w", ErrCompactionUnavailable, err)
 	}

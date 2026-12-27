@@ -308,3 +308,37 @@ func TestAgentConfigFallbackEntriesNameProviders(t *testing.T) {
 		t.Fatalf("a legacy entry reads back with its endpoint: %s", body)
 	}
 }
+
+func TestDecisionAgentConfig(t *testing.T) {
+	e, _, db := newAgentEngineDB(t)
+	p := &store.Provider{OwnerID: store.LocalUserID, Name: "review", Type: "system_one", BaseURL: "https://example.org/v1", APIKey: "sample"}
+	if err := store.NewProviderStore(db).Create(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	fields := `"name":"decision","provider_id":"` + p.ID + `","model":"m"`
+	payload := fields + `,"behavior":{"purpose":"decision"}`
+	for _, body := range []string{fields, payload + `,"instructions":"hello"`, payload + `,"approval":{"approval_mode":"never"}`, fields + `,"behavior":{"purpose":"unknown"}`} {
+		if w := doJSON(t, e, http.MethodPost, "/agents", "{"+body+"}"); w.Code != http.StatusBadRequest {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	w := doJSON(t, e, http.MethodPost, "/agents", "{"+payload+"}")
+	var ac store.AgentConfig
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &ac) != nil || !ac.IsDecision() {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if _, err := store.NewAgentConfigStore(db).Runnable(t.Context(), ac.ID); err == nil {
+		t.Fatal("runnable reviewer")
+	}
+	if agents, _, err := store.NewMemoryStore(db).MemoryAgents(t.Context(), store.LocalUserID, true); err != nil || len(agents) != 0 {
+		t.Fatalf("memory targets %+v: %v", agents, err)
+	}
+	for _, body := range []string{`{"name":"g","model":"m","handoffs":["` + ac.ID + `"]}`, `{"name":"g","model":"m","resilience":{"fallback_models":[{"provider_id":"` + p.ID + `","model":"m"}]}}`} {
+		if w := doJSON(t, e, http.MethodPost, "/agents", body); w.Code != http.StatusBadRequest {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	if w := doJSON(t, e, http.MethodPut, "/agents/"+ac.ID, `{"name":"general","model":"m"}`); w.Code != http.StatusBadRequest {
+		t.Fatal("changed purpose")
+	}
+}

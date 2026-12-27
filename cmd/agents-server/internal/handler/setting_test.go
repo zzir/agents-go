@@ -24,8 +24,9 @@ func newSettingEngine(t *testing.T) (*gin.Engine, *store.SettingStore) {
 func newSettingEngineAs(t *testing.T, user protocol.UserInfo) (*gin.Engine, *store.SettingStore) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	st := store.NewSettingStore(testdb.New(t))
-	h := NewSettingHandler(st)
+	stores := store.NewStores(testdb.New(t))
+	st := stores.Settings
+	h := NewSettingHandler(stores)
 	e := gin.New()
 	e.Use(func(c *gin.Context) { server.SetCurrentUser(c, user); c.Next() })
 	e.GET("/settings", wrap(h.List))
@@ -174,5 +175,22 @@ func TestStorageSettingsAreReadByAdminsOnly(t *testing.T) {
 	}
 	if w := doJSON(t, ae, http.MethodGet, "/settings", ""); !strings.Contains(w.Body.String(), "s3_bucket") {
 		t.Fatalf("admin listing = %s, want the storage keys in", w.Body)
+	}
+}
+
+func TestSystemAgentSettings(t *testing.T) {
+	e, _ := newSettingEngine(t)
+	for _, tc := range []struct {
+		key, value string
+		status     int
+	}{
+		{settings.KeyTitleAgent, "current", 200}, {settings.KeySummaryAgent, "current", 200},
+		{settings.KeyMemoryAgent, "current", 400}, {settings.KeyGuardrailAgent, "current", 400},
+		{settings.KeyCommandAgent, store.NewID(), 400}, {settings.KeyMemoryAgent, "off", 200},
+	} {
+		w := doJSON(t, e, http.MethodPut, "/settings/"+tc.key, `{"value":"`+tc.value+`"}`)
+		if w.Code != tc.status {
+			t.Fatalf("%s status %d, want %d", tc.key, w.Code, tc.status)
+		}
 	}
 }

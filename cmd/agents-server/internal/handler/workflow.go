@@ -104,7 +104,7 @@ func (h *WorkflowHandler) bind(c *gin.Context, wf *store.Workflow) error {
 func (h *WorkflowHandler) validateStepAgents(c *gin.Context, wf *store.Workflow) error {
 	for _, step := range wf.Steps {
 		absent := badRequest("step " + step.ID + ": agent_config_id names no agent")
-		ac, err := h.agents.Get(c.Request.Context(), step.AgentConfigID)
+		ac, err := h.agents.Runnable(c.Request.Context(), step.AgentConfigID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return absent

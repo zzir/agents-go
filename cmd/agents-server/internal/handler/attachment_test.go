@@ -327,8 +327,8 @@ func TestStorageFormLifecycle(t *testing.T) {
 func TestStorageKeysRefusePerKeyWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.New(t)
-	settingStore := store.NewSettingStore(db)
-	h := NewSettingHandler(settingStore)
+	stores := store.NewStores(db)
+	h := NewSettingHandler(stores)
 	e := newTestEngine()
 	e.PUT("/settings/:key", wrap(h.Set))
 	e.DELETE("/settings/:key", wrap(h.Delete))

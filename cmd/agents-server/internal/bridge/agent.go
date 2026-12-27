@@ -26,10 +26,10 @@ import (
 	"github.com/zzir/agents-go/skills"
 )
 
-// AgentDeps is what building and running an agent draws on. Every field is
-// REQUIRED: the composition root injects it and NewRunner refuses a set missing
-// one, so nothing here nil-checks them — invariant 104.
+// AgentDeps holds dependencies for building and running agents. NewRunner
+// requires every exported field (invariant 104).
 type AgentDeps struct {
+	reviews decisionMeter
 	// Stores is every table's store, on the Runner's database.
 	*store.Stores
 	SettingReader     *settings.Reader
@@ -75,8 +75,11 @@ type BuildResult struct {
 
 	// AgentIDs identifies the exact built agents for approvals and live events.
 	// Names can repeat across scopes. Set only on the entry build.
-	AgentIDs   map[*agents.Agent]string
-	mcpByAgent map[string][]attachedMCP
+	AgentIDs        map[*agents.Agent]string
+	commandReview   string
+	commandPolicies map[*agents.Agent]store.ApprovalGroup
+	commandScopes   map[string]sandboxes.CommandScope
+	mcpByAgent      map[string][]attachedMCP
 
 	// Config is the agent config this was built from, as stored; runOptionsFor
 	// converts the knobs the SDK takes in another shape.
@@ -109,7 +112,8 @@ type BuildResult struct {
 
 	// RunGuardrails are the entry agent's guardrails lifted to the RUN level (so
 	// the final output is covered after a handoff); cleared off the root agent.
-	RunGuardrails []agents.Guardrail
+	RunGuardrails         []agents.Guardrail
+	guarded, reviewOutput bool
 
 	// Profile is what this build put in front of the model (instruction layers
 	// and tool surface, in characters), for the Context panel; ENTRY agent only.
@@ -255,6 +259,14 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		result.Agent.Instructions = agents.WrapInstructions(result.Agent.Instructions, "", BackgroundInstructions)
 		result.Profile.BackgroundChars = len(BackgroundInstructions)
 	}
+	for _, node := range bc.cache {
+		for _, g := range node.Agent.Guardrails {
+			result.guarded = true
+			result.reviewOutput = result.reviewOutput || slices.Contains(g.Stages, agents.StageOutput)
+			result.TraceIncludeSensitive = false
+			result.LogSensitive = false
+		}
+	}
 	// The entry agent's guardrails move to the run level (cleared off the
 	// root); handoff targets keep their own.
 	if result.Agent != nil {
@@ -316,10 +328,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	}
 	// Checklist and Plan can replace the entry agent with a clone.
 	result.mcpByAgent = bc.mcpByAgent
+	result.commandScopes = bc.commandScopes
+	result.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
 	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
 	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
 	for id, built := range bc.cache {
 		result.AgentIDs[built.Agent] = id
+		result.commandPolicies[built.Agent] = built.Config.Approval
 		result.ContextWindows[built.Agent] = built.Config.ContextWindow
 	}
 	// The entry agent's MCP tool surface, sized after every attachment so the
@@ -380,11 +395,12 @@ func (b *BuildResult) SentProfile() store.PromptProfile {
 // agentBuildCtx threads a recursive handoff build: stack is the recursion PATH
 // (cycle detection — a diamond's shared node is no back-edge), cache reuses builds.
 type agentBuildCtx struct {
-	im         *imExecution
-	background bool
-	stack      map[string]bool
-	cache      map[string]*BuildResult
-	mcpByAgent map[string][]attachedMCP
+	im            *imExecution
+	background    bool
+	stack         map[string]bool
+	cache         map[string]*BuildResult
+	commandScopes map[string]sandboxes.CommandScope
+	mcpByAgent    map[string][]attachedMCP
 	// workspaceID is the session's bound workspace, applied to every sandbox
 	// toolset of this run — handoff targets included.
 	workspaceID string
@@ -415,7 +431,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	result := &BuildResult{im: bc.im}
 
-	ac, err := deps.AgentConfigs.Get(ctx, configID)
+	ac, err := deps.AgentConfigs.Runnable(ctx, configID)
 	if err != nil {
 		return nil, fmt.Errorf("agent config %q not found — create one in Settings > Agents", configID)
 	}
@@ -460,8 +476,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	result.ErrorHandlers = spec.ErrorHandlers.BuildErrorHandlers()
 
 	// A guardrail that cannot be resolved fails the build — invariant 13.
-	if ac.Guardrails.Guardrails != "" {
-		gs, gerr := deps.GuardrailResolver.Build(ctx, ac.Guardrails.Guardrails)
+	if len(ac.Guardrails.Guardrails) > 0 {
+		gs, gerr := deps.GuardrailResolver.Build(ctx, ac.Guardrails.Guardrails, deps.reviewGuardrail)
 		if gerr != nil {
 			return nil, fmt.Errorf("agent %q: %w", ac.Name, gerr)
 		}
@@ -499,7 +515,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// Sandbox tools — "" means none; a build failure fails the run. Also appends
 	// the sandbox's own prompt (after memories, before the skills index).
-	if err := attachSandboxTools(ctx, deps, bc, agent, approveCommands, ac.Behavior.BackgroundCommands, &result.Profile); err != nil {
+	if err := attachSandboxTools(ctx, deps, bc, configID, agent, approveCommands, ac.Behavior.BackgroundCommands, &result.Profile); err != nil {
 		return nil, err
 	}
 	mark = bucketToolsSince(agent, mark, store.ToolSourceSandbox, &result.Profile)
@@ -646,7 +662,7 @@ func planReadOnlyNames(servers []attachedMCP) []string {
 
 // attachSandboxTools attaches the bound workspace's sandbox tools; no workspace,
 // no sandbox tools (invariant 27). A build failure fails the run.
-func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, agent *agents.Agent, approveCommands, backgroundCommands bool, prof *store.PromptProfile) error {
+func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, configID string, agent *agents.Agent, approveCommands, backgroundCommands bool, prof *store.PromptProfile) error {
 	if bc.workspaceID == "" {
 		return nil
 	}
@@ -661,6 +677,11 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 	if err != nil {
 		return err
 	}
+	spec.AgentID = configID
+	if bc.commandScopes == nil {
+		bc.commandScopes = make(map[string]sandboxes.CommandScope)
+	}
+	bc.commandScopes[configID] = spec.CommandScope()
 	var background sandboxes.BackgroundCommand
 	if backgroundCommands {
 		background = bc.backgroundCommand

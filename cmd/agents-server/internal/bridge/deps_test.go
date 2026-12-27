@@ -60,6 +60,9 @@ func TestNewRunnerRefusesAnIncompleteDependencySet(t *testing.T) {
 	fields := reflect.TypeFor[AgentDeps]()
 	required := 0
 	for i := range fields.NumField() {
+		if !fields.Field(i).IsExported() {
+			continue
+		}
 		name := fields.Field(i).Name
 		deps := testDeps(t, db)
 		injected := reflect.ValueOf(deps).Elem().Field(i)

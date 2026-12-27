@@ -812,7 +812,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       const tc: ToolCall = {
         approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
         tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments,
-        memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
+        command_review: p.command_review, once_only: p.once_only, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
       };
       updateSS(sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);

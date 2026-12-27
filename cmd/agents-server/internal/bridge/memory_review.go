@@ -119,7 +119,7 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 		if sess.IsIM() {
 			return store.ErrMemoryForbidden
 		}
-		a, err := r.Deps.AgentConfigs.Get(ctx, agentID)
+		a, err := r.Deps.AgentConfigs.Runnable(ctx, agentID)
 		if err != nil || !store.Visible(a.Scope, a.OwnerID, sess.OwnerID, false) {
 			return store.ErrMemoryForbidden
 		}

@@ -45,7 +45,7 @@ func (im *imExecution) readsImage() bool {
 // model. Neither a successful text request nor a model listing proves vision.
 // Return only the fields needed to bind the owner's grant, never credentials.
 func (r *Runner) VerifyIMVision(ctx context.Context, ownerID, agentID string) (*store.AgentConfig, *store.Provider, error) {
-	ac, err := r.Deps.AgentConfigs.Get(ctx, agentID)
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, agentID)
 	if err != nil || ownerID == "" || !store.Visible(ac.Scope, ac.OwnerID, ownerID, false) {
 		return nil, nil, store.ErrNotFound
 	}

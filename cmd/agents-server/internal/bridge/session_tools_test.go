@@ -23,8 +23,9 @@ func TestSessionToolsStartVisibleLocalChild(t *testing.T) {
 	})
 	defer srv.Close()
 	r, sess, a := trustFixture(t, srv.URL)
+	a.Approval = store.ApprovalGroup{}
 	a.Session.SessionTools = true
-	if _, err := r.db.NewUpdate().Model(a).Column("session").WherePK().Exec(ctx); err != nil {
+	if _, err := r.db.NewUpdate().Model(a).Column("session", "approval").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 	id, err := r.StartRun(sess.ID, a.ID, sess.WorkspaceID, RunInput{Text: "create a new session"}, nil, nil)
@@ -60,6 +61,7 @@ func TestIMSessionToolsReadBoundary(t *testing.T) {
 	ctx := t.Context()
 	r, _, a := trustFixture(t, "http://localhost.invalid")
 	a.Memory.Tools = true
+	a.Approval = store.ApprovalGroup{}
 	a.Session.SessionTools = true
 	if _, err := r.db.NewUpdate().Model(a).Column("session", "memory").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)

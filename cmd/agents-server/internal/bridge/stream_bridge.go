@@ -48,6 +48,17 @@ func (r *Runner) drainStream(stream agents.RunStream, runID string, send func(st
 			}
 			continue
 		}
+		// Only run.output can publish reviewed answer text.
+		if partial.reviewOutput {
+			switch e := event.(type) {
+			case *agents.RawResponsesStreamEvent:
+				continue
+			case *agents.RunItemStreamEvent:
+				if e.Item.Kind == agents.ItemMessage || e.Item.Kind == agents.ItemReasoning {
+					continue
+				}
+			}
+		}
 		if raw, ok := event.(*agents.RawResponsesStreamEvent); ok && raw.Data != nil {
 			switch raw.Data.Type {
 			case "response.output_text.delta":
@@ -64,6 +75,7 @@ func (r *Runner) drainStream(stream agents.RunStream, runID string, send func(st
 // streamedPartial is what the stream showed since the SDK last persisted —
 // held by the caller so a panic mid-stream can still record it.
 type streamedPartial struct {
+	reviewOutput    bool
 	text, reasoning strings.Builder
 	// injected are the queued inputs the run announced as read since then.
 	injected []string

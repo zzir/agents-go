@@ -82,8 +82,8 @@ func TestRunStreamed_ClassifiesTheSessionLookup(t *testing.T) {
 	// A shutdown, or a stop pressed the instant the run starts, cancels the run
 	// context while this lookup is in flight. That is the run being cancelled,
 	// not the lookup failing: it must end like every other cancel — run.cancelled
-	// (so the task bookkeeping records cancelled, not failed) and the prompt kept
-	// under a cancelled marker, not a red config_error the user never caused.
+	// (so the task bookkeeping records cancelled, not failed) without saving
+	// a prompt before the input policy is known.
 	t.Run("cancelled run", func(t *testing.T) {
 		runner, db := newBareRunner(t)
 		sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "t"}
@@ -103,8 +103,8 @@ func TestRunStreamed_ClassifiesTheSessionLookup(t *testing.T) {
 		if got := countDisplays(t, db, sess.ID, session.EntryKindAnnotation, agents.DisplayCancelled); got != 1 {
 			t.Errorf("cancelled annotations = %d, want 1", got)
 		}
-		if got := countDisplays(t, db, sess.ID, session.EntryKindItem, ""); got != 1 {
-			t.Errorf("user item entries = %d, want 1 (the prompt must survive the cancel)", got)
+		if got := countDisplays(t, db, sess.ID, session.EntryKindItem, ""); got != 0 {
+			t.Errorf("user item entries = %d, want 0 before guardrails", got)
 		}
 	})
 }

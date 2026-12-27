@@ -34,7 +34,7 @@ func (r *Runner) checkWakeParent(ctx context.Context, root *store.IMRun) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := r.Deps.AgentConfigs.Get(ctx, root.AgentConfigID)
+	cfg, err := r.Deps.AgentConfigs.Runnable(ctx, root.AgentConfigID)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -56,7 +57,7 @@ func (h *AgentConfigHandler) validateAgentConfig(c *gin.Context, ac *store.Agent
 		return err
 	}
 	// No provider ships a default model: an empty one is refused at save.
-	if ac.Model == "" {
+	if strings.TrimSpace(ac.Model) == "" {
 		return badRequest("model is required")
 	}
 	// Only the built-in catalog: the CSP blocks an external image URL — invariant 50.
@@ -69,6 +70,21 @@ func (h *AgentConfigHandler) validateAgentConfig(c *gin.Context, ac *store.Agent
 		if err := h.providerRef(c, ac, ac.ProviderID, "provider_id"); err != nil {
 			return err
 		}
+	}
+	if ac.IsDecision() {
+		if ac.ProviderID == "" {
+			return badRequest("a decision agent needs a provider")
+		}
+		hasTools := len(ac.Handoffs)+len(ac.Tools)+len(ac.Skills) != 0
+		hasApproval := ac.Approval.Mode != "" || ac.Approval.CommandReview != "" || len(ac.Approval.ApproveTools) != 0
+		hasRetry := ac.Resilience.RetryEnabled || ac.Resilience.RetryPolicy != "" || len(ac.Resilience.FallbackModels) != 0
+		hasOutput := ac.ErrorHandlers != "" || len(ac.Guardrails.Guardrails) != 0 || ac.Guardrails.OutputSchema != ""
+		if hasTools || hasApproval || hasRetry || hasOutput || ac.Instructions != "" || ac.ModelSettings != "" || ac.ContextWindow != 0 ||
+			ac.Behavior != (store.BehaviorGroup{Purpose: "decision"}) || ac.Session != (store.SessionGroup{}) ||
+			ac.Memory != (store.MemoryGroup{}) || ac.Compaction != (store.CompactionGroup{}) {
+			return badRequest("decision agents accept only identity, provider and model")
+		}
+		return nil
 	}
 	if err := bridge.ValidateAgentToolNames(ctx, h.mcpServers, ac.Tools); err != nil {
 		return badRequest(err.Error())
@@ -109,6 +125,9 @@ func (h *AgentConfigHandler) validateAgentConfig(c *gin.Context, ac *store.Agent
 			if reason, _ := refRefusal(c, "handoff agent", target.Name, target.Scope, target.OwnerID, ac.Scope, ac.OwnerID); reason != "" {
 				return badRequest(reason)
 			}
+			if target.IsDecision() {
+				return badRequest("a decision agent cannot receive handoffs")
+			}
 		}
 	}
 	if err := h.guardrails.ValidateNames(ctx, ac.Guardrails.Guardrails); err != nil {
@@ -133,6 +152,13 @@ func (h *AgentConfigHandler) providerRef(c *gin.Context, ac *store.AgentConfig, 
 		return absent
 	case reason != "":
 		return badRequest(reason)
+	}
+	if ac.IsDecision() {
+		if err := providers.ValidateDecision(*pv); err != nil {
+			return badRequest(err.Error())
+		}
+	} else if pv.Type == providers.TypeSystemOne {
+		return badRequest("System One requires a decision agent")
 	}
 	if err := providers.Validate(pv); err != nil {
 		return badRequest(field + ": " + err.Error())
@@ -202,7 +228,7 @@ func (h *AgentConfigHandler) Create(c *gin.Context) error {
 		return err
 	}
 	// A new agent's approval mode is explicit.
-	if ac.Approval.Mode == "" {
+	if !ac.IsDecision() && ac.Approval.Mode == "" {
 		ac.Approval.Mode = store.ApprovalModeNever
 	}
 	if err := h.validateAgentConfig(c, &ac); err != nil {
@@ -265,6 +291,9 @@ func (h *AgentConfigHandler) Update(c *gin.Context) error {
 	// Scope and owner never move on an update (POST /:id/scope does); the
 	// validation runs with the row's real scope.
 	ac.Scope, ac.OwnerID = cur.Scope, cur.OwnerID
+	if ac.Behavior.Purpose != cur.Behavior.Purpose {
+		return badRequest("agent purpose cannot change")
+	}
 	if err := h.validateAgentConfig(c, &ac); err != nil {
 		return err
 	}

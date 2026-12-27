@@ -14,6 +14,8 @@ import (
 // BehaviorGroup holds the run-behavior knobs. Booleans are stated POSITIVELY
 // (decisions §5.43); a knob whose default is ON uses *bool, nil meaning the default.
 type BehaviorGroup struct {
+	// Purpose is empty for a runnable agent or "decision" for a native reviewer.
+	Purpose            string `json:"purpose,omitempty"`
 	MaxTurns           int    `json:"max_turns,omitempty"`
 	HandoffDescription string `json:"handoff_description,omitempty"`
 	// ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on.
@@ -155,8 +157,8 @@ func (l FallbackModels) InlineKeyAt() int {
 type GuardrailGroup struct {
 	// Guardrails is a JSON array of guardrail names; each carries the stages it
 	// inspects.
-	Guardrails   string `json:"guardrails,omitempty"`
-	OutputSchema string `json:"output_schema,omitempty"`
+	Guardrails   []string `json:"guardrails,omitempty"`
+	OutputSchema string   `json:"output_schema,omitempty"`
 }
 
 // SessionGroup holds session/prompt settings. There is no
@@ -170,12 +172,14 @@ type SessionGroup struct {
 
 // ApprovalGroup holds the HITL approval selection.
 type ApprovalGroup struct {
+	// CommandReview enables advice or constrained one-call approval for direct personal requests.
+	CommandReview string `json:"command_review,omitempty"`
 	// Mode is when the agent's tool calls pause for approval: never (only the
 	// listed tools), on_change (every tool plan mode would deny), always (every
 	// tool). Empty reads as never.
 	Mode string `json:"approval_mode,omitempty"`
 	// ApproveTools names tools that pause for approval before each call in
-	// every mode; ["*"] means every tool.
+	// every mode. Use always to cover every tool.
 	ApproveTools StringList `json:"approve_tools,omitempty"`
 }
 

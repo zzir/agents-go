@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 const (
 	TypeOpenAI          = "openai"
 	TypeChatCompletions = "chat_completions"
+	TypeSystemOne       = "system_one"
 )
 
 // AuthModeChatGPTLogin is the one auth mode beyond a plain API key, and it is
@@ -37,7 +39,8 @@ const AuthModeChatGPTLogin = store.AuthModeChatGPTLogin
 // table. A new backend needs one entry, its SDK adapter and a frontend PROVIDERS row.
 type Def struct {
 	// Type selects the API format for a provider row.
-	Type string
+	Type        string
+	DecisionAPI string
 	// AuthModes lists auth_mode values beyond "" (API key) this backend
 	// accepts. Validation rejects any other combination.
 	AuthModes []string
@@ -61,6 +64,7 @@ type ModelInfo struct {
 var providerDefs = []Def{
 	{
 		Type:         TypeOpenAI,
+		DecisionAPI:  "decisions",
 		AuthModes:    []string{AuthModeChatGPTLogin},
 		build:        openAIWithOptions,
 		RetryIf:      openaiProvider.RetryableError,
@@ -78,6 +82,7 @@ var providerDefs = []Def{
 		Capabilities: openaiProvider.ChatCompletionsCapabilities(),
 		ListModels:   listOpenAIModels,
 	},
+	{Type: TypeSystemOne, DecisionAPI: "systemone"},
 }
 
 func openaiOptions(apiKey, baseURL string) []option.RequestOption {
@@ -118,6 +123,9 @@ func listOpenAIModels(ctx context.Context, apiKey, baseURL string) ([]ModelInfo,
 
 // BuildForProvider keeps reasoning scoped to the saved provider across rebuilds.
 func (d Def) BuildForProvider(id, apiKey, baseURL string, creds *ChatGPTCredentials) agents.ModelProvider {
+	if d.build == nil {
+		return nil
+	}
 	return d.build(id, openaiOptions(apiKey, baseURL), creds)
 }
 
@@ -141,6 +149,9 @@ func (d Def) BuildForImage(id, apiKey, baseURL string, creds *ChatGPTCredentials
 		baseURL = "https://api.openai.com/v1"
 	}
 	opts := append(openaiOptions(apiKey, baseURL), option.WithHTTPClient(client))
+	if d.build == nil {
+		return nil
+	}
 	return d.build(id, opts, creds)
 }
 
@@ -188,6 +199,12 @@ func Validate(pv *store.Provider) error {
 	if err != nil {
 		return fmt.Errorf("type: %w", err)
 	}
+	if def.Type == TypeSystemOne && pv.APIKey == "" {
+		return errors.New("an API key is required for System One")
+	}
+	if def.Type == TypeSystemOne && !validDecisionURL(pv.BaseURL) {
+		return fmt.Errorf("base_url must be an HTTPS API base without credentials, a query or a fragment")
+	}
 	if mode := pv.AuthMode; mode != "" && !slices.Contains(def.AuthModes, mode) {
 		return fmt.Errorf("auth_mode %q is not available on the %s provider — use an API key or switch the type", mode, def.Type)
 	}
@@ -203,7 +220,8 @@ func Validate(pv *store.Provider) error {
 // which backends exist, what auth they offer, and which request features
 // fail on them. Display copy stays in the frontend.
 type TypeInfo struct {
-	Type string `json:"type"`
+	Type        string `json:"type"`
+	DecisionAPI string `json:"decision_api,omitempty"`
 	// AuthModes and Unsupported serialize as [] rather than being omitted:
 	// a client caching these facts must be able to tell "this backend has
 	// none" apart from "not fetched yet" — omitempty would make an emptied
@@ -219,6 +237,7 @@ func Types() []TypeInfo {
 	for i, d := range providerDefs {
 		info := TypeInfo{
 			Type:        d.Type,
+			DecisionAPI: d.DecisionAPI,
 			AuthModes:   append([]string{}, d.AuthModes...),
 			Unsupported: make([]string, 0, len(d.Capabilities.Unsupported)),
 		}
