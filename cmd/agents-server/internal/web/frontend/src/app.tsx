@@ -3,7 +3,7 @@ import React, { useState, useCallback, useEffect, useRef, useMemo, memo } from '
 import { Flash, Button, useConfirm } from '@primer/react';
 import {
   DependabotIcon, McpIcon, ShieldCheckIcon, SparkleIcon, CpuIcon,
-  ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, CommentDiscussionIcon, LogIcon, WorkflowIcon,
+  ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, ChatIcon, LogIcon, WorkflowIcon,
 } from '@primer/octicons-react';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { AppShell } from '@/layout/AppShell';
@@ -62,7 +62,7 @@ const SETTINGS_TABS: DialogTab[] = [
 // Administration: people, then what members own, then the record of it all.
 const ADMIN_TABS: DialogTab[] = [
   { key: 'members',   label: 'Members',    icon: PeopleIcon,            load: () => import('@/features/admin/MembersPanel') },
-  { key: 'sessions',  label: 'Sessions',   icon: CommentDiscussionIcon, load: () => import('@/features/admin/SessionsPanel') },
+  { key: 'sessions',  label: 'Sessions',   icon: ChatIcon,              load: () => import('@/features/admin/SessionsPanel') },
   { key: 'workspaces',  label: 'Workspaces',   icon: FileDirectoryIcon,     load: () => import('@/features/admin/WorkspacesPanel') },
   { key: 'workflows', label: 'Workflows',  icon: WorkflowIcon,          load: () => import('@/features/admin/AdminWorkflowsPanel') },
   { key: 'audit',     label: 'Audit logs', icon: LogIcon,               load: () => import('@/features/admin/AuditPanel') },
