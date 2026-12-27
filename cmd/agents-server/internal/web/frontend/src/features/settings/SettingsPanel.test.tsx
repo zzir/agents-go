@@ -17,8 +17,8 @@ vi.mock('@primer/react', async () => {
     FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
     Heading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
     Stack: Box, Flash: Box, Label: Box,
-    Select: Object.assign(({ children, value, onChange }: ComponentProps<'select'>) =>
-      <select value={value} onChange={onChange}>{children}</select>, { Option: 'option' }),
+    Select: Object.assign(({ name, children, value, onChange }: ComponentProps<'select'>) =>
+      <select name={name} value={value} onChange={onChange}>{children}</select>, { Option: 'option' }),
     Textarea: ({ value, onChange }: ComponentProps<'textarea'>) => <textarea value={value} onChange={onChange} />,
     TextInput: ({ type, value, onChange, block }: ComponentProps<'input'> & { block?: boolean }) =>
       <input type={type} value={value} onChange={onChange} data-block={block} />,
@@ -350,17 +350,58 @@ describe('Server settings', () => {
   });
 });
 
-it('offers only global agent bindings for the curator and allows current for titles', async () => {
+it('offers global decision agents only for review and allows the current agent for titles', async () => {
   vi.mocked(api.settings.defs).mockResolvedValue([
     { group: 'system_agents', key: 'system_title_agent', label: 'Title', kind: 'string', default: 'current' },
     { group: 'system_agents', key: 'system_memory_agent', label: 'Curator', kind: 'string', default: 'off' },
+    { group: 'system_agents', key: 'system_command_review_agent', label: 'Command reviewer', kind: 'string', default: 'off' },
+    { group: 'system_agents', key: 'system_guardrail_agent', label: 'Guardrail reviewer', kind: 'string', default: 'off' },
   ]);
   vi.spyOn(api.agents, 'list').mockResolvedValue([
     { id: 'shared', name: 'Shared', model: 'model', scope: 'global', provider_id: 'p' },
     { id: 'mine', name: 'Private', model: 'model', scope: 'private', provider_id: 'p' },
+    { id: 'review', name: 'Reviewer', model: 'judge', scope: 'global', provider_id: 'p', behavior: { purpose: 'decision' } },
   ]);
   await mount(false);
-  const [title, curator] = host.querySelectorAll('select');
+  const [title, curator, commands, guardrails] = host.querySelectorAll('select');
   expect(Array.from(title.options, o => o.value)).toEqual(['', 'off', 'current', 'shared']);
   expect(Array.from(curator.options, o => o.value)).toEqual(['', 'off', 'shared']);
+  for (const field of [commands, guardrails]) {
+    expect(Array.from(field.options, o => o.value)).toEqual(['', 'off', 'shared', 'review']);
+    expect(field.options[3].textContent).toContain('Decision');
+  }
+  expect(host.querySelector<HTMLDetailsElement>('details details')!.open).toBe(false);
+});
+
+it('groups system roles, counts effective saved settings and routes empty setup to agents', async () => {
+  vi.mocked(api.settings.defs).mockResolvedValue([
+    { group: 'system_agents', key: 'system_command_review_agent', label: 'Command reviewer', kind: 'string', default: 'off' },
+    { group: 'system_agents', key: 'system_title_agent', label: 'Title', kind: 'string', default: 'current' },
+  ]);
+  vi.spyOn(api.agents, 'list').mockResolvedValue([]);
+  const save = vi.spyOn(api.settings, 'set').mockResolvedValue({});
+  await mount(false);
+  const group = sections()[0];
+  expect(group.open).toBe(false);
+  expect(group.querySelector('summary')!.textContent).toContain('1 of 2 enabled');
+  expect([...group.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Session management', 'Review']);
+  expect(group.textContent).toContain('No global agents');
+  expect(group.textContent).not.toContain('Run reviewer test');
+  const title = group.querySelector<HTMLSelectElement>('[name=system_title_agent]')!;
+  act(() => {
+    title.value = 'off';
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(group.querySelector('summary')!.textContent).toContain('1 of 2 enabled');
+  vi.mocked(api.settings.list).mockResolvedValue([{ key: 'system_title_agent', value: 'off' }]);
+  await click(group.querySelector('[aria-label="Save Title"]')!);
+  expect(save).toHaveBeenCalledWith('system_title_agent', 'off');
+  expect(group.querySelector('summary')!.textContent).toContain('0 of 2 enabled');
+  const original = location.href;
+  try {
+    await click([...group.querySelectorAll('button')].find(b => b.textContent === 'Manage agents')!);
+    expect(location.hash).toContain('settings=agents');
+  } finally {
+    history.replaceState(null, '', original);
+  }
 });

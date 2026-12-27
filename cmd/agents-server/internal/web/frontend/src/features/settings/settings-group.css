@@ -39,6 +39,8 @@
 .settings-group-title {
   font-weight: var(--base-text-weight-semibold);
   font-size: var(--base-text-size-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .settings-group-summary {
@@ -70,6 +72,7 @@
   .settings-group > summary {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-inline: var(--base-size-12);
+    min-height: 44px;
   }
   .settings-group-summary {
     justify-content: flex-start;

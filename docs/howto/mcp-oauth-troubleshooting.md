@@ -7,9 +7,13 @@ Select **Authorize** to open the [SDK's OAuth flow](mcp.md#oauth) or
 
 ## Register the workbench
 
+Open **OAuth settings** to customize registration or scopes. The Slack
+endpoint shows these fields and the default access directly in the form.
 If the provider gave you a **Client ID**, enter it and the **Client secret**
 if required. Register `<base-url>/api/v1/mcp-servers/oauth/callback` as the
 redirect URI. These settings take precedence over automatic registration.
+To switch back to automatic registration, clear both the client ID and
+the client secret before saving.
 
 To use a Client ID Metadata Document (CIMD), leave **Client ID** empty.
 Set [`--base-url`](workbench-deploy.md#deployment) to the public HTTPS
@@ -34,11 +38,12 @@ at the provider. See [connection states](../reference/protocol.md#mcp-servers--a
 
 ## Choose tools for agents
 
-On a connected server, compare **Negotiated protocol** with the requested
-version. **Server capabilities** shows what the server advertised during
+Edit a connected server and open **Connection details**. Compare **Negotiated
+protocol** with the version under **Advanced → Protocol version**.
+**Server capabilities** shows what the server advertised during
 connection. A server that declares tools can still return an empty list.
 
-Edit a connected server and open **Tool permissions**. New servers in
+Open **Tool permissions**. New servers in
 the editor start with all tools off. Existing servers without a selection
 allow every tool. Changing **Enabled** for the first time fixes the list,
 so tools the server adds later stay off. Save to apply it to every agent

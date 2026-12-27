@@ -37,7 +37,7 @@ export const PROVIDERS: ProviderMeta[] = [
   {
     value: '',
     type: 'openai',
-    label: 'OpenAI (Responses API)',
+    label: 'OpenAI',
     badge: 'OpenAI',
   },
   {
@@ -64,17 +64,30 @@ export function providerFacts(infos: ProviderTypeInfo[] | null | undefined, valu
   return infos?.find(i => i.type === (value || 'openai'));
 }
 
-export function decisionModel(p?: { type?: string; base_url?: string }) {
-  if (!p) return '';
-  if (p.type !== 'system_one') return 'gpt-6-luna';
-  if (!p.base_url) return '';
+export function decisionURL(base: string) {
+  if (!/^https:\/\//i.test(base) || /[?#\\\s]/.test(base)) return;
   let url: URL;
   try {
-    url = new URL(p.base_url);
+    url = new URL(base);
+    if (/\/(systemone|decisions)\/*$/.test(decodeURIComponent(url.pathname))) return;
   } catch {
-    return '';
+    return;
   }
-  if (url.protocol !== 'https:' || url.username || url.password) return '';
+  if (url.username || url.password) return;
+  return url;
+}
+
+export function supportsDecisions(p: { type?: string; auth_mode?: string; base_url?: string }, types?: ProviderTypeInfo[] | null) {
+  if (p.auth_mode || !providerFacts(types, p.type)?.decision_api) return false;
+  return p.base_url ? !!decisionURL(p.base_url) : providerMeta(p.type)?.type === 'openai';
+}
+
+export function decisionModel(p?: { type?: string; base_url?: string }) {
+  if (!p) return '';
+  if (providerMeta(p.type)?.type === 'openai') return 'gpt-6-luna';
+  if (p.type !== 'system_one' || !p.base_url) return '';
+  const url = decisionURL(p.base_url);
+  if (!url) return '';
   if (url.hostname.endsWith('.maas.aliyuncs.com')) return 'decision-model';
   return url.hostname === 'api.typesafe.ai' ? 'jev-1.16.0' : '';
 }

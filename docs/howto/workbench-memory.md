@@ -59,6 +59,10 @@ to the configured provider.
   You can edit approved preferences in **Settings → Resources → Memory →
   Personal**. Other conversations can use them without reading this chat.
 
+Expand **Session notes** or **Personal preferences** above the proposed
+changes to see the target file. If loading notes or a summary fails,
+choose **Retry** to read it again.
+
 For example, a deadline for a single report belongs in the session. A
 request to use metric units in all future chats can become a personal
 preference. A correction should replace the old preference and leave

@@ -35,10 +35,11 @@ const render = async (withAgents = true) => act(async () => root.render(
     {withAgents && <section><AgentConfigPanel /></section>}
   </AgentSetup>,
 ));
-const newAgentItem = (name: string) => {
+const agentItem = (name: string, label: string) => {
   const row = host.querySelector(`li [aria-label="Actions for ${name}"]`)!.closest('li')!;
-  return [...row.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === 'New agent');
+  return [...row.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === label);
 };
+const newAgentItem = (name: string) => agentItem(name, 'New agent');
 const create = async (name: string) => act(async () => newAgentItem(name)!.click());
 const action = async (name: string) => act(async () =>
   [...host.querySelectorAll<HTMLButtonElement>('section button')].find(b => b.textContent === name)!.click());
@@ -331,11 +332,37 @@ describe('Provider to agent setup', () => {
   });
 });
 
+it.each([
+  ['system_one', 'https://api.typesafe.ai/v1', 'jev-1.16.0'],
+  ['openai', '', 'gpt-6-luna'],
+])('prefills the %s model for both decision setup paths without model discovery', async (type, base_url, expected) => {
+  const row = { id: 'test', type, name: 'Endpoint', base_url, scope: 'global', api_key: '********' };
+  providers.push(row);
+  try {
+    await render(false);
+    await act(async () => agentItem('Endpoint', 'New decision agent')!.click());
+    await render();
+    expect(endpoint()).toBe(row.id);
+    expect(model().value).toBe(expected);
+    expect(host.querySelector('section [name=reasoning_effort]')).toBeNull();
+    await action('Cancel');
+    await action('New decision agent');
+    expect(endpoint()).toBe('');
+    await chooseProvider(row.id);
+    expect(model().value).toBe(expected);
+    expect(modelRequests).toEqual([]);
+  } finally {
+    providers.pop();
+  }
+});
+
 it('saves a decision agent without generation defaults or model listing', async () => {
-  providers.push({ id: 'jev', type: 'system_one', name: 'Jev', scope: 'global', api_key: '********' });
+  const jev = { id: 'jev', type: 'system_one', name: 'Jev', base_url: 'https://example.com/v1', scope: 'global', api_key: '********' };
+  providers.push(jev);
   try {
     await render();
-    await create('Jev');
+    expect(newAgentItem('Jev')).toBeUndefined();
+    await act(async () => agentItem('Jev', 'New decision agent')!.click());
     expect(endpoint()).toBe('jev');
     expect([...provider().options].map(o => o.value)).toEqual(['', 'jev']);
     expect(host.querySelector('section [name=reasoning_effort]')).toBeNull();

@@ -217,6 +217,22 @@ describe('ContextPanel', () => {
   });
 });
 
+it('distinguishes failed reads from disabled summary and memory features and retries each independently', async () => {
+  summary.mockRejectedValueOnce(new Error('Summary offline')).mockResolvedValueOnce({ enabled: true });
+  notes.mockRejectedValueOnce(new Error('Notes offline')).mockResolvedValueOnce({ enabled: true });
+  const { host, unmount } = await mount();
+  const retry = async () => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Retry')!.click());
+  expect(host.textContent).toContain('Could not load session summary');
+  expect(host.textContent).toContain('Could not load memory suggestions');
+  await retry();
+  expect(host.textContent).toContain('Summarize');
+  expect(host.textContent).toContain('Notes offline');
+  await retry();
+  expect(host.textContent).toContain('Organize session notes');
+  expect(host.textContent).not.toContain('offline');
+  unmount();
+});
+
 it('refreshes a stale display summary only on request', async () => {
   summary.mockResolvedValueOnce({ enabled: true, summary: { text: 'Earlier', stale: true } })
     .mockResolvedValueOnce({}).mockResolvedValueOnce({ enabled: true, summary: { text: 'Updated' } });

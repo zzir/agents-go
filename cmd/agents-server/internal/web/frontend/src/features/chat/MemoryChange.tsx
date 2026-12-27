@@ -27,11 +27,12 @@ export function canReviewMemory(tool: string, preview?: MemoryPreview): boolean 
   return true;
 }
 
-export function MemoryChange({ tool, preview }: { tool: string; preview: MemoryPreview }) {
+export function MemoryChange({ tool, preview, label }: { tool: string; preview: MemoryPreview; label?: string }) {
+  const path = <span><bdi>{preview.path}</bdi>{preview.destination && <> → <bdi>{preview.destination}</bdi></>}</span>;
   return (
     <div className="ToolCallCard-memory">
       <InlineMeta as="div" className="ToolCallCard-memory-head">
-        <span><bdi>{preview.path}</bdi>{preview.destination && <> → <bdi>{preview.destination}</bdi></>}</span>
+        {label ? <details><summary>{label}</summary>{path}</details> : path}
         {!preview.error && preview.version && <span>{preview.version === 'new' ? 'New file' : 'Version ' + preview.version}</span>}
       </InlineMeta>
       {preview.path.startsWith('agent/') && <span>Everyone using this agent can read these files across sessions, including other Slack channels and DMs.</span>}

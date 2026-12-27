@@ -17,6 +17,8 @@ describe('numericField', () => {
     expect(parseWholeNumber(' 42 ', 'Max turns')).toBe(42);
     expect(() => parseWholeNumber('abc', 'Max turns')).toThrow('Max turns is not a whole number');
     expect(() => parseWholeNumber('1.5', 'Window size')).toThrow('Window size is not a whole number');
+    expect(() => parseWholeNumber('1e2', 'Retries')).toThrow('Retries is not a whole number');
+    expect(() => parseWholeNumber('9007199254740993', 'Retries')).toThrow('Retries is not a whole number');
   });
 
   it('an optional count is 0 only when left empty; zero, negatives, fractions and words are refused', () => {

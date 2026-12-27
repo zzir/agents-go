@@ -9,15 +9,20 @@ import { AgentConfigPanel } from './AgentConfigPanel';
 
 const draft = vi.hoisted(() => ({
   editing: null as null | Record<string, unknown>,
+  reviewer: '' as '' | 'decision' | 'general',
   skills: [] as { id: string; owner_id: string; name: string }[],
   servers: [] as ApiSchemas['handler.mcpServerListItem'][],
   save: vi.fn(),
 }));
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } }) }));
 vi.mock('@/lib/hooks', () => ({
-  useCrud: () => ({ items: [], editing: draft.editing, adding: !draft.editing, save: draft.save, cancel: vi.fn() }),
+  useCrud: () => ({
+    items: draft.reviewer ? [{ id: 'reviewer', scope: 'global', behavior: draft.reviewer === 'decision' ? { purpose: 'decision' } : {} }] : [],
+    editing: draft.editing, adding: !draft.editing, save: draft.save, cancel: vi.fn(),
+  }),
   useApi: (_fetcher: unknown, _deps: unknown, key?: string) => ({
-    data: key === 'guardrails' ? [{ name: 'content_filter' }]
+    data: key === 'settings' && draft.reviewer ? [{ key: 'system_command_review_agent', value: 'reviewer' }]
+      : key === 'guardrails' ? [{ name: 'content_filter' }]
       : key === 'skills' ? draft.skills : key === 'mcp-servers' ? draft.servers : [],
   }),
 }));
@@ -28,6 +33,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   draft.editing = null;
+  draft.reviewer = '';
   draft.skills = [];
   draft.servers = [];
   draft.save.mockClear();
@@ -45,6 +51,14 @@ const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-action
 function toggle(label: string) {
   return [...host.querySelectorAll<HTMLInputElement>('.settings-checkbox input[type=checkbox]')]
     .find(input => input.nextElementSibling?.textContent === label)!;
+}
+
+function select(name: string, value: string) {
+  const input = host.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+  act(() => {
+    input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 }
 
 function add(label: string) {
@@ -92,20 +106,19 @@ describe('agent settings groups', () => {
     expect(set.mock.lastCall![1]).toBe(false);
   });
 
-  it('protects checkbox and segmented drafts, then clears the flag when reverted', () => {
+  it('protects checkbox and approval drafts, then clears the flag when reverted', () => {
     const set = vi.fn();
     act(() => root.render(<UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>));
     const dirty = () => set.mock.lastCall![1];
-    const option = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent === text)!;
     expect(host.querySelector('[role=switch]')).toBeNull();
     expect(dirty()).toBe(false);
     act(() => toggle('Keep a checklist').click());
     expect(dirty()).toBe(true);
     act(() => toggle('Keep a checklist').click());
     expect(dirty()).toBe(false);
-    act(() => option('Always ask').click());
+    select('approval_mode', 'always');
     expect(dirty()).toBe(true);
-    act(() => option('Never ask').click());
+    select('approval_mode', 'never');
     expect(dirty()).toBe(false);
     expect(draft.save).not.toHaveBeenCalled();
   });
@@ -118,14 +131,14 @@ describe('agent settings groups', () => {
     expect(Array.from(fields.nextElementSibling!.querySelectorAll('button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
     expect(host.querySelector('details[open]')).toBeNull();
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),
-      item => item.textContent)).toEqual(['Tools & access', 'Advanced']);
+      item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'Advanced']);
     expect(host.querySelector('textarea')!.closest('details')).toBeNull();
     const pairs = fields.querySelectorAll(':scope > .settings-field-pair');
     expect(Array.from(pairs, row => Array.from(row.querySelectorAll('[name]'), field => field.getAttribute('name'))))
-      .toEqual([['provider_id', 'model'], ['reasoning_effort', 'service_tier']]);
+      .toEqual([['provider_id', 'model'], ['approval_mode']]);
     for (const name of ['reasoning_effort', 'service_tier']) {
       const field = fields.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
-      expect(field.closest('details')).toBeNull();
+      expect(field.closest('details')!.querySelector('summary')!.textContent).toContain('Model settings');
       expect(field.value).toBe('');
     }
     expect(fields.querySelector<HTMLInputElement>('[name=max_turns]')!.placeholder).toBe('Unlimited');
@@ -138,6 +151,41 @@ describe('agent settings groups', () => {
       behavior: expect.objectContaining({ subagents: true, max_turns: 0, max_tool_concurrency: 8, vision: false }),
       approval: { approval_mode: 'never', approve_tools: [], command_review: 'off' }, skills: [], tools: [], model_settings: '',
     }));
+  });
+
+  it('limits command review to relevant modes and blocks incompatible changes without losing the draft', () => {
+    draft.reviewer = 'general';
+    render();
+    expect(host.querySelector('[name=purpose], [name=command_review]')).toBeNull();
+    select('approval_mode', 'always');
+    const options = () => Array.from(host.querySelectorAll<HTMLOptionElement>('[name=command_review] option'), o => o.value);
+    expect(options()).toEqual(['off', 'assist']);
+    select('approval_mode', 'on_change');
+    expect(options()).toContain('auto');
+    select('command_review', 'auto');
+    select('approval_mode', 'never');
+    expect(host.textContent).toContain('Limited auto requires');
+    save();
+    expect(draft.save).not.toHaveBeenCalled();
+    select('approval_mode', 'on_change');
+    save();
+    expect(draft.save.mock.lastCall![0].approval.command_review).toBe('auto');
+  });
+
+  it('keeps explicit command approvals out of limited auto', () => {
+    draft.reviewer = 'general';
+    draft.editing = { id: 'a', owner_id: 'me', approval: { approval_mode: 'on_change', approve_tools: ['exec_command'] } };
+    render();
+    expect(host.querySelector('[name=command_review] option[value=auto]')).toBeNull();
+  });
+
+  it.each(['', 'decision'] as const)('keeps review advisory when the reviewer is %s', reviewer => {
+    draft.reviewer = reviewer;
+    render();
+    select('approval_mode', 'on_change');
+    expect(host.querySelector('[name=command_review] option[value=auto]')).toBeNull();
+    select('command_review', 'assist');
+    expect(host.textContent).toContain(reviewer ? 'Decision agents give advice only' : 'No reviewer available');
   });
 
   it('preserves a configured turn limit and removes it on zero or blank input', () => {
@@ -366,7 +414,8 @@ describe('agent settings groups', () => {
     render();
     expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);
     expect(host.textContent).toContain('Always ask');
-    expect(host.querySelectorAll('details')).toHaveLength(2);
+    expect(Array.from(host.querySelectorAll('details .settings-group-title'), el => el.textContent))
+      .toEqual(['Tools & access', 'Model settings', 'Advanced']);
     for (const section of host.querySelectorAll('details')) {
       // jsdom's click() suppresses every fieldset descendant, even a summary.
       act(() => { section.querySelector('summary')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });

@@ -19,6 +19,11 @@ const writes: Record<string, string>[] = [];
 const button = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent === text)!;
 const click = (target: string | HTMLElement) => act(async () => (typeof target === 'string' ? button(target) : target).click());
 const field = (selector: string) => host.querySelector<HTMLInputElement>(selector)!;
+const select = (name: string, value: string) => act(() => {
+  const input = host.querySelector<HTMLSelectElement>('select[name=' + name + ']')!;
+  input.value = value;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
 const type = (el: HTMLInputElement, text: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, text);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -27,7 +32,8 @@ const type = (el: HTMLInputElement, text: string) => act(() => {
 async function render(provider?: object) {
   vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
     if (url.endsWith('/provider-types')) return Response.json([
-      { type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'chat_completions', auth_modes: [] },
+      { type: 'system_one', decision_api: 'systemone' },
+      { type: 'openai', auth_modes: ['chatgpt_login'], decision_api: 'decisions' }, { type: 'chat_completions', auth_modes: [] },
     ]);
     if (url.endsWith('/chatgpt/login')) return Response.json({ authorize_url: 'https://auth.example.com/' });
     if (url.endsWith('/test')) return Response.json(provider === chatgpt
@@ -79,6 +85,61 @@ describe('Provider setup', () => {
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('actions menu and choose New agent'));
   });
 
+  it('keeps System One vendor neutral and tests only the saved destination', async () => {
+    await render({ ...custom, type: 'system_one', base_url: 'https://api.typesafe.ai/v1' });
+    await click('Edit');
+    expect(host.textContent).not.toMatch(/Use Jev|Use Bailian|WORKSPACE/);
+    expect(host.textContent).toContain('Decision models only');
+    expect(field('details input').value).toBe('jev-1.16.0');
+    expect(field('details input').closest('details')!.open).toBe(false);
+    type(field('input[placeholder^="https://"]'), 'https://demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1');
+    expect(field('details input').value).toBe('decision-model');
+    expect(button('Test decision').disabled).toBe(true);
+    expect(button('Save changes').disabled).toBe(true);
+    expect(button('Test connection')).toBeUndefined();
+  });
+
+  it('identifies an invalid System One URL even before testing a connection', async () => {
+    await render();
+    await click('New provider');
+    select('type', 'system_one');
+    type(field('input'), 'Reviewer');
+    type(field('input[type=password]'), 'test-key');
+    const url = field('input[placeholder^="https://"]');
+    for (const base of ['http://example.org', 'https://example.org/systemone', 'https://example.org/v1?test']) {
+      type(url, base);
+      expect(host.textContent).toContain('Enter an HTTPS API root');
+      expect(button('Create provider').disabled).toBe(true);
+    }
+    type(url, 'https://example.org/v1');
+    expect(host.textContent).not.toContain('Enter an HTTPS API root');
+    expect(button('Create provider').disabled).toBe(false);
+  });
+
+  it('explains OpenAI decisions before save and hides the option for ChatGPT', async () => {
+    await render();
+    await click('New provider');
+    expect(host.textContent).toContain('Responses and decision models');
+    expect(button('Test decision')).toBeUndefined();
+    select('auth_mode', 'chatgpt_login');
+    expect(host.textContent).not.toContain('decision models');
+  });
+
+  it('groups connection and decision tests with the saved key and explains billing', async () => {
+    await render(custom);
+    await click('Edit');
+    const tests = button('Test decision').closest('details')!;
+    expect(tests.open).toBe(false);
+    expect(tests.textContent).toContain('Charges may apply');
+    expect(tests.querySelector('input')!.value).toBe('gpt-6-luna');
+    expect(tests).toBe(button('Test connection').closest('details'));
+    await click(tests.querySelector('summary')!);
+    await click('Test decision');
+    expect(host.textContent).toContain('Correct');
+    select('auth_mode', 'chatgpt_login');
+    expect(button('Test decision')).toBeUndefined();
+  });
+
   it('shows an existing endpoint immediately and warns before reusing a key on another host', async () => {
     await render(custom);
     await click('Edit');
@@ -126,7 +187,7 @@ describe('Provider setup', () => {
   it('saves a custom Chat Completions API root and key with no login option', async () => {
     await render();
     await click('New provider');
-    await click('Chat Completions');
+    select('type', 'chat_completions');
     expect(host.textContent).not.toContain('ChatGPT sign-in');
     const url = field('input[placeholder="https://api.openai.com/v1"]');
     expect(url.closest('details')).toBeNull();
@@ -142,10 +203,10 @@ describe('Provider setup', () => {
     await render({ ...custom, type: 'openai' });
     setCached('provider-models:one', { data: ['old-model'], at: Date.now(), inflight: null });
     await click('Edit');
-    await click('OpenAI (Responses API)');
+    select('type', '');
     expect(field('input[type=password]').value).toBe('********');
     expect(field('input[placeholder^="https://"]').value).toBe(endpoint);
-    await click('Chat Completions');
+    select('type', 'chat_completions');
     expect(field('input[type=password]').value).toBe('');
     expect(field('input[placeholder^="https://"]').value).toBe('');
     expect(host.textContent).toContain('removes the stored key');
@@ -164,10 +225,7 @@ describe('Provider setup', () => {
     expect(host.querySelector('input[type=password]')).toBeNull();
     const typeField = host.querySelector<HTMLSelectElement>('[name=type]')!;
     expect(typeField.selectedOptions[0].textContent).toBe('Unsupported (anthropic)');
-    act(() => {
-      typeField.value = 'chat_completions';
-      typeField.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    select('type', 'chat_completions');
     expect(button('Test connection').disabled).toBe(true);
     expect(field('input[type=password]').value).toBe('');
     const url = field('input[placeholder^="https://"]');
@@ -181,10 +239,10 @@ describe('Provider setup', () => {
   it('clears API credentials when switching to ChatGPT and drops sign-in on Chat Completions', async () => {
     await render(custom);
     await click('Edit');
-    await click('ChatGPT sign-in');
+    select('auth_mode', 'chatgpt_login');
     expect(host.querySelector('input[type=password],input[placeholder^="https://"]')).toBeNull();
     expect(host.textContent).toContain('choose Sign in');
-    await click('Chat Completions');
+    select('type', 'chat_completions');
     expect(host.textContent).not.toContain('ChatGPT sign-in');
     expect(field('input[type=password]').value).toBe('');
     expect(field('input[placeholder="https://api.openai.com/v1"]').value).toBe('');
@@ -215,7 +273,7 @@ describe('Provider setup', () => {
     await click('Test connection');
     expect(host.textContent).toContain('Signed in to ChatGPT');
     expect(host.textContent).not.toContain('models listed');
-    await click('API key');
+    select('auth_mode', '');
     expect(host.querySelector('details')!.open).toBe(false);
     expect(button('Test connection').disabled).toBe(true);
   });

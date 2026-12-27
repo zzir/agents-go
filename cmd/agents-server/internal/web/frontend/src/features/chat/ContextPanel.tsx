@@ -256,7 +256,7 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
       setWorking(false);
     }
   }
-  if (!error && !files.length && !enabled && !proposal) return null;
+  if (!error && !notes.error && !files.length && !enabled && !proposal) return null;
   const total = files.reduce((n, r) => n + r.bytes, 0);
   return (
     <section className="ctx-sec">
@@ -266,13 +266,14 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
         {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh session memory" disabled={loading} onClick={() => { void reload(); void notes.reload(); }} />}
       </div>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
+      {notes.error && <LoadError what="memory suggestions" error={notes.error} onRetry={notes.reload} />}
       {enabled && !proposal && (
         <>
-          <p className="ctx-line">Send new messages and notes.md to the curator. Review the diff before saving.</p>
+          <p className="ctx-line">Send new messages and this session’s notes to the curator. Review changes before saving.</p>
           <Button size="small" disabled={busy} onClick={() => void review('session')}>Organize session notes</Button>
           {notes.data?.personal && (
             <>
-              <p className="ctx-line">Send only your new messages and personal MEMORY.md. Saved preferences apply across your chats.</p>
+              <p className="ctx-line">Send only your new messages and personal memory. Saved preferences apply across chats.</p>
               <Button size="small" disabled={busy} onClick={() => void review('user')}>Suggest personal preferences</Button>
             </>
           )}
@@ -280,7 +281,7 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
       )}
       {proposal && preview?.path && (
         <div>
-          <MemoryChange tool="memory_write" preview={{ ...preview, path: preview.path }} />
+          <MemoryChange tool="memory_write" preview={{ ...preview, path: preview.path }} label={personal ? 'Personal preferences' : 'Session notes'} />
           <p className="ctx-line">{personal ? 'Your agents can use these preferences across chats.' : 'Only this session’s notes will change.'} Review expires after 30 minutes.</p>
           {preview.more && <p>More messages remain after this batch.</p>}
           {preview.replaces && <p>Check the replacement of an existing preference. Discard to keep your current choice.</p>}
@@ -449,10 +450,10 @@ function SessionContext({ sessionId, running, reloadKey, onClose, onCompact, onS
 }
 
 function SessionSummary({ sessionId, running, reloadKey }: Pick<ContextPanelProps, 'sessionId' | 'running' | 'reloadKey'>) {
-  const { data, reload } = useApi(() => api.sessions.summary(sessionId), [sessionId, running, reloadKey]);
+  const { data, error, reload } = useApi(() => api.sessions.summary(sessionId), [sessionId, running, reloadKey]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!data?.enabled && !data?.summary) return null;
+  if (!error && !data?.enabled && !data?.summary) return null;
   async function refresh() {
     setBusy(true);
     setFailed(false);
@@ -468,13 +469,14 @@ function SessionSummary({ sessionId, running, reloadKey }: Pick<ContextPanelProp
   return (
     <section className="ctx-sec">
       <div className="ctx-cap"><h3>Session summary</h3>
-        {data.enabled && <Button size="small" disabled={running || busy} onClick={() => void refresh()}>
+        {data?.enabled && <Button size="small" disabled={running || busy} onClick={() => void refresh()}>
           {busy ? 'Summarizing…' : data.summary ? 'Refresh' : 'Summarize'}
         </Button>}
       </div>
-      {data.summary?.stale && <div className="ctx-line">New messages since this summary</div>}
-      {data.summary && <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.summary.text}</div>}
-      {data.enabled && <p className="ctx-line">Sends recent messages to the configured model without changing chat history.</p>}
+      {error && <LoadError what="session summary" error={error} onRetry={reload} />}
+      {data?.summary?.stale && <div className="ctx-line">New messages since this summary</div>}
+      {data?.summary && <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.summary.text}</div>}
+      {data?.enabled && <p className="ctx-line">Sends recent messages to the configured model without changing chat history.</p>}
       {failed && <div role="alert">Could not summarize this session. Check the model and try again when the session is idle.</div>}
     </section>
   );

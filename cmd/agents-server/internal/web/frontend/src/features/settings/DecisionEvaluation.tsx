@@ -3,6 +3,7 @@ import { Button, Select, Stack } from '@primer/react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { fc } from '@/lib/form';
+import { SettingsGroup } from './SettingsGroup';
 
 type Samples = Awaited<ReturnType<typeof api.agents.decisionTest>>;
 
@@ -80,27 +81,25 @@ export function DecisionEvaluation() {
     setFailure(rows.flatMap((row, i) => row.status === 'rejected' ? [label(ids[i]) + ' · ' + String(row.reason instanceof Error ? row.reason.message : row.reason)] : []).join(' '));
     setBusy(false);
   };
-  return <details>
-    <summary>Review usage and compare models</summary>
+  return <SettingsGroup title="Usage and model comparison" summary={second ? '2 reviewers' : label(first)}>
     <Stack gap="normal">
       <div className="settings-field-pair">
         {select(false)}
         {select(true)}
       </div>
-      <div className="settings-field-pair">
+      {!!first && <div className="settings-field-pair">
         {[first, second].filter(Boolean).map(id => <LiveUsage key={id} id={id} label={label(id)} />)}
-      </div>
+      </div>}
       <div className="FormControl-caption">
-        Sends {second ? 10 : 5} synthetic requests. Charges may apply. No sessions are read, commands executed or bindings changed.
-        These examples check setup. Decision agents leave pending commands for human approval.
+        Sends {second ? 10 : 5} synthetic requests. Charges may apply. No session data is read and no commands run.
       </div>
-      <Button disabled={busy || !label(first) || (!!second && !label(second))} onClick={run}>
+      <div><Button disabled={busy || !label(first) || (!!second && !label(second))} onClick={run}>
         {busy ? 'Testing…' : 'Run reviewer test'}
-      </Button>
+      </Button></div>
       {(failure || error) && <div role="alert">{failure || error}</div>}
       <div className="settings-field-pair" aria-live="polite">
         {results.map(({ label, samples }, i) => <Score key={i} label={label} samples={samples} />)}
       </div>
     </Stack>
-  </details>;
+  </SettingsGroup>;
 }

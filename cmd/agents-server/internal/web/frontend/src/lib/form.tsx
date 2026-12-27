@@ -4,12 +4,13 @@ import { FormControl, SegmentedControl } from '@primer/react';
 // hideLabel keeps the label for the accessibility tree but off screen, for a
 // control its group title already names; Primer requires a Label child, so
 // hidden is the only "no label".
-export function fc(label: string | null, input: ReactNode, hint?: string | null, opts?: { hideLabel?: boolean }) {
+export function fc(label: string | null, input: ReactNode, hint?: string | null, opts?: { hideLabel?: boolean; required?: boolean; error?: string }) {
   return (
-    <FormControl>
+    <FormControl required={opts?.required}>
       {label && <FormControl.Label visuallyHidden={opts?.hideLabel}>{label}</FormControl.Label>}
       {input}
-      {hint && <FormControl.Caption>{hint}</FormControl.Caption>}
+      {opts?.error ? <FormControl.Validation variant="error">{opts.error}</FormControl.Validation>
+        : hint && <FormControl.Caption>{hint}</FormControl.Caption>}
     </FormControl>
   );
 }

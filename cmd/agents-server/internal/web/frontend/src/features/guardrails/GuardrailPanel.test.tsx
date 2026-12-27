@@ -19,6 +19,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('guardrails');
+  invalidate('settings');
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -114,4 +115,19 @@ it('keeps every guardrail in the compact list with stage and mode on the second 
   act(() => resize(640));
   expect(host.querySelectorAll('tbody tr')).toHaveLength(52);
   expect(host.querySelector('ul')).toBeNull();
+});
+
+it('explains how to set up a missing model reviewer and links to the settings tab', async () => {
+  vi.spyOn(api.settings, 'list').mockResolvedValue([]);
+  vi.spyOn(api.guardrails, 'list').mockResolvedValue([{ ...custom, mode: 'model' }]);
+  const original = location.href;
+  try {
+    await act(async () => root.render(<GuardrailPanel />));
+    await act(async () => host.querySelector<HTMLButtonElement>('tbody th button')!.click());
+    expect(host.textContent).toContain('Guarded runs will stop');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'System Agents')!.click());
+    expect(location.hash).toContain('settings=general');
+  } finally {
+    history.replaceState(null, '', original);
+  }
 });
