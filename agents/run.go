@@ -672,7 +672,6 @@ func (r *runner) callModelOnce(ctx context.Context, turn int, model Model, req M
 			return modelCallOutcome{err: r.fail(err)}
 		}
 	}
-	r.handoffGate = false
 	r.log.Debug(ctx, "calling model",
 		slog.Int("turn", turn),
 		slog.Int("input_items", len(req.Input)),
@@ -720,6 +719,8 @@ func (r *runner) callModelOnce(ctx context.Context, turn int, model Model, req M
 		}
 		return modelCallOutcome{err: r.fail(err)}
 	}
+	// Overflow recovery rebuilds the target input, so keep checking until the call succeeds.
+	r.handoffGate = false
 	r.finishGenerationSpan(span, resp)
 	// Billed only once the call completed and the first-turn guardrails passed
 	// — see spec §2.6.

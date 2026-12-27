@@ -56,3 +56,35 @@ func TestNewInputExcludesPriorMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHandoffInputGuardrailsRecheckOverflowRetry(t *testing.T) {
+	ctx := t.Context()
+	sess := session.NewInMemorySession()
+	if err := sess.AppendItems(ctx, agents.InputItemsFromText("old"), session.Source{}); err != nil {
+		t.Fatal(err)
+	}
+	model := agentstest.NewResponseBuilder().Fail(errors.New("context_length_exceeded")).NewTurn().Text("unexpected retry").Build()
+	target := &agents.Agent{Name: "target", ModelImpl: model}
+	target.Guardrails = []agents.Guardrail{{
+		Name: "target-check", Stages: []agents.GuardrailStage{agents.StageInput},
+		Run: func(_ context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
+			if len(p.NewInput) > 0 && session.ItemText(p.NewInput[0]) == "old" {
+				return agents.Allow(nil), nil
+			}
+			return agents.Trip("missing context"), nil
+		},
+	}}
+	source := &agents.Agent{
+		Name: "source", ModelImpl: agentstest.NewResponseBuilder().FunctionCall("transfer_to_target", "h", "{}").Build(),
+		Handoffs: []agents.Handoff{agents.HandoffTo(target)},
+	}
+	_, err := agents.RunSync(ctx, source, "start", agents.RunOptions{
+		Conversation: agents.ConversationOptions{Session: sess},
+		Compaction:   agents.CompactionOptions{Compactor: dropOldestEntry{}, Points: agents.CompactAtSavePoint},
+		Exec:         agents.ExecOptions{RunHandoffInputGuardrails: true, Overflow: agents.OverflowPolicy{MaxRetries: 1}},
+	})
+	if _, ok := errors.AsType[*agents.GuardrailTripwireError](err); !ok {
+		t.Fatalf("expected the target to block the compacted retry, got %v", err)
+	}
+	agentstest.AssertModelCalls(t, model, 1)
+}

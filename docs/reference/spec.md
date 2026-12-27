@@ -436,9 +436,9 @@ See [context and memory limits](#context-and-memory-limits) for defaults.
 
 - `NewInput` contains only the submitted batch, including for steering.
   `Input` keeps the full initial run input or injected batch.
-- With `RunHandoffInputGuardrails`, the target checks its filtered input
-  before generation. Both fields carry the target view. Server-managed
-  history is unsupported when a target has input checks.
+- With `RunHandoffInputGuardrails`, both fields carry the filtered target
+  input. The target checks it before its first call and any overflow retries
+  of that call. These checks require locally managed history.
 
 - Both run modes use `Guardrail` checks from `RunOptions`, then the active
   agent, then the called tool for tool stages.

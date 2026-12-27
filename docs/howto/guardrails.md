@@ -134,4 +134,5 @@ loaded history at run start. To gate each handoff, set
 `ExecOptions.RunHandoffInputGuardrails` and attach input checks to targets.
 The target checks its filtered request synchronously, including history
 retained by the filters. Both fields contain that view. A replacement
-becomes the target's local input. See the [example](../../examples/guardrails/main.go).
+becomes the target's local input. If that call overflows, the target checks
+the rebuilt input again before retrying. See the [example](../../examples/guardrails/main.go).
