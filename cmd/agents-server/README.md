@@ -33,6 +33,8 @@ See [Configure System Agents](../../docs/tutorial/workbench.md#configure-system-
 See [Organizing memory files](../../docs/howto/workbench-memory.md) for the
 index, permissions and upgrade behavior.
 
+See [MCP OAuth setup](../../docs/howto/mcp-oauth-troubleshooting.md) for
+client registration, server capabilities and tool permissions.
 Use [personal Slack MCP](../../docs/howto/workbench-im-slack.md#connect-personal-slack-mcp)
 to search Slack from a private workbench chat.
 [Create or share an IM agent](../../docs/howto/workbench-im-slack.md#create-and-share-an-im-agent)

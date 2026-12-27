@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net"
@@ -27,9 +28,9 @@ import (
 
 // Options configures a Server.
 type Options struct {
-	// CacheToolsList caches the server's tool list after the first fetch. The
-	// cache drops on a tools/list_changed notification; InvalidateToolsCache
-	// forces a refetch. Filters still run on every ListTools, against the cache.
+	// CacheToolsList caches legacy catalogs until a change notification or
+	// InvalidateToolsCache. From 2026-07-28 the Go SDK handles each page's TTL
+	// regardless of this setting. Filters still run on every ListTools.
 	CacheToolsList bool
 
 	// ToolFilter, when set, decides per call whether a tool is exposed. It
@@ -105,6 +106,7 @@ type Server struct {
 	requestCeiling time.Duration
 
 	mu       sync.Mutex
+	progress map[string]chan string
 	cached   []cachedTool // populated lazily when CacheToolsList is set
 	cacheGen uint64       // bumped by InvalidateToolsCache; guards a mid-fetch invalidation from being overwritten
 }
@@ -134,6 +136,10 @@ func newServer(name string, opts Options) *Server {
 // callSession runs fn on the connection's context and returns when EITHER it
 // answers or the caller's ctx ends; a late answer is dropped (spec §2.16).
 func callSession[T any](ctx context.Context, s *Server, fn func(context.Context) (T, error)) (T, error) {
+	return callWithProgress(ctx, s, toolProgress{}, fn)
+}
+
+func callWithProgress[T any](ctx context.Context, s *Server, p toolProgress, fn func(context.Context) (T, error)) (T, error) {
 	type answer struct {
 		val T
 		err error
@@ -146,12 +152,20 @@ func callSession[T any](ctx context.Context, s *Server, fn func(context.Context)
 		val, err := fn(rctx)
 		ch <- answer{val, err}
 	}()
-	select {
-	case a := <-ch:
-		return a.val, a.err
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
+	for {
+		select {
+		case a := <-ch:
+			// Deliver already queued updates before the final result.
+			for range len(p.updates) {
+				p.emit(ctx, <-p.updates)
+			}
+			return a.val, a.err
+		case line := <-p.updates:
+			p.emit(ctx, line)
+		case <-ctx.Done():
+			var zero T
+			return zero, ctx.Err()
+		}
 	}
 }
 
@@ -171,6 +185,7 @@ const redialConnectTimeout = 30 * time.Second
 
 func (s *Server) newClient() *mcpsdk.Client {
 	return mcpsdk.NewClient(&mcpsdk.Implementation{Name: "agents-go", Version: "0.1.0"}, &mcpsdk.ClientOptions{
+		ProgressNotificationHandler: s.notifyProgress,
 		// Drop the cached tool list on notifications/tools/list_changed, so
 		// CacheToolsList never serves a permanently stale list.
 		ToolListChangedHandler: func(context.Context, *mcpsdk.ToolListChangedRequest) {
@@ -437,10 +452,10 @@ func (s *Server) toolList(ctx context.Context) ([]cachedTool, error) {
 	if s.closed.Load() {
 		return nil, agents.Classify(agents.CodeMCP, fmt.Errorf("mcp: server %q: %w", s.name, errServerClosed))
 	}
-	// Fast path: a cached list is served under a short critical section, never
-	// while a network call is in flight.
+	// An outer cache would hide page expiry from the Go SDK (spec §2.16).
+	legacyCache := s.opts.CacheToolsList && session.InitializeResult().ProtocolVersion < "2026-07-28"
 	var gen uint64
-	if s.opts.CacheToolsList {
+	if legacyCache {
 		s.mu.Lock()
 		cached := s.cached
 		gen = s.cacheGen
@@ -492,7 +507,7 @@ func (s *Server) toolList(ctx context.Context) ([]cachedTool, error) {
 	for _, mt := range tools {
 		list = append(list, cachedTool{originalName: mt.Name, tool: s.toolFor(mt, s.opts.ToolNamePrefix+mt.Name)})
 	}
-	if s.opts.CacheToolsList {
+	if legacyCache {
 		s.mu.Lock()
 		// Prefer a list another goroutine published; cache ours only if no
 		// InvalidateToolsCache ran mid-fetch (gen unchanged), else leave it empty.
@@ -596,8 +611,8 @@ func (s *Server) runWithRetriesIf(ctx context.Context, retryIf func(error) bool,
 	}
 }
 
-// InvalidateToolsCache drops any cached tool list so the next ListTools refetches
-// it. No-op when CacheToolsList is not set.
+// InvalidateToolsCache drops the legacy CacheToolsList cache. It cannot
+// invalidate the Go SDK's protocol-managed page cache.
 func (s *Server) InvalidateToolsCache() {
 	s.mu.Lock()
 	s.cached = nil
@@ -609,9 +624,9 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 	schema := schemaToMap(mt.InputSchema)
 	required := requiredKeys(schema)
 	originalName := mt.Name
-	// A tool's own _meta travels with every call_tool request, overriding any
-	// resolver-produced metadata on key collisions.
-	staticMeta := map[string]any(mt.Meta)
+	// The progress token belongs to the invocation, never to the catalog.
+	staticMeta := maps.Clone(mt.Meta)
+	delete(staticMeta, "progressToken")
 	tool := &agents.Tool{
 		Name:             exposedName,
 		Description:      resolveToolDescription(mt),
@@ -622,16 +637,16 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 		// Failures (isError results included) feed back to the model, the SDK-wide
 		// default; otherwise every MCP error would abort the run.
 		FailureErrorFunction: agents.DefaultToolErrorFunction,
-		OnInvoke: func(ctx context.Context, _ *agents.ToolContext, argsJSON string) (agents.ToolResult, error) {
-			// Always send an "arguments" object — an empty {} rather than an
-			// omitted field: some servers reject calls with no arguments key.
-			args := map[string]any{}
+		OnInvoke: func(ctx context.Context, tc *agents.ToolContext, argsJSON string) (agents.ToolResult, error) {
+			// Inspect keys without rounding numbers through float64. Some servers
+			// require an explicit arguments object even for zero-argument calls.
+			args := map[string]json.RawMessage{}
 			if strings.TrimSpace(argsJSON) != "" {
 				if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 					return agents.ToolResult{}, agents.Classify(agents.CodeModelBehavior, fmt.Errorf("mcp tool %q: invalid arguments: %w", exposedName, err))
 				}
 				if args == nil { // argsJSON was JSON null
-					args = map[string]any{}
+					args = map[string]json.RawMessage{}
 				}
 			}
 			// A missing required argument is a *agents.UserError before the
@@ -640,10 +655,7 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 				return agents.ToolResult{}, err
 			}
 			// The server is always called with the original (unprefixed) name.
-			params := &mcpsdk.CallToolParams{Name: originalName, Arguments: args}
-			if len(staticMeta) > 0 {
-				params.Meta = mcpsdk.Meta(staticMeta)
-			}
+			params := &mcpsdk.CallToolParams{Name: originalName, Arguments: args, Meta: maps.Clone(staticMeta)}
 			span, ctx := tracing.StartSpanFrom(ctx, "mcp.call_tool", tracing.SpanTypeMCP, map[string]any{
 				"server": s.name, "tool": originalName,
 			})
@@ -658,7 +670,12 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 				if s.closed.Load() {
 					return agents.Classify(agents.CodeMCP, fmt.Errorf("mcp: server %q: %w", s.name, errServerClosed))
 				}
-				result, e = callSession(ctx, s, func(rpc context.Context) (*mcpsdk.CallToolResult, error) {
+				var progress toolProgress
+				if tc.Streaming() {
+					progress = s.trackProgress(tc, params)
+					defer s.stopProgress(progress)
+				}
+				result, e = callWithProgress(ctx, s, progress, func(rpc context.Context) (*mcpsdk.CallToolResult, error) {
 					return s.session.Load().CallTool(rpc, params)
 				})
 				return e
@@ -685,7 +702,7 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 
 // validateRequiredArgs reports a *agents.UserError when any schema-required
 // argument is missing, before the request reaches the server.
-func validateRequiredArgs(serverName, toolName string, required []string, args map[string]any) error {
+func validateRequiredArgs(serverName, toolName string, required []string, args map[string]json.RawMessage) error {
 	if len(required) == 0 {
 		return nil
 	}

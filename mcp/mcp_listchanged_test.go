@@ -3,8 +3,11 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -33,7 +36,7 @@ func TestMCP_CacheHitDoesNotRefetch(t *testing.T) {
 
 	clientT, serverT := mcpsdk.NewInMemoryTransports()
 	go func() { _ = srv.Run(ctx, serverT) }()
-	server, err := NewWithTransport(ctx, "test", clientT, Options{CacheToolsList: true})
+	server, err := NewWithTransport(ctx, "test", clientT, Options{CacheToolsList: true, ProtocolVersion: "2025-11-25"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +98,56 @@ func TestMCP_EmptyArgumentsSentAsEmptyObject(t *testing.T) {
 		if got := gotArgs.Load().(string); got != "{}" {
 			t.Errorf("argsJSON %q: wire arguments = %q, want %q", argsJSON, got, "{}")
 		}
+	}
+}
+
+func TestMCP_ToolListRespectsTTLWithoutNotifications(t *testing.T) {
+	for _, ttl := range []int{0, 1000} {
+		t.Run(fmt.Sprintf("ttl=%d", ttl), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "catalog", Version: "1"}, &mcpsdk.ServerOptions{
+					Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{ListChanged: false}},
+					SetCacheable: func(_ context.Context, _ mcpsdk.Request, c *mcpsdk.Cacheable) {
+						c.TTLMs = ttl
+					},
+				})
+				fixedResultTool(srv, "first", &mcpsdk.CallToolResult{})
+				clientT, serverT := mcpsdk.NewInMemoryTransports()
+				go func() { _ = srv.Run(ctx, serverT) }()
+				server, err := NewWithTransport(ctx, "test", clientT, Options{CacheToolsList: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer server.Close()
+				check := func(want int) {
+					t.Helper()
+					tools, err := server.ListTools(ctx, nil, nil)
+					if err != nil || len(tools) != want {
+						t.Fatalf("list returned %d tools, want %d, err=%v", len(tools), want, err)
+					}
+				}
+				check(1)
+				fixedResultTool(srv, "second", &mcpsdk.CallToolResult{})
+				if ttl > 0 {
+					check(1)
+					time.Sleep(time.Second)
+				}
+				check(2)
+			})
+		})
+	}
+}
+
+func TestMCP_ExactToolArguments(t *testing.T) {
+	const raw = `{"id":9007199254740993,"items":[18446744073709551615,0.1234567890123456789,1e2]}`
+	server := startServer(t, Options{}, func(srv *mcpsdk.Server) {
+		srv.AddTool(&mcpsdk.Tool{Name: "numbers", InputSchema: json.RawMessage(`{"type":"object","required":["id"]}`)},
+			func(_ context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(req.Params.Arguments)}}}, nil
+			})
+	})
+	if got := callExposedTool(t, server, "numbers", raw).Text(); got != raw {
+		t.Fatalf("server received %s, want %s", got, raw)
 	}
 }

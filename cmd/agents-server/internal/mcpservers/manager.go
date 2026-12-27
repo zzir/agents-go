@@ -278,7 +278,7 @@ func buildMcpOptions(name string, hc *store.HTTPMcpConfig, log *slog.Logger) mcp
 		MaxRetryAttempts:     hc.MaxRetryAttempts,
 		UseStructuredContent: hc.UseStructuredContent,
 		ProtocolVersion:      hc.ProtocolVersion,
-		// Tools are listed every turn; one fetch, then memory until list_changed.
+		// Cache legacy catalogs. Newer servers control each page's TTL.
 		CacheToolsList: true,
 		Logger:         log,
 	}

@@ -234,8 +234,8 @@ type HTTPMcpConfig struct {
 	// AuthMode is "" or "header" for static headers, "oauth" for the OAuth 2.1
 	// authorization code flow.
 	AuthMode string `json:"auth_mode,omitempty"`
-	// OAuthClientID is a pre-registered client id; empty uses dynamic client
-	// registration.
+	// OAuthClientID selects a pre-registered client. Leave empty for the
+	// workbench's HTTPS client metadata document or dynamic registration.
 	OAuthClientID string `json:"oauth_client_id,omitempty"`
 	// OAuthClientSecret is the corresponding client secret (if pre-registered).
 	OAuthClientSecret string `json:"oauth_client_secret,omitempty"`

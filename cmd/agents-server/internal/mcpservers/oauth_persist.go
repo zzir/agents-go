@@ -28,15 +28,17 @@ type tokenPayload struct {
 	TokenURL     string   `json:"token_url,omitempty"`
 	AuthStyle    int      `json:"auth_style,omitempty"`
 	ClientID     string   `json:"client_id,omitempty"`
+	CIMD         bool     `json:"cimd,omitempty"`
 	ClientSecret string   `json:"client_secret,omitempty"`
 	Scopes       []string `json:"scopes,omitempty"`
 }
 
 type grantTarget struct {
-	id             string
-	updatedAt      time.Time
-	verifySlack    func(context.Context, string) (string, string, error)
-	teamID, userID string
+	id                string
+	updatedAt         time.Time
+	clientMetadataURL string
+	verifySlack       func(context.Context, string) (string, string, error)
+	teamID, userID    string
 }
 
 // persistGrant binds a verified grant to its current server configuration.
@@ -52,6 +54,7 @@ func persistGrant(ctx context.Context, s *store.McpServerStore, target *grantTar
 		TokenURL:     ocfg.Endpoint.TokenURL,
 		AuthStyle:    int(ocfg.Endpoint.AuthStyle),
 		ClientID:     ocfg.ClientID,
+		CIMD:         target.clientMetadataURL != "" && ocfg.ClientID == target.clientMetadataURL,
 		ClientSecret: ocfg.ClientSecret,
 		Scopes:       ocfg.Scopes,
 	}
@@ -125,14 +128,35 @@ func (p *persistingTokenSource) Token() (*oauth2.Token, error) {
 	return tok, nil
 }
 
-// restoredTokenSource rebuilds a token source from a persisted grant: refreshing
-// (invariant 11), static for a refresh-less valid token, nil for the interactive flow.
-func restoredTokenSource(ctx context.Context, target grantTarget, saved string, s *store.McpServerStore, hc *http.Client) oauth2.TokenSource {
+// HasMatchingGrant checks the client identity without refreshing a token.
+func (c *OAuthCoordinator) HasMatchingGrant(saved string) bool {
+	var metadataURL string
+	if c != nil {
+		metadataURL = c.clientMetadataURL
+	}
+	return matchingGrant(saved, metadataURL) != nil
+}
+
+func matchingGrant(saved, metadataURL string) *tokenPayload {
 	if saved == "" {
 		return nil
 	}
 	var p tokenPayload
 	if err := json.Unmarshal([]byte(saved), &p); err != nil {
+		return nil
+	}
+	// A change to the deployment's public origin changes its CIMD client ID.
+	if p.CIMD && (metadataURL == "" || p.ClientID != metadataURL) {
+		return nil
+	}
+	return &p
+}
+
+// restoredTokenSource rebuilds a token source from a persisted grant: refreshing
+// (invariant 11), static for a refresh-less valid token, nil for the interactive flow.
+func restoredTokenSource(ctx context.Context, target grantTarget, saved string, s *store.McpServerStore, hc *http.Client) oauth2.TokenSource {
+	p := matchingGrant(saved, target.clientMetadataURL)
+	if p == nil {
 		return nil
 	}
 	tok := &oauth2.Token{

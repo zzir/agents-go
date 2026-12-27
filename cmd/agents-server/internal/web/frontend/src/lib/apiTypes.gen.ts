@@ -3909,6 +3909,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp-servers/oauth/client-metadata.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the MCP OAuth client ID metadata document
+         * @description Available without authentication when the workbench has an HTTPS public base URL. Contains the public client ID and callback, independent of individual MCP connections.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.mcpClientMetadata"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memories": {
         parameters: {
             query?: never;
@@ -10788,9 +10836,24 @@ export interface components {
             queue?: string;
             run_id?: string;
         };
+        "handler.mcpClientMetadata": {
+            client_id?: string;
+            client_name?: string;
+            grant_types?: string[];
+            redirect_uris?: string[];
+            response_types?: string[];
+            token_endpoint_auth_method?: string;
+        };
         "handler.mcpConnectResp": {
             authorize_url?: string;
             status?: string;
+        };
+        "handler.mcpConnectionInfo": {
+            /** @description Capabilities lists advertised features and notification support. */
+            capabilities?: string[];
+            protocol_version?: string;
+            server_name?: string;
+            server_version?: string;
         };
         "handler.mcpServerListItem": {
             /**
@@ -10798,6 +10861,8 @@ export interface components {
              *     with the API as a raw object.
              */
             config?: components["schemas"]["store.HTTPMcpConfig"];
+            /** @description Connection is the current handshake snapshot. Only connected servers have one. */
+            connection?: components["schemas"]["handler.mcpConnectionInfo"];
             created_at?: string;
             /**
              * @description Enabled carries no bun default tag: with one, bun would write SQL DEFAULT
@@ -11634,8 +11699,8 @@ export interface components {
              */
             max_retry_attempts?: number;
             /**
-             * @description OAuthClientID is a pre-registered client id; empty uses dynamic client
-             *     registration.
+             * @description OAuthClientID selects a pre-registered client. Leave empty for the
+             *     workbench's HTTPS client metadata document or dynamic registration.
              */
             oauth_client_id?: string;
             /** @description OAuthClientSecret is the corresponding client secret (if pre-registered). */

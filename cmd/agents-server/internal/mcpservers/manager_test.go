@@ -126,7 +126,7 @@ func TestOAuthCoordinatorIsAuthorizing(t *testing.T) {
 		t.Fatal("nil coordinator should report no flows")
 	}
 
-	c := NewOAuthCoordinator(nil)
+	c := NewOAuthCoordinator(nil, "")
 	if c.IsAuthorizing("srv1") {
 		t.Fatal("no flow started yet")
 	}
@@ -265,7 +265,7 @@ func TestConnectStoredSkipsAnOAuthServerWithNoToken(t *testing.T) {
 		ID: store.NewID(), Name: "needs-login", Enabled: true,
 		Config: []byte(`{"endpoint":"` + srv.URL + `","auth_mode":"oauth"}`),
 	}
-	m.connectStored(ctx, cfg, NewOAuthCoordinator(nil), "auto-connect")
+	m.connectStored(ctx, cfg, NewOAuthCoordinator(nil, ""), "auto-connect")
 
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the server was dialled %d times, want none before its user authorizes", n)

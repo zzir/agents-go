@@ -1320,11 +1320,50 @@ components:
         run_id:
           type: string
       type: object
+    handler.mcpClientMetadata:
+      properties:
+        client_id:
+          type: string
+        client_name:
+          type: string
+        grant_types:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        redirect_uris:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        response_types:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        token_endpoint_auth_method:
+          type: string
+      type: object
     handler.mcpConnectResp:
       properties:
         authorize_url:
           type: string
         status:
+          type: string
+      type: object
+    handler.mcpConnectionInfo:
+      properties:
+        capabilities:
+          description: Capabilities lists advertised features and notification support.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        protocol_version:
+          type: string
+        server_name:
+          type: string
+        server_version:
           type: string
       type: object
     handler.mcpServerListItem:
@@ -1334,6 +1373,10 @@ components:
           description: |-
             Config holds the connection settings as JSON (HTTPMcpConfig), exchanged
             with the API as a raw object.
+        connection:
+          $ref: '#/components/schemas/handler.mcpConnectionInfo'
+          description: Connection is the current handshake snapshot. Only connected
+            servers have one.
         created_at:
           type: string
         enabled:
@@ -2697,8 +2740,8 @@ components:
           type: integer
         oauth_client_id:
           description: |-
-            OAuthClientID is a pre-registered client id; empty uses dynamic client
-            registration.
+            OAuthClientID selects a pre-registered client. Leave empty for the
+            workbench's HTTPS client metadata document or dynamic registration.
           type: string
         oauth_client_secret:
           description: OAuthClientSecret is the corresponding client secret (if pre-registered).
@@ -6155,6 +6198,27 @@ paths:
                 type: string
           description: missing state or code parameter
       summary: MCP OAuth callback
+      tags:
+      - mcp-servers
+  /mcp-servers/oauth/client-metadata.json:
+    get:
+      description: Available without authentication when the workbench has an HTTPS
+        public base URL. Contains the public client ID and callback, independent of
+        individual MCP connections.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.mcpClientMetadata'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      summary: Get the MCP OAuth client ID metadata document
       tags:
       - mcp-servers
   /memories:

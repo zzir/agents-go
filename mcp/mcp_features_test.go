@@ -176,14 +176,14 @@ func TestMCP_RequiredArgValidation(t *testing.T) {
 }
 
 func TestValidateRequiredArgs(t *testing.T) {
-	if err := validateRequiredArgs("s", "t", nil, map[string]any{}); err != nil {
+	if err := validateRequiredArgs("s", "t", nil, nil); err != nil {
 		t.Fatalf("no required keys should pass: %v", err)
 	}
-	err := validateRequiredArgs("s", "t", []string{"b", "a"}, map[string]any{})
+	err := validateRequiredArgs("s", "t", []string{"b", "a"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing required parameters: a, b") {
 		t.Fatalf("expected sorted missing keys, got %v", err)
 	}
-	if err := validateRequiredArgs("s", "t", []string{"a"}, map[string]any{"a": 1}); err != nil {
+	if err := validateRequiredArgs("s", "t", []string{"a"}, map[string]json.RawMessage{"a": json.RawMessage("1")}); err != nil {
 		t.Fatalf("present key should pass: %v", err)
 	}
 }
@@ -191,12 +191,12 @@ func TestValidateRequiredArgs(t *testing.T) {
 // --- tool _meta ------------------------------------------------------
 
 func TestMCP_ToolMeta(t *testing.T) {
-	// The metaEcho tool returns whatever _meta it received, as JSON text; a
-	// tool's own static _meta must travel with every call_tool request.
+	// Only the invocation can supply a progress token. Other tool metadata
+	// still travels with a blocking call.
 	server := startServer(t, Options{}, func(srv *mcpsdk.Server) {
 		mcpsdk.AddTool(srv, &mcpsdk.Tool{
 			Name: "meta_echo",
-			Meta: mcpsdk.Meta{"static": true, "shared": "static"},
+			Meta: mcpsdk.Meta{"static": true, "shared": "static", "progressToken": "from-catalog"},
 		}, func(_ context.Context, req *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, any, error) {
 			b, _ := json.Marshal(map[string]any(req.Params.Meta))
 			return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(b)}}}, nil, nil
@@ -227,6 +227,9 @@ func TestMCP_ToolMeta(t *testing.T) {
 	}
 	if got["static"] != true || got["shared"] != "static" {
 		t.Fatalf("static _meta did not reach the server: %v", got)
+	}
+	if _, ok := got["progressToken"]; ok {
+		t.Fatalf("blocking call requested progress: %v", got)
 	}
 }
 

@@ -142,6 +142,7 @@ it('shows a shared server’s planning tools and header names without exposing c
   vi.stubGlobal('fetch', async () => Response.json([{
     id: 'shared', name: 'Shared', status: 'connected', owner_id: 'other', scope: 'global',
     config: { auth_mode: 'header', headers: { Authorization: 'private-value' }, read_only_tools: ['search', 'fetch'] },
+    connection: { server_name: 'Docs API', server_version: '1.3', protocol_version: '2025-11-25', capabilities: ['tools', 'tools.listChanged'] },
   }]));
   vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'shared__update', original_name: 'update', description: 'Update a file' }]);
   const host = document.createElement('div');
@@ -153,6 +154,10 @@ it('shows a shared server’s planning tools and header names without exposing c
     expect(details.textContent).toContain('Authorization');
     expect(details.textContent).toContain('search, fetch');
     expect(details.textContent).toContain('Update a file');
+    expect(details.textContent).toContain('Docs API 1.3');
+    expect(details.textContent).toContain('Latest (2026-07-28)');
+    expect(details.textContent).toContain('2025-11-25');
+    expect(details.textContent).toContain('Tools, Tool list updates');
     expect(host.innerHTML).not.toContain('private-value');
     expect(host.querySelector('input, textarea, select, [role=switch]')).toBeNull();
   } finally {

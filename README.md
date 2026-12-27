@@ -50,7 +50,7 @@ session needs only the binary, a browser and a model provider.
 - **[Sandboxes](docs/tutorial/workbench.md#give-it-a-sandbox)** run commands in Docker on a local or remote daemon, or in an E2B-compatible service.
 - **[Slack](docs/howto/workbench-im-slack.md)** supports [personal search](docs/howto/workbench-im-slack.md#connect-personal-slack-mcp) in workbench chats. [Share IM agents](docs/howto/workbench-im-slack.md#create-and-share-an-im-agent) while keeping each Slack connection private. A bot can [answer mentions or join relevant discussions](docs/howto/workbench-im-slack.md#choose-when-to-reply) and [schedule reports](docs/howto/workbench-im-slack.md#schedule-a-slack-message).
 
-The workbench also supports MCP servers with OAuth, Agent Skills, background
+The workbench also supports [MCP servers with OAuth](docs/howto/mcp-oauth-troubleshooting.md), Agent Skills, background
 tasks, [workflows](docs/howto/workflows.md), [images](docs/howto/attachments.md)
 and [team sign-in](docs/howto/workbench-auth.md). Back up your database
 before upgrading. [Incompatible schema changes](docs/howto/workbench-deploy.md#upgrades-and-rollback)

@@ -5,11 +5,26 @@ and save the server.
 Select **Authorize** to open the [SDK's OAuth flow](mcp.md#oauth) or
 **Connect** to reconnect a server with a saved grant.
 
-If you see `no configured client registration methods are supported by the
-authorization server`, register a client with the provider. Set the redirect
-URI to `<base-url>/api/v1/mcp-servers/oauth/callback`. Enter the **Client ID**
-and, if required, **Client secret**. **Scopes** limits the request for
-both pre-registered and dynamically registered clients. Leaving it empty
+## Register the workbench
+
+If the provider gave you a **Client ID**, enter it and the **Client secret**
+if required. Register `<base-url>/api/v1/mcp-servers/oauth/callback` as the
+redirect URI. These settings take precedence over automatic registration.
+
+To use a Client ID Metadata Document (CIMD), leave **Client ID** empty.
+Set [`--base-url`](workbench-deploy.md#deployment) to the public HTTPS
+origin. Let the authorization server fetch
+`<base-url>/api/v1/mcp-servers/oauth/client-metadata.json` without a login.
+The document's `client_id` must match that URL exactly. The workbench serves
+the document itself. It contains no account or connection settings.
+
+If CIMD is unavailable, the provider needs to support dynamic client
+registration. If you see `no configured client registration methods are
+supported by the authorization server`, register a client with the provider.
+To switch an existing grant to CIMD, select **Clear auth** and authorize
+again. A changed HTTPS origin also requires fresh CIMD authorization.
+
+**Scopes** limits the request for every registration method. Leaving it empty
 uses the [workbench defaults for Slack](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
 or the server's suggestion for other providers.
 
@@ -18,6 +33,10 @@ authorization again. When reducing access, also revoke the previous grant
 at the provider. See [connection states](../reference/protocol.md#mcp-servers--apiv1mcp-servers).
 
 ## Choose tools for agents
+
+On a connected server, compare **Negotiated protocol** with the requested
+version. **Server capabilities** shows what the server advertised during
+connection. A server that declares tools can still return an empty list.
 
 Edit a connected server and open **Tool permissions**. New servers in
 the editor start with all tools off. Existing servers without a selection

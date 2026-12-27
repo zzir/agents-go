@@ -28,6 +28,7 @@ func TestAuthExemptCoversOnlyServedRoutes(t *testing.T) {
 		"/api/v1/auth/oauth/google/start",
 		"/api/v1/auth/oauth/google/callback",
 		"/api/v1/mcp-servers/oauth/callback",
+		"/api/v1/mcp-servers/oauth/client-metadata.json",
 		"/api/v1/openapi.yaml",
 	} {
 		if !authExempt(p) {
@@ -36,6 +37,7 @@ func TestAuthExemptCoversOnlyServedRoutes(t *testing.T) {
 	}
 	for _, p := range []string{
 		"/api/v1/chatgpt/oauth/callback",
+		"/api/v1/mcp-servers/oauth/client-metadata.json/other",
 		"/api/auth/login",
 		"/api/v1/auth/check",
 		"/api/v1/auth/me",
