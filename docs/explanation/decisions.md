@@ -717,6 +717,17 @@ session when available.
 
 [Rule 34](workbench-invariants.md#tasks-and-workflows) · [Rules 67 and 91](workbench-invariants.md#memory-and-context)
 
+### 5.187 Describe memory mounts once
+
+Put the shared mount list and permissions in the description of
+`memory_view`, which also lists them at the empty path. Repeating this
+information on all seven tools increases every request. A separate
+instruction would require each host to keep it in sync with the tools.
+Callers selecting a subset need to retain the reader for this guidance.
+The store and approval checks still apply to each mutation.
+
+[Spec §2.5i](../reference/spec.md#memory)
+
 ### 5.123 Personal memory stays out of Slack
 
 Personal `user` memory follows its owner across ordinary sessions. Slack
