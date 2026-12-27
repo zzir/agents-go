@@ -522,6 +522,7 @@ func (r *runner) handleFinalOutput(ctx context.Context, st *turnState, step *sin
 	if ferr != nil {
 		return loopReturn(nil, r.fail(ferr))
 	}
+	res.TerminalTools = step.TerminalTools
 	return loopReturn(res, nil)
 }
 

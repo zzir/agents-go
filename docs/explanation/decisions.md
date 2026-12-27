@@ -1795,6 +1795,35 @@ Without a private reviewer, the owner must check the workbench.
 
 [Rule 138](workbench-invariants.md#slack-and-im) · [IM memory proposals](../reference/protocol.md#im-memory-proposals)
 
+### 5.179 Identify terminal tool results and preserve the checked answer
+
+A host may publish only results produced by a particular tool. Record
+the final batch's tool names when a terminating turn actually ends a
+successful run. A tool invocation alone leaves the outcome uncertain.
+Another tool may continue the turn, a steer may supersede it or a guardrail
+may block it. The list costs one slice in the result.
+
+A long terminal report needs the same output checks as any other answer.
+Keep its full value after tool guardrails until the batch resolves. Apply
+the model text cap to the tool item in history. Raising the run-wide limit
+would increase context use for every tool. Reading the original arguments
+would bypass replacements. A large terminal value may occupy more memory
+during the turn and reach output checks in full.
+
+[Spec §2.3c](../reference/spec.md#23c-stopping-early)
+
+### 5.186 Give tool guardrails the original call count
+
+Expose the number of function calls from the model response at both tool
+stages. A guardrail can require an action to be the only call before
+approval and again at execution. The count stays fixed when resuming.
+
+A prompt alone cannot enforce this constraint. Counting the remaining
+calls after an approval could turn a mixed batch into an apparent single
+call. Carry one integer per tool call without exposing sibling arguments.
+
+[Guardrail stages](../reference/spec.md#26-guardrails)
+
 ## Retired decisions
 
 ### 5.23 Unused SDK interfaces

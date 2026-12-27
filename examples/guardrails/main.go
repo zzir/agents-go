@@ -38,6 +38,9 @@ func main() {
 			case agents.StageInput:
 				subject = p.Input
 			case agents.StageToolInput:
+				if p.ToolName == "lookup_account" && p.ToolCallCount > 1 {
+					return agents.Replace("Look up one account at a time.", nil), nil
+				}
 				subject = p.Arguments
 			default:
 				subject = p.Output

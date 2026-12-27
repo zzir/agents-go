@@ -22,6 +22,7 @@ type singleStepResult struct {
 	NewStepItems  []*RunItem
 	NextStep      nextStepKind
 	FinalOutput   any
+	TerminalTools []string
 	NewAgent      *Agent
 	Handoff       *Handoff // the handoff taken, when NextStep is stepHandoff
 	Interruptions []*ToolApprovalItem
@@ -32,8 +33,9 @@ type singleStepResult struct {
 
 // toolRunFunction pairs a function tool call with the tool that handles it.
 type toolRunFunction struct {
-	Tool *Tool
-	Call functionCall
+	Tool      *Tool
+	Call      functionCall
+	callCount int
 }
 
 // toolRunHandoff pairs a handoff tool call with the handoff that handles it.
@@ -154,6 +156,9 @@ func processModelResponse(
 			// next turn's history, so ItemUnknown carries the bytes through.
 			pr.NewItems = append(pr.NewItems, NewModelItem(ItemUnknown, agent, output))
 		}
+	}
+	for i := range pr.Functions {
+		pr.Functions[i].callCount = len(pr.CallIDs)
 	}
 	return pr, nil
 }
@@ -301,9 +306,10 @@ func (r *runner) executeToolsAndSideEffects(ctx context.Context, call *turnCall,
 	// Unanimity, not "any" — spec §2.3c.
 	if allTerminate(functionResults) {
 		return &singleStepResult{
-			NewStepItems: newStepItems,
-			NextStep:     stepFinalOutput,
-			FinalOutput:  coerceToolFinalOutput(agent, functionResults[len(functionResults)-1].output),
+			NewStepItems:  newStepItems,
+			NextStep:      stepFinalOutput,
+			FinalOutput:   coerceToolFinalOutput(agent, functionResults[len(functionResults)-1].terminalOutput),
+			TerminalTools: pr.ToolsUsed,
 		}, nil
 	}
 
@@ -426,7 +432,7 @@ func allTerminate(results []functionToolResult) bool {
 		return false
 	}
 	for _, res := range results {
-		if !res.terminate {
+		if res.terminalOutput == nil {
 			return false
 		}
 	}
