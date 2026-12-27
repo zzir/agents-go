@@ -237,3 +237,45 @@ func TestSystemAgentRechecksProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemAgentRequiresOneCompleteAnswer(t *testing.T) {
+	const verdict = `{"decision":"allow"}`
+	r, _, a := systemFixture(t, func(call int, _ []byte) []any {
+		output := sayOutput(verdict)
+		msg := output[0].(map[string]any)
+		switch call {
+		case 1:
+			msg["content"] = append(msg["content"].([]any), map[string]any{"type": "refusal", "refusal": "declined"})
+		case 2:
+			msg["status"] = "incomplete"
+		case 3:
+			msg["phase"] = "commentary"
+		case 4:
+			return append([]any{map[string]any{"type": "reasoning", "summary": []any{}}}, output...)
+		}
+		return output
+	})
+	ctx := t.Context()
+	if err := r.Deps.Settings.Set(ctx, settings.KeyGuardrailAgent, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		fail bool
+	}{{"mixed refusal", true}, {"incomplete", true}, {"commentary", true}, {"reasoning and answer", false}} {
+		d, err := r.Deps.reviewGuardrail(ctx, "policy", agents.GuardrailPayload{Stage: agents.StageOutput, Output: "text"})
+		if tc.fail != errors.Is(err, errReviewUnavailable) || (!tc.fail && d.Action != agents.GuardrailAllow) {
+			t.Errorf("%s: decision %v, error %v", tc.name, d, err)
+		}
+	}
+	u := r.Deps.ReviewUsage(a.ID)["guardrail"]
+	if u.Unavailable != 3 || u.InputTokens != 4 || u.OutputTokens != 4 {
+		t.Errorf("review accounting: %+v", u)
+	}
+}
+
+func TestParticipationRequiresOneVerdict(t *testing.T) {
+	if participationDecision(`{"decision":"skip","decision":"reply"}`) != "" || participationDecision(`{"decision":"reply"}`) != "reply" {
+		t.Error("participation requires a single unambiguous decision")
+	}
+}

@@ -378,6 +378,11 @@ provider are used. Title and summary also allow `current` for the session's
 agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
 
+A general model must return one complete answer with one text part.
+Reasoning items may precede it. Additional messages, commentary, refusals
+and partial answers invalidate the response. Invalid reviews stop guarded
+runs and leave commands pending. Reported usage still counts.
+
 The output budget includes reasoning. Titles allow 1,024 tokens,
 summaries and memory proposals 2,048 and general model reviews 384. ChatGPT login
 omits the limit. Truncation uses the masked first line for a title, leaves
@@ -430,7 +435,8 @@ redirects and makes no automatic retries. Time limits are 10 seconds for a
 guardrail and 8 for a command.
 A guardrail accepts only `allow`. Both `block` and `uncertain` trip it.
 Missing or invalid answers stop a guarded run and leave commands pending.
-Confidence and probabilities are diagnostic only.
+System One field names are case-sensitive. Confidence and probabilities
+are diagnostic only.
 
 Two admin endpoints use the global agent ID and send `Cache-Control: no-store`.
 
@@ -1367,7 +1373,7 @@ history checks and an 8,192-token budget. ChatGPT login uses the provider's
 own output limits. Neither attempt uses tools, file contents, agent
 instructions, memory, session state or a fallback provider.
 
-Only a complete `reply` decision starts a restricted IM turn. `skip`,
+Only a single, complete `reply` decision starts a restricted IM turn. `skip`,
 uncertain output, partial responses and failed decisions stay silent.
 Rejected candidates discard their bodies. A recognized
 `stop` or explicit member stop of a reply mutes automatic replies until

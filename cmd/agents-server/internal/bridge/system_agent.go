@@ -9,7 +9,6 @@ import (
 	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/providers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -167,19 +166,40 @@ func singleResponse(ctx context.Context, model agents.Model, req agents.ModelReq
 			if event.Type == agents.EventResponseIncomplete {
 				return "", resp.IncompleteDetails.Reason == "max_output_tokens", ErrSystemUnavailable
 			}
-			if len(resp.Output) == 0 || answer != "" {
+			if answer != "" || (resp.Status != "" && resp.Status != "completed") {
 				return "", false, ErrSystemUnavailable
 			}
-			for _, item := range resp.Output {
-				if item.Type != "message" && item.Type != "reasoning" {
-					return "", false, ErrSystemUnavailable
-				}
+			answer = systemAnswer(resp.Output)
+			if answer == "" {
+				return "", false, ErrSystemUnavailable
 			}
-			answer = strings.TrimSpace(session.ExtractOutputText(resp.Output))
 		}
 	}
 	if ctx.Err() != nil {
 		return "", false, ErrSystemUnavailable
 	}
 	return answer, false, nil
+}
+
+// Taking the first text could accept a verdict followed by a refusal or another answer.
+func systemAnswer(output []agents.OutputItem) string {
+	var text string
+	for _, item := range output {
+		if item.Type == "reasoning" {
+			continue
+		}
+		if item.Type != "message" || text != "" {
+			return ""
+		}
+		msg := item.AsMessage()
+		if (msg.Status != "" && msg.Status != "completed") || (msg.Phase != "" && msg.Phase != "final_answer") ||
+			len(msg.Content) != 1 || msg.Content[0].Type != "output_text" {
+			return ""
+		}
+		text = strings.TrimSpace(msg.Content[0].Text)
+		if text == "" {
+			return ""
+		}
+	}
+	return text
 }

@@ -36,6 +36,7 @@ func TestCommandReviewer(t *testing.T) {
 		{"auto", "echo data", "allow", "allow", true},
 		{"auto", "pwd", "block", "block", true},
 		{"auto", "pwd", "invalid", "unavailable", true},
+		{"auto", "pwd", "conflicting", "unavailable", true},
 		{"auto", "pwd", "internal", "skip", false},
 	} {
 		t.Run(tc.mode+"-"+tc.verdict+"-"+tc.cmd, func(t *testing.T) {
@@ -54,6 +55,9 @@ func TestCommandReviewer(t *testing.T) {
 				checkSystemBudget(t, b, 384)
 				if !tc.direct || !strings.Contains(string(b), tc.cmd) {
 					t.Error("unexpected review input")
+				}
+				if tc.verdict == "conflicting" {
+					return append(sayOutput(`{"decision":"allow"}`), sayOutput(`{"decision":"block"}`)...)
 				}
 				return sayOutput(`{"decision":"` + tc.verdict + `"}`)
 			})

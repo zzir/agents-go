@@ -49,13 +49,13 @@ func (r *Runner) DecideParticipation(ctx context.Context, a *store.IMAccount, th
 }
 
 func participationDecision(answer string) string {
-	var result map[string]string
-	if json.Unmarshal([]byte(strings.TrimSpace(answer)), &result) != nil || len(result) != 1 {
+	parts := verdictPattern.FindStringSubmatch(strings.TrimSpace(answer))
+	if len(parts) != 2 {
 		return ""
 	}
-	switch result["decision"] {
+	switch parts[1] {
 	case "reply", "skip", "stop":
-		return result["decision"]
+		return parts[1]
 	}
 	return ""
 }

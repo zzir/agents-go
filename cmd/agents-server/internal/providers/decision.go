@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"math"
@@ -166,19 +167,19 @@ func systemOne(ctx context.Context, client *http.Client, p store.Provider, model
 	}
 	var out struct {
 		Answers map[string]struct {
-			Type          string
-			Choice        string
-			Confidence    *float64
-			Probabilities map[string]*float64
-		}
+			Type          string              `json:"type"`
+			Choice        string              `json:"choice"`
+			Confidence    *float64            `json:"confidence"`
+			Probabilities map[string]*float64 `json:"probabilities"`
+		} `json:"answers"`
 		Usage struct {
 			In  *int64 `json:"input_tokens"`
 			Out *int64 `json:"output_tokens"`
-		}
+		} `json:"usage"`
 	}
 	const limit = 64 << 10
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(raw) > limit || !jsontext.Value(raw).IsValid() || json.Unmarshal(raw, &out) != nil {
+	if err != nil || len(raw) > limit || jsonv2.Unmarshal(raw, &out) != nil {
 		return Decision{}, errDecision
 	}
 	d := Decision{InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}

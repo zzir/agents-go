@@ -41,6 +41,8 @@ func TestDecisionProtocols(t *testing.T) {
 			_, _ = w.Write([]byte(`{"answers":[],"usage":{"input_tokens":20,"output_tokens":0}}`))
 		case "/duplicate/systemone":
 			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"block","choice":"allow","confidence":1,"probabilities":{"allow":1,"block":0}}}}`))
+		case "/case/systemone":
+			_, _ = w.Write([]byte(`{"answers":{"review":{"type":"choice","choice":"block","Choice":"allow","confidence":1,"probabilities":{"allow":1,"block":0}}}}`))
 		case "/redirect/systemone":
 			http.Redirect(w, r, "/compatible-mode/v1/systemone", http.StatusTemporaryRedirect)
 		default:
@@ -57,7 +59,7 @@ func TestDecisionProtocols(t *testing.T) {
 		ok        bool
 	}{
 		{TypeOpenAI, "/v1", true}, {TypeSystemOne, "/compatible-mode/v1/", true}, {TypeSystemOne, "/invalid", false}, {TypeOpenAI, "/invalid", false},
-		{TypeSystemOne, "/duplicate", false}, {TypeSystemOne, "/redirect", false},
+		{TypeSystemOne, "/duplicate", false}, {TypeSystemOne, "/case", false}, {TypeSystemOne, "/redirect", false},
 	} {
 		p.Type, p.BaseURL = tc.typ, srv.URL+tc.path
 		d, err := Decide(t.Context(), p, "test", "data", "policy", choices)
@@ -79,7 +81,7 @@ func TestDecisionProtocols(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Decide(ctx, p, "test", "data", "policy", choices); err == nil || hits.Load() != 6 {
+	if _, err := Decide(ctx, p, "test", "data", "policy", choices); err == nil || hits.Load() != 7 {
 		t.Fatal("canceled, retried or redirected a request")
 	}
 }

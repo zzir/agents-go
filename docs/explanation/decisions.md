@@ -669,7 +669,7 @@ conformance suites, with separate workbench tests for compaction and forks.
 [The curator](../reference/protocol.md#session-note-review) reuses the
 memory planner, preview and conditional write. A separate pending diff
 survives reload and requires one row per session. The original session-only
-limit was extended in [`5.170](#5170-curate-one-destination-at-a-time).
+limit was extended in [§5.170](#5170-curate-one-destination-at-a-time).
 There is no background sweep or automatic write.
 
 ### 5.170 Curate one destination at a time
@@ -1411,6 +1411,10 @@ requests with fixed instructions. Rebuilding a complete agent would expose
 its tools and context and could start another title request. The single
 primary has no fallback. Summaries require an explicit request and one
 extra row per summarized session to avoid changing compaction or replay.
+
+Require a single complete answer. Picking the first text can hide a refusal
+or a conflicting verdict. A provider that splits an answer across messages
+will need a fresh request or human review.
 
 ### 5.92 Inspector headers describe the selected view
 
