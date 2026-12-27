@@ -13,15 +13,18 @@ function tokens(total?: number, missing?: number, requests?: number) {
 
 function LiveUsage({ id, label }: { id: string; label: string }) {
   const { data, error, reload, loading } = useApi(() => api.agents.decisionUsage(id), [id]);
-  return <div>
-    <strong>{label}</strong> · Live since startup{' '}
-    <Button size="small" disabled={loading} onClick={() => reload()}>Refresh</Button>
+  return <Stack gap="condensed">
+    <strong>{label}</strong>
+    <Stack direction="horizontal" align="center" gap="condensed">
+      <span className="FormControl-caption">Live since startup</span>
+      <Button size="small" aria-label={`Refresh usage for ${label}`} disabled={loading} onClick={() => reload()}>Refresh</Button>
+    </Stack>
     {error && <div role="alert">{error}</div>}
     {Object.entries(data ?? {}).map(([role, u]) =>
       <div key={role}>{role} · {u.requests} request{u.requests === 1 ? '' : 's'} · {u.unavailable} unavailable
         {!!u.requests && <> · {Math.round((u.elapsed_ms ?? 0) / u.requests)} ms avg · Tokens in/out {tokens(u.input_tokens, u.missing_input, u.requests)}/{tokens(u.output_tokens, u.missing_output, u.requests)}</>}
       </div>)}
-  </div>;
+  </Stack>;
 }
 
 function Score({ samples, label }: { samples: Samples; label: string }) {

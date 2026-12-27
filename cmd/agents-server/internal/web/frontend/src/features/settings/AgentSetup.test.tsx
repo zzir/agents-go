@@ -364,6 +364,9 @@ it('only sends synthetic samples after a click and distinguishes missing tokens 
       pick.value = sharedAgent.id;
       pick.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    const refresh = host.querySelector<HTMLButtonElement>('button[aria-label="Refresh usage for Writer · Decision · example"]')!;
+    expect(refresh).not.toBeNull();
+    await act(async () => refresh.click());
     expect(test).not.toHaveBeenCalled();
     expect(host.textContent).toContain('5 synthetic requests');
     await act(async () => run.click());

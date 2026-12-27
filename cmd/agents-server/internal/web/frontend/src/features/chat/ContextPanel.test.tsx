@@ -228,6 +228,10 @@ it('refreshes a stale display summary only on request', async () => {
   unmount();
 });
 
+function reviewActions(host: HTMLElement, scope: string) {
+  return Array.from(host.querySelectorAll(`[role="group"][aria-label="${scope} review"] button`), b => b.textContent);
+}
+
 it('shows the proposed diff before sending a session note decision', async () => {
   const pending = { enabled: true, proposal: { id: 'proposal', preview: { path: 'session/notes.md', after: 'Keep this decision' } } };
   notes.mockResolvedValueOnce({ enabled: true }).mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
@@ -235,6 +239,7 @@ it('shows the proposed diff before sending a session note decision', async () =>
   const click = async (name: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
   await click('Organize session notes');
   expect(host.textContent).toContain('Keep this decision');
+  expect(reviewActions(host, 'Session notes')).toEqual(['Save notes', 'Discard']);
   expect(decideNotes).not.toHaveBeenCalled();
   await click('Save notes');
   expect(decideNotes).toHaveBeenCalledWith('s1', 'proposal', true, 'session');
@@ -265,9 +270,11 @@ it('requires a fresh personal diff after another session changes the file', asyn
   const click = async (name: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
   expect(host.textContent).toContain('file changed');
   expect(host.textContent).not.toContain('Replace preference');
+  expect(reviewActions(host, 'Personal memory')).toEqual(['Refresh proposal', 'Discard']);
   await click('Refresh proposal');
   expect(notes).toHaveBeenCalledWith('s1', 'user');
   expect(host.textContent).toContain('across chats');
+  expect(reviewActions(host, 'Personal memory')).toEqual(['Replace preference', 'Discard']);
   expect(decideNotes).not.toHaveBeenCalled();
   await click('Replace preference');
   expect(decideNotes).toHaveBeenCalledWith('s1', 'fresh', true, 'user');

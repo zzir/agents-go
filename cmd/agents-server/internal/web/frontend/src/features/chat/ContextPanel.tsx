@@ -285,17 +285,17 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
           {preview.more && <p>More messages remain after this batch.</p>}
           {preview.replaces && <p>Check the replacement of an existing preference. Discard to keep your current choice.</p>}
           {!available && <p>Saving is disabled. You can still discard this suggestion.</p>}
-          {proposal.stale ? (
-            <>
-              <p role="alert">The file changed after this suggestion. Review a fresh diff before saving.</p>
+          {proposal.stale && <p role="alert">The file changed after this suggestion. Review a fresh diff before saving.</p>}
+          <div className="ctx-cap" role="group" aria-label={personal ? 'Personal memory review' : 'Session notes review'}>
+            {proposal.stale ? (
               <Button size="small" disabled={!available || busy} onClick={() => void review(target)}>Refresh proposal</Button>
-            </>
-          ) : (
-            <Button size="small" variant="primary" disabled={!available || busy} onClick={() => void review('save')}>
-              {personal ? (preview.replaces ? 'Replace preference' : 'Save personal memory') : 'Save notes'}
-            </Button>
-          )}{' '}
-          <Button size="small" disabled={working} onClick={() => void review('discard')}>Discard</Button>
+            ) : (
+              <Button size="small" variant="primary" disabled={!available || busy} onClick={() => void review('save')}>
+                {personal ? (preview.replaces ? 'Replace preference' : 'Save personal memory') : 'Save notes'}
+              </Button>
+            )}
+            <Button size="small" disabled={working} onClick={() => void review('discard')}>Discard</Button>
+          </div>
         </div>
       )}
       {working && <p role="status">Preparing review…</p>}

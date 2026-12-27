@@ -180,7 +180,9 @@ if you want those runs to continue.
 3. In **Server settings → System Agents**, open **Review usage and compare
    models**. Choose one or two reviewers and run the test. It sends five
    synthetic examples per reviewer. Compare errors as well as latency and
-   token usage. A dash means a missing measurement. Live usage excludes tests.
+   token usage. A dash means a missing measurement. Use **Refresh** under
+   either reviewer to update its live usage without running another test.
+   Live usage excludes tests.
 4. Select the agent for **Guardrail reviewer** or **Command reviewer** and
    save that setting. [Native reviews](../reference/protocol.md#decision-agents)
    always leave pending commands for human approval, even in Limited auto.
