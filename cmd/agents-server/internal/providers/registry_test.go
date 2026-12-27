@@ -117,3 +117,35 @@ func TestProviderTypesServesMachineFacts(t *testing.T) {
 		t.Errorf("chat completions must advertise API key only and reject Responses state: %+v", chat)
 	}
 }
+
+func TestListOpenAIModelsPagination(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		var requests atomic.Int32
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			switch after := r.URL.Query().Get("after"); {
+			case legacy:
+				_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"a"},{"id":"b"}]}`))
+			case after == "":
+				_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"a"}],"last_id":"a","has_more":true}`))
+			case after == "a":
+				_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"b"}],"last_id":"b","has_more":false}`))
+			default:
+				http.Error(w, "unexpected cursor", http.StatusBadRequest)
+			}
+		}))
+		old := http.DefaultTransport
+		http.DefaultTransport = srv.Client().Transport
+		got, err := listOpenAIModels(t.Context(), "test-key", srv.URL)
+		http.DefaultTransport = old
+		srv.Close()
+		want := int32(2)
+		if legacy {
+			want = 1
+		}
+		if err != nil || !slices.Equal(got, []ModelInfo{{ID: "a"}, {ID: "b"}}) || requests.Load() != want {
+			t.Fatalf("legacy=%t: models=%v, requests=%d, err=%v", legacy, got, requests.Load(), err)
+		}
+	}
+}

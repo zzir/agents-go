@@ -701,7 +701,7 @@ Unpinned fallbacks inherit it. Other body fields remain intact.
 | Endpoint | Result |
 |---|---|
 | `GET /provider-types` | `type`, additional `auth_modes`, optional `decision_api` and `unsupported` features |
-| `GET /providers/:id/models` | `{"id":"…"}` objects from `/models`, cached ten minutes per revision. Missing API key or ChatGPT login returns `409`. Upstream failure returns `502`. |
+| `GET /providers/:id/models` | `{"id":"…"}` objects from all pages of `/models`, including single-response catalogs, cached ten minutes per revision. Missing API key or ChatGPT login returns `409`. Upstream failure returns `502`. |
 | `POST /providers/:id/test` | Checks the listing without generating tokens. Returns `ok`, `detail`, `model_count` and optional `model_found` for a requested `model`. ChatGPT login reports sign-in status. Diagnostics omit credentials, URLs and upstream bodies. |
 
 An editor can send `{"decision":true,"model":"…"}` to the provider test

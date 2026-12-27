@@ -45,7 +45,7 @@ Unlike the Python SDK, this port ships **no built-in default model** ([differenc
 
 `openai.NewProvider` uses the **Responses API** (`openai.ResponsesModel`). Set `option.WithBaseURL` to the HTTPS endpoint of a compatible gateway. For local development, pass `option.WithUnsafeAllowHTTP()` alongside an HTTP URL pointing to `localhost` or a literal loopback IP. See [Retries, fallback, and multiple providers](#retries-fallback-and-multiple-providers) for combining gateways in one run.
 
-**Upgrading from v3.** Update direct OpenAI SDK imports to `github.com/openai/openai-go/v4`, including `option` and `responses`. Types such as `agents.InputItem` alias v4 types, so v3 values are no longer assignable. See the [OpenAI Go v4 migration guide](https://github.com/openai/openai-go/blob/v4.15.0/docs/MIGRATION_4.0.0.md).
+**Upgrading from v3.** Update direct OpenAI SDK imports to `github.com/openai/openai-go/v4`, including `option` and `responses`. Types such as `agents.InputItem` alias v4 types, so v3 values are no longer assignable. See the [OpenAI Go v4 migration guide](https://github.com/openai/openai-go/blob/v4.16.1/docs/MIGRATION_4.0.0.md).
 
 A response the API reports as `failed`, or `incomplete` for any reason other than the output-token limit, is a `*agents.ModelBehaviorError`.
 
