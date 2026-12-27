@@ -667,10 +667,26 @@ conformance suites, with separate workbench tests for compaction and forks.
 ### 5.166 Require review for personal session notes
 
 [The curator](../reference/protocol.md#session-note-review) reuses the
-memory planner, preview and conditional write. Restricting it to a single
-session file avoids a model-selected target or long-lived user memory
-changes. A separate pending diff survives reload and requires one row per
-session. There is no background sweep or automatic write.
+memory planner, preview and conditional write. A separate pending diff
+survives reload and requires one row per session. The original session-only
+limit was extended in [`5.170](#5170-curate-one-destination-at-a-time).
+There is no background sweep or automatic write.
+
+### 5.170 Curate one destination at a time
+
+The owner explicitly chooses session notes or the personal index. Only
+the latter receives the existing personal index. It excludes assistant
+messages and other transcripts. An existing personal proposal grant is required.
+Restricting replacements to a unique original bullet prevents counting
+errors from changing an unrelated line. Ambiguous lines require manual
+editing. Reviewers still need to judge meaning and relevance.
+
+Keep a message cursor per session and destination. Replaying the latest
+window can lose intervening messages and reintroduce obsolete preferences.
+Independent cursors cost a small table and a manual request per batch.
+A stale file requires a fresh diff instead of an automatic merge.
+
+[Rule 112](workbench-invariants.md#memory-and-context) · [Rule 144](workbench-invariants.md#providers-and-replay) · [Review contract](../reference/protocol.md#session-note-review)
 
 ### 5.62 Memory scopes share one store
 

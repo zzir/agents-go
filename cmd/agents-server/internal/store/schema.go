@@ -18,6 +18,7 @@ var schemaModels = []any{
 	(*Session)(nil),
 	(*SessionSummary)(nil),
 	(*SessionNoteProposal)(nil),
+	(*noteProgress)(nil),
 	(*SessionOrder)(nil),
 	(*IMRelay)(nil),
 	(*IMApproval)(nil),

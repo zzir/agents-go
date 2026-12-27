@@ -40,8 +40,8 @@ type RunStopper interface {
 
 // SessionActions runs explicit operations on an idle session.
 type SessionActions interface {
-	SessionNotes(context.Context, string, string, bool) (bridge.NoteReview, error)
-	DecideNotes(context.Context, string, string, string, bool) error
+	SessionNotes(context.Context, string, string, string) (bridge.NoteReview, error)
+	DecideNotes(context.Context, string, string, string, string, bool) error
 	SessionSummary(context.Context, string, string, bool) (bridge.SummaryView, error)
 	CompactSession(ctx context.Context, sessionID string) (compacted bool, beforeItems, afterItems int, err error)
 }
@@ -772,11 +772,19 @@ func (h *SessionHandler) Summary(c *gin.Context) error {
 func systemTaskError(err error) error {
 	switch {
 	case errors.Is(err, memory.ErrConflict):
-		return conflict("Session notes changed. Request a fresh proposal.")
+		return conflict("The memory file changed. Request a fresh proposal.")
+	case errors.Is(err, store.ErrMemoryScope):
+		return badRequest("Choose session or user memory.")
+	case errors.Is(err, store.ErrMemoryForbidden):
+		return forbidden("Personal memory proposals are disabled for this agent.")
+	case errors.Is(err, bridge.ErrLongNoteMessage):
+		return badRequest(err.Error())
+	case errors.Is(err, memory.ErrTooLarge), errors.Is(err, memory.ErrLimit):
+		return badRequest("The proposal exceeds the memory quota. The personal index must fit in 8 KiB.")
 	case errors.Is(err, bridge.ErrSystemUnavailable):
 		return unavailable(bridge.ErrSystemUnavailable.Error())
 	case errors.Is(err, bridge.ErrSensitiveNotes):
-		return badRequest("Remove credentials from notes.md before curating.")
+		return badRequest("Remove credentials from the target file before curating.")
 	case errors.Is(err, memory.ErrInvalid):
 		return badRequest("Session notes must fit in 16 KiB.")
 	case errors.Is(err, bridge.ErrSystemDisabled):
@@ -793,15 +801,23 @@ func systemTaskError(err error) error {
 //	@Summary	Session memory proposal
 //	@Tags		sessions
 //	@Produce	json
-//	@Param		id	path		string	true	"Session ID"
-//	@Success	200	{object}	bridge.NoteReview
+//	@Param		id		path		string	true	"Session ID"
+//	@Param		scope	query		string	false	"POST destination (default session)"	Enums(session,user)
+//	@Success	200		{object}	bridge.NoteReview
 //	@Security	BearerAuth
 //	@Router		/sessions/{id}/memory-proposal [get]
 //	@Router		/sessions/{id}/memory-proposal [post]
 func (h *SessionHandler) Notes(c *gin.Context) error {
 	c.Header("Cache-Control", "no-store")
 	u, _ := server.CurrentUser(c)
-	v, err := h.Actions.SessionNotes(c.Request.Context(), c.Param("id"), u.ID, c.Request.Method == http.MethodPost)
+	var scope string
+	if c.Request.Method == http.MethodPost {
+		scope = c.DefaultQuery("scope", store.MemoryScopeSession)
+		if scope == "" {
+			return badRequest("Missing memory scope.")
+		}
+	}
+	v, err := h.Actions.SessionNotes(c.Request.Context(), c.Param("id"), u.ID, scope)
 	if err != nil {
 		return systemTaskError(err)
 	}
@@ -810,7 +826,9 @@ func (h *SessionHandler) Notes(c *gin.Context) error {
 }
 
 type noteDecision struct {
-	Approve *bool `json:"approve" binding:"required"`
+	// Scope must match the displayed destination for approval. Omission selects session.
+	Scope   string `json:"scope,omitempty" enums:"session,user"`
+	Approve *bool  `json:"approve" binding:"required"`
 }
 
 // DecideNotes resolves the displayed session proposal.
@@ -830,7 +848,10 @@ func (h *SessionHandler) DecideNotes(c *gin.Context) error {
 		return badRequest("set approve to true or false")
 	}
 	u, _ := server.CurrentUser(c)
-	if err := h.Actions.DecideNotes(c.Request.Context(), c.Param("id"), u.ID, c.Param("proposal"), *req.Approve); err != nil {
+	if req.Scope == "" {
+		req.Scope = store.MemoryScopeSession
+	}
+	if err := h.Actions.DecideNotes(c.Request.Context(), c.Param("id"), u.ID, c.Param("proposal"), req.Scope, *req.Approve); err != nil {
 		return systemTaskError(err)
 	}
 	c.Status(http.StatusNoContent)

@@ -132,7 +132,9 @@ func (noopCompactor) SessionSummary(context.Context, string, string, bool) (brid
 	return bridge.SummaryView{}, nil
 }
 
-func (noopCompactor) SessionNotes(context.Context, string, string, bool) (bridge.NoteReview, error) {
+func (noopCompactor) SessionNotes(context.Context, string, string, string) (bridge.NoteReview, error) {
 	return bridge.NoteReview{}, nil
 }
-func (noopCompactor) DecideNotes(context.Context, string, string, string, bool) error { return nil }
+func (noopCompactor) DecideNotes(context.Context, string, string, string, string, bool) error {
+	return nil
+}

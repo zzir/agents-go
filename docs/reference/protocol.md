@@ -379,7 +379,7 @@ agent. `off` disables generation. Titles default to `current` and never replace
 a manual name. Summary generation defaults to `off`.
 
 The output budget includes reasoning. Titles allow 1,024 tokens,
-summaries and session notes 2,048 and general model reviews 384. ChatGPT login
+summaries and memory proposals 2,048 and general model reviews 384. ChatGPT login
 omits the limit. Truncation uses the masked first line for a title, leaves
 saved summaries and notes untouched, stops a guarded run and leaves a
 command pending. There is no automatic second generation attempt.
@@ -447,26 +447,49 @@ Two admin endpoints use the global agent ID and send `Cache-Control: no-store`.
 
 ### Session note review
 
-Set `system_memory_agent` to an eligible global agent to enable **Context →
-Session memory → Organize session notes**. The default is `off`. Only the
-session owner can request this operation on an idle personal session.
-It sends the same recent messages as a summary and the complete `notes.md`
-file to the selected provider. Input and proposed files are limited to 16 KiB
-each. The provider cannot choose the destination. Recognized credentials
-in the existing file stop curation before a request (HTTP 400). This keeps
-the original file intact. An unavailable generator returns HTTP 503.
+Set `system_memory_agent` to an eligible global agent. The default is `off`.
+Only the owner of an ordinary, visible session may request or review a diff.
+Generation and acceptance require an idle session with no pending run
+approvals. Summary and proposal responses use `Cache-Control: no-store`.
 
-Session notes and summary responses use `Cache-Control: no-store`.
-`GET /sessions/:id/memory-proposal` reads the current suggestion. `POST`
-generates a proposed diff, replacing the previous suggestion when successful.
-A successful no-change answer retires the previous preview. A failed
-generation leaves it alone. Neither writes memory.
-`POST /sessions/:id/memory-proposal/:proposal/decision`
-takes `{"approve":true}` to apply the preview or `{"approve":false}` to
-discard it. A decision consumes the proposal once. Expiry (30 minutes),
-a different active leaf or owner, or a concurrent file edit prevents a
-write. Expiry disables approval. Replacement and session deletion remove
-the stored preview. No run resumes or posts a reply.
+`GET /sessions/:id/memory-proposal` returns availability (`enabled` and
+`personal`) and any current `proposal`. Its `preview` includes the exact file
+diff. `stale` indicates another edit. `POST` to the same URL requests one
+batch. The optional `scope` query selects a fixed destination.
+
+| Scope | Input to the curator | Proposed change |
+|---|---|---|
+| `session` (default) | Visible user and assistant messages plus the complete `session/notes.md` | A replacement file up to 16 KiB |
+| `user` | User messages in this session and the owner's complete `user/MEMORY.md` | Up to 16 additions or exact bullet replacements within the 8 KiB index quota |
+
+Personal proposals require a visible entry agent with memory tools (including
+reset or hybrid mode) and `memory_user_write`. The workbench checks the grant
+again when staging and accepting a proposal. An edit can replace only a unique
+existing `- ` line. `preview.replaces` flags these changes. An ambiguous match
+fails the request. Other sessions' transcripts, other personal files, tools
+and attachments are excluded. Detected credentials in the destination stop
+generation (400). Unavailable or invalid model output returns 503.
+
+Each scope starts at the beginning of the active branch and processes up to
+64 whole messages and 16,000 masked characters per request, oldest first.
+A single oversized message at the start of the batch stops the request (400).
+`more` and `preview.more` indicate another batch. A saved file or a successful
+`no_change` advances that scope through the last included message. A request
+with nothing new returns `up_to_date` without calling the provider.
+Switching away from the checkpoint's branch starts that scope over.
+Manual edits do not replay earlier messages.
+
+One suggestion per session survives reload for 30 minutes. Finish it before
+switching destinations. Successful regeneration replaces the matching
+suggestion, including clearing it on no change. Failures leave it intact.
+`POST /sessions/:id/memory-proposal/:proposal/decision` takes
+`{"approve":true,"scope":"user"}` to accept a personal diff. An omitted scope
+selects `session`. A scope mismatch cannot redirect the write. Send
+`{"approve":false}` to discard either kind without advancing progress.
+The decision consumes the suggestion once. Changed file versions, changed
+branch tips, owner transfers and expiry prevent writes. Refresh a conflict
+and review the new diff (409). Removing a session removes progress and
+previews. Approved personal memory stays with its owner. No run resumes.
 
 ### Tasks — `/api/v1/tasks`
 

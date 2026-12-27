@@ -265,8 +265,8 @@ export const api = {
     // when a run ends.
     context: (id: string | number) => request(`/sessions/${id}/context`),
     // Forces one compaction pass now; {compacted:false} means nothing to fold.
-    notes: (id: string, generate = false) => request<S['bridge.NoteReview']>('/sessions/' + id + '/memory-proposal', { method: generate ? 'POST' : 'GET' }),
-    decideNotes: (id: string, proposal: string, approve: boolean) => request('/sessions/' + id + '/memory-proposal/' + proposal + '/decision', { method: 'POST', body: JSON.stringify({ approve }) }),
+    notes: (id: string, scope?: 'session' | 'user') => request<S['bridge.NoteReview']>('/sessions/' + id + '/memory-proposal' + (scope ? '?scope=' + scope : ''), { method: scope ? 'POST' : 'GET' }),
+    decideNotes: (id: string, proposal: string, approve: boolean, scope: 'session' | 'user') => request('/sessions/' + id + '/memory-proposal/' + proposal + '/decision', { method: 'POST', body: JSON.stringify({ approve, scope }) }),
     summary: (id: string, generate = false) => request<S['bridge.SummaryView']>('/sessions/' + id + '/summary', { method: generate ? 'POST' : 'GET' }),
     compact: (id: string | number) => request(`/sessions/${id}/compact`, { method: 'POST' }),
     memoryKey: (id: string | number, key: string) => request<S['handler.MemoryFile']>(`/sessions/${id}/memory/${key.split('/').map(encodeURIComponent).join('/')}`),

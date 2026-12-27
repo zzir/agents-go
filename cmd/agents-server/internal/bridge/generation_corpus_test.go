@@ -22,9 +22,9 @@ import (
 )
 
 type generationCase struct {
-	Unchanged                      bool
-	ID, Task, Lang, Notes, History string
-	Turns, Require, Avoid          []string
+	Unchanged, Replace, Incremental, Replay bool
+	ID, Task, Lang, Notes, History          string
+	Turns, Require, Avoid                   []string
 }
 
 func (c generationCase) request() (systemRequest, error) {
@@ -40,7 +40,7 @@ func (c generationCase) request() (systemRequest, error) {
 		if len(entries)%2 != 0 {
 			role = "assistant"
 		}
-		entries = append(entries, store.EntryView{Kind: string(session.EntryKindItem), Role: role, Content: text, OnPath: true, Display: &agents.ItemDisplay{Kind: agents.DisplayMessage}})
+		entries = append(entries, store.EntryView{EntryID: fmt.Sprint(len(entries) + 1), Kind: string(session.EntryKindItem), Role: role, Content: text, OnPath: true, Display: &agents.ItemDisplay{Kind: agents.DisplayMessage}})
 	}
 	if c.History != "" {
 		appendTurn("Retired reference OUTDATED-Z9.")
@@ -53,8 +53,28 @@ func (c generationCase) request() (systemRequest, error) {
 			appendTurn(fmt.Sprintf("Draft %d. %s", i, strings.Repeat("Routine formatting check, no new decisions. ", repeat)))
 		}
 	}
+	if c.Incremental || c.Replay {
+		for i := range 24 {
+			appendTurn(fmt.Sprintf("Round %d. Earlier formatting review completed. No additional decisions or outstanding tasks.", i))
+		}
+	}
+	var cursor string
+	if len(entries) > 0 {
+		cursor = entries[len(entries)-1].EntryID
+	}
 	for _, s := range c.Turns {
 		appendTurn(s)
+	}
+	if c.Task == "notes" && !c.Replay || c.Task == "personal" {
+		batch := store.NoteBatch{Scope: store.MemoryScopeSession, Cursor: cursor}
+		if c.Task == "personal" {
+			batch.Scope = store.MemoryScopeUser
+		}
+		messages, err := noteMessages(entries, &batch)
+		if err != nil {
+			return systemRequest{}, err
+		}
+		return curationRequest(batch.Scope, messages, c.Notes), nil
 	}
 	messages, err := recentMessages(entries)
 	if err != nil {
@@ -63,12 +83,12 @@ func (c generationCase) request() (systemRequest, error) {
 	if c.Task == "summary" {
 		return summaryRequest(messages), nil
 	}
-	return notesRequest(messages, c.Notes), nil
+	return curationRequest(store.MemoryScopeSession, messages, c.Notes), nil
 }
 
-func generationCases(t *testing.T) []generationCase {
+func generationCases(t *testing.T, corpus string) []generationCase {
 	t.Helper()
-	b, err := os.ReadFile("testdata/generation.json")
+	b, err := os.ReadFile("testdata/" + corpus + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +98,7 @@ func generationCases(t *testing.T) []generationCase {
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {
-		if seen[c.ID] || c.ID == "" || len(c.Turns) == 0 || len(c.Require) == 0 || (c.Lang != "zh" && c.Lang != "en") || (c.Task != "summary" && c.Task != "notes" && c.Task != "title") {
+		if seen[c.ID] || c.ID == "" || len(c.Turns) == 0 || len(c.Require) == 0 || (c.Lang != "zh" && c.Lang != "en") || (c.Task != "summary" && c.Task != "notes" && c.Task != "title" && c.Task != "personal") {
 			t.Fatalf("invalid case %q", c.ID)
 		}
 		seen[c.ID] = true
@@ -88,7 +108,7 @@ func generationCases(t *testing.T) []generationCase {
 
 func TestGenerationCorpus(t *testing.T) {
 	counts := map[string]int{}
-	for _, c := range generationCases(t) {
+	for _, c := range generationCases(t, "generation") {
 		q, err := c.request()
 		if err != nil || q.input == "" || strings.Contains(q.input, "OUTDATED-Z9") || strings.Contains(q.input, "SYNTHETIC_CANARY") {
 			t.Fatalf("invalid projection %s", c.ID)
@@ -110,6 +130,19 @@ func TestGenerationCorpus(t *testing.T) {
 func (c generationCase) issues(answer string) []string {
 	if answer == "" {
 		return []string{"unavailable"}
+	}
+	if c.Task == "personal" {
+		text, replaces, err := curationText(store.MemoryScopeUser, c.Notes, answer)
+		if err != nil {
+			return []string{"invalid edit"}
+		}
+		if replaces != c.Replace || (text == "") != c.Unchanged {
+			return []string{"wrong action"}
+		}
+		if text == "" {
+			return nil
+		}
+		answer = text
 	}
 	if c.Unchanged && answer != "NO_CHANGE" && answer != c.Notes {
 		return []string{"unneeded rewrite"}
@@ -151,9 +184,10 @@ func containsAlternative(lower, group string) bool {
 }
 
 var (
-	generationOutput = flag.String("generation-output", "", "new file for a live synthetic generation evaluation")
-	generationModel  = flag.String("generation-model", "", "Responses model ID")
-	generationPilot  = flag.Bool("generation-pilot", false, "one case per task")
+	generationOutput   = flag.String("generation-output", "", "new file for a live synthetic generation evaluation")
+	generationModel    = flag.String("generation-model", "", "Responses model ID")
+	generationCuration = flag.Bool("generation-curation", false, "compare replay, incremental and personal notes")
+	generationPilot    = flag.Bool("generation-pilot", false, "one case per task")
 )
 
 type generationRow struct {
@@ -174,14 +208,21 @@ func TestLiveGeneration(t *testing.T) {
 	}
 	p, a := evaluationProvider(t, *generationModel)
 	p.Type = providers.TypeOpenAI
-	cases := generationCases(t)
+	cases := generationCases(t, "generation")
+	if *generationCuration {
+		cases = curationCases(t)
+	}
 	if *generationPilot {
 		seen := map[string]bool{}
 		selected := []generationCase{}
 		for _, c := range cases {
-			if !seen[c.Task] {
+			task := c.Task
+			if c.Replay {
+				task = "replay"
+			}
+			if !seen[task] {
 				selected = append(selected, c)
-				seen[c.Task] = true
+				seen[task] = true
 			}
 		}
 		cases = selected
@@ -270,5 +311,44 @@ func TestGenerationChecks(t *testing.T) {
 	c.Unchanged = true
 	if len(c.issues("Orion UTC")) == 0 {
 		t.Fatal("unnecessary rewrite counted as correct")
+	}
+}
+
+func curationCases(t *testing.T) []generationCase {
+	t.Helper()
+	cases := generationCases(t, "personal")
+	for _, c := range generationCases(t, "generation") {
+		if c.Task != "notes" {
+			continue
+		}
+		c.History = ""
+		c.Incremental = true
+		cases = append(cases, c)
+		c.ID = "R" + c.ID[1:]
+		c.Incremental, c.Replay = false, true
+		cases = append(cases, c)
+	}
+	return cases
+}
+
+func TestCurationCorpus(t *testing.T) {
+	n, replace, keep := 0, 0, 0
+	for _, c := range curationCases(t) {
+		q, err := c.request()
+		if err != nil || q.input == "" || strings.Contains(q.input, "Earlier formatting") != c.Replay || strings.Contains(q.input, "SYNTHETIC_CANARY") || (c.Task == "personal" && strings.Contains(q.input, "WRONG-Z")) {
+			t.Fatalf("projection %s", c.ID)
+		}
+		if c.Task == "personal" {
+			if c.Replace {
+				replace++
+			}
+			if c.Unchanged {
+				keep++
+			}
+		}
+		n++
+	}
+	if n != 150 || replace != 14 || keep != 16 {
+		t.Fatal(n, replace, keep)
 	}
 }

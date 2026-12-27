@@ -731,9 +731,27 @@ type CompactionInfo struct {
 // GetEntries returns all of the session's entries, oldest first, with update
 // entries folded into their targets — every call reads every row.
 func (s *EntryStore) GetEntries(ctx context.Context) ([]EntryView, error) {
+	return s.entriesFrom(ctx, "")
+}
+
+// NoteEntries reads from the last curated message. An abandoned branch
+// needs a fresh projection, including any earlier ancestors.
+func (s *EntryStore) NoteEntries(ctx context.Context, cursor string) ([]EntryView, error) {
+	views, err := s.entriesFrom(ctx, cursor)
+	if err == nil && cursor != "" && (len(views) == 0 || views[0].EntryID != cursor || !views[0].OnPath) {
+		return s.GetEntries(ctx)
+	}
+	return views, err
+}
+
+func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryView, error) {
 	var rows []entryRow
-	if err := s.scoped(s.db.NewSelect().Model(&rows)).
-		OrderExpr("seq ASC").Scan(ctx); err != nil {
+	q := s.scoped(s.db.NewSelect().Model(&rows))
+	if cursor != "" {
+		at := s.scoped(s.db.NewSelect().Model((*entryRow)(nil)).Column("seq")).Where("entry_id=?", cursor)
+		q = q.Where("seq >= (?)", at)
+	}
+	if err := q.OrderExpr("seq ASC").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("getting entries: %w", err)
 	}
 

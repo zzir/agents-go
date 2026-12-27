@@ -381,10 +381,16 @@ components:
       properties:
         enabled:
           type: boolean
+        more:
+          type: boolean
         no_change:
+          type: boolean
+        personal:
           type: boolean
         proposal:
           $ref: '#/components/schemas/store.SessionNoteProposal'
+        up_to_date:
+          type: boolean
       type: object
     bridge.PendingCall:
       properties:
@@ -1452,6 +1458,13 @@ components:
       properties:
         approve:
           type: boolean
+        scope:
+          description: Scope must match the displayed destination for approval. Omission
+            selects session.
+          enum:
+          - session
+          - user
+          type: string
       required:
       - approve
       type: object
@@ -3099,6 +3112,32 @@ components:
         version:
           type: string
       type: object
+    store.NotePreview:
+      properties:
+        after:
+          type: string
+        before:
+          type: string
+        destination:
+          type: string
+        error:
+          type: string
+        more:
+          type: boolean
+        path:
+          type: string
+        paths:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        replaces:
+          type: boolean
+        through:
+          type: string
+        version:
+          type: string
+      type: object
     store.PromptProfile:
       properties:
         background_chars:
@@ -3306,7 +3345,9 @@ components:
         id:
           type: string
         preview:
-          $ref: '#/components/schemas/store.MemoryPreview'
+          $ref: '#/components/schemas/store.NotePreview'
+        stale:
+          type: boolean
       type: object
     store.SessionSummary:
       properties:
@@ -7923,6 +7964,14 @@ paths:
         required: true
         schema:
           type: string
+      - description: POST destination (default session)
+        in: query
+        name: scope
+        schema:
+          enum:
+          - session
+          - user
+          type: string
       responses:
         "200":
           content:
@@ -7942,6 +7991,14 @@ paths:
         name: id
         required: true
         schema:
+          type: string
+      - description: POST destination (default session)
+        in: query
+        name: scope
+        schema:
+          enum:
+          - session
+          - user
           type: string
       responses:
         "200":

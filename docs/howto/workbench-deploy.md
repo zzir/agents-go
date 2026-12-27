@@ -195,7 +195,8 @@ Tables are created automatically on startup:
 | `im_file_options`, `im_file_deliveries` | Long-reply file settings, reply checksums, Slack file IDs, sharing stages and text fallback reasons |
 | `im_image_bindings`, `im_image_disclosures` | Verified primary model and provider revision, and the DM notices that cover that revision |
 | `im_image_inputs` | Temporary Slack file references and image processing status. The workbench keeps the image bytes in memory. |
-| `session_note_proposals` | One pending versioned notes diff per personal session |
+| `session_note_proposals` | One pending session or personal file diff per ordinary session |
+| `session_note_progress` | Last reviewed message per session and destination |
 | `session_summaries` | Latest display summary with owner, generation and branch leaf |
 | `session_orders` | Pending local instructions and the source session and generation |
 | `memories` | Global, personal, agent, session and IM location memory files |

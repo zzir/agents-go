@@ -98,7 +98,7 @@ cite it as `invariant 42`. For public contracts see the
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
 | 145 | Restrict [decision agents](../reference/protocol.md#decision-agents) to guardrail and command review. Never auto-approve a native verdict. Compare only synthetic inputs and keep their usage separate. |
-| 144 | Session note curation proposes only `session/notes.md`. Require an explicit owner decision for the same leaf and version. Claim the proposal in the memory transaction. |
+| 144 | Curate `session/notes.md` or, with rule 112 and memory tools, `user/MEMORY.md`. Require explicit owner acceptance for the same scope, leaf and version. Advance the matching cursor on no change or atomically with the reviewed write. |
 | 142 | Recheck system model bindings at use. Borrow only the primary model. Pin automatic titles to the owner and generation. Keep summaries outside history and pin writes to the owner, generation and active leaf. |
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |

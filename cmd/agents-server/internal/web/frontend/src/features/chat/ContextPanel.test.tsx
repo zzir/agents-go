@@ -237,13 +237,13 @@ it('shows the proposed diff before sending a session note decision', async () =>
   expect(host.textContent).toContain('Keep this decision');
   expect(decideNotes).not.toHaveBeenCalled();
   await click('Save notes');
-  expect(decideNotes).toHaveBeenCalledWith('s1', 'proposal', true);
+  expect(decideNotes).toHaveBeenCalledWith('s1', 'proposal', true, 'session');
   unmount();
 });
 
 it('explains a refused notes file without carrying the notice to a different chat', async () => {
   const enabled = { enabled: true };
-  const message = 'Remove credentials from notes.md before curating.';
+  const message = 'Remove credentials from the target file before curating.';
   notes.mockResolvedValueOnce(enabled).mockRejectedValueOnce(Object.assign(new Error(message), { status: 400 }))
     .mockResolvedValueOnce(enabled).mockResolvedValueOnce(enabled);
   const { host, render, unmount } = await mount();
@@ -251,5 +251,36 @@ it('explains a refused notes file without carrying the notice to a different cha
   expect(host.textContent).toContain(message);
   await render('s2', false);
   expect(host.textContent).not.toContain(message);
+  unmount();
+});
+
+it('requires a fresh personal diff after another session changes the file', async () => {
+  const available = { enabled: true, personal: true };
+  const preview = { path: 'user/MEMORY.md', before: '- Old', after: '- New', replaces: true };
+  const stale = { ...available, proposal: { id: 'old', stale: true, preview } };
+  const pending = { ...available, proposal: { id: 'fresh', preview } };
+  notes.mockResolvedValueOnce(stale).mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
+  decideNotes.mockClear();
+  const { host, unmount } = await mount();
+  const click = async (name: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === name)!.click());
+  expect(host.textContent).toContain('file changed');
+  expect(host.textContent).not.toContain('Replace preference');
+  await click('Refresh proposal');
+  expect(notes).toHaveBeenCalledWith('s1', 'user');
+  expect(host.textContent).toContain('across chats');
+  expect(decideNotes).not.toHaveBeenCalled();
+  await click('Replace preference');
+  expect(decideNotes).toHaveBeenCalledWith('s1', 'fresh', true, 'user');
+  unmount();
+});
+
+it('distinguishes a disabled personal grant and a current checkpoint', async () => {
+  notes.mockResolvedValueOnce({ enabled: true }).mockResolvedValueOnce({ up_to_date: true })
+    .mockResolvedValueOnce({ enabled: true, personal: true });
+  const { host, unmount } = await mount();
+  expect(host.textContent).not.toContain('Suggest personal preferences');
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Organize session notes')!.click());
+  expect(host.textContent).toContain('No new messages to review');
+  expect(host.textContent).toContain('Suggest personal preferences');
   unmount();
 });

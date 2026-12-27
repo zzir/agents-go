@@ -227,21 +227,28 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
   const proposal = notes.data?.proposal;
   const preview = proposal?.preview;
   const enabled = notes.data?.enabled;
-  async function review(approve?: boolean) {
+  const personal = preview?.path === 'user/MEMORY.md';
+  const target = personal ? 'user' : 'session';
+  const available = enabled && (!personal || notes.data?.personal);
+  const busy = running || working;
+  async function review(action: 'session' | 'user' | 'save' | 'discard') {
     if (working) return;
     setWorking(true);
     setNotice('');
     try {
-      if (approve === undefined) {
-        const result = await api.sessions.notes(sessionId, true);
-        if (result.no_change) setNotice('No changes suggested.');
+      if (action === 'session' || action === 'user') {
+        const result = await api.sessions.notes(sessionId, action);
+        if (result.up_to_date) setNotice('No new messages to review.');
+        else if (result.no_change) setNotice(result.more ? 'No changes in this batch. Review the next batch to continue.' : 'No changes suggested.');
       } else if (proposal?.id) {
-        await api.sessions.decideNotes(sessionId, proposal.id, approve);
-        if (approve) await reload();
-        setNotice(approve ? 'Session notes saved.' : 'Suggestion discarded.');
+        const approve = action === 'save';
+        await api.sessions.decideNotes(sessionId, proposal.id, approve, target);
+        if (approve && !personal) await reload();
+        const saved = personal ? 'Personal memory saved.' : 'Session notes saved.';
+        setNotice(approve ? saved + (preview?.more ? ' More messages remain to review.' : '') : 'Suggestion discarded.');
       }
     } catch (err) {
-      setNotice(err instanceof Error && 'status' in err && err.status === 400
+      setNotice(err instanceof Error && 'status' in err && [400, 403, 409].includes(Number(err.status))
         ? err.message
         : 'Could not complete the review. Check the session and request a fresh suggestion.');
     } finally {
@@ -256,23 +263,42 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
       <div className="ctx-cap ctx-memory-cap">
         <h3>Session memory</h3>
         {data && <InlineMeta mode="dot"><span>{files.length} {files.length === 1 ? 'file' : 'files'}</span>{formatBytes(total)}</InlineMeta>}
-        {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh session memory" disabled={loading} onClick={() => void reload()} />}
+        {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh session memory" disabled={loading} onClick={() => { void reload(); void notes.reload(); }} />}
       </div>
       {error && <LoadError what="files" error={error} onRetry={reload} />}
       {enabled && !proposal && (
         <>
-          <p className="ctx-line">Send recent messages and notes.md to the curator. Review the proposed changes before saving.</p>
-          <Button size="small" disabled={running || working} onClick={() => void review()}>{working ? 'Preparing…' : 'Organize session notes'}</Button>
+          <p className="ctx-line">Send new messages and notes.md to the curator. Review the diff before saving.</p>
+          <Button size="small" disabled={busy} onClick={() => void review('session')}>Organize session notes</Button>
+          {notes.data?.personal && (
+            <>
+              <p className="ctx-line">Send only your new messages and personal MEMORY.md. Saved preferences apply across your chats.</p>
+              <Button size="small" disabled={busy} onClick={() => void review('user')}>Suggest personal preferences</Button>
+            </>
+          )}
         </>
       )}
       {proposal && preview?.path && (
         <div>
           <MemoryChange tool="memory_write" preview={{ ...preview, path: preview.path }} />
-          <p className="ctx-line">Only this session’s notes will change. Review expires after 30 minutes.</p>
-          <Button size="small" variant="primary" disabled={!enabled || running || working} onClick={() => void review(true)}>Save notes</Button>{' '}
-          <Button size="small" disabled={working} onClick={() => void review(false)}>Discard</Button>
+          <p className="ctx-line">{personal ? 'Your agents can use these preferences across chats.' : 'Only this session’s notes will change.'} Review expires after 30 minutes.</p>
+          {preview.more && <p>More messages remain after this batch.</p>}
+          {preview.replaces && <p>Check the replacement of an existing preference. Discard to keep your current choice.</p>}
+          {!available && <p>Saving is disabled. You can still discard this suggestion.</p>}
+          {proposal.stale ? (
+            <>
+              <p role="alert">The file changed after this suggestion. Review a fresh diff before saving.</p>
+              <Button size="small" disabled={!available || busy} onClick={() => void review(target)}>Refresh proposal</Button>
+            </>
+          ) : (
+            <Button size="small" variant="primary" disabled={!available || busy} onClick={() => void review('save')}>
+              {personal ? (preview.replaces ? 'Replace preference' : 'Save personal memory') : 'Save notes'}
+            </Button>
+          )}{' '}
+          <Button size="small" disabled={working} onClick={() => void review('discard')}>Discard</Button>
         </div>
       )}
+      {working && <p role="status">Preparing review…</p>}
       {notice && <p role="status">{notice}</p>}
       <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
         onDelete={data?.can_delete && !error ? remove : undefined}>

@@ -32,7 +32,7 @@ func statusRig(t *testing.T) rig {
 	s := server.New(slog.New(slog.DiscardHandler), usersByToken, nil)
 	s.RegisterAPI(Handlers{
 		Authz:     AuthzDeps{Sessions: sessions, Tasks: tasks, Approvals: approvals, Triggers: store.NewTriggerStore(db), Hub: runner.Hub()},
-		Sessions:  NewSessionHandler(testSessionDeps(db, func(d *SessionDeps) { d.Sessions, d.Stopper, d.Statuses = sessions, runner, runner })),
+		Sessions:  NewSessionHandler(testSessionDeps(db, func(d *SessionDeps) { d.Sessions, d.Stopper, d.Statuses, d.Actions = sessions, runner, runner, runner })),
 		Runs:      NewRunHandler(runner),
 		Agents:    testAgentConfigHandler(db),
 		Tasks:     NewTaskHandler(tasks, runner),
@@ -265,4 +265,39 @@ func TestSessionsCarryDerivedStatus(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the run never finished")
 	}
+}
+
+func TestSessionNoteProposalAccess(t *testing.T) {
+	r := statusRig(t)
+	ctx := t.Context()
+	if err := r.runner.Deps.Settings.Set(ctx, "system_memory_agent", store.NewID()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(u protocol.UserInfo, method, path, body string, status int) {
+		t.Helper()
+		w := serve(r.engine, as(u, method, "/api/v1/sessions/"+path, body))
+		if w.Code != status {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		if method == http.MethodGet && status == 200 && w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cached proposal")
+		}
+	}
+	s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Name: "personal"}
+	for _, row := range []*store.Session{s, {ID: store.NewID(), OwnerID: s.OwnerID, Hidden: true}, {ID: store.NewID(), OwnerID: s.OwnerID, Origin: "im"}} {
+		if err := r.sessions.Create(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		if row != s {
+			check(memberUser, http.MethodPost, row.ID+"/memory-proposal?scope=user", "", 404)
+		}
+	}
+	path := s.ID + "/memory-proposal"
+	check(adminUser, http.MethodGet, path, "", 404)
+	check(memberUser, http.MethodGet, path, "", 200)
+	check(memberUser, http.MethodPost, path+"?scope=agent", "", 400)
+	check(memberUser, http.MethodPost, path+"?scope=user", "", 403)
+	check(memberUser, http.MethodPost, path+"/"+store.NewID()+"/decision", `{"scope":"user"}`, 400)
+	pauseOn(t, r, s.ID, "review")
+	check(memberUser, http.MethodPost, path, "", 409)
 }

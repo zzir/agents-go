@@ -390,6 +390,11 @@ func (s *SessionStore) SetOwner(ctx context.Context, id, ownerID string) error {
 		if n == 0 {
 			return ErrNotFound
 		}
+		for _, model := range []any{(*SessionNoteProposal)(nil), (*noteProgress)(nil)} {
+			if _, err := tx.NewDelete().Model(model).Where("session_id IN (?) AND owner_id<>?", bun.List(tree), ownerID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		_, err = tx.NewDelete().Model((*SessionOrder)(nil)).
 			Where("(parent_id=? OR session_id=?) AND owner_id<>?", id, id, ownerID).Exec(ctx)
 		return err
@@ -452,7 +457,7 @@ func deleteSessionRows(ctx context.Context, tx bun.Tx, id string, mustExist bool
 	}
 	// Match TriggerStore.UpdateSettings when a trigger is being moved away.
 	for _, model := range []any{
-		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
+		(*SessionSummary)(nil), (*SessionNoteProposal)(nil), (*noteProgress)(nil), (*entryRow)(nil), (*appendPointRow)(nil), (*TraceEvent)(nil), (*TraceBlob)(nil),
 		(*PendingApproval)(nil), (*ContextProfile)(nil), (*Trigger)(nil), (*Wakeup)(nil),
 	} {
 		if _, err := tx.NewDelete().Model(model).

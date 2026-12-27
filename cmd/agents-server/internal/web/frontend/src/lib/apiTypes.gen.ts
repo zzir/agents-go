@@ -6600,7 +6600,10 @@ export interface paths {
         /** Session memory proposal */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description POST destination (default session) */
+                    scope?: "session" | "user";
+                };
                 header?: never;
                 path: {
                     /** @description Session ID */
@@ -6625,7 +6628,10 @@ export interface paths {
         /** Session memory proposal */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description POST destination (default session) */
+                    scope?: "session" | "user";
+                };
                 header?: never;
                 path: {
                     /** @description Session ID */
@@ -10266,8 +10272,11 @@ export interface components {
         };
         "bridge.NoteReview": {
             enabled?: boolean;
+            more?: boolean;
             no_change?: boolean;
+            personal?: boolean;
             proposal?: components["schemas"]["store.SessionNoteProposal"];
+            up_to_date?: boolean;
         };
         "bridge.PendingCall": {
             approval_id?: string;
@@ -10873,6 +10882,11 @@ export interface components {
         };
         "handler.noteDecision": {
             approve: boolean;
+            /**
+             * @description Scope must match the displayed destination for approval. Omission selects session.
+             * @enum {string}
+             */
+            scope?: "session" | "user";
         };
         "handler.playgroundReq": {
             /** @description AgentConfigID selects whose provider credentials and default model to use. */
@@ -11855,6 +11869,18 @@ export interface components {
             paths?: string[];
             version?: string;
         };
+        "store.NotePreview": {
+            after?: string;
+            before?: string;
+            destination?: string;
+            error?: string;
+            more?: boolean;
+            path?: string;
+            paths?: string[];
+            replaces?: boolean;
+            through?: string;
+            version?: string;
+        };
         "store.PromptProfile": {
             /** @description BackgroundChars is the suffix a background run is given; 0 on a chat run. */
             background_chars?: number;
@@ -11986,7 +12012,8 @@ export interface components {
         "store.SessionNoteProposal": {
             expires_at?: string;
             id?: string;
-            preview?: components["schemas"]["store.MemoryPreview"];
+            preview?: components["schemas"]["store.NotePreview"];
+            stale?: boolean;
         };
         "store.SessionSummary": {
             stale?: boolean;

@@ -85,24 +85,32 @@ func summaryRequest(messages json.RawMessage) systemRequest {
 		input:        string(messages), tokens: 2048}
 }
 
+const (
+	maxSystemMessages = 64
+	maxSystemRunes    = 16000
+)
+
+func visibleMessage(e store.EntryView) bool {
+	return e.OnPath && e.Kind == string(session.EntryKindItem) && e.Content != "" &&
+		(e.Role == "user" || (e.Role == "assistant" && e.Display != nil && e.Display.Kind == agents.DisplayMessage))
+}
+
+type systemMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
 func recentMessages(entries []store.EntryView) (json.RawMessage, error) {
-	type message struct {
-		Role string `json:"role"`
-		Text string `json:"text"`
-	}
-	var messages []message
-	remaining := 16000
+	var messages []systemMessage
+	remaining := maxSystemRunes
 	for _, e := range slices.Backward(entries) {
-		if !e.OnPath || e.Kind != string(session.EntryKindItem) || e.Content == "" || (e.Role != "user" && e.Role != "assistant") {
-			continue
-		}
-		if e.Role == "assistant" && (e.Display == nil || e.Display.Kind != agents.DisplayMessage) {
+		if !visibleMessage(e) {
 			continue
 		}
 		text := store.ClipRunes(maskSystemText(e.Content), remaining)
-		messages = append(messages, message{e.Role, text})
+		messages = append(messages, systemMessage{e.Role, text})
 		remaining -= len([]rune(text))
-		if remaining < 2 || len(messages) >= 64 {
+		if remaining < 2 || len(messages) >= maxSystemMessages {
 			break
 		}
 	}

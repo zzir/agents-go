@@ -158,7 +158,7 @@ memory or fallbacks.
 | Session summary | Choose a model. In an idle personal chat, select **Context → Session summary → Summarize**. This leaves the conversation history intact. |
 | Guardrail reviewer | Choose a shared model, create a **Model** guardrail and enter a policy. Select its stages and enable it in the agent’s **Guardrails & output** section. [Check failure behavior](../reference/protocol.md#guardrails--apiv1guardrails) before using it in production. |
 | Command reviewer | Choose a shared model. In the agent editor, select **Ask before changes** and **Advise**. Inspect the suggestion on a command approval card before considering [Limited auto](../reference/protocol.md#command-review). |
-| Memory curator | Choose a shared model and [review a session note proposal](../howto/workbench-memory.md#review-session-notes). |
+| Memory curator | Choose a shared model and [review session notes or personal preferences](../howto/workbench-memory.md#review-session-notes). |
 
 [Evaluate titles, summaries and session notes](../howto/generation-evaluation.md)
 with synthetic conversations before choosing a shared model.

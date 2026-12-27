@@ -9,7 +9,7 @@ guardrail classification, use the [reviewer evaluation](review-evaluation.md).
 From `cmd/agents-server` run
 
 ```sh
-GOWORK=off go test ./internal/bridge -run '^TestGeneration(Corpus|Checks)$'
+GOWORK=off go test ./internal/bridge -run '^Test(Generation(Corpus|Checks)|CurationCorpus)$'
 ```
 
 The [150 synthetic cases](../../cmd/agents-server/internal/bridge/testdata/generation.json)
@@ -40,6 +40,26 @@ prompts, model adapter and [budgets](../reference/protocol.md#system-agents).
 It measures model calls separately from persistence and browser rendering.
 A missing generation fails the test after writing results. A fallback title
 does not count as a model answer.
+
+## Compare incremental curation and replay
+
+Add `-generation-curation` to select 150 calls per provider instead of
+the default set. Use a different output file. The pilot makes three calls.
+
+- `M01–M50` reuse the original 50 note cases with a checkpoint after 24
+  synthetic messages about earlier formatting reviews. `R01–R50` send that
+  same history again. Both use the current session prompt, with identical
+  new messages and existing notes. This comparison isolates input selection.
+- `P01–P50` use [personal fixtures](../../cmd/agents-server/internal/bridge/testdata/personal.json).
+  They cover 20 additions, 14 corrections and 16 no-change cases.
+  The production parser applies the edits in memory. The test checks
+  the resulting action, new facts and preservation of unrelated preferences.
+  Assistant guesses are excluded from the input.
+
+Compare each group separately. Inspect mistaken replacements and unintended
+promotions even when the overall pass rate is high. These calls measure
+generation only. The workbench tests exercise checkpoint advancement,
+stale writes, grant changes, concurrent sessions and owner confirmation.
 
 ## Interpret the report
 

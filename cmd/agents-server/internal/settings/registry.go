@@ -91,7 +91,7 @@ type Def struct {
 // defs is the table. Order is panel order: the prompt first (what every
 // agent inherits), then the diagnostics and the caps.
 var defs = []Def{{
-	Key: KeyMemoryAgent, Kind: KindString, Group: GroupSystem, Label: "Memory curator", Default: "off", Description: "Propose session notes from recent messages. The owner reviews the diff before saving.",
+	Key: KeyMemoryAgent, Kind: KindString, Group: GroupSystem, Label: "Memory curator", Default: "off", Description: "Propose session notes or personal preferences from new messages. The owner reviews each diff before saving.",
 }, {
 	Key: KeyCommandAgent, Kind: KindString, Group: GroupSystem, Label: "Command reviewer", Default: "off", Description: "Review commands against the latest request. Decision agents provide advice only, including in limited auto mode.",
 }, {
