@@ -170,6 +170,7 @@ cite it as `invariant 42`. For public contracts see the
 | ID | Rule |
 |---|---|
 | 27 | The first run specifying a workspace binds the session permanently. Later runs use the bound workspace with its current environment and image. Unbound sessions lack sandbox tools. |
+| 156 | Offer [workspace tools](../reference/protocol.md#sandboxes--apiv1sandboxes) by plan phase and approval policy. Reevaluate on unlock and count the active set in Context. The editor and Replay list the full catalog. |
 | 44 | Route operations through `BackendFor`. Reject unsupported Docker operations with the sandbox name and type. E2B cannot rebuild while preserving storage. |
 | 45 | While workspaces exist, return 409 on changes to type, destination or E2B `template_id`, `auto_pause` and `allow_internet`. Other edits apply on the next run. |
 | 46 | A successful deletion returns 200 with `deleted`. Report any storage left for operator cleanup in `storage_error`. |

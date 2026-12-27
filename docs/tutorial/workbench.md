@@ -297,10 +297,12 @@ and bind a workspace to the session.
    to create a working tree on that sandbox, mounted at `/workspace`.
    The first run binds the session to it for good.
 
-Now the agent has `read_file`, `write_file`, `list_files`, `apply_patch` and
-`exec_command`. Set **Approval mode** to **Ask before changes** to review
-writes and commands, or **Always ask** to review reads too. Under **Never
-ask**, use **Require approval for specific tools** to add exceptions.
+The agent can inspect the workspace with `exec_command` and edit files with
+`apply_patch`. During planning it can only read files and list directories.
+Set **Approval mode** to **Ask before changes** to review patches and commands,
+or **Always ask** to review reads too. Both modes keep the dedicated read tools
+available after planning. Under **Never ask**, use **Require approval for specific
+tools** to add [exceptions](../reference/protocol.md#sandboxes--apiv1sandboxes).
 Plan submissions, workflow saves and proposed changes to agent or personal
 [memory](../howto/workbench-memory.md) still require approval.
 

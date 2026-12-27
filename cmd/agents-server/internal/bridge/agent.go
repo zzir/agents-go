@@ -117,7 +117,8 @@ type BuildResult struct {
 
 	// Profile is what this build put in front of the model (instruction layers
 	// and tool surface, in characters), for the Context panel; ENTRY agent only.
-	Profile store.PromptProfile
+	Profile      store.PromptProfile
+	sandboxTools []*agents.Tool
 
 	// releaseSandbox drops every sandbox-instance reference this build acquired
 	// (entry and handoff targets, folded into one); nil without a sandbox.
@@ -380,15 +381,30 @@ func measureMCPTools(ctx context.Context, agent *agents.Agent, prof *store.Promp
 	prof.Tools = append(prof.Tools, buckets...)
 }
 
-// SentProfile is the profile as the NEXT request sends it: an unlocked phase
-// sends neither the preamble nor submit_plan.
+func (b *BuildResult) planning() bool {
+	return b.PlanPhase != nil && !b.PlanPhase.Executing()
+}
+
+// SentProfile counts only the tools offered in the current phase.
 func (b *BuildResult) SentProfile() store.PromptProfile {
 	p := b.Profile
-	if b.PlanPhase != nil && !b.PlanPhase.Executing() {
-		return p
+	p.Tools = slices.Clone(p.Tools)
+	planning := b.planning()
+	if !planning {
+		p.PlanPreambleChars = 0
+		p.Tools = slices.DeleteFunc(p.Tools, func(t store.ToolBucket) bool { return t.Source == store.ToolSourcePlan })
 	}
-	p.PlanPreambleChars = 0
-	p.Tools = slices.DeleteFunc(slices.Clone(p.Tools), func(t store.ToolBucket) bool { return t.Source == store.ToolSourcePlan })
+	for i, bucket := range p.Tools {
+		if bucket.Source != store.ToolSourceSandbox {
+			continue
+		}
+		for _, tool := range b.sandboxTools {
+			if !b.offerSandboxTool(tool, planning) {
+				p.Tools[i].Count--
+				p.Tools[i].Chars -= store.ToolChars(tool)
+			}
+		}
+	}
 	return p
 }
 
@@ -515,7 +531,8 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 
 	// Sandbox tools — "" means none; a build failure fails the run. Also appends
 	// the sandbox's own prompt (after memories, before the skills index).
-	if err := attachSandboxTools(ctx, deps, bc, configID, agent, approveCommands, ac.Behavior.BackgroundCommands, &result.Profile); err != nil {
+	result.Agent = agent
+	if err := result.attachSandboxTools(ctx, deps, bc, approveCommands); err != nil {
 		return nil, err
 	}
 	mark = bucketToolsSince(agent, mark, store.ToolSourceSandbox, &result.Profile)
@@ -530,7 +547,6 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		return nil, err
 	}
 
-	result.Agent = agent
 	bc.cache[configID] = result
 	return result, nil
 }
@@ -660,9 +676,18 @@ func planReadOnlyNames(servers []attachedMCP) []string {
 	return out
 }
 
-// attachSandboxTools attaches the bound workspace's sandbox tools; no workspace,
-// no sandbox tools (invariant 27). A build failure fails the run.
-func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, configID string, agent *agents.Agent, approveCommands, backgroundCommands bool, prof *store.PromptProfile) error {
+// A gated command should not be the only way to inspect the workspace.
+func (b *BuildResult) offerSandboxTool(tool *agents.Tool, planning bool) bool {
+	if planning {
+		return tool.ReadOnly
+	}
+	a := b.Config.Approval
+	return !tool.ReadOnly || a.Asks() || slices.Contains(a.ApproveTools, execCommandToolName) ||
+		slices.Contains(a.ApproveTools, tool.Name)
+}
+
+// attachSandboxTools adds the bound workspace's tools and prompt (invariant 27).
+func (b *BuildResult) attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, approveCommands bool) error {
 	if bc.workspaceID == "" {
 		return nil
 	}
@@ -677,13 +702,13 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 	if err != nil {
 		return err
 	}
-	spec.AgentID = configID
+	spec.AgentID = b.Config.ID
 	if bc.commandScopes == nil {
 		bc.commandScopes = make(map[string]sandboxes.CommandScope)
 	}
-	bc.commandScopes[configID] = spec.CommandScope()
+	bc.commandScopes[b.Config.ID] = spec.CommandScope()
 	var background sandboxes.BackgroundCommand
-	if backgroundCommands {
+	if b.Config.Behavior.BackgroundCommands {
 		background = bc.backgroundCommand
 	}
 	tools, release, err := deps.SandboxManager.SandboxTools(spec, approveCommands, background)
@@ -691,12 +716,24 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 		return fmt.Errorf("workspace %q: building tools: %w", ws.Name, err)
 	}
 	bc.releases = append(bc.releases, release)
-	agent.Tools = append(agent.Tools, tools...)
+	if bc.background || len(bc.stack) > 1 {
+		// Background agents and handoff targets never enter planning.
+		tools = slices.DeleteFunc(tools, func(t *agents.Tool) bool { return !b.offerSandboxTool(t, false) })
+	} else {
+		// Plan approval changes the next turn's tools without rebuilding the agent.
+		for _, tool := range tools {
+			tool.IsEnabled = func(context.Context, *agents.RunContext, *agents.Agent) (bool, error) {
+				return b.offerSandboxTool(tool, b.planning()), nil
+			}
+		}
+	}
+	b.sandboxTools = tools
+	b.Agent.Tools = append(b.Agent.Tools, tools...)
 	// The sandbox's own prompt as a SUFFIX: after the agent's instructions and
 	// memories, before the skills index the caller adds next.
 	if p := spec.Sandbox.Prompt; p != "" {
-		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", p)
-		prof.SandboxPromptChars = len(p)
+		b.Agent.Instructions = agents.WrapInstructions(b.Agent.Instructions, "", p)
+		b.Profile.SandboxPromptChars = len(p)
 	}
 	return nil
 }

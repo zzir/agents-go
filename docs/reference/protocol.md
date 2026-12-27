@@ -552,8 +552,9 @@ as `planning`. The following agent options are off by default.
 | `behavior.override_system_prompt` | Omits the shared `system_prompt`, even when the agent's own `instructions` are empty. |
 
 `GET /agents/:id/tools` lists built-ins, connected MCP tools, the skill
-reader and tools a bound workspace would add. Failed MCP listings are
-skipped. Replay uses this list. Each tool reports schema `strict` and the
+reader and the full [workspace catalog](#sandboxes--apiv1sandboxes) across
+planning and execution. Failed MCP listings are skipped. Replay uses this
+list. Each tool reports schema `strict` and the
 `read_only` classification for planning and `on_change`. Credentials belong
 to [providers](#providers--apiv1providers).
 
@@ -878,6 +879,19 @@ Use the read-only `supports` flags to select actions
 workspaces get the sandbox tools. The sandbox's unmasked `prompt` follows
 agent instructions and memories and precedes the skills index. Sessions
 without a workspace get neither sandbox tools nor the prompt.
+
+| Phase | Workspace tools sent to the model |
+|---|---|
+| Planning | `read_file` and `list_files` |
+| Execution | `exec_command` and `apply_patch` |
+| Execution with `on_change`, `always` or an explicit `exec_command` approval rule | All four tools |
+
+Under `never`, each explicitly listed read tool also remains available
+during execution with its approval rule. Approval of `submit_plan` switches
+tools on the next model call. Replace any workbench instructions or approval
+rules that refer to `write_file` with rules for the commands and patches you
+want to review. The [SDK file tools](../howto/sandbox.md#filetools-configuration)
+remain available to Go callers.
 
 | `type` | Required `config` | Defaults | Capability |
 |---|---|---|---|

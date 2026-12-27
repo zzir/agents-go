@@ -548,11 +548,14 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 			return failTurn("", protocol.CodeConfigError, err, "", "")
 		}
 	}
-	// The profile as this segment sends it, for the Context panel; a failure
-	// costs a panel section, never the run.
-	if err := r.Deps.ContextProfiles.Save(ctx, sessionID, built.SentProfile()); err != nil {
-		log.Warn("failed to record the session's context profile", "error", err)
+	// A resumed plan can unlock execution during this segment.
+	saveProfile := func() {
+		if err := r.Deps.ContextProfiles.Save(ctx, sessionID, built.SentProfile()); err != nil {
+			log.Warn("failed to record the session's context profile", "error", err)
+		}
 	}
+	planning := built.planning()
+	saveProfile()
 	runCtx, tracer := newTracer(ctx, sendEvent, r.Deps.Traces, sessionID, runID, spec.wakeParentRunID, r.Deps.SettingReader.SpanDataCap(ctx), r.traceAttachmentRefs)
 
 	runSession := wrapCompaction(sa, built, provider, sendEvent, runID, r.Deps.Memories, task != nil)
@@ -578,6 +581,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The stream carries the whole outcome: the result as its terminal event,
 	// or a terminal error.
 	res, err := r.drainStream(stream, runID, sendEvent, &partial, built.AgentIDs)
+	if planning && !built.planning() {
+		saveProfile()
+	}
 	// Only the first pause of a direct turn is eligible. A second pause
 	// always follows the ordinary durable approval path.
 	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.withholdTrust

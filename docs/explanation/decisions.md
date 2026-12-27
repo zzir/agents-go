@@ -1174,6 +1174,18 @@ restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
 
+### 5.186 Select workspace tools by phase
+
+Ordinary execution uses the shell and keeps `apply_patch` for reviewable
+changes with rollback. Advertising every file operation would repeat
+capabilities on each request. A shell alone cannot inspect files during
+planning and can require approval even to list a directory. Offer dedicated
+reads in those cases and keep the approval predicates intact. The catalog
+now spans multiple phases, and ordinary reads depend on the image's shell
+utilities.
+
+[Rule 156](workbench-invariants.md#workspaces-and-sandboxes)
+
 ### 5.158 Track sandbox holders after eviction
 
 Removing a client from the cache prevents new work from joining it, but

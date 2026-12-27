@@ -18,7 +18,7 @@ import (
 // that asks: it would route exec_command around its per-command gate.
 func TestDecodeAgentSpecApprovalMode(t *testing.T) {
 	for _, mode := range []string{"", store.ApprovalModeNever, store.ApprovalModeOnChange, store.ApprovalModeAlways} {
-		ac := &store.AgentConfig{Name: "a", Model: "m", Approval: store.ApprovalGroup{Mode: mode, ApproveTools: store.StringList{"write_file"}}}
+		ac := &store.AgentConfig{Name: "a", Model: "m", Approval: store.ApprovalGroup{Mode: mode, ApproveTools: store.StringList{"apply_patch"}}}
 		if _, err := DecodeAgentSpec(ac); err != nil {
 			t.Fatalf("mode %q: %v", mode, err)
 		}
@@ -134,7 +134,7 @@ func TestApprovalModeOnChangeGatesExactlyThePlanDenySet(t *testing.T) {
 			t.Errorf("%s: on_change asks %v, plan mode refuses %v", name, asked, refused)
 		}
 		// The sets are what the surface promises: writes in, reads out.
-		for _, want := range append([]string{"apply_patch", "write_file", execCommandToolName}, wantAsked...) {
+		for _, want := range append([]string{"apply_patch", execCommandToolName}, wantAsked...) {
 			if !slices.Contains(asked, want) {
 				t.Errorf("%s: %s is not asked about", name, want)
 			}
@@ -167,7 +167,7 @@ func TestApprovalModeOnChangeGatesExactlyThePlanDenySet(t *testing.T) {
 	if bg.PlanPhase != nil {
 		t.Fatal("a background build was put in plan mode")
 	}
-	if !asks(t, toolNamed(t, bg.Agent.Tools, "write_file"), nil) || asks(t, toolNamed(t, bg.Agent.Tools, "read_file"), nil) {
+	if !asks(t, toolNamed(t, bg.Agent.Tools, "apply_patch"), nil) || asks(t, toolNamed(t, bg.Agent.Tools, "read_file"), nil) {
 		t.Error("a background run does not follow the agent's approval mode")
 	}
 }
@@ -219,7 +219,7 @@ func TestApprovalModeAlwaysOverridesCommandTrust(t *testing.T) {
 	if slices.Contains(built.Agent.ApproveTools, "*") {
 		t.Fatal(`always was written as ApproveTools ["*"]`)
 	}
-	for _, name := range []string{"read_file", "list_files", "apply_patch", "write_file"} {
+	for _, name := range []string{"read_file", "list_files", "apply_patch"} {
 		if tool := toolNamed(t, built.Agent.Tools, name); !asks(t, tool, nil) {
 			t.Errorf("%s is not asked about under always", name)
 		}
@@ -239,15 +239,15 @@ func TestApprovalModeAlwaysOverridesCommandTrust(t *testing.T) {
 // predicate is installed anywhere else.
 func TestEmptyModeKeepsLegacyBehavior(t *testing.T) {
 	for _, mode := range []string{"", store.ApprovalModeNever} {
-		runner, entry, ws := approvalModeRunner(t, mode, "write_file", execCommandToolName)
+		runner, entry, ws := approvalModeRunner(t, mode, "apply_patch", execCommandToolName)
 		built, err := runner.buildFullAgent(context.Background(), entry.ID, ws.ID, true, store.LocalUserID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(built.Agent.ApproveTools, []string{"write_file"}) {
+		if !slices.Equal(built.Agent.ApproveTools, []string{"apply_patch"}) {
 			t.Fatalf("mode %q: ApproveTools = %v, want the list minus exec_command", mode, built.Agent.ApproveTools)
 		}
-		for _, name := range []string{"apply_patch", "read_file", "write_file"} {
+		for _, name := range []string{"apply_patch", "read_file", "list_files"} {
 			if tool := toolNamed(t, built.Agent.Tools, name); tool.NeedsApprovalFunc != nil || tool.NeedsApproval {
 				t.Errorf("mode %q: %s carries a predicate", mode, name)
 			}

@@ -534,10 +534,8 @@ const (
 	execSpillDir = ".agents/exec"
 )
 
-// SandboxTools returns exec_command, read_file, write_file, list_files and
-// apply_patch for the workspace over one Sandbox, holding a reference the
-// returned release drops (with any named shells); commandApproval gates
-// exec_command per call.
+// SandboxTools shares one sandbox across the workspace tools. The bridge selects
+// tools per phase. Release closes named shells and drops the sandbox reference.
 func (m *Manager) SandboxTools(spec Spec, commandApproval bool, background BackgroundCommand) ([]*agents.Tool, func(), error) {
 	sb, release, err := m.Acquire(spec)
 	if err != nil {
@@ -555,10 +553,7 @@ func (m *Manager) SandboxTools(spec Spec, commandApproval bool, background Backg
 			return m.commandGate(ctx, rc, args, scope)
 		}
 	}
-	fileCfg := sandbox.FileToolConfig{MaxOutputBytes: fileToolMaxOutputBytes}
-	tools := []*agents.Tool{sandbox.CodeTool(sb, codeCfg)}
-	tools = append(tools, sandbox.FileTools(sb, fileCfg)...)
-	tools = append(tools, sandbox.ApplyPatchTool(sb))
+	tools := workspaceTools(sb, codeCfg)
 	releaseTools := func() {
 		for _, p := range pools {
 			_ = p.Close()
@@ -571,9 +566,17 @@ func (m *Manager) SandboxTools(spec Spec, commandApproval bool, background Backg
 // ToolSurface describes the sandbox tools without a sandbox: the constructors
 // SandboxTools uses, so names and ReadOnly flags cannot drift. Not callable.
 func ToolSurface() []*agents.Tool {
-	tools := []*agents.Tool{sandbox.CodeTool(nil, sandbox.CodeToolConfig{})}
-	tools = append(tools, sandbox.FileTools(nil, sandbox.FileToolConfig{})...)
-	return append(tools, sandbox.ApplyPatchTool(nil))
+	return workspaceTools(nil, sandbox.CodeToolConfig{})
+}
+
+func workspaceTools(sb sandbox.Sandbox, cfg sandbox.CodeToolConfig) []*agents.Tool {
+	files := sandbox.FileToolConfig{MaxOutputBytes: fileToolMaxOutputBytes}
+	return []*agents.Tool{
+		sandbox.CodeTool(sb, cfg),
+		sandbox.ApplyPatchTool(sb),
+		sandbox.ReadFileTool(sb, files),
+		sandbox.ListFilesTool(sb, files),
+	}
 }
 
 // buildSandbox hands spec to its target type's backend, with the callback a

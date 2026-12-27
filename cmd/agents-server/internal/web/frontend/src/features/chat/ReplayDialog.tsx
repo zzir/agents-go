@@ -25,9 +25,7 @@ interface AgentOption {
   provider_id?: string;
 }
 
-// The bridge's fixed local tool names (staticLocalToolNames + the task
-// manager's trio). MCP tools are recognized by their "<server>__" prefix
-// instead, so this list only has to track the bridge's own tools.
+// Keep write_file in the built-in group for historical traces.
 const BUILTIN_TOOL_NAMES = new Set([
   'exec_command', 'read_file', 'write_file', 'list_files', 'apply_patch',
   'spawn_task', 'task_status', 'task_stop',

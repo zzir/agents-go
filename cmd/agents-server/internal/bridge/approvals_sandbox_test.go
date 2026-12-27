@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,85 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 	"github.com/zzir/agents-go/sandbox"
 )
+
+// A plan approval resumes the same run. Check the actual requests and the
+// persisted Context panel snapshot on both sides of the switch.
+func TestWorkspaceToolsAcrossPlanApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		approval  store.ApprovalGroup
+		execution []string
+	}{
+		{"default", store.ApprovalGroup{}, []string{"exec_command", "apply_patch"}},
+		{"changes", store.ApprovalGroup{Mode: "on_change"}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"always", store.ApprovalGroup{Mode: "always"}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"command", store.ApprovalGroup{ApproveTools: store.StringList{"exec_command"}}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"named read", store.ApprovalGroup{ApproveTools: store.StringList{"read_file"}}, []string{"exec_command", "apply_patch", "read_file"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			model, srv := newRecordingModel(t, func(call int, _ []byte) []any {
+				if call == 1 {
+					return callOutput("review", "submit_plan", `{"plan":"Update the file."}`)
+				}
+				return sayOutput("done")
+			})
+			r, sessions, _, configs := newTaskTestRunner(t)
+			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "coder", Model: "gpt-test",
+				ProviderID: testProvider(t, r.db, "model", "k", srv.URL), Approval: tc.approval, Behavior: store.BehaviorGroup{Subagents: new(false)}}
+			if err := configs.Create(ctx, ac); err != nil {
+				t.Fatal(err)
+			}
+			id := store.NewID()
+			createSandbox(t, r, id)
+			sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat", WorkspaceID: createWorkspace(t, r, "work", id), Planning: true}
+			if err := sessions.Create(ctx, sess); err != nil {
+				t.Fatal(err)
+			}
+			check := func(call int, want []string) {
+				t.Helper()
+				if got := model.toolsOfCall(call); !slices.Equal(got, want) {
+					t.Fatalf("request %d tools = %v, want %v", call, got, want)
+				}
+				profile, err := r.Deps.ContextProfiles.Get(ctx, sess.ID)
+				if err != nil || profile == nil {
+					t.Fatalf("profile: %v, %v", profile, err)
+				}
+				if (profile.PlanPreambleChars > 0) != (call == 1) {
+					t.Errorf("request %d planning preamble = %d", call, profile.PlanPreambleChars)
+				}
+				bucket := store.ToolBucket{Source: store.ToolSourceSandbox}
+				for _, tool := range sandboxes.ToolSurface() {
+					if slices.Contains(want, tool.Name) {
+						bucket.Count++
+						bucket.Chars += store.ToolChars(tool)
+					}
+				}
+				if !slices.Contains(profile.Tools, bucket) {
+					t.Errorf("request %d: %v missing %+v", call, profile.Tools, bucket)
+				}
+			}
+			r.Deps.SandboxManager.SetBuildOverride(func(sandboxes.Spec) (sandbox.Sandbox, error) { return &sandbox.LocalSandbox{}, nil })
+			if out := runChat(t, r, sess, ac, "Update the file"); !out.Interrupted {
+				t.Fatalf("plan: %+v", out)
+			}
+			check(1, []string{"read_file", "list_files", "submit_plan"})
+			done := make(chan *RunOutcome, 1)
+			if _, _, err := r.ResolveApproval(ctx, "review", true, ApprovalOnce, "", func(out *RunOutcome) { done <- out }); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case out := <-done:
+				if out.ErrCode != "" || out.Interrupted {
+					t.Fatalf("resume: %+v", out)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("plan approval did not resume")
+			}
+			check(2, tc.execution)
+		})
+	}
+}
 
 // The rebuilt agent is the one the SDK re-runs on approval, so the
 // registry MUST carry the run's sandbox-backed tools: built with an empty

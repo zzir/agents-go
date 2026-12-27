@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * Agent tool surface
-         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
+         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including workspace tools from both planning and execution. Tools are never executed from here.
          */
         get: {
             parameters: {

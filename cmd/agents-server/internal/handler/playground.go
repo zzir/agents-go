@@ -313,7 +313,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 // definitions, for the Replay tool picker and the agent editor.
 //
 //	@Summary		Agent tool surface
-//	@Description	Schema-only definitions (name, description, parameters, strict, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
+//	@Description	Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including workspace tools from both planning and execution. Tools are never executed from here.
 //	@Tags			agents
 //	@Produce		json
 //	@Param			id	path		string	true	"Agent config ID"
