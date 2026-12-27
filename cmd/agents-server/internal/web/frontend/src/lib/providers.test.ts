@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EFFORT_OPTIONS, providerFacts, providerMeta } from '@/lib/providers';
+import { decisionModel, EFFORT_OPTIONS, providerFacts, providerMeta } from '@/lib/providers';
 
 describe('provider metadata', () => {
   const facts = [{ type: 'openai', auth_modes: ['chatgpt_login'] }, { type: 'chat_completions', auth_modes: [] }];
@@ -18,5 +18,30 @@ describe('provider metadata', () => {
   it('distinguishes an unset effort from explicit none and offers levels through max', () => {
     expect(EFFORT_OPTIONS.map(([value]) => value)).toEqual(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
     expect(EFFORT_OPTIONS.map(([, label]) => label)).toEqual(['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Extra High', 'Max']);
+  });
+});
+
+describe('decision model suggestions', () => {
+  const suggest = (base_url: string) => decisionModel({ type: 'system_one', base_url });
+
+  it('recognizes the HTTPS provider hostname independently of case, port and path', () => {
+    expect(suggest('https://demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1')).toBe('decision-model');
+    expect(suggest('https://demo.cn-beijing.MAAS.aliyuncs.com:443')).toBe('decision-model');
+    expect(suggest('https://api.typesafe.ai/v1')).toBe('jev-1.16.0');
+    expect(suggest('https://API.typesafe.ai')).toBe('jev-1.16.0');
+    expect(decisionModel({ type: 'openai' })).toBe('gpt-6-luna');
+  });
+
+  it('leaves unrelated or invalid System One endpoints blank', () => {
+    for (const url of [
+      '', 'invalid', 'http://demo.maas.aliyuncs.com/v1',
+      'https://example.org/demo.maas.aliyuncs.com/v1',
+      'https://example.org/?next=demo.maas.aliyuncs.com/v1',
+      'https://demo.maas.aliyuncs.com.example.org/v1',
+      'https://examplemaas.aliyuncs.com/v1', 'https://api.typesafe.ai.example.org/v1',
+      'https://user@api.typesafe.ai/v1',
+    ]) {
+      expect(suggest(url), url).toBe('');
+    }
   });
 });

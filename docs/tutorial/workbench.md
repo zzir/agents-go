@@ -170,7 +170,9 @@ if you want those runs to continue.
 ### Try a native decision model
 
 1. In **Providers**, save an API key for a compatible endpoint. Use the API
-   root without the operation suffix. Verify the model ID with the provider.
+   root without the operation suffix. The System One form suggests model IDs
+   for recognized Bailian and Jev HTTPS hostnames. For other hosts, enter
+   the model ID manually. Verify the ID with the provider.
 2. Edit the saved provider and choose **Test decision** for one billable
    synthetic request. Open **Agents → New agent**, choose **Decision** as the
    purpose, then select the provider and enter its model ID. Share both rows

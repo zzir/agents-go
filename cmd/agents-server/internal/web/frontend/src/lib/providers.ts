@@ -67,6 +67,14 @@ export function providerFacts(infos: ProviderTypeInfo[] | null | undefined, valu
 export function decisionModel(p?: { type?: string; base_url?: string }) {
   if (!p) return '';
   if (p.type !== 'system_one') return 'gpt-6-luna';
-  if (p.base_url?.includes('.maas.aliyuncs.com/')) return 'decision-model';
-  return p.base_url?.startsWith('https://api.typesafe.ai/') ? 'jev-1.16.0' : '';
+  if (!p.base_url) return '';
+  let url: URL;
+  try {
+    url = new URL(p.base_url);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return '';
+  if (url.hostname.endsWith('.maas.aliyuncs.com')) return 'decision-model';
+  return url.hostname === 'api.typesafe.ai' ? 'jev-1.16.0' : '';
 }
