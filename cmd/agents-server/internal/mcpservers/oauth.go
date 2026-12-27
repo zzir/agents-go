@@ -89,7 +89,8 @@ type oauthAttempt struct {
 // connections: a connect that needs OAuth parks on the authorize URL until
 // the callback delivers the code.
 type OAuthCoordinator struct {
-	store *store.McpServerStore
+	store             *store.McpServerStore
+	clientMetadataURL string
 
 	mu sync.Mutex
 	// pending delivers the authorization code to the parked connect attempt,
@@ -100,12 +101,14 @@ type OAuthCoordinator struct {
 	inflight map[string]*oauthAttempt
 }
 
-// NewOAuthCoordinator creates a coordinator persisting tokens through the given store.
-func NewOAuthCoordinator(s *store.McpServerStore) *OAuthCoordinator {
+// NewOAuthCoordinator accepts the public HTTPS client metadata URL, or an
+// empty string for deployments without a public origin.
+func NewOAuthCoordinator(s *store.McpServerStore, clientMetadataURL string) *OAuthCoordinator {
 	return &OAuthCoordinator{
-		store:    s,
-		pending:  make(map[string]chan *auth.AuthorizationResult),
-		inflight: make(map[string]*oauthAttempt),
+		store:             s,
+		clientMetadataURL: clientMetadataURL,
+		pending:           make(map[string]chan *auth.AuthorizationResult),
+		inflight:          make(map[string]*oauthAttempt),
 	}
 }
 
@@ -196,6 +199,9 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 
 	httpClient := oauthHTTPClient
 	target := grantTarget{id: cfg.ID, updatedAt: cfg.UpdatedAt}
+	if preregistered == nil {
+		target.clientMetadataURL = c.clientMetadataURL
+	}
 	if officialSlackMCP(hc.Endpoint) {
 		target.verifySlack = func(ctx context.Context, token string) (string, string, error) {
 			return verifySlackUser(ctx, token, nil)
@@ -231,6 +237,10 @@ func (c *OAuthCoordinator) ConnectWithOAuth(
 		handlerCfg.ScopeFilter = func([]string) []string { return slices.Clone(scopes) }
 	}
 	if preregistered == nil {
+		// The SDK chooses CIMD only when advertised, before falling back to DCR.
+		if target.clientMetadataURL != "" {
+			handlerCfg.ClientIDMetadataDocumentConfig = &auth.ClientIDMetadataDocumentConfig{URL: target.clientMetadataURL}
+		}
 		handlerCfg.DynamicClientRegistrationConfig = &auth.DynamicClientRegistrationConfig{
 			Metadata: &oauthex.ClientRegistrationMetadata{
 				ClientName:   "agents-go",

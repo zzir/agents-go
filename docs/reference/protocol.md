@@ -571,7 +571,18 @@ Use streamable HTTP. A local stdio server needs an HTTP proxy such as
 | `protocol_version` | Pin a supported version such as `2025-11-25`. Empty selects the latest. |
 | `enabled_tools` | Exact, case-sensitive `original_name` values available to agents. Omitting the field allows all tools, including later additions. An empty array disables all. Null is invalid. |
 | `read_only_tools` | Enabled tools trusted for planning and automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
-| `oauth_scopes` | Space-separated requested scopes for either client registration method. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
+| `oauth_scopes` | Space-separated requested scopes for all registration methods. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
+
+An explicit `oauth_client_id` selects pre-registration. Otherwise the
+workbench offers a Client ID Metadata Document (CIMD) when `--base-url`
+is HTTPS and the authorization server advertises support. Dynamic client
+registration remains the fallback when either condition is absent.
+
+`GET /mcp-servers/oauth/client-metadata.json` is public. It returns the
+workbench client ID, name, fixed callback and supported OAuth flows, or
+`404` without an HTTPS public origin. Changing that origin makes a saved
+CIMD grant ineligible for reuse. [OAuth setup](../howto/mcp-oauth-troubleshooting.md)
+explains deployment and existing grants.
 
 Enabled servers connect at startup and reconnect after writes, including
 tool selection changes. Send the last seen `updated_at` on `PUT` to
@@ -582,9 +593,16 @@ reject a stale edit with `409`. Poll for `status` after a write.
 | `disabled` | Disconnected. Manual connect returns `409`. |
 | `disconnected` | Enabled without a live connection |
 | `connecting` | Handshake in progress |
-| `needs_auth` | Connect to obtain an `authorize_url`. |
+| `needs_auth` | No grant for this client, including after a CIMD origin change. Connect to obtain an `authorize_url`. |
 | `authorizing` | Awaiting OAuth. Reconnecting replaces the attempt. Abandoned attempts expire after five minutes. |
 | `connected` | Live connection. The server can return an [empty tool catalog](../howto/mcp-oauth-troubleshooting.md#slack-connects-but-lists-no-tools). |
+
+Connected rows include `connection.protocol_version` from the handshake,
+optional `server_name` and `server_version`, and a `capabilities` array.
+It lists tools, prompts, resources, completions and supported change
+notifications or subscriptions. These are server declarations. Tool
+selection and trust remain independent. Reading this snapshot does no I/O
+against the MCP server.
 
 `POST /mcp-servers/:id/connect` connects or returns an OAuth URL.
 Saved grants survive disabling and restarts

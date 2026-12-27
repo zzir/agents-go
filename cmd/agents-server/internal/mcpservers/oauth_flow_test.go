@@ -41,7 +41,20 @@ type fakeAS struct {
 
 func newFakeAS(t *testing.T) *fakeAS {
 	t.Helper()
+	return newFakeASWithCIMD(t, false)
+}
+
+const (
+	testMetadataURL = "https://workbench.example/api/v1/mcp-servers/oauth/client-metadata.json"
+	testCallbackURL = "https://workbench.example/api/v1/mcp-servers/oauth/callback"
+)
+
+func newFakeASWithCIMD(t *testing.T, supported bool) *fakeAS {
+	t.Helper()
 	as := &fakeAS{clients: map[string][]string{}, codes: map[string]string{}, accessToken: "at-" + rand.Text()}
+	if supported {
+		as.clients[testMetadataURL] = []string{testCallbackURL}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -50,6 +63,7 @@ func newFakeAS(t *testing.T) *fakeAS {
 			AuthorizationEndpoint:                      as.srv.URL + "/authorize",
 			TokenEndpoint:                              as.srv.URL + "/token",
 			RegistrationEndpoint:                       as.srv.URL + "/register",
+			ClientIDMetadataDocumentSupported:          supported,
 			ResponseTypesSupported:                     []string{"code"},
 			CodeChallengeMethodsSupported:              []string{"S256"},
 			TokenEndpointAuthMethodsSupported:          []string{"client_secret_post", "none"},
@@ -264,6 +278,11 @@ func TestConnectWithOAuthTokenRejectedDoesNotHang(t *testing.T) {
 // how the attempt then resolves.
 func startInteractiveConnect(t *testing.T, rs *httptest.Server) (*OAuthCoordinator, *Manager, *store.McpServerStore, *store.McpServerConfig) {
 	t.Helper()
+	return startInteractiveClient(t, rs, "", "http://127.0.0.1:1/mcp-servers/oauth/callback")
+}
+
+func startInteractiveClient(t *testing.T, rs *httptest.Server, metadataURL, callback string) (*OAuthCoordinator, *Manager, *store.McpServerStore, *store.McpServerConfig) {
+	t.Helper()
 	db := testdb.New(t)
 	st := store.NewMcpServerStore(db)
 	hc := store.HTTPMcpConfig{Endpoint: rs.URL + "/mcp", AuthMode: "oauth"}
@@ -274,11 +293,11 @@ func startInteractiveConnect(t *testing.T, rs *httptest.Server) (*OAuthCoordinat
 	}
 	mgr := NewManager(context.Background())
 	t.Cleanup(mgr.CloseAll)
-	c := NewOAuthCoordinator(st)
+	c := NewOAuthCoordinator(st, metadataURL)
 
 	// The request context ends when the handler returns — mirror that.
 	reqCtx, cancelReq := context.WithCancel(context.Background())
-	res, err := c.ConnectWithOAuth(reqCtx, mgr, cfg, &hc, "http://127.0.0.1:1/mcp-servers/oauth/callback")
+	res, err := c.ConnectWithOAuth(reqCtx, mgr, cfg, &hc, callback)
 	cancelReq()
 	if err != nil {
 		t.Fatalf("ConnectWithOAuth: %v", err)
@@ -305,6 +324,53 @@ func startInteractiveConnect(t *testing.T, rs *httptest.Server) (*OAuthCoordinat
 		t.Fatalf("HandleCallback: %v", err)
 	}
 	return c, mgr, st, cfg
+}
+
+func TestOAuthClientMetadataAndFallback(t *testing.T) {
+	for _, supported := range []bool{true, false} {
+		t.Run(fmt.Sprintf("advertised=%t", supported), func(t *testing.T) {
+			as := newFakeASWithCIMD(t, supported)
+			rs := newProtectedMCP(t, as, nil, nil)
+			c, mgr, rows, cfg := startInteractiveClient(t, rs, testMetadataURL, testCallbackURL)
+			deadline := time.Now().Add(10 * time.Second)
+			for c.IsAuthorizing(cfg.ID) && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if !mgr.IsConnected(cfg.ID) {
+				t.Fatal("OAuth did not establish a connection")
+			}
+			saved := savedPayload(t, rows, cfg.ID)
+			if saved.CIMD != supported || (saved.ClientID == testMetadataURL) != supported || saved.ClientID == "" {
+				t.Fatalf("wrong client registration with CIMD advertised=%t", supported)
+			}
+			as.mu.Lock()
+			registered := len(as.clients)
+			as.mu.Unlock()
+			if registered != 1 {
+				t.Fatalf("unexpected extra registrations: %d clients", registered)
+			}
+			mgr.CloseAll()
+			row, err := rows.Get(t.Context(), cfg.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var hc store.HTTPMcpConfig
+			if err := json.Unmarshal(row.Config, &hc); err != nil {
+				t.Fatal(err)
+			}
+			if supported {
+				moved := NewOAuthCoordinator(rows, "https://moved.example/client.json")
+				res, err := moved.ConnectWithOAuth(t.Context(), mgr, row, &hc, "")
+				if err != nil || res.Connected {
+					t.Fatalf("changed origin reused grant: %v, %v", res, err)
+				}
+			}
+			res, err := NewOAuthCoordinator(rows, testMetadataURL).ConnectWithOAuth(t.Context(), mgr, row, &hc, "")
+			if err != nil || !res.Connected {
+				t.Fatalf("silent reconnect: %v, %v", res, err)
+			}
+		})
+	}
 }
 
 // A restart's auto-connect is non-interactive (empty redirect URI) and must
@@ -338,7 +404,7 @@ func TestConnectWithOAuthSilentReconnectAfterRestart(t *testing.T) {
 	}
 	mgr2 := NewManager(context.Background())
 	t.Cleanup(mgr2.CloseAll)
-	res, err := NewOAuthCoordinator(st).ConnectWithOAuth(context.Background(), mgr2, cfg2, &hc, "")
+	res, err := NewOAuthCoordinator(st, "").ConnectWithOAuth(context.Background(), mgr2, cfg2, &hc, "")
 	if err != nil {
 		t.Fatalf("silent reconnect: %v", err)
 	}
@@ -359,7 +425,7 @@ func TestOAuthDynamicScopes(t *testing.T) {
 // Dynamic registration and browser authorization are separate scope requests.
 func checkAuthorizationScopes(t *testing.T, clientID, scopes, want string) {
 	t.Helper()
-	as := newFakeAS(t)
+	as := newFakeASWithCIMD(t, clientID != "")
 	rs := newProtectedMCP(t, as, nil, nil, "read", "write")
 	rows := store.NewMcpServerStore(testdb.New(t))
 	hc := store.HTTPMcpConfig{Endpoint: rs.URL + "/mcp", AuthMode: "oauth", OAuthClientID: clientID, OAuthScopes: scopes}
@@ -370,7 +436,7 @@ func checkAuthorizationScopes(t *testing.T, clientID, scopes, want string) {
 	}
 	mgr := NewManager(t.Context())
 	t.Cleanup(mgr.CloseAll)
-	c := NewOAuthCoordinator(rows)
+	c := NewOAuthCoordinator(rows, testMetadataURL)
 	res, err := c.ConnectWithOAuth(t.Context(), mgr, cfg, &hc, "http://127.0.0.1:1/callback")
 	if err != nil {
 		t.Fatal(err)

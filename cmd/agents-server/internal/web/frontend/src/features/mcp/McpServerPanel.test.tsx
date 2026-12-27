@@ -48,6 +48,29 @@ beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIR
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
 describe('plan-mode allowance of an MCP server', () => {
+  it('shows only live connection details and keeps the configured protocol independent', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onSave = vi.fn();
+    const initial = {
+      id: 'm', name: 'files', enabled: true, config: { endpoint: 'https://example.com/mcp', auth_mode: 'oauth' },
+      connection: { server_name: 'Catalog', server_version: '3.0', protocol_version: '2025-11-25', capabilities: ['resources.subscribe'] },
+    };
+    try {
+      await act(async () => root.render(<McpForm initial={{ ...initial, status: 'connected' }} onSave={onSave} />));
+      expect(host.textContent).toContain('CIMD');
+      expect(host.querySelector('dl')?.textContent).toContain('Catalog 3.0');
+      expect(host.querySelector('dl')?.textContent).toContain('2025-11-25');
+      expect(host.querySelector('dl')?.textContent).toContain('Resource subscriptions');
+      act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click());
+      expect(onSave.mock.lastCall![0]).toEqual({ name: 'files', enabled: true, config: initial.config });
+      await act(async () => root.render(<McpForm initial={{ ...initial, status: 'disconnected' }} onSave={onSave} />));
+      expect(host.querySelector('dl')).toBeNull();
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it('preserves an absent legacy allowlist and an explicit empty allowlist independently of trust', () => {
     const legacy = flatten({ id: 'old', config: { read_only_tools: ['old'] } });
     expect(pack(legacy).config).not.toHaveProperty('enabled_tools');

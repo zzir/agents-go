@@ -36,9 +36,11 @@ const AUTH_MODES = [
 // list; the API refuses any other value). Empty is the SDK's latest.
 const PROTOCOL_VERSIONS = [
   { value: '', label: 'Latest (2026-07-28)' },
+  { value: '2026-07-28', label: '2026-07-28' },
   { value: '2025-11-25', label: '2025-11-25' },
   { value: '2025-06-18', label: '2025-06-18' },
   { value: '2025-03-26', label: '2025-03-26' },
+  { value: '2024-11-05', label: '2024-11-05' },
 ] as const;
 
 type McpServerConfig = ApiSchemas['store.HTTPMcpConfig'];
@@ -52,11 +54,29 @@ interface McpServer {
   name: string;
   enabled: boolean;
   status: McpStatus;
+  connection?: ApiSchemas['handler.mcpConnectionInfo'];
   has_oauth_token?: boolean;
   config?: McpServerConfig;
   scope?: string;
   owner_id?: string;
   updated_at?: string;
+}
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  tools: 'Tools', 'tools.listChanged': 'Tool list updates',
+  prompts: 'Prompts', 'prompts.listChanged': 'Prompt list updates',
+  resources: 'Resources', 'resources.listChanged': 'Resource list updates',
+  'resources.subscribe': 'Resource subscriptions', completions: 'Completions',
+};
+
+function connectionDetails(server: McpServer) {
+  const info = server.connection;
+  if (server.status !== 'connected' || !info) return {};
+  return {
+    'Connected server': [info.server_name, info.server_version].filter(Boolean).join(' '),
+    'Negotiated protocol': info.protocol_version,
+    'Server capabilities': info.capabilities?.map(key => CAPABILITY_LABELS[key] ?? key).join(', ') || 'None reported',
+  };
 }
 
 interface McpFormData {
@@ -195,9 +215,9 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       {isHeader && <JsonField label="Headers (JSON object)" value={form.headers} onChange={v => set('headers', v)} placeholder='{"Authorization": "Bearer <token>"}' caption={slack ? 'Include an Authorization header. Choose OAuth to authorize with Slack instead.' : 'Sent with every request, e.g. an auth or API-key header. Leave empty for none.'} />}
       {isOAuth && fc('Client ID',
         <TextInput block value={form.oauth_client_id} onChange={e => set('oauth_client_id', e.target.value)}
-          placeholder={slack ? 'Slack app client ID' : 'Leave empty for dynamic registration'} monospace />,
+          placeholder={slack ? 'Slack app client ID' : 'Automatic registration'} monospace />,
         slack ? 'Enter the client ID and secret of the Slack app with MCP enabled. Register the workbench callback at /api/v1/mcp-servers/oauth/callback.'
-          : 'Pre-registered OAuth client ID. Leave empty to use dynamic client registration (DCR).',
+          : 'Enter a pre-registered client ID or leave blank. With an HTTPS base URL, the workbench uses its client ID metadata document (CIMD) when supported. Otherwise it uses dynamic registration.',
       )}
       {isOAuth && form.oauth_client_id && fc('Client secret',
         <SecretInput block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
@@ -219,8 +239,11 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
         <Select value={form.protocol_version} onChange={e => set('protocol_version', e.target.value)}>
           {PROTOCOL_VERSIONS.map(v => <Select.Option key={v.value} value={v.value}>{v.label}</Select.Option>)}
         </Select>,
-        'Pin an older version for a server that drops the 2026-07-28 subscription stream (its tools fail with "session not found")',
+        'Choose an older version if the server drops its subscription stream. Saving reconnects the server.',
       )}
+      {connected && initial.connection && <div className="settings-details">
+        <DetailList values={connectionDetails(initial)} />
+      </div>}
       <CheckboxRow label="Use structured content" checked={form.use_structured_content} onChange={v => set('use_structured_content', v)}
         description="Use a tool result's structuredContent field exclusively (for servers that only populate it)" />
       <ToolPermissions existing={!!initial} connected={connected} tools={tools}
@@ -317,14 +340,15 @@ function McpDetails({ server }: { server: McpServer }) {
     Authentication: AUTH_MODES.find(m => m.value === f.auth_mode)?.label ?? f.auth_mode,
     'Header names': Object.keys(server.config?.headers ?? {}).join(', '),
     ...(f.auth_mode === 'oauth' && {
-      'Client ID': f.oauth_client_id || 'Dynamic registration',
+      'Client ID': f.oauth_client_id || 'Automatic registration',
       'Client secret': f.oauth_client_secret ? SECRET_MASK : null,
       Scopes: f.oauth_scopes,
       Authorization: server.has_oauth_token ? 'Saved' : 'Not saved',
     }),
     'Max retry attempts': f.max_retry_attempts === '-1' ? 'Unlimited' : f.max_retry_attempts || '0',
     'Retry backoff (ms)': f.retry_backoff_ms,
-    'Protocol version': f.protocol_version || PROTOCOL_VERSIONS[0].label,
+    'Requested protocol': f.protocol_version || PROTOCOL_VERSIONS[0].label,
+    ...connectionDetails(server),
     'Structured content': f.use_structured_content,
     'Allowed while planning': f.read_only_tools.join(', ') || 'None',
     'Enabled tools': f.enabled_tools === undefined ? 'All, including new tools' : f.enabled_tools.join(', ') || 'None',

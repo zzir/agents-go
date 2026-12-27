@@ -176,6 +176,7 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		mcpServers.GET("", wrap(h.McpServers.List))
 		mcpServers.POST("", wrap(h.McpServers.Create))
 		api.GET(mcpOAuthCallbackPath, wrap(h.McpServers.OAuthCallback))
+		api.GET(mcpClientMetadataPath, wrap(h.McpServers.ClientMetadata))
 		mcpServers.GET("/:id", wrap(h.McpServers.Get))
 		mcpServers.PUT("/:id", wrap(h.McpServers.Update))
 		mcpServers.DELETE("/:id", wrap(h.McpServers.Delete))

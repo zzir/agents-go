@@ -967,6 +967,26 @@ remains the only tool output sent to the model.
 
 [Spec §2.7g](../reference/spec.md#27g-tool-progress) · [Spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)
 
+### 5.173 Read server capabilities from the live handshake
+
+Show a small set of fields from the connected session. Calling
+`server/discover` on every panel read adds network traffic and fails
+on legacy connections. A snapshot can lag changes until reconnect.
+Server instructions and arbitrary extension settings stay out of the API.
+
+[Rule 147](workbench-invariants.md#credentials-and-connections) · [MCP servers](../reference/protocol.md#mcp-servers--apiv1mcp-servers)
+
+### 5.174 Host one public MCP OAuth client document per HTTPS origin
+
+Automatic registration uses the workbench's configured public origin.
+Deriving an identity from request headers would let the request choose
+the callback. Per-server documents would needlessly publish connection
+details. Operators must make the fixed document reachable, and moving
+the origin requires fresh authorization. Explicit client IDs take
+precedence and older providers can still register dynamically.
+
+[Rule 146](workbench-invariants.md#credentials-and-connections) · [Registration](../howto/mcp-oauth-troubleshooting.md#register-the-workbench)
+
 ## Sandboxes and workspaces
 
 ### 5.14 Sandbox file tools share exec's path view

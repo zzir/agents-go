@@ -1,24 +1,31 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-// status must collapse config + live state into the one value the UI renders:
-// disabled wins over everything, an OAuth server without a token needs
-// authorization, and one WITH a token is merely disconnected (a plain Connect
-// reconnects it silently — no popup, so no needs_auth).
+// A saved grant for this client allows a silent reconnect. An old CIMD
+// origin requires the browser to open a new authorization window.
 func TestMcpServerStatusDerivation(t *testing.T) {
 	db := testdb.New(t)
-	h := NewMcpServerHandler(store.NewMcpServerStore(db), mcpservers.NewManager(t.Context()), nil, "")
+	rows := store.NewMcpServerStore(db)
+	const origin = "https://workbench.example"
+	oc := mcpservers.NewOAuthCoordinator(rows, MCPClientMetadataURL(origin))
+	h := NewMcpServerHandler(rows, mcpservers.NewManager(t.Context()), oc, origin)
 
 	oauthCfg := json.RawMessage(`{"endpoint":"http://x","auth_mode":"oauth"}`)
 	cases := []struct {
@@ -30,11 +37,13 @@ func TestMcpServerStatusDerivation(t *testing.T) {
 		{"disabled oauth without token", store.McpServerConfig{ID: "b", Config: oauthCfg, Enabled: false}, "disabled"},
 		{"oauth without token", store.McpServerConfig{ID: "d", Config: oauthCfg, Enabled: true}, "needs_auth"},
 		{"oauth with saved token", store.McpServerConfig{ID: "e", Config: oauthCfg, OAuthToken: `{"access_token":"t"}`, Enabled: true}, "disconnected"},
+		{"same CIMD origin", store.McpServerConfig{ID: "g", Config: oauthCfg, OAuthToken: `{"access_token":"t","cimd":true,"client_id":"https://workbench.example/api/v1/mcp-servers/oauth/client-metadata.json"}`, Enabled: true}, "disconnected"},
+		{"changed CIMD origin", store.McpServerConfig{ID: "h", Config: oauthCfg, OAuthToken: `{"access_token":"t","cimd":true,"client_id":"https://old.example/api/v1/mcp-servers/oauth/client-metadata.json"}`, Enabled: true}, "needs_auth"},
 		{"http without oauth", store.McpServerConfig{ID: "f", Config: json.RawMessage(`{"endpoint":"http://x"}`), Enabled: true}, "disconnected"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.status(&tc.cfg); got != tc.want {
+			if got := h.listItem(&tc.cfg).Status; got != tc.want {
 				t.Fatalf("status = %q, want %q", got, tc.want)
 			}
 		})
@@ -89,5 +98,65 @@ func TestMcpServerUpdateDisableReportsDisabled(t *testing.T) {
 	}
 	if resp.Status != "disabled" {
 		t.Fatalf("status after disable = %q, want %q", resp.Status, "disabled")
+	}
+}
+
+func TestMcpServerConnectionSnapshot(t *testing.T) {
+	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "catalog", Version: "3.2"}, &mcpsdk.ServerOptions{
+		Instructions: "omit private server instructions",
+		Capabilities: &mcpsdk.ServerCapabilities{
+			Tools:        &mcpsdk.ToolCapabilities{ListChanged: true},
+			Prompts:      &mcpsdk.PromptCapabilities{},
+			Resources:    &mcpsdk.ResourceCapabilities{Subscribe: true},
+			Completions:  &mcpsdk.CompletionCapabilities{},
+			Experimental: map[string]any{"private": "omit"},
+		},
+	})
+	var calls atomic.Int32
+	srv.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+		return func(ctx context.Context, method string, req mcpsdk.Request) (mcpsdk.Result, error) {
+			switch method {
+			case "server/discover", "initialize", "tools/list":
+				calls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	endpoint := httptest.NewServer(mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return srv }, nil))
+	t.Cleanup(endpoint.Close)
+	mgr := mcpservers.NewManager(t.Context())
+	t.Cleanup(mgr.CloseAll)
+	h := NewMcpServerHandler(store.NewMcpServerStore(testdb.New(t)), mgr, nil, "")
+	cfg := &store.McpServerConfig{Name: "docs", OwnerID: store.LocalUserID, Enabled: true,
+		Config: json.RawMessage(`{"endpoint":"` + endpoint.URL + `","protocol_version":"2025-11-25"}`)}
+	if err := h.store.Create(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Connect(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := calls.Load()
+	engine := newTestEngine()
+	engine.GET("/mcp-servers/:id", wrap(h.Get))
+	engine.GET("/mcp-servers", wrap(h.List))
+	w := doJSON(t, engine, http.MethodGet, "/mcp-servers/"+cfg.ID, "")
+	var item mcpServerListItem
+	if err := json.Unmarshal(w.Body.Bytes(), &item); err != nil || item.Connection == nil || item.Status != "connected" {
+		t.Fatalf("connection: %d %s", w.Code, w.Body)
+	}
+	info := item.Connection
+	if info.ProtocolVersion != "2025-11-25" || info.ServerName != "catalog" || info.ServerVersion != "3.2" ||
+		!slices.Equal(info.Capabilities, []string{"tools", "tools.listChanged", "prompts", "resources", "resources.subscribe", "completions"}) {
+		t.Fatalf("unexpected handshake: %+v", info)
+	}
+	w = doJSON(t, engine, http.MethodGet, "/mcp-servers", "")
+	if !strings.Contains(w.Body.String(), `"connection"`) || strings.Contains(w.Body.String(), "omit") || calls.Load() != before {
+		t.Fatalf("list must reuse only the public handshake snapshot: %s", w.Body)
+	}
+	if err := mgr.Disconnect(cfg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if item := h.listItem(cfg); item.Connection != nil || item.Status != "disconnected" {
+		t.Fatalf("stale connection: %+v", item.Connection)
 	}
 }

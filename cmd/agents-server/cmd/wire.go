@@ -71,11 +71,11 @@ type services struct {
 
 // newBridge builds the bridge on the stores and starts the two loops that
 // need nothing above it: MCP auto-connect and trace retention, on bgCtx.
-func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protocol.AuditFunc) (*services, error) {
+func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protocol.AuditFunc, baseURL string) (*services, error) {
 	svc := &services{
 		Guardrails: guardrails.NewResolver(st.Guardrails),
 		Mcp:        mcpservers.NewManager(ctx),
-		OAuth:      mcpservers.NewOAuthCoordinator(st.McpServers),
+		OAuth:      mcpservers.NewOAuthCoordinator(st.McpServers, handler.MCPClientMetadataURL(baseURL)),
 		ChatGPT:    providers.NewChatGPTOAuth(st.Providers),
 		Sandboxes:  sandboxes.NewManager(),
 	}

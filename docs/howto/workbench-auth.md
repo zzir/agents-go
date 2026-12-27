@@ -201,10 +201,11 @@ reads. Manual trigger starts use the ordinary API request record.
 
 ### Routes without bearer authentication
 
-Exempt from auth: the MCP OAuth redirect callback
-(`GET /api/v1/mcp-servers/oauth/callback` — the browser follows it without an
-Authorization header), the OpenAPI document (`GET /api/v1/openapi.yaml`), the
-`config` / `login` / `exchange` and `oauth/*` routes above, and `GET /health`.
+The MCP OAuth callback (`GET /api/v1/mcp-servers/oauth/callback`) and
+[client metadata document](mcp-oauth-troubleshooting.md#register-the-workbench)
+accept requests without bearer authentication. So do the OpenAPI document
+(`GET /api/v1/openapi.yaml`), the `config`, `login`, `exchange` and `oauth/*`
+routes above, and `GET /health`.
 The ChatGPT login callback is deliberately absent: its redirect lands on
 `localhost`, never on this server, and the user pastes the resulting URL back
 through the authenticated `/providers/:id/chatgpt/complete` route

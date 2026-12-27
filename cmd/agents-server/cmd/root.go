@@ -136,7 +136,7 @@ func serve(cfg *config) error {
 	if cfg.AuditRetentionDays > 0 {
 		go bridge.RunAuditRetention(bgCtx, st.Audit, cfg.AuditRetentionDays)
 	}
-	svc, err := newBridge(ctx, bgCtx, db, st, recordAudit)
+	svc, err := newBridge(ctx, bgCtx, db, st, recordAudit, cfg.BaseURL)
 	if err != nil {
 		return err
 	}

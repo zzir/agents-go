@@ -65,6 +65,7 @@ func authExempt(path string) bool {
 		path == APIPrefix+"/auth/exchange",
 		strings.HasPrefix(path, APIPrefix+"/auth/oauth/"),
 		path == APIPrefix+"/mcp-servers/oauth/callback",
+		path == APIPrefix+"/mcp-servers/oauth/client-metadata.json",
 		path == APIPrefix+"/openapi.yaml":
 		return true
 	}

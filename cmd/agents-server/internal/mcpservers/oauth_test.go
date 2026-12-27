@@ -13,7 +13,7 @@ import (
 // channel. The pending entry is consumed under the lock on the first callback,
 // and the delivery send is non-blocking.
 func TestHandleCallbackIdempotentAndNonBlocking(t *testing.T) {
-	c := NewOAuthCoordinator(nil)
+	c := NewOAuthCoordinator(nil, "")
 
 	// (1) Idempotency: the first callback delivers and consumes the entry; a
 	// second for the same state finds nothing instead of racing or re-delivering.
@@ -55,7 +55,7 @@ func TestHandleCallbackIdempotentAndNonBlocking(t *testing.T) {
 // cancelled and awaited when a fresh authorize arrives, so the connect slot is
 // free again instead of "already in progress" until the 5-minute timeout.
 func TestOAuthCoordinatorSupersedeInflight(t *testing.T) {
-	c := NewOAuthCoordinator(nil)
+	c := NewOAuthCoordinator(nil, "")
 	const id = "srv-1"
 
 	// Register a stale attempt whose goroutine releases (closes done) on cancel,
@@ -99,7 +99,7 @@ func TestOAuthCoordinatorSupersedeInflight(t *testing.T) {
 // clearInflight must only remove the attempt it owns: a finishing stale attempt
 // must not evict the superseding one that already replaced it.
 func TestOAuthCoordinatorClearInflightOnlyMatching(t *testing.T) {
-	c := NewOAuthCoordinator(nil)
+	c := NewOAuthCoordinator(nil, "")
 	const id = "srv"
 	stale := &oauthAttempt{cancel: func() {}, done: make(chan struct{})}
 	current := &oauthAttempt{cancel: func() {}, done: make(chan struct{})}

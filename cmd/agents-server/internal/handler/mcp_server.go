@@ -31,9 +31,10 @@ type McpServerHandler struct {
 	baseURL string
 }
 
-// mcpOAuthCallbackPath is the MCP OAuth redirect route, relative to the API
-// group. It must stay a path server.TokenAuth exempts (a redirect carries no bearer).
-const mcpOAuthCallbackPath = "/mcp-servers/oauth/callback"
+const (
+	mcpOAuthCallbackPath  = "/mcp-servers/oauth/callback"
+	mcpClientMetadataPath = "/mcp-servers/oauth/client-metadata.json"
+)
 
 // NewMcpServerHandler returns a handler backed by the given store and
 // connection manager.
@@ -48,7 +49,7 @@ const (
 	mcpStatusConnected    = "connected"    // live connection established
 	mcpStatusAuthorizing  = "authorizing"  // OAuth popup pending user action
 	mcpStatusConnecting   = "connecting"   // handshake in flight
-	mcpStatusNeedsAuth    = "needs_auth"   // OAuth without a token: user must authorize
+	mcpStatusNeedsAuth    = "needs_auth"   // OAuth without a grant for this client
 	mcpStatusDisconnected = "disconnected" // enabled but no live connection
 )
 
@@ -60,31 +61,85 @@ type mcpServerListItem struct {
 	// HasOAuthToken reports whether a persisted OAuth token exists. It gates
 	// the "clear auth" action independently of the lifecycle status.
 	HasOAuthToken bool `json:"has_oauth_token,omitempty"`
+	// Connection is the current handshake snapshot. Only connected servers have one.
+	Connection *mcpConnectionInfo `json:"connection,omitempty"`
+}
+
+type mcpConnectionInfo struct {
+	ProtocolVersion string `json:"protocol_version"`
+	ServerName      string `json:"server_name,omitempty"`
+	ServerVersion   string `json:"server_version,omitempty"`
+	// Capabilities lists advertised features and notification support.
+	Capabilities []string `json:"capabilities"`
+}
+
+// Only expose known handshake fields. Do not fetch a fresh discovery result
+// or forward server instructions or arbitrary extension settings.
+func connectionInfo(live *mcp.Server) *mcpConnectionInfo {
+	init := live.Session().InitializeResult()
+	info := &mcpConnectionInfo{ProtocolVersion: init.ProtocolVersion, Capabilities: []string{}}
+	if impl := init.ServerInfo; impl != nil {
+		info.ServerName, info.ServerVersion = impl.Name, impl.Version
+	}
+	caps := init.Capabilities
+	if caps == nil {
+		return info
+	}
+	if caps.Tools != nil {
+		info.Capabilities = append(info.Capabilities, "tools")
+		if caps.Tools.ListChanged {
+			info.Capabilities = append(info.Capabilities, "tools.listChanged")
+		}
+	}
+	if caps.Prompts != nil {
+		info.Capabilities = append(info.Capabilities, "prompts")
+		if caps.Prompts.ListChanged {
+			info.Capabilities = append(info.Capabilities, "prompts.listChanged")
+		}
+	}
+	if caps.Resources != nil {
+		info.Capabilities = append(info.Capabilities, "resources")
+		if caps.Resources.ListChanged {
+			info.Capabilities = append(info.Capabilities, "resources.listChanged")
+		}
+		if caps.Resources.Subscribe {
+			info.Capabilities = append(info.Capabilities, "resources.subscribe")
+		}
+	}
+	if caps.Completions != nil {
+		info.Capabilities = append(info.Capabilities, "completions")
+	}
+	return info
 }
 
 // listItem assembles the API view of a server: sanitized config plus the
 // derived lifecycle status.
 func (h *McpServerHandler) listItem(cfg *store.McpServerConfig) mcpServerListItem {
-	return mcpServerListItem{
+	live := h.manager.Get(cfg.ID)
+	item := mcpServerListItem{
 		McpServerConfig: sanitizeMcpConfig(*cfg),
-		Status:          h.status(cfg),
+		Status:          h.status(cfg, live != nil),
 		HasOAuthToken:   cfg.OAuthToken != "",
 	}
+	if item.Status == mcpStatusConnected {
+		item.Connection = connectionInfo(live)
+	}
+	return item
 }
 
 // status derives the one lifecycle state the UI renders. Order matters:
 // disabled wins; authorizing before connecting (an OAuth flow holds the connect slot).
-func (h *McpServerHandler) status(cfg *store.McpServerConfig) string {
+func (h *McpServerHandler) status(cfg *store.McpServerConfig, connected bool) string {
 	switch {
 	case !cfg.Enabled:
 		return mcpStatusDisabled
-	case h.manager.IsConnected(cfg.ID):
+	case connected:
 		return mcpStatusConnected
 	case h.oauth.IsAuthorizing(cfg.ID):
 		return mcpStatusAuthorizing
 	case h.manager.IsConnecting(cfg.ID):
 		return mcpStatusConnecting
-	case mcpservers.IsOAuthConfig(cfg) && cfg.OAuthToken == "":
+	case mcpservers.IsOAuthConfig(cfg) && !h.oauth.HasMatchingGrant(cfg.OAuthToken):
 		return mcpStatusNeedsAuth
 	default:
 		return mcpStatusDisconnected
@@ -448,7 +503,7 @@ func (h *McpServerHandler) Connect(c *gin.Context) error {
 
 	var hc store.HTTPMcpConfig
 	if err := json.Unmarshal(cfg.Config, &hc); err == nil && hc.AuthMode == "oauth" {
-		redirectURI := h.externalOrigin(c.Request) + server.APIPrefix + mcpOAuthCallbackPath
+		redirectURI := mcpCallbackURL(h.externalOrigin(c.Request))
 		result, err := h.oauth.ConnectWithOAuth(c.Request.Context(), h.manager, cfg, &hc, redirectURI)
 		if err != nil {
 			return upstream(err.Error())
@@ -469,6 +524,10 @@ func (h *McpServerHandler) Connect(c *gin.Context) error {
 	}
 	c.JSON(http.StatusOK, mcpConnectResp{Status: "connected"})
 	return nil
+}
+
+func mcpCallbackURL(origin string) string {
+	return strings.TrimSuffix(origin, "/") + server.APIPrefix + mcpOAuthCallbackPath
 }
 
 // externalOrigin is the browser-facing origin for the OAuth redirect_uri: --base-url,

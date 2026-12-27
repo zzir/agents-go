@@ -80,7 +80,10 @@ OAuth 2.1 for a streamable HTTP server is the transport's: set `OAuthHandler` on
 import "github.com/modelcontextprotocol/go-sdk/auth"
 
 handler, _ := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
-	RedirectURL:              "http://localhost:3142",
+	ClientIDMetadataDocumentConfig: &auth.ClientIDMetadataDocumentConfig{
+		URL: "https://app.example.com/client-metadata.json",
+	},
+	RedirectURL:              "https://app.example.com/oauth/callback",
 	AuthorizationCodeFetcher: myFetcher, // opens browser, waits for redirect
 })
 
@@ -89,7 +92,9 @@ srv, _ := mcp.NewWithTransport(ctx, "my-server",
 	mcp.Options{})
 ```
 
-The workbench drives this flow from its UI — see [MCP OAuth in the workbench](mcp-oauth-troubleshooting.md).
+Host a [client metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)
+with that exact URL as its client ID and the callback in its redirect list.
+The [workbench](mcp-oauth-troubleshooting.md) can serve its own document.
 
 ## Prompts and resources
 
