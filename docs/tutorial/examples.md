@@ -25,6 +25,7 @@ go run ./examples/hello
 | [`examples/fallback`](../../examples/fallback/main.go) | Retry + fallback model decorators, with `WithShouldFallback` classification |
 | [`examples/chatcompletions`](../../examples/chatcompletions/main.go) | Stream a DeepSeek tool call and reply through [Chat Completions](../howto/models.md#chat-completions) |
 | [`examples/toolstream`](../../examples/toolstream/main.go) | `ToolContext.Emit`: a running tool's progress on the stream, and why it is not the answer |
+| [`examples/mcpprogress`](../../examples/mcpprogress/main.go) | Stream live progress from an in-memory MCP tool without an API key |
 | [`examples/steering`](../../examples/steering/main.go) | Continue a run with `FollowUp` and inspect undelivered input with `Pending` |
 | [`examples/branching`](../../examples/branching/main.go) | A session is a tree: branch from an earlier point without deleting the attempt |
 | [`examples/projector`](../../examples/projector/main.go) | `session.Projector`: deciding what the model gets to read |
@@ -43,7 +44,8 @@ go run ./examples/hello
 
 ## Extra setup
 
-Run `go run ./examples/branching`, `go run ./examples/projector` or
+Run `go run ./examples/branching`, `go run ./examples/projector`,
+`go run ./examples/mcpprogress` or
 `go run ./examples/testing` without an API key. The last example also
 includes tests (`go test ./examples/testing`).
 

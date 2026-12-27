@@ -179,3 +179,17 @@ func TestHandleStreamEvent_EmptyReasoningSkipped(t *testing.T) {
 		t.Error("expected no event for empty reasoning")
 	}
 }
+
+func TestMCPToolProgressUsesCallID(t *testing.T) {
+	ev := &agents.ToolProgressEvent{CallID: "call-2", ToolName: "docs__index", Result: agents.TextResult("2/5  Indexing\n")}
+	var got protocol.RunToolProgress
+	(&Runner{}).handleStreamEvent(ev, "run-1", func(kind string, payload any) {
+		if kind != protocol.EventRunToolProgress {
+			t.Fatalf("unexpected progress event %s", kind)
+		}
+		got = payload.(protocol.RunToolProgress)
+	}, nil)
+	if got.RunID != "run-1" || got.CallID != ev.CallID || got.ToolName != ev.ToolName || got.Delta != ev.Result.Text() {
+		t.Fatalf("wrong progress event: %+v", got)
+	}
+}

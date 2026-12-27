@@ -37,7 +37,7 @@ func TestMCP_ToolListDoesNotHoldLockDuringFetch(t *testing.T) {
 
 	clientT, serverT := mcpsdk.NewInMemoryTransports()
 	go func() { _ = srv.Run(ctx, serverT) }()
-	server, err := NewWithTransport(ctx, "test", clientT, Options{CacheToolsList: true})
+	server, err := NewWithTransport(ctx, "test", clientT, Options{CacheToolsList: true, ProtocolVersion: "2025-11-25"})
 	if err != nil {
 		t.Fatal(err)
 	}

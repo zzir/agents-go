@@ -300,15 +300,15 @@ type ToolContext struct {
 // Emit pushes a partial result to a streamed run's consumer; ignored after the
 // tool returns, a no-op on a blocking run, safe from any goroutine — see spec §2.7g.
 func (tc *ToolContext) Emit(partial ToolResult) {
-	if tc == nil || tc.emit == nil || tc.done.Load() {
+	if !tc.Streaming() {
 		return
 	}
 	tc.emit(partial)
 }
 
-// streaming reports whether anyone is watching this call's progress.
-func (tc *ToolContext) streaming() bool {
-	return tc != nil && tc.emit != nil
+// Streaming reports whether this call can still emit progress.
+func (tc *ToolContext) Streaming() bool {
+	return tc != nil && tc.emit != nil && !tc.done.Load()
 }
 
 // finish stops Emit from delivering anything further.

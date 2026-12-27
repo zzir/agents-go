@@ -10,7 +10,7 @@ import (
 // runNestedAgent executes (or resumes) the nested run; under a streamed parent
 // it forwards the nested agent's messages as tool progress (spec §2.7g).
 func runNestedAgent(ctx context.Context, a *Agent, input string, paused *RunState, opts RunOptions, tc *ToolContext) (*RunResult, error) {
-	if !tc.streaming() {
+	if !tc.Streaming() {
 		if paused != nil {
 			return ResumeRunSync(ctx, paused, opts)
 		}

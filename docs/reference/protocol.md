@@ -1062,7 +1062,7 @@ the workflow does.
 | `run.step`, `run.reasoning` | Text or reasoning `delta` for the run |
 | `run.message`, `run.reasoning_item` | Completed text replaces deltas. Deduplicate by `item_id`, falling back to text. |
 | `run.tool_call` | Invocation or pending approval. Check `needs_approval`. |
-| `run.tool_progress` | Append partial output until the result arrives. |
+| `run.tool_progress` | Append partial output by call ID until the result arrives. Includes [MCP progress](../howto/mcp.md#show-progress-during-a-call). |
 | `run.tool_result` | Replace progress with the stored display fields and `output`. [Multimodal output](spec.md#27b-tool-results) encodes the Responses content list as JSON text. |
 | `run.handoff` | Source and target agents with optional configuration IDs |
 | `run.compaction` | `started`, then `finished` |

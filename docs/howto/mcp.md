@@ -41,7 +41,12 @@ The agent lists each server's tools at the start of every turn, so servers may a
 Every field of [`mcp.Options`](https://pkg.go.dev/github.com/zzir/agents-go/mcp#Options) is documented on pkg.go.dev; the behaviors worth knowing:
 
 - **Tool filtering**: `ToolFilter` decides per call whether a tool is exposed — it sees the run context and the tool's original name, and runs on every `ListTools` even when the list is cached.
-- **`CacheToolsList`**: caches the server's tool list after the first fetch so a multi-turn run does not re-issue `list_tools` each turn. The cache is invalidated automatically when the server sends a `tools/list_changed` notification; call `server.InvalidateToolsCache()` manually only for servers that change tools without notifying. The filter still runs on every call.
+- **`CacheToolsList`** enables caching on connections negotiated below
+  `2026-07-28`. Call `server.InvalidateToolsCache()` for legacy servers that
+  change tools silently. Newer sessions use the Go SDK's
+  [page TTLs](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)
+  regardless of this option. Manual invalidation cannot evict those pages.
+  Both paths honor `tools/list_changed` and reapply the filter on each turn.
 - **`ToolNamePrefix`**: prepends a prefix to each exposed tool name so several servers can expose same-named tools without colliding; the server is still called with the original name.
 - **`RequireApproval`**: decides per call whether a tool needs human approval, routing it through the [HITL](human_in_the_loop.md) flow like any `NeedsApproval` function tool. It receives the run context, the current agent (captured per `ListTools` call, so the predicate names the agent whose turn it is) and the tool's original name. For the common static list, `mcp.ApproveTools("a", "b")` builds the predicate.
 - **`MaxRetryAttempts` / `RetryBackoffBase`** control [retries](../reference/spec.md#216-mcp-client-shared-connections-and-retry).
@@ -54,6 +59,18 @@ Two more behaviors are automatic:
 - **Required-argument validation**: before each `call_tool`, the client checks the model's arguments against the tool's schema `required` list. A missing key is a `*agents.UserError` raised *before* the server is touched. Because MCP-bridged tools carry `DefaultToolErrorFunction`, that error is fed back to the model as the tool output so it can retry, rather than aborting the run.
 - For an empty `description`, the client tries `title`, then `annotations.title`.
   If both are absent, the description stays empty.
+
+## Show progress during a call
+
+Run [the local example](../../examples/mcpprogress/main.go) with
+`go run ./examples/mcpprogress`. It uses an in-memory server and a scripted
+model. No API key is needed.
+
+When ranging `agents.Run`, handle `*agents.ToolProgressEvent` and append
+`event.Result.Text()` to the display for `event.CallID`. Each line shows
+the current amount, the total if known and the server's optional message.
+The final tool result replaces this temporary display. Servers may omit
+progress or send it faster than the [queue limit](../reference/spec.md#tool-and-task-defaults).
 
 ## OAuth
 

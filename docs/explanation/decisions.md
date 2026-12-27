@@ -943,6 +943,30 @@ fixed list.
 
 [MCP connections](../howto/mcp.md#connecting-a-server) · [Spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)
 
+### 5.171 The MCP client preserves arguments and delegates page freshness
+
+Keep each argument value as raw JSON while checking required keys. Converting
+numbers to floating point can round a record ID before the request leaves.
+The adapter gives up direct access to typed values it does not need.
+
+Reuse the Go SDK's per-page TTLs on modern connections. A second cache
+of adapted tools could outlive any page, including on servers that omit
+change notifications. This repeats adaptation on each listing and can
+increase requests for zero-TTL catalogs. Legacy sessions keep their cache.
+
+[Spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)
+
+### 5.172 Route MCP progress per attempt
+
+Use a fresh token because two runs on one connection can reuse a model's
+call ID. A bounded queue lets the caller emit updates without blocking the
+MCP notification handler behind a slow consumer. Some updates can be lost.
+Detaching the queue on cancellation leaves the shared request running.
+The existing progress event carries display text and the final result
+remains the only tool output sent to the model.
+
+[Spec §2.7g](../reference/spec.md#27g-tool-progress) · [Spec §2.16](../reference/spec.md#216-mcp-client-shared-connections-and-retry)
+
 ## Sandboxes and workspaces
 
 ### 5.14 Sandbox file tools share exec's path view

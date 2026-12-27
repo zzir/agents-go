@@ -622,6 +622,8 @@ depends on whether output has started.
 
 ### 2.7g Tool progress
 
+- `ToolContext.Streaming()` reports whether this invocation can emit live
+  progress. A nil or finished context returns false.
 - `ToolContext.Emit` sends `ToolProgressEvent` to the stream consumer only.
   It waits for the run loop to accept the event or finish the batch.
   Blocking runs and calls after return ignore it (decisions §5.100).
@@ -1163,6 +1165,14 @@ The URL and model name never switch protocols.
 
 ### 2.16 MCP client: shared connections and retry
 
+- The bridge validates required keys without converting JSON numbers to
+  floating point. Empty input and JSON `null` still send an empty object.
+- From negotiated protocol `2026-07-28`, the Go SDK controls freshness per
+  page. Older sessions can cache a catalog until invalidation or reconnect.
+  Tool filtering and approval binding run on each listing.
+- Streaming tool calls request progress with a fresh token per attempt.
+  The bridge ignores unknown tokens and detaches on return or cancellation.
+  Progress follows [§2.7g](#27g-tool-progress) and never enters the model input.
 - Cancelling a caller ends its wait and discards late replies. Shared
   requests continue until completion, `Close` or the 30-minute ceiling.
 - `Options.ProtocolVersion` must be in `ProtocolVersions()`. It defaults
@@ -1234,6 +1244,8 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | [Tool errors](#errors) | `DefaultToolErrorFunction` | A nil handler aborts the run |
 | [Unknown tool](#22-ordering-within-a-turn) | `ToolNotFoundError` | `ToolNotFoundReturnToModel` lets the model correct the call |
 | `MaxToolConcurrency` | Unlimited | Set a positive limit per turn |
+| [MCP catalog](#216-mcp-client-shared-connections-and-retry) | Protocol TTL from `2026-07-28` | `CacheToolsList` defaults to false for legacy sessions. A zero TTL expires immediately. |
+| [MCP progress](#216-mcp-client-shared-connections-and-retry) | Streamed runs only | Up to 16 queued updates per attempt, 1,024 message characters each. Further notifications are dropped while full. |
 | `ToolOutputLimit` | 64 KiB per text part | Any negative value disables the SDK cap. [Tool-specific caps](#27b-tool-results) still apply. |
 | [Docker cleanup](#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending) | 10s per attempt | Killing a persistent exec shares one deadline across both requests. Killing and removing an ephemeral container have separate deadlines. |
 | [Tool loop](#27d-tool-loop-safety-valves) | `MaxRepeatedCalls` and `MaxConsecutiveFailedTurns` both 3 | `toolLoopWindow` spans 3 tool turns. `Abort` fails on the first trip. |
