@@ -123,6 +123,16 @@ describe('agent settings groups', () => {
     expect(draft.save).not.toHaveBeenCalled();
   });
 
+  it('loads a saved delegation opt-in and lets the owner turn it off', () => {
+    draft.editing = { id: 'a', owner_id: 'me', behavior: { subagents: true } };
+    render();
+    const subagents = toggle('Spawn subagents & background tasks');
+    expect(subagents.checked).toBe(true);
+    act(() => subagents.click());
+    save();
+    expect(draft.save.mock.calls[0][0].behavior.subagents).toBe(false);
+  });
+
   it('starts with a short form and saves the defaults without opening a group', () => {
     render();
     const fields = host.querySelector('.settings-editor .settings-form > .settings-editor-fields')!;
@@ -130,6 +140,7 @@ describe('agent settings groups', () => {
     expect(fields.nextElementSibling?.classList.contains('form-actions')).toBe(true);
     expect(Array.from(fields.nextElementSibling!.querySelectorAll('button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
     expect(host.querySelector('details[open]')).toBeNull();
+    expect(toggle('Spawn subagents & background tasks').checked).toBe(false);
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),
       item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'Advanced']);
     expect(host.querySelector('textarea')!.closest('details')).toBeNull();
@@ -148,7 +159,7 @@ describe('agent settings groups', () => {
     expect(host.querySelector('[aria-label="Also ask for these tools"]')).toBeNull();
     save();
     expect(draft.save).toHaveBeenCalledWith(expect.objectContaining({
-      behavior: expect.objectContaining({ subagents: true, max_turns: 0, max_tool_concurrency: 8, vision: false }),
+      behavior: expect.objectContaining({ subagents: false, max_turns: 0, max_tool_concurrency: 8, vision: false }),
       approval: { approval_mode: 'never', approve_tools: [], command_review: 'off' }, skills: [], tools: [], model_settings: '',
     }));
   });

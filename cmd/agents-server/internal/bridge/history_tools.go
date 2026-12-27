@@ -17,7 +17,7 @@ import (
 // historyTools builds history_search / history_read for a chat run; the
 // session is opened per call after checking the task or session scope.
 func (r *Runner) historyTools(im *imExecution, agent string, sessions bool) []*agents.Tool {
-	help := "scope may be a task_id from spawn_task, to search that task's own conversation instead of this one."
+	help := "Use a task_id as scope to search a task started in this conversation."
 	if im != nil {
 		help = "Leave scope empty for this thread or use task:<task_id> for a task started here."
 	}

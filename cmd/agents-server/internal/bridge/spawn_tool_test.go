@@ -105,6 +105,7 @@ func TestModelStartsAWorkflow(t *testing.T) {
 	runner.Deps.Workflows = store.NewWorkflowStore(runner.db)
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID,
 		Name: "chat", Model: "gpt-test",
+		Behavior:   store.BehaviorGroup{Subagents: true},
 		ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL),
 	}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
@@ -203,10 +204,7 @@ func TestModelStartsAWorkflow(t *testing.T) {
 	}
 }
 
-// With no workflows the tool is absent entirely — an empty chooser is a tool
-// that can only be called wrongly.
-// spawn_task is always offered; the workflows on offer are in its DESCRIPTION,
-// only when there are any — a server without workflows offers the plain tool.
+// spawn_task lists workflows only when some are available.
 func TestSpawnToolListsWorkflowsOnlyWhenThereAreAny(t *testing.T) {
 	ctx := context.Background()
 	runner, _, _, agentConfigs := newTaskTestRunner(t)
@@ -252,7 +250,8 @@ func TestSpawnToolOffersTheHandoffTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	chat := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "chat", Model: "gpt-test", ProviderID: pv, Handoffs: store.StringList{global.ID}}
+	chat := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "chat", Model: "gpt-test", ProviderID: pv,
+		Behavior: store.BehaviorGroup{Subagents: true}, Handoffs: store.StringList{global.ID}}
 	if err := agentConfigs.Create(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
@@ -303,38 +302,48 @@ func TestSpawnToolOffersTheHandoffTargets(t *testing.T) {
 	}
 }
 
-// behavior.subagents=false drops the whole task surface — spawn_task and the
-// task_* verbs — from a chat build, while a default agent keeps them.
-func TestSubagentsOffDropsTaskTools(t *testing.T) {
-	noSub := false
-	ctx := context.Background()
-	runner, _, _, agentConfigs := newTaskTestRunner(t)
-	on := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "delegator", Model: "gpt-test"}
-	off := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "lean", Model: "gpt-test",
-		Behavior: store.BehaviorGroup{Subagents: &noSub}}
-	for _, ac := range []*store.AgentConfig{on, off} {
-		if err := agentConfigs.Create(ctx, ac); err != nil {
-			t.Fatal(err)
-		}
-	}
-	toolsOf := func(id string) []string {
-		built, err := runner.buildFullAgent(ctx, id, "", false, "")
-		if err != nil {
-			t.Fatalf("build %s: %v", id, err)
-		}
-		names := make([]string, 0, len(built.Agent.Tools))
-		for _, tl := range built.Agent.Tools {
-			names = append(names, tl.Name)
-		}
-		return names
-	}
-	if names := toolsOf(on.ID); !slices.Contains(names, SpawnToolName) {
-		t.Fatalf("default agent tools = %v, want %s offered", names, SpawnToolName)
-	}
-	for _, name := range toolsOf(off.ID) {
-		if name == SpawnToolName || strings.HasPrefix(name, "task_") {
-			t.Errorf("subagents-off agent still offers %q; the task surface must be gone", name)
-		}
+func TestSubagentsRequireOptIn(t *testing.T) {
+	ctx := t.Context()
+	runner, _, _, configs := newTaskTestRunner(t)
+	for _, tc := range []struct {
+		name     string
+		behavior string
+		want     bool
+	}{
+		{"omitted", `{}`, false},
+		{"off", `{"subagents":false}`, false},
+		{"on", `{"subagents":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: tc.name, Model: "gpt-test"}
+			if err := json.Unmarshal([]byte(tc.behavior), &ac.Behavior); err != nil {
+				t.Fatal(err)
+			}
+			if err := configs.Create(ctx, ac); err != nil {
+				t.Fatal(err)
+			}
+			built, err := runner.BuildFullAgent(ctx, ac.ID, "", store.LocalUserID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer built.Release()
+			for _, name := range []string{SpawnToolName, "task_status", "task_stop", "task_retry"} {
+				if hasTool(built, name) != tc.want {
+					t.Errorf("want %s enabled=%v", name, tc.want)
+				}
+			}
+			if err := built.PlanPhase.Unlock(); err != nil {
+				t.Fatal(err)
+			}
+			tools := built.SentProfile().Tools
+			if !tc.want {
+				if len(tools) != 0 {
+					t.Errorf("unexpected tools: %+v", tools)
+				}
+			} else if len(tools) != 1 || tools[0].Source != store.ToolSourceTasks || tools[0].Count != 4 {
+				t.Errorf("want a single bucket of four task tools, got %+v", tools)
+			}
+		})
 	}
 }
 
@@ -395,7 +404,7 @@ func workflowStepTools(t *testing.T, checklist bool) []string {
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID,
 		Name: "planner", Model: "gpt-test",
 		ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL),
-		Behavior:   store.BehaviorGroup{Checklist: checklist},
+		Behavior:   store.BehaviorGroup{Checklist: checklist, Subagents: true},
 	}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)

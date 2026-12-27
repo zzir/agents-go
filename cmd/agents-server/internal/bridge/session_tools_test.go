@@ -12,6 +12,9 @@ func TestSessionToolsStartVisibleLocalChild(t *testing.T) {
 	ctx := t.Context()
 	_, srv := newRecordingModel(t, func(call int, b []byte) []any {
 		if call == 1 {
+			if strings.Contains(string(b), SpawnToolName) {
+				t.Error("session tools advertised delegation without an opt-in")
+			}
 			for _, name := range []string{"session_list", "session_start", "session_send", "session_stop", "history_read", "history_search"} {
 				if !strings.Contains(string(b), name) {
 					t.Errorf("missing %s", name)

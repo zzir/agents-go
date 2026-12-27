@@ -11507,7 +11507,7 @@ export interface components {
              *     empty lets the model decide.
              */
             stop_at_tools?: string;
-            /** @description Subagents grants the agent's chat runs the task tools; nil/true = on. */
+            /** @description Subagents controls whether the model can start and manage tasks in chat. It defaults to false. */
             subagents?: boolean;
             /** @description ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on. */
             tool_choice_reset?: boolean;

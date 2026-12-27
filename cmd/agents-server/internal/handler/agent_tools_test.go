@@ -22,7 +22,7 @@ func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.New(t)
 	agents := store.NewAgentConfigStore(db)
-	ac := &store.AgentConfig{Name: "a", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID, Behavior: store.BehaviorGroup{Checklist: true}}
+	ac := &store.AgentConfig{Name: "a", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID, Behavior: store.BehaviorGroup{Checklist: true, Subagents: true}}
 	if err := agents.Create(context.Background(), ac); err != nil {
 		t.Fatal(err)
 	}

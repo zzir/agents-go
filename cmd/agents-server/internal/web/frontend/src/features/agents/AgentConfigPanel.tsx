@@ -402,7 +402,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       // New agents default to a bounded fan-out; an existing agent keeps its
       // stored value (0 = unlimited) via the spread below.
       handoff_input_filter: '', max_tool_concurrency: initial ? '' : '8',
-      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', workflow_authoring: false, checklist: false, background_commands: false, subagents: true, vision: false, override_system_prompt: false,
+      tool_not_found_behavior: '', tool_loop: '', reasoning_item_id_policy: '', workflow_authoring: false, checklist: false, background_commands: false, subagents: false, vision: false, override_system_prompt: false,
       compaction_enabled: false, compaction_threshold_tokens: '',
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
       memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
@@ -567,7 +567,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   );
   const unavailableTools = danglingMcp.length + danglingSkills.length;
   const toolSummary = summary(
-    form.subagents === false ? 'Subagents off' : 'Subagents on',
+    form.subagents ? 'Subagents on' : 'Subagents off',
     memorySummary, handoffSummary,
     countLabel(selectedMcp.length, 'MCP server'), countLabel(effectiveSkills.length, 'skill'),
     form.vision && 'Images', form.workflow_authoring && 'Workflow editing',
@@ -626,7 +626,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             'Workflow editing': form.workflow_authoring,
             Checklist: form.checklist,
             'Background commands': form.background_commands,
-            'Subagents & background tasks': form.subagents !== false,
+            'Subagents & background tasks': form.subagents,
             'Memory tools': resetImplied || form.memory_tools,
             'Agent memory proposals': form.memory_agent_write,
             'Personal memory proposals': form.memory_user_write,
@@ -760,7 +760,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
               description="Let the agent list steps and mark them complete outside planning mode." />
             <CheckboxRow label="Run long commands in the background" checked={form.background_commands || false} onChange={v => set('background_commands', v)}
               description="The agent can keep working while a command runs and receive its result later." />
-            <CheckboxRow label="Spawn subagents & background tasks" checked={form.subagents !== false} onChange={v => set('subagents', v)}
+            <CheckboxRow label="Spawn subagents & background tasks" checked={form.subagents} onChange={v => set('subagents', v)}
               description="Let the agent delegate tasks. You can still run /workflow when this is off." />
           </div>
 

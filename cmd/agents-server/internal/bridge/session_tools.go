@@ -105,7 +105,7 @@ func (r *Runner) sessionTools(agent string, im *imExecution) []*agents.Tool {
 		r.PublishSessionStatus(ctx, o.SessionID)
 		return agents.TextResult(fmt.Sprintf("Accepted local instruction for session_id %s. No automatic reply to this session.", o.SessionID)), nil
 	}
-	start := agents.NewTool("session_start", "Start a visible local session with this agent and workspace. Its answer stays there. Use spawn_task for automatic delivery.", func(ctx context.Context, tc *agents.ToolContext, in startSession) (agents.ToolResult, error) {
+	start := agents.NewTool("session_start", "Start a visible local session with this agent and workspace. Its answer stays there.", func(ctx context.Context, tc *agents.ToolContext, in startSession) (agents.ToolResult, error) {
 		if strings.TrimSpace(in.Name) == "" {
 			return agents.ToolResult{}, errSessionTarget
 		}

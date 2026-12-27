@@ -63,9 +63,10 @@ Open **Settings** from the account menu at the bottom of the sidebar.
    to set **Reasoning effort** and, where supported, **Service tier**.
    Add instructions if needed, check the approval mode and choose **Create agent**.
 
-**Tools & access** controls what the agent can use. **Model settings**
-also includes **Model parameters**. **Advanced** contains history, limits,
-retries and guardrails. All three sections can stay closed.
+**Tools & access** controls what the agent can use. To delegate work,
+enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
+**Model settings** also includes **Model parameters**. **Advanced** contains
+history, limits, retries and guardrails. All three sections can stay closed.
 Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.

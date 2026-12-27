@@ -717,7 +717,7 @@ session when available.
 
 [Rule 34](workbench-invariants.md#tasks-and-workflows) · [Rules 67 and 91](workbench-invariants.md#memory-and-context)
 
-### 5.187 Describe memory mounts once
+### 5.62b Describe memory mounts once
 
 Put the shared mount list and permissions in the description of
 `memory_view`, which also lists them at the empty path. Repeating this
@@ -802,6 +802,16 @@ reach unintended agents. Offering another agent for background work also
 exposes a handoff. Slack uses installation grants and disables handoffs.
 
 [Spec §2.13](../reference/spec.md#213-background-tasks) · [Rule 75](workbench-invariants.md#tasks-and-workflows) · [§5.130](#5130-separate-delegation-from-starting-a-conversation)
+
+### 5.82b Make chat delegation opt-in
+
+Only agents with `behavior.subagents` enabled advertise the four task tools.
+Defaulting to delegation would send their schemas and available workflows
+even on agents that never start a task. Existing agents with an omitted
+setting now need an explicit opt-in. Keep manual workflow starts and the
+separate background command setting independent.
+
+[Rule 34](workbench-invariants.md#tasks-and-workflows) · [Agent settings](../reference/protocol.md#agents--apiv1agents)
 
 ### 5.97 Background commands are tasks
 
@@ -1185,7 +1195,7 @@ restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
 
-### 5.186 Select workspace tools by phase
+### 5.85b Select workspace tools by phase
 
 Ordinary execution uses the shell and keeps `apply_patch` for reviewable
 changes with rollback. Advertising every file operation would repeat

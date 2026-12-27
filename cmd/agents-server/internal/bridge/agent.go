@@ -182,9 +182,8 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		result.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
 		result.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
 	}
-	if err == nil && !background && result.Config.Behavior.SubagentsOn() {
-		// The model's background surface, never for a background run (invariant
-		// 34); an agent may opt out (behavior.subagents=false).
+	// Only opted-in chats can delegate work (invariant 34).
+	if err == nil && !background && result.Config.Behavior.Subagents {
 		mark := len(result.Agent.Tools)
 		if im == nil {
 			result.Agent.Tools = append(result.Agent.Tools, r.spawnTool(ctx, ownerID, result))

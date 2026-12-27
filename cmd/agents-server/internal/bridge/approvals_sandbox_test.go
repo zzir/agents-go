@@ -40,7 +40,7 @@ func TestWorkspaceToolsAcrossPlanApproval(t *testing.T) {
 			})
 			r, sessions, _, configs := newTaskTestRunner(t)
 			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "coder", Model: "gpt-test",
-				ProviderID: testProvider(t, r.db, "model", "k", srv.URL), Approval: tc.approval, Behavior: store.BehaviorGroup{Subagents: new(false)}}
+				ProviderID: testProvider(t, r.db, "model", "k", srv.URL), Approval: tc.approval}
 			if err := configs.Create(ctx, ac); err != nil {
 				t.Fatal(err)
 			}

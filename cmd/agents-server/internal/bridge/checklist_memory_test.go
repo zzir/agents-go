@@ -29,7 +29,7 @@ func TestChecklistWritesThroughToItsOwnSession(t *testing.T) {
 	defer srv.Close()
 	runner, sessions, tasks, agentConfigs := newTaskTestRunner(t)
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test",
-		ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL), Behavior: store.BehaviorGroup{Checklist: true}}
+		ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL), Behavior: store.BehaviorGroup{Checklist: true, Subagents: true}}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}

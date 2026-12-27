@@ -501,6 +501,9 @@ previews. Approved personal memory stays with its owner. No run resumes.
 
 Tasks report results to their parent session through the SDK's
 [background task](../howto/tasks.md) mechanism.
+Enable [`behavior.subagents`](#agents--apiv1agents) for the model to delegate.
+An omitted setting disables delegation even on an existing agent. Manual
+workflow starts and `behavior.background_commands` remain independent.
 [IM tasks](#im-tasks-and-local-session-tools) require separate grants.
 
 | Kind | Started by | Execution |
@@ -546,6 +549,7 @@ as `planning`. The following agent options are off by default.
 
 | Option | Effect when enabled |
 |---|---|
+| `behavior.subagents` | Adds `spawn_task`, `task_status`, `task_retry` and `task_stop` to ordinary chat. IM also requires [task grants](#im-tasks-and-local-session-tools). |
 | `behavior.checklist` | Adds `todo_write` to chat and background runs. Planning blocks writes. Accepted lists go to `checklist.md` in session memory. |
 | `behavior.workflow_authoring` | Adds `get_workflow` and `save_workflow` to ordinary chat. |
 | `behavior.background_commands` | Allows `exec_command` with `background: true` in chat. IM also requires [a grant](#im-tasks-and-local-session-tools). |

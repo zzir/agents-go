@@ -80,7 +80,7 @@ func approvalModeRunner(t *testing.T, mode string, approveTools ...string) (*Run
 		t.Fatal(err)
 	}
 	entry := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "entry", Model: "gpt-test", ProviderID: pid, Approval: approval,
-		Behavior: store.BehaviorGroup{Checklist: true}, Handoffs: []string{target.ID}}
+		Behavior: store.BehaviorGroup{Checklist: true, Subagents: true}, Handoffs: []string{target.ID}}
 	if err := agentConfigs.Create(ctx, entry); err != nil {
 		t.Fatal(err)
 	}

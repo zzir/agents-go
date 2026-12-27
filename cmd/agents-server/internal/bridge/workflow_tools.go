@@ -27,7 +27,7 @@ const (
 // and agents by NAME (invariant 39); a read can be edited and saved back.
 type workflowSpec struct {
 	Name        string         `json:"name" jsonschema:"The workflow's name. Saving under a name that exists replaces that definition (executions in flight keep their snapshot)"`
-	Description string         `json:"description" jsonschema:"One line saying WHEN to run it: what spawn_task matches a request against"`
+	Description string         `json:"description" jsonschema:"When to run this workflow, in one line"`
 	Steps       []workflowStep `json:"steps" jsonschema:"The sequence, in order; at least one step"`
 	Budget      workflowBudget `json:"budget" jsonschema:"Bounds every execution answers to; 0 = no bound (max_laps 0 = the default of 3)"`
 }
@@ -115,8 +115,8 @@ func (r *Runner) workflowTools(ctx context.Context, ownerID string) []*agents.To
 // is, what a save does, and the agents a step may name.
 func (r *Runner) saveWorkflowDescription(ctx context.Context, ownerID string) string {
 	var b strings.Builder
-	b.WriteString("Create or update a workflow definition: a fixed sequence of steps, each an ordinary turn by a named agent, " +
-		"that spawn_task(workflow=<name>) runs in the background. Saving under a name that exists replaces that definition " +
+	b.WriteString("Create or update a workflow, a fixed sequence of steps run by named agents. " +
+		"Saving under an existing name replaces that definition " +
 		"(executions in flight keep their snapshot). Steps, agents and edges are named, not numbered. " +
 		"Every save is shown to the person for approval before it is written; a definition that would not save is refused to you at once instead.")
 	list, err := r.runnableAgents(ctx, ownerID)
@@ -203,8 +203,7 @@ func (r *Runner) saveWorkflow(ctx context.Context, ownerID string, spec workflow
 	r.auditWorkflowSave(ctx, ownerID, wf, existing == nil)
 	details := map[string]any{"workflow_id": wf.ID, "created": existing == nil}
 	if existing == nil {
-		return agents.TextResult(fmt.Sprintf("Created workflow %q (%s). spawn_task(workflow=%q, input=...) can start it now.",
-			wf.Name, stepCount(len(wf.Steps)), wf.Name)).
+		return agents.TextResult(fmt.Sprintf("Created workflow %q (%s).", wf.Name, stepCount(len(wf.Steps)))).
 			WithSummary("Created · " + stepCount(len(wf.Steps))).
 			WithDetails(details), nil
 	}

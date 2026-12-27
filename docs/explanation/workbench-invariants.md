@@ -147,7 +147,7 @@ cite it as `invariant 42`. For public contracts see the
 | 30 | Run workflows in a hidden child sharing the parent's sandbox. Require a brief from a person, agent or trigger. Agents select by description and request by name. Wake the parent with the result. |
 | 31 | Record each launched step and run in `state.step_runs` with `Advance`. Count all launches toward the step limit. Count backward edges and self-loops per edge toward lap limits, excluding retries. Commit the final outcome with task status. |
 | 32 | Store wake-ups with terminal task state. One worker drains them when the session is free or after startup recovery, grouping only matching inheritance and IM parent runs. Record failed wakes durably. |
-| 34 | Task children receive `BackgroundInstructions` and optional checklists. Omit plan, task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
+| 34 | Delegate only with `behavior.subagents`. Task children receive `BackgroundInstructions` and optional checklists. Omit plan, task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
 | 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. Detail shows the child transcript and trace. |
 | 39 | Offer `save_workflow` only in opted-in chats. Resolve names before review. Invalid proposals return a refusal. Valid saves require approval and store faults cannot bypass it. |
 | 72 | Sweep unreferenced hidden sessions hourly after spawn grace. Expire finished tasks with their transcripts. Retain unresolved deliveries. Collect closed unpublished scheduled sessions after seven days. |

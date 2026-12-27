@@ -41,18 +41,14 @@ type BehaviorGroup struct {
 	// BackgroundCommands lets exec_command run a command in the background,
 	// as a task of kind command, on the agent's chat runs; off by default.
 	BackgroundCommands bool `json:"background_commands,omitempty"`
-	// Subagents grants the agent's chat runs the task tools; nil/true = on.
-	Subagents *bool `json:"subagents,omitempty"`
+	// Subagents controls whether the model can start and manage tasks in chat. It defaults to false.
+	Subagents bool `json:"subagents,omitempty"`
 	// Vision admits image attachments on this agent's runs; off by default.
 	Vision bool `json:"vision,omitempty"`
 	// OverrideSystemPrompt sends this agent's instructions alone, empty
 	// included; the global system prompt is not prepended.
 	OverrideSystemPrompt bool `json:"override_system_prompt,omitempty"`
 }
-
-// SubagentsOn reports whether the agent's chat runs get the task tools;
-// nil (unset) is on.
-func (g BehaviorGroup) SubagentsOn() bool { return g.Subagents == nil || *g.Subagents }
 
 // ToolChoiceResetOn reports whether tool_choice resets after a tool runs;
 // nil (unset) is on.

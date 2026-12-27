@@ -50,6 +50,7 @@ func runIMTaskTest(t *testing.T, mode string) {
 	defer srv.Close()
 	r, ordinary, ac := trustFixture(t, srv.URL)
 	ac.Memory.Tools = true
+	ac.Behavior.Subagents = true
 	ac.Behavior.BackgroundCommands = mode == "command"
 	if _, err := r.db.NewUpdate().Model(ac).Column("memory", "behavior").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)

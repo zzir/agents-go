@@ -52,6 +52,7 @@ func TestPlaygroundChatCompletionsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &store.AgentConfig{OwnerID: pv.OwnerID, Name: "agent", ProviderID: pv.ID, Model: "deepseek-flash",
+		Behavior:      store.BehaviorGroup{Subagents: true},
 		ModelSettings: `{"temperature":0.5,"extra_body":{"max_completion_tokens":64}}`}
 	if err := r.Deps.AgentConfigs.Create(t.Context(), cfg); err != nil {
 		t.Fatal(err)

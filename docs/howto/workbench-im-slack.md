@@ -582,9 +582,10 @@ See the [IM protocol](../reference/protocol.md#im-connections-and-thread-deliver
 ## Allow background work
 
 Background work starts disabled. Under **Advanced → Background tasks**, select
-permitted agents, including the bound agent for self-delegation. Enable
-subagents on the bound agent. For workflows, select every step's agent
-and the workflow. Grants are rechecked at each step, approval and retry.
+permitted agents, including the bound agent for self-delegation. On that
+agent, enable **Tools & access → Spawn subagents & background tasks**.
+For workflows, select every step's agent and the workflow. Grants are
+rechecked at each step, approval and retry.
 
 For long commands, bind a workspace. Enable **Tools & access → Run long
 commands in the background** on the agent and **Advanced → Workspace →
