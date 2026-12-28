@@ -2,7 +2,7 @@ import './trace.css';
 import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { IconButton, Tooltip } from '@primer/react';
 import {
-  AlertIcon, CircleSlashIcon, ClockIcon, XCircleFillIcon, XCircleIcon,
+  AlertIcon, ChevronRightIcon, CircleSlashIcon, ClockIcon, XCircleFillIcon, XCircleIcon,
   PulseIcon, ToolsIcon, ArrowSwitchIcon, DiamondIcon,
   DependabotIcon, CpuIcon, ShieldCheckIcon,
   CommentIcon, PlayIcon, PlugIcon, TerminalIcon, SyncIcon,
@@ -10,7 +10,7 @@ import {
 import type { Icon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LensHead } from '@/layout/LensHead';
-import { statusDot } from '@/lib/status';
+import { StatusIcon } from '@/lib/status';
 import { Disclosure } from '@/components/Disclosure';
 import { InlineMeta } from '@/components/InlineMeta';
 import { Loading } from '@/components/Loading';
@@ -528,7 +528,7 @@ function MarkerRow({ marker, range, depth = 0 }: { marker: TraceMarker; range: T
 
 type IMRuns = Record<string, IMRun>;
 
-const runError = { status: 'failed', text: 'Error', variant: 'danger', icon: XCircleIcon } as const;
+const runError = { status: 'failed', text: 'Failed', variant: 'danger', icon: XCircleFillIcon } as const;
 const spanWarning = { text: 'Span error', variant: 'attention', icon: AlertIcon };
 const imTags = [
   { status: 'paused', text: 'Awaiting approval', variant: 'attention', icon: ClockIcon },
@@ -541,6 +541,7 @@ const imTags = [
 interface TraceSummary {
   tokens: { input: number; output: number } | null;
   spanCount: number;
+  duration?: string;
   failed: boolean;
   spanError: boolean;
   imTag?: typeof imTags[number];
@@ -548,6 +549,7 @@ interface TraceSummary {
 
 function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummary {
   let inp = 0, out = 0, count = 0, failed = false, spanError = false;
+  let start = Infinity, end = -Infinity;
   const outcomes = imRuns && new Set<string>();
   for (const seg of segments) {
     const status = imRuns?.[seg.runId]?.status;
@@ -555,6 +557,13 @@ function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummar
     if (status) outcomes?.add(status);
     for (const ev of seg.events) {
       count++;
+      if (ev.ended_at) {
+        const range = spanExtent(ev);
+        if (range && range[1] >= range[0]) {
+          start = Math.min(start, range[0]);
+          end = Math.max(end, range[1]);
+        }
+      }
       if (ev.type === 'generation' && ev.data) {
         inp += Number(ev.data.input_tokens) || 0;
         out += Number(ev.data.output_tokens) || 0;
@@ -567,7 +576,7 @@ function traceSummary(segments: TraceRunSegment[], imRuns?: IMRuns): TraceSummar
   }
   if (failed) outcomes?.add('failed');
   const imTag = outcomes && imTags.find(tag => outcomes.has(tag.status));
-  return { tokens: inp > 0 || out > 0 ? { input: inp, output: out } : null, spanCount: count, failed, spanError, imTag };
+  return { tokens: inp > 0 || out > 0 ? { input: inp, output: out } : null, spanCount: count, duration: fmtDuration(end - start), failed, spanError, imTag };
 }
 
 function tokenText(tokens: { input: number; output: number }): string {
@@ -580,12 +589,16 @@ function spanText(n: number): string {
 }
 
 // A tool or model call can fail and the run can still succeed.
-function traceTags(summary: TraceSummary, markers: TraceMarker[], stale: boolean) {
+function traceOutcome(summary: TraceSummary) {
+  return summary.imTag ?? (summary.failed ? runError : summary.spanError ? spanWarning : null);
+}
+
+function traceTags(summary: TraceSummary, markers: TraceMarker[], stale: boolean, showIcon = true) {
   const tags = [];
-  const outcome = summary.imTag ?? (summary.failed ? runError : summary.spanError ? spanWarning : null);
+  const outcome = traceOutcome(summary);
   if (outcome) tags.push(
     <span key="status" className={'trace-outcome trace-outcome-' + outcome.variant}>
-      <outcome.icon size={16} />{outcome.text}
+      {showIcon && <outcome.icon size={16} />}{outcome.text}
     </span>,
   );
   if (markers.length) tags.push(<span key="queue" title="Inputs the run read from its queue">{markers.length + ' queued'}</span>);
@@ -697,31 +710,36 @@ function TraceRow({ group, label, imLabel, imRuns, stale, isLive, markers, onOpe
   const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
   const question = imLabel?.title || label;
   const time = messageTime(imLabel?.at);
-  const tags = traceTags(summary, markers, stale);
+  const outcome = traceOutcome(summary);
+  const tags = traceTags(summary, markers, stale, false);
   return (
     <div className={'lens-row trace-row' + (imLabel ? ' trace-row-im' : '')} data-lens-item={group.rootId}
       role="button" tabIndex={0} onClick={() => onOpen(group.rootId)}
       onKeyDown={e => { if (activates(e)) { e.preventDefault(); onOpen(group.rootId); } }}>
       <div className="trace-row-question">
-        {isLive && statusDot('working')}
-        <span className="trace-row-label" title={question}>{question}</span>
+        {isLive ? <StatusIcon status="working" decorative />
+          : outcome ? <outcome.icon size={16} className={'trace-outcome-' + outcome.variant} />
+          : <PulseIcon size={16} className="task-row-kind" />}
+        <span className="lens-row-name trace-row-label" title={question}>{question}</span>
+        <span className="lens-row-duration">{!isLive && summary.duration}</span>
+        <ChevronRightIcon className="lens-row-chevron" />
       </div>
       <div className="trace-row-meta">
         <InlineMeta mode="dot" className="trace-row-counts">
           {summary.tokens && <span className="trace-row-tokens">{tokenText(summary.tokens)}</span>}
           <span>{spanText(summary.spanCount)}</span>
         </InlineMeta>
-        {imLabel && (
-          <InlineMeta className="trace-row-source">
-            {imLabel.author && <bdi title={imLabel.author}>{imLabel.author}</bdi>}
-            <span title={imLabel.source}>{imLabel.source}</span>
-            {imLabel.at && time && <time dateTime={imLabel.at} title={messageTimestamp(imLabel.at)}>{time}</time>}
-          </InlineMeta>
-        )}
         {(isLive || tags.length > 0) && (
           <span className="trace-row-tags">{isLive && <span>Running</span>}{tags}</span>
         )}
       </div>
+      {imLabel && (
+        <InlineMeta className="trace-row-source">
+          {imLabel.author && <bdi title={imLabel.author}>{imLabel.author}</bdi>}
+          <span title={imLabel.source}>{imLabel.source}</span>
+          {imLabel.at && time && <time dateTime={imLabel.at} title={messageTimestamp(imLabel.at)}>{time}</time>}
+        </InlineMeta>
+      )}
     </div>
   );
 }
@@ -762,8 +780,8 @@ export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, st
   );
 }
 
-// The run lens shows no label: the message is the transcript's to show.
 interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
+  question?: string;
   group: TraceGroupView;
   // The list's count: the panel header stays the Traces lens's.
   total: number;
@@ -776,8 +794,8 @@ interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
   onClose: () => void;
 }
 
-// The run shares the list header. Its question and totals stay on the list.
-export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, error, onRetry, onJump, onBack, onClose }: TraceRunPanelProps) {
+// The ID disclosure also reveals a question clipped in the list.
+export function TraceRunPanel({ group, question, total, liveRunId, imRuns, staleRuns, markers, focusSpanId, error, onRetry, onJump, onBack, onClose }: TraceRunPanelProps) {
   const isLive = groupLive(group, liveRunId, imRuns);
   const summary = useMemo(() => traceSummary(group.segments, imRuns), [group.segments, imRuns]);
   const stale = staleRuns.has(group.rootId);
@@ -788,8 +806,9 @@ export function TraceRunPanel({ group, total, liveRunId, imRuns, staleRuns, mark
       <LensHead
         onBack={onBack}
         backLabel="Back to traces"
-        marks={isLive && statusDot('working')}
+        marks={isLive && <StatusIcon status="working" />}
         id={group.rootId}
+        activity={question}
         tags={tags.length ? tags : undefined}
         separateTags={tags.length > 1}
         actions={onJump && <IconButton icon={CommentIcon} variant="invisible" size="small" aria-label="Jump to message" tooltipDirection="sw" onClick={onJump} />}

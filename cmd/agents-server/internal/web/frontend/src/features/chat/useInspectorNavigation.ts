@@ -19,11 +19,13 @@ export function useInspectorNavigation(sessionId: string | null, panel: Inspecto
     const entry = saved.current;
     const returning = entry?.sessionId === sessionId && entry.list === kind;
     if (entry?.sessionId !== sessionId || (kind !== 'task' && kind !== 'run')) saved.current = null;
-    if (!root || (document.activeElement !== document.body && !root.contains(document.activeElement))) return;
+    if (!root) return;
+    const mobile = root.closest('.app-layout')?.querySelector<HTMLButtonElement>('[data-lens-trigger="mobile"]');
+    if (document.activeElement !== document.body && document.activeElement !== mobile && !root.contains(document.activeElement)) return;
     if (!kind) {
       if (last && document.activeElement === document.body) {
         const trigger = last === 'task' ? 'tasks' : last === 'run' ? 'trace' : last;
-        root.querySelector<HTMLButtonElement>(`[data-lens-trigger="${trigger}"]`)?.focus({ preventScroll: true });
+        (mobile ?? root.querySelector<HTMLButtonElement>(`[data-lens-trigger="${trigger}"]`))?.focus({ preventScroll: true });
       }
       return;
     }

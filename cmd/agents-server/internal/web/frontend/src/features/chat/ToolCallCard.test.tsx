@@ -22,10 +22,6 @@ vi.mock('@primer/react', () => {
     Textarea: ({ block: _block, resize: _resize, ...rest }: { block?: boolean; resize?: string } & TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...rest} />,
   };
 });
-vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['AlertIcon', 'CheckCircleIcon', 'XCircleIcon', 'ToolsIcon', 'StackIcon', 'SyncIcon', 'CheckIcon', 'DotFillIcon', 'CircleIcon',
-    'ChevronRightIcon', 'TriangleDownIcon', 'ChevronUpIcon', 'ChevronDownIcon', 'CopyIcon'].map(n => [n, () => null]),
-));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/WorkflowSpecBody', () => ({ WorkflowSpecBody: () => null }));
 import { ProcessTimeline } from './ProcessTimeline';

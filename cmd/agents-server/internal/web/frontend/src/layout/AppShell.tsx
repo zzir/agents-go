@@ -14,6 +14,7 @@ const RAIL_WIDTH = 48;
 
 interface AppShellProps {
   mobileTitle: string;
+  mobileInspector?: ReactNode;
   onSettingsOpen: () => void;
   sidebarPane: (collapseButton?: ReactNode) => ReactNode;
   waitingCount: number;
@@ -27,7 +28,7 @@ interface AppShellProps {
 }
 
 export function AppShell({
-  mobileTitle, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onOpenHub,
+  mobileTitle, mobileInspector, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onOpenHub,
   imEntry, sidebarOpen, onSidebarToggle, children,
 }: AppShellProps) {
   const narrow = useNarrow();
@@ -82,6 +83,7 @@ export function AppShell({
             aria-controls={sidebarId} aria-expanded={drawerOpen} aria-haspopup="dialog" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
+            {mobileInspector}
             {imEntry}
             <UserMenu onSettingsOpen={onSettingsOpen} compact align="end" />
           </div>

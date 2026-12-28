@@ -8,6 +8,7 @@ vi.mock('@primer/react', () => ({
   Button: ({ children, ...p }: { children?: ReactNode } & Record<string, unknown>) => <button {...(p as object)}>{children}</button>,
   IconButton: ({ 'aria-label': label, disabled, onClick }: { 'aria-label': string; disabled?: boolean; onClick: () => void }) =>
     <button aria-label={label} disabled={disabled} onClick={onClick} />,
+  Tooltip: ({ children, text }: { children?: ReactNode; text: string }) => <span data-preview={text}>{children}</span>,
   Label: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
@@ -24,7 +25,7 @@ const resolve = async () => {};
 const ACTIONS: ChatActions = { openTrace: noop, inspectTask: noop, retryTask: resolve, stopTask: resolve, dismissTask: resolve };
 
 let setTasks: (t: Record<string, TaskState>) => void = noop;
-function Harness({ im, actions = ACTIONS }: { im?: boolean; actions?: ChatActions }) {
+function Harness({ im, actions = ACTIONS, show = noop }: { show?: () => void; im?: boolean; actions?: ChatActions }) {
   const [tasks, _setTasks] = useState<Record<string, TaskState>>({});
   setTasks = _setTasks;
   const session = useMemo<ChatSessionState>(
@@ -32,7 +33,7 @@ function Harness({ im, actions = ACTIONS }: { im?: boolean; actions?: ChatAction
   const chatTasks = useDerivedChatTasks(tasks);
   return (
     <ChatSessionProvider session={session} actions={actions} tasks={chatTasks}>
-      <WorkflowStrip />
+      <WorkflowStrip onShowFailures={show} />
     </ChatSessionProvider>
   );
 }
@@ -68,15 +69,42 @@ describe('WorkflowStrip', () => {
     act(() => root.unmount());
   });
 
-  it('shows only the failure reason when a workflow stops', () => {
+  it('previews a single error without leaking its diagnostic into the strip', () => {
     const container = document.createElement('div');
     const root = createRoot(container);
-    act(() => root.render(<Harness />));
+    const inspectTask = vi.fn();
+    act(() => root.render(<Harness actions={{ ...ACTIONS, inspectTask }} />));
     const failed = { taskId: 'w', label: 'build', kind: 'workflow', status: 'failed' } as const;
     act(() => setTasks({ w: failed }));
     expect(container.querySelector('.wf-bar-step')).toBeNull();
-    act(() => setTasks({ w: { ...failed, summary: 'Build failed' } }));
-    expect(container.querySelector('.wf-bar-step')?.textContent).toBe('Build failed');
+    act(() => setTasks({ w: { ...failed, summary: 'Build failed\nDetails' } }));
+    expect(container.querySelector('[data-preview]')?.getAttribute('data-preview')).toBe('Build failed…');
+    expect(container.textContent).not.toContain('Build failed');
+    act(() => container.querySelector<HTMLButtonElement>('.wf-bar-open')!.click());
+    expect(inspectTask).toHaveBeenCalledExactlyOnceWith('w');
+    act(() => root.unmount());
+  });
+
+  it('groups only visible workflow failures, preserving progress and decisions', () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const show = vi.fn();
+    act(() => root.render(<Harness show={show} />));
+    const failed = { label: 'build', kind: 'workflow', status: 'failed' } as const;
+    act(() => setTasks({
+      a: { ...failed, taskId: 'a' }, b: { ...failed, taskId: 'b' },
+      c: { ...failed, taskId: 'c', dismissed: true },
+      d: { ...failed, taskId: 'd', kind: 'task' },
+      e: { ...failed, taskId: 'e', status: 'input_required', pendingCallId: 'call', pendingToolName: 'publish' },
+      f: { ...failed, taskId: 'f', status: 'working', state: { steps: [{ id: 's' }], step_id: 's' } },
+    }));
+    expect(container.querySelectorAll('.wf-bar')).toHaveLength(3);
+    expect(container.textContent).toContain('2 workflows failed');
+    expect(container.textContent).toContain('publish');
+    expect(container.textContent).toContain('step 1/1');
+    expect(container.querySelector('[aria-label="Dismiss workflow notification"]')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.wf-bar:last-child button')!.click());
+    expect(show).toHaveBeenCalledOnce();
     act(() => root.unmount());
   });
 

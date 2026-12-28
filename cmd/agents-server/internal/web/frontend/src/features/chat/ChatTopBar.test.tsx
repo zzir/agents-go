@@ -23,8 +23,8 @@ vi.mock('@primer/react', () => {
   return {
     ActionList,
     ActionMenu,
-    IconButton: ({ 'aria-label': label, disabled }: { 'aria-label'?: string; disabled?: boolean }) => (
-      <button aria-label={label} disabled={disabled} />
+    IconButton: ({ 'aria-label': label, 'aria-pressed': pressed, onClick }: { 'aria-label'?: string; 'aria-pressed'?: boolean; onClick?: () => void }) => (
+      <button aria-label={label} aria-pressed={pressed} onClick={onClick} />
     ),
   };
 });
@@ -109,6 +109,21 @@ describe('ChatTopBar', () => {
     const labels = [...host.querySelectorAll('button[aria-label]')].map(b => b.getAttribute('aria-label'));
     expect(labels).toEqual(['Actions for ws', 'Tasks', 'Traces', 'Context']);
     expect([...host.querySelectorAll('.mobile-actions button')].map(b => b.getAttribute('aria-label'))).toEqual(['Tasks', 'Traces', 'Context']);
+  });
+
+  it.each([
+    [{ kind: 'task', taskId: 't' }, 'Tasks'],
+    [{ kind: 'run', runId: 'r' }, 'Traces'],
+    [{ kind: 'context' }, 'Context'],
+  ] as const)('keeps the parent lens selected for %o', (panel, label) => {
+    const onPanelChange = vi.fn();
+    const host = render({ panel, onPanelChange, attention: 3 });
+    const pressed = host.querySelectorAll<HTMLButtonElement>('[aria-pressed="true"]');
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0].getAttribute('aria-label')).toBe(label);
+    expect(host.querySelector('.inspector-count')?.textContent).toBe('3');
+    act(() => pressed[0].click());
+    expect(onPanelChange).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it('disables the terminal item when no sandbox can serve one', () => {

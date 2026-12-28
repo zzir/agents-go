@@ -108,16 +108,19 @@ and choose **View trace** if the run was recorded.
 
 ## Inspect a run
 
-Try the three Inspector buttons in the session header.
+Use the Inspector buttons in the session header. On a phone, open the
+**Inspector** menu (stack icon) for the same views. The count on the
+button includes tasks waiting for input and undismissed workflow failures.
 
 - **Tasks** shows active work first, followed by failed, completed and
-  cancelled work. For a failed task, hover over **Error details** or
-  focus it for a short preview. Select it to read and copy the full
-  message in place. The circular arrows retry the task separately.
-  Open a task to review its transcript and trace or
+  cancelled work. Hover over a failed row or focus it for a short preview.
+  Open the row to read the full error and choose **Copy error**. The
+  circular arrows retry the task separately. Open a task to review
+  its transcript and trace or
   [inspect workflow steps](../howto/workflows.md#watch-it).
-- **Traces** shows one row per exchange with its token and span counts.
-  **Error** marks a failed run. **Span error** flags a failed call in
+- **Traces** shows token and span counts for each exchange. The duration
+  covers the first start through the last end of its recorded finished spans.
+  **Failed** marks a failed run. **Span error** flags a failed call in
   an exchange that can still succeed.
   Select a question to compare model calls, tools and handoffs on the
   waterfall. Each row shows the span name, timing bar and duration.

@@ -13,6 +13,7 @@ import { PanelDialog, type DialogTab } from '@/layout/PanelDialog';
 import { SessionList as SessionListImpl, type SessionListActions } from '@/features/sessions/SessionList';
 import { useSessionAttention } from '@/features/sessions/useSessionAttention';
 import { ChatView, type ChatViewActions, type InspectorPanel } from '@/features/chat/ChatView';
+import { MobileInspector } from '@/features/chat/ChatTopBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ default: m.IMHub })));
@@ -31,6 +32,7 @@ import { UnsavedContext } from '@/lib/unsaved';
 import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
 import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
+import { reportedWorkflowFailure } from '@/lib/background';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
 import { patchApprovalBatch } from '@/lib/approvalBatch';
@@ -909,6 +911,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   }), [navigate]);
 
   const currentSS = ss[activeSession!] || DEFAULT_SS;
+  const taskAttention = useMemo(() => Object.values(currentSS.tasks).filter(t =>
+    t.status === 'input_required' || reportedWorkflowFailure(t)
+  ).length, [currentSS.tasks]);
   const sessionName = sessionMeta?.id === activeSession ? sessionMeta.name : '';
   const mobileTitle = hubTab ? (isIMTab(hubTab) ? 'IM' : 'Workflows') : (activeSession ? sessionName : 'New session');
 
@@ -950,6 +955,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       ownPending={!!ownPending && ownPending.id === activeSession && ownPending.pending}
       state={currentSS}
       panel={activePanel}
+      taskAttention={taskAttention}
       actions={chatActions}
     />
   );
@@ -959,6 +965,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       <MeContext value={meState}>
         <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
         <AppShell mobileTitle={mobileTitle} waitingCount={waiting}
+          mobileInspector={activeSession && !hubTab && <MobileInspector panel={activePanel} attention={taskAttention} onPanelChange={setActivePanel} />}
           imEntry={<IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
           onNewSession={handleNewSession} onOpenHub={openWorkflows}

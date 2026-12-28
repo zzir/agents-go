@@ -40,7 +40,7 @@ import type { TaskViewState } from '@/lib/useAgentSocket';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
-beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
 const SESSION: ChatSessionState = { sessionId: 'parent', running: false, compacting: false, agentAvatars: {} };
@@ -80,18 +80,18 @@ describe('BackgroundListPanel', () => {
       { ...item, id: 'new', kind: 'workflow', status: 'input_required', createdAt: 42, requestedBy: 'reviewer' },
     ]);
     expect(Array.from(m.host.querySelectorAll('h3'), h => h.textContent)).toEqual(['Active 2', 'Failed 1', 'Completed 1', 'Cancelled 1']);
-    const rows = m.host.querySelectorAll<HTMLButtonElement>('.lens-list > .lens-row > button[data-lens-item]');
+    const rows = m.host.querySelectorAll<HTMLButtonElement>('.lens-list > .lens-row button[data-lens-item]');
     expect(Array.from(rows, row => row.dataset.lensItem)).toEqual(['new', 't1', 'failed', 'done', 'cancelled']);
     expect(Array.from(rows, row => row.querySelector('.task-row-head > :first-child')?.getAttribute('aria-label')))
       .toEqual(['input required', 'working', 'failed', 'completed', 'cancelled']);
     expect(rows[0].querySelector('.task-row-label [aria-label="Workflow"]')).not.toBeNull();
     expect(rows[3].querySelector('.task-row-label [aria-label="Command"]')).not.toBeNull();
     expect(rows[0].textContent).toContain('Approval requested by reviewer');
-    expect(rows[2].parentElement!.querySelector('.task-row-activity')?.textContent).toBe('Attempt 2 of 3');
+    expect(rows[2].querySelector('.task-attempt')?.getAttribute('title')).toBe('Attempt 2 of 3');
     expect(rows[2].querySelector('button')).toBeNull();
-    act(() => rows[1].parentElement!.querySelector<HTMLButtonElement>('button[aria-label="Stop task"]')!.click());
+    act(() => rows[1].closest('.lens-row')!.querySelector<HTMLButtonElement>('button[aria-label="Stop task"]')!.click());
     expect(stopTask).toHaveBeenCalledWith('t1');
-    act(() => rows[2].parentElement!.querySelector<HTMLButtonElement>('button[aria-label="Retry task"]')!.click());
+    act(() => rows[2].closest('.lens-row')!.querySelector<HTMLButtonElement>('button[aria-label="Retry task"]')!.click());
     expect(retryTask).toHaveBeenCalledWith('failed');
     expect(inspectTask).not.toHaveBeenCalled();
     act(() => rows[2].click());
@@ -99,32 +99,20 @@ describe('BackgroundListPanel', () => {
     m.unmount();
   });
 
-  it('previews failures briefly and reveals the original inline, independently of opening or retrying the task', async () => {
+  it('previews a failure on the row and opens its details without retrying', async () => {
     const inspectTask = vi.fn(), retryTask = vi.fn();
     const error = 'Request failed\nProvider returned <invalid>\n' + 'x'.repeat(240);
     const m = await renderPanel(<BackgroundListPanel loading={false} onClose={noop} />, { ...actions, inspectTask, retryTask }, [
-      { ...item, id: 'one', status: 'failed', error, retryable: true },
-      { ...item, id: 'two', status: 'failed', error: 'Out of time' },
+      { ...item, id: 'one', kind: 'workflow', status: 'failed', error, retryable: true },
+      { ...item, id: 'two', kind: 'workflow', status: 'failed', dismissed: true },
     ]);
-    const [first, second] = m.host.querySelectorAll<HTMLButtonElement>('button.task-error-toggle');
-    expect(first.textContent).toBe('Error details');
-    expect(first.parentElement?.dataset.tooltip).toBe('Request failed…');
-    expect(first.getAttribute('aria-expanded')).toBe('false');
+    const rows = m.host.querySelectorAll<HTMLButtonElement>('[data-workflow-failure]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].parentElement?.dataset.tooltip).toBe('Request failed…');
+    expect(m.host.textContent).not.toContain('Error details');
     expect(m.host.textContent).not.toContain('Provider returned');
-    first.focus();
-    act(() => first.click());
-    expect(document.activeElement).toBe(first);
-    expect(first.getAttribute('aria-expanded')).toBe('true');
-    const body = document.getElementById(first.getAttribute('aria-controls')!)!;
-    expect(body.textContent).toBe(error);
-    expect(body.closest('button')).toBeNull();
-    expect(second.getAttribute('aria-expanded')).toBe('false');
-    act(() => second.click());
-    expect(second.getAttribute('aria-controls')).not.toBe(body.id);
-    act(() => first.click());
-    expect(body.isConnected).toBe(false);
-    expect(m.host.textContent).toContain('Out of time');
-    expect(inspectTask).not.toHaveBeenCalled();
+    act(() => rows[0].click());
+    expect(inspectTask).toHaveBeenCalledExactlyOnceWith('one');
     expect(retryTask).not.toHaveBeenCalled();
     m.unmount();
   });
@@ -240,7 +228,8 @@ describe('Task detail views', () => {
     act(() => retry.click());
     expect(retryTask).toHaveBeenCalledWith(failed.id);
     expect(confirm).not.toHaveBeenCalled();
-    const again = controls.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!;
+    const [dismiss, again] = controls.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+    expect(dismiss.textContent).toBe('Dismiss workflow notification');
     expect(again.textContent).toBe('Run again');
     confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await act(async () => again.click());
@@ -260,9 +249,14 @@ describe('Task detail views', () => {
     act(() => m.host.querySelector<HTMLButtonElement>('.lens-head button[aria-label="Stop task"]')!.click());
     expect(stopTask).toHaveBeenCalledWith(workflow.id);
     m.unmount();
+    const dismissTask = vi.fn();
     const im = await renderPanel(<BackgroundDetailPanel item={workflow} view={view} onBack={noop} onClose={noop} />,
-      actions, [workflow], { ...SESSION, im: true });
-    expect(im.host.querySelector('[role="menu"]')).toBeNull();
+      { ...actions, dismissTask }, [workflow], { ...SESSION, im: true });
+    expect(im.host.textContent).not.toContain('Run again');
+    const dismiss = im.host.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(dismiss.textContent).toBe('Dismiss workflow notification');
+    act(() => dismiss.click());
+    expect(dismissTask).toHaveBeenCalledExactlyOnceWith(workflow.id);
     im.unmount();
   });
 
@@ -278,8 +272,15 @@ describe('Task detail views', () => {
     expect(rows[1].textContent).toContain('3.0s');
     expect(rows[1].textContent).toContain('↑42');
     expect(rows[1].textContent).toContain('↓7');
-    expect(m.host.querySelector('.task-reason')).toBeNull();
-    act(() => m.host.querySelector<HTMLButtonElement>('.task-error-toggle')!.click());
+    expect(m.host.querySelector('.task-identity')?.textContent).toContain(workflow.label);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      await act(async () => m.host.querySelector<HTMLButtonElement>('button[aria-label="Copy error"]')!.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(workflow.error);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(m.host.querySelector('.task-reason')?.textContent).toBe(workflow.error);
     m.unmount();
   });

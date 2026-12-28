@@ -106,10 +106,12 @@ describe('TraceDrawer', () => {
     expect(rows[0].querySelector('.trace-row-meta .trace-row-tokens')!.textContent).toBe('32 tokens');
     expect(rows[0].querySelector('.trace-row-counts')!.textContent).toBe('32 tokens · 2 spans');
     expect(rows[0].querySelector('.trace-row-counts [aria-hidden]')!.textContent?.trim()).toBe('·');
+    expect(rows[1].querySelector('.lens-row-duration')?.textContent).toBe('1.0s');
+    expect(rows[0].querySelector('.lens-row-duration')?.textContent).toBe('');
     expect(rows[1].querySelector('.trace-row-counts')!.textContent).toBe('1 span');
-    expect(rows[0].querySelector('.task-status-dot-working')).not.toBeNull(); // live through its wake-up run
+    expect(rows[0].querySelector('.task-row-status-working')).not.toBeNull(); // live through its wake-up run
     expect(rows[0].querySelector('.trace-row-counts')?.nextElementSibling?.textContent).toBe('Running');
-    expect(rows[1].querySelector('.trace-row-tags .trace-outcome-danger')?.textContent).toBe('Error');
+    expect(rows[1].querySelector('.trace-row-tags .trace-outcome-danger')?.textContent).toBe('Failed');
     expect(rows[1].querySelector('.trace-run-stale')).not.toBeNull();
     expect(m.container.querySelector('.disclosure')).toBeNull(); // rows open a lens, nothing expands in place
     act(() => { (rows[0] as HTMLElement).click(); });
@@ -133,7 +135,7 @@ describe('TraceDrawer', () => {
     expect(source.querySelector('time')?.title).toContain('UTC');
     expect(source.textContent?.match(/·/g)).toHaveLength(1);
     expect(row.querySelector('.trace-row-tokens')?.textContent).toBe('32 tokens');
-    expect(row.querySelector('.task-status-dot-working')).not.toBeNull();
+    expect(row.querySelector('.task-row-status-working')).not.toBeNull();
     expect(row.textContent).not.toContain('<external');
     expect(row.textContent).toContain('1 queued');
     expect(row.textContent).toContain('replaced');
@@ -161,7 +163,7 @@ describe('TraceDrawer', () => {
   it('flags a failed wake-up even if all recorded spans succeeded', () => {
     const m = mount(<TraceDrawer {...drawer} groups={[GROUPS[0]]} liveRunId={null} runLabels={LABELS}
       imRuns={{ r1: { status: 'completed' }, w1: { status: 'failed' } }} onOpen={noop} />);
-    expect(m.container.querySelector('.trace-outcome-danger')?.textContent).toBe('Error');
+    expect(m.container.querySelector('.trace-row-tags .trace-outcome-danger')?.textContent).toBe('Failed');
     m.unmount();
   });
 
