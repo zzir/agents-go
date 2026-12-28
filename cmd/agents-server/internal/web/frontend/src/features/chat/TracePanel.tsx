@@ -13,6 +13,7 @@ import { LensHead } from '@/layout/LensHead';
 import { StatusIcon } from '@/lib/status';
 import { Disclosure } from '@/components/Disclosure';
 import { InlineMeta } from '@/components/InlineMeta';
+import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { activates } from '@/lib/activation';
@@ -758,7 +759,7 @@ export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, st
   return (
     <SidePanel icon={PulseIcon} title="Traces" count={groups.length} onClose={onClose}>
       {error && <LoadError what="traces" error={error} onRetry={onRetry} />}
-      {!error && groups.length === 0 && (loading ? <Loading kind="list" /> : <div className="trace-empty">No traces yet.</div>)}
+      {!error && groups.length === 0 && (loading ? <Loading kind="list" /> : <CompactEmpty icon={PulseIcon} title="No traces yet.">Traces appear here when an agent runs.</CompactEmpty>)}
       {groups.length > 0 && (
         <div className="lens-list">
           {groups.map(group => (

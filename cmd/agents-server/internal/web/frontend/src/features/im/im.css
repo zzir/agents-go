@@ -13,7 +13,6 @@
   background: var(--bgColor-danger-emphasis);
   border-radius: var(--borderRadius-full);
 }
-.sidebar-footer .im-count { top: -1px; }
 .im-page-header { min-width: 0; overflow-wrap: anywhere; }
 .im-line, .im-title, .im-actions, :where(.im-caption:not(.inline-meta)) {
   display: flex;

@@ -14,16 +14,17 @@ describe('listEmpty', () => {
 
   // Rows exist but the search matched none: the search is the reason, whatever
   // the owner filter says.
-  it('names the search that matched nothing', () => {
+  it('prioritizes an unmatched search over the owner filter', () => {
     const r = listEmpty({ ...base, total: 3, query: ' gpt ', mine: true });
-    expect(r.empty).toBe('No agents match “gpt”.');
-    expect(r.emptyHint).toBeUndefined();
+    expect(r.empty).toBe('No matching agents');
+    expect(r.emptyReason).toBe('search');
   });
 
   it('says the Mine filter hides every row, and where the rest are', () => {
     const r = listEmpty({ ...base, total: 3, query: '', mine: true });
     expect(r.empty).toBe('None of the agents are yours.');
     expect(r.emptyHint).toContain('Switch to All');
+    expect(r.emptyReason).toBe('mine');
   });
 
   it('has a fallback for an emptied list under All', () => {

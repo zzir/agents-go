@@ -1,9 +1,12 @@
-import { useId, type ReactNode } from 'react';
-import { ActionList, Label, PageHeader, Stack, useConfirm } from '@primer/react';
+import { useId, useRef, type ReactNode } from 'react';
+import { ActionList, Button, Label, PageHeader, Stack, useConfirm } from '@primer/react';
 import { ListToolbar, type ListSearch } from '@/components/ListToolbar';
 import { ScopeFilter, useScopeFilter } from '@/components/ScopeFilter';
 import { SplitButton } from '@/components/SplitButton';
-import { Blankslate, type UniqueRow } from '@primer/react/experimental';
+import { FilterIcon, InboxIcon, SearchIcon } from '@primer/octicons-react';
+import { HubEmpty } from '@/components/HubEmpty';
+import { RefreshButton } from '@/components/RefreshButton';
+import type { UniqueRow } from '@primer/react/experimental';
 import { RowMenu } from '@/components/ListTable';
 import { ResourceTable, type ResourceTableProps } from '@/components/ResourceTable';
 import { LoadError } from '@/components/LoadError';
@@ -16,7 +19,7 @@ import { toast } from '@/lib/toast';
 
 /** The list-or-form scaffold keeps stale rows visible under LoadError (invariant 79).
  * Read-only panels hide creation and show details with Back and optional Delete. */
-export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabel, addMenu, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, table, children }: {
+export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabel, addMenu, search, filter, onAdd, onCancel, onDelete, form, loading, error, onRetry, noun, isEmpty, empty, emptyHint, emptyReason, table, children }: {
   title: string;
   addLabel: string;
   table?: ResourceTableProps<T>;
@@ -49,9 +52,11 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
   // "No <things> yet." — and, under it, what to do about that.
   empty: ReactNode;
   emptyHint?: ReactNode;
+  emptyReason?: 'mine' | 'search';
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const readOnly = useReadOnly();
   const ownerFilter = useScopeFilter();
   const hasToolbar = !!(search || filter || ownerFilter);
@@ -66,18 +71,13 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
       return <ResourceTable labelledBy={titleId} loading={isEmpty && loading} {...table} />;
     }
     if (!isEmpty) return <ul className="Box resource-list" aria-label={title}>{children}</ul>;
-    return (
-      <div className="Box">
-        {loading ? <Loading kind="list" /> : (
-          <Blankslate>
-            <Blankslate.Description>
-              {empty}
-              {emptyHint && <><br />{emptyHint}</>}
-            </Blankslate.Description>
-          </Blankslate>
-        )}
-      </div>
-    );
+    if (loading) return <div className="Box"><Loading kind="list" /></div>;
+    const reset = emptyReason === 'search' && search
+      ? <Button size="small" onClick={() => { search.onChange(''); searchRef.current?.focus(); }}>Clear search</Button>
+      : emptyReason === 'mine' && ownerFilter
+        ? <Button size="small" onClick={() => { ownerFilter.setMine(false); searchRef.current?.focus(); }}>Show all</Button> : null;
+    const icon = emptyReason === 'search' ? SearchIcon : emptyReason === 'mine' ? FilterIcon : InboxIcon;
+    return <HubEmpty icon={icon} title={empty} actions={reset}>{emptyHint}</HubEmpty>;
   };
   const body = (
     <>
@@ -85,6 +85,9 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
         <PageHeader.TitleArea>
           <PageHeader.Title id={table ? titleId : undefined} as={as === 'section' ? 'h3' : undefined}>{title}</PageHeader.Title>
         </PageHeader.TitleArea>
+        {!form && hasToolbar && onRetry && <PageHeader.Actions>
+          <RefreshButton label={`Refresh ${noun ?? title.toLowerCase()}`} loading={!!loading} onRefresh={onRetry} />
+        </PageHeader.Actions>}
         {!hasToolbar && add && <PageHeader.Actions>{add}</PageHeader.Actions>}
         {form && readOnly && onCancel && <PageHeader.Actions>
           <SplitButton label="Back" variant="default" onClick={onCancel} menuLabel={`More actions for ${title}`}>
@@ -96,7 +99,7 @@ export function CrudPanel<T extends UniqueRow>({ title, as, description, addLabe
         </PageHeader.Description>}
       </PageHeader>
       {!form && hasToolbar && (
-        <ListToolbar search={search}>
+        <ListToolbar inputRef={searchRef} search={search}>
           {filter}
           <ScopeFilter />
           {add}

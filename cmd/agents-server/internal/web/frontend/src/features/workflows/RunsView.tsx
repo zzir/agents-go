@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { AnchoredOverlay, Button, CounterLabel, IconButton, Link, PageHeader, RelativeTime, Stack, Tooltip } from '@primer/react';
+import { AnchoredOverlay, Button, CounterLabel, Link, PageHeader, RelativeTime, Stack, Tooltip } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
-import { HistoryIcon, SyncIcon } from '@primer/octicons-react';
+import { HistoryIcon } from '@primer/octicons-react';
 import { HubEmpty } from '@/components/HubEmpty';
 import { InlineMeta } from '@/components/InlineMeta';
+import { RefreshButton } from '@/components/RefreshButton';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { OverflowText, previewOverflow } from '@/components/OverflowText';
@@ -155,11 +156,11 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
           <PageHeader.Title as="h2"><span id="hub-runs-title">Workflow runs</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Actions>
-          <IconButton icon={SyncIcon} variant="invisible" aria-label="Refresh runs" disabled={loading} onClick={() => void reload()} />
+          <RefreshButton label="Refresh runs" loading={loading} onRefresh={reload} />
         </PageHeader.Actions>
       </PageHeader>
       {error && <LoadError what="workflow runs" error={error} onRetry={reload} />}
-      {loading && !data && (compact ? <Loading kind="list" /> : (
+      {loading && !error && !data && (compact ? <Loading kind="list" /> : (
         <Table.Container className="hub-runs">
           <Table.Skeleton aria-labelledby="hub-runs-title" columns={columns} rows={6} />
         </Table.Container>

@@ -11,7 +11,8 @@ See [workbench invariant 88](../explanation/workbench-invariants.md#providers-an
 
 ## Define one
 
-Open **Workflows** at the bottom of the desktop sidebar or icon rail.
+On desktop, click your avatar at the bottom of the sidebar and choose
+**Workflows**. If the sidebar is collapsed, click **Workflows** on the icon rail.
 On a phone, open the session drawer and tap **Workflows** between **Search**
 and **New**.
 

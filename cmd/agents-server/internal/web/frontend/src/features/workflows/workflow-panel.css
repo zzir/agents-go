@@ -43,7 +43,6 @@
   flex-wrap: wrap;
   gap: var(--base-size-8);
   justify-content: center;
-  margin-top: var(--base-size-8);
 }
 
 /* A workflow row's detail: the description over the drawn sequence. */

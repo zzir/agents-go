@@ -55,7 +55,7 @@ export function IMHub(props: HubProps) {
   return <IMViews key={me.id + ':' + me.role} {...props} userId={me.id} admin={me.role === 'admin'} />;
 }
 
-type Library = Pick<ComponentProps<typeof IMAgents>, 'agents' | 'hidden' | 'notice' | 'onChanged'> & { definitions: IMDefinition[] };
+type Library = Pick<ComponentProps<typeof IMAgents>, 'agents' | 'hidden' | 'notice' | 'refreshing' | 'onChanged'> & { definitions: IMDefinition[] };
 
 function agentsTab(count?: number) {
   return { tab: 'im' as const, label: 'Agents', icon: DependabotIcon, count };
@@ -69,7 +69,7 @@ function IMViews({ userId, admin, ...props }: HubProps & { userId: string; admin
     : agents.error ? <LoadError what="agents" error={agents.error} onRetry={agents.reload} /> : null;
   const library: Library = {
     agents: agents.data || [], definitions: (query.data || []).filter(d => admin || d.owner_id === userId || d.scope === 'global'),
-    hidden: props.tab !== 'im', notice,
+    hidden: props.tab !== 'im', notice, refreshing: query.loading || agents.loading,
     onChanged: () => { invalidate(/^im:definitions:/); invalidate('agents'); },
   };
   if (admin) return <AdminHub {...props} userId={userId} library={library} />;
@@ -119,7 +119,7 @@ function AdminHub({ tab, onTabChange, openSession, userId, library }: HubProps &
         { tab: 'im/scheduled', label: 'Scheduled', icon: ClockIcon, count: scheduleCount },
       ]} />
       <div className="hub-body">
-        <IMAgents {...library} rows={rows} accounts={accounts} openSession={openSession}
+        <IMAgents {...library} refreshing={loading || !!library.refreshing} rows={rows} accounts={accounts} openSession={openSession}
           approvals={tab === 'im' && <>
             {!!owned.length && !error && <IMMemoryProposals accounts={owned} openSession={openSession} />}
             {approvals}
@@ -133,7 +133,7 @@ function AdminHub({ tab, onTabChange, openSession, userId, library }: HubProps &
           }}
           notice={<>
             {notice}
-            {library.notice}
+            {(!loading || data) && library.notice}
             {data && !data.encrypted && (
               <Flash variant="warning">Slack tokens are stored in plain text. Set AGENTS_SECRET_KEY or --secret-key-file to encrypt them.</Flash>
             )}

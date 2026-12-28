@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { IconButton } from '@primer/react';
 import { CommentDiscussionIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
@@ -6,14 +6,20 @@ import { invalidate, useApi } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import './im.css';
 
-type EntryProps = { onOpen: () => void; selected: boolean };
-
-export function IMEntry(props: EntryProps) {
-  const { me } = useMe();
-  return me?.role === 'admin' ? <AdminEntry {...props} /> : <Entry {...props} />;
+export interface IMNotice {
+  info?: string;
+  count?: string | number;
 }
 
-function AdminEntry(props: EntryProps) {
+type StatusProps = { children: (notice: IMNotice) => ReactNode };
+
+// Only admins can read connection status. Keep it live while the account menu is closed.
+export function IMStatus({ children }: StatusProps) {
+  const { me } = useMe();
+  return me?.role === 'admin' ? <AdminStatus>{children}</AdminStatus> : children({});
+}
+
+function AdminStatus({ children }: StatusProps) {
   const { data, error } = useApi(api.im.overview, [], 'im:accounts');
   useEffect(() => {
     const next = Math.min(...(data?.accounts ?? []).filter(a => a.owned && a.memory_expires_at)
@@ -29,15 +35,15 @@ function AdminEntry(props: EntryProps) {
     data?.memory_pending && `${data.memory_pending} memory ${data.memory_pending === 1 ? 'proposal' : 'proposals'}`,
     data?.uncertain && `${data.uncertain} to verify`,
   ].filter(Boolean).join(', ');
-  return <Entry {...props} info={info} count={error ? '!' : count > 99 ? '99+' : count || undefined} />;
+  return children({ info, count: error ? '!' : count > 99 ? '99+' : count || undefined });
 }
 
-function Entry({ onOpen, selected, info, count }: EntryProps & { info?: string; count?: string | number }) {
-  return (
+export function IMEntry({ onOpen, selected }: { onOpen: () => void; selected: boolean }) {
+  return <IMStatus>{({ info, count }) => (
     <span className="im-entry mobile-actions">
       <IconButton icon={CommentDiscussionIcon} variant="invisible" tooltipDirection="e" aria-current={selected ? 'page' : undefined} onClick={onOpen}
         aria-label="IM" description={info ? 'Manage IM · ' + info : 'Manage IM'} />
       {count && <span className="im-count" aria-hidden="true">{count}</span>}
     </span>
-  );
+  )}</IMStatus>;
 }

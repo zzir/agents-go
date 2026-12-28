@@ -5,6 +5,7 @@ import {
 } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LensHead } from '@/layout/LensHead';
+import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { RowMenu } from '@/components/ListTable';
@@ -73,7 +74,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
   return (
     <SidePanel icon={StackIcon} title="Tasks" count={items.length} onClose={onClose}>
       {tasksError && <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />}
-      {items.length === 0 && !tasksError && (loading ? <Loading kind="list" /> : <div className="trace-empty">No background work in this session.</div>)}
+      {items.length === 0 && !tasksError && (loading ? <Loading kind="list" /> : <CompactEmpty icon={StackIcon} title="No background work">Tasks and workflows for this session will appear here.</CompactEmpty>)}
       {groups.map(g => (
         <section key={g.title} className="task-group">
           <h3 className="task-group-title">{g.title} <CounterLabel>{g.items.length}</CounterLabel></h3>

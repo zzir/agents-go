@@ -18,7 +18,7 @@ vi.mock('@primer/react', async () => {
 });
 vi.mock('@primer/react/experimental', () => {
   const box = () => ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-  const Blankslate = Object.assign(({ children }: { children?: ReactNode }) => <div data-blankslate>{children}</div>, { Description: box() });
+  const Blankslate = Object.assign(({ children }: { children?: ReactNode }) => <div data-blankslate>{children}</div>, { Heading: box(), Visual: box(), Description: box() });
   return { Blankslate, SkeletonText: () => <div /> };
 });
 import { CrudPanel } from './CrudPanel';
@@ -57,6 +57,25 @@ describe('CrudPanel header actions', () => {
     expect(p.buttons().map(b => b.textContent)).toEqual(['New agent']);
     await act(async () => p.buttons()[0].click());
     expect(onAdd).toHaveBeenCalledTimes(1);
+    await p.unmount();
+  });
+
+  it('keeps previous rows and disables refresh during a read', async () => {
+    const search = { value: '', placeholder: 'Search agents', onChange: vi.fn() };
+    const onRetry = vi.fn();
+    const p = await mount({ onRetry, search, loading: true, isEmpty: false }, <li data-row />);
+    const refresh = p.buttons().find(b => b.getAttribute('aria-label') === 'Refresh agents')!;
+    expect(refresh.disabled).toBe(true);
+    expect(p.row()).not.toBeNull();
+    expect(p.blankslate()).toBeNull();
+    await p.unmount();
+  });
+
+  it('clears an unmatched search without creating a resource', async () => {
+    const search = { value: 'other', placeholder: 'Search agents', onChange: vi.fn() };
+    const p = await mount({ search, emptyReason: 'search', empty: 'No matching agents' });
+    act(() => p.blankslate()!.querySelector('button')!.click());
+    expect(search.onChange).toHaveBeenCalledWith('');
     await p.unmount();
   });
 

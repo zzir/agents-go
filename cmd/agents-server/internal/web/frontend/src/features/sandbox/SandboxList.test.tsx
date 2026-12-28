@@ -17,7 +17,7 @@ vi.mock('@primer/react', async () => {
   };
 });
 vi.mock('@primer/react/experimental', () => ({
-  Blankslate: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Description: 'span' }),
+  Blankslate: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Visual: 'span', Heading: 'h3', Description: 'span' }),
 }));
 const selected = vi.hoisted(() => ({ row: null as object | null }));
 vi.mock('@/lib/hooks', () => ({
@@ -97,7 +97,7 @@ describe('Sandbox list', () => {
     expect(search('RUNSC')).toEqual(['Build']);
     expect(search('api.example')).toEqual(['Custom']);
     expect(search('hidden-')).toEqual([]);
-    expect(host.textContent).toContain('No sandboxes match');
+    expect(host.textContent).toContain('No matching sandboxes');
     expect(search('')).toHaveLength(4);
   });
 

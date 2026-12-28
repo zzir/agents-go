@@ -159,7 +159,7 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
 // TriggerListState is what every trigger list shows while it has no rows: the
 // loading placeholder, the load error, or the empty state.
 export function TriggerListState({ loading, error, onRetry, count }: { loading: boolean; error: string | null; onRetry: () => void; count: number }) {
-  if (loading && count === 0) return <Loading kind="list" />;
+  if (loading && !error && count === 0) return <Loading kind="list" />;
   if (error) return <LoadError what="triggers" error={error} onRetry={onRetry} />;
   if (count === 0) {
     return (

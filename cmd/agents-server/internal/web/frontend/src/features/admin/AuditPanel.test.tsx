@@ -14,9 +14,10 @@ vi.mock('@/lib/toast', () => ({ toast: { error: report } }));
 vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Stack: Box, Link: 'button', Flash: Box,
+    Stack: Box, Button: 'button', Link: 'button', Flash: Box,
     PageHeader: Object.assign(Box, { TitleArea: Box, Title: Box, Description: Box }),
-    TextInput: ({ ref, value, onChange }: ComponentProps<'input'>) => <input ref={ref} value={value} onChange={onChange} />,
+    TextInput: Object.assign(({ ref, value, onChange, onKeyDown, trailingAction }: ComponentProps<'input'> & { trailingAction?: ReactNode }) =>
+      <><input ref={ref} value={value} onChange={onChange} onKeyDown={onKeyDown} />{trailingAction}</>, { Action: 'button' }),
     Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
   };
 });
@@ -100,9 +101,38 @@ it('keeps the table action beside search on empty, failed and filtered lists', (
   expect(host.textContent).not.toContain('No tokens yet');
   show(1);
   search('missing');
-  expect(host.textContent).toContain('Nothing matches');
+  expect(host.textContent).toContain('No matching results');
+  show(1, 'offline');
+  expect(host.textContent).not.toContain('No matching results');
+  show(1);
+  act(() => host.querySelector<HTMLButtonElement>('.list-table-empty button')!.click());
+  expect(document.activeElement).toBe(toolbar.querySelector('input'));
+  expect(rows()).toHaveLength(1);
   act(() => toolbar.querySelector<HTMLButtonElement>('.list-toolbar-actions button')!.click());
   expect(add).toHaveBeenCalledOnce();
+});
+
+it('clears search on Escape or the field action and keeps focus inside the list', () => {
+  act(() => root.render(<ListTable labelledBy="tokens" columns={[]} rows={events(2)} empty={null}
+    search={{ placeholder: 'Search tokens', match: (row, q) => row.action === q }} />));
+  const input = host.querySelector('input')!;
+  search('missing');
+  const escape = (isComposing: boolean) => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing });
+  act(() => { input.dispatchEvent(escape(true)); });
+  expect(input.value).toBe('missing');
+  const key = escape(false);
+  act(() => { input.dispatchEvent(key); });
+  expect(key.defaultPrevented).toBe(true);
+  expect(input.value).toBe('');
+  expect(document.activeElement).toBe(input);
+  expect(rows()).toHaveLength(2);
+  search('missing again');
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Clear search field"]')!.click());
+  expect(input.value).toBe('');
+  expect(document.activeElement).toBe(input);
+  const emptyKey = escape(false);
+  act(() => { input.dispatchEvent(emptyKey); });
+  expect(emptyKey.defaultPrevented).toBe(false);
 });
 
 it('pages a settings list without numbers, resets on search and hides the pager on one page', async () => {

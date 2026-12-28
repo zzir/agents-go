@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { ActionList, ActionMenu, IconButton, Link } from '@primer/react';
-import { Blankslate, DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
-import { KebabHorizontalIcon } from '@primer/octicons-react';
+import { ActionList, ActionMenu, Button, IconButton, Link } from '@primer/react';
+import { DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
+import { HubEmpty } from '@/components/HubEmpty';
+import { KebabHorizontalIcon, SearchIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { ListToolbar } from '@/components/ListToolbar';
 import { LoadError } from '@/components/LoadError';
@@ -112,7 +113,7 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, comp
 
   const failed = error ? <LoadError what={what ?? 'the list'} error={error} onRetry={onRetry} /> : null;
   let body: ReactNode;
-  if (failed && rows.length === 0) {
+  if (failed && filtered.length === 0) {
     body = null;
   } else if (loading && rows.length === 0) {
     body = summary
@@ -122,8 +123,10 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, comp
     body = <div className="Box list-table-empty">{empty}</div>;
   } else if (filtered.length === 0) {
     body = (
-      <div className="Box list-table-empty">
-        <Blankslate><Blankslate.Description>Nothing matches “{query.trim()}”.</Blankslate.Description></Blankslate>
+      <div className="list-table-empty">
+        <HubEmpty icon={SearchIcon} title="No matching results" actions={
+          <Button size="small" onClick={() => { setQuery(''); page.setIndex(0); filter.current?.focus(); }}>Clear search</Button>
+        }>{cursor?.loadMore ? 'Try another search or search older entries.' : 'Try another search.'}</HubEmpty>
       </div>
     );
   } else if (summary) {

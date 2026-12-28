@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
-import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
+import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, TrashIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
 import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
+import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { useCompactTable } from '@/components/useCompactTable';
 import { LoadError } from '@/components/LoadError';
@@ -384,6 +385,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
   const selected = history && data?.find(t => t.id === history.id);
   const owner = selected && accounts.find(a => a.id === selected.account_id);
   const ready = accounts.filter(a => a.verified);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [connectionId, setConnectionId] = useState('');
@@ -414,17 +416,15 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
           <PageHeader.Title as="h2"><span id="im-schedules-title">Scheduled messages</span></PageHeader.Title>
         </PageHeader.TitleArea>
         <PageHeader.Actions>
-          <IconButton size="small" variant="invisible" icon={SyncIcon} aria-label="Refresh schedules" disabled={loading}
-            onClick={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
+          <RefreshButton label="Refresh schedules" loading={loading}
+            onRefresh={() => { invalidate('im:approvals'); invalidate('settings'); void reload(); }} />
         </PageHeader.Actions>
         {server?.timezone && <PageHeader.Description>
           <span className="im-zone">Default time zone · {server.timezone}</span>
         </PageHeader.Description>}
       </PageHeader>
       {!editing && !selected && approvals}
-      {error && <LoadError what="schedules" error={error} onRetry={reload} />}
-      {loading && !data && <Loading kind="list" />}
-      <ListToolbar search={{ placeholder: 'Search schedules', value: search, onChange: setSearch }}>
+      <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search schedules', value: search, onChange: setSearch }}>
         <div className="im-schedule-filters">
           <Select size="small" block aria-label="Filter schedules by status" value={status} onChange={e => setStatus(e.target.value)}>
             <Select.Option value="">All statuses</Select.Option>
@@ -440,12 +440,14 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
         <Button size="small" variant="primary" disabled={!ready.length}
           onClick={() => setDetail({ editing: { account_id: ready.length === 1 ? ready[0].id : undefined } })}>New schedule</Button>
       </ListToolbar>
+      {error && <LoadError what="schedules" error={error} onRetry={reload} />}
+      {loading && !data && !error && <Loading kind="list" />}
       {!!schedules.length && <>
         {/* A slow Run now must not replace a different detail opened while it was in flight. */}
         <ScheduleRows rows={visible} openSession={openSession} edit={editing => setDetail({ editing })}
           showHistory={id => setDetail(current => current ?? { id, cursors: [] })} />
         {!visible.length && !error && <HubEmpty icon={SearchIcon} title="No matching schedules" actions={
-          <Button size="small" onClick={() => { setSearch(''); setStatus(''); setConnectionId(''); }}>Clear filters</Button>
+          <Button size="small" onClick={() => { setSearch(''); setStatus(''); setConnectionId(''); searchRef.current?.focus(); }}>Clear filters</Button>
         }>Try another search or filter.</HubEmpty>}
       </>}
       {data && !error && !schedules.length && (

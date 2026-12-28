@@ -1,9 +1,10 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
 import { HubPages } from '@/components/HubPages';
 import { previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
+import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { useCompactTable } from '@/components/useCompactTable';
 import { UnsavedContext } from '@/lib/unsaved';
@@ -123,6 +124,7 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
   // the summary line and the drawn chart agree.
   const stepName = (s: WorkflowStep) => s.name || agentName(s.agent_config_id);
   const closeForm = () => { setTemplate(null); cancel(); };
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const visible = query ? workflows.filter(w =>
@@ -152,18 +154,21 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2">Workflows</PageHeader.Title>
         </PageHeader.TitleArea>
+        <PageHeader.Actions>
+          <RefreshButton label="Refresh workflows" loading={loading} onRefresh={reload} />
+        </PageHeader.Actions>
         <PageHeader.Description>
           Set up steps for agents to run in the background.
         </PageHeader.Description>
       </PageHeader>
 
-      <ListToolbar search={{ placeholder: 'Search workflows', value: search, onChange: changeSearch }}>
+      <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search workflows', value: search, onChange: changeSearch }}>
         {canCreate && <Button size="small" variant="primary" onClick={() => { setTemplate(null); startAdd(); }}>New workflow</Button>}
       </ListToolbar>
       {error && <LoadError what="workflows" error={error} onRetry={reload} />}
-      {!!workflows.length && !visible.length && (
+      {!!workflows.length && !visible.length && !error && (
         <HubEmpty icon={SearchIcon} title="No matching workflows" actions={
-          <Button size="small" onClick={() => changeSearch('')}>Clear search</Button>
+          <Button size="small" onClick={() => { changeSearch(''); searchRef.current?.focus(); }}>Clear search</Button>
         }>Try another name, description or step.</HubEmpty>
       )}
       {!workflows.length && !error && (loading ? <Loading kind="list" /> : (

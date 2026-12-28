@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
 import { IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
 import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
+import { IMEntry, IMStatus } from '@/features/im/IMEntry';
 import { UserMenu } from '@/layout/UserMenu';
 
 const PANE_WIDTH_KEY = 'paneWidth';
@@ -21,7 +22,8 @@ interface AppShellProps {
   onSidebarSearch: () => void;
   onNewSession: () => void;
   onOpenHub: () => void;
-  imEntry: ReactNode;
+  activeHub: 'workflows' | 'im' | null;
+  onOpenIM: () => void;
   sidebarOpen: boolean;
   onSidebarToggle: (open: boolean) => void;
   children: ReactNode;
@@ -29,7 +31,7 @@ interface AppShellProps {
 
 export function AppShell({
   mobileTitle, mobileInspector, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onOpenHub,
-  imEntry, sidebarOpen, onSidebarToggle, children,
+  activeHub, onOpenIM, sidebarOpen, onSidebarToggle, children,
 }: AppShellProps) {
   const narrow = useNarrow();
   const sidebarId = useId();
@@ -68,12 +70,7 @@ export function AppShell({
         onClick={() => { focusToggle.current = true; collapse(); }} />
     );
   }, [narrow, rail, closeSidebar, toggleRef, sidebarId, collapse]);
-  const hubActions = (
-    <>
-      <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" tooltipDirection={rail ? 'e' : 'ne'} onClick={onOpenHub} />
-      {imEntry}
-    </>
-  );
+  const imEntry = <IMEntry selected={activeHub === 'im'} onOpen={onOpenIM} />;
 
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
@@ -105,8 +102,10 @@ export function AppShell({
               </div>
               {!narrow && !rail && (
                 <div className="sidebar-footer">
-                  <UserMenu onSettingsOpen={onSettingsOpen} />
-                  <div className="sidebar-hub-actions">{hubActions}</div>
+                  <IMStatus>{notice => (
+                    <UserMenu onSettingsOpen={onSettingsOpen}
+                      hubs={{ active: activeHub, onWorkflows: onOpenHub, onIM: onOpenIM, notice }} />
+                  )}</IMStatus>
                 </div>
               )}
             </div>
@@ -125,7 +124,9 @@ export function AppShell({
                 }} />
                 <IconButton icon={PlusIcon} variant="invisible" aria-label="New" tooltipDirection="e" onClick={onNewSession} />
                 <div className="sidebar-rail-foot">
-                  {hubActions}
+                  <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" aria-current={activeHub === 'workflows' ? 'page' : undefined}
+                    tooltipDirection="e" onClick={onOpenHub} />
+                  {imEntry}
                   <div className="sidebar-rail-account">
                     <UserMenu onSettingsOpen={onSettingsOpen} compact />
                   </div>

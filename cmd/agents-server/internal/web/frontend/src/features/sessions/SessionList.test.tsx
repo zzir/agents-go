@@ -7,6 +7,7 @@ import type { IMSessionSource } from '@/lib/im';
 
 // Primer ships CSS the node loader cannot import; the list's pieces are plain
 // elements here — a row is an <li> holding exactly what the row renders.
+vi.mock('@primer/react/experimental', () => ({ SkeletonText: () => null }));
 vi.mock('@primer/react', () => {
   const Item = ({ children, className, selected, onSelect }: { children?: ReactNode; className?: string; selected?: boolean; onSelect?: () => void }) =>
     selected === undefined ? <li className={className}>{children}</li> : <button aria-pressed={selected} onClick={onSelect}>{children}</button>;
@@ -39,7 +40,7 @@ vi.mock('@primer/react', () => {
     <input ref={ref} value={value} onChange={onChange} onKeyDown={onKeyDown} placeholder={placeholder} />;
   TextInput.Action = () => null;
   return {
-    ActionList, ActionMenu, TextInput,
+    ActionList, ActionMenu, TextInput, Button: 'button',
     Tooltip: ({ text, children, ref, 'aria-label': label }: {
       text: string; children: ReactElement<ComponentProps<'button'>>; ref: ComponentProps<'button'>['ref']; 'aria-label'?: string;
     }) => <>{cloneElement(children, { ref })}{text && <span role="tooltip" aria-label={label}>{text}</span>}</>,
@@ -52,7 +53,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['AlertIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
+  ['AlertIcon', 'ClockIcon', 'CommentDiscussionIcon', 'XCircleFillIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
     .map(n => [n, () => null]),
 ));
 type ListOptions = { limit?: number; q?: string; origin?: string };
@@ -130,7 +131,7 @@ describe('SessionList', () => {
   it('calls an empty list what it is', async () => {
     rows.value = [];
     const { host, unmount } = await mount();
-    expect(host.querySelector('.blankslate')?.textContent).toBe('No sessions yet');
+    expect(host.querySelector('.compact-empty strong')?.textContent).toBe('No sessions yet');
     unmount();
   });
 
@@ -140,18 +141,22 @@ describe('SessionList', () => {
     const { host, unmount } = await mount();
     const headings = () => [...host.querySelectorAll('h3')].map(h => h.textContent);
     expect(headings()).toEqual(['Pinned']);
-    expect(host.querySelector('.blankslate')).toBeNull();
+    expect(host.querySelector('.compact-empty strong')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Search"]')!.click());
     const input = host.querySelector('input')!;
     await typeQuery(input, 'match');
     await act(async () => { vi.advanceTimersByTime(250); });
     expect(headings()).toEqual(['Pinned']);
-    expect(host.querySelector('.blankslate')).toBeNull();
+    expect(host.querySelector('.compact-empty strong')).toBeNull();
     await typeQuery(input, 'missing');
     expect(host.querySelector('[role="status"]')?.textContent).toBe('Searching…');
     await act(async () => { vi.advanceTimersByTime(250); });
     expect(headings()).toEqual([]);
-    expect(host.querySelector('[role="status"]')?.textContent).toBe('No matching sessions');
+    expect(host.querySelector('.compact-empty strong')?.textContent).toBe('No matching sessions');
+    await act(async () => host.querySelector<HTMLButtonElement>('.compact-empty button')!.click());
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('');
+    expect(headings()).toEqual(['Pinned']);
     unmount();
   });
 
@@ -326,8 +331,10 @@ describe('SessionList', () => {
     expect(text('Alpha')).toBe('Alpha — running');
     expect(text('Beta')).toBe('Beta — awaiting your approval');
     expect(text('Post')).toBe('Post — waiting for the requester in Slack');
-    // A failed or idle conversation carries no marker.
-    expect(text('Gamma')).toBe('Gamma');
+    expect(text('Gamma')).toBe('Gamma — failed');
+    expect(host.querySelectorAll('.session-failed')).toHaveLength(1);
+    expect(host.querySelectorAll('.session-requester')).toHaveLength(1);
+    expect(host.querySelectorAll('.session-awaiting')).toHaveLength(1);
     expect(text('Delta')).toBe('Delta');
     // The words are for a screen reader: the sr-only class is what keeps them
     // off the screen, and the app defines it itself (globals.css).

@@ -1,11 +1,12 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, PageHeader } from '@primer/react';
 import { SearchIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, usePage } from '@/lib/hooks';
 import { HubPages } from '@/components/HubPages';
 import { HubEmpty } from '@/components/HubEmpty';
+import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { Paged } from '@/components/Paged';
 import { SecretBox, TriggerForm, TriggerListState, TriggerRow, triggerStatus, triggerTiming, useTriggerActions, type Trigger } from './TriggersDialog';
@@ -29,6 +30,7 @@ export function TriggersView({ sessionId, hidden }: { sessionId: string | null; 
   const tz = server?.timezone;
 
   const list = triggers || [];
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const visible = query ? list.filter(t => [
@@ -49,17 +51,20 @@ export function TriggersView({ sessionId, hidden }: { sessionId: string | null; 
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2">Triggers</PageHeader.Title>
         </PageHeader.TitleArea>
+        <PageHeader.Actions>
+          <RefreshButton label="Refresh triggers" loading={loading} onRefresh={reload} />
+        </PageHeader.Actions>
         <PageHeader.Description>Start a workflow or agent on a schedule or from a webhook.</PageHeader.Description>
       </PageHeader>
 
-      <ListToolbar search={{ placeholder: 'Search triggers', value: search, onChange: changeSearch }}>
+      <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search triggers', value: search, onChange: changeSearch }}>
         <Button variant="primary" size="small" onClick={() => actions.setEditing('new')}>New trigger</Button>
       </ListToolbar>
       {actions.minted && <SecretBox trigger={actions.minted} />}
       <TriggerListState loading={loading} error={error} onRetry={reload} count={list.length} />
-      {!!list.length && !visible.length && (
+      {!!list.length && !visible.length && !error && (
         <HubEmpty icon={SearchIcon} title="No matching triggers" actions={
-          <Button size="small" onClick={() => changeSearch('')}>Clear search</Button>
+          <Button size="small" onClick={() => { changeSearch(''); searchRef.current?.focus(); }}>Clear search</Button>
         }>Try another target, session, schedule or status.</HubEmpty>
       )}
       {visible.length > 0 && (
