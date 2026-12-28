@@ -37,6 +37,11 @@ export interface BackgroundItem {
   state?: WorkflowState;
 }
 
+// The chat strip, Inspector shortcut and Tasks list share this visibility rule.
+export function reportedWorkflowFailure(item: Pick<TaskState, 'kind' | 'status' | 'dismissed'>) {
+  return item.kind === TASK_KIND_WORKFLOW && item.status === 'failed' && !item.dismissed;
+}
+
 // stepProgress reads where a workflow stands: the current step's ordinal and
 // name, the completed fraction, and — once launches outnumber steps (a backward
 // edge) — the run count, so a loop shows. A person's retry does not count.

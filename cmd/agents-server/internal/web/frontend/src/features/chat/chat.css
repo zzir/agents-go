@@ -82,6 +82,34 @@
   flex-shrink: 0;
 }
 
+.inspector-trigger {
+  position: relative;
+  display: inline-flex;
+}
+.inspector-trigger button:is([aria-pressed=true], [data-active=true]) {
+  background: var(--bgColor-accent-muted);
+  color: var(--fgColor-accent);
+}
+.inspector-count {
+  position: absolute;
+  pointer-events: none;
+  top: -4px;
+  right: -3px;
+  min-width: 14px;
+  padding-inline: 3px;
+  border-radius: var(--borderRadius-full);
+  background: var(--bgColor-accent-emphasis);
+  color: var(--fgColor-onEmphasis);
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+}
+@media (max-width: 767px) {
+  .chat-session-bar:not(:has(.chat-topbar-binding)), .chat-topbar-actions { display: none; }
+  .inspector-menu [role="menuitem"] { min-height: 44px; }
+  .inspector-count { top: 3px; right: 2px; }
+}
+
 /* Prompt actions sit beside the bubble, keeping the space below it for the reply. */
 .message-user-actions {
   display: flex;
@@ -1138,29 +1166,40 @@
 /* Extend the open target to the row padding. Actions stay independent. */
 .task-row-open::after { content: ''; position: absolute; inset: 0; }
 .task-row:has(.task-row-open:focus-visible) .task-row-open { outline: none; }
-.task-row-head { display: flex; align-items: baseline; gap: var(--base-size-8); }
-.task-row-status { flex: none; align-self: flex-start; margin-top: var(--base-size-2); color: var(--fgColor-muted); }
+.task-row-head { display: flex; align-items: center; gap: var(--base-size-8); }
+.task-row-status { flex: none; color: var(--fgColor-muted); }
 .task-row-status-working { color: var(--fgColor-accent); animation: pulse-live 1.5s ease-in-out infinite; }
 .task-row-status-input_required { color: var(--fgColor-attention); }
 .task-row-status-completed { color: var(--fgColor-success); }
 .task-row-status-failed { color: var(--fgColor-danger); }
-.task-row-label .task-row-kind { margin-inline-start: var(--base-size-6); }
-.task-row-kind { color: var(--fgColor-muted); flex-shrink: 0; }
+.task-row-kind, .lens-row-chevron, .task-attempt { flex: none; color: var(--fgColor-muted); }
 .task-row-label {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-6);
   font-size: var(--base-text-size-sm);
   font-weight: var(--base-text-weight-medium);
-  text-wrap: balance;
   flex: 1;
   min-width: 0;
 }
-/* Right-hand duration: live rows tick, terminal rows are fixed. */
-.task-row-duration {
-  font-family: var(--fontStack-monospace);
+.task-attempt { font-size: var(--base-text-size-xs); }
+.lens-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lens-row-duration {
   font-size: var(--base-text-size-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--fgColor-muted);
   white-space: nowrap;
-  flex-shrink: 0;
+  flex: none;
+  margin-inline-start: auto;
 }
+/* A retry replaces the chevron and owns a separate hit target. */
+.task-row:has(.task-row-retry) { padding-inline-end: var(--base-size-32); }
+.task-row button.task-row-retry { position: absolute; inset-inline-end: var(--base-size-4); }
 .task-row-activity {
   display: block;
   font-size: var(--base-text-size-xs);
@@ -1184,35 +1223,23 @@
   color: var(--fgColor-muted);
   overflow-wrap: anywhere;
 }
-.task-row > :is(.task-row-actions, .task-reason) { margin-inline-start: var(--task-label-inset); }
+.task-row > .task-row-actions { margin-inline-start: var(--task-label-inset); }
 .task-row:has(.task-row-approval) .task-row-actions { margin-top: var(--base-size-6); }
-.task-row-actions > .task-row-activity { flex: 1; min-width: 0; }
-.task-row-actions button.task-error-toggle {
-  padding-inline: var(--base-size-4);
-  color: var(--fgColor-danger);
+.task-row-actions > .task-row-activity {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.task-row .task-error-toggle { margin-inline-start: calc(-1 * var(--base-size-4)); }
-.task-error-toggle [data-component="trailingVisual"] { color: inherit; }
-/* Keep the failure text above the task's stretched button for selection. */
-.task-row > .task-reason { position: relative; cursor: text; }
 @media (max-width: 767px) {
-  /* Include the top padding in the title target before the action row. */
-  .task-row-open:not(:only-child) { min-height: calc(44px - var(--base-size-8)); }
+  .task-row:has(.task-row-actions) .task-row-open { min-height: calc(44px - var(--base-size-8)); }
+  .task-row:has(.task-row-retry) { padding-inline-end: 48px; }
+  .lens-row-chevron { margin-inline: 8px; }
+  .side-panel .task-row button.task-row-retry[data-size] { position: absolute; inset-inline-end: 0; }
 }
 /* Stop sits apart on the right — destructive, away from the primary actions. */
 .task-row-stop { margin-inline-start: auto; }
-
-/* The smaller status dot in the back bar and live run summaries. */
-.task-status-dot {
-  width: 8px; height: 8px;
-  border-radius: var(--borderRadius-full);
-  flex-shrink: 0;
-}
-.task-status-dot-working        { background: var(--fgColor-accent); animation: pulse-live 1.5s ease-in-out infinite; }
-.task-status-dot-input_required { background: var(--fgColor-attention); animation: pulse-live 1.5s ease-in-out infinite; }
-.task-status-dot-completed      { background: var(--fgColor-success); }
-.task-status-dot-failed         { background: var(--fgColor-danger); }
-.task-status-dot-cancelled      { background: var(--fgColor-muted); }
 
 @keyframes pulse-live {
   0%, 100% { opacity: 1; }
@@ -1229,7 +1256,30 @@
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-muted);
 }
-.task-reason.task-view-error { background: var(--bgColor-danger-muted); }
+.task-identity, .task-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+  font-size: var(--base-text-size-xs);
+}
+.task-identity { padding: var(--base-size-8); overflow-wrap: anywhere; }
+.task-identity strong { font-size: var(--base-text-size-sm); }
+.task-identity span { flex: none; color: var(--fgColor-muted); }
+.task-error {
+  margin-block: var(--base-size-4);
+  padding: var(--base-size-4) var(--base-size-8);
+  background: var(--bgColor-danger-muted);
+  border: 1px solid var(--borderColor-danger-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.task-error-head { color: var(--fgColor-danger); font-weight: var(--base-text-weight-semibold); }
+.task-error .task-reason {
+  padding: 0;
+  background: none;
+  max-height: 36vh;
+  overflow: auto;
+}
 /* A command's lens: the line it ran, then the verdict and the head of its output. */
 .task-view-command, .task-view-result {
   margin: 0;

@@ -192,14 +192,17 @@ trigger with it.
   **Tasks**. Choose **Reject with reason…** from the menu next to **Reject**
   to record a reason. Press Escape to cancel the entry.
 - The square stop icon ends the execution and cancels the current step.
-  On a failed workflow, **Dismiss workflow notification** (×) hides the
-  notification above the composer. The execution stays in **Tasks**.
-- Select **Error details** on the failed row to read the reason without
-  starting another attempt. In **Steps**, short errors appear inline.
-  Select **Error details** to expand a longer diagnostic.
+- Multiple failures share a notification above the composer. **View tasks**
+  takes you to the first reported failure. Hover over a failed row or focus
+  it for a preview. Select it to read the full message in **Steps** and
+  choose **Copy error** to copy it.
+- Choose **… → Dismiss workflow notification** in the execution details
+  to hide that notification. A single failure also has a **×** above the
+  composer. The execution stays in **Tasks**.
 - To resume at the failed step in the same session, use the circular arrows
-  (**Retry task**) on the row, **Retry** in the detail view or **Retry from
-  here** above the composer. The API offers
+  (**Retry task**) on the row or **Retry** in the detail view. For a single
+  failure, **Retry from here** also appears above the composer when space
+  permits. The API offers
   [`POST /tasks/:id/retry`](../reference/protocol.md#workflows--apiv1workflows).
   Completed and cancelled executions cannot resume.
 - To start over in a regular workbench session, open a finished workflow

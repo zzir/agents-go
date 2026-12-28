@@ -20,6 +20,7 @@
   align-items: center;
   gap: inherit;
   align-self: stretch;
+  min-height: var(--base-size-28);
   flex: 1;
   min-width: 0;
   padding: 0;
@@ -29,6 +30,25 @@
   color: inherit;
   cursor: pointer;
   text-align: start;
+}
+.wf-bar-open > svg, .wf-bar-link, .wf-bar-status { flex: none; }
+.wf-bar-status { text-transform: capitalize; }
+.wf-bar-open:focus-visible { outline: 2px solid var(--focus-outlineColor); border-radius: var(--borderRadius-small); }
+.wf-bar-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fgColor-accent);
+  margin-inline-start: auto;
+}
+.wf-bar-open:hover .wf-bar-link { text-decoration: underline; }
+.wf-bar-decision { color: var(--fgColor-attention); overflow-wrap: anywhere; }
+.wf-bar:has(.wf-bar-decision) { flex-wrap: wrap; row-gap: 0; }
+.wf-bar:has(.wf-bar-decision) .wf-bar-open { flex: 1 1 220px; flex-wrap: wrap; row-gap: var(--base-size-2); }
+.wf-bar:has(.wf-bar-decision) .wf-bar-actions { margin-inline-start: auto; }
+@media (max-width: 767px) {
+  .wf-bar { padding-block: 0; }
+  .wf-bar:has(.wf-bar-decision) { padding-block: var(--base-size-4); }
+  .wf-bar-open { min-height: 44px; }
 }
 .wf-bar-actions {
   display: flex;
@@ -49,15 +69,15 @@
   white-space: nowrap;
 }
 @container workflow-strip (width < 448px) {
-  .wf-bar-open { flex-wrap: wrap; align-content: center; gap: var(--base-size-2) var(--base-size-4); }
-  .wf-bar-name { flex: 0 0 100%; }
-  .wf-bar-step { flex: 1 1 0; }
+  .wf-bar-live .wf-bar-open { flex-wrap: wrap; align-content: center; gap: var(--base-size-2) var(--base-size-4); }
+  .wf-bar-live .wf-bar-name { flex: 0 0 100%; }
+  .wf-bar-actions .wf-bar-retry { display: none; }
+  .wf-bar-step { flex: 2 1 0; }
 }
 .wf-bar-elapsed {
   flex: none;
   color: var(--fgColor-muted);
-  font-family: var(--fontStack-monospace);
-  font-size: 11px;
+  margin-inline-start: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -103,6 +123,7 @@
 .wf-steps-num > span { display: inline-block; }
 .wf-steps-live { background: var(--bgColor-accent-muted); }
 .wf-outcome {
+  text-transform: capitalize;
   display: inline-block;
   padding: 0 var(--base-size-6);
   border-radius: 10px;

@@ -147,11 +147,12 @@ interface ChatViewProps {
   // tasks. One reference per session, replaced on change.
   state: SessionState;
   panel: InspectorPanel;
+  taskAttention: number;
   actions: ChatViewActions;
 }
 
 export function ChatView({
-  drafts, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
+  drafts, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, taskAttention, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -445,7 +446,7 @@ export function ChatView({
       if (sessionId && info?.status) {
         onPatchTask(sessionId, taskId, {
           status: info.status as TaskStatus, attempt: info.attempt,
-          maxAttempts: info.max_attempts, summary: undefined,
+          maxAttempts: info.max_attempts, summary: undefined, dismissed: false,
         });
       }
     } catch (e) {
@@ -542,10 +543,21 @@ export function ChatView({
     openTrace, replayRun, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
   }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
+  const workflowStrip = <WorkflowStrip onShowFailures={() => {
+    onPanelChange({ kind: 'tasks' });
+    // Focus the first reported workflow even when Tasks was already open.
+    requestAnimationFrame(() => {
+      const row = chat.current?.querySelector<HTMLElement>('[data-workflow-failure]');
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'nearest' });
+    });
+  }} />;
+
   const topBar = (
     <ChatTopBar
       sessionName={sessionName || ''}
       panel={panel}
+      attention={taskAttention}
       onPanelChange={onPanelChange}
       terminalEnabled={!!sandboxDefs && sandboxDefs.length > 0}
       // The bound workspace's terminal — the same container the runs use. The
@@ -761,6 +773,7 @@ export function ChatView({
           error={tracesError}
           onRetry={onRetryTraces}
           group={inspectedGroup}
+          question={imView?.labels[inspectedGroup.rootId]?.title || runLabels[inspectedGroup.rootId]}
           total={traceGroups.length}
           liveRunId={liveRunId}
           imRuns={imView?.runs}
@@ -855,7 +868,7 @@ export function ChatView({
             {!sessionId && gate.state === 'none'
               ? <FirstMileCard onSettingsOpen={onSettingsOpen} />
               : <Greeting key={`greeting-${sessionId || 'new'}`} />}
-            <WorkflowStrip />
+            {workflowStrip}
             <MessageInput
               agentId={agentConfigId}
               drafts={drafts}
@@ -897,7 +910,7 @@ export function ChatView({
             onJump={scrollToBottom}
           >
             <div className="composer-dock-extras">
-              <WorkflowStrip />
+              {workflowStrip}
               {/* Mounted empty: a live region announces what is added to it,
                   not what it arrives holding. */}
               <div className="chat-queued" aria-live="polite">

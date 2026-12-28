@@ -51,27 +51,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Inspector({ list }: { list: 'tasks' | 'trace' | 'context' }) {
-  const [panel, setPanel] = useState<InspectorPanel>({ kind: list });
+function Inspector({ list, mobile = false }: { list: 'tasks' | 'trace' | 'context'; mobile?: boolean }) {
+  const [panel, setPanel] = useState<InspectorPanel>(mobile ? null : { kind: list });
   const { chat, remember } = useInspectorNavigation('s', panel);
   const title = list === 'tasks' ? 'Tasks' : list === 'trace' ? 'Traces' : 'Context';
   const id = 'long-identifier';
   return (
-    <div ref={chat}>
-      <div className="chat-content">
-        <ChatTopBar sessionName="Session" panel={panel} onPanelChange={setPanel} terminalEnabled={false} />
+    <div className="app-layout">
+      {mobile && <button data-lens-trigger="mobile" onClick={() => setPanel({ kind: list })}>Inspector</button>}
+      <div ref={chat}>
+        <div className="chat-content">
+          <ChatTopBar sessionName="Session" panel={panel} onPanelChange={setPanel} terminalEnabled={false} />
+        </div>
+        {panel && (
+          <SidePanel key={panel.kind} icon={() => null} title={title} onClose={() => setPanel(null)}>
+            {list === 'context' ? <p>Context usage</p> : panel.kind === list
+              ? <button data-lens-item={id} onClick={() => {
+                remember(list, id);
+                setPanel(list === 'tasks' ? { kind: 'task', taskId: id } : { kind: 'run', runId: id });
+              }}>Open</button>
+              : <LensHead backLabel="Back" id={id} activity="Running a long task" onBack={() => setPanel({ kind: list })}
+                separateActions actions={<button>Approve</button>} />}
+          </SidePanel>
+        )}
       </div>
-      {panel && (
-        <SidePanel key={panel.kind} icon={() => null} title={title} onClose={() => setPanel(null)}>
-          {list === 'context' ? <p>Context usage</p> : panel.kind === list
-            ? <button data-lens-item={id} onClick={() => {
-              remember(list, id);
-              setPanel(list === 'tasks' ? { kind: 'task', taskId: id } : { kind: 'run', runId: id });
-            }}>Open</button>
-            : <LensHead backLabel="Back" id={id} activity="Running a long task" onBack={() => setPanel({ kind: list })}
-              separateActions actions={<button>Approve</button>} />}
-        </SidePanel>
-      )}
     </div>
   );
 }
@@ -80,6 +83,16 @@ const find = (selector: string) => host.querySelector<HTMLElement>(selector)!;
 const resize = (next: number) => act(() => { width = next; measure(); });
 const key = (el: HTMLElement, code: string) => act(() => {
   el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: code }));
+});
+
+it('moves focus from the mobile menu anchor to the panel and back on Escape', () => {
+  act(() => root.render(<Inspector list="tasks" mobile />));
+  const trigger = find('[data-lens-trigger="mobile"]');
+  trigger.focus();
+  act(() => trigger.click());
+  expect(document.activeElement).toBe(find('.side-panel-title-text'));
+  key(find('.side-panel-title-text'), 'Escape');
+  expect(document.activeElement).toBe(trigger);
 });
 
 it('keeps the docked divider above the sticky back row and below the resize handle', () => {

@@ -1,8 +1,7 @@
-import { Fragment, useEffect, useId, useRef, useState, useMemo, memo, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, useMemo, memo } from 'react';
 import { ActionList, Button, CounterLabel, IconButton, Tooltip, useConfirm } from '@primer/react';
 import {
-  CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, DotFillIcon, SkipIcon,
-  StackIcon, SyncIcon, TerminalIcon, WorkflowIcon, XCircleFillIcon,
+  CheckIcon, ChevronRightIcon, CopyIcon, StackIcon, SyncIcon, TerminalIcon, WorkflowIcon,
 } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { LensHead } from '@/layout/LensHead';
@@ -16,7 +15,7 @@ import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TraceDetail, type TraceEventData } from '@/features/chat/TracePanel';
 import { useAsyncMarkdown } from '@/lib/markdown';
-import { fmtDuration, itemDuration, stepRows, type BackgroundItem } from '@/lib/background';
+import { fmtDuration, itemDuration, reportedWorkflowFailure, stepRows, type BackgroundItem } from '@/lib/background';
 import type { TaskViewState } from '@/lib/useAgentSocket';
 import type { TurnPart } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatBackground } from '@/features/chat/ChatSessionContext';
@@ -26,9 +25,9 @@ import { AgentAvatar } from '@/components/AgentAvatar';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
-import { statusDot, statusText } from '@/lib/status';
+import { StatusIcon, statusText } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
-import { useNowTicker } from '@/lib/hooks';
+import { useCopy, useNowTicker } from '@/lib/hooks';
 import { errorSummary } from './errorSummary';
 
 // The panel behind the top bar's Tasks button: spawned tasks and workflow
@@ -42,41 +41,23 @@ const GROUPS: Array<{ title: string; match: (s: BackgroundItem['status']) => boo
   { title: 'Cancelled', match: s => s === 'cancelled' },
 ];
 
-const STATUS_ICONS = {
-  working: DotFillIcon,
-  input_required: ClockIcon,
-  failed: XCircleFillIcon,
-  completed: CheckCircleIcon,
-  cancelled: SkipIcon,
-};
-
-// The disclosure and Retry share a line, outside the button that opens the task.
-function TaskFailure({ message, children }: { message?: string; children?: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
+function TaskErrorNotice({ message }: { message: string }) {
+  const { copy, copied } = useCopy();
   return (
-    <>
-      <div className="task-row-actions">
-        {message && (
-          <Tooltip text={open ? '' : errorSummary(message)} direction="ne">
-            <Button size="small" variant="invisible" className="task-error-toggle"
-              aria-expanded={open} aria-controls={open ? id : undefined}
-              trailingVisual={open ? ChevronUpIcon : ChevronDownIcon} onClick={() => setOpen(!open)}>
-              Error details
-            </Button>
-          </Tooltip>
-        )}
-        {children}
+    <div className="task-error">
+      <div className="task-error-head">
+        Error details
+        <IconButton icon={copied ? CheckIcon : CopyIcon} aria-label={copied ? 'Copied' : 'Copy error'}
+          size="small" variant="invisible" onClick={() => void copy(message)} />
       </div>
-      {message && open && <div id={id} className="task-reason task-view-error">{message}</div>}
-    </>
+      <div className="task-reason" tabIndex={0}>{message}</div>
+    </div>
   );
 }
 
-function TaskErrorNotice({ message }: { message: string }) {
-  return errorSummary(message) === message
-    ? <div className="task-reason task-view-error">{message}</div>
-    : <TaskFailure message={message} />;
+function attemptText(item: BackgroundItem) {
+  if (!item.attempt || (item.attempt === 1 && !item.retryable)) return '';
+  return 'Attempt ' + item.attempt + (item.maxAttempts ? ' of ' + item.maxAttempts : '');
 }
 
 export function BackgroundListPanel({ onClose, loading }: { onClose: () => void; loading: boolean }) {
@@ -101,29 +82,32 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
               const agent = it.requestedBy && (agentNames?.[it.requestedBy] || it.requestedBy.slice(0, 8));
               const pending = it.status === 'input_required';
               const elapsed = itemDuration(it, now);
-              const StatusIcon = STATUS_ICONS[it.status];
-              const showAttempt = it.attempt !== undefined && (it.attempt > 1 || it.retryable);
+              const attempt = attemptText(it);
               return (
                 <div key={it.id} className="lens-row task-row">
-                  <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}>
-                    <span className="task-row-head">
-                      <StatusIcon size={16} className={'task-row-status task-row-status-' + it.status} aria-label={statusText(it.status)} />
-                      <span className="task-row-label">
-                        {it.label}
-                        {it.kind === 'workflow' && <WorkflowIcon size={16} className="task-row-kind" aria-label="Workflow" />}
-                        {it.kind === 'command' && <TerminalIcon size={16} className="task-row-kind" aria-label="Command" />}
+                  <Tooltip text={it.error ? errorSummary(it.error) : ''} type="description" direction="n">
+                    <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}
+                      data-workflow-failure={reportedWorkflowFailure(it) || undefined}>
+                      <span className="task-row-head">
+                        <StatusIcon status={it.status} />
+                        <span className="task-row-label">
+                          <span className="lens-row-name" title={it.label}>{it.label}</span>
+                          {it.kind === 'workflow' && <WorkflowIcon size={14} className="task-row-kind" aria-label="Workflow" />}
+                          {it.kind === 'command' && <TerminalIcon size={14} className="task-row-kind" aria-label="Command" />}
+                          {attempt && <span className={it.attempt === 1 ? 'sr-only' : 'task-attempt'} title={attempt} aria-label={attempt}>
+                            {it.attempt === 1 ? attempt : '#' + it.attempt}
+                          </span>}
+                        </span>
+                        {elapsed && <span className="lens-row-duration">{elapsed}</span>}
+                        {!it.retryable && <ChevronRightIcon className="lens-row-chevron" />}
                       </span>
-                      {elapsed && <span className="task-row-duration">{elapsed}</span>}
-                    </span>
-                    {pending && it.activity && <span className="task-row-activity">{it.activity}</span>}
-                    {pending && <span className="task-row-approval">Approval requested{agent && <> by <bdi>{agent}</bdi></>}</span>}
-                  </button>
-                  {it.status === 'failed' && (it.error || showAttempt) && (
-                    <TaskFailure message={it.error}>
-                      {showAttempt && <span className="task-row-activity">Attempt {it.attempt}{it.maxAttempts ? ' of ' + it.maxAttempts : ''}</span>}
-                      {it.retryable && <IconButton icon={SyncIcon} size="small" variant="invisible"
-                        aria-label="Retry task" tooltipDirection="sw" onClick={() => retryTask(it.id)} />}
-                    </TaskFailure>
+                      {pending && it.activity && <span className="task-row-activity">{it.activity}</span>}
+                      {pending && <span className="task-row-approval">Approval requested{agent && <> by <bdi>{agent}</bdi></>}</span>}
+                    </button>
+                  </Tooltip>
+                  {it.retryable && (
+                    <IconButton icon={SyncIcon} size="small" variant="invisible" className="task-row-retry"
+                      aria-label="Retry task" tooltipDirection="sw" onClick={() => retryTask(it.id)} />
                   )}
                   {isLive(it.status) && (
                     <div className="task-row-actions">
@@ -134,7 +118,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
                           <RejectButton key={it.pendingCallId} kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
                         </>
                       )}
-                      {!pending && <span className="task-row-activity">{it.activity || 'Running'}</span>}
+                      {!pending && <span className="task-row-activity" title={it.activity}>{it.activity || 'Running'}</span>}
                       <StopButton label="Stop task" className="task-row-stop" onClick={() => stopTask(it.id)} />
                     </div>
                   )}
@@ -203,7 +187,7 @@ type TaskTab = 'steps' | 'transcript' | 'trace';
 // transcript (read-only, live-tailing while the work runs) and its trace; a
 // workflow's steps share that session, so its transcript is every step in order.
 export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView }: BackgroundDetailPanelProps) {
-  const { approve: onApprove, reject: onReject, stopTask, retryTask, retryTasks } = useChatActions();
+  const { approve: onApprove, reject: onReject, stopTask, dismissTask, retryTask, retryTasks } = useChatActions();
   const { sessionId, im, tasksError } = useChatSession();
   // Tool approvals must show the child card, including its arguments and
   // the server's memory preview. Only a step gate has no such card.
@@ -257,6 +241,12 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
     () => (item.kind === 'workflow' ? stepRows(item.state, item.status, view?.traceRuns as Record<string, TraceEventData[]> | undefined) : []),
     [item.kind, item.state, item.status, view?.traceRuns],
   );
+  const failure = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (item.status === 'failed' && tab === 'steps') {
+      failure.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [item.id, item.status, tab, steps.length]);
   // The task's checklist as its run last wrote it (checklist.md, invariant 91),
   // re-read as the transcript grows; absent when the run keeps none.
   const taskChecklist = useMemo(() => latestChecklist(view?.messages || []), [view?.messages]);
@@ -274,6 +264,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   }, [childSessionId, transcriptLen, item.status]);
 
   // Keep retry in view. Starting over is a separate, confirmed menu action.
+  const dismissible = reportedWorkflowFailure(item);
   const actions = [
     reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
     item.status === 'input_required' && !reviewInTranscript && item.pendingDecision && item.pendingCallId && onApprove && onReject && (
@@ -284,9 +275,10 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
     ),
     live && <StopButton key="stop" label="Stop task" className="task-row-stop" onClick={() => stopTask(item.id)} />,
     item.retryable && <Button key="retry" size="small" onClick={() => retryTask(item.id)}>Retry</Button>,
-    rerunnable && (
+    (rerunnable || dismissible) && (
       <RowMenu key="again" label="More workflow actions" anchorRef={workflowMenu}>
-        <ActionList.Item onSelect={runAgain}>Run again</ActionList.Item>
+        {dismissible && <ActionList.Item onSelect={() => void dismissTask(item.id)}>Dismiss workflow notification</ActionList.Item>}
+        {rerunnable && <ActionList.Item onSelect={runAgain}>Run again</ActionList.Item>}
       </RowMenu>
     ),
   ].filter(Boolean);
@@ -298,6 +290,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   const tabPanel = { id: panelId, role: 'tabpanel', 'aria-labelledby': panelId + '-' + tab, tabIndex: 0 };
   const viewError = tab === 'transcript' ? view?.transcriptError : view?.tracesError;
   const viewFailure = viewError && <LoadError what={tab === 'transcript' ? 'task transcript' : 'task traces'} error={viewError} onRetry={onRetryView} />;
+  const attempt = attemptText(item);
   const notice = item.error
     ? <TaskErrorNotice message={item.error} />
     : item.status === 'cancelled' && item.summary && <div className="task-reason">{item.summary}</div>;
@@ -306,7 +299,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
       <LensHead
         onBack={onBack}
         backLabel="Back to tasks"
-        marks={<>{statusDot(item.status)}{item.kind === 'workflow' && <WorkflowIcon size={12} className="task-row-kind" />}{item.kind === 'command' && <TerminalIcon size={12} className="task-row-kind" />}</>}
+        marks={<><StatusIcon status={item.status} />{item.kind === 'workflow' && <WorkflowIcon size={12} className="task-row-kind" />}{item.kind === 'command' && <TerminalIcon size={12} className="task-row-kind" />}</>}
         id={item.id}
         activity={item.activity}
         figures={[itemDuration(item, now)]}
@@ -339,12 +332,18 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
         )}
       </LensHead>
       {tasksError && <LoadError what="background tasks" error={tasksError} onRetry={retryTasks} />}
+      {item.kind !== 'command' && (
+        <div className="task-identity">
+          <strong>{item.label}</strong>
+          {attempt && <span>{attempt}</span>}
+        </div>
+      )}
       {item.kind === 'task' && notice}
       {item.kind === 'command' ? (
         <div className="task-view">
           <pre className="task-view-command">{item.label}</pre>
           {item.summary
-            ? <pre className="task-view-result">{item.summary}</pre>
+            ? (item.error ? notice : <pre className="task-view-result">{item.summary}</pre>)
             : <div className="trace-empty">{live ? 'Running — the output is in the sandbox, under .agents/exec.' : 'No output was recorded.'}</div>}
         </div>
       ) : tab === 'steps' ? (
@@ -381,7 +380,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
               </tbody>
             </table>
           )}
-          {notice}
+          {notice && <div ref={failure}>{notice}</div>}
           {item.state?.input && <div className="wf-steps-brief"><span className="wf-steps-brief-label">Brief</span>{item.state.input}</div>}
         </div>
       ) : !view && !item.childSessionId ? (
