@@ -200,6 +200,50 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	}
 }
 
+func TestStaleApprovalCancelsOnlyItsTaskAttempt(t *testing.T) {
+	ctx := t.Context()
+	r := testRunner(ctx, t, testdb.New(t))
+	for _, tc := range []struct {
+		name, status, want string
+	}{
+		{"paused", protocol.TaskInputRequired, protocol.TaskCancelled},
+		{"retried", protocol.TaskWorking, protocol.TaskWorking},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			child := &store.Session{ID: store.NewID(), OwnerID: store.LocalUserID, Hidden: true}
+			if err := r.Deps.Sessions.Create(ctx, child); err != nil {
+				t.Fatal(err)
+			}
+			p := &store.PendingApproval{
+				RunID: store.NewID(), SessionID: child.ID, AgentConfigID: store.NewID(),
+				State:     `{"schema_version":"1.11"}`,
+				ToolCalls: json.RawMessage(`[{"tool_call_id":"old","tool_name":"shell","approval_id":"pause"}]`),
+			}
+			task := &store.Task{ID: store.NewID(), ParentSessionID: store.NewID(), ChildSessionID: child.ID, RunID: p.RunID, Status: tc.status}
+			if tc.status == protocol.TaskWorking {
+				task.RunID = store.NewID()
+			}
+			if err := r.Deps.Tasks.Create(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Deps.PendingApprovals.Save(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := r.resolveTestCall(ctx, p.RunID, "old", true, ApprovalOnce, "", nil)
+			if _, ok := errors.AsType[*StaleApprovalStateError](err); !ok {
+				t.Fatalf("resolving incompatible pause: %v", err)
+			}
+			if _, err := r.Deps.PendingApprovals.Get(ctx, p.RunID); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("stale approval survived: %v", err)
+			}
+			got, err := r.Deps.Tasks.Get(ctx, task.ID)
+			if err != nil || got.RunID != task.RunID || got.Status != tc.want {
+				t.Fatalf("task after stale approval: %+v, %v, want %s on %s", got, err, tc.want, task.RunID)
+			}
+		})
+	}
+}
+
 // A decodable state without a configuration ID registry cannot identify the reviewed agent.
 func TestApprovalRequiresConfigIDRegistry(t *testing.T) {
 	pausedRun := store.NewID()

@@ -285,7 +285,9 @@ use separate endpoints and never pause a run.
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
 A live session run prevents approval (`409`). Resolving a pause with an
 incompatible [RunState schema](spec.md#resuming-a-paused-run) discards
-the pending approval and returns `409` or `approval_failed`. Start a new run.
+the pending approval and returns `409` or `approval_failed`. For a task,
+the same transaction cancels only the attempt that owned the pause.
+A later attempt keeps running. Start a new run for the discarded pause.
 
 For IM memory changes, send [`memory_scope`](#memories--apiv1memories)
 in the approval body or WebSocket payload to select the reviewed audience.
