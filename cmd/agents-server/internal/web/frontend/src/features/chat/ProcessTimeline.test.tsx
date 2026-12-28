@@ -60,11 +60,23 @@ it('keeps a pending decision visible after a manual collapse and removes the ine
   expect(host.textContent).toBe('1 step');
 });
 
+it('shows one elapsed span for overlapping calls only when all steps are timed', () => {
+  const a = { ...call, timing: { start: 10, end: 3010 }, output: 'ok' };
+  const b = { ...call, tool_call_id: 'b', timing: { start: 1010, end: 4210 }, output: 'ok' };
+  show([{ type: 'tools', toolCalls: [a, b] }]);
+  expect(button().textContent).toContain('4.2s');
+  show([{ type: 'tools', toolCalls: [a, { ...b, timing: undefined }] }]);
+  expect(button().textContent).toBe('2 steps');
+});
+
 it('distinguishes tool errors from the number of steps even while collapsed', () => {
   show([{ type: 'tools', toolCalls: [{ ...call, status: 'completed', output: 'timed out', is_error: true }] }]);
   expect(button().textContent).toBe('1 step');
   expect(host.textContent).toContain('1 tool error');
   expect(host.textContent).not.toContain('fetch');
+  act(() => host.querySelector<HTMLButtonElement>('.process-error-link')!.click());
+  expect(button().getAttribute('aria-expanded')).toBe('true');
+  expect(host.textContent).toContain('fetch');
 });
 
 it('names both live states and makes the settled compaction keyboard accessible', () => {

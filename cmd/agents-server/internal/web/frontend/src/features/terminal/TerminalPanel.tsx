@@ -277,7 +277,7 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
                 variant="invisible"
                 size="small"
                 className="terminal-tab-close"
-                aria-label={`Close ${tab.workspaceName} terminal`}
+                aria-label={`Close ${tab.workspaceName} terminal`} description="End this terminal session"
                 onClick={e => { e.stopPropagation(); closeTab(tab.id); }}
               />
             </div>
@@ -342,7 +342,7 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
             </>
           )}
           {/* Hides the panel; the shells keep running (invariant 81). */}
-          <IconButton icon={ChevronDownIcon} variant="invisible" size="small" aria-label="Hide terminal panel" onClick={onClose} />
+          <IconButton icon={ChevronDownIcon} variant="invisible" size="small" aria-label="Hide terminal panel" description="Keep terminal sessions running" onClick={onClose} />
         </div>
       </div>
       {tabs.length === 0 ? (

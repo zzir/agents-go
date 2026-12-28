@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Label, Spinner } from '@primer/react';
-import { ArrowSwitchIcon, ChevronRightIcon } from '@primer/octicons-react';
+import { ArrowSwitchIcon, ChevronRightIcon, XCircleIcon } from '@primer/octicons-react';
 import { DIAGNOSTIC_LABELS, type RunDiagnostic } from '@/lib/protocol';
+import { fmtDuration } from '@/lib/time';
 import type { TurnPart } from '@/lib/timeline';
 import { ToolCallCard } from '@/features/chat/ToolCallCard';
 import { CHECKLIST_TOOL } from '@/lib/checklist';
@@ -89,6 +90,9 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
   const keepOpen = useCallback(() => setExpanded(true), []);
 
   let stepCount = 0;
+  let first = Infinity;
+  let last = -Infinity;
+  let timed = 0;
   let pendingCount = 0;
   let failedCount = 0;
   let runningTool: string | null = null;
@@ -98,6 +102,12 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
     if (p.type === 'tools') {
       stepCount += p.toolCalls.length;
       for (const tc of p.toolCalls) {
+        // Use the wall-clock span so parallel calls do not double-count time.
+        if (tc.timing) {
+          first = Math.min(first, tc.timing.start);
+          last = Math.max(last, tc.timing.end);
+          timed++;
+        }
         if (tc.needs_approval && !tc.status) pendingCount++;
         else if (tc.is_error && tc.status !== 'rejected') failedCount++;
         else if (tc.output === null && (!tc.status || tc.status === 'approved')) {
@@ -128,6 +138,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
     else label = reasoning ? 'Thinking…' : 'Working…';
   }
 
+  const errors = failedCount + (failedCount === 1 ? ' tool error' : ' tool errors');
   return (
     <div className="process-group">
       <div className="process-heading">
@@ -141,9 +152,14 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
             <ChevronRightIcon size={14} className="process-icon" />
             {active && <Spinner size="small" srText={null} />}
             <span>{label}</span>
+            {!active && timed === stepCount && <span className="process-time">· {fmtDuration(last - first)}</span>}
           </button>
         )}
-        {failedCount > 0 && <Label variant="danger">{failedCount} tool {failedCount === 1 ? 'error' : 'errors'}</Label>}
+        {failedCount > 0 && (pendingCount
+          ? <Label variant="danger">{errors}</Label>
+          : <button type="button" className="process-error-link" aria-expanded={shouldShow} onClick={() => setExpanded(!shouldShow)}>
+            <XCircleIcon size={14} />{errors}
+          </button>)}
         <DiagnosticBadge diagnostics={live ? diagnostics : undefined} />
       </div>
       {shouldShow && (

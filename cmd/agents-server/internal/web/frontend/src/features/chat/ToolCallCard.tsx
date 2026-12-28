@@ -4,6 +4,7 @@ import { StatusLabel } from '@/lib/status';
 import { AlertIcon, CheckCircleIcon, StackIcon, SyncIcon, ToolsIcon, XCircleIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { useAsyncMarkdown } from '@/lib/markdown';
+import { fmtDuration } from '@/lib/time';
 import { type ToolCall } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
 import { RejectButton, type RejectHandle } from '@/features/chat/RejectButton';
@@ -285,7 +286,8 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const [open, setOpen] = useState<boolean | null>(null);
   const shownOutput = output ?? progress;
   const streaming = output == null && !!progress;
-  const expanded = open ?? (streaming || (body.kind === 'todos' && !stale));
+  const failed = !!toolCall.is_error && status !== 'rejected';
+  const expanded = open ?? (streaming || failed || (body.kind === 'todos' && !stale));
   const keepOpen = useCallback(() => {
     setOpen(true);
     onRead?.();
@@ -296,7 +298,6 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
 
   // A failed result gets a badge even on cards that would otherwise stay quiet;
   // it outranks 'approved' but not 'rejected' (a rejection is not the tool failing).
-  const failed = !!toolCall.is_error && status !== 'rejected';
   const showStatus = status === 'approved' || status === 'rejected' || pendingApproval || (isRunning && (!streaming || !expanded)) || failed || notRun;
   const statusLabel = status === 'rejected' ? 'rejected'
     : failed ? 'error'
@@ -331,6 +332,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
         )}
       </span>
       <span className="ToolCallCard-meta">
+        {toolCall.timing && <span className="tool-elapsed">{fmtDuration(toolCall.timing.end - toolCall.timing.start)}</span>}
         {showStatus && <Label variant={statusVariant}>{statusLabel}</Label>}
         {taskStatus && <StatusLabel status={taskStatus} prefix="task" />}
         {background && <Label variant="secondary">background</Label>}

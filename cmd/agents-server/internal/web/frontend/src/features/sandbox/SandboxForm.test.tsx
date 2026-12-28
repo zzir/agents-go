@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 const render = () => act(() => root.render(<SandboxPanel />));
-const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions button:last-child')!.click());
+const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions > button:last-child')!.click());
 function field(label: string) {
   return [...host.querySelectorAll('label')].find(el => el.textContent === label)?.parentElement
     ?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');

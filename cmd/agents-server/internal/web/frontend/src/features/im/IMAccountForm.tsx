@@ -294,9 +294,9 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const credentials = (
     <div className="hub-field-pair">
       {fc('Bot token', <SecretInput block autoComplete="new-password" value={form.bot_token} onChange={e => set('bot_token', e.target.value)} placeholder="xoxb-…" />,
-        'From OAuth & Permissions in Slack.')}
+        'From OAuth & Permissions in Slack.', { required: form.enabled, missing: form.enabled && !form.bot_token.trim() })}
       {fc('App-level token', <SecretInput block autoComplete="new-password" value={form.app_token} onChange={e => set('app_token', e.target.value)} placeholder="xapp-…" />,
-        'Requires connections:write on the same app.')}
+        'Requires connections:write on the same app.', { required: form.enabled, missing: form.enabled && !form.app_token.trim() })}
     </div>
   );
   const manifestInput = { name, description, file_replies: form.file_replies, image_reading: form.image_reading };
@@ -568,6 +568,11 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
       trailing={creating ? <Label>Private</Label> : <IMStatusLabel status={initial.status} />} dirty={dirty} error={error} saving={saving}
       saveLabel={initial.id ? 'Save changes' : creating ? 'Create agent' : 'Create connection'}
       onSave={() => void save()} onCancel={onClose} cancelDisabled={stopping}
+      saveIssue={!name ? 'Enter a name' : nameTaken ? 'Choose a unique name' : nameTooLong ? 'Shorten the name'
+        : creating && behavior.saveIssue ? behavior.saveIssue : missingTokens && !installed
+          ? (!form.bot_token.trim() ? 'Enter a bot token' : 'Enter an app-level token') : undefined}
+      saveNotice={missingTokens ? 'Both Slack tokens required' : needsVerification ? 'Verify image support'
+        : hasUnavailable ? 'Remove unavailable servers' : undefined}
       saveDisabled={stopping || stale || (!!initial.id && !dirty) || invalidDetails || (creating && !behavior.valid)
         || ((!initial.id || !!initial.agent_config_id) && !memory) || hasUnavailable || (initial.response_mode === 'active' && !description.trim())
         || needsVerification || missingTokens || (form.enabled && !agent)}>
@@ -581,7 +586,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         </div>
         {creating ? <BehaviorFields behavior={behavior} nameTaken={nameTaken} /> : <>
           {fc('Name', <TextInput block value={form.name} aria-invalid={nameTooLong || nameTaken} onChange={e => set('name', e.target.value)} placeholder="Researcher" />,
-            nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Unique among your connections · 35 characters max')}
+            'Unique among your connections · 35 characters max', { missing: !name, error: nameTaken ? 'You already have a connection with this name.'
+              : nameTooLong ? 'Shorten the name to 35 characters.' : undefined })}
           <div className="im-behavior">
             <InlineMeta as="div">
               {agent && <AgentAvatar avatar={agent.avatar} name={agent.name} />}

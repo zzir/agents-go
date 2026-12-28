@@ -1158,8 +1158,45 @@ a:hover {
     border-top: 1px solid var(--borderColor-muted);
 }
 
-.form-actions .form-actions-delete {
+.form-feedback {
     margin-inline-end: auto;
+    min-width: 0;
+    color: var(--fgColor-muted);
+    font-size: var(--base-text-size-xs);
+    overflow-wrap: anywhere;
+}
+
+.form-review {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--fgColor-accent);
+    cursor: pointer;
+    text-align: start;
+    min-height: var(--base-size-28);
+}
+
+.form-review:hover { text-decoration: underline; }
+.form-review:focus-visible {
+    outline: 2px solid var(--focus-outlineColor);
+    outline-offset: 2px;
+    border-radius: var(--borderRadius-small);
+}
+
+@media (max-width: 767px) {
+    .form-review { min-height: 44px; }
+    .hub-editor :is(input, textarea, select) { font-size: 16px; }
+    .form-feedback:not(:empty) { order: -1; flex: 1 1 0; }
+    .form-actions:has(.form-actions-delete) .form-feedback:not(:empty) { flex-basis: 100%; }
+    .form-feedback:has(.form-dirty) { display: none; }
+    .form-actions .form-actions-delete { margin-inline-end: auto; }
+    .hub-view:has(.hub-editor .hub-save-bar) { scroll-padding-bottom: 128px; }
+}
+
+@media (max-width: 359px) {
+    .form-actions .form-feedback:not(:empty) { flex-basis: 100%; }
+    .form-actions:has(.form-review) { row-gap: 0; }
 }
 
 /* Caption + checkbox list */

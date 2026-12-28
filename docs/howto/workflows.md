@@ -89,8 +89,10 @@ snapshot they started with.
 ## Run it from a session
 
 - **In the composer**, type `/workflow ship <brief>`. Type `/` to browse
-  commands with the arrow keys. You can also choose **Run** on a definition
-  to pick an existing session or create one.
+  commands with the arrow keys. In a new session with an empty composer,
+  **Run workflow** opens the workflow list and **Commands** opens the full
+  menu. Pick a workflow, add a brief and send. You can also choose **Run**
+  on a definition to pick an existing session or create one.
 - **For the model**, open the agent's **Tools & access** and enable
   **Spawn subagents & background tasks**. It can then call
   `spawn_task(workflow="ship", input=<brief>)` and check progress with

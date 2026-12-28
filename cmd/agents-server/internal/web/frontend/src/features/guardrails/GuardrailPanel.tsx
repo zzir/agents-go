@@ -105,7 +105,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           value={form.name}
           onChange={(e: ChangeEvent<HTMLInputElement>) => set('name', e.target.value)}
           placeholder="e.g. block_profanity"
-        />,
+        />, null, { missing: !form.name.trim() },
       )}
       {fc('Description',
         <TextInput block
@@ -175,7 +175,8 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
   return (
     <SettingsForm draft={{ ...form, stages: [...stages].sort(), pattern, maxLength, policy, inputScope }}>
       {fields}
-      <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
+      <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving}
+        saveIssue={!form.name.trim() ? 'Enter a name' : undefined} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
 }

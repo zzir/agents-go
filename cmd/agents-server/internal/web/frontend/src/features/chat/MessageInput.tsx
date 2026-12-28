@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
-import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon } from '@primer/octicons-react';
+import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, CommandPaletteIcon } from '@primer/octicons-react';
 import type { Drafts } from '@/lib/drafts';
 import { consumeDraft, registerComposer } from '@/lib/composer';
 import { api } from '@/lib/api';
@@ -13,6 +13,7 @@ interface MessageInputProps {
   drafts: Drafts;
   sessionId: string;
   agentId?: string;
+  shortcuts?: boolean;
   onSend: (text: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
   onLocalSend?: (text: string) => Promise<boolean>;
   joinSlack?: { runId: string; place: string; send: (text: string) => boolean };
@@ -49,7 +50,7 @@ interface AttachmentDraft {
 
 let draftKey = 0;
 
-export function MessageInput({ drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
   const [sending, setSending] = useState(false);
   const [text, setText] = useState(() => loadDraft(sessionId));
@@ -215,6 +216,13 @@ export function MessageInput({ drafts, sessionId, agentId, onSend, onLocalSend, 
     updateText(cmd.insert);
     textareaRef.current?.focus();
   }, [updateText]);
+
+  const showShortcuts = shortcuts && !running && !onLocalSend && !blocked && !disabled && !sending && !text && !atts.length;
+  const startCommand = (prefix: string) => {
+    setDismissedFor(null);
+    updateText(prefix);
+    textareaRef.current?.focus();
+  };
 
   const uploading = atts.some(a => a.status === 'uploading');
   const readyAtts = atts.filter(a => a.status === 'ready' && a.meta).map(a => a.meta!);
@@ -446,6 +454,14 @@ export function MessageInput({ drafts, sessionId, agentId, onSend, onLocalSend, 
           )}
         </div>
       </form>
+      {shortcuts && <div className="composer-shortcuts mobile-actions">
+        {showShortcuts && <>
+          {commands.some(cmd => cmd.id.startsWith('workflow:')) && (
+            <Button size="small" leadingVisual={WorkflowIcon} onClick={() => startCommand('/workflow')}>Run workflow</Button>
+          )}
+          <Button size="small" leadingVisual={CommandPaletteIcon} onClick={() => startCommand('/')}>Commands</Button>
+        </>}
+      </div>}
     </div>
   );
 }

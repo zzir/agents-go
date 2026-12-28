@@ -5,6 +5,8 @@ import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon,
 import { Disclosure } from '@/components/Disclosure';
 import { RowMenu } from '@/components/ListTable';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
+import type { TraceEventData } from './TracePanel';
+import { withToolTimings } from '@/lib/traceGroups';
 import { ERR } from '@/lib/protocol';
 import { approvalBatch } from '@/lib/approvalBatch';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
@@ -137,6 +139,7 @@ function buildSegments(parts: TurnPart[]): { segments: TurnSegment[]; notices: (
 
 interface TurnBlockProps {
   parts: TurnPart[];
+  spans?: TraceEventData[];
   displayText?: (text: string) => string;
   // Per-delta live text, set on the ONE live turn only (null elsewhere), so a
   // delta re-renders that turn and no other — the memo boundary below.
@@ -161,7 +164,7 @@ interface TurnBlockProps {
   runId?: string;
 }
 
-export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming, reasoning, isLive, reading, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
+export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, streaming, reasoning, isLive, reading, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
@@ -177,7 +180,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
   const awaitingDecision = pendingCalls.length > 0;
   const batch = !isLive && !im && approveAll ? approvalBatch(pendingCalls) : null;
 
-  const { segments, notices } = useMemo(() => buildSegments(parts), [parts]);
+  const { segments, notices } = useMemo(() => buildSegments(withToolTimings(parts, spans)), [parts, spans]);
 
   // While live, the trailing process group is the executing one (live reasoning
   // and status attach there); if the tail is text or empty, a tail group holds

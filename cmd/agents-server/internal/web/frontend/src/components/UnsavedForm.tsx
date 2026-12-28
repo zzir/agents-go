@@ -13,7 +13,7 @@ export function UnsavedForm({ children, className, dirty: controlled }: { childr
   const mark = controlled === undefined ? () => setEdited(true) : undefined;
   return (
     <FormDirtyContext value={dirty}>
-      <div className={className} onInput={mark} onChange={mark}>{children}</div>
+      <div data-editor="" className={className} onInput={mark} onChange={mark}>{children}</div>
     </FormDirtyContext>
   );
 }

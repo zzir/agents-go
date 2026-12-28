@@ -12,7 +12,7 @@ const confirm = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
 // Keep the list, paging, row actions and dialogs real. Render Primer's
 // controls inline and use the graph's text fallback in jsdom.
 vi.mock('@primer/react', async () => {
-  const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  const Box = ({ children, className }: ComponentProps<'div'>) => <div className={className}>{children}</div>;
   const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
   return {
@@ -105,10 +105,12 @@ beforeEach(() => {
   create.mockResolvedValue(undefined);
   update.mockResolvedValue(undefined);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  document.body.append(host);
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
+  host.remove();
   invalidate(/.*/);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -349,6 +351,22 @@ describe('Workflow editor', () => {
     expect(button('Save changes').disabled).toBe(false);
     enter(words[1], '');
     expect(button('Save changes').disabled).toBe(true);
+  });
+
+  it('guides the user through missing fields without submitting or losing the draft', async () => {
+    await render([]);
+    act(() => button('New workflow').click());
+    const inputs = host.querySelectorAll<HTMLInputElement>('.hub-editor-section input');
+    act(() => button('Enter a name').click());
+    expect(document.activeElement).toBe(inputs[0]);
+    enter(inputs[0], 'Weekly report');
+    act(() => button('Enter a description').click());
+    expect(document.activeElement).toBe(inputs[1]);
+    enter(inputs[1], 'Summarize updates');
+    expect(host.querySelector('.form-review')?.textContent).toContain('Step 1');
+    expect(inputs[0].value).toBe('Weekly report');
+    expect(button('Create workflow').disabled).toBe(true);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('creates the review → fix loop with stable step ids and a numeric budget after collapsing the options', async () => {

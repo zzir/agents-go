@@ -107,6 +107,8 @@ interface CompactionInfo {
 // (streamReducer), the replay path (buildTimeline) and every renderer —
 // invariant 16.
 interface ToolCall extends PendingCall {
+  // Added for display from the run’s completed function spans.
+  timing?: { start: number; end: number };
   approvalRunId?: string;
   output: string | null;
   // approved / rejected (live), completed, or not_run — a call an abandoned

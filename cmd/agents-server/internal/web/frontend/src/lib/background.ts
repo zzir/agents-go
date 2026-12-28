@@ -1,6 +1,8 @@
 import { TASK_KIND_COMMAND, TASK_KIND_WORKFLOW, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import { isLive } from '@/lib/streamReducer';
 import { taskRetryable, type TaskState } from '@/lib/useAgentSocket';
+import { fmtDuration } from './time';
+export { fmtDuration };
 
 // BackgroundItem is one piece of background work as the panel shows it: a
 // spawned task, a workflow execution or a background command, all tasks to
@@ -86,17 +88,6 @@ export function taskItem(t: TaskState): BackgroundItem {
     dismissed: t.dismissed,
     state: workflow ? t.state : undefined,
   };
-}
-
-// fmtDuration renders a millisecond span as a compact duration (0.9s, 12.3s,
-// 4m32s, 1h03m); under a minute it keeps a decimal.
-export function fmtDuration(ms: number): string {
-  if (!isFinite(ms) || ms < 0) return '';
-  if (ms < 59_950) return (ms / 1000).toFixed(1) + 's';
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60);
-  if (m < 60) return m + 'm' + String(s % 60).padStart(2, '0') + 's';
-  return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
 }
 
 // itemDuration: live work ticks against now; finished work is fixed at its

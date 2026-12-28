@@ -8,7 +8,7 @@ import { HubEditor } from '@/components/HubEditor';
 import { InlineMeta } from '@/components/InlineMeta';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { useReadOnly } from '@/lib/access';
-import { fc } from '@/lib/form';
+import { fc, focusField } from '@/lib/form';
 import { nameOf } from '@/lib/named';
 import { numberDraft, parseOptionalPositive } from '@/lib/numericField';
 import { branches, EdgeGraph, END, stepLabel, type WorkflowBudget, type WorkflowStep } from './graph';
@@ -109,10 +109,10 @@ function StepEditor({ steps, index, agents, update, move, remove }: {
         {fc('Step name', <TextInput block aria-label={`Step ${index + 1} name`} value={step.name || ''}
           placeholder="Optional" onChange={e => update({ name: e.target.value })} />)}
         {fc('Agent', <AgentPicker block className="wf-step-agent" ariaLabel={`Step ${index + 1} agent`} agents={agents}
-          value={step.agent_config_id} onChange={agent_config_id => update({ agent_config_id })} />)}
+          value={step.agent_config_id} onChange={agent_config_id => update({ agent_config_id })} />, null, { missing: !step.agent_config_id })}
       </div>
       {fc('Instructions', <Textarea block rows={4} value={step.prompt} onChange={e => update({ prompt: e.target.value })}
-        placeholder="What should this agent do?" />)}
+        placeholder="What should this agent do?" />, null, { missing: !step.prompt.trim() })}
       <Disclosure variant="plain" label="Advanced options" defaultOpen={advanced}>
         <Stack gap="condensed">
           <FormControl>
@@ -217,7 +217,7 @@ export function WorkflowForm({ editing = false, initial, onSave, onCancel, onDel
   const [budgetOpen, setBudgetOpen] = useState(() => Object.values(budgetDraft).some(Boolean));
   const [budgetError, setBudgetError] = useState<{ key: BudgetKey; message: string } | null>(null);
   const invalidField = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (budgetError) invalidField.current?.focus(); }, [budgetError]);
+  useEffect(() => { if (budgetError) focusField(invalidField.current); }, [budgetError]);
 
   // Button picks, reordering and removing a step may produce no DOM input event.
   const [baseline] = useState(() => workflowDraft(form, budgetDraft));
@@ -275,20 +275,23 @@ export function WorkflowForm({ editing = false, initial, onSave, onCancel, onDel
   }
 
   const dirty = baseline !== workflowDraft(form, budgetDraft);
-  const complete = form.name.trim() && form.description.trim() && form.steps.length &&
-    form.steps.every(step => step.agent_config_id && step.prompt.trim());
+  const incomplete = form.steps.findIndex(step => !step.agent_config_id || !step.prompt.trim());
+  const saveIssue = !form.name.trim() ? 'Enter a name'
+    : !form.description.trim() ? 'Enter a description'
+    : incomplete < 0 ? undefined
+    : 'Step ' + (incomplete + 1) + (form.steps[incomplete].agent_config_id ? ' · Add instructions' : ' · Select agent');
 
   return (
     <HubEditor parent="Workflow" title={editing ? 'Edit workflow' : 'New workflow'}
       dirty={dirty} onSave={save} onCancel={onCancel} onDelete={onDelete} saving={saving}
-      saveLabel={editing ? 'Save changes' : 'Create workflow'} saveDisabled={!complete || (editing && !dirty)}>
+      saveLabel={editing ? 'Save changes' : 'Create workflow'} saveIssue={saveIssue} saveDisabled={!!saveIssue || !form.steps.length || (editing && !dirty)}>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">General</Heading>
         {fc('Name', <TextInput block value={form.name} placeholder="e.g. codegen"
-          onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))} />)}
+          onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))} />, null, { missing: !form.name.trim() })}
         {fc('Description', <TextInput block value={form.description} placeholder="Implement a feature end to end, with tests"
           onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))} />,
-          'Agents use this description to match requests to the workflow.')}
+          'Agents use this description to match requests to the workflow.', { missing: !form.description.trim() })}
       </Stack>
 
       <Stack as="section" className="hub-editor-section" gap="normal">

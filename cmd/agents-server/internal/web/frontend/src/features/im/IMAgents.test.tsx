@@ -31,7 +31,7 @@ vi.mock('@primer/react', async () => {
       <input aria-label={label} value={value} onChange={onChange} />,
     Textarea: ({ value, onChange, 'aria-label': label }: ComponentProps<'textarea'>) =>
       <textarea aria-label={label} value={value} onChange={onChange} />,
-    FormControl: Object.assign(Box, { Label: Box, Caption: Box }),
+    FormControl: Object.assign(Box, { Label: Box, Caption: Box, Validation: Box }),
     SegmentedControl: Object.assign(Box, { Button }),
     ActionMenu: Object.assign(Box, { Button, Anchor: Box, Overlay: Box }),
     ActionList: Object.assign(Box, {
@@ -163,6 +163,7 @@ describe('IM definitions', () => {
     expect(button('Create agent').disabled).toBe(false);
     await click('Active');
     enter('Description', '   ');
+    expect(host.querySelector('.form-review')?.textContent).toBe('Enter a description');
     expect(button('Create agent').disabled).toBe(true);
     enter('Description', 'x'.repeat(301));
     expect(button('Create agent').disabled).toBe(true);

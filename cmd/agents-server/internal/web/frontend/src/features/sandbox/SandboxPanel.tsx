@@ -17,7 +17,7 @@ import { listEmpty } from '@/features/settings/listEmpty';
 import { searchRows } from '@/lib/listFilter';
 import { BADGE } from '@/lib/badges';
 import { useApi, useCrud } from '@/lib/hooks';
-import { fc } from '@/lib/form';
+import { fc, focusField } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { headersToText, parseHeadersText } from '@/lib/headers';
 import { toast } from '@/lib/toast';
@@ -294,10 +294,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
       toast.error((e as Error).message);
       if (e instanceof SandboxFieldError) {
         const input = fieldsRef.current?.querySelector<HTMLInputElement>(`[name="${e.field}"], [data-field="${e.field}"] input`);
-        const group = input?.closest('details');
-        if (group) group.open = true;
-        input?.focus();
-        input?.scrollIntoView?.({ block: 'center' });
+        focusField(input);
       }
       return;
     }
@@ -308,7 +305,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
     <SettingsForm draft={form}>
       <div className="settings-editor-fields sandbox-fields" ref={fieldsRef}>
         <div className="settings-field-pair">
-          {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Python workspace" />)}
+          {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Python workspace" />, null, { missing: !form.name.trim() })}
           {fc('Type', (
             <Select block value={form.type} disabled={frozen} onChange={e => set('type', e.target.value as SandboxType)}>
               <Select.Option value="docker">Docker daemon</Select.Option>
@@ -319,7 +316,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
 
         {docker ? <>
           {fc('Image',
-            <TextInput block value={form.image} onChange={e => set('image', e.target.value)} placeholder="ghcr.io/zzir/sandbox:latest" />,
+            <TextInput block value={form.image} onChange={e => set('image', e.target.value)} placeholder="ghcr.io/zzir/sandbox:latest" />, null, { missing: !form.image.trim() },
           )}
           {fc('Daemon address',
             <TextInput block value={form.host} disabled={frozen} onChange={e => set('host', e.target.value)} placeholder="Local Docker daemon" />,
@@ -328,7 +325,7 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
         </> : <>
           {fc('Template ID',
             <TextInput block value={form.template_id} disabled={frozen} onChange={e => set('template_id', e.target.value)} placeholder="base" />,
-            'Use a template that already exists on the service.',
+            'Use a template that already exists on the service.', { missing: !form.template_id.trim() },
           )}
           {fc('API key',
             <SecretInput block value={form.api_key} onChange={e => set('api_key', e.target.value)} placeholder="e2b_…" />,
@@ -464,7 +461,8 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
           </SettingsGroup>
         </div>
       </div>
-      <FormActions saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving}
+      <FormActions saveLabel={initial ? 'Save changes' : 'Create sandbox'} saving={saving} saveIssue={!form.name.trim() ? 'Enter a name' : docker && !form.image.trim() ? 'Enter an image'
+          : !docker && !form.template_id.trim() && !frozen ? 'Enter a template ID' : undefined}
         onSave={save} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
