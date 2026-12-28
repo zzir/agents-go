@@ -1,5 +1,5 @@
 /* Chat layout */
-.chat-main {
+.chat-main, .chat-content {
   position: relative;
   flex: 1;
   display: flex;
@@ -68,7 +68,9 @@
 .chat-topbar-binding svg {
   flex-shrink: 0;
 }
-.chat-topbar-binding-path {
+.chat-topbar-binding-path,
+.lens-row-name,
+.slash-popup [data-component="ActionList.Item.Label"] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -106,7 +108,7 @@
 }
 @media (max-width: 767px) {
   .chat-session-bar:not(:has(.chat-topbar-binding)), .chat-topbar-actions { display: none; }
-  .inspector-menu [role="menuitem"] { min-height: 44px; }
+  .inspector-menu [role="menuitem"] { min-height: var(--touch-target); }
   .inspector-count { top: 3px; right: 2px; }
 }
 
@@ -553,7 +555,7 @@
 [aria-expanded="true"] > .process-icon { transform: rotate(90deg); }
 @media (max-width: 767px) {
   .compaction-card-toggle,
-  .process-error-link, .process-group-toggle { min-height: 44px; }
+  .process-error-link, .process-group-toggle { min-height: var(--touch-target); }
 }
 
 /* Process timeline — thinking + tool calls in one rail */
@@ -602,7 +604,7 @@
 }
 @media (max-width: 767px) {
   .process-group:not(:has(.process-timeline)) + .turn-text { margin-top: var(--base-size-2); }
-  .ToolCallCard > .disclosure-header { min-height: 44px; }
+  .ToolCallCard > .disclosure-header { min-height: var(--touch-target); }
   .process-timeline .ToolCallCard-approval { row-gap: 0; }
 }
 
@@ -683,21 +685,13 @@
   background: var(--overlay-bgColor);
   box-shadow: var(--shadow-floating-small);
 }
-/* The command never wraps — the description beside it is what gives, and
-   Primer's own no-shrink rule for a truncated description never fires. */
 /* Keep the heading in the layout without leaving a fragment behind the menu. */
 .chat-content-centered:has(.slash-popup) .chat-greeting { visibility: hidden; }
 .chat-content-centered .slash-popup {
   max-height: min(320px, 26dvh, max(88px, 50dvh - 110px));
 }
-.slash-popup [data-component="ActionList.Item.Label"] {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (max-width: 767px) {
-  .slash-popup [role="option"] > div { min-height: 44px; }
+  .slash-popup [role="option"] > div { min-height: var(--touch-target); }
   .slash-popup [data-component="ActionList.Description"] { display: none; }
 }
 .slash-group {
@@ -770,6 +764,16 @@
 }
 /* Let the name yield to the menu arrow and the fixed send cell. */
 .chat-input-agent { min-width: 0; }
+.chat-input-workspace {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  min-width: 0;
+  max-width: 45%;
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+}
+.chat-input-workspace svg { flex: none; }
 .chat-input-agent > button {
   min-width: 0;
   max-width: 100%;
@@ -804,17 +808,6 @@
     font-size: var(--text-caption-size);
     line-height: var(--base-size-16);
   }
-}
-
-/* Chat layout with trace drawer */
-.chat-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  position: relative;
 }
 
 /* A task's Inspect and Retry controls sit outside the disclosure button. */
@@ -902,7 +895,7 @@
 .ToolCallCard-diff { margin: 0; }
 .ToolCallCard-diff pre { margin: 0; }
 
-.ToolCallCard-approval {
+.ToolCallCard-approval, .error-card-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--base-size-8);
@@ -1005,9 +998,8 @@
 .error-card-details .disclosure-header { width: fit-content; min-height: var(--base-size-28); }
 .error-card-details .disclosure-header:hover { color: var(--fgColor-muted); }
 .error-card-details .disclosure-body { padding-top: var(--base-size-4); }
-.error-card-actions { margin-top: var(--base-size-8); display: flex; flex-wrap: wrap; gap: var(--base-size-8); }
 @media (max-width: 767px) {
-  .error-card .disclosure-header { min-height: 44px; }
+  .error-card .disclosure-header { min-height: var(--touch-target); }
 }
 
 /* Cancelled marker — softer than an error: the run was stopped, not broken */
@@ -1068,7 +1060,7 @@
   box-shadow: none;
 }
 @media (max-width: 767px) {
-  .composer-shortcuts { min-height: 44px; margin-top: var(--base-size-8); }
+  .composer-shortcuts { min-height: var(--touch-target); margin-top: var(--base-size-8); }
   .chat-greeting { font-size: var(--base-text-size-lg); }
 }
 
@@ -1185,7 +1177,7 @@
 
 .lens-row {
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--touch-target);
   padding: var(--base-size-8);
   cursor: pointer;
 }
@@ -1233,12 +1225,6 @@
   min-width: 0;
 }
 .task-attempt { font-size: var(--base-text-size-xs); }
-.lens-row-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .lens-row-duration {
   font-size: var(--base-text-size-xs);
   font-variant-numeric: tabular-nums;
@@ -1283,7 +1269,7 @@
   text-overflow: ellipsis;
 }
 @media (max-width: 767px) {
-  .task-row:has(.task-row-actions) .task-row-open { min-height: calc(44px - var(--base-size-8)); }
+  .task-row:has(.task-row-actions) .task-row-open { min-height: calc(var(--touch-target) - var(--base-size-8)); }
   .task-row:has(.task-row-retry) { padding-inline-end: 48px; }
   .lens-row-chevron { margin-inline: 8px; }
   .side-panel .task-row button.task-row-retry[data-size] { position: absolute; inset-inline-end: 0; }

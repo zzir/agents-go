@@ -90,7 +90,7 @@
   .im-banner .im-place { flex-basis: 80px; }
 }
 @media (max-width: 767px) {
-  .im-source-bar .im-actions > button:not([data-size]) { min-height: 44px; }
+  .im-source-bar .im-actions > button:not([data-size]) { min-height: var(--touch-target); }
   .im-runs > details > summary { padding-inline: var(--base-size-12); }
   .im-source-detail { padding-inline: var(--base-size-12); }
   .im-source-detail summary { padding-block: var(--base-size-12); }

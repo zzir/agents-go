@@ -58,5 +58,5 @@
   .im-message-context { max-width: 88%; }
 }
 @media (max-width: 767px) {
-  .im-message-context summary { min-height: 44px; }
+  .im-message-context summary { min-height: var(--touch-target); }
 }

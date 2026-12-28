@@ -48,7 +48,7 @@
 @media (max-width: 767px) {
   .wf-bar { padding-block: 0; }
   .wf-bar:has(.wf-bar-decision) { padding-block: var(--base-size-4); }
-  .wf-bar-open { min-height: 44px; }
+  .wf-bar-open { min-height: var(--touch-target); }
 }
 .wf-bar-actions {
   display: flex;

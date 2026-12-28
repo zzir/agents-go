@@ -86,7 +86,7 @@
 @media (max-width: 767px) {
   .replay-options-tools label,
   .replay-options-advanced > .disclosure-header {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 
   .replay-options-pair :is(input, select),

@@ -21,8 +21,7 @@ interface WorkflowsHubProps {
   onOpenRun: (sessionId: string, taskId: string) => void;
 }
 
-// WorkflowsHub is the middle column when the sidebar's Workflows entry is
-// selected. Its header sits on the same 48px line as the chat top bar.
+// The hub header sits on the same 48px line as the chat top bar.
 export function WorkflowsHub({ tab, onTabChange, sessionId, tasksSig, onOpenRun }: WorkflowsHubProps) {
   // Keep-alive (invariant 51): a view is mounted on first visit and kept hidden;
   // RunsView stays fresh off tasksSig while hidden, its ticker standing down.

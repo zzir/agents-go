@@ -17,6 +17,7 @@ import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api, type ApiSchemas } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
+import { usePanelSearch } from '@/lib/panelSearch';
 import { useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -204,6 +205,10 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
   const form = slack && !draft.auth_mode ? { ...draft, auth_mode: 'oauth' } : draft;
   const isOAuth = form.auth_mode === 'oauth';
   const sharedSlack = !!slackEndpoint && initial?.scope === 'global';
+  const endpointHint = sharedSlack
+    ? 'Slack MCP requires a private server. Create a new MCP server for this connection.'
+    : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null;
+  const invalidEndpoint = !form.endpoint.trim() || !!endpointHint;
   const isHeader = form.auth_mode === 'header';
   const canClearAuth = !!onClearAuth && !authCleared && isOAuth && !!initial?.has_oauth_token;
 
@@ -246,8 +251,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
     <Stack gap="normal" className="settings-editor-fields">
       {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />, null, { missing: !form.name.trim() })}
       {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />,
-        sharedSlack ? 'Slack MCP requires a private server. Create a new MCP server for this connection.'
-          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null, { missing: !form.endpoint.trim() || sharedSlack || slackEndpoint === 'unsupported' })}
+        endpointHint, { missing: invalidEndpoint })}
       {fc('Authentication',
         <Select value={form.auth_mode} onChange={e => set('auth_mode', e.target.value)}>
           {AUTH_MODES.filter(m => !slack || m.value).map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
@@ -306,9 +310,9 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
-        saveDisabled={clearing || sharedSlack || slackEndpoint === 'unsupported' || needsClientID || invalidRetries || invalidBackoff}
+        saveDisabled={clearing}
         saveIssue={!form.name.trim() ? 'Enter a name'
-          : !form.endpoint.trim() || sharedSlack || slackEndpoint === 'unsupported' ? 'Check the endpoint'
+          : invalidEndpoint ? 'Check the endpoint'
           : needsClientID ? 'Enter a client ID' : invalidRetries || invalidBackoff ? 'Check retry settings' : undefined}
         onSave={() => {
           let packed: Partial<McpServer>;
@@ -430,7 +434,7 @@ export function McpServerPanel() {
   const isAdmin = me?.role === 'admin';
   const rowEditable = (s: McpServer) => canEditRow(isAdmin, me?.id, s);
   const { items: servers, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } = useCrud<McpServer, Partial<McpServer>>(api.mcpServers, 'mcp-servers');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePanelSearch();
   const scopeFilter = useScopeFilter();
   const rows = filterRows(servers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, s => `${s.name} ${(s.config && s.config.endpoint) || ''}`);
   const transfer = useTransfer({ kindLabel: 'MCP servers', setOwner: api.mcpServers.setOwner, onDone: reload });

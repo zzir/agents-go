@@ -240,6 +240,26 @@ until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row
 for the exchange, with a *Queued input* row where the run picked it up.
 
+## Jump to a session or resource
+
+Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux. You can also
+open **Command palette** beside your account, or in the phone header.
+Type a name, use the arrow keys to highlight a result and press Enter.
+Escape closes the palette. Press **?** outside text fields, menus, dialogs
+and the terminal for keyboard shortcuts.
+
+**All** previews up to five matches per category. Choose a category to
+see more. **Sessions** searches titles and first messages. Selecting an
+agent or workspace applies it to the new session draft and keeps your
+text. Selecting a workflow opens **Run workflow** for confirmation.
+Selecting a provider, skill, MCP server or sandbox opens its Settings
+list with the name filled in.
+
+This browser remembers up to five recently used session, agent,
+workspace and workflow IDs per account. The palette shows names from
+the current lists. Search for a session by name if it is no longer
+on the first page.
+
 ## Find a conversation
 
 The blue bar marks the open session. A ring beside a title means the
@@ -269,12 +289,14 @@ past its minimum width to switch to an icon rail. An amber dot on
 Choose **Expand sidebar** to restore your list or **Search** to start typing
 immediately. **New** stays at the top.
 
-With the desktop sidebar expanded, click your name or avatar at the bottom
-to open **Workflows** or **IM**. The menu highlights the current destination.
-A red dot on your avatar means IM needs attention. Open the menu to see
-the count or a **!** if the status is unavailable. The icon rail keeps
-both shortcuts above the avatar. On a phone, find **IM** in the header
-and **Workflows** in the session drawer.
+Open your account menu to choose **Workflows** or **IM**. The menu highlights
+the current destination. On a phone, tap your avatar at the top right.
+On desktop, click your name or avatar at the bottom of the sidebar.
+The collapsed sidebar keeps both shortcuts above the avatar.
+
+When IM needs attention, the phone avatar shows the count or a **!** if
+the status is unavailable. The expanded desktop sidebar shows a red dot.
+Open the menu to see the count beside **IM**.
 
 In Workflows, IM and Settings lists, use the **×** in the search field or
 press Escape there to clear a query. **Clear filters** also resets the
@@ -343,6 +365,25 @@ Stopping ends background commands and preserves the working tree.
 Docker also offers **Rebuild container**. Once an E2B-compatible sandbox
 exists, **Public URL…** shows how to reach a port.
 
+### Use the terminal panel
+
+Choose **New terminal** (+) to open a shell in a workspace. When several
+shells share a workspace, the tabs show numbers such as **#2**. Hover or
+focus a tab to see its sandbox. Use the arrow keys, Home or End on a tab to
+switch shells. On a phone, tap the workspace name to pick from the list.
+Select terminal output and choose **Quote in chat** to insert a code block
+into your draft.
+
+The down arrow collapses the panel to its tabs. The up arrow restores
+its height. You can also drag the top edge or use the up and down arrow
+keys on the resize handle. **More terminal actions** → **Hide terminal
+panel** hides the entire panel. Both collapsing and hiding keep shells
+running. Reopen the panel from the workspace menu.
+
+**Restart terminal** replaces the selected shell. **Close terminal** or
+the × on a tab ends that shell. Both ask for confirmation while the shell
+is live. Closing the browser tab ends all its shells.
+
 ## The rest of the hub
 
 On desktop, select **Expand settings** beside **Close** to fill the window.
@@ -392,9 +433,9 @@ and time.
 
 ## Automate it
 
-Open **Workflows** from the [account menu or icon rail](#find-a-conversation)
-on desktop, or from the session drawer on a phone. In **Workflow**, choose **New workflow**
-to put together a sequence of steps. Start it with **Run** or type
+Open **Workflows** from the [account menu or icon rail](#find-a-conversation).
+In **Workflow**, choose **New workflow** to put together a sequence of steps.
+Start it with **Run** or type
 `/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
 schedule or from a signed webhook. In **Runs**, click the workflow name to
 follow its steps in the session.

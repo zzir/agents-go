@@ -29,7 +29,7 @@
 @container (width < 560px) {
   .wf-step { padding: var(--base-size-12); }
   @media (min-width: 768px) {
-    .wf-step-actions button { min-width: 44px; min-height: 44px; }
+    .wf-step-actions button { min-width: var(--touch-target); min-height: var(--touch-target); }
   }
 }
 
@@ -41,15 +41,6 @@
 }
 
 /* A workflow row's detail: the description over the drawn sequence. */
-.wf-definition .resource-row-head {
-  flex-wrap: nowrap;
-}
-.wf-definition .resource-row-title {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .wf-definition.expanded .resource-row-title {
   white-space: normal;
   overflow-wrap: anywhere;

@@ -119,7 +119,7 @@
 }
 .hub-view:has(.hub-editor .hub-save-bar) { padding-bottom: 0; scroll-padding-bottom: 80px; }
 @media (max-width: 767px) {
-  .hub-editor .disclosure-header { min-height: 44px; }
+  .hub-editor .disclosure-header { min-height: var(--touch-target); }
 }
 
 /* The sidebar is resizable. Fit the row to its actual content width,
@@ -132,10 +132,6 @@
 .hub-row > .disclosure-header {
   gap: var(--base-size-8);
   padding: var(--base-size-12) var(--base-size-16);
-}
-
-.hub-row > .disclosure-header .resource-row-title {
-  font-weight: var(--base-text-weight-semibold);
 }
 
 .hub-row > .disclosure-header > .disclosure-chevron {
@@ -158,7 +154,7 @@
   .hub-row .resource-row-sub { grid-column: 1 / -1; margin-top: 0; }
   .hub-row .resource-row-actions { grid-column: 2; grid-row: 1; gap: 0; }
   @media (min-width: 768px) {
-    .hub-row .resource-row-actions button { min-width: 44px; min-height: 44px; }
+    .hub-row .resource-row-actions button { min-width: var(--touch-target); min-height: var(--touch-target); }
   }
 }
 
@@ -188,24 +184,6 @@
 
 .hub-paged > .list-pagination {
   margin-top: var(--base-size-12);
-}
-
-/* Runs table: one line per run. Cells are grid items, so they need min-width
-   0 to let their content clip; a clipped span ends in an ellipsis and holds
-   the full text as its title. */
-.hub-runs td,
-.hub-runs th {
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.hub-clip {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .hub-run-name {

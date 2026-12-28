@@ -165,7 +165,7 @@
     border: none;
   }
   .trace-replay-instructions > .disclosure-header {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
   .trace-replay-instructions > .disclosure-body {
     padding-top: 0;

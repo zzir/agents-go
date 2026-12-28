@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button, Checkbox, CounterLabel, Dialog, type DialogButtonProps, Flash, FormControl, Heading, Label, Select, Stack, Textarea, TextInput, Truncate } from '@primer/react';
+import { Button, Checkbox, CounterLabel, Dialog, type DialogButtonProps, Flash, FormControl, Heading, Label, Select, Stack, Textarea, TextInput } from '@primer/react';
 import { CheckIcon, CopyIcon, FileCodeIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { SecretInput } from '@/components/SecretInput';
@@ -14,7 +14,8 @@ import { NewWorkspaceDialog } from '@/features/chat/WorkspaceControls';
 import { slackMcpEndpoint } from '@/features/mcp/slackMcp';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
-import { composerWorkspaceRows, workspaceLabel, type SandboxLite, type Workspace } from '@/lib/binding';
+import { composerWorkspaceRows, workspaceLabel } from '@/lib/binding';
+import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import { fc, seg } from '@/lib/form';
 import { invalidate, useApi, useCopy } from '@/lib/hooks';
 import { useHighlightedJSON } from '@/lib/markdown';
@@ -90,7 +91,7 @@ function ServerTools({ id }: { id: string }) {
       {available.length ? (
         <Disclosure variant="plain" label={<>Available in IM <CounterLabel>{available.length}</CounterLabel></>}>
           {available.map(tool => <p className="im-caption" key={tool.name}><code>{tool.name}</code>
-            {tool.description && <Truncate as="span" className="im-description" title={tool.description} maxWidth="100%">{tool.description}</Truncate>}
+            {tool.description && <span className="list-clip" title={tool.description}>{tool.description}</span>}
           </p>)}
         </Disclosure>
       ) : <span className="im-caption">No tools available in IM.</span>}
@@ -170,8 +171,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
     agent_config_id: fields.agent_config_id, response_mode: fields.response_mode,
   };
   const { me } = useMe();
-  const { data: machines, error: machineError, reload: retryMachines } = useApi(() => api.sandboxes.list() as Promise<SandboxLite[]>, [], 'sandboxes');
-  const { data: workspaces, mutateData, error: workspaceError, reload: retryWorkspaces } = useApi(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
+  const { data: machines, error: machineError, reload: retryMachines } = useSandboxes();
+  const { data: workspaces, mutateData, error: workspaceError, reload: retryWorkspaces } = useWorkspaces();
   const { data: mcp, error: mcpError, reload: retryMCP } = useApi(api.mcpServers.list, [], 'mcp-servers');
   const { data: workflows, error: workflowError, reload: retryWorkflows } = useApi(api.workflows.list, [], 'workflows');
   const providers = useApi(api.providers.list, [], 'providers');
@@ -223,7 +224,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const descriptionTooLong = [...description].length > 300;
   const nameTaken = (!creating || settingsChanged) && accounts.some(a =>
     a.owned && a.id !== initial.id && a.name?.toLowerCase() === name.toLowerCase());
-  const invalidDetails = !name || nameTaken || nameTooLong || descriptionTooLong;
+  const nameIssue = !name ? 'Enter a name' : nameTaken ? 'Choose a unique name' : nameTooLong ? 'Shorten the name' : undefined;
+  const invalidDetails = !!nameIssue || descriptionTooLong;
   const save = async () => {
     if (saving || stale || invalidDetails) return;
     setSaving(true);
@@ -301,7 +303,9 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   );
   const manifestInput = { name, description, file_replies: form.file_replies, image_reading: form.image_reading };
   const manifest = !hidden && <Manifest key={JSON.stringify(manifestInput)} draft={manifestInput} disabled={invalidDetails || !description.trim()} />;
-  const missingTokens = form.enabled && (!form.bot_token.trim() || !form.app_token.trim());
+  const tokenIssue = !form.enabled ? undefined : !form.bot_token.trim() ? 'Enter a bot token'
+    : !form.app_token.trim() ? 'Enter an app-level token' : undefined;
+  const missingTokens = !!tokenIssue;
   const canUpload = credentialsChanged ? undefined : initial.can_upload;
   const canReadFiles = credentialsChanged ? undefined : initial.can_read_files;
   const needsVerification = form.image_reading && (!visionReady || (!verified && !verify));
@@ -425,7 +429,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
                 </InlineMeta>
               </FormControl.Label>
               {w.description && <FormControl.Caption>
-                <Truncate as="span" className="im-description" title={w.description} maxWidth="100%">{w.description}</Truncate>
+                <span className="list-clip" title={w.description}>{w.description}</span>
               </FormControl.Caption>}
             </FormControl>
           ))}
@@ -568,12 +572,10 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
       trailing={creating ? <Label>Private</Label> : <IMStatusLabel status={initial.status} />} dirty={dirty} error={error} saving={saving}
       saveLabel={initial.id ? 'Save changes' : creating ? 'Create agent' : 'Create connection'}
       onSave={() => void save()} onCancel={onClose} cancelDisabled={stopping}
-      saveIssue={!name ? 'Enter a name' : nameTaken ? 'Choose a unique name' : nameTooLong ? 'Shorten the name'
-        : creating && behavior.saveIssue ? behavior.saveIssue : missingTokens && !installed
-          ? (!form.bot_token.trim() ? 'Enter a bot token' : 'Enter an app-level token') : undefined}
+      saveIssue={nameIssue ?? (creating ? behavior.saveIssue : undefined) ?? (installed ? undefined : tokenIssue)}
       saveNotice={missingTokens ? 'Both Slack tokens required' : needsVerification ? 'Verify image support'
         : hasUnavailable ? 'Remove unavailable servers' : undefined}
-      saveDisabled={stopping || stale || (!!initial.id && !dirty) || invalidDetails || (creating && !behavior.valid)
+      saveDisabled={stopping || stale || (!!initial.id && !dirty) || descriptionTooLong
         || ((!initial.id || !!initial.agent_config_id) && !memory) || hasUnavailable || (initial.response_mode === 'active' && !description.trim())
         || needsVerification || missingTokens || (form.enabled && !agent)}>
       <Stack as="section" className="hub-editor-section" gap="normal">
@@ -596,7 +598,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
               <span className="im-caption">{responseModeHint(initial.response_mode)}</span>
             </InlineMeta>
             {description && <Disclosure variant="plain" className="im-behavior-description"
-              label={<>Description <Truncate as="span" className="im-caption im-description" title={description} maxWidth="100%">{description}</Truncate></>}>
+              label={<>Description <span className="im-caption im-description list-clip" title={description}>{description}</span></>}>
               <p>{description}</p>
             </Disclosure>}
             {selected && <p className="im-caption">{selected.scope === 'global' ? 'Global' : 'Private'} behavior · {initial.definition_name}</p>}

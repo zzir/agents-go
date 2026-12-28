@@ -269,14 +269,15 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
   const identity = (row: ScheduleRow) => {
     const { id, schedule: t, account } = row;
     const { error, pending, busy } = operations[id] || {};
-    const State = state(t) === 'history' ? HistoryIcon : t.enabled ? ClockIcon : CircleSlashIcon;
+    const status = state(t);
+    const State = status === 'history' ? HistoryIcon : status === 'enabled' ? ClockIcon : CircleSlashIcon;
     const skipped = t.run_at && t.last_run_status === 'skipped';
     return (
       <div className="im-identity im-schedule">
-        <State className={state(t) === 'enabled' ? 'im-enabled' : ''} aria-label={state(t)} />
+        <State className={status === 'enabled' ? 'im-enabled' : ''} aria-label={status} />
         <div className="im-main">
           <div className="im-title">
-            <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} onMouseEnter={previewOverflow}>{t.name}</Link>
+            <Link as="button" type="button" className="im-title-link list-clip" onClick={() => showHistory(id)} onMouseEnter={previewOverflow}>{t.name}</Link>
             {t.run_at && <IMStatusLabel status="once" />}
             {account.status !== 'connected' && <IMStatusLabel status={account.status}>Connection {account.status}</IMStatusLabel>}
           </div>

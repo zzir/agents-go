@@ -1,3 +1,4 @@
+import { remember } from './recent';
 import type { AttachmentMeta } from './attachments';
 
 export type Drafts = ReturnType<typeof draftsFor>;
@@ -46,9 +47,15 @@ export function draftsFor(userId: string) {
     loadSessionAgent: (sessionId: string) => loadKey('agent', sessionId),
     saveSessionAgent: (sessionId: string, agentId: string) => saveKey('agent', sessionId, agentId),
     loadLastAgent: () => loadKey('lastAgent', ''),
-    saveLastAgent: (agentId: string) => { if (agentId) saveKey('lastAgent', '', agentId); },
+    saveLastAgent: (agentId: string) => {
+      if (agentId) saveKey('lastAgent', '', agentId);
+      remember(userId, 'agent', agentId);
+    },
     loadSessionWorkspace: (sessionId: string) => loadKey('workspace', sessionId),
-    saveSessionWorkspace: (sessionId: string, workspaceId: string) => saveKey('workspace', sessionId, workspaceId),
+    saveSessionWorkspace: (sessionId: string, workspaceId: string) => {
+      saveKey('workspace', sessionId, workspaceId);
+      remember(userId, 'workspace', workspaceId);
+    },
 
     // The first send takes the New composer's picks to the session it creates (invariant 77).
     adoptNewSessionPrefs(sessionId: string, agent: string, workspace = '') {

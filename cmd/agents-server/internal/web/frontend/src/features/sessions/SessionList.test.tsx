@@ -111,18 +111,15 @@ async function mount(props: Partial<Parameters<typeof SessionList>[0]> = {}) {
 }
 
 describe('SessionList', () => {
-  it('adds Workflows between Search and New only for the mobile drawer', async () => {
+  it('keeps the session actions together in the sidebar and phone drawer', async () => {
     rows.value = [];
-    const onOpenHub = vi.fn();
     const { host, render, unmount } = await mount();
     const labels = () => Array.from(host.querySelectorAll('.sidebar-actions button[aria-label]'), el => el.getAttribute('aria-label'));
     await render({ collapseButton: <button aria-label="Collapse sidebar" /> });
     expect(labels()).toEqual(['Collapse sidebar', 'All sessions', 'Search', 'New']);
-    await render({ onOpenHub, collapseButton: <button aria-label="Close sidebar" /> });
-    expect(labels()).toEqual(['Close sidebar', 'All sessions', 'Search', 'Workflows', 'New']);
+    await render({ collapseButton: <button aria-label="Close sidebar" /> });
+    expect(labels()).toEqual(['Close sidebar', 'All sessions', 'Search', 'New']);
     expect(host.querySelector('.sidebar-actions.mobile-actions .sidebar-origin-suffix')?.textContent).toBe(' sessions');
-    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Workflows"]')!.click());
-    expect(onOpenHub).toHaveBeenCalledOnce();
     await render();
     expect(labels()).toEqual(['All sessions', 'Search', 'New']);
     unmount();

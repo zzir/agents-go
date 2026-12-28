@@ -16,17 +16,8 @@ vi.mock('@primer/react', () => ({
   Stack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Flash: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Checkbox: (p: ComponentProps<'input'>) => <input type="checkbox" {...p} />,
-  FormControl: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Label: 'label', Caption: 'span' }),
+  FormControl: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, { Label: 'label', Caption: 'span', Validation: 'span' }),
   useConfirm: () => async () => false,
-}));
-// The field wrappers (lib/form) render as plain boxes.
-vi.mock('@/lib/form', () => ({
-  fc: (_label: string, control: ReactNode, caption?: ReactNode, opts?: { error?: string }) => <div>{control}{opts?.error || caption}</div>,
-  seg: () => null,
-}));
-vi.mock('@/components/FormActions', () => ({
-  FormActions: ({ onSave, onCancel, saveDisabled }: { onSave: () => void; onCancel?: () => void; saveDisabled?: boolean }) =>
-    <div><button type="button" onClick={onSave} disabled={saveDisabled}>Save</button>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}</div>,
 }));
 vi.mock('@/components/SecretInput', () => ({ SecretInput: ({ monospace: _monospace, block: _block, ...p }: Record<string, unknown>) => <input {...(p as object)} /> }));
 vi.mock('@/components/TokenListInput', () => ({ TokenListInput: () => null }));
@@ -46,6 +37,22 @@ const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
+
+function change(field: HTMLInputElement, value: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+function field(host: HTMLElement, label: string) {
+  return [...host.querySelectorAll('label')].find(el => el.textContent === label)!.parentElement!.querySelector('input')!;
+}
+
+function saveButton(host: HTMLElement) {
+  return [...host.querySelectorAll<HTMLButtonElement>('.form-actions button')]
+    .find(b => b.textContent === 'Save changes' || b.textContent === 'Create MCP server')!;
+}
 
 describe('read-only permissions of an MCP server', () => {
   it('shows only live connection details and keeps the configured protocol independent', async () => {
@@ -68,7 +75,7 @@ describe('read-only permissions of an MCP server', () => {
       expect(host.querySelector('dl')?.textContent).toContain('Catalog 3.0');
       expect(host.querySelector('dl')?.textContent).toContain('2025-11-25');
       expect(host.querySelector('dl')?.textContent).toContain('Resource subscriptions');
-      act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click());
+      act(() => saveButton(host).click());
       expect(onSave.mock.lastCall![0]).toEqual({ name: 'files', enabled: true, config: initial.config });
       await act(async () => root.render(<McpForm initial={{ ...initial, status: 'disconnected' }} onSave={onSave} />));
       expect(host.querySelector('dl')).toBeNull();
@@ -86,24 +93,20 @@ describe('read-only permissions of an MCP server', () => {
     try {
       await act(async () => root.render(<McpForm initial={initial} onSave={onSave} />));
       const retries = host.querySelector<HTMLInputElement>('input[type=number]')!;
-      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
-      const change = (value: string) => act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(retries, value);
-        retries.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      const save = saveButton(host);
       expect(host.querySelector('summary')!.textContent).toContain('Registered client');
       expect(host.querySelectorAll('input[type=number]')).toHaveLength(1);
       const details = retries.closest('details')!;
       details.open = true;
       expect(host.querySelector('summary')!.textContent).toContain('read');
-      change('1e2');
+      change(retries, '1e2');
       expect(save.disabled).toBe(true);
-      change('-2');
+      change(retries, '-2');
       details.open = false;
       expect(save.disabled).toBe(true);
       expect(details.querySelector('summary')!.textContent).toContain('Check retry settings');
       details.open = true;
-      change('2');
+      change(retries, '2');
       expect(host.querySelectorAll('input[type=number]')).toHaveLength(2);
       details.open = false;
       expect(details.querySelector('summary')!.textContent).toContain('2 retries');
@@ -119,15 +122,11 @@ describe('read-only permissions of an MCP server', () => {
     const root = createRoot(host);
     const onSave = vi.fn();
     const config = { endpoint: 'https://example.org/mcp', auth_mode: 'oauth', oauth_client_id: 'demo', oauth_client_secret: '********' };
-    const change = (field: HTMLInputElement, value: string) => act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
     try {
       await act(async () => root.render(<McpForm initial={{ id: 's', name: 'Docs', enabled: true, status: 'disconnected', config }} onSave={onSave} />));
       const id = host.querySelector<HTMLInputElement>('input[placeholder="Automatic registration"]')!;
       const secret = () => host.querySelector<HTMLInputElement>('input[aria-label="Client secret"]');
-      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      const save = saveButton(host);
       change(id, '');
       expect(secret()?.value).toBe('********');
       expect(host.querySelector('summary')!.textContent).toContain('Check client ID');
@@ -198,21 +197,21 @@ describe('read-only permissions of an MCP server', () => {
     await act(async () => { checkbox('Enabled').click(); });
     await act(async () => { checkbox('Use structured content').click(); });
     expect(onSave).not.toHaveBeenCalled();
-    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    await act(async () => { saveButton(host).click(); });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0]).toMatchObject({
       enabled: false, config: { read_only_tools: ['write'], use_structured_content: true },
     });
     // The hints, adopted on purpose.
     await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Trust suggested reads')!.click(); });
-    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    await act(async () => { saveButton(host).click(); });
     expect(onSave.mock.calls[1][0].config.read_only_tools).toEqual(['search']);
     expect(onSave.mock.calls[1][0].config).not.toHaveProperty('enabled_tools');
     const toggle = (name: string) => host.querySelector<HTMLInputElement>('input[aria-label="Enable ' + name + '"]')!;
     await act(async () => { toggle('search').click(); });
     expect(trust('search').disabled).toBe(true);
     expect(trust('search').checked).toBe(false);
-    const save = () => act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    const save = () => act(async () => { saveButton(host).click(); });
     await save();
     expect(onSave.mock.lastCall![0].config.enabled_tools).toEqual(['write']);
     await act(async () => { toggle('write').click(); });
@@ -232,28 +231,25 @@ describe('read-only permissions of an MCP server', () => {
     const onSave = vi.fn();
     try {
       await act(async () => root.render(<McpForm onSave={onSave} />));
-      const endpoint = host.querySelector<HTMLInputElement>('input[placeholder="http://localhost:3000/mcp"]')!;
+      const endpoint = field(host, 'Endpoint');
       const auth = host.querySelector('select')!;
-      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
-      const change = (url: string) => act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(endpoint, url);
-        endpoint.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      change('https://mcp.slack.com/other');
+      const save = saveButton(host);
+      change(field(host, 'Name'), 'Slack');
+      change(endpoint, 'https://mcp.slack.com/other');
       expect(save.disabled).toBe(true);
-      change('https://mcp.slack.com/mcp');
+      change(endpoint, 'https://mcp.slack.com/mcp');
       expect(auth.value).toBe('oauth');
       expect([...auth.options].map(o => o.value)).toEqual(['header', 'oauth']);
       expect(host.textContent).toContain('Enter the client ID and secret');
       act(() => save.click());
       expect(onSave.mock.lastCall![0].config).toMatchObject({ auth_mode: 'oauth', enabled_tools: [] });
-      change('https://example.com/mcp');
+      change(endpoint, 'https://example.com/mcp');
       expect(auth.value).toBe('');
       act(() => {
         auth.value = 'header';
         auth.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      change('https://mcp.slack.com/mcp');
+      change(endpoint, 'https://mcp.slack.com/mcp');
       expect(auth.value).toBe('header');
       act(() => save.click());
       expect(onSave).toHaveBeenCalledTimes(1);
@@ -278,14 +274,11 @@ describe('read-only permissions of an MCP server', () => {
       config: { endpoint: 'https://example.com/mcp' } };
     try {
       await act(async () => root.render(<McpForm initial={server} onSave={onSave} />));
-      const save = [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!;
+      const save = saveButton(host);
       expect(save.disabled).toBe(false);
-      const endpoint = host.querySelector<HTMLInputElement>('input[placeholder="http://localhost:3000/mcp"]')!;
+      const endpoint = field(host, 'Endpoint');
       for (const url of ['https://mcp.slack.com/mcp', 'https://MCP.Slack.com.:443/other']) {
-        act(() => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(endpoint, url);
-          endpoint.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        change(endpoint, url);
         expect(save.disabled).toBe(true);
         expect(host.textContent).toContain('Slack MCP requires a private server');
       }
@@ -313,7 +306,7 @@ describe('read-only permissions of an MCP server', () => {
       expect(permissions()).toContain('Slack returned no tools');
       expect(permissions()).toContain('Clear auth');
       expect(permissions()).toContain('Authorize');
-      await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+      await act(async () => { saveButton(host).click(); });
       expect(onSave.mock.lastCall![0].config).not.toHaveProperty('oauth_scopes');
 
       toolsOf.value = [{ name: 's__search', original_name: 'search', enabled: false }];
@@ -335,9 +328,14 @@ describe('read-only permissions of an MCP server', () => {
     const host = document.createElement('div');
     const root = createRoot(host);
     const onSave = vi.fn();
-    const save = () => act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent === 'Save')!.click(); });
+    const save = () => act(async () => { saveButton(host).click(); });
     try {
       await act(async () => root.render(<McpForm onSave={onSave} />));
+      expect(saveButton(host).disabled).toBe(true);
+      change(field(host, 'Name'), 'Docs');
+      expect(saveButton(host).disabled).toBe(true);
+      change(field(host, 'Endpoint'), 'https://example.com/mcp');
+      expect(saveButton(host).disabled).toBe(false);
       await save();
       expect(onSave.mock.lastCall![0].config.enabled_tools).toEqual([]);
       toolsOf.value = [

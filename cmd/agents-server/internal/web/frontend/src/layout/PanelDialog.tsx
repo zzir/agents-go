@@ -7,6 +7,7 @@ import { ScopeFilterContext } from '@/components/ScopeFilter';
 import { useExpandableDialog } from '@/components/useExpandableDialog';
 import { AgentSetup } from '@/features/settings/AgentSetup';
 import { ReadOnlyContext } from '@/lib/access';
+import { InitialSearch } from '@/lib/panelSearch';
 import { useAuthMode } from '@/lib/authMode';
 import { useNarrow } from '@/lib/hooks';
 import { useIsAdmin } from '@/lib/me';
@@ -26,10 +27,10 @@ export interface DialogTab {
 }
 
 // Each scoped tab has its own owner filter for team admins, initially Mine (invariant 61).
-function ScopedTab({ children }: { children: ReactNode }) {
+function ScopedTab({ children, targeted }: { children: ReactNode; targeted: boolean }) {
   const isAdmin = useIsAdmin();
   const team = useAuthMode() !== 'token';
-  const [mine, setMine] = useState(true);
+  const [mine, setMine] = useState(!targeted);
   const filter = useMemo(() => (isAdmin && team ? { mine, setMine } : null), [isAdmin, team, mine]);
   return <ScopeFilterContext value={filter}>{children}</ScopeFilterContext>;
 }
@@ -39,12 +40,13 @@ function TabLoadError() {
 }
 
 // One settings hub (invariant 61), with a directory on narrow screens.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focusPanelOnOpen, onTabChange, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, search, focusPanelOnOpen, onTabChange, onClose }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
   readOnly: boolean;
   activeTab?: string;
+  search?: { tab: string; name: string };
   focusPanelOnOpen?: boolean;
   // Returning to the phone directory clears the section in the URL.
   onTabChange: (tab: string | undefined) => void;
@@ -171,12 +173,17 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, focus
             <AgentSetup>
               {all.map(t => {
                 const Comp = loaded[t.key];
+                const query = search?.tab === t.key ? search.name : '';
                 if (!Comp) return null; // never visited → never mounted
                 const shared = readOnly && t.key !== 'account' && !t.scoped;
                 return (
                   <div key={t.key} className="settings-panel" hidden={t.key !== tab}>
                     <ReadOnlyContext value={shared}>
-                      <ErrorBoundary resetKey={t.key}>{t.scoped ? <ScopedTab><Comp /></ScopedTab> : <Comp />}</ErrorBoundary>
+                      <ErrorBoundary resetKey={t.key}>
+                        <InitialSearch value={query}>
+                          {t.scoped ? <ScopedTab targeted={!!query}><Comp /></ScopedTab> : <Comp />}
+                        </InitialSearch>
+                      </ErrorBoundary>
                     </ReadOnlyContext>
                   </div>
                 );

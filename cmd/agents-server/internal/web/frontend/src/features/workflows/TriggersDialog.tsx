@@ -203,7 +203,7 @@ export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone,
           <span className="resource-row-title wf-trigger-title">
             {!targetName ? <KindIcon size={14} /> : t.target === 'agent'
               ? <AgentAvatar name={targetName} avatar={targetAvatar} size={20} /> : <WorkflowIcon size={14} />}
-            <bdi className="hub-clip" onMouseEnter={previewOverflow}>{targetName || kind}</bdi>
+            <bdi className="list-clip" onMouseEnter={previewOverflow}>{targetName || kind}</bdi>
           </span>
           {targetName && <Label className="wf-trigger-kind" variant={BADGE.type}>{kind}</Label>}
           {!t.enabled && <Label variant="secondary">Disabled</Label>}

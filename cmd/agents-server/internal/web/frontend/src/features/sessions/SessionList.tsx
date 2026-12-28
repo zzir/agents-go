@@ -2,7 +2,7 @@ import { deletePrompt } from '@/lib/deletePrompt';
 import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
 import { ActionList, Button, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
-import { AlertIcon, ClockIcon, CommentDiscussionIcon, XCircleFillIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { AlertIcon, ClockIcon, CommentDiscussionIcon, XCircleFillIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XIcon } from '@primer/octicons-react';
 import { IM_DELETE, IM_FORK, imSessionSource, slackPlace, type IMSessionSource } from '@/lib/im';
 import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
@@ -63,8 +63,6 @@ interface SessionListProps extends SessionRowsProps {
   ref?: Ref<SessionListActions>;
   collapseButton?: React.ReactNode;
   onNew: () => void;
-  // Only the mobile drawer keeps Workflows next to New.
-  onOpenHub?: () => void;
 }
 
 // LinkItem's polymorphic trigger puts both the button and its popover inside
@@ -218,7 +216,7 @@ function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { 
 
 const originLabels = { all: 'All', chat: 'Chat', im: 'IM' };
 
-export function SessionList({ ref, onNew, onOpenHub, collapseButton, ...rows }: SessionListProps): ReactElement {
+export function SessionList({ ref, onNew, collapseButton, ...rows }: SessionListProps): ReactElement {
   const [origin, setOrigin] = useState(() => readSessionOrigin(rows.userId));
   const chooseOrigin = (value: SessionOrigin) => {
     setOrigin(value);
@@ -270,7 +268,6 @@ export function SessionList({ ref, onNew, onOpenHub, collapseButton, ...rows }: 
         </ActionMenu>
         <IconButton ref={searchButton} icon={SearchIcon} variant="invisible" aria-label="Search"
           aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)} />
-        {onOpenHub && <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" onClick={onOpenHub} />}
         <IconButton icon={PlusIcon} variant="invisible" aria-label="New" onClick={onNew} />
       </div>
       {searchOpen && (

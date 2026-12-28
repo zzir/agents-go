@@ -1,7 +1,8 @@
 import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
 import { IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
-import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { CommandPaletteIcon, PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
+import { shortcutModifier } from '@/lib/keyboard';
 import { IMEntry, IMStatus } from '@/features/im/IMEntry';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -12,6 +13,7 @@ const PANE_DEFAULT = 300;
 // As wide as the top bars are tall (--topbar-height): the rail's first button
 // sits on their line.
 const RAIL_WIDTH = 48;
+const paletteShortcut = shortcutModifier === '⌘' ? '⌘K' : 'Ctrl K';
 
 interface AppShellProps {
   mobileTitle: string;
@@ -21,6 +23,7 @@ interface AppShellProps {
   waitingCount: number;
   onSidebarSearch: () => void;
   onNewSession: () => void;
+  onCommands: () => void;
   onOpenHub: () => void;
   activeHub: 'workflows' | 'im' | null;
   onOpenIM: () => void;
@@ -30,11 +33,13 @@ interface AppShellProps {
 }
 
 export function AppShell({
-  mobileTitle, mobileInspector, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onOpenHub,
+  mobileTitle, mobileInspector, onSettingsOpen, sidebarPane, waitingCount, onSidebarSearch, onNewSession, onCommands, onOpenHub,
   activeHub, onOpenIM, sidebarOpen, onSidebarToggle, children,
 }: AppShellProps) {
   const narrow = useNarrow();
   const sidebarId = useId();
+  const commands = <IconButton icon={CommandPaletteIcon} variant="invisible" aria-label="Command palette"
+    aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" description={paletteShortcut} onClick={onCommands} />;
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -70,7 +75,12 @@ export function AppShell({
         onClick={() => { focusToggle.current = true; collapse(); }} />
     );
   }, [narrow, rail, closeSidebar, toggleRef, sidebarId, collapse]);
-  const imEntry = <IMEntry selected={activeHub === 'im'} onOpen={onOpenIM} />;
+  const accountMenu = (
+    <IMStatus>{notice => (
+      <UserMenu onSettingsOpen={onSettingsOpen} compact={narrow}
+        hubs={{ active: activeHub, onWorkflows: onOpenHub, onIM: onOpenIM, notice }} />
+    )}</IMStatus>
+  );
 
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
@@ -80,9 +90,9 @@ export function AppShell({
             aria-controls={sidebarId} aria-expanded={drawerOpen} aria-haspopup="dialog" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
+            {commands}
             {mobileInspector}
-            {imEntry}
-            <UserMenu onSettingsOpen={onSettingsOpen} compact align="end" />
+            {accountMenu}
           </div>
         </header>
       )}
@@ -102,10 +112,11 @@ export function AppShell({
               </div>
               {!narrow && !rail && (
                 <div className="sidebar-footer">
-                  <IMStatus>{notice => (
-                    <UserMenu onSettingsOpen={onSettingsOpen}
-                      hubs={{ active: activeHub, onWorkflows: onOpenHub, onIM: onOpenIM, notice }} />
-                  )}</IMStatus>
+                  {accountMenu}
+                  <button className="command-trigger" type="button" onClick={onCommands} aria-label="Command palette"
+                    aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="Command palette">
+                    <CommandPaletteIcon /><kbd>{paletteShortcut}</kbd>
+                  </button>
                 </div>
               )}
             </div>
@@ -123,10 +134,11 @@ export function AppShell({
                   requestAnimationFrame(onSidebarSearch);
                 }} />
                 <IconButton icon={PlusIcon} variant="invisible" aria-label="New" tooltipDirection="e" onClick={onNewSession} />
+                {commands}
                 <div className="sidebar-rail-foot">
                   <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" aria-current={activeHub === 'workflows' ? 'page' : undefined}
                     tooltipDirection="e" onClick={onOpenHub} />
-                  {imEntry}
+                  <IMEntry selected={activeHub === 'im'} onOpen={onOpenIM} />
                   <div className="sidebar-rail-account">
                     <UserMenu onSettingsOpen={onSettingsOpen} compact />
                   </div>

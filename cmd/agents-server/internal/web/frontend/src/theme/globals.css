@@ -74,7 +74,10 @@ a:hover {
 /* One shared height for every top bar: mobile header, sidebar actions row,
    chat top bar, and side-panel header — they must sit on the same 48px line. */
 :root {
-    --topbar-height: 48px;
+    --topbar-height: var(--base-size-48, 48px);
+    --touch-target: var(--base-size-44, 44px);
+    --touch-control: var(--base-size-32, 32px);
+    --touch-inset: var(--base-size-6, 6px);
     /* Align the account row with the collapsed terminal, including the top border. */
     --bottom-bar-height: calc(var(--control-small-size, 28px) + var(--base-size-8) + var(--borderWidth-thin));
     /* The IM source and Inspector back rows include the same bottom rule. */
@@ -377,7 +380,7 @@ a:hover {
     font-weight: var(--base-text-weight-medium);
 }
 .sidebar-footer .user-menu-trigger {
-    width: 100%;
+    flex: 1;
 }
 .user-menu-avatar {
     position: relative;
@@ -664,7 +667,7 @@ a:hover {
 }
 
 @media (max-width: 767px) {
-    :root { --detail-bar-height: calc(44px + var(--borderWidth-thin)); }
+    :root { --detail-bar-height: calc(var(--touch-target) + var(--borderWidth-thin)); }
     .side-panel {
         position: fixed;
         inset: var(--topbar-height) 0 0;
@@ -672,7 +675,7 @@ a:hover {
         z-index: var(--zIndex-panel);
     }
     .side-panel-header { padding-inline: var(--base-size-12) var(--base-size-4); }
-    .lens-head-id { min-height: 44px; }
+    .lens-head-id { min-height: var(--touch-target); }
 }
 
 @media (max-width: 767px) {
@@ -911,12 +914,7 @@ a:hover {
     outline: none;
 }
 
-.settings-body[data-component="Dialog.Body"] {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
+.settings-body[data-component="Dialog.Body"],
 [class*="DialogOverflowWrapper"]:has(.settings-layout) {
     display: flex;
     flex-direction: column;
@@ -949,8 +947,8 @@ a:hover {
     .settings-editor .form-actions button,
     .settings-editor .settings-groups button[data-size][data-variant="default"],
     .system-agent-fields button[data-size] {
-        min-width: 44px;
-        min-height: 44px;
+        min-width: var(--touch-target);
+        min-height: var(--touch-target);
     }
 
     .settings-panel [data-component="ButtonGroup"] > div {
@@ -963,7 +961,7 @@ a:hover {
 
     .settings-editor [data-component="TextInput"]:has(input, select),
     .system-agent-fields [data-component="TextInput"]:has(select) {
-        min-height: 44px;
+        min-height: var(--touch-target);
     }
 
     /* A responsive SegmentedControl becomes a menu button on phones. */
@@ -1035,32 +1033,14 @@ a:hover {
 .resource-row-head {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    min-width: 0;
     gap: var(--base-size-8);
 }
 
 .resource-row-title {
-    font-weight: var(--base-text-weight-medium);
+    font-weight: var(--base-text-weight-semibold);
     font-size: var(--base-text-size-sm);
     color: var(--fgColor-default);
-}
-
-.resource-row-meta {
-    display: flex;
-    align-items: center;
-    gap: var(--base-size-4);
-    margin-top: var(--base-size-2);
-    font-size: var(--base-text-size-xs);
-    color: var(--fgColor-muted);
-}
-
-/* A long model@base_url line truncates with an ellipsis instead of wrapping —
-   the row height stays stable however narrow the panel gets. */
-.resource-row-meta > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .resource-row-sub {
@@ -1212,7 +1192,7 @@ a:hover {
 }
 
 @media (max-width: 767px) {
-    .form-review { min-height: 44px; }
+    .form-review { min-height: var(--touch-target); }
     .hub-editor :is(input, textarea, select) { font-size: 16px; }
     .form-feedback:not(:empty) { order: -1; flex: 1 1 0; }
     .form-actions:has(.form-actions-delete) .form-feedback:not(:empty) { flex-basis: 100%; }
@@ -1312,10 +1292,6 @@ textarea.textarea-grow.textarea-rows-4 {
 .skills-group-head {
     gap: var(--base-size-8);
     background: var(--bgColor-muted);
-}
-.skills-group-head .resource-row-head {
-    min-width: 0;
-    flex-wrap: nowrap;
 }
 .skills-group-head .resource-row-head > :not(h3) {
     flex-shrink: 0;
@@ -1528,7 +1504,7 @@ nav.list-pagination {
 .list-table table {
   min-width: var(--list-table-min, 560px);
 }
-.list-clip {
+.list-clip, .list-value {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1537,7 +1513,6 @@ nav.list-pagination {
   max-width: 100%;
 }
 .list-value {
-  display: block;
   width: 100%;
   padding: 0;
   border: none;
@@ -1545,9 +1520,6 @@ nav.list-pagination {
   color: inherit;
   font: inherit;
   text-align: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
 }
 .list-value:is(:hover, :focus-visible) {

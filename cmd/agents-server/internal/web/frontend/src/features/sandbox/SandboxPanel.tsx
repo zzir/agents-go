@@ -16,6 +16,7 @@ import { api } from '@/lib/api';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { searchRows } from '@/lib/listFilter';
 import { BADGE } from '@/lib/badges';
+import { usePanelSearch } from '@/lib/panelSearch';
 import { useApi, useCrud } from '@/lib/hooks';
 import { fc, focusField } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -517,7 +518,7 @@ export function SandboxPanel() {
   const readOnly = useReadOnly();
   const { items, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<SandboxRow, PackedForm>(api.sandboxes, 'sandboxes');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePanelSearch();
   const rows = searchRows(items, query, sandboxSearchText);
   const [seed, setSeed] = useState<SandboxRow | null>(null);
   const [testing, setTesting] = useState<Set<string>>(new Set());

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TextInputWithTokens } from '@primer/react';
+import { isComposing } from '@/lib/keyboard';
 
 export function slackIDs(text: string) {
   return [...new Set(text.split(/[\s,]+/).filter(Boolean))];
@@ -31,7 +32,7 @@ export function IMIDs({ id, value, onChange, label, placeholder }: {
         else update(ids, text);
       }}
       onKeyDown={e => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (isComposing(e.nativeEvent)) return;
         if (e.key === 'Enter' || e.key === ',' || e.key === ' ') {
           e.preventDefault();
           commit(draft);

@@ -2,7 +2,6 @@ import { TASK_KIND_COMMAND, TASK_KIND_WORKFLOW, type TaskStatus, type WorkflowSt
 import { isLive } from '@/lib/streamReducer';
 import { taskRetryable, type TaskState } from '@/lib/useAgentSocket';
 import { fmtDuration } from './time';
-export { fmtDuration };
 
 // BackgroundItem is one piece of background work as the panel shows it: a
 // spawned task, a workflow execution or a background command, all tasks to

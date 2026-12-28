@@ -238,7 +238,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           <div className="im-main">
             <div className="im-title">
               {restricted ? <strong><OverflowText>{name}</OverflowText></strong> :
-                <Link as="button" type="button" className="im-title-link" disabled={busy} onMouseEnter={previewOverflow} onClick={openRow}>{name}</Link>}
+                <Link as="button" type="button" className="im-title-link list-clip" disabled={busy} onMouseEnter={previewOverflow} onClick={openRow}>{name}</Link>}
               {d ? d.scope === 'private' && own(d) ? <Label>Private</Label> : <ScopeBadge row={d} meId={me?.id} />
                 : a?.owned && <Label>Private</Label>}
               {a ? <IMStatusLabel status={a.status} /> : d?.scope === 'private' && <Label>Draft</Label>}
