@@ -221,7 +221,7 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       placeholder={slack ? 'Slack app client ID' : 'Automatic registration'} monospace />,
       slack ? 'Enter the client ID and secret of your Slack app with MCP enabled.'
         : 'Leave blank for automatic registration. Enter an ID only for a registered client.',
-      { error: needsClientID ? CLIENT_ID_ERROR : undefined })}
+      { required: slack || needsClientID, error: needsClientID ? CLIENT_ID_ERROR : undefined })}
     {(slack || form.oauth_client_id || needsClientID) && fc('Client secret',
       <SecretInput aria-label="Client secret" block value={form.oauth_client_secret} onChange={e => set('oauth_client_secret', e.target.value)} monospace />,
       slack ? 'Register the workbench callback at /api/v1/mcp-servers/oauth/callback.' : 'Only required for confidential clients.')}
@@ -244,10 +244,10 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
   ].join(' · ');
   const fields = (
     <Stack gap="normal" className="settings-editor-fields">
-      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />, null, { required: true })}
+      {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)} />, null, { missing: !form.name.trim() })}
       {fc('Endpoint', <TextInput block value={form.endpoint} onChange={e => set('endpoint', e.target.value)} placeholder="http://localhost:3000/mcp" />,
         sharedSlack ? 'Slack MCP requires a private server. Create a new MCP server for this connection.'
-          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null, { required: true })}
+          : slackEndpoint === 'unsupported' ? 'Use https://mcp.slack.com/mcp for Slack MCP.' : null, { missing: !form.endpoint.trim() || sharedSlack || slackEndpoint === 'unsupported' })}
       {fc('Authentication',
         <Select value={form.auth_mode} onChange={e => set('auth_mode', e.target.value)}>
           {AUTH_MODES.filter(m => !slack || m.value).map(m => <Select.Option key={m.value} value={m.value}>{m.label}</Select.Option>)}
@@ -307,6 +307,9 @@ export function McpForm({ initial, onSave, onCancel, onDelete, saving, onClearAu
       <FormActions saveLabel={initial ? 'Save changes' : 'Create MCP server'}
         saving={saving}
         saveDisabled={clearing || sharedSlack || slackEndpoint === 'unsupported' || needsClientID || invalidRetries || invalidBackoff}
+        saveIssue={!form.name.trim() ? 'Enter a name'
+          : !form.endpoint.trim() || sharedSlack || slackEndpoint === 'unsupported' ? 'Check the endpoint'
+          : needsClientID ? 'Enter a client ID' : invalidRetries || invalidBackoff ? 'Check retry settings' : undefined}
         onSave={() => {
           let packed: Partial<McpServer>;
           try { packed = pack(form); }

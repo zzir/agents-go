@@ -34,8 +34,11 @@ export function useBehavior(agents: Agent[], initial?: IMDefinition, duplicate =
   const nameTooLong = [...values.name].length > 35;
   const descriptionTooLong = [...values.description].length > 300;
   const active = form.response_mode === 'active';
-  const valid = agent && values.name && !nameTooLong && !descriptionTooLong && (!active || values.description);
-  return { form, setForm, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, valid };
+  const saveIssue = !values.name ? 'Enter a name' : nameTooLong ? 'Shorten the name'
+    : !agent ? 'Choose an agent' : descriptionTooLong ? 'Shorten the description'
+    : active && !values.description ? 'Enter a description' : undefined;
+  const valid = !saveIssue;
+  return { form, setForm, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, valid, saveIssue };
 }
 
 export function BehaviorFields({ behavior, nameTaken = false }: { behavior: ReturnType<typeof useBehavior>; nameTaken?: boolean }) {
@@ -45,10 +48,11 @@ export function BehaviorFields({ behavior, nameTaken = false }: { behavior: Retu
       <div className="hub-field-pair">
         {fc('Name', <TextInput block aria-label="Name" value={form.name} aria-invalid={nameTooLong || nameTaken}
           onChange={e => setForm({ ...form, name: e.target.value })} />,
-          nameTaken ? 'You already have a connection with this name.' : nameTooLong ? 'Shorten the name to 35 characters.' : 'Up to 35 characters.')}
+          'Up to 35 characters.', { missing: !behavior.values.name, error: nameTaken ? 'You already have a connection with this name.'
+            : nameTooLong ? 'Shorten the name to 35 characters.' : undefined })}
         {fc('Agent', <AgentPicker block className="im-agent-picker" agents={choices} value={form.agent_config_id}
           onChange={agent_config_id => setForm({ ...form, agent_config_id })} />,
-          global ? 'Requires a global agent with memory tools.' : 'Requires memory tools.')}
+          global ? 'Requires a global agent with memory tools.' : 'Requires memory tools.', { missing: !agent })}
       </div>
       {!choices.length ? <Flash variant="warning">Enable memory tools on an eligible agent in Settings.</Flash>
         : !agent && (editing || form.agent_config_id) && <Flash variant="warning">Agent unavailable. Select a new agent.</Flash>}
@@ -56,7 +60,8 @@ export function BehaviorFields({ behavior, nameTaken = false }: { behavior: Retu
         value => setForm({ ...form, response_mode: value === 'active' ? 'active' : 'passive' }), responseModeHint(form.response_mode))}
       {fc('Description', <Textarea block rows={2} aria-label="Description" placeholder="When should this agent reply?"
         aria-invalid={descriptionTooLong} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />,
-        descriptionTooLong ? 'Shorten the description to 300 characters.' : active ? 'Public · Required · 300 characters max' : 'Public · 300 characters max')}
+        'Public · 300 characters max', { required: active, missing: active && !behavior.values.description,
+          error: descriptionTooLong ? 'Shorten the description to 300 characters.' : undefined })}
     </>
   );
 }
@@ -88,7 +93,7 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
 
   return (
     <HubEditor parent="Agents" className="im-form" title={editing ? 'Edit behavior' : duplicate ? 'Duplicate agent' : 'New agent'}
-      dirty={dirty} saving={saving} saveDisabled={stale || !valid || (!!editing && !dirty)}
+      dirty={dirty} saving={saving} saveIssue={behavior.saveIssue} saveDisabled={stale || !valid || (!!editing && !dirty)}
       saveLabel={editing ? 'Save changes' : 'Create agent'} onSave={() => void save()} onCancel={onCancel}
       error={stale ? 'This agent changed. Copy your edits and reopen it.' : error}>
       <Stack as="section" className="hub-editor-section" gap="normal">

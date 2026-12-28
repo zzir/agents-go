@@ -19,3 +19,14 @@ export function formatTime(iso: string, style: 'short' | 'long' = 'short'): stri
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
   return d.toLocaleString(undefined, opts);
 }
+
+// fmtDuration renders a millisecond span as a compact duration (0.9s, 12.3s,
+// 4m32s, 1h03m); under a minute it keeps a decimal.
+export function fmtDuration(ms: number): string {
+  if (!isFinite(ms) || ms < 0) return '';
+  if (ms < 59_950) return (ms / 1000).toFixed(1) + 's';
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm' + String(s % 60).padStart(2, '0') + 's';
+  return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
+}

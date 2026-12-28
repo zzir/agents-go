@@ -106,7 +106,7 @@ export function SlashCommandPopup({ open, commands, activeIndex, onPick }: {
                 <ActionList.Item key={c.id} id={slashOptionID(i)} active={i === activeIndex} role="option" aria-selected={i === activeIndex}
                   onSelect={() => onPick(c)} onMouseDown={e => e.preventDefault()}>
                   <ActionList.LeadingVisual><c.icon size={16} /></ActionList.LeadingVisual>
-                  <span className="slash-cmd">{c.insert.trim()}</span>
+                  <span title={c.insert.trim()}>{c.insert.trim()}</span>
                   <ActionList.Description variant="inline" truncate>{c.description}</ActionList.Description>
                 </ActionList.Item>
               ))}

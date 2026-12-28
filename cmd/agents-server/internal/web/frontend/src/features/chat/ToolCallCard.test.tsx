@@ -64,6 +64,15 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
   approvalRunId: identity.run_id, approval_id: identity.approval_id,
 } as ToolCall);
 
+it('reveals the failed output and individual elapsed time when the group opens', () => {
+  const m = mount({ tool_call_id: 'failed', tool_name: 'search', arguments: '{}', status: 'completed',
+    output: 'Timed out', is_error: true, timing: { start: 100, end: 1500 } });
+  expect(m.host.querySelector('.disclosure-header')?.getAttribute('aria-expanded')).toBe('true');
+  expect(m.host.querySelector('.tool-elapsed')?.textContent).toBe('1.4s');
+  expect(m.host.textContent).toContain('Timed out');
+  m.unmount();
+});
+
 describe('ToolCallCard approval', () => {
   it('reserves confirmation for the requester in Slack, including keyboard approval', () => {
     const m = mount({ ...pending('schedule_followup', {}), approvalRunId: 'r', approval_id: 'current', requester_confirmation: true }, false, undefined, true);

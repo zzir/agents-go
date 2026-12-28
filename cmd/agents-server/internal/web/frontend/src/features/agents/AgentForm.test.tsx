@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 const render = () => act(() => root.render(<AgentConfigPanel />));
-const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions button:last-child')!.click());
+const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions > button:last-child')!.click());
 function toggle(label: string) {
   return [...host.querySelectorAll<HTMLInputElement>('.settings-checkbox input[type=checkbox]')]
     .find(input => input.nextElementSibling?.textContent === label)!;
@@ -137,8 +137,9 @@ describe('agent settings groups', () => {
     render();
     const fields = host.querySelector('.settings-editor .settings-form > .settings-editor-fields')!;
     expect(fields.querySelector('.form-actions')).toBeNull();
+    expect(host.querySelector('.form-review')?.textContent).toBe('Enter a name');
     expect(fields.nextElementSibling?.classList.contains('form-actions')).toBe(true);
-    expect(Array.from(fields.nextElementSibling!.querySelectorAll('button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
+    expect(Array.from(fields.nextElementSibling!.querySelectorAll(':scope > button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
     expect(host.querySelector('details[open]')).toBeNull();
     expect(toggle('Spawn subagents & background tasks').checked).toBe(false);
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),

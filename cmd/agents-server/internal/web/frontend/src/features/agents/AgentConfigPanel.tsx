@@ -20,7 +20,7 @@ import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
 import type { components } from '@/lib/apiTypes.gen';
 import { useApi, useCrud } from '@/lib/hooks';
-import { fc, seg } from '@/lib/form';
+import { fc, focusField, seg } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
 import { numberDraft, parseWholeNumber } from '@/lib/numericField';
 import { toast } from '@/lib/toast';
@@ -326,7 +326,7 @@ function CommandReview({ value, canAuto, agents, onChange }: {
   const native = reviewer?.behavior?.purpose === 'decision';
   const invalid = value === 'auto' && !canAuto;
   const offerAuto = canAuto && reviewer && !native && !error;
-  return <FormControl>
+  return <FormControl className={invalid ? 'form-field-invalid' : undefined}>
     <FormControl.Label>Command review</FormControl.Label>
     <Select block name="command_review" value={value} onChange={e => onChange(e.target.value)}>
       {COMMAND_REVIEW.map(([v, label]) => v !== 'auto' || offerAuto || value === 'auto'
@@ -510,11 +510,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     if (!failed) return;
     const { key } = failed;
     const input = groups.current?.querySelector<HTMLElement>(`[name="${key}"], [data-field="${key}"] :is(input, textarea, select)`);
-    for (let group = input?.closest('details'); group; group = group.parentElement?.closest('details')) {
-      group.open = true;
-    }
-    input?.focus({ preventScroll: true });
-    input?.scrollIntoView?.({ block: 'center' });
+    focusField(input);
   }, [failed]);
 
   const advancedModelOptions = [temperature, topP, maxTokens, extraBody, ...Object.keys(preservedMs)].filter(Boolean).length;
@@ -658,7 +654,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       </div>}
       <div className="form-identity">
         <Stack gap="normal">
-          {fc('Name', <TextInput value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('name', e.target.value)} placeholder={decision ? 'e.g. Command reviewer' : 'e.g. Code Assistant'} block />, null, { required: true })}
+          {fc('Name', <TextInput value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('name', e.target.value)} placeholder={decision ? 'e.g. Command reviewer' : 'e.g. Code Assistant'} block />, null, { missing: !form.name.trim() })}
           <OptionalAgentField label="Add description" hasValue={!!form.description}>
             {fc('Description', <TextInput name="description" value={form.description} onChange={e => set('description', e.target.value)}
               placeholder="What this agent is for" block />, 'A short description for the agent list. It stays out of the prompt.')}
@@ -668,7 +664,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       </div>
 
       <div className="settings-field-pair">
-        <FormControl required>
+        <FormControl required className={!form.provider_id || (decision && !selectedProvider) || retiredPrimary ? 'form-field-invalid' : undefined}>
           <FormControl.Label>Provider</FormControl.Label>
           <Select name="provider_id" value={form.provider_id} onChange={e => {
             const id = e.target.value;
@@ -695,7 +691,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
         </FormControl>
         {/* Reset stale suggestions on a provider switch, keeping the draft model. */}
         {decision ? fc('Decision model', <TextInput block name="model" value={form.model} placeholder="Model ID"
-          onChange={e => set('model', e.target.value)} />, !form.model.trim() ? 'Enter the provider’s decision model ID.' : null, { required: true }) :
+          onChange={e => set('model', e.target.value)} />, !form.model.trim() ? 'Enter the provider’s decision model ID.' : null, { missing: !form.model.trim() }) :
         <ModelPicker key={form.provider_id} providerId={selectedProvider && !retiredPrimary ? selectedProvider.id : ''}
           value={form.model} onChange={model => set('model', model)} />}
       </div>
@@ -949,7 +945,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
                 {fallbacks.map((e, i) => {
                   const providerId = e.provider_id;
                   return (
-                    <div key={i} className="form-row">
+                    <div key={i} className={retired(providerId) ? 'form-row form-field-invalid' : 'form-row'}>
                       <Select value={providerId} aria-label={`Fallback ${i + 1} endpoint`} block
                         onChange={ev => setFallback(i, { provider_id: ev.target.value })}>
                         <Select.Option value="">Select an endpoint…</Select.Option>
@@ -994,7 +990,11 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     }}>
       {fields}
       <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
-        saving={saving} saveDisabled={decision ? !form.name.trim() || !selectedProvider || !form.model.trim() : invalidAuto || retiredPrimary || retiredFallback}
+        saving={saving} saveIssue={!form.name.trim() ? 'Enter a name'
+          : !form.provider_id || retiredPrimary || (decision && !selectedProvider) ? 'Choose a provider'
+          : !form.model.trim() ? 'Enter a model ID'
+          : !decision && invalidAuto ? 'Check command review' : !decision && retiredFallback ? 'Check fallback providers' : undefined}
+        saveDisabled={decision ? !form.name.trim() || !selectedProvider || !form.model.trim() : invalidAuto || retiredPrimary || retiredFallback}
         onSave={() => {
           if (decision) {
             const { name, avatar, description, provider_id, model } = form;

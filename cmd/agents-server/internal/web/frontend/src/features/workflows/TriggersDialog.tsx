@@ -298,9 +298,10 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
   const set = (patch: Partial<TriggerFields>) => setForm(f => ({ ...f, ...patch }));
 
   const agent = form.target === 'agent';
-  const ready = dirty && form.session_id
-    && (agent ? form.agent_config_id : form.workflow_id)
-    && (form.kind !== 'cron' || form.schedule.trim());
+  const saveIssue = agent && !form.agent_config_id ? 'Choose an agent'
+    : !agent && !form.workflow_id ? 'Choose a workflow'
+    : !form.session_id ? 'Choose a session'
+    : form.kind === 'cron' && !form.schedule.trim() ? 'Enter a schedule' : undefined;
   // "New session" is made here, on Save, named after what the trigger starts;
   // a refused trigger takes it back (invariant 69).
   const save = async () => {
@@ -336,13 +337,13 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
             ? fc('Workflow', <TextInput block disabled value={fixedWorkflow.name || fixedWorkflow.id.slice(0, 8)} />)
             : agent
               ? fc('Agent', <AgentPicker block agents={agents || []} value={form.agent_config_id}
-                  onChange={agent_config_id => set({ agent_config_id })} />, 'The agent uses the session’s sandbox.')
+                  onChange={agent_config_id => set({ agent_config_id })} />, 'The agent uses the session’s sandbox.', { missing: !form.agent_config_id })
               : fc('Workflow', <Select block value={form.workflow_id} onChange={e => set({ workflow_id: e.target.value })}>
                   <Select.Option value="">Select a workflow…</Select.Option>
                   {(workflows || []).map(w => <Select.Option key={w.id} value={w.id}>{w.name || w.id.slice(0, 8)}</Select.Option>)}
-                </Select>)}
+                </Select>, null, { missing: !form.workflow_id })}
           {fc('Session', <SessionPicker value={form.session_id} onChange={session_id => set({ session_id })} />,
-            agent ? 'The agent receives the brief as a message in this session.' : 'Each run reports its results to this session.')}
+            agent ? 'The agent receives the brief as a message in this session.' : 'Each run reports its results to this session.', { missing: !form.session_id })}
         </div>
         <UnboundHint key={form.session_id} sessionId={form.session_id} what={agent ? 'the turn' : 'each run'} />
       </Stack>
@@ -365,7 +366,7 @@ export function TriggerForm({ fixedWorkflow, sessionId, initial, timezone, onSav
       </Stack>
     </>
   );
-  const actions = { saving: busy, saveDisabled: !ready, onSave: () => void save(), onCancel };
+  const actions = { saving: busy, saveDisabled: !dirty || !!saveIssue, saveIssue, onSave: () => void save(), onCancel };
   if (fixedWorkflow) {
     return (
       <UnsavedForm dirty={dirty}>

@@ -19,7 +19,7 @@ vi.mock('@primer/react', () => {
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    ActionList, ActionMenu, Button: 'button', Flash: 'div',
+    ActionList, ActionMenu, Button: ({ leadingVisual: _icon, ...props }: React.ComponentProps<'button'> & { leadingVisual?: unknown }) => <button {...props} />, Flash: 'div',
     Dialog: ({ children, footerButtons }: { children: ReactNode; footerButtons: { content: string; onClick: () => void; disabled?: boolean }[] }) => (
       <div role="dialog">{children}{footerButtons.map(b => <button key={b.content} disabled={b.disabled} onClick={b.onClick}>{b.content}</button>)}</div>
     ),
@@ -31,7 +31,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon']
+  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon', 'CommandPaletteIcon']
     .map(n => [n, () => null]),
 ));
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }));
@@ -114,6 +114,24 @@ describe('MessageInput account changes', () => {
     expect(back.host.querySelector('img')?.getAttribute('src')).toBe('/my-image');
     back.unmount();
   });
+});
+
+it('opens the chosen command list without sending or replacing a draft', () => {
+  const m = mount({ sessionId: '', shortcuts: true, agentId: 'a' });
+  const shortcut = (name: string) => [...m.host.querySelectorAll('.composer-shortcuts button')].find(b => b.textContent === name) as HTMLButtonElement;
+  act(() => shortcut('Run workflow').click());
+  expect(m.textarea().value).toBe('/workflow');
+  expect(document.activeElement).toBe(m.textarea());
+  expect(m.host.querySelector('[role="option"]')?.textContent).toContain('release');
+  expect(shortcut('Commands')).toBeUndefined();
+  m.type('');
+  act(() => shortcut('Commands').click());
+  expect(m.textarea().value).toBe('/');
+  expect(m.textarea().getAttribute('aria-controls')).toBe('slash-commands');
+  m.type('Keep this draft');
+  expect(shortcut('Run workflow')).toBeUndefined();
+  expect(m.onSend).not.toHaveBeenCalled();
+  m.unmount();
 });
 
 describe('MessageInput ordinary sends', () => {

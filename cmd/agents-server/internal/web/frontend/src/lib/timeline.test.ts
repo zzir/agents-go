@@ -16,6 +16,17 @@ import {
 
 const RUN = 'run-1';
 
+it('pairs tool timestamps by call ID and ignores out-of-order clocks', () => {
+  const messages = buildTimeline([
+    { kind: 'item', role: 'assistant', created_at: '2026-01-01T00:00:01Z', display: { kind: 'tool_call', call_id: 'a' } },
+    { kind: 'item', role: 'assistant', created_at: '2026-01-01T00:00:02Z', display: { kind: 'tool_call', call_id: 'b' } },
+    { kind: 'item', role: 'tool', created_at: '2026-01-01T00:00:01Z', display: { kind: 'tool_output', call_id: 'b' } },
+    { kind: 'item', role: 'tool', created_at: '2026-01-01T00:00:04Z', display: { kind: 'tool_output', call_id: 'a' } },
+  ]);
+  expect(findToolCall(messages, 'a')?.timing).toEqual({ start: Date.UTC(2026, 0, 1, 0, 0, 1), end: Date.UTC(2026, 0, 1, 0, 0, 4) });
+  expect(findToolCall(messages, 'b')?.timing).toBeUndefined();
+});
+
 // streamTurn replays a sequence of reducer applications the way useAgentSocket
 // does (null = deliberate no-op keeps the previous array) and returns the live
 // turn's parts.

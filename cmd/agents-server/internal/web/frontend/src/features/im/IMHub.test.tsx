@@ -38,7 +38,7 @@ vi.mock('@primer/react', async () => {
     PageHeader: Object.assign(Box, { Title: Box, TitleArea: Box, TrailingVisual: Box, Description: Box, Actions: Box }),
     Pagination: (await import('@/components/paginationTestStub')).PaginationStub,
     FormControl: Object.assign(({ children, disabled }: ComponentProps<'fieldset'>) =>
-      <fieldset disabled={disabled}>{children}</fieldset>, { Label: Box, Caption: Box }), Button,
+      <fieldset disabled={disabled}>{children}</fieldset>, { Label: Box, Caption: Box, Validation: Box }), Button,
     Link: (props: ComponentProps<'button'> & { href?: string }) => props.href
       ? <a href={props.href}>{props.children}</a> : <Button {...props} />,
     TextInputWithTokens: Input, TextInput: Object.assign(Input, { Action: Box }), Textarea: Input, Stack: Box, Label: Box, Flash: Box, useConfirm: () => confirm,

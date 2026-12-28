@@ -43,7 +43,7 @@ export function IMFrequency({ value, timezone, nextFireAt, deadline, onChange, c
           {Array.from({ length: 60 }, (_, i) => <Select.Option key={i} value={String(i)}>{pad(i)}</Select.Option>)}
         </Select>)}
         {frequency !== 'hourly' && frequency !== 'custom' &&
-          fc('Time', <TextInput type="time" block value={time} onChange={e => change({ time: e.target.value })} />)}
+          fc('Time', <TextInput type="time" block value={time} onChange={e => change({ time: e.target.value })} />, null, { missing: !time })}
         {frequency === 'custom' && <div className="im-cron">
           <CronField value={value} onChange={custom => change({ custom, prefix: zonePrefix(custom) })} />
         </div>}

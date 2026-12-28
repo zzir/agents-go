@@ -122,6 +122,10 @@
     .message-user:not(:hover, :focus-within) .message-user-actions { opacity: 0; }
   }
 }
+:is(.message-user-actions, .turn-actions) {
+  align-items: center;
+  gap: var(--base-size-4);
+}
 :is(.message-user-actions, .turn-actions) button:enabled {
   color: var(--fgColor-muted);
 }
@@ -134,9 +138,7 @@
 }
 .turn-actions {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  column-gap: var(--base-size-2);
   margin-top: var(--base-size-6);
 }
 .turn-actions .turn-duration {
@@ -462,6 +464,14 @@
   line-height: 1.5;
   color: var(--fgColor-default);
 }
+.turn-text.markdown-body :is(p, ul, ol, pre, blockquote, .md-table, .code-block) {
+  margin-block: 0 var(--base-size-12);
+}
+.turn-text.markdown-body :is(h1, h2, h3, h4) {
+  margin-block: var(--base-size-16) var(--base-size-8);
+}
+.turn-text.markdown-body :is(li, blockquote) > :last-child { margin-bottom: 0; }
+
 /* Settled Markdown segments have an extra wrapper inside .markdown-body.
    Keep the same outer margins as Primer applies during streaming. */
 .turn-text:not(.streaming) > div:first-child > :first-child { margin-top: 0; }
@@ -497,6 +507,25 @@
 .process-pending { flex-wrap: wrap; }
 .process-pending { color: var(--fgColor-default); }
 .process-working:not(:first-child) { margin-top: var(--base-size-8); }
+.process-time, .tool-elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--fgColor-muted);
+  font-size: var(--base-text-size-xs);
+  white-space: nowrap;
+}
+.process-error-link {
+  border: 0;
+  background: transparent;
+  padding: 0 var(--base-size-4);
+  min-height: var(--base-size-28);
+  display: inline-flex;
+  gap: var(--base-size-4);
+  align-items: center;
+  border-radius: var(--borderRadius-medium);
+  color: var(--fgColor-danger);
+  cursor: pointer;
+}
+.process-error-link:hover { background: var(--bgColor-danger-muted); }
 .process-status { white-space: normal; }
 .compaction-card-toggle,
 .process-group-toggle {
@@ -524,7 +553,7 @@
 [aria-expanded="true"] > .process-icon { transform: rotate(90deg); }
 @media (max-width: 767px) {
   .compaction-card-toggle,
-  .process-group-toggle { min-height: 44px; }
+  .process-error-link, .process-group-toggle { min-height: 44px; }
 }
 
 /* Process timeline — thinking + tool calls in one rail */
@@ -656,8 +685,20 @@
 }
 /* The command never wraps — the description beside it is what gives, and
    Primer's own no-shrink rule for a truncated description never fires. */
-.slash-popup .slash-cmd {
+/* Keep the heading in the layout without leaving a fragment behind the menu. */
+.chat-content-centered:has(.slash-popup) .chat-greeting { visibility: hidden; }
+.chat-content-centered .slash-popup {
+  max-height: min(320px, 26dvh, max(88px, 50dvh - 110px));
+}
+.slash-popup [data-component="ActionList.Item.Label"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .slash-popup [role="option"] > div { min-height: 44px; }
+  .slash-popup [data-component="ActionList.Description"] { display: none; }
 }
 .slash-group {
   padding: var(--base-size-4) var(--base-size-12);
@@ -819,6 +860,7 @@
 .ToolCallCard-tasktitle--mono { font-family: var(--fontStack-monospace); }
 .ToolCallCard-meta {
   display: flex;
+  align-items: center;
   gap: var(--base-size-4);
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -1002,24 +1044,32 @@
   .chat-content-centered textarea { max-height: 26dvh; }
 }
 
-/* Greeting slogan */
 .chat-greeting {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--base-size-4);
-  margin-bottom: var(--base-size-24);
-  user-select: none;
-}
-.chat-greeting-emoji {
-  font-size: var(--base-text-size-2xl);
-  line-height: 1;
-}
-.chat-greeting-text {
+  margin: 0 0 var(--base-size-20);
+  color: var(--fgColor-default);
   font-size: var(--base-text-size-xl);
   font-weight: var(--base-text-weight-semibold);
-  color: var(--fgColor-default);
-  font-family: var(--fontStack-sansSerif);
+  text-align: center;
+}
+
+/* Reserve one line so starting a draft never moves the composer. */
+.composer-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--base-size-8);
+  margin-top: var(--base-size-16);
+  min-height: var(--control-small-size, 28px);
+}
+.composer-shortcuts button {
+  color: var(--fgColor-muted);
+  border-radius: var(--borderRadius-full);
+  background: var(--bgColor-default);
+  box-shadow: none;
+}
+@media (max-width: 767px) {
+  .composer-shortcuts { min-height: 44px; margin-top: var(--base-size-8); }
+  .chat-greeting { font-size: var(--base-text-size-lg); }
 }
 
 /* First-mile card: the greeting's place on a workbench with no agent. */

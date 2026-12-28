@@ -864,12 +864,13 @@ export function ChatView({
           {topBar}
           <div className="chat-content chat-content-centered">
             {/* A workbench with no agent gets the three steps instead of a
-                slogan; a list still loading keeps the slogan. */}
+                greeting. Keep the greeting while agents load. */}
             {!sessionId && gate.state === 'none'
               ? <FirstMileCard onSettingsOpen={onSettingsOpen} />
-              : <Greeting key={`greeting-${sessionId || 'new'}`} />}
+              : <Greeting />}
             {workflowStrip}
             <MessageInput
+              shortcuts={!sessionId && gate.state === 'ready'}
               agentId={agentConfigId}
               drafts={drafts}
               key={`input-${sessionId || 'new'}`}

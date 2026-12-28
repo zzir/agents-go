@@ -125,6 +125,9 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
   // Keep an explicit destination in view throughout an edit. For the default
   // endpoint, leave the stored URL empty even after opening the disclosure.
   const invalidURL = systemOne && !!form.base_url.trim() && !decisionURL(form.base_url.trim());
+  const saveIssue = !form.name.trim() ? 'Enter a name' : !meta ? 'Choose a backend'
+    : staleKeyHint || (systemOne && !form.api_key.trim()) ? 'Update the API key'
+    : invalidURL || (systemOne && !form.base_url.trim()) ? 'Check the base URL' : undefined;
   const baseURL = fc('Base URL', <TextInput block value={form.base_url} validationStatus={invalidURL ? 'error' : undefined}
     onChange={e => {
       set('base_url', e.target.value);
@@ -132,19 +135,19 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
       setTestModel(undefined);
     }} placeholder={systemOne ? 'https://example.com/v1' : DEFAULT_BASE_URL} />,
     systemOne ? 'Use the HTTPS API root without /systemone.' : (chat ? 'Enter the API base URL without /chat/completions. ' : '') + 'Leave blank to use the server default.',
-    { required: systemOne, error: invalidURL ? 'Enter an HTTPS API root without credentials, query parameters, a fragment or an operation name.' : undefined });
+    { required: systemOne, missing: systemOne && !form.base_url.trim(), error: invalidURL ? 'Enter an HTTPS API root without credentials, query parameters, a fragment or an operation name.' : undefined });
   const testSummary = systemOne ? 'Decisions' : decisions ? 'Connection and decisions' : 'Connection';
 
   return (
     <SettingsForm draft={form}>
       <Stack gap="normal" className="settings-editor-fields">
         {fc('Name', <TextInput block value={form.name} onChange={e => set('name', e.target.value)}
-          placeholder={meta ? `e.g. My ${meta.badge} account` : 'Provider name'} />, null, { required: true })}
+          placeholder={meta ? `e.g. My ${meta.badge} account` : 'Provider name'} />, null, { missing: !form.name.trim() })}
         <div className="settings-field-pair">
           {fc('Backend', <Select block name="type" value={meta?.value ?? form.type} onChange={e => switchBackend(e.target.value)}>
             {!meta && <Select.Option value={form.type} disabled>Unsupported ({form.type})</Select.Option>}
             {PROVIDERS.map(p => <Select.Option key={p.type} value={p.value}>{p.label}</Select.Option>)}
-          </Select>, meta ? capabilities : 'Choose a supported backend and configure its credentials. Check the model IDs on agents and fallbacks using this provider.')}
+          </Select>, meta ? capabilities : 'Choose a supported backend and configure its credentials. Check the model IDs on agents and fallbacks using this provider.', { missing: !meta })}
           {supportsChatGPT && fc('Authentication', <Select block name="auth_mode" value={form.auth_mode} onChange={e => {
             const mode = e.target.value;
             setTested(null);
@@ -161,7 +164,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
           {fc('API key', <SecretInput aria-label="API key" block value={form.api_key}
             onChange={e => { set('api_key', e.target.value); setTested(null); }} placeholder="sk-…" />,
             staleKeyHint ?? (initial?.api_key && !form.api_key && !systemOne ? 'Saving with an empty key removes the stored key.' : null),
-            { required: systemOne })}
+            { required: systemOne, missing: !!staleKeyHint || (systemOne && !form.api_key.trim()) })}
           {systemOne || chat || initialBaseURL ? baseURL : (
             <div className="settings-groups">
               <SettingsGroup title="Custom endpoint" summary={form.base_url.trim() || 'Server default'}>
@@ -194,7 +197,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
         )}
       </Stack>
       <FormActions saveLabel={providerId ? 'Save changes' : 'Create provider'}
-        saving={saving} saveDisabled={!meta || !form.name.trim() || invalidURL || !!staleKeyHint || (systemOne && (!form.api_key.trim() || !form.base_url.trim()))}
+        saving={saving} saveIssue={saveIssue} saveDisabled={!!saveIssue}
         onSave={() => onSave({ ...form, base_url: form.base_url.trim() })} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );

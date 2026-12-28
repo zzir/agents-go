@@ -35,6 +35,9 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
   const set = (patch: Partial<typeof form>) => setForm(old => ({ ...old, ...patch }));
   const selected = accounts.find(a => a.id === form.account_id);
   const destination = form.target.trim();
+  const saveIssue = !form.name.trim() ? 'Enter a name' : !selected ? 'Choose a connection'
+    : !destination ? (form.dm ? 'Enter a member ID' : 'Enter a channel ID')
+    : !form.schedule.trim() ? 'Enter a schedule' : !form.brief.trim() ? 'Enter a brief' : undefined;
   // The draft is a snapshot. Only show live clock data for this same saved
   // version, while the user hasn't changed any timing fields.
   const nextFireAt = current?.enabled && form.enabled && current.id === initial.id && current.version === initial.version
@@ -72,16 +75,16 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
       trailing={initial.id && current && <IMStatusLabel status={current.enabled ? 'enabled' : 'disabled'} />}
       dirty={dirty} error={error} saving={saving} onCancel={onClose} onSave={() => void save()}
       saveLabel={initial.id ? 'Save changes' : 'Create schedule'}
-      saveDisabled={!dirty || !selected || !form.name.trim() || !destination || !form.schedule.trim() || !form.brief.trim()}>
+      saveDisabled={!dirty || !!saveIssue} saveIssue={saveIssue}>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">General</Heading>
         <div className="hub-field-pair">
-          {fc('Name', <TextInput block maxLength={256} value={form.name} placeholder="Morning update" onChange={e => set({ name: e.target.value })} />)}
+          {fc('Name', <TextInput block maxLength={256} value={form.name} placeholder="Morning update" onChange={e => set({ name: e.target.value })} />, null, { missing: !form.name.trim() })}
           {fc('Connection', <Select block value={form.account_id} disabled={!!initial.id}
             onChange={e => set({ account_id: e.target.value, target: '', allow_relay: false })}>
             <Select.Option value="">Choose a connection…</Select.Option>
             {accounts.map(a => <Select.Option key={a.id} value={a.id!} disabled={!a.verified}>{a.name} · {a.status}</Select.Option>)}
-          </Select>)}
+          </Select>, null, { missing: !selected })}
         </div>
         {selected && !selected.enabled && <Flash variant="warning">Runs are skipped while this connection is disabled.</Flash>}
         <div className="hub-field-pair">
@@ -90,7 +93,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
           }, form.dm ? null : 'Use an allowed internal channel the bot has joined.')}
           {fc(form.dm ? 'Slack member ID' : 'Slack channel ID',
             <TextInput block value={form.target} placeholder={form.dm ? 'U123' : 'C123'} onChange={e => set({ target: e.target.value })} />,
-            form.dm ? 'Saving opens a Slack DM with an allowed member.' : 'All channel members can see the post.')}
+            form.dm ? 'Saving opens a Slack DM with an allowed member.' : 'All channel members can see the post.', { missing: !destination })}
         </div>
       </Stack>
       <Stack as="section" className="hub-editor-section" gap="normal">
@@ -104,7 +107,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">Instructions</Heading>
         {fc('Brief', <Textarea block rows={6} value={form.brief} placeholder="What should the agent check and report?" onChange={e => set({ brief: e.target.value })} />,
-          'Each post starts a new thread. Review approvals in the workbench.')}
+          'Each post starts a new thread. Review approvals in the workbench.', { missing: !form.brief.trim() })}
         <CheckboxRow label="Skip empty reports" description={<>Skip only if the entire reply is <code>NOTHING_TO_REPORT</code>.</>}
           checked={form.silent} onChange={silent => set({ silent })} />
         {!form.dm && <CheckboxRow label="Allow scheduled relays" description="Only bots that allow relays can respond."

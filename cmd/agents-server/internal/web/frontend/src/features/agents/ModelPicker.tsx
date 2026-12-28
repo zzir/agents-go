@@ -58,7 +58,7 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
 
   return (
     <div className="agent-model-picker">
-      <FormControl required>
+      <FormControl required className={!value.trim() ? 'form-field-invalid' : undefined}>
         <FormControl.Label>Model</FormControl.Label>
         <TextInput ref={input} name="model" block value={value} autoComplete="off" spellCheck={false}
           placeholder={models.length ? 'Search or enter a model ID' : 'Enter a model ID'}
