@@ -21,7 +21,7 @@ import { useChatActions, useChatSession } from '@/features/chat/ChatSessionConte
 import { diagnosticTooltip } from './errorSummary';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
 import { PayloadItem, TraceMetrics, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
-import { fmtDuration } from '@/lib/background';
+import { fmtDuration } from '@/lib/time';
 import type { AttachmentMeta } from '@/lib/attachments';
 import type { IMRun } from '@/lib/im';
 import { messageTime, messageTimestamp, type IMTraceLabel } from '@/lib/imMessages';

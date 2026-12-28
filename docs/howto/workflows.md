@@ -13,8 +13,7 @@ See [workbench invariant 88](../explanation/workbench-invariants.md#providers-an
 
 On desktop, click your avatar at the bottom of the sidebar and choose
 **Workflows**. If the sidebar is collapsed, click **Workflows** on the icon rail.
-On a phone, open the session drawer and tap **Workflows** between **Search**
-and **New**.
+On a phone, tap your avatar at the top right and choose **Workflows**.
 
 Choose **Workflow → New workflow**. Give it a name and description,
 then choose an agent and write a prompt for each step. Expand a step's

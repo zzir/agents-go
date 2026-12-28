@@ -45,11 +45,15 @@ const action = (name: string) => [...el.querySelectorAll('button')].find(b =>
   [...b.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent === name))!;
 
 describe('UserMenu', () => {
-  it.each(['workflows', 'im'] as const)('marks %s and opens both destinations from the expanded menu', active => {
+  it.each([
+    ['workflows', false], ['im', false], ['workflows', true], ['im', true],
+  ] as const)('marks %s and opens both destinations from the account menu (compact %s)', (active, compact) => {
     const onWorkflows = vi.fn();
     const onIM = vi.fn();
-    const anchor = mount(false, { active, onWorkflows, onIM, notice: { info: '2 awaiting approval', count: 2 } });
-    expect(anchor.querySelector('.user-menu-dot')).not.toBeNull();
+    const anchor = mount(compact, { active, onWorkflows, onIM, notice: { info: '2 awaiting approval', count: 2 } });
+    expect(anchor.querySelector('.user-menu-dot') !== null).toBe(!compact);
+    expect(anchor.querySelector('.user-menu-chevron') !== null).toBe(!compact);
+    expect(anchor.querySelector('.user-menu-avatar .im-count')?.textContent).toBe(compact ? '2' : undefined);
     expect(anchor.getAttribute('aria-description')).toContain('2 awaiting approval');
     expect(el.querySelector('.user-menu-count')).toBeNull();
     act(() => anchor.click());
@@ -64,9 +68,9 @@ describe('UserMenu', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('keeps the IM destination without a badge when there is no notice', () => {
-    const anchor = mount(false, { active: null, onWorkflows: vi.fn(), onIM: vi.fn(), notice: {} });
-    expect(anchor.querySelector('.user-menu-dot')).toBeNull();
+  it.each([true, false])('keeps IM without a badge when there is no notice (compact %s)', compact => {
+    const anchor = mount(compact, { active: null, onWorkflows: vi.fn(), onIM: vi.fn(), notice: {} });
+    expect(anchor.querySelector('.user-menu-dot, .im-count')).toBeNull();
     act(() => anchor.click());
     expect(action('IM')).toBeDefined();
     expect(el.querySelector('[aria-current], .user-menu-count')).toBeNull();
@@ -81,7 +85,7 @@ describe('UserMenu', () => {
     expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('keeps settings, notifications and sign out in the compact menu', () => {
+  it('keeps settings, notifications and sign out in the desktop rail menu', () => {
     vi.stubGlobal('isSecureContext', true);
     vi.stubGlobal('Notification', { permission: 'granted' });
     const anchor = mount(true);

@@ -40,7 +40,7 @@
 .mcp-tool-hint { display: inline-block; padding-inline-start: var(--base-size-8); }
 .mcp-tool-status[data-trusted] { color: var(--fgColor-success); }
 @media (max-width: 767px) {
-  .mcp-tool-line label { min-height: 44px; }
+  .mcp-tool-line label { min-height: var(--touch-target); }
 }
 @container (width < 560px) {
   .mcp-tool-line { display: flex; flex-wrap: wrap; gap: 0 var(--base-size-8); }

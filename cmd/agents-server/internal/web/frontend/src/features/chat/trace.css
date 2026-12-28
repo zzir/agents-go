@@ -510,7 +510,7 @@
   .trace-span,
   .trace-identifiers > .disclosure-header,
   .trace-payload-line {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
   .trace-payload-line { align-content: center; }
 }

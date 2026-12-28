@@ -6,7 +6,7 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--borderColor-default);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
   background: var(--bgColor-default);
   /* Trap xterm.css's z-indexes (canvas/decoration layers go up to 11) in the
      panel's own stacking context: without this they beat Primer's portal
@@ -22,7 +22,6 @@
 }
 .terminal-panel-collapsed .terminal-panel-header {
   height: 100%;
-  padding-block: 0;
   border-bottom: none;
 }
 .terminal-panel-collapsed .terminal-panel-body,
@@ -49,62 +48,113 @@
   display: flex;
   align-items: center;
   gap: var(--base-size-8);
-  padding: var(--base-size-4) var(--base-size-8);
-  border-bottom: 1px solid var(--borderColor-muted);
+  height: var(--bottom-bar-height);
+  padding-inline: var(--base-size-8);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
   flex-shrink: 0;
   min-width: 0;
+  color: var(--fgColor-muted);
 }
 
 .terminal-panel-tabs {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--base-size-4);
+  height: 100%;
   min-width: 0;
+  gap: var(--base-size-4);
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
 }
 
 .terminal-tab {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--base-size-4);
-  padding: var(--base-size-2) var(--base-size-4) var(--base-size-2) var(--base-size-8);
-  border-radius: var(--borderRadius-medium);
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-  cursor: pointer;
+  flex: none;
+  max-width: min(260px, 100%);
+  min-width: 0;
+  padding-right: var(--base-size-4);
+}
+.terminal-tab-button, .terminal-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--base-size-8);
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
   white-space: nowrap;
-  flex-shrink: 0;
+  cursor: pointer;
+  outline-offset: -3px;
 }
-.terminal-tab:hover {
-  background: var(--bgColor-neutral-muted);
-}
-.terminal-tab-active {
-  background: var(--bgColor-neutral-muted);
+.terminal-tab-button { padding-right: var(--base-size-4); }
+:is(.terminal-tab-button, .terminal-switch) > :not(bdi) { flex: none; }
+.terminal-tab-button:hover, .terminal-switch:hover { color: var(--fgColor-default); }
+.terminal-tab-active .terminal-tab-button, .terminal-switch {
   color: var(--fgColor-default);
+  font-weight: var(--base-text-weight-semibold);
 }
-.terminal-tab-name {
-  max-width: 160px;
-}
-.terminal-tab-name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.terminal-tab-active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--base-size-2);
+  border-radius: var(--borderRadius-full);
+  background: var(--underlineNav-borderColor-active, var(--fgColor-accent));
 }
 .terminal-tab-status {
   font-size: var(--base-text-size-xs);
+  font-weight: normal;
   color: var(--fgColor-muted);
-  opacity: 0.8;
 }
-.terminal-tab-close {
-  width: 18px;
-  height: 18px;
+.terminal-tab .terminal-tab-close {
+  flex: none;
+  width: var(--base-size-24);
+  height: var(--base-size-24);
+}
+/* Reserve the close slot so a hover never shifts neighboring tabs. */
+.terminal-tab:not(.terminal-tab-active, :hover, :focus-within) .terminal-tab-close {
+  visibility: hidden;
+}
+.terminal-panel-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  gap: var(--base-size-4);
+}
+.terminal-panel-actions .terminal-toggle[aria-expanded="true"]:not(:hover, :active) {
+  background: transparent;
+}
+.terminal-confirm-name { overflow-wrap: anywhere; }
+.terminal-divider {
+  height: var(--base-size-16);
+  width: var(--borderWidth-thin);
+  background: var(--borderColor-default);
+  margin-inline: var(--base-size-4);
 }
 
-.terminal-panel-actions {
-  margin-left: auto;
-  display: flex;
-  gap: var(--base-size-4);
-  flex-shrink: 0;
+@media (max-width: 767px) {
+  .terminal-panel-collapsed, .terminal-panel-header {
+    height: calc(var(--touch-target) + var(--borderWidth-thin));
+  }
+  .terminal-panel-header { gap: 0; padding-inline: var(--base-size-4); }
+  .terminal-panel-actions { gap: 0; }
+  .terminal-panel-actions button {
+    width: var(--touch-target);
+    height: var(--touch-target);
+  }
+  .terminal-switch { padding-inline: var(--base-size-6); }
+}
+
+@media (max-width: 359px) {
+  .terminal-switch { gap: var(--base-size-4); padding-inline: var(--base-size-4); }
+  .terminal-switch > svg:first-child { display: none; }
 }
 
 .terminal-panel-empty {

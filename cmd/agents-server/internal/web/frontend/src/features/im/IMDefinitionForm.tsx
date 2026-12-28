@@ -37,8 +37,7 @@ export function useBehavior(agents: Agent[], initial?: IMDefinition, duplicate =
   const saveIssue = !values.name ? 'Enter a name' : nameTooLong ? 'Shorten the name'
     : !agent ? 'Choose an agent' : descriptionTooLong ? 'Shorten the description'
     : active && !values.description ? 'Enter a description' : undefined;
-  const valid = !saveIssue;
-  return { form, setForm, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, valid, saveIssue };
+  return { form, setForm, editing, global, choices, agent, values, dirty, nameTooLong, descriptionTooLong, active, saveIssue };
 }
 
 export function BehaviorFields({ behavior, nameTaken = false }: { behavior: ReturnType<typeof useBehavior>; nameTaken?: boolean }) {
@@ -71,11 +70,11 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
   onSaved: () => void; onChanged: () => void; onCancel: () => void;
 }) {
   const behavior = useBehavior(agents, initial, duplicate);
-  const { editing, dirty, global, valid, values } = behavior;
+  const { editing, dirty, global, saveIssue, values } = behavior;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const save = async () => {
-    if (!valid || stale || saving) return;
+    if (saveIssue || stale || saving) return;
     setSaving(true);
     setError('');
     try {
@@ -93,7 +92,7 @@ export function IMDefinitionForm({ initial, duplicate, stale, agents, onSaved, o
 
   return (
     <HubEditor parent="Agents" className="im-form" title={editing ? 'Edit behavior' : duplicate ? 'Duplicate agent' : 'New agent'}
-      dirty={dirty} saving={saving} saveIssue={behavior.saveIssue} saveDisabled={stale || !valid || (!!editing && !dirty)}
+      dirty={dirty} saving={saving} saveIssue={saveIssue} saveDisabled={stale || (!!editing && !dirty)}
       saveLabel={editing ? 'Save changes' : 'Create agent'} onSave={() => void save()} onCancel={onCancel}
       error={stale ? 'This agent changed. Copy your edits and reopen it.' : error}>
       <Stack as="section" className="hub-editor-section" gap="normal">

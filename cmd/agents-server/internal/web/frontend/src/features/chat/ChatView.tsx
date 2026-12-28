@@ -9,9 +9,11 @@ import { rowKeys, type TimelineEntry } from '@/lib/timeline';
 import { labelRuns } from '@/lib/runLabels';
 import { turnSpeed, loadSpeedPref, saveSpeedPref } from '@/lib/turnSpeed';
 import { queuedInputMarkers } from '@/lib/queuedInputs';
-import { useScrollToBottom, useApi, useCopy } from '@/lib/hooks';
+import { useScrollToBottom, useCopy } from '@/lib/hooks';
+import type { DraftPick } from '@/features/commands/commands';
 import type { Drafts } from '@/lib/drafts';
-import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SandboxSupports, type SessionBinding, type Workspace } from '@/lib/binding';
+import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SessionBinding } from '@/lib/binding';
+import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskStatus } from '@/lib/protocol';
 import type { SessionState, TaskState } from '@/lib/useAgentSocket';
 import { ChatSessionProvider, useDerivedChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
@@ -59,13 +61,6 @@ interface AgentConfig {
   scope?: string;
   // The behavior group, read for the Vision flag (image input gate).
   behavior?: { vision?: boolean };
-}
-
-interface SandboxDef {
-  id: string;
-  name: string;
-  /* Capabilities as the API row declares them — never sniffed from a type. */
-  supports?: SandboxSupports;
 }
 
 // Restartable jump-target flash, shared by trace reverse-navigation and the
@@ -126,6 +121,8 @@ export interface ChatViewActions {
 
 interface ChatViewProps {
   drafts: Drafts;
+  pendingPick?: DraftPick | null;
+  onPickApplied?: () => void;
   sessionId: string | null;
   personalSession: boolean;
   // The session's display name for the top bar ('' until known).
@@ -152,7 +149,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  drafts, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, taskAttention, actions,
+  drafts, pendingPick, onPickApplied, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, taskAttention, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -209,10 +206,8 @@ export function ChatView({
   // Whether the composer can send at all; null agents are a list not yet in
   // hand, never "no agents".
   const gate = composerGate(agentConfigs, agentsError);
-  const { data: sandboxDefs } = useApi<SandboxDef[]>(() => api.sandboxes.list() as Promise<SandboxDef[]>, [], 'sandboxes');
-  // The caller's workspace rows for the picker — the cache entry the terminal
-  // panel's + menu shares.
-  const { data: workspaces, error: workspacesError, reload: reloadWorkspaces, mutateData: mutateWorkspaces } = useApi<Workspace[]>(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
+  const { data: sandboxDefs } = useSandboxes();
+  const { data: workspaces, error: workspacesError, reload: reloadWorkspaces, mutateData: mutateWorkspaces } = useWorkspaces();
 
   useEffect(() => {
     if (im || !agentConfigs || agentConfigs.length === 0) return;
@@ -578,6 +573,14 @@ export function ChatView({
     <ChatSessionProvider session={session} actions={turnActions} tasks={chatTasks}>{body}</ChatSessionProvider>
   );
 
+  // A palette pick targets the unsent draft, even when it is already on screen.
+  useEffect(() => {
+    if (!pendingPick || sessionId) return;
+    if (pendingPick.kind === 'agent') pickAgent(pendingPick.id);
+    else setWorkspaceId(pendingPick.id);
+    onPickApplied?.();
+  }, [pendingPick, sessionId, pickAgent, setWorkspaceId, onPickApplied]);
+
   const selectedAgent = agentConfigs?.find(a => a.id === agentConfigId);
   const selectedAgentLabel = selectedAgent?.name || 'Agent';
   const agentCollisions = collidingNames(agentConfigs || []);
@@ -675,6 +678,13 @@ export function ChatView({
           </span>
         ) : null}
       </div>
+      {selectedWorkspace && !sandboxView.bound && (
+        <span className="chat-input-workspace" title={workspaceLabel(selectedWorkspace.name, sandboxName(selectedWorkspace.sandbox_id))}>
+          <FileDirectoryIcon size={16} />
+          <span className="sr-only">Workspace</span>
+          <bdi className="list-clip">{selectedWorkspace.name}</bdi>
+        </span>
+      )}
     </>
   );
 

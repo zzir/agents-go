@@ -8,10 +8,9 @@
   gap: var(--base-size-8);
 }
 
-.wf-trigger-row .resource-row-head { flex-wrap: nowrap; }
 .wf-trigger-row .wf-trigger-title { min-width: 0; }
 .wf-trigger-title > :first-child { flex-shrink: 0; }
-.wf-trigger-row.expanded .wf-trigger-title .hub-clip,
+.wf-trigger-row.expanded .wf-trigger-title .list-clip,
 .wf-trigger-row .wf-trigger-summary {
   white-space: normal;
   overflow-wrap: anywhere;

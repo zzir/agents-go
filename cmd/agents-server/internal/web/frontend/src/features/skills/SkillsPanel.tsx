@@ -12,6 +12,7 @@ import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
 import { filterRows } from '@/lib/listFilter';
 import { api } from '@/lib/api';
+import { usePanelSearch } from '@/lib/panelSearch';
 import { useCrud } from '@/lib/hooks';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
 import { toast } from '@/lib/toast';
@@ -79,7 +80,7 @@ export function SkillsPanel() {
   const skillEditable = (sk: Skill) => canEditRow(isAdmin, me?.id, sk);
   const { items: skills, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<Skill, { content: string }>(api.skills, 'skills');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePanelSearch();
   const scopeFilter = useScopeFilter();
   const rows = filterRows(skills, { mine: !!scopeFilter?.mine, meId: me?.id, query }, sk => `${sk.name} ${sk.description || ''}`);
   const transfer = useTransfer({ kindLabel: 'Skills', setOwner: api.skills.setOwner, onDone: reload,

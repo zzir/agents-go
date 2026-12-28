@@ -18,25 +18,23 @@ interface UserMenuProps {
   // Avatar only (the narrow header and the rail); the sidebar footer shows the
   // name too.
   compact?: boolean;
-  // The trigger's edge the menu lines up with: 'end' for one at the right of
-  // the screen.
-  align?: 'start' | 'end';
 }
 
 // Until /auth/me answers the trigger is a placeholder so the footer does not jump.
-export function UserMenu({ onSettingsOpen, hubs, compact, align = 'start' }: UserMenuProps) {
+export function UserMenu({ onSettingsOpen, hubs, compact }: UserMenuProps) {
   const { me: user, loading, error, reload } = useMe();
   const [open, setOpen] = useState(false);
   const { enabled: notify, blocked: notifyBlocked, setEnabled: setNotify } = useDesktopNotifications();
   const notice = hubs?.notice;
+  const inFooter = hubs && !compact;
   const avatar = user ? <UserAvatar user={user} size={24} /> : <span className="user-avatar" style={{ width: 24, height: 24 }} />;
   return (
     <AnchoredOverlay
       open={open}
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
-      align={align}
-      side={hubs ? 'outside-top' : undefined}
+      align={compact && hubs ? 'end' : 'start'}
+      side={inFooter ? 'outside-top' : undefined}
       anchorOffset={hubs ? 12 : undefined}
       width="medium"
       overlayProps={{ role: 'dialog', 'aria-label': 'Account menu' }}
@@ -47,14 +45,16 @@ export function UserMenu({ onSettingsOpen, hubs, compact, align = 'start' }: Use
           aria-description={notice?.info ? 'IM · ' + notice.info : undefined}>
           {hubs ? <span className="user-menu-avatar">
             {avatar}
-            {notice?.count && <span className="user-menu-dot" aria-hidden="true" />}
+            {notice?.count && <span className={compact ? 'im-count' : 'user-menu-dot'} aria-hidden="true">
+              {compact && notice.count}
+            </span>}
           </span> : avatar}
           {!compact && user && <span className="user-menu-name">{displayName(user)}</span>}
-          {hubs && <ChevronUpIcon className="user-menu-chevron" />}
+          {inFooter && <ChevronUpIcon className="user-menu-chevron" />}
         </button>
       )}
     >
-      <ActionList>
+      <ActionList className="user-menu-actions">
         {user && (
           <ActionList.Group className="user-menu-identity">
             <ActionList.GroupHeading as="h2" auxiliaryText={user.email}>{displayName(user)}</ActionList.GroupHeading>

@@ -1,32 +1,16 @@
 import './terminal.css';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ActionMenu, ActionList, IconButton } from '@primer/react';
-import { ChevronDownIcon, PlusIcon, QuoteIcon, SyncIcon, TerminalIcon, XIcon } from '@primer/octicons-react';
-import { InlineMeta } from '@/components/InlineMeta';
-import { api } from '@/lib/api';
-import { readStoredSize, saveStoredSize, useApi } from '@/lib/hooks';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { ActionMenu, ActionList, Button, IconButton, useConfirm } from '@primer/react';
+import {
+  ChevronDownIcon, ChevronUpIcon, EyeClosedIcon, KebabHorizontalIcon, PlusIcon, QuoteIcon, SyncIcon, TerminalIcon, XIcon,
+} from '@primer/octicons-react';
+import { useCompactTable } from '@/components/useCompactTable';
+import { readStoredSize, saveStoredSize, useNarrow } from '@/lib/hooks';
 import { insertIntoComposer, quoteAsCodeBlock } from '@/lib/composer';
-import type { Workspace } from '@/lib/binding';
+import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import { toast } from '@/lib/toast';
-import { TerminalView, type TerminalViewHandle, type TermStatus } from '@/features/terminal/TerminalView';
-
-interface SandboxTarget {
-  id: string;
-  name: string;
-}
-
-interface TerminalTab {
-  id: number;
-  // The workspace whose container the shell opened into — a bound session's
-  // request lands the terminal in its own workspace container.
-  workspaceId: string;
-  workspaceName: string;
-  // The machine the workspace lives on, for the tab label.
-  targetName: string;
-  // gen forces a fresh session (remount) on restart.
-  gen: number;
-  status: TermStatus;
-}
+import { TerminalView, type TerminalViewHandle } from './TerminalView';
+import { TerminalTabs, terminalName, type TerminalTab } from './TerminalTabs';
 
 interface TerminalPanelProps {
   open: boolean;
@@ -44,94 +28,76 @@ const DEFAULT_HEIGHT = 300;
 const HEIGHT_KEY = 'terminalHeight';
 const HEIGHT_ARROW_KEY_STEP = 10;
 const maxHeight = () => Math.round(window.innerHeight * 0.8);
+const clampHeight = (height: number) => Math.min(Math.max(height, MIN_HEIGHT), maxHeight());
 
 // TerminalPanel is the global bottom panel hosting sandbox terminals in tabs;
-// it stays mounted while hidden, and only closing a tab ends its shell (invariant 81).
+// Hiding or collapsing it keeps shells alive. Close and restart end a shell (invariant 81).
 export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const nextId = useRef(1);
-  const dragRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(() => readStoredSize(HEIGHT_KEY, DEFAULT_HEIGHT));
-  // The drag handlers read it through the ref, set eagerly so a burst of
-  // moves between renders sees its own changes.
+  const [drag, setDrag] = useState<{ y: number; height: number; restore: number } | null>(null);
+  // A pointer release can arrive before React renders the last move.
   const heightRef = useRef(height);
-  heightRef.current = height;
-  const [dragging, setDragging] = useState(false);
   // Collapsed = header-only strip, aligned with the left sidebar's footer.
   const [collapsed, setCollapsed] = useState(false);
-  // Selection state of the ACTIVE tab, driving the quote button; the handles
-  // let the quote action pull the selection text on demand.
-  const [activeHasSelection, setActiveHasSelection] = useState(false);
-  const viewRefs = useRef(new Map<number, TerminalViewHandle | null>());
+  const active = tabs.find(t => t.id === activeId);
+  const activeView = useRef<TerminalViewHandle>(null);
+  const confirm = useConfirm();
+  const { container, compact } = useCompactTable(480);
+  const showSwitcher = useNarrow() || compact;
 
-  const { data: targets } = useApi<SandboxTarget[]>(
-    () => api.sandboxes.list() as Promise<SandboxTarget[]>, [], 'sandboxes',
-  );
-  // The caller's workspace rows for the + menu, the cache entry the composer
-  // picker shares: a workspace's terminal lands in that workspace's container.
-  const { data: workspaces, error: workspacesError } = useApi<Workspace[]>(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
-
-  // A collapsed panel must expand before a terminal can be shown (a new tab
-  // mounted into a zero-height body would fit to a bogus grid).
-  const expand = () => setCollapsed(false);
-
-  const addTab = (targetName: string, workspace: { id: string; name: string }) => {
-    const id = nextId.current++;
-    setTabs(t => [...t, { id, workspaceId: workspace.id, workspaceName: workspace.name, targetName, gen: 0, status: 'connecting' }]);
-    setActiveId(id);
-    expand();
-  };
-
-  const closeTab = (id: number) => {
-    const idx = tabs.findIndex(tab => tab.id === id);
-    const next = tabs.filter(tab => tab.id !== id);
-    setTabs(next);
-    if (activeId === id) {
-      setActiveId(next.length ? next[Math.min(idx, next.length - 1)].id : null);
-    }
-    // Closing the last tab dismisses the whole panel — an empty strip left
-    // open is just dead space; the composer button brings it back.
-    if (next.length === 0) {
-      onClose();
-    }
-  };
-
-  const restartActive = () => {
-    setTabs(t => t.map(tab => (tab.id === activeId ? { ...tab, gen: tab.gen + 1, status: 'connecting' } : tab)));
-  };
+  const { data: targets } = useSandboxes();
+  const { data: workspaces, error: workspacesError } = useWorkspaces();
 
   const activateTab = (id: number) => {
     setActiveId(id);
-    setActiveHasSelection(!!viewRefs.current.get(id)?.getSelection());
-    expand();
+    setCollapsed(false);
   };
 
-  // Roving tabindex: the active tab is the list's one Tab stop, arrow keys move
-  // along the strip. Only a tab's own keys count (the "+" menu uses Home/End).
-  const tabRefs = useRef(new Map<number, HTMLDivElement | null>());
-  const onTabListKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (tabs.length === 0 || (e.target as HTMLElement).getAttribute('role') !== 'tab') return;
-    const idx = tabs.findIndex(t => t.id === activeId);
-    let next: number;
-    switch (e.key) {
-      case 'ArrowLeft': next = idx <= 0 ? tabs.length - 1 : idx - 1; break;
-      case 'ArrowRight': next = idx < 0 || idx >= tabs.length - 1 ? 0 : idx + 1; break;
-      case 'Home': next = 0; break;
-      case 'End': next = tabs.length - 1; break;
-      default: return;
-    }
-    e.preventDefault();
-    const id = tabs[next].id;
+  const addTab = (targetName: string, workspace: { id: string; name: string }) => {
+    const id = nextId.current++;
+    setTabs(t => {
+      // Keep existing numbers stable when a sibling closes.
+      const number = 1 + t.reduce((max, tab) => tab.workspaceId === workspace.id ? Math.max(max, tab.number) : max, 0);
+      return [...t, {
+        id, workspaceId: workspace.id, workspaceName: workspace.name, targetName,
+        number, gen: 0, status: 'connecting', hasSelection: false,
+      }];
+    });
     activateTab(id);
-    tabRefs.current.get(id)?.focus();
+  };
+
+  const changeShell = async (tab: TerminalTab, action: 'restart' | 'close') => {
+    const restart = action === 'restart';
+    const running = tab.status === 'connected' || tab.status === 'connecting';
+    if (running && !(await confirm({
+      title: restart ? 'Restart terminal?' : 'Close terminal?',
+      className: 'mobile-actions',
+      content: <>This ends the shell in <strong><bdi className="terminal-confirm-name">{terminalName(tab)}</bdi></strong> and may interrupt running commands.
+        {restart ? ' A new shell will open in the same workspace.' : ' Hide the panel to keep it running.'}</>,
+      confirmButtonContent: restart ? 'Restart terminal' : 'Close terminal',
+      confirmButtonType: 'danger',
+    }))) return;
+
+    if (restart) {
+      setCollapsed(false);
+      setTabs(t => t.map(item => item.id === tab.id
+        ? { ...item, gen: item.gen + 1, status: 'connecting', hasSelection: false } : item));
+      return;
+    }
+    const index = tabs.indexOf(tab);
+    setTabs(t => t.filter(item => item.id !== tab.id));
+    if (activeId === tab.id) setActiveId(tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null);
+    if (tabs.length === 1) onClose();
   };
 
   // Quote the active tab's selection into the chat composer as a code block.
   const quoteSelection = () => {
-    const sel = activeId !== null ? viewRefs.current.get(activeId)?.getSelection() : '';
-    if (!sel || !sel.trim()) {
+    const sel = activeView.current?.getSelection();
+    if (!sel?.trim()) {
       // hasSelection can be true for pure-whitespace cells; say so instead of
       // silently doing nothing.
       toast.info('Select some terminal output first');
@@ -142,8 +108,11 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
     }
   };
 
-  const setTabStatus = (id: number, status: TermStatus) => {
-    setTabs(t => t.map(tab => (tab.id === id ? { ...tab, status } : tab)));
+  const updateTab = (id: number, patch: Partial<Pick<TerminalTab, 'status' | 'hasSelection'>>) => {
+    setTabs(t => {
+      if (patch.hasSelection !== undefined && t.find(tab => tab.id === id)?.hasSelection === patch.hasSelection) return t;
+      return t.map(tab => tab.id === id ? { ...tab, ...patch } : tab);
+    });
   };
 
   // Consume the composer's one-shot open request: focus the most recent tab
@@ -168,53 +137,34 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
 
-  // Drag-to-resize on the panel's top edge: pointer events, so a touch drag
-  // resizes too, with capture holding the drag past the strip's few pixels.
-  useEffect(() => {
-    const handle = dragRef.current;
-    if (!handle) return;
-    let startY = 0;
-    let startHeight = 0;
-    const onMove = (move: PointerEvent) => {
-      if (!handle.hasPointerCapture(move.pointerId)) return;
-      const raw = startHeight + (startY - move.clientY);
-      if (raw < COLLAPSE_AT) {
-        // Dragged (nearly) to the bottom: collapse to the header strip.
-        setCollapsed(true);
-        return;
-      }
-      setCollapsed(false);
-      const next = Math.min(Math.max(raw, MIN_HEIGHT), maxHeight());
-      heightRef.current = next;
-      setHeight(next);
-    };
-    const onUp = () => {
-      setDragging(false);
-      saveStoredSize(HEIGHT_KEY, heightRef.current);
-    };
-    const onDown = (down: PointerEvent) => {
-      if (down.button !== 0) return;
-      down.preventDefault();
-      try { handle.setPointerCapture(down.pointerId); } catch { /* capture is a nice-to-have */ }
-      startY = down.clientY;
-      startHeight = panelRef.current?.offsetHeight ?? 300;
-      setDragging(true);
-    };
-    handle.addEventListener('pointerdown', onDown);
-    handle.addEventListener('pointermove', onMove);
-    handle.addEventListener('pointerup', onUp);
-    handle.addEventListener('lostpointercapture', onUp);
-    return () => {
-      handle.removeEventListener('pointerdown', onDown);
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onUp);
-      handle.removeEventListener('lostpointercapture', onUp);
-    };
-  }, []);
+  const resize = (next: number) => {
+    heightRef.current = next;
+    setHeight(next);
+  };
 
-  // The keyboard's resize: ArrowUp grows, ArrowDown shrinks and, at the
-  // minimum, collapses; ArrowUp on a collapsed panel expands it.
-  const onResizeKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+  const startResize = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
+    setDrag({ y: e.clientY, height: panelRef.current?.offsetHeight ?? height, restore: heightRef.current });
+  };
+
+  const dragResize = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const raw = drag.height + (drag.y - e.clientY);
+    // Reopening a collapsed panel restores its height from before the drag.
+    const collapse = raw < COLLAPSE_AT;
+    setCollapsed(collapse);
+    resize(collapse ? drag.restore : clampHeight(raw));
+  };
+
+  const finishResize = () => {
+    if (!drag) return;
+    setDrag(null);
+    saveStoredSize(HEIGHT_KEY, heightRef.current);
+  };
+
+  const onResizeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
     const step = e.key === 'ArrowUp' ? HEIGHT_ARROW_KEY_STEP : -HEIGHT_ARROW_KEY_STEP;
@@ -226,10 +176,9 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
       setCollapsed(true);
       return;
     }
-    const next = Math.min(Math.max(heightRef.current + step, MIN_HEIGHT), maxHeight());
+    const next = clampHeight(heightRef.current + step);
     if (next === heightRef.current) return;
-    heightRef.current = next;
-    setHeight(next);
+    resize(next);
     saveStoredSize(HEIGHT_KEY, next);
   };
 
@@ -240,8 +189,7 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
       style={{ height: collapsed ? undefined : height, display: open ? undefined : 'none' }}
     >
       <div
-        ref={dragRef}
-        className={'terminal-panel-resize pane-resize-handle' + (dragging ? ' dragging' : '')}
+        className={'terminal-panel-resize pane-resize-handle' + (drag ? ' dragging' : '')}
         role="slider"
         aria-orientation="vertical"
         aria-label="Resize terminal panel"
@@ -250,43 +198,28 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
         aria-valuenow={collapsed ? 0 : height}
         aria-valuetext={collapsed ? 'Terminal panel collapsed to its header' : `Terminal panel height ${height} pixels`}
         tabIndex={0}
+        onPointerDown={startResize}
+        onPointerMove={dragResize}
+        onPointerUp={finishResize}
+        onLostPointerCapture={finishResize}
         onKeyDown={onResizeKeyDown}
       />
-      <div className="terminal-panel-header">
-        <div className="terminal-panel-tabs" role="tablist" onKeyDown={onTabListKeyDown}>
-          {tabs.map((tab, i) => (
-            <div
-              key={tab.id}
-              ref={el => { if (el) tabRefs.current.set(tab.id, el); else tabRefs.current.delete(tab.id); }}
-              role="tab"
-              aria-selected={tab.id === activeId}
-              tabIndex={tab.id === activeId || (activeId === null && i === 0) ? 0 : -1}
-              className={'terminal-tab' + (tab.id === activeId ? ' terminal-tab-active' : '')}
-              onClick={() => activateTab(tab.id)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateTab(tab.id); } }}
-            >
-              <TerminalIcon size={12} />
-              <InlineMeta mode="dot" className="terminal-tab-name" title={tab.workspaceName || undefined}>
-                {tab.targetName}{tab.workspaceName}
-              </InlineMeta>
-              {(tab.status === 'exited' || tab.status === 'error') && (
-                <span className="terminal-tab-status">{tab.status === 'exited' ? 'exited' : 'lost'}</span>
-              )}
-              <IconButton
-                icon={XIcon}
-                variant="invisible"
-                size="small"
-                className="terminal-tab-close"
-                aria-label={`Close ${tab.workspaceName} terminal`} description="End this terminal session"
-                onClick={e => { e.stopPropagation(); closeTab(tab.id); }}
-              />
-            </div>
+      <div ref={container} className="terminal-panel-header">
+        {active && <TerminalTabs tabs={tabs} active={active} compact={showSwitcher}
+          onActivate={activateTab} onClose={tab => void changeShell(tab, 'close')} />}
+        <div className="terminal-panel-actions">
+          {!collapsed && active?.hasSelection && (showSwitcher ? (
+            <IconButton icon={QuoteIcon} size="small" variant="invisible" aria-label="Quote in chat"
+              tooltipDirection="n" onMouseDown={e => e.preventDefault()} onClick={quoteSelection} />
+          ) : (
+            <Button leadingVisual={QuoteIcon} size="small" variant="invisible"
+              onMouseDown={e => e.preventDefault()} onClick={quoteSelection}>Quote in chat</Button>
           ))}
           <ActionMenu>
             <ActionMenu.Anchor>
-              <IconButton icon={PlusIcon} variant="invisible" size="small" aria-label="New" />
+              <IconButton icon={PlusIcon} variant="invisible" size="small" aria-label="New terminal" tooltipDirection="n" />
             </ActionMenu.Anchor>
-            <ActionMenu.Overlay>
+            <ActionMenu.Overlay align="end">
               <ActionList>
                 {(targets || []).length === 0 ? (
                   <ActionList.Item disabled>No sandbox targets configured</ActionList.Item>
@@ -318,53 +251,54 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
               </ActionList>
             </ActionMenu.Overlay>
           </ActionMenu>
-        </div>
-        <div className="terminal-panel-actions">
-          {activeId !== null && (
-            <>
-              <IconButton
-                icon={QuoteIcon}
-                variant="invisible"
-                size="small"
-                aria-label="Quote selection to the composer"
-                disabled={!activeHasSelection}
-                // Keep focus (and the xterm selection) where they are.
-                onMouseDown={e => e.preventDefault()}
-                onClick={quoteSelection}
-              />
-              <IconButton
-                icon={SyncIcon}
-                variant="invisible"
-                size="small"
-                aria-label="Restart terminal"
-                onClick={restartActive}
-              />
-            </>
-          )}
-          {/* Hides the panel; the shells keep running (invariant 81). */}
-          <IconButton icon={ChevronDownIcon} variant="invisible" size="small" aria-label="Hide terminal panel" description="Keep terminal sessions running" onClick={onClose} />
+          <ActionMenu>
+            <ActionMenu.Anchor>
+              <IconButton icon={KebabHorizontalIcon} size="small" variant="invisible" aria-label="More terminal actions" tooltipDirection="n" />
+            </ActionMenu.Anchor>
+            <ActionMenu.Overlay align="end">
+              <ActionList>
+                {active && <ActionList.Item onSelect={() => void changeShell(active, 'restart')}>
+                  <ActionList.LeadingVisual><SyncIcon /></ActionList.LeadingVisual>
+                  Restart terminal
+                </ActionList.Item>}
+                <ActionList.Item onSelect={onClose}>
+                  <ActionList.LeadingVisual><EyeClosedIcon /></ActionList.LeadingVisual>
+                  Hide terminal panel
+                  <ActionList.Description variant="block">Keep sessions running</ActionList.Description>
+                </ActionList.Item>
+                {active && <ActionList.Divider />}
+                {active && <ActionList.Item variant="danger" onSelect={() => void changeShell(active, 'close')}>
+                  <ActionList.LeadingVisual><XIcon /></ActionList.LeadingVisual>
+                  Close terminal
+                </ActionList.Item>}
+              </ActionList>
+            </ActionMenu.Overlay>
+          </ActionMenu>
+          <span className="terminal-divider" aria-hidden="true" />
+          <IconButton icon={collapsed ? ChevronUpIcon : ChevronDownIcon} variant="invisible" size="small"
+            className="terminal-toggle" aria-expanded={!collapsed} aria-controls="terminal-content"
+            aria-label={collapsed ? 'Expand terminal panel' : 'Collapse terminal panel'}
+            tooltipDirection="nw" onClick={() => setCollapsed(c => !c)} />
         </div>
       </div>
       {tabs.length === 0 ? (
-        <div className="terminal-panel-empty">
+        <div id="terminal-content" className="terminal-panel-empty">
           <TerminalIcon size={20} />
           <span>Open a terminal with <PlusIcon size={14} /> — sessions keep running while the panel is hidden.</span>
         </div>
       ) : (
-        <div className="terminal-panel-body">
+        <div id="terminal-content" className="terminal-panel-body">
           {tabs.map(tab => (
             <TerminalView
               key={`${tab.id}:${tab.gen}`}
-              ref={h => {
-                if (h) viewRefs.current.set(tab.id, h);
-                else viewRefs.current.delete(tab.id);
-              }}
+              ref={tab.id === activeId ? activeView : null}
+              tabId={tab.id}
+              name={terminalName(tab)}
+              connecting={tab.status === 'connecting'}
               workspaceId={tab.workspaceId}
               hidden={tab.id !== activeId}
-              onStatus={s => setTabStatus(tab.id, s)}
-              onSelection={has => {
-                if (tab.id === activeId) setActiveHasSelection(has);
-              }}
+              onStatus={status => updateTab(tab.id, { status })}
+              onSelection={hasSelection => updateTab(tab.id, { hasSelection })}
             />
           ))}
         </div>

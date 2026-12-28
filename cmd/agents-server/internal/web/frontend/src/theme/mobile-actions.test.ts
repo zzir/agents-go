@@ -2,13 +2,23 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import css from './mobile-actions.css?raw';
 import sessionCss from '@/features/sessions/sessions.css?raw';
+import terminalCss from '@/features/terminal/terminal.css?raw';
+import globals from './globals.css?raw';
+
+// jsdom leaves custom properties unresolved.
+function withSizes(source: string) {
+  return source.replace(/var\(--touch-target\)/g, '44px')
+    .replace(/var\(--touch-control\)/g, '32px')
+    .replace(/var\(--touch-inset\)/g, '6px')
+    .replace(/var\(--base-size-12\)/g, '12px');
+}
 
 // jsdom has no viewport layout or pseudo-element styles. Apply the phone
 // rules with a child standing in for the transparent target.
 let sheet: HTMLStyleElement;
 beforeEach(() => {
   sheet = document.createElement('style');
-  sheet.textContent = css;
+  sheet.textContent = withSizes(css);
   document.head.append(sheet);
   const rules = Array.from(sheet.sheet!.cssRules) as CSSMediaRule[];
   expect(rules.map(rule => rule.conditionText)).toEqual(['(max-width: 767px)', '(max-width: 767px), (pointer: coarse)']);
@@ -25,9 +35,24 @@ function action(component: string) {
 }
 const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
 
+it('shares the desktop footer height with the collapsed terminal in both sidebar layouts', () => {
+  sheet.textContent = globals + terminalCss;
+  document.body.innerHTML = `<div class="sidebar-footer"></div><div class="sidebar-rail-account"></div>
+    <div class="terminal-panel terminal-panel-collapsed"></div>`;
+  for (const bar of ['.sidebar-footer', '.sidebar-rail-account', '.terminal-panel']) {
+    expect(style(bar).height).toBe('var(--bottom-bar-height)');
+  }
+});
+
 it.each(['session-actions-menu', 'row-actions-menu'])('reserves a full touch target in %s', scope => {
   document.body.innerHTML = `<ul class="${scope}"><li role="menuitem">Rename</li></ul>`;
   expect(style('li').minHeight).toBe('44px');
+});
+
+it('gives the phone account menu a full tap target on each button', () => {
+  document.body.innerHTML = '<ul class="user-menu-actions"><li><button>Workflows</button></li></ul>';
+  expect(style('button').minHeight).toBe('44px');
+  expect(style('button').alignContent).toBe('center');
 });
 
 it.each(['side-panel', 'hub-view', 'mobile-actions'])('reserves the full target for %s actions', scope => {
@@ -65,7 +90,7 @@ it('reserves separate phone targets for sidebar controls and keeps the scope sho
   </header><div class="sidebar-actions mobile-actions">
     ${action('IconButton')}
     <button class="sidebar-origin" data-size="medium" data-variant="invisible">All<span class="sidebar-origin-suffix"> sessions</span><span class="target"></span></button>
-    ${action('IconButton')}${action('IconButton')}${action('IconButton')}
+    ${action('IconButton')}${action('IconButton')}
   </div><div class="sidebar-search mobile-actions">${action('IconButton')}</div>
   <button class="sidebar-more-button"><span class="target"></span></button>`;
   expect(style('.sidebar-origin-suffix').display).toBe('none');
@@ -84,7 +109,7 @@ it('keeps a fixed menu column beside session titles and expands only its hit are
       <span class="session-kebab"><button><span class="target"></span></button></span>
     </li>
   </ul>`;
-  sheet.textContent = sessionCss;
+  sheet.textContent = withSizes(sessionCss);
   expect(style('.session-title').textOverflow).toBe('ellipsis');
   expect(style('.session-kebab').flexBasis).toBe('32px');
   const touch = Array.from(sheet.sheet!.cssRules).find(rule =>

@@ -47,11 +47,12 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
   const onOpenHub = vi.fn();
   const onNewSession = vi.fn();
   const onSidebarSearch = vi.fn();
+  const onCommands = vi.fn();
   function Shell({ waiting }: { waiting: number }) {
     const [open, setOpen] = useState(false);
     return (
       <AppShell mobileTitle="Session" onSettingsOpen={vi.fn()} sidebarPane={toggle => <>{toggle}<input /></>}
-        waitingCount={waiting} onSidebarSearch={onSidebarSearch}
+        waitingCount={waiting} onCommands={onCommands} onSidebarSearch={onSidebarSearch}
         onNewSession={onNewSession} onOpenHub={onOpenHub} activeHub="workflows" onOpenIM={onOpenIM}
         sidebarOpen={open} onSidebarToggle={setOpen}>
         Chat
@@ -60,7 +61,7 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
   }
   const render = (waiting: number) => act(() => root.render(<Shell waiting={waiting} />));
   render(waitingCount);
-  return { onOpenIM, onOpenHub, onNewSession, onSidebarSearch, render };
+  return { onOpenIM, onOpenHub, onNewSession, onSidebarSearch, onCommands, render };
 }
 
 const labels = (area: string) => Array.from(host.querySelectorAll(area + ' button'), el => el.getAttribute('aria-label'));
@@ -76,7 +77,7 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   expect(button('IM')).toBeNull();
   expect(button('Account menu').dataset.hub).toBe('workflows');
   expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
-  expect(labels('.sidebar-footer')).toEqual(['Account menu']);
+  expect(labels('.sidebar-footer')).toEqual(['Account menu', 'Command palette']);
   const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
   handle.focus();
   act(() => {
@@ -86,7 +87,7 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   expect(host.querySelector('.sidebar-footer')).toBeNull();
   expect(button('Account menu').dataset.hub).toBeUndefined();
   expect(labels('.sidebar-rail-account')).toEqual(['Account menu']);
-  expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', ...hubs, 'Account menu']);
+  expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', 'Command palette', ...hubs, 'Account menu']);
   expect(labels('.sidebar-rail-foot')).toEqual([...hubs, 'Account menu']);
   click('IM');
   click('Workflows');
@@ -101,7 +102,7 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   expect(button('IM')).toBeNull();
   expect(button('Account menu').dataset.hub).toBe('workflows');
   expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
-  expect(labels('.sidebar-footer')).toEqual(['Account menu']);
+  expect(labels('.sidebar-footer')).toEqual(['Account menu', 'Command palette']);
 });
 
 it('passes focus between the desktop toggles and preserves the mounted list and chosen width', () => {
@@ -145,11 +146,14 @@ it('searching from the rail expands and delegates focus to the search field', ()
   expect(document.activeElement).toBe(search);
 });
 
-it.each([true, false])('keeps IM in the phone header even when the desktop rail was collapsed (admin %s)', admin => {
+it.each([true, false])('puts both destinations in the phone account menu even after collapsing the desktop sidebar (admin %s)', admin => {
   localStorage.setItem('paneWidthCollapsed', '1');
-  mount(true, admin);
-  expect(button('Account menu').dataset.hub).toBeUndefined();
-  expect(labels('.mobile-header-actions')).toEqual(['IM', 'Account menu']);
+  const { onCommands } = mount(true, admin);
+  click('Command palette');
+  expect(onCommands).toHaveBeenCalledOnce();
+  expect(button('Account menu').dataset.hub).toBe('workflows');
+  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(labels('.mobile-header-actions')).toEqual(['Command palette', 'Account menu']);
   expect(host.querySelector('.sidebar-rail, .sidebar-footer')).toBeNull();
   expect(button('Collapse sidebar')).toBeNull();
 });

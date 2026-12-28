@@ -43,7 +43,7 @@ function RunName({ row, onOpen }: { row: RunRow; onOpen: OpenRun }) {
   return (
     <span className="hub-run-name">
       {row.sessionId ? (
-        <Link className="hub-clip" onMouseEnter={previewOverflow} href={viewHash(row.sessionId, { kind: 'task', taskId: row.id }, null)}
+        <Link className="list-clip" onMouseEnter={previewOverflow} href={viewHash(row.sessionId, { kind: 'task', taskId: row.id }, null)}
           onClick={e => navigate(e, () => onOpen(row.sessionId, row.id))}>{row.label}</Link>
       ) : <OverflowText>{row.label}</OverflowText>}
       {row.attempt !== undefined && row.attempt > 1 && <CounterLabel>#{row.attempt}</CounterLabel>}
@@ -162,7 +162,7 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
       </PageHeader>
       {error && <LoadError what="workflow runs" error={error} onRetry={reload} />}
       {loading && !error && !data && (compact ? <Loading kind="list" /> : (
-        <Table.Container className="hub-runs">
+        <Table.Container className="list-table">
           <Table.Skeleton aria-labelledby="hub-runs-title" columns={columns} rows={6} />
         </Table.Container>
       ))}
@@ -174,7 +174,7 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
       )}
       {total > 0 && (
         <Paged page={page} label="Runs pages" busy={loading}>
-          <Table.Container className="hub-runs">
+          <Table.Container className="list-table">
             {compact ? (
               <ul className="Box hub-run-list" aria-labelledby="hub-runs-title">
                 {rows.map(r => (

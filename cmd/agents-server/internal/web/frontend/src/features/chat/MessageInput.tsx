@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, CommandPaletteIcon } from '@primer/octicons-react';
+import { isComposing } from '@/lib/keyboard';
 import type { Drafts } from '@/lib/drafts';
 import { consumeDraft, registerComposer } from '@/lib/composer';
 import { api } from '@/lib/api';
@@ -280,9 +281,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // During an IME composition Enter commits the candidate, not the message;
-    // keyCode 229 is the older signal for the same in-composition key.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (isComposing(e.nativeEvent)) return;
     const openTemplate = e.key === 'Enter' && text === '/new_skill' && offered[activeIndex]?.id === 'new_skill';
     if (popupOpen && !openTemplate) {
       switch (e.key) {

@@ -79,7 +79,7 @@
   }
   .replay-response-header h2 { display: none; }
   .replay-response-header > :has(> select) {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
   .replay-response-views {
     order: -1;

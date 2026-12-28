@@ -8,28 +8,28 @@
   .lens-tabs button,
   .ctx-body .memory-remove {
     position: relative;
-    min-width: 44px;
-    height: 32px;
-    min-height: 32px;
-    margin-block: 6px;
+    min-width: var(--touch-target);
+    height: var(--touch-control);
+    min-height: var(--touch-control);
+    margin-block: var(--touch-inset);
   }
 
   /* Primer draws the shared track and positions each segment's hit area
      relative to its own item. Reserve the vertical space around the track. */
   :is(.hub-view, .mobile-actions) [data-component="SegmentedControl"] {
-    height: 32px;
-    margin-block: 6px;
+    height: var(--touch-control);
+    margin-block: var(--touch-inset);
   }
   :is(.hub-view, .mobile-actions) [data-component="SegmentedControl.Button"] {
-    min-width: 44px;
+    min-width: var(--touch-target);
   }
 
   :is(.side-panel, .hub-view, .mobile-actions) button:is([data-component="IconButton"], [data-component="Dialog.CloseButton"]),
   .mobile-header .user-menu-compact,
   .ctx-body .memory-remove {
-    width: 32px;
-    min-width: 32px;
-    margin-inline: 6px;
+    width: var(--touch-control);
+    min-width: var(--touch-control);
+    margin-inline: var(--touch-inset);
     justify-content: center;
   }
 
@@ -47,51 +47,52 @@
     left: 50%;
     transform: translate(-50%, -50%);
     width: 100%;
-    min-width: 44px;
-    height: 44px;
+    min-width: var(--touch-target);
+    height: var(--touch-target);
   }
 
   /* Keep Primer's tooltip and its hover bridge outside the tap area. */
   :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="s"] {
-    translate: 0 6px;
+    translate: 0 var(--touch-inset);
   }
   :is(.side-panel, .hub-view, .mobile-actions) [popover][data-direction^="n"] {
-    translate: 0 -6px;
+    translate: 0 calc(-1 * var(--touch-inset));
   }
 
-  /* Four 44px icon targets leave 71px for the scope in a 256px drawer. */
+  /* Keep the session filter and all three icon targets on one line. */
   .sidebar-actions { gap: 0; padding-inline: var(--base-size-4); }
   .sidebar-actions .sidebar-origin-suffix { display: none; }
-  .sidebar-actions .sidebar-origin { min-width: 44px; }
+  .sidebar-actions .sidebar-origin { min-width: var(--touch-target); }
   .mobile-header-actions { gap: var(--base-size-4); }
+  .user-menu-actions button { min-height: var(--touch-target); align-content: center; }
   .sidebar-search { padding-bottom: var(--base-size-8); }
   /* The input clips its contents inside the border. Leave 44px for Clear. */
   .sidebar-search .TextInput-wrapper,
   .list-toolbar .list-toolbar-search {
-    min-height: calc(44px + 2 * var(--borderWidth-thin));
+    min-height: calc(var(--touch-target) + 2 * var(--borderWidth-thin));
     padding-block: 0;
   }
   :is(.sidebar-search, .list-toolbar) input { font-size: 16px; }
 
   /* Stop stays at the far edge, separated from the approval controls. */
-  .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: 6px; }
+  .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: var(--touch-inset); }
   .side-panel button.task-row-stop[data-size] { margin-inline-start: auto; }
 
   /* Primer overlaps adjacent borders. Keep the split Reject control joined
      and put the arrow's extra hit area entirely outside the shared edge. */
   :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] > div { margin-inline-end: 0; }
   :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] button[data-component="IconButton"] {
-    margin-inline: 0 12px;
+    margin-inline: 0 var(--base-size-12);
     border-inline-start-color: transparent;
   }
   :is(.side-panel, .process-timeline) [data-component="ButtonGroup"] button[data-component="IconButton"]::after {
-    left: calc(50% + 6px);
+    left: calc(50% + var(--touch-inset));
   }
 }
 
 /* Menus are portaled outside the dialog or panel that opened them. */
 @media (max-width: 767px), (pointer: coarse) {
   :is(.session-actions-menu, .row-actions-menu) [role="menuitem"] {
-    min-height: 44px;
+    min-height: var(--touch-target);
   }
 }

@@ -6,6 +6,11 @@ import {
   ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, ChatIcon, LogIcon, WorkflowIcon,
 } from '@primer/octicons-react';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { CommandPalette, ShortcutHelp } from '@/features/commands/CommandPalette';
+import { useCommands } from '@/features/commands/useCommands';
+import type { DraftPick, Result } from '@/features/commands/commands';
+import { RunDialog } from '@/features/workflows/WorkflowPanel';
+import { remember } from '@/lib/recent';
 import { AppShell } from '@/layout/AppShell';
 import { GlobalToast } from '@/layout/GlobalToast';
 import { LoginPage, exchangeErrorTag } from '@/layout/LoginPage';
@@ -201,6 +206,12 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const drafts = useMemo(() => draftsFor(userId), [userId]);
   const isAdmin = meState.me?.role === 'admin';
   const authMode = useAuthMode();
+  const adminTabs = isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined;
+  const { view, setView } = useCommands();
+  const [pendingPick, setPendingPick] = useState<DraftPick | null>(null);
+  const pickApplied = useCallback(() => setPendingPick(null), []);
+  const [runTarget, setRunTarget] = useState<{ id: string; name: string } | null>(null);
+  const [panelSearch, setPanelSearch] = useState<{ tab: string; name: string }>();
   const [initialRoute] = useState(readHash);
   const [activeSession, setActiveSession] = useState(initialRoute.sessionId);
   const activeSessionRef = useRef(activeSession);
@@ -290,6 +301,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   }, [activeSession, activePanel, hubTab, settingsOpen, settingsTab]);
 
   const closeSettings = useCallback(() => {
+    setPanelSearch(undefined);
     setSettingsOrigin(null);
     setSettingsTab(undefined);
     settingsOpenRef.current = false;
@@ -299,7 +311,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       closingBackRef.current = true;
       window.history.back();
     }
-  }, []);
+  }, [setSettingsTab]);
 
   // A lens belongs to a conversation: none open, none shown.
   useEffect(() => {
@@ -310,6 +322,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // the handler is idempotent); the settings parameter opens or closes the dialog.
   useEffect(() => {
     const apply = ({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
+      setView(null);
+      setRunTarget(null);
+      if (settings == null) setPanelSearch(undefined);
       // Normalize an unknown address in place, even when the empty view is already open.
       if (!sessionId && !hub && settings == null) writeHash(null, null, null, null, false);
       if (settings != null) {
@@ -340,7 +355,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onHash);
     };
-  }, [navigate]);
+  }, [navigate, setView]);
 
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
@@ -538,7 +553,10 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       .filter(w => lower === w.name.toLowerCase() || lower.startsWith(w.name.toLowerCase() + ' '))
       .sort((a, b) => b.name.length - a.name.length)[0];
     if (!wf) {
-      toast.error(workflows.length ? `No workflow named "${spec.split(/\s+/)[0]}". Available: ${workflows.map(w => w.name).join(', ')}` : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
+      toast.error(workflows.length
+        ? `No workflow named "${spec.split(/\s+/)[0]}". Available: ${workflows.map(w => w.name).join(', ')}`
+        : narrowRef.current ? 'No workflows yet. Tap your avatar and choose Workflows to add one.'
+        : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
       return false;
     }
     if (!token || token !== getToken()) return false;
@@ -844,7 +862,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     setSettingsTab(typeof tab === 'string' ? tab : undefined);
     setSettingsOrigin('control');
     if (narrowRef.current) setSidebarOpen(false);
-  }, []);
+  }, [setSettingsTab]);
 
   // One object of callbacks, rebuilt only when one of them is; the memo'd
   // view compares it by reference.
@@ -887,14 +905,16 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     }, 0);
   }, []);
 
-  const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im') => navigate(null, () => {
+  const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im', pick?: DraftPick) => navigate(null, () => {
+    if (pick) setPendingPick(pick);
+    if (id) remember(userId, 'session', id);
     if (reveal) sessionList.current?.reveal(reveal);
     setActiveSession(id);
     setActivePanel(null);
     setHubTab(null);
     if (narrow) setSidebarOpen(false);
     if (!id && reveal === 'chat') focusComposer();
-  }), [narrow, navigate, focusComposer]);
+  }), [narrow, navigate, focusComposer, userId]);
 
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
@@ -916,6 +936,34 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const sessionName = sessionMeta?.id === activeSession ? sessionMeta.name : '';
   const mobileTitle = hubTab ? (isIMTab(hubTab) ? 'IM' : 'Workflows') : (activeSession ? sessionName : 'New session');
 
+  const targetSession = !imKind && sessionMeta?.id === activeSession ? activeSession : null;
+  const chooseCommand = (item: Result) => {
+    setView(null);
+    switch (item.kind) {
+      case 'action':
+        if (item.id === 'new') handleNewSession();
+        else if (item.id === 'help') setView('help');
+        else handleOpenSettings();
+        break;
+      case 'session': handleSelectSession(item.id); break;
+      case 'page': selectTab(item.id); break;
+      case 'agent':
+      case 'workspace': handleSelectSession(null, 'chat', item); break;
+      case 'workflow':
+        navigate('definitions', () => {
+          selectHub('definitions');
+          setRunTarget(item);
+          remember(userId, 'workflow', item.id);
+        });
+        break;
+      case 'settings': handleOpenSettings(item.id); break;
+      case 'resource':
+        setPanelSearch({ tab: item.tab, name: item.name });
+        handleOpenSettings(item.tab);
+        break;
+    }
+  };
+
   const sidebarPane = (collapseButton?: React.ReactNode) => (
     <MemoizedSessionList
       collapseButton={collapseButton}
@@ -927,7 +975,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       onRenamed={handleRenamed}
       onNew={handleNewSession}
       statuses={sessionStatuses}
-      onOpenHub={narrow ? openWorkflows : undefined}
     />
   );
 
@@ -937,11 +984,11 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     </UnsavedContext>
   ) : hubTab ? (
     <UnsavedContext value={hubEdits}>
-      <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={!imKind && sessionMeta?.id === activeSession ? activeSession : null} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+      <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={targetSession} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
     </UnsavedContext>
   ) : (
     <MemoizedChatView
-      drafts={drafts}
+      drafts={drafts} pendingPick={pendingPick} onPickApplied={pickApplied}
       sessionId={activeSession}
       personalSession={sessionMeta?.id === activeSession && !sessionMeta.hidden && !imKind}
       imKind={imKind}
@@ -963,7 +1010,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     <ThemeProvider>
       <MeContext value={meState}>
         <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
-        <AppShell mobileTitle={mobileTitle} waitingCount={waiting}
+        <AppShell mobileTitle={mobileTitle} onCommands={() => setView('search')} waitingCount={waiting}
           mobileInspector={activeSession && !hubTab && <MobileInspector panel={activePanel} attention={taskAttention} onPanelChange={setActivePanel} />}
           activeHub={isIMTab(hubTab) ? 'im' : hubTab ? 'workflows' : null} onOpenIM={openIM}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
@@ -982,10 +1029,16 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
             </React.Suspense>
           )}
         </AppShell>
+        {view === 'search' && <CommandPalette userId={userId} settings={[...SETTINGS_TABS, ...(adminTabs || [])]}
+          admin={isAdmin} close={() => setView(null)} choose={chooseCommand} />}
+        {view === 'help' && <ShortcutHelp close={() => setView(null)} />}
+        {runTarget && <UnsavedContext value={hubEdits}>
+          <RunDialog workflow={runTarget} sessionId={targetSession} onClose={() => setRunTarget(null)} />
+        </UnsavedContext>}
         {/* The sidebar relists on close: the admin panels delete and reassign
             conversations. */}
         {settingsOpen && (
-          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined} readOnly={!isAdmin} activeTab={settingsTab}
+          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={adminTabs} search={panelSearch} readOnly={!isAdmin} activeTab={settingsTab}
             focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} onClose={closeSettings} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at

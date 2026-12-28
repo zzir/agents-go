@@ -1,3 +1,4 @@
+import { remember } from '@/lib/recent';
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useEffect, useRef, useState } from 'react';
 import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
@@ -29,14 +30,16 @@ import { branches, EdgeGraph, type Workflow, type WorkflowStep } from './graph';
 import { Disclosure } from '@/components/Disclosure';
 import { TriggersDialog } from '@/features/workflows/TriggersDialog';
 import { NEW_SESSION, SessionPicker, withPickedSession } from '@/features/sessions/SessionPicker';
-import { workspaceLabel, type Workspace, type SandboxLite } from '@/lib/binding';
+import { workspaceLabel } from '@/lib/binding';
+import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import './workflow-panel.css';
 import './hub.css';
 
 // RunDialog asks for the brief and the session to report back to (the one the
 // person came from by default) and starts the workflow, as the agent's tool does.
 // A session with no workspace bound is offered one: without it, no file or command tools.
-function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessionId: string | null; onClose: () => void }) {
+export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Workflow, 'id' | 'name'>; sessionId: string | null; onClose: () => void }) {
+  const { me } = useMe();
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
   const pickerRef = useRef<HTMLButtonElement>(null);
   const briefRef = useRef<HTMLTextAreaElement>(null);
@@ -47,8 +50,8 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
   const close = () => { if (!busy) void guardedClose(onClose); };
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
     () => (target && target !== NEW_SESSION ? api.sessions.get(target) as Promise<{ workspace_id?: string }> : Promise.resolve(null)), [target]);
-  const { data: sandboxDefs } = useApi<SandboxLite[]>(() => api.sandboxes.list() as Promise<SandboxLite[]>, [], 'sandboxes');
-  const { data: workspaces } = useApi<Workspace[]>(() => api.workspaces.list() as Promise<Workspace[]>, [], 'workspaces');
+  const { data: sandboxDefs } = useSandboxes();
+  const { data: workspaces } = useWorkspaces();
   const [workspaceId, setWorkspaceId] = useState('');
   const unbound = target === NEW_SESSION || (!!target && !!targetSession && !targetSession.workspace_id);
   const workspace = (workspaces || []).find(p => p.id === workspaceId);
@@ -65,6 +68,7 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
         }
         return api.workflows.run(workflow.id, body);
       });
+      if (me?.id) remember(me.id, 'workflow', workflow.id);
       toast.success(`Started "${workflow.name}" in the background — the result comes back to the session`);
       onClose();
     } catch (e) {
@@ -200,12 +204,12 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
               <Disclosure key={w.id} as="div" variant="plain" className="disclosure-row hub-row wf-definition" label={<>
                 <div className="resource-row-main">
                   <div className="resource-row-head">
-                    <span className="resource-row-title" onMouseEnter={previewOverflow}>{w.name}</span>
+                    <span className="resource-row-title list-clip" onMouseEnter={previewOverflow}>{w.name}</span>
                     <ScopeBadge row={w} meId={me?.id} />
                   </div>
                   <InlineMeta className="resource-row-sub wf-sequence">
                     <span>{steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
-                    {sequence && <bdi className="hub-clip" onMouseEnter={previewOverflow}>{sequence}</bdi>}
+                    {sequence && <bdi className="list-clip" onMouseEnter={previewOverflow}>{sequence}</bdi>}
                   </InlineMeta>
                 </div>
                 <div className="resource-row-actions" onClick={e => e.stopPropagation()}>

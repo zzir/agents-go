@@ -1,7 +1,7 @@
 /* Reserve the action column even when the button is hidden. Scope the
    visibility rule to one row, never the parent Pinned or Recents group. */
 .sidebar-scroll .session-kebab {
-  flex: 0 0 32px;
+  flex: 0 0 var(--touch-control);
 }
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .sidebar-scroll .session-row:not([data-active], :hover, :focus-within) .session-kebab:not(:has([aria-expanded="true"])) {
@@ -44,19 +44,19 @@
 
 @media (max-width: 767px), (pointer: coarse) {
   .session-row > button {
-    min-height: 44px;
+    min-height: var(--touch-target);
     align-content: center;
   }
   .sidebar-scroll .session-kebab {
-    flex-basis: 44px;
+    flex-basis: var(--touch-target);
     display: grid;
     place-items: center;
     position: relative;
   }
   .session-kebab button {
     position: static;
-    width: 32px;
-    height: 32px;
+    width: var(--touch-control);
+    height: var(--touch-control);
     border-radius: var(--borderRadius-medium);
   }
   /* Fill the reserved column without overlapping the title's tap target. */

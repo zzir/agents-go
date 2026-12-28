@@ -43,6 +43,9 @@ export interface TerminalViewHandle {
 }
 
 interface TerminalViewProps {
+  tabId: number;
+  connecting: boolean;
+  name: string;
   // The workspace whose container this shell opens into —
   // required by terminal.open; a bound session's terminal follows its binding.
   workspaceId: string;
@@ -56,7 +59,7 @@ interface TerminalViewProps {
 // TerminalView hosts one interactive sandbox terminal over /ws/terminal; the
 // shell's lifetime is the component's (invariant 81).
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
-  { workspaceId, hidden, onStatus, onSelection }: TerminalViewProps,
+  { tabId, name, connecting, workspaceId, hidden, onStatus, onSelection }: TerminalViewProps,
   ref,
 ) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -240,5 +243,6 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     }
   }, [hidden, workspaceId]);
 
-  return <div ref={mountRef} className="terminal-view" style={hidden ? { display: 'none' } : undefined} />;
+  return <div ref={mountRef} className="terminal-view" id={`terminal-session-${tabId}`}
+    role="tabpanel" aria-label={name} aria-busy={connecting} style={hidden ? { display: 'none' } : undefined} />;
 });

@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ActionList, ActionMenu, Button, ButtonGroup, IconButton, Textarea } from '@primer/react';
 import { TriangleDownIcon } from '@primer/octicons-react';
+import { isComposing } from '@/lib/keyboard';
 
 interface RejectButtonProps {
   // The rejection, with the reason when one was typed.
@@ -77,9 +78,7 @@ export const RejectButton = forwardRef<RejectHandle, RejectButtonProps>(function
           onKeyDown={e => {
             // The row around it may open on Enter or Space; typing is not that.
             e.stopPropagation();
-            // An IME's Enter confirms the composition and its Escape cancels it;
-            // keyCode 229 is how Safari marks the Enter after compositionend.
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (isComposing(e.nativeEvent)) return;
             if (e.key === 'Escape') { e.preventDefault(); cancel(); return; }
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
           }}

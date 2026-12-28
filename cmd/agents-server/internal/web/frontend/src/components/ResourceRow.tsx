@@ -17,7 +17,7 @@ export function ResourceName({ status, title, onOpen, badges }: ResourceNameProp
     <div className="resource-row-head">
       <span className="resource-row-title">
         {status && <span className="form-status-dot" aria-hidden="true" style={{ background: status.color }} />}
-        {onOpen ? <Link as="button" type="button" onClick={onOpen} onMouseEnter={previewOverflow}>{title}</Link> : <OverflowText>{title}</OverflowText>}
+        {onOpen ? <Link as="button" type="button" className="list-clip" onClick={onOpen} onMouseEnter={previewOverflow}>{title}</Link> : <OverflowText>{title}</OverflowText>}
       </span>
       {badges}
     </div>

@@ -122,7 +122,7 @@ describe('TraceDetail', () => {
         style.textContent += Array.from((rule as CSSGroupingRule).cssRules, r => r.cssText).join('\n');
       }
       expect(getComputedStyle(track).gridColumn).toBe('1 / -1');
-      expect(getComputedStyle(row).minHeight).toBe('44px');
+      expect(getComputedStyle(row).minHeight).toBe('var(--touch-target)');
     } finally {
       act(() => root.unmount());
       style.remove();
