@@ -148,13 +148,13 @@ func TestAgentToolModifyRunOptions(t *testing.T) {
 	}
 }
 
-func TestMirrorIntoPreservesAlwaysDecisions(t *testing.T) {
+func TestShareStandingPreservesAlwaysDecisions(t *testing.T) {
 	parent := NewApprovalStore()
 	nested := NewApprovalStore()
 	item := &ToolApprovalItem{ToolName: "danger", CallID: "call-1"}
 
 	parent.Approve(item, true) // approve ALL future danger calls
-	parent.mirrorInto(nested, []*ToolApprovalItem{item}, nil)
+	parent.shareStanding(nested, []*ToolApprovalItem{item})
 
 	// A different call id to the same tool must already be approved in the
 	// nested store — permanence carried over.
@@ -166,7 +166,7 @@ func TestMirrorIntoPreservesAlwaysDecisions(t *testing.T) {
 	parent2 := NewApprovalStore()
 	nested2 := NewApprovalStore()
 	parent2.Reject(item, true, "never")
-	parent2.mirrorInto(nested2, []*ToolApprovalItem{item}, nil)
+	parent2.shareStanding(nested2, []*ToolApprovalItem{item})
 	d2, ok2 := nested2.decisionFor(nil, "danger", "call-9")
 	if !ok2 || d2.approved || d2.message != "never" {
 		t.Fatalf("always-reject did not stay permanent: ok=%v d=%+v", ok2, d2)

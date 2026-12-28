@@ -80,12 +80,9 @@ names mark the run as resumed.
 - [Custom registry keys](../howto/human_in_the_loop.md#agents-with-the-same-name)
   affect saved references only. `MarshalJSONWithAgentKeys` rejects nil agents,
   empty or duplicate keys and incomplete mappings with `*UserError`.
-- `RunStateVersionSupported` and `RunStateFromJSON` accept the current major
-  from `runStateOldestDecodableMinor` through `RunStateSchemaVersion`.
-  Otherwise decoding returns `*UserError` explaining the version mismatch.
-- A minor version can add fields. Replacing or reinterpreting a field
-  [raises the minimum readable version](../explanation/decisions.md#518-runstate-compatibility-across-versions)
-  to that minor.
+- `RunStateVersionSupported` accepts only `RunStateSchemaVersion`.
+  `RunStateFromJSON` returns `*UserError` on a [version mismatch](../explanation/decisions.md#5190-require-the-current-runstate-schema)
+  in the parent or any nested pause.
 
 ### 2.1b Items
 
@@ -501,8 +498,7 @@ An empty result without an error succeeds.
 
 - A [recorded decision](../explanation/decisions.md#574-exact-decisions-take-priority-over-standing-approvals)
   settles the call. Exact decisions win over standing decisions. Standing
-  decisions match the agent and tool together. State 1.11 discards old
-  unscoped grants when reading an earlier pause.
+  decisions match the agent and tool together.
 - Otherwise `NeedsApprovalFunc` overrides `NeedsApproval`. `Agent.ApproveTools`
   can require approval by name or `"*"`. One pending call
   [pauses the entire turn](#22-ordering-within-a-turn).
@@ -624,8 +620,7 @@ depends on whether output has started.
 
 ### 2.7i Progressive tool disclosure
 
-- Deferred tools are retired. `RunState` ignores saved `disclosed_tools`
-  (decisions §5.88).
+- Deferred tools are retired (decisions §5.88).
 
 ### 2.7g Tool progress
 
@@ -1215,6 +1210,7 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | Handoff input checks | Off | `RunHandoffInputGuardrails` waits for target checks. |
 | [Input guardrails](#26-guardrails) | Concurrent with the model | `Blocking` waits for the check. Injected input always waits. |
 | [Session writes](#25-session-persistence-boundaries) | After each turn | Final output must pass its guardrails |
+| [Run state schema](#resuming-a-paused-run) | `1.12` | Exact match required at every level |
 | [Run state registry](#resuming-a-paused-run) | `Agent.Name` | Use stable keys for duplicate names |
 | `RunResult.Usage`, `RunState.Usage` | Detached snapshots | Read live `RunContext.Usage` via `Snapshot()` |
 | `Observe.IncludeSensitiveData` | `nil` includes content when tracing | Set to false to omit it |

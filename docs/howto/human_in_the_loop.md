@@ -76,8 +76,6 @@ For an agent used as a tool, pass the specific interruption object to
 `State.Approve` or `State.Reject`. One-time choices stay with the child
 that paused, even if a sibling or parent uses the same tool name and ID.
 After restoring a run, take the interruption from the restored state.
-An older pause can prompt again if a saved decision could belong to
-multiple children.
 
 ## Approvals across processes
 
@@ -96,6 +94,9 @@ if err != nil { … }
 state.Approve(state.Interruptions[0], false)
 res, err := agents.ResumeRunSync(ctx, state, opts)
 ```
+
+Use the same [RunState schema](../reference/spec.md#resuming-a-paused-run)
+in both processes. Finish pending runs before switching schemas.
 
 Rebuild the executable agents in the new process. By default,
 `RunStateFromJSON` uses each saved agent name to look up its `*Agent`.

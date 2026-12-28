@@ -392,8 +392,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// half-done resolve strands the run); reads do not.
 	mctx := context.WithoutCancel(ctx)
 
-	// A RunState outside the SDK's decode window is discarded; an additive bump
-	// still resumes.
+	// Discard incompatible pauses before rebuilding agents or executing tools.
 	var header struct {
 		SchemaVersion string                     `json:"schema_version"`
 		Extra         map[string]json.RawMessage `json:"extra"`
@@ -712,7 +711,7 @@ type StaleApprovalStateError struct {
 func (e *StaleApprovalStateError) Error() string {
 	have := e.HaveVersion
 	have = cmp.Or(have, "unknown")
-	return fmt.Sprintf("paused run %s predates the current server version (state schema %s, want %s) and cannot be resumed — re-initiate the run",
+	return fmt.Sprintf("paused run %s has an incompatible state schema (%s, want %s). Start the run again",
 		e.RunID, have, e.WantVersion)
 }
 

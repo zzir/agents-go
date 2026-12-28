@@ -249,30 +249,14 @@ func (s *ApprovalStore) restore(entries map[string]serialApprovalEntry, lookup f
 	}
 }
 
-// mirrorInto works on the private stores of a resume before any tools start.
-// Standing choices apply to both runs. An exact choice belongs to one call.
-func (s *ApprovalStore) mirrorInto(dst *ApprovalStore, items []*ToolApprovalItem, parentCalls map[approvalKey]bool) {
+// Both stores belong to this resume. Exact decisions stay with their owning run.
+func (s *ApprovalStore) shareStanding(dst *ApprovalStore, items []*ToolApprovalItem) {
 	for _, it := range items {
-		e := s.entries[it.ToolName]
-		if e == nil {
-			continue
-		}
-		if d, ok := e.standing[it.Agent]; ok {
-			dst.setStanding(it.Agent, it.ToolName, d)
-		}
-		if parentCalls[approvalKey{it.ToolName, it.CallID}] {
-			continue
-		}
-		child := dst.entries[it.ToolName]
-		if child == nil || (!child.approvedIDs[it.CallID] && !child.rejectedIDs[it.CallID]) {
-			switch {
-			case e.approvedIDs[it.CallID]:
-				dst.Approve(it, false)
-			case e.rejectedIDs[it.CallID]:
-				dst.Reject(it, false, e.messages[it.CallID])
+		if e := s.entries[it.ToolName]; e != nil {
+			if d, ok := e.standing[it.Agent]; ok {
+				dst.setStanding(it.Agent, it.ToolName, d)
 			}
 		}
-		e.forget(it.CallID)
 	}
 }
 

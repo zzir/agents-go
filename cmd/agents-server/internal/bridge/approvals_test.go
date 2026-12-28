@@ -155,9 +155,7 @@ func TestResolveApprovalDeletingSessionDoesNotRestore(t *testing.T) {
 	}
 }
 
-// A pending approval whose serialized RunState predates the current schema
-// version is unresumable: ResolveApproval reports a StaleApprovalStateError and
-// discards the row so it can't wedge the session with a masked 500 on retry.
+// A schema mismatch releases the session without resuming the pending run.
 func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	pausedRun := store.NewID()
 	ctx := context.Background()
@@ -177,9 +175,7 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	}
 	runner := testRunner(ctx, t, db)
 
-	// A state stamped below the SDK's decode floor — the current binary can
-	// never decode it, whatever else moves.
-	staleState := `{"schema_version":"1.1","current_agent":"approver","interruptions":[]}`
+	staleState := `{"schema_version":"1.11","current_agent":"approver","interruptions":[]}`
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: "call-old", ToolName: "shell"}})
 	if err := approvals.Save(ctx, &store.PendingApproval{
 		RunID:         pausedRun,
@@ -196,8 +192,8 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	if !errors.As(err, &stale) {
 		t.Fatalf("want *StaleApprovalStateError, got %v", err)
 	}
-	if stale.HaveVersion != "1.1" {
-		t.Errorf("HaveVersion = %q, want 1.1", stale.HaveVersion)
+	if stale.HaveVersion != "1.11" || stale.WantVersion != agents.RunStateSchemaVersion {
+		t.Errorf("unexpected schema mismatch: %v", stale)
 	}
 	if _, err := approvals.Get(ctx, pausedRun); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("stale pending row should be discarded, got %v", err)

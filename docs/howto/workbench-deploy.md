@@ -258,15 +258,13 @@ Use a disposable database for that probe.
    database is required. After a restart, check **IM → Agents → Verify**
    before retrying interrupted sends.
 
-**Check pending approvals before a rollback.** A database can have compatible
-tables and still hold pauses the older server cannot read. This build writes
-RunState 1.10 for every new or re-saved tool pause, even with overflow
-recovery disabled. It reads 1.4 through 1.10. A server limited to 1.9
-discards a 1.10 approval when someone tries to resolve it.
+**Check pending approvals before changing versions.** The database tables
+can match even when a pending approval uses a different
+[RunState schema](../reference/spec.md#resuming-a-paused-run). Resolving
+such an approval discards it and requires starting the run again.
 
 Pause new work and finish outstanding approvals and Slack status deliveries
-with the writing version before switching to an older server. If that is
+with the writing version before upgrading or rolling back. If that is
 impossible, keep the new database intact, stop the new server and restore
 the pre-upgrade backup with its matching binary and key. Work since that
 backup will be absent from the restored database.
-See the [RunState version window](../explanation/decisions.md#518-runstate-compatibility-across-versions).

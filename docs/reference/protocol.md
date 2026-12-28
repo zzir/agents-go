@@ -283,7 +283,9 @@ use separate endpoints and never pause a run.
 | Task or workflow step | Use the child run. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
 
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
-A live session run prevents approval (`409`).
+A live session run prevents approval (`409`). Resolving a pause with an
+incompatible [RunState schema](spec.md#resuming-a-paused-run) discards
+the pending approval and returns `409` or `approval_failed`. Start a new run.
 
 For IM memory changes, send [`memory_scope`](#memories--apiv1memories)
 in the approval body or WebSocket payload to select the reviewed audience.
