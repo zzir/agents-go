@@ -28,6 +28,7 @@ func TestSkillCommandsUseAgentSelectionAndScope(t *testing.T) {
 	private := add("review", "", owner, store.ScopePrivate, "mine")
 	add("review", "https://github.com/acme/lib", owner, store.ScopePrivate, "import")
 	add("workflow", "", owner, store.ScopePrivate, "reserved")
+	add("plan", "", owner, store.ScopePrivate, "ordinary skill")
 	add("pdf", "https://github.com/acme/doc", owner, store.ScopePrivate, "documents")
 	list, err := SkillCommands(ctx, st, nil, owner)
 	if err != nil {
@@ -37,7 +38,7 @@ func TestSkillCommandsUseAgentSelectionAndScope(t *testing.T) {
 	for _, item := range list {
 		commands[item.Command] = item
 	}
-	if len(list) != 4 || commands["/review"].ID != private.ID || commands["/acme/lib:review"].Name != "acme/lib:review" || commands["/skill workflow"].Name != "workflow" || commands["/pdf"].Name != "acme/doc:pdf" {
+	if len(list) != 5 || commands["/plan"].Name != "plan" || commands["/review"].ID != private.ID || commands["/acme/lib:review"].Name != "acme/lib:review" || commands["/skill workflow"].Name != "workflow" || commands["/pdf"].Name != "acme/doc:pdf" {
 		t.Fatalf("unexpected skills: %+v", list)
 	}
 	for _, ids := range [][]string{{}, {store.NewID()}} {
@@ -99,10 +100,6 @@ func checkSkillRead(t *testing.T, mode string) {
 		}
 		return sayOutput("ok")
 	})
-	if mode == store.ApprovalModeAlways {
-		// A new turn in an upgraded session follows the current approval policy.
-		markLegacyPlanning(t, r, s)
-	}
 	a.Approval.Mode = mode
 	if err := r.Deps.AgentConfigs.Update(ctx, a.ID, a, nil); err != nil {
 		t.Fatal(err)

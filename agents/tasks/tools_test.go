@@ -209,8 +209,12 @@ func TestTools_ExposesTheFour(t *testing.T) {
 	m := newHarness(t).m
 	tools := m.Tools()
 	for _, name := range []string{"spawn_task", "task_status", "task_retry", "task_stop"} {
-		if toolNamed(tools, name) == nil {
-			t.Errorf("missing tool %q", name)
+		tool := toolNamed(tools, name)
+		if tool == nil {
+			t.Fatalf("missing tool %q", name)
+		}
+		if tool.ReadOnly != (name == "task_status") {
+			t.Errorf("%s: unexpected ReadOnly = %v", name, tool.ReadOnly)
 		}
 	}
 	// The parts a host composes its own surface from: the spawn tool alone,

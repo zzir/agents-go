@@ -72,7 +72,7 @@ names mark the run as resumed.
 | `SessionItems` | The full append-only log returned as `RunResult.NewItems` |
 | `GeneratedItems` | The suffix still visible to the model. A handoff filter or recompaction folds earlier items into input and restarts the suffix. |
 | `RawResponses` | Output, usage, response ID, status and incomplete reason. `RequestID` and `Model` are empty on restored responses. |
-| `Extra` | Opaque host data. For durability between pauses the host writes it separately, e.g. in [`PlanPhase.OnUnlock`](#plan-mode). |
+| `Extra` | Opaque host data. For durability between pauses the host writes it separately. |
 
 - Supply run options again. `RunStateFromJSON` must resolve every agent,
   including those on items and nested interruptions. A missing agent
@@ -968,28 +968,6 @@ tracing, error handlers and per-turn input filters.
   To resume inside the chain, clear `Middlewares` and pass `RunInput.Control`
   to [`ResumeRunWith`](../explanation/decisions.md#545-middleware-preserves-run-control-on-resume).
 
-#### Plan mode
-
-`Plan.Apply` rewrites only the entry agent and returns a fresh `*PlanPhase`
-per run. Handoff targets keep their tools.
-
-- `Plan.ReadOnlySet().Admits` accepts listed names and non-MCP tools marked
-  `ReadOnly`. A nil list uses [§4 defaults](#4-reference-behavior-you-can-rely-on).
-  The SDK trusts these declarations and ignores MCP's `readOnlyHint`.
-- Other tools stay visible, including MCP tools listed each turn. Calls return
-  a refusal naming `submit_plan` and bypass tool approval and `ApproveTools`
-  (including `"*"`). Admitted tools keep approvals in both phases.
-- Planning hides handoffs. `submit_plan` needs approval. Rejection returns
-  feedback and keeps planning active. Approval restores handoff gates and
-  removes the planning preamble, restrictions and `submit_plan` in the same run.
-- `OnUnlock` receives the approved text before unlocking. Failure keeps the
-  phase locked and returns a tool error on submission. Once unlocked, the
-  callback never runs again.
-- For durable resumes, persist approval in `OnUnlock`, rebuild with `Apply`
-  and call `Unlock` for an approved plan. Manual unlock supplies empty text.
-
-See [decisions §5.53](../explanation/decisions.md#553-plan-mode-blocks-writes-at-execution).
-
 ### 2.13 Background tasks
 
 A [background task](../howto/tasks.md) can outlive its spawning turn.
@@ -1039,6 +1017,7 @@ for limits and defaults.
 - The host defines `Task.Kind` and `Task.State` and describes progress via
   `Config.DescribeState`. All kinds use `spawn_task`, `task_status`,
   `task_retry` and `task_stop`. Custom spawn tools can accept a kind.
+- Only `task_status` declares `Tool.ReadOnly` among the four task tools.
 - `SpawnTarget` maps empty or self `agent_name` to `""` and direct handoff
   targets to their `AgentName`. `spawn_task` rejects other names and lists targets.
   Direct `Spawn` accepts any name the resolver supports.
@@ -1256,7 +1235,6 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | `ToolOutputLimit` | 64 KiB per model-facing text part | Any negative value disables the SDK cap. [Tool-specific caps](#27b-tool-results) still apply. |
 | [Docker cleanup](#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending) | 10s per attempt | Killing a persistent exec shares one deadline across both requests. Killing and removing an ephemeral container have separate deadlines. |
 | [Tool loop](#27d-tool-loop-safety-valves) | `MaxRepeatedCalls` and `MaxConsecutiveFailedTurns` both 3 | `toolLoopWindow` spans 3 tool turns. `Abort` fails on the first trip. |
-| [`Plan.ReadOnlyTools`](#plan-mode) | `read_file`, `list_files`, `task_status` | A nil list uses `DefaultReadOnlyTools`. Only non-MCP tools also qualify through `Tool.ReadOnly`. |
 | [Background tasks](#213-background-tasks) | Depth 1, 6 concurrent per parent | 3 attempts per task, 50 continuations |
 | Task reporting | 300-rune summaries | `task_status` waits up to 120s |
 

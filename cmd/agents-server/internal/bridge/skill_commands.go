@@ -58,7 +58,7 @@ func SkillCommands(ctx context.Context, st *store.SkillStore, selected []string,
 			item.Command = item.Name
 		}
 		switch item.Command {
-		case "workflow", "new_skill", "skill", "plan":
+		case "workflow", "new_skill", "skill":
 			item.Command = "skill " + item.Name
 		}
 		item.Command = "/" + item.Command

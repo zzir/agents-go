@@ -229,12 +229,6 @@ func (h *WSHandler) handleRunCreate(conn *server.WSConn, msg protocol.RunCreate)
 		})})
 		return
 	}
-	if msg.LegacyPlan {
-		_ = conn.WriteJSON(&protocol.Envelope{Type: protocol.EventRunError, Payload: mustJSON(protocol.RunError{
-			SessionID: msg.SessionID, InputID: msg.InputID, Code: protocol.CodeConfigError, Message: retiredPlanError,
-		})})
-		return
-	}
 	// OnRunAttach attaches every connection of the owner before the first event.
 	_, err := h.runner.StartRun(msg.SessionID, msg.AgentConfigID, msg.WorkspaceID, bridge.RunInput{Direct: true, Text: msg.Input, AttachmentIDs: msg.AttachmentIDs, Intent: msg.Intent, InputID: msg.InputID, AbandonRunID: msg.AbandonRunID}, nil)
 	if err == nil {

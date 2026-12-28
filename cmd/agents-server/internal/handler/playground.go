@@ -334,10 +334,9 @@ func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
 		return badRequest("building agent: " + err.Error())
 	}
 	defer built.Release()
-	readOnly := built.ReadOnlySet()
 	describe := func(t *agents.Tool, source string, fromMCP bool) playgroundTool {
 		return playgroundTool{Name: t.Name, Description: t.Description, Parameters: t.ParamsJSONSchema,
-			Strict: t.Strict, ReadOnly: readOnly.Admits(t, fromMCP), Source: source}
+			Strict: t.Strict, ReadOnly: built.ToolReadOnly(t, fromMCP), Source: source}
 	}
 	out := make([]playgroundTool, 0, len(built.Agent.Tools))
 	// No workspace is bound here, so the sandbox tools are described from their

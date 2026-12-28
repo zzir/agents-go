@@ -425,7 +425,7 @@ func workflowStepTools(t *testing.T, checklist bool) []string {
 		t.Fatalf("StartWorkflow: %v", err)
 	}
 	if done, _ := awaitWorkflow(t, runner, info.TaskID, 15*time.Second); done.Status != "completed" {
-		t.Fatalf("status = %q (%s), want completed — a step must not stop for a plan review", done.Status, done.Summary)
+		t.Fatalf("status = %q (%s), want completed", done.Status, done.Summary)
 	}
 	return offered
 }
@@ -433,7 +433,7 @@ func workflowStepTools(t *testing.T, checklist bool) []string {
 // Workflow steps use background tools, including the optional checklist.
 func TestWorkflowStepIsBuiltAsABackgroundRun(t *testing.T) {
 	offered := workflowStepTools(t, false)
-	for _, name := range []string{"submit_plan", "todo_write", "spawn_task", "task_status"} {
+	for _, name := range []string{"todo_write", "spawn_task", "task_status"} {
 		if slices.Contains(offered, name) {
 			t.Errorf("a workflow step was offered %q; its toolset = %v", name, offered)
 		}
@@ -446,9 +446,6 @@ func TestWorkflowStepCarriesTheChecklistWhenOn(t *testing.T) {
 	offered := workflowStepTools(t, true)
 	if !slices.Contains(offered, ChecklistToolName) {
 		t.Fatalf("a step of an agent with the checklist was not offered todo_write; its toolset = %v", offered)
-	}
-	if slices.Contains(offered, "submit_plan") {
-		t.Fatal("the checklist brought plan mode along")
 	}
 }
 

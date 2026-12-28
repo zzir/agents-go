@@ -175,8 +175,6 @@ func approvalSummary(call store.PendingToolCall) (string, bool) {
 		return "Write a file in the linked workspace.", true
 	case "apply_patch":
 		return "Apply a patch to the linked workspace.", true
-	case "submit_plan":
-		return "Review a proposed plan before allowing changes.", false
 	case "memory_write", "memory_append", "memory_edit", "memory_move", "memory_delete":
 		return memorySummary(call)
 	default:

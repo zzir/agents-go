@@ -863,9 +863,6 @@
 /* Keep Stop with the decision buttons when Reject opens a reason below. */
 .reject-reason { flex: 1 0 100%; min-width: 0; order: 1; }
 
-/* submit_plan review: the plan renders as prose, not JSON */
-.ToolCallCard-plan { margin: 0; font-size: var(--base-text-size-xs); }
-
 /* save_workflow review: the proposed definition, and what it replaces */
 .ToolCallCard-wf { display: flex; flex-direction: column; gap: var(--base-size-8); font-size: var(--base-text-size-xs); }
 .ToolCallCard-wf-desc { color: var(--fgColor-muted); }

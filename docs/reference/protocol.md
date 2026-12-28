@@ -197,8 +197,7 @@ can be folded, the server returns `200` with `compacted: false`.
 #### Session memory
 
 `/sessions/:id/memory` lists keys and sizes. Read one file at
-`/sessions/:id/memory/*key`. Previously approved plans remain protected
-in `approved-plan.md` ([invariant 87](../explanation/workbench-invariants.md#memory-and-context)).
+`/sessions/:id/memory/*key`.
 Use [`/memories/:id`](#memories--apiv1memories) to edit or delete a file.
 
 #### Trace pagination
@@ -226,12 +225,6 @@ N seconds (maximum ten minutes). The response is `200` with final output or
 an `interrupted` pause, `202` with the ID on timeout, or `502` on failure or
 cancellation.
 
-- The workbench no longer has a planning phase. Old `plan: true` requests
-  fail before a run starts (HTTP 400 or WebSocket `config_error`). Omitted
-  and false values use the agent's approval settings. Cancel any run
-  paused during planning and start a new turn. This includes pauses on
-  read-only tools. Trying to resume returns HTTP 409 or WebSocket
-  `approval_failed` and leaves the pause available for cancellation.
 - The first valid `workspace_id` binds the session and emits
   `session.workspace_bound` once. A missing or unowned workspace returns
   `400` at binding. The binding overrides later choices

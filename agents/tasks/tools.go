@@ -167,6 +167,8 @@ func (m *Manager) TaskTools() []*agents.Tool {
 			return m.toolResult(info), nil
 		})
 
+	status.ReadOnly = true
+
 	retry := agents.NewTool("task_retry",
 		"Resume a FAILED background task from where it stopped: same conversation, same progress, a new attempt. "+
 			"Prefer this over spawning a fresh task after a transient failure (a rate limit, a dropped connection) — "+

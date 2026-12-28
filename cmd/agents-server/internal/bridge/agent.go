@@ -102,7 +102,7 @@ type BuildResult struct {
 	LogSensitive bool
 
 	// Trusted MCP names are qualified by server (invariant 89).
-	readOnlyMCP []string
+	readOnlyMCP map[string]bool
 	skills      []SkillCommand
 
 	// RunGuardrails are the entry agent's guardrails lifted to the RUN level (so
@@ -657,12 +657,12 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 }
 
 // Qualify trusted names just as the MCP adapter does.
-func readOnlyMCPNames(servers []attachedMCP) []string {
-	var out []string
+func readOnlyMCPNames(servers []attachedMCP) map[string]bool {
+	out := make(map[string]bool)
 	for _, s := range servers {
 		for _, n := range s.readOnly {
 			if n != "" {
-				out = append(out, mcpservers.ToolPrefix(s.name)+n)
+				out[mcpservers.ToolPrefix(s.name)+n] = true
 			}
 		}
 	}

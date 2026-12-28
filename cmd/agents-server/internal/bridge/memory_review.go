@@ -115,9 +115,6 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 			return err
 		}
 		sc = store.SessionMemoryScope(ref)
-		if c.Key == store.ApprovedPlanKey || c.To == store.ApprovedPlanKey {
-			return store.ErrMemoryForbidden
-		}
 	case store.MemoryScopeUser:
 		if sess.IsIM() {
 			return store.ErrMemoryForbidden

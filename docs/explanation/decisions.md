@@ -267,7 +267,7 @@ before claiming a decision. Names can collide across scopes, and rebuilding
 only the target could bypass entry policies. Missing or ambiguous references
 leave the approval pending.
 
-[Spec §2.1](../reference/spec.md#resuming-a-paused-run) · [Rule 131](workbench-invariants.md#approvals-and-planning) · [Approval recovery](../reference/protocol.md#approvals--apiv1approvals)
+[Spec §2.1](../reference/spec.md#resuming-a-paused-run) · [Rule 131](workbench-invariants.md#approvals) · [Approval recovery](../reference/protocol.md#approvals--apiv1approvals)
 
 ## Models and retry policies
 
@@ -471,28 +471,24 @@ into model feedback.
 
 [Spec §2.2](../reference/spec.md#22-ordering-within-a-turn) · [Spec §2.7](../reference/spec.md#errors)
 
-### 5.53 Plan mode blocks writes at execution
+### 5.53 Retired SDK plan mode
 
-Plan mode keeps restricted tools visible and answers calls with a refusal
-naming `submit_plan`. Hiding familiar tools would leave the model guessing why
-a call failed. Handoffs stay hidden because a target could bypass
-restrictions. Each refusal costs a turn, and the host must identify trusted
-read-only MCP tools.
+The SDK no longer supplies a planning phase. See §5.53c.
 
-[Spec §2.12](../reference/spec.md#plan-mode)
+### 5.53b Retired workbench plan mode
 
-### 5.53b Retire workbench plan mode
+The workbench no longer tracks or restores a planning phase. See §5.53c.
 
-The SDK still provides Plan. The workbench uses per-call approvals and
-the optional checklist. Keeping a second persistent phase would require
-rebuilding its gates for each run and approval resume. Users lose the
-guaranteed read-only exploration stage. Reject older requests for that
-stage to avoid silently executing them with broader access. A read can
-pause before a plan is submitted. Check the old session phase when
-resuming a legacy pause. Mark new pauses so an obsolete session flag
-cannot prevent a new turn from resuming.
+### 5.53c Classify reads at the tool boundary
 
-[Rules 33 and 90](workbench-invariants.md#approvals-and-planning) · [Runs](../reference/protocol.md#runs--apiv1runs)
+Local tools declare `Tool.ReadOnly`. For MCP the workbench trusts only
+enabled reads explicitly listed for the server. A shared list of tool names
+could grant trust to an unrelated tool with the same name.
+
+Hosts that need a staged workflow now implement their own policy. This
+breaks the SDK API and drops support for resuming old planning pauses.
+
+[Spec §2.13](../reference/spec.md#213-background-tasks) · [Rule 90](workbench-invariants.md#approvals)
 
 ### 5.68 New messages replace pauses in ordinary chat
 
@@ -526,11 +522,11 @@ prevent this save.
 ### 5.85 Approval modes and per-tool checks
 
 Approval modes cover selected tools, changes or all tools. `on_change` uses
-the SDK's read-only classification, and `exec_command` keeps its own gate. A fixed
+the local declarations and MCP settings in §5.53c. `exec_command` keeps its own gate. A fixed
 checklist would miss new tools. Even a checklist update can prompt for
 approval, and per-tool rules can always add a review.
 
-[Rule 90](workbench-invariants.md#approvals-and-planning) · [Spec §2.12](../reference/spec.md#212-middleware)
+[Rule 90](workbench-invariants.md#approvals) · [Spec §2.12](../reference/spec.md#212-middleware)
 
 ### 5.93 Tool loops get a chance to finish
 
@@ -569,7 +565,7 @@ reviewer gets a separate notice with limited details. Reused call IDs could
 authorize later work. A retired button may remain visible until Slack
 updates it.
 
-[Rule 119](workbench-invariants.md#slack-and-im) · [Rule 123](workbench-invariants.md#approvals-and-planning) · [Approvals](../reference/protocol.md#approvals--apiv1approvals)
+[Rule 119](workbench-invariants.md#slack-and-im) · [Rule 123](workbench-invariants.md#approvals) · [Approvals](../reference/protocol.md#approvals--apiv1approvals)
 
 ### 5.133 Bind bulk approval to the reviewed pause
 
@@ -579,7 +575,7 @@ takes effect. A version alone could authorize calls missing from the review.
 Stale clients must reload, and unversioned pauses require individual
 decisions.
 
-[Rule 123](workbench-invariants.md#approvals-and-planning) · [Approvals](../reference/protocol.md#approvals--apiv1approvals)
+[Rule 123](workbench-invariants.md#approvals) · [Approvals](../reference/protocol.md#approvals--apiv1approvals)
 
 ## Sessions and compaction
 

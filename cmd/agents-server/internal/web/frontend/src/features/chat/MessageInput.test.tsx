@@ -564,7 +564,6 @@ describe('skill commands', () => {
     const m = mount({ agentId: 'a' });
     m.type('/');
     expect([...m.host.querySelectorAll('.slash-group')].map(el => el.textContent)).toEqual(['Commands', 'Skills']);
-    expect(m.host.textContent).not.toContain('/plan');
     m.type('/rev');
     expect(m.host.querySelector('[role=option]')?.textContent).toContain('/lint');
     m.key('Tab');

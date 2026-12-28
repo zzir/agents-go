@@ -250,9 +250,6 @@ func (h *ApprovalHandler) resolveError(err error) error {
 	if errors.Is(err, store.ErrIMAccess) {
 		return conflict("approval is unavailable for this audience")
 	}
-	if errors.Is(err, bridge.ErrRetiredPlan) {
-		return conflict(bridge.ErrRetiredPlan.Error())
-	}
 	if errors.Is(err, bridge.ErrCommandScopeChanged) {
 		return conflict(bridge.ErrCommandScopeChanged.Error())
 	}

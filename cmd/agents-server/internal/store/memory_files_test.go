@@ -56,27 +56,11 @@ func TestRunMemoryScopeGuard(t *testing.T) {
 	scope := memory.Scope{Kind: MemoryScopeSession, ID: sess.ID}
 	sc := SessionMemoryScope(sess.Ref())
 	rm := NewRunMemory(db, ms, alice, true)
-	if err := ms.Upsert(ctx, mem(sc.Kind, sc.ID, sc.Gen, ApprovedPlanKey, "approved"), nil); err != nil {
-		t.Fatal(err)
-	}
 	if err := rm.Write(ctx, scope, "draft", "new"); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []memory.Change{
-		{Op: "write", Key: ApprovedPlanKey, Text: "new"},
-		{Op: "append", Key: ApprovedPlanKey, Text: "+more"},
-		{Op: "edit", Key: ApprovedPlanKey, Old: "approved", Text: "changed"},
-		{Op: "move", Key: ApprovedPlanKey, To: "other"},
-		{Op: "move", Key: "draft", To: ApprovedPlanKey},
-		{Op: "delete", Key: ApprovedPlanKey},
-		{Op: "write", Key: ChecklistKey + "/bad", Text: "block the checklist"},
-	} {
-		if err := rm.Apply(ctx, scope, c); !errors.Is(err, ErrMemoryForbidden) {
-			t.Errorf("change %+v: %v", c, err)
-		}
-	}
-	if text, err := rm.Read(ctx, scope, ApprovedPlanKey); err != nil || text != "approved" {
-		t.Fatalf("plan=%q, %v", text, err)
+	if err := rm.Write(ctx, scope, ChecklistKey+"/bad", "block the checklist"); !errors.Is(err, ErrMemoryForbidden) {
+		t.Fatalf("checklist directory: %v", err)
 	}
 	if _, err := NewRunMemory(db, ms, bob, true).Read(ctx, scope, "draft"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign session read: %v", err)

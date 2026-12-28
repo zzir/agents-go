@@ -175,11 +175,7 @@ opts.Middlewares = []agents.RunMiddleware{
 }
 ```
 
-Use `middleware.Plan` to require approval of `submit_plan` before enabling
-writes. `plan.ReadOnlySet().Admits(tool, fromMCP)` checks which tools are
-allowed while planning. See [plan mode](../reference/spec.md#plan-mode),
-[examples/middleware](../../examples/middleware/main.go) and
-[examples/planmode](../../examples/planmode/main.go).
+See [examples/middleware](../../examples/middleware/main.go) for a complete run.
 
 To [retry one model call](../reference/spec.md#model-retries), wrap the model
 with [`agents.NewRetryModel`](models.md#retries-fallback-and-multiple-providers).

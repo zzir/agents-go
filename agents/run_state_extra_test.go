@@ -19,14 +19,14 @@ func stateJSON(version, extraField string) []byte {
 func TestRunStateExtraRoundTrips(t *testing.T) {
 	registry := map[string]*agents.Agent{"a": {Name: "a"}}
 	in := stateJSON(agents.RunStateSchemaVersion,
-		`,"extra":{"plan:phase":{"unlocked":true},"host:note":"  raw,  spacing kept "}`)
+		`,"extra":{"host:review":{"required":true},"host:note":"  raw,  spacing kept "}`)
 
 	st, err := agents.RunStateFromJSON(in, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(st.Extra["plan:phase"]); got != `{"unlocked":true}` {
-		t.Errorf("Extra[plan:phase] = %s, want the stored object", got)
+	if got := string(st.Extra["host:review"]); got != `{"required":true}` {
+		t.Errorf("Extra[host:review] = %s, want the stored object", got)
 	}
 	if got := string(st.Extra["host:note"]); got != `"  raw,  spacing kept "` {
 		t.Errorf("Extra[host:note] = %s, want the raw string bytes", got)
@@ -42,7 +42,7 @@ func TestRunStateExtraRoundTrips(t *testing.T) {
 	if err := json.Unmarshal(out, &reread); err != nil {
 		t.Fatal(err)
 	}
-	if string(reread.Extra["plan:phase"]) != string(st.Extra["plan:phase"]) ||
+	if string(reread.Extra["host:review"]) != string(st.Extra["host:review"]) ||
 		string(reread.Extra["host:note"]) != string(st.Extra["host:note"]) {
 		t.Errorf("re-encoded extra differs from what was decoded: %s", out)
 	}

@@ -31,13 +31,13 @@ interface ToolCallCardProps {
 }
 
 type ArgBody =
-  | { kind: 'patch' | 'command' | 'json' | 'markdown'; text: string }
+  | { kind: 'patch' | 'command' | 'json'; text: string }
   | { kind: 'todos'; text: string; todos: ChecklistItem[] }
   | { kind: 'workflow'; text: string; spec: WorkflowSpec }
   | { kind: 'memory'; text: string; path: string };
 
 // primaryArg picks what a tool call's card shows: the raw field with real
-// newlines for the tools reviewed at approval time (patch, command, plan,
+// newlines for the tools reviewed at approval time (patch, command,
 // checklist, definition), else pretty JSON.
 function primaryArg(toolName: string, args: string): ArgBody {
   try {
@@ -52,9 +52,6 @@ function primaryArg(toolName: string, args: string): ArgBody {
     if (toolName === 'exec_command' && typeof parsed.cmd === 'string') {
       const cmd = parsed.workdir ? `cd ${parsed.workdir} && ${parsed.cmd}` : parsed.cmd;
       return { kind: 'command', text: cmd };
-    }
-    if (toolName === 'submit_plan' && typeof parsed.plan === 'string') {
-      return { kind: 'markdown', text: parsed.plan };
     }
     if ((toolName === 'memory_write' || toolName === 'memory_append') && typeof parsed.text === 'string') {
       const path = typeof parsed.path === 'string' ? parsed.path
@@ -121,8 +118,6 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
         const done = todos.filter((td: { status?: string }) => td?.status === 'completed').length;
         return todos.length ? { text: `${done}/${todos.length} done`, mono: false } : null;
       }
-      case 'submit_plan':
-        return typeof p.plan === 'string' && p.plan ? { text: p.plan.split('\n')[0], mono: false } : null;
       case 'save_workflow':
       case 'get_workflow':
         return typeof p.name === 'string' && p.name ? { text: p.name, mono: false } : null;
@@ -249,8 +244,6 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   // it uses the same hljs theme (and dark mode) as every other code block.
   const diffText = body.kind === 'patch' ? diffPreview(body.text, multiFile) : '';
   const diffHtml = useAsyncMarkdown(diffText ? '```diff\n' + diffText + '\n```' : '');
-  // Historical plans remain readable after the command was retired.
-  const planHtml = useAsyncMarkdown(body.kind === 'markdown' ? body.text : '');
 
   const pendingApproval = !!needs_approval && !status;
   const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
@@ -368,8 +361,6 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
         <MemoryChange tool={tool_name} preview={preview} im={im} />
       ) : body.kind === 'patch' ? (
         <div className="ToolCallCard-diff markdown-body" dangerouslySetInnerHTML={{ __html: diffHtml }} />
-      ) : body.kind === 'markdown' ? (
-        <div className="ToolCallCard-plan markdown-body" dangerouslySetInnerHTML={{ __html: planHtml }} />
       ) : body.kind === 'workflow' ? (
         <WorkflowSpecBody spec={body.spec} pending={pendingApproval} />
       ) : body.kind === 'memory' ? (

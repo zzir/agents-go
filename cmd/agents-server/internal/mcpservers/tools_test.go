@@ -16,7 +16,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-func TestToolSelectionAndPlanningTrust(t *testing.T) {
+func TestToolSelectionAndReadOnlyTrust(t *testing.T) {
 	for _, tc := range []struct {
 		enabled []string
 		want    []string
@@ -38,7 +38,7 @@ func TestToolSelectionAndPlanningTrust(t *testing.T) {
 			t.Fatalf("selection round trip %s: %v", raw, err)
 		}
 		if trusted := TrustedReadTools(got); !slices.Equal(trusted, tc.want) {
-			t.Fatalf("selection %s: planning tools = %v, want %v", raw, trusted, tc.want)
+			t.Fatalf("selection %s: trusted reads = %v, want %v", raw, trusted, tc.want)
 		}
 	}
 }

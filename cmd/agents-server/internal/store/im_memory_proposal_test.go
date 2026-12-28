@@ -86,7 +86,7 @@ func TestIMMemoryProposalClaims(t *testing.T) {
 	ctx := t.Context()
 	st, r := activeMemoryRun(t)
 	db := st.IM
-	for _, path := range []string{"user/a", "global/a", "im_agent/a", "session/approved-plan.md", "session/checklist.md/a", "chat/../x"} {
+	for _, path := range []string{"user/a", "global/a", "im_agent/a", "session/checklist.md/a", "chat/../x"} {
 		if err := db.ProposeMemory(ctx, r, "bad", "memory_write", fmt.Sprintf(`{"path":%q,"text":"x"}`, path)); err == nil {
 			t.Fatalf("accepted %s", path)
 		}

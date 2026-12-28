@@ -720,14 +720,6 @@ func TestRunEventsStayWithTheOwner(t *testing.T) {
 	}
 	owner, stranger := dial(memberUser), dial(otherUser)
 
-	legacy, _ := json.Marshal(map[string]any{"session_id": sess.ID, "plan": true, "input": "edit"})
-	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: legacy}); err != nil {
-		t.Fatal(err)
-	}
-	if ev := readUntil(t, owner, protocol.EventRunError); !strings.Contains(string(ev.Payload), retiredPlanError) {
-		t.Fatalf("old plan client: %s", ev.Payload)
-	}
-
 	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "hello"})
 	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {
 		t.Fatal(err)

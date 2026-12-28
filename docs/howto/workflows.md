@@ -74,7 +74,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   output; how a verdict is read, and what a missing one does, is in
   [the wire surface](../reference/protocol.md#workflows--apiv1workflows).
 - `pause_before` holds the sequence until a person approves the step from the
-  session that asked ([invariant 37](../explanation/workbench-invariants.md#approvals-and-planning));
+  session that asked ([invariant 37](../explanation/workbench-invariants.md#approvals));
   rejecting cancels the execution.
 - `compact_before` requests the incoming agent's compaction mode before
   the step. The step can proceed if compaction is disabled or fails.

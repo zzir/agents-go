@@ -25,8 +25,6 @@ func NewRunHandler(runner *bridge.Runner) *RunHandler {
 	return &RunHandler{runner: runner}
 }
 
-const retiredPlanError = "Plan mode has been removed. Review the agent approval settings before starting a run."
-
 type createRunReq struct {
 	// Intent must be local for a workbench turn on a Slack thread.
 	Intent  string `json:"intent,omitempty"`
@@ -41,8 +39,6 @@ type createRunReq struct {
 	// WorkspaceID only matters until the session's first workspace-carrying run
 	// permanently binds it; after that it is ignored.
 	WorkspaceID string `json:"workspace_id"`
-	// Reject legacy requests that counted on a read-only first phase.
-	LegacyPlan bool `json:"plan" swaggerignore:"true"`
 }
 
 type createRunResp struct {
@@ -77,10 +73,6 @@ func (h *RunHandler) Create(c *gin.Context) error {
 	var req createRunReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return badRequest(err.Error())
-	}
-
-	if req.LegacyPlan {
-		return badRequest(retiredPlanError)
 	}
 
 	if wait, ok := preferWait(c.Request); ok {

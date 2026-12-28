@@ -138,38 +138,15 @@ handles configuration IDs automatically.
 
 ### Rebuilding transformed agents
 
-The registry holds **your** `*Agent` values, so an agent that was transformed
-at build time must be rebuilt the same way — `middleware.Plan.Apply`, tool
-injection, whatever produced the agent the paused run was using. What a
-rebuild does NOT restore is the transform's own progress: `Plan.Apply` returns
-a fresh, **locked** `PlanPhase`, so a run that paused after its plan was
-approved (an `exec_command` approval, say) would resume without its write
-tools. Re-arm it from your own record before resuming — the durable answer to
-"is this run past its plan phase" is whatever your `PlanPhase.OnUnlock` hook
-wrote, and nothing else.
+Rebuild each agent with its tools and approval policies before restoring
+the run. The registry supplies the live agent objects. A serialized pause
+cannot recreate a tool handler or its dependencies.
 
-`RunState.Extra` is where such state rides the pause: a
-`map[string]json.RawMessage` the SDK carries verbatim (never reads, never
-writes), so what you must remember lives inside the state instead of in a
-side channel next to it. Prefix your keys (`"plan:phase"`) to avoid
-collisions.
-
-```go
-// Pausing: ride the phase state along.
-res.State.Extra = map[string]json.RawMessage{
-	"plan:unlocked": json.RawMessage(fmt.Sprintf("%t", phase.Executing())),
-}
-data, _ := json.Marshal(res.State)
-
-// Resuming: rebuild, then re-arm before ResumeRun.
-agent, phase := middleware.Plan{}.Apply(baseAgent)
-state, _ := agents.RunStateFromJSON(data, map[string]*agents.Agent{agent.Name: agent})
-if string(state.Extra["plan:unlocked"]) == "true" {
-	_ = phase.Unlock()
-}
-```
-
-`Extra` covers pause→resume, not crashes: a fact that must survive a crash mid-run — the moment the plan unlocked — needs your own durable write at that moment, which is what `PlanPhase.OnUnlock` is for. The hook is handed the approved plan's text (empty when you call `Unlock` yourself), so the same write can keep the plan ([spec §2.12](../reference/spec.md#212-middleware)).
+Use `RunState.Extra` for application data that travels with the pause.
+For example, set `res.State.Extra["app:ticket"]` to a JSON-encoded ticket ID
+before marshaling the state. Initialize the map if it is nil and preserve
+other keys. Read the same key after `RunStateFromJSON`. Persist any updates
+that must survive a crash between pauses separately.
 
 ## Sessions and approvals
 

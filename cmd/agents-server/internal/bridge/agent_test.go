@@ -82,7 +82,7 @@ func TestBackgroundBuildIsToldNobodyIsReading(t *testing.T) {
 	}
 }
 
-func TestDefaultChatHasNoPlanningOrChecklistTools(t *testing.T) {
+func TestDefaultChatHasNoTools(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.New(t)
 	agentConfigs := store.NewAgentConfigStore(db)
@@ -96,12 +96,8 @@ func TestDefaultChatHasNoPlanningOrChecklistTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	names := map[string]bool{}
-	for _, tl := range built.Agent.Tools {
-		names[tl.Name] = true
-	}
-	if names["submit_plan"] || names[ChecklistToolName] {
-		t.Fatalf("unexpected default tools: %v", names)
+	if len(built.Agent.Tools) != 0 {
+		t.Fatalf("unexpected default tools: %v", built.Agent.Tools)
 	}
 }
 
