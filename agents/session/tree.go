@@ -52,36 +52,10 @@ func PathToLeaf(entries []Entry, leafID string) []Entry {
 	return out
 }
 
-// ActiveBranchOf returns the entries a branch-scoped view reads: the walk to
-// the active leaf, extended over the linkless prefix ahead of its root. When
-// links exist and the walk is empty, empty is the answer — spec §2.5d.
+// ActiveBranchOf follows explicit parent links from the active leaf and
+// returns the branch in root-to-leaf order — spec §2.5d.
 func ActiveBranchOf(entries []Entry) []Entry {
-	path := PathToLeaf(entries, LeafOf(entries))
-	if len(path) == 0 || path[0].ParentID != "" {
-		return path
-	}
-	// Where the walk's root sits in append order, and how far back the
-	// linkless run before it reaches.
-	root := len(entries)
-	for i := range entries {
-		if entries[i].ID == path[0].ID && entries[i].Kind != EntryKindLeaf {
-			root = i
-			break
-		}
-	}
-	start := root
-	for i := root - 1; i >= 0; i-- {
-		if entries[i].Kind == EntryKindLeaf || entries[i].ParentID != "" {
-			break
-		}
-		start = i
-	}
-	if start == root {
-		return path
-	}
-	out := make([]Entry, 0, (root-start)+len(path))
-	out = append(out, entries[start:root]...)
-	return append(out, path...)
+	return PathToLeaf(entries, LeafOf(entries))
 }
 
 // Branch moves the active branch to entryID, so the next append continues from

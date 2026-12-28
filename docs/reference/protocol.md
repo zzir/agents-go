@@ -521,6 +521,15 @@ workflow starts and `behavior.background_commands` remain independent.
 or the task has exhausted its attempts (three by default, one for a command).
 Retries do not queue at the cap.
 
+The chat timeline requires `task_id` and a positive integer `attempt` on
+task snapshots and live task events. A task's first attempt is 1. A late
+result from an earlier run cannot replace a newer attempt.
+
+On replay, a tool call's `display.extra` needs `task_id`, `task_status`
+and `task_attempt` to show a task card. The call remains visible without
+these fields. Show `display.summary` only when `task_summary_attempt`
+matches `task_attempt` because an earlier summary can survive a retry.
+
 `GET /sessions/:id/tasks` lists one session's tasks, newest first.
 `GET /tasks` pages across sessions and includes their names. Use
 `?live=true` for `working` and `input_required` tasks. Filter by

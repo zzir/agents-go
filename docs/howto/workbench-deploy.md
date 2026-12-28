@@ -179,7 +179,7 @@ Tables are created automatically on startup:
 |---------------------|-------------------------------------------------------------------------------------|
 | `sessions`          | Sessions; `owner_id` is the one ownership column (see [Ownership and roles](workbench-auth.md#ownership-and-roles)) |
 | `entries`           | Session entries (the transcript, annotations and compaction checkpoints)            |
-| `append_points`     | Where each session stands: branch tip + highest sequence number (see invariant 26)  |
+| `append_points`     | Branch tip and highest sequence number. [Required for every nonempty session](../explanation/workbench-invariants.md#storage-and-concurrency). |
 | `agent_configs`     | Agent configurations                                                                |
 | `mcp_servers`       | MCP server configurations                                                           |
 | `skills`            | Stored `SKILL.md` documents (name/description denormalized from frontmatter)        |

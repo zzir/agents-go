@@ -6,7 +6,7 @@ import {
 } from '@/lib/streamReducer';
 import { toast } from '@/lib/toast';
 import { upsertSpan } from '@/lib/traceGroups';
-import type { TimelineEntry } from '@/lib/timeline';
+import { isTaskAttempt, type TimelineEntry } from '@/lib/timeline';
 import type { SessionState, UpdateSSFn } from '@/lib/useAgentSocket';
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
 
@@ -84,18 +84,16 @@ export function taskStateFromRow(row: TaskRow): TaskState {
 // with attempts left against the server's ceiling. Capacity is transient, so
 // that refusal arrives as a 409.
 export function taskRetryable(t: TaskState): boolean {
-  if (t.status !== 'failed' || !t.maxAttempts || (t.attempt || 1) >= t.maxAttempts) return false;
+  if (t.status !== 'failed' || !t.maxAttempts || !isTaskAttempt(t.attempt) || t.attempt >= t.maxAttempts) return false;
   // An execution its budget or the step ceiling stopped is refused a retry
   // before a run; the state says so.
   return !(t.kind === TASK_KIND_WORKFLOW && t.state?.stopped);
 }
 
-// staleTaskRow: the durable row describes an OLDER state than the one on screen
-// — an earlier attempt, or the same attempt walked back from a finished status.
-function staleTaskRow(cur: TaskState, status: TaskStatus, attempt?: number): boolean {
-  const curAttempt = cur.attempt ?? 0;
-  const rowAttempt = attempt ?? 0;
-  if (rowAttempt !== curAttempt) return rowAttempt < curAttempt;
+// Ignore earlier attempts and attempts that have already finished on screen.
+function staleTaskRow(cur: TaskState, status: TaskStatus, attempt: number): boolean {
+  if (cur.attempt === undefined) return false;
+  if (attempt !== cur.attempt) return attempt < cur.attempt;
   return TERMINAL_TASK_STATUSES.has(cur.status) && !TERMINAL_TASK_STATUSES.has(status);
 }
 
@@ -104,6 +102,7 @@ function staleTaskRow(cur: TaskState, status: TaskStatus, attempt?: number): boo
 export function seedTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
   const tasks = { ...s.tasks };
   for (const row of rows) {
+    if (!row.task_id || !isTaskAttempt(row.attempt)) continue;
     const created = row.created_at ? Date.parse(row.created_at) : undefined;
     const updated = row.updated_at ? Date.parse(row.updated_at) : undefined;
     const cur = tasks[row.task_id];
@@ -117,9 +116,9 @@ export function seedTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
         toolCallId: cur.toolCallId || row.tool_call_id,
         childSessionId: cur.childSessionId || row.child_session_id,
         agentConfigId: cur.agentConfigId || row.agent_config_id,
-        attempt: cur.attempt || row.attempt,
+        attempt: cur.attempt ?? row.attempt,
         maxAttempts: row.max_attempts ?? cur.maxAttempts,
-        summary: cur.summary ?? row.summary,
+        summary: cur.summary ?? (cur.attempt === row.attempt ? row.summary : undefined),
         createdAt: created || cur.createdAt,
         // For a terminal task the row's updated_at IS the finish time
         // (authoritative); live tasks keep their event-driven value.
@@ -141,6 +140,7 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
   const tasks = { ...s.tasks };
   let messages = s.messages;
   for (const row of rows) {
+    if (!row.task_id || !isTaskAttempt(row.attempt)) continue;
     const cur = tasks[row.task_id];
     const status = (row.status || 'working') as TaskStatus;
     if (cur && staleTaskRow(cur, status, row.attempt)) continue;
@@ -153,10 +153,10 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
       state: row.state ?? cur?.state,
       dismissed: row.dismissed,
       childSessionId: cur?.childSessionId || row.child_session_id,
-      status, attempt: row.attempt ?? cur?.attempt,
+      status, attempt: row.attempt,
       ...(status !== 'input_required' && { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined, pendingAgentId: undefined }),
       maxAttempts: row.max_attempts ?? cur?.maxAttempts,
-      summary: row.summary ?? cur?.summary,
+      summary: row.summary ?? (cur?.attempt === row.attempt ? cur.summary : undefined),
       createdAt: (row.created_at ? Date.parse(row.created_at) : undefined) || cur?.createdAt,
       updatedAt: (row.updated_at ? Date.parse(row.updated_at) : undefined) || cur?.updatedAt,
     };
@@ -203,6 +203,7 @@ export function withPendingTaskApprovals(s: SessionState, pending: TaskPendingAp
 }
 
 interface TaskRunMeta {
+  attempt: number;
   parentSid: string;
   label: string;
   taskId: string;
@@ -277,7 +278,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
   // run.started predates this page).
   const isWatchedRun = (runId: string) => {
     if (!watch) return false;
-    return (runs[runId]?.taskId || runId) === watch.taskId || deps().sessionOfRun(runId) === watch.childSessionId;
+    return runs[runId]?.taskId === watch.taskId || deps().sessionOfRun(runId) === watch.childSessionId;
   };
 
   // A run whose events belong in a task list or the Inspector, never in a chat
@@ -320,7 +321,9 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     const meta = runs[runId];
     if (!meta) return;
     deps().updateSS(meta.parentSid, s => {
-      const cur = s.tasks[meta.taskId] || { taskId: meta.taskId, label: meta.label, status: 'working' as TaskStatus, toolCallId: meta.toolCallId, kind: meta.kind };
+      // A late result belongs to the attempt that started this run.
+      const cur = s.tasks[meta.taskId];
+      if (!cur || cur.attempt !== meta.attempt) return s;
       // A workflow step run ending is NOT the workflow ending (task.updated says
       // which): keep the run-level facts, drop the verdict.
       if ((meta.kind || cur.kind) === TASK_KIND_WORKFLOW && patch.status && TERMINAL_TASK_STATUSES.has(patch.status)) {
@@ -337,9 +340,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           label: merged.label || meta.label,
           status: patch.status,
           summary: patch.summary ?? cur.summary,
-          // The attempt travels WITH the outcome, so a replayed run.started
-          // for the attempt the card already shows cannot re-arm it.
-          attempt: merged.attempt,
+          attempt: meta.attempt,
         });
         if (msgs) next = { ...next, messages: msgs };
       }
@@ -356,21 +357,22 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
   return {
     runStarted(p) {
       if (!p.parent_session_id) return false;
-      if (deps().isDeleted(p.parent_session_id)) return true;
-      const taskId = p.task_id || p.run_id;
-      runs[p.run_id] = { parentSid: p.parent_session_id, label: p.label || '', taskId, toolCallId: p.tool_call_id, kind: p.kind };
+      const { task_id: taskId, attempt } = p;
+      if (deps().isDeleted(p.parent_session_id) || !taskId || !isTaskAttempt(attempt)) return true;
+      runs[p.run_id] = { parentSid: p.parent_session_id, label: p.label || '', taskId, attempt, toolCallId: p.tool_call_id, kind: p.kind };
       deps().updateSS(p.parent_session_id, s => {
-        // A retry: the spawn card shows the previous attempt's outcome. Re-arm
-        // it, or the new outcome is refused as a move backwards.
-        const rearmed = p.tool_call_id && p.attempt
-          ? syncTaskCard(s.messages, p.tool_call_id, { id: taskId, label: p.label, attempt: p.attempt })
+        const cur = s.tasks[taskId];
+        if (cur && staleTaskRow(cur, 'working', attempt)) return s;
+        const rearmed = p.tool_call_id
+          ? syncTaskCard(s.messages, p.tool_call_id, { id: taskId, label: p.label, attempt })
           : null;
-        return {
-          ...s,
-          messages: rearmed || s.messages,
-          // Live again, so back on the strip whatever the person hid.
-          tasks: { ...s.tasks, [taskId]: { ...s.tasks[taskId], taskId, label: p.label || '', kind: p.kind || s.tasks[taskId]?.kind, status: 'working' as TaskStatus, attempt: p.attempt || s.tasks[taskId]?.attempt, maxAttempts: p.max_attempts || s.tasks[taskId]?.maxAttempts, toolCallId: p.tool_call_id, childSessionId: p.session_id, createdAt: s.tasks[taskId]?.createdAt || Date.now(), updatedAt: Date.now(), summary: undefined, dismissed: false, pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined } },
+        const task: TaskState = {
+          ...cur, taskId, label: p.label || '', kind: p.kind || cur?.kind, status: 'working',
+          attempt, maxAttempts: p.max_attempts || cur?.maxAttempts, toolCallId: p.tool_call_id,
+          childSessionId: p.session_id, createdAt: cur?.createdAt || Date.now(), updatedAt: Date.now(),
+          summary: undefined, dismissed: false, pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined,
         };
+        return { ...s, messages: rearmed || s.messages, tasks: { ...s.tasks, [taskId]: task } };
       });
       // A resume segment of the watched task re-announces itself; make sure
       // the view has a live turn to stream into.
@@ -382,12 +384,13 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     // source of the task-level status and current step. Merged under the durable
     // rows' no-move-backwards rule.
     taskUpdated(p) {
-      if (!p.parent_session_id || !p.task_id) return;
+      const { attempt } = p;
+      if (!p.parent_session_id || !p.task_id || !isTaskAttempt(attempt)) return;
       const status = (p.status || 'working') as TaskStatus;
       const updated = (p.updated_at ? Date.parse(p.updated_at) : undefined) || Date.now();
       deps().updateSS(p.parent_session_id, s => {
         const cur = s.tasks[p.task_id];
-        if (cur && staleTaskRow(cur, status, p.attempt)) return s;
+        if (cur && staleTaskRow(cur, status, attempt)) return s;
         const paused = status === 'input_required';
         const next: TaskState = {
           ...(cur || { taskId: p.task_id, label: '' }),
@@ -396,9 +399,9 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           kind: p.kind || cur?.kind,
           state: p.state ?? cur?.state,
           status,
-          attempt: p.attempt ?? cur?.attempt,
+          attempt,
           maxAttempts: p.max_attempts ?? cur?.maxAttempts,
-          summary: p.summary ?? cur?.summary,
+          summary: p.summary ?? (cur?.attempt === attempt ? cur.summary : undefined),
           toolCallId: cur?.toolCallId || p.tool_call_id,
           childSessionId: cur?.childSessionId || p.child_session_id,
           agentConfigId: p.agent_config_id || cur?.agentConfigId,
@@ -417,7 +420,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
         // The card that spawned it follows the task's state, not its runs'.
         const callId = next.toolCallId;
         const messages = callId
-          ? syncTaskCard(s.messages, callId, { id: p.task_id, label: next.label, status, summary: p.summary, attempt: p.attempt }) ?? s.messages
+          ? syncTaskCard(s.messages, callId, { id: p.task_id, label: next.label, status, summary: p.summary, attempt }) ?? s.messages
           : s.messages;
         return { ...s, tasks: { ...s.tasks, [p.task_id]: next }, messages };
       });

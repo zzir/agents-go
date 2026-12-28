@@ -373,7 +373,10 @@ path := session.ActiveBranchOf(all)           // root → leaf, the active branc
 ```
 
 A [branch switch](../reference/spec.md#25d-sessions-are-trees) appends a leaf
-entry. Both attempts stay in the session.
+entry. Both attempts stay in the session. Stored entries without parent
+links start separate roots, except for leaf moves.
+Use `Entries` to inspect all roots.
+Only the active path contributes to model context and history search.
 See [examples/branching](../../examples/branching/main.go).
 
 ## Copying a branch into another session

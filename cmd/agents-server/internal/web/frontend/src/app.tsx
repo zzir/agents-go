@@ -865,7 +865,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         if (t.kind !== TASK_KIND_WORKFLOW) continue;
         // What the Runs table shows — not updatedAt, which every tool call
         // of a step moves.
-        sig.push(t.taskId + ':' + t.status + ':' + (t.attempt || 1) + ':' + (t.state?.step_id || '') + ':' + (t.state?.step_runs?.length || 0));
+        sig.push(t.taskId + ':' + t.status + ':' + (t.attempt ?? '') + ':' + (t.state?.step_id || '') + ':' + (t.state?.step_runs?.length || 0));
       }
     }
     return sig.join('|');

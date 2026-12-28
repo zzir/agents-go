@@ -56,7 +56,7 @@ cite it as `invariant 42`. For public contracts see the
 | 12 | Set Boolean defaults in Go. Use Bun `notnull` without a `default:` tag so explicit false survives insertion. |
 | 24 | Store complete `session.Entry` JSON, lifting only query columns. Keep the original display, role and source. Show folded entries in full with the checkpoint inline. |
 | 25 | Startup creates missing tables and indexes and checks model and unique index shapes. [Incompatible schemas](../howto/workbench-deploy.md#upgrades-and-rollback) require a fresh database. |
-| 26 | Update the branch tip and highest sequence in `append_points` with the write. If missing, reconstruct both from the log using `foldAppendPointIn`. |
+| 26 | Update the branch tip and highest sequence in `append_points` with the write. Only an empty session may lack this row. Fail tip lookups and appends if a nonempty session lacks it. |
 | 59 | On PostgreSQL, lock the session row before reading or moving the tip and before cascade deletion. SQLite serializes writers. |
 | 60 | Give each imported skill document its own transaction savepoint so one failure skips only that document. |
 | 102 | Lock referenced rows before counting dependencies and deleting. Writers take at least a shared lock on the same row in their transaction on both dialects. |
@@ -142,7 +142,7 @@ cite it as `invariant 42`. For public contracts see the
 | ID | Rule |
 |---|---|
 | 20 | Keep task identity across runs. Route events by `run_id` and track `task_id` and `attempt` on the shared run stream. Store the transcript in a hidden child session. |
-| 21 | Append updates by spawn call ID. Merge nonempty fields without reversing terminal status. The hidden user-role task notification carries no privileges. |
+| 21 | Append updates by spawn call ID. Merge nonempty fields within the [current attempt](../reference/protocol.md#tasks--apiv1tasks). Only a newer attempt can reopen a terminal card. The hidden user-role task notification carries no privileges. |
 | 23 | Finalize only a nonterminal row with the current run ID. Stop and approval compete on that row. `task_status` follows the row even if the run hub reports completion first. |
 | 29 | Each workflow step is a run. After a fresh or resumed run, `postRun` advances only the matching working task and run ID. A pause leaves it in place. |
 | 30 | Run workflows in a hidden child sharing the parent's sandbox. Require a brief from a person, agent or trigger. Agents select by description and request by name. Wake the parent with the result. |

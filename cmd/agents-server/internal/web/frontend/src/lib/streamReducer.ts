@@ -3,7 +3,7 @@
 // Each transform returns the new messages array, or null when nothing changed.
 
 import { attachmentIdsEqual, type AttachmentMeta } from '@/lib/attachments';
-import { patchToolCall, findToolCall } from '@/lib/timeline';
+import { patchToolCall, findToolCall, isTaskAttempt } from '@/lib/timeline';
 import type { TimelineEntry, TurnEntry, TurnPart, ToolCall, ToolCallPatch, DisplayExtra, ErrorPart, UserEntry } from '@/lib/timeline';
 
 type Msgs = TimelineEntry[];
@@ -273,50 +273,22 @@ export function isLive(status: string): boolean {
   return status === 'working' || status === 'input_required';
 }
 
-// applyTaskTerminal folds a task's terminal outcome into its spawn card —
-// terminal only, never backwards (invariant 21). Pre-terminal states stay on
-// the card's live-status props.
-export function applyTaskTerminal(msgs: Msgs, toolCallId: string, task: { id: string; label?: string; status: string; summary?: string; attempt?: number }): Msgs | null {
-  if (!TERMINAL_TASK_STATUSES.has(task.status)) return null;
-  const cur = findToolCall(msgs, toolCallId);
-  if (!cur || (cur.task?.status && TERMINAL_TASK_STATUSES.has(cur.task.status))) return null;
-  // An outcome from an attempt the card has already moved past is a stale snapshot.
-  if (task.attempt && cur.task?.attempt && task.attempt < cur.task.attempt) return null;
-  const t: NonNullable<ToolCall['task']> = { id: task.id, status: task.status };
-  if (task.label) t.label = task.label;
-  if (task.summary) t.summary = task.summary;
-  if (task.attempt) t.attempt = task.attempt;
-  return patchToolCall(msgs, toolCallId, { task: t });
-}
-
-// startTaskAttempt re-arms a spawn card for a retry by clearing its terminal
-// status. Only a run beyond the card's attempt counts, so a replayed
-// run.started cannot wipe a real outcome.
-export function startTaskAttempt(msgs: Msgs, toolCallId: string, attempt: number): Msgs | null {
-  const cur = findToolCall(msgs, toolCallId);
-  if (!cur?.task?.status || !TERMINAL_TASK_STATUSES.has(cur.task.status)) return null;
-  if (!attempt || attempt <= (cur.task.attempt ?? 1)) return null;
-  const task: NonNullable<ToolCall['task']> = { attempt };
-  if (cur.task.label) task.label = cur.task.label;
-  return patchToolCall(msgs, toolCallId, { task });
-}
-
-// syncTaskCard brings a spawn card in line with a task's state: a newer attempt
-// re-arms it, a terminal outcome folds in. The one entry point for live events,
-// REST and the reconnect sweep (invariant 21).
+// Only a newer attempt can clear or replace a terminal outcome (invariant 21).
 export function syncTaskCard(msgs: Msgs, toolCallId: string, task: { id: string; label?: string; status?: string; summary?: string; attempt?: number }): Msgs | null {
-  let out: Msgs | null = null;
-  if (task.attempt) {
-    const rearmed = startTaskAttempt(msgs, toolCallId, task.attempt);
-    if (rearmed) { out = rearmed; msgs = rearmed; }
+  const { id, label, status, summary, attempt } = task;
+  if (!id || !isTaskAttempt(attempt)) return null;
+  const call = findToolCall(msgs, toolCallId);
+  if (!call) return null;
+  const prev = call.task;
+  if (prev && (id !== prev.id || attempt < prev.attempt)) return null;
+  if (prev?.attempt === attempt && prev.status && TERMINAL_TASK_STATUSES.has(prev.status)) return null;
+
+  if (status && TERMINAL_TASK_STATUSES.has(status)) {
+    return patchToolCall(msgs, toolCallId, { task: { id, label, status, summary, attempt } });
   }
-  if (task.status) {
-    const folded = applyTaskTerminal(msgs, toolCallId, {
-      id: task.id, label: task.label, status: task.status, summary: task.summary, attempt: task.attempt,
-    });
-    if (folded) out = folded;
-  }
-  return out;
+  // Live props supply nonterminal status. Clear a previous attempt's result.
+  if (!prev || attempt === prev.attempt) return null;
+  return patchToolCall(msgs, toolCallId, { task: { id, label: label || prev.label, attempt } });
 }
 
 // appendToolProgress accumulates the live output a running tool pushed — the

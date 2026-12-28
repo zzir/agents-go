@@ -239,8 +239,8 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
   preserving abandoned branches.
 - `ActiveBranchOf` returns the active branch in root-to-leaf order. The walk
   follows parents through checkpoints and stops at missing or repeated IDs.
-- Consecutive entries without parents or leaf moves immediately before the root
-  form a shared linear prefix. A wholly unlinked history stays in append order.
+- Every non-leaf entry with an empty `ParentID` starts a separate root.
+  Append order alone never establishes ancestry.
 - [Hosts copying a branch](../explanation/decisions.md#5115-branching-stays-within-a-session)
   append the entries from `ActiveBranchOf` with their IDs intact.
 
@@ -276,7 +276,8 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 
 - `Seq` alone orders reads within a session. Each entry keeps one position
   across APIs. Positions increase and are never reused, even after `Clear`.
-- `openai.ConversationsSession` numbers the server's results by position.
+- `openai.ConversationsSession` numbers the server's results by position
+  and links each item to its predecessor in the fetched sequence.
   Negative limits work normally, but `AfterSeq` is best effort.
 
 #### The change record

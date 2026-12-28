@@ -43,7 +43,7 @@ function RunName({ row, onOpen }: { row: RunRow; onOpen: OpenRun }) {
         <Link className="hub-clip" title={row.label} href={viewHash(row.sessionId, { kind: 'task', taskId: row.id }, null)}
           onClick={e => navigate(e, () => onOpen(row.sessionId, row.id))}>{row.label}</Link>
       ) : <span className="hub-clip" title={row.label}>{row.label}</span>}
-      {(row.attempt || 1) > 1 && <CounterLabel>#{row.attempt}</CounterLabel>}
+      {row.attempt !== undefined && row.attempt > 1 && <CounterLabel>#{row.attempt}</CounterLabel>}
     </span>
   );
 }

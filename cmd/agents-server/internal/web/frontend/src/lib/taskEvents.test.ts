@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createTaskRouter, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
+import { createTaskRouter, mergeTaskRows, seedTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
 import { defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
 const P = 'parent'; const T = 'task-1'; const TC = 'tc1';
 
 // A parent conversation whose turn holds the spawn card for T, in `cardState`.
-function parentWith(cardState: { status?: string; attempt?: number; summary?: string } | null): SessionState {
+function parentWith(cardState: { status?: string; attempt: number; summary?: string } | null): SessionState {
   const messages: TimelineEntry[] = [
     { role: 'user', content: 'go', messageId: 'u1' },
     { role: 'turn', messageId: 't1', runId: 'run-p', parts: [{ type: 'tools', toolCalls: [{
@@ -37,33 +37,55 @@ describe('task router', () => {
     const { store, router } = harness({ [P]: parentWith({ status: 'failed', attempt: 1, summary: 'boom' }) });
     expect(router.runStarted({ run_id: 'r2', session_id: 'child', parent_session_id: P, task_id: T, tool_call_id: TC, label: 'L', attempt: 2, max_attempts: 3 })).toBe(true);
     expect(store[P].tasks[T]).toMatchObject({ status: 'working', attempt: 2, maxAttempts: 3, dismissed: false });
-    expect(card(store[P])).toEqual({ label: 'L', attempt: 2 }); // re-armed: no outcome
+    expect(card(store[P])).toEqual({ id: T, label: 'L', attempt: 2 }); // re-armed: no outcome
 
     expect(router.output({ run_id: 'r2', final_output: 'all done' })).toBe(true);
     expect(store[P].tasks[T]).toMatchObject({ status: 'completed', summary: 'all done' });
     expect(card(store[P])).toMatchObject({ status: 'completed', attempt: 2, summary: 'all done' });
 
-    // The hub replays attempt 1's run.started: the chip goes live again on
-    // that event alone, but the card keeps the outcome it has.
+    // Replaying an old run cannot rewind the task or its card.
     router.runStarted({ run_id: 'r1', session_id: 'child', parent_session_id: P, task_id: T, tool_call_id: TC, label: 'L', attempt: 1 });
-    expect(card(store[P])).toMatchObject({ status: 'completed', attempt: 2 });
+    router.output({ run_id: 'r1', final_output: 'old result' });
+    expect(store[P].tasks[T]).toMatchObject({ status: 'completed', attempt: 2, summary: 'all done' });
+    expect(card(store[P])).toMatchObject({ status: 'completed', attempt: 2, summary: 'all done' });
+  });
+
+  it('keeps a late outcome tied to its run when a retry has already started', () => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    const task = { session_id: 'child', parent_session_id: P, task_id: T, tool_call_id: TC, label: 'L' };
+    router.runStarted({ ...task, run_id: 'r1', attempt: 1 });
+    router.taskUpdated({ ...task, attempt: 1, status: 'failed', summary: 'boom' });
+    router.taskUpdated({ ...task, attempt: 2, status: 'working' });
+    router.output({ run_id: 'r1', final_output: 'stale' });
+    expect(store[P].tasks[T]).toMatchObject({ status: 'working', attempt: 2, summary: undefined });
+    expect(card(store[P])).toEqual({ id: T, label: 'L', attempt: 2 });
+  });
+
+  it('does not infer a task identity or attempt from an incomplete run start', () => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    const run = { run_id: 'r1', session_id: 'child', parent_session_id: P, tool_call_id: TC };
+    router.runStarted({ ...run, attempt: 1 });
+    router.runStarted({ ...run, task_id: T });
+    router.taskUpdated({ task_id: T, parent_session_id: P, status: 'failed', summary: 'boom', tool_call_id: TC });
+    expect(store[P].tasks).toEqual({});
+    expect(card(store[P])).toBeUndefined();
   });
 
   it('keeps a task decision tied to the child run and pause across reload, live events and new steps', () => {
-    const state = withPendingTaskApprovals(parentWith({}), [{
+    const state = withPendingTaskApprovals(parentWith(null), [{
       task_id: T, run_id: 'child-run', tool_calls: [{ tool_name: 'start_step', tool_call_id: TC, approval_id: 'step-1' }],
     }]);
     expect(state.tasks[T].pendingDecision).toEqual({ run_id: 'child-run', approval_id: 'step-1' });
     const { store, router } = harness({ [P]: state });
-    router.taskUpdated({ parent_session_id: P, task_id: T, status: 'input_required', pending_call_id: TC,
+    router.taskUpdated({ parent_session_id: P, task_id: T, attempt: 1, status: 'input_required', pending_call_id: TC,
       pending_run_id: 'child-run', pending_approval_id: 'step-2', pending_tool_name: 'start_step' });
     expect(store[P].tasks[T].pendingDecision).toEqual({ run_id: 'child-run', approval_id: 'step-2' });
-    router.taskUpdated({ parent_session_id: P, task_id: T, status: 'input_required', pending_call_id: TC });
+    router.taskUpdated({ parent_session_id: P, task_id: T, attempt: 1, status: 'input_required', pending_call_id: TC });
     expect(store[P].tasks[T].pendingDecision).toBeUndefined();
 
     router.watch(P, T, 'child');
     store[P].taskView = { taskId: T, childSessionId: 'child', messages: [], traceRuns: {}, loaded: true, streaming: '', reasoning: '' };
-    router.runStarted({ run_id: 'tool-run', session_id: 'child', parent_session_id: P, task_id: T });
+    router.runStarted({ run_id: 'tool-run', session_id: 'child', parent_session_id: P, task_id: T, attempt: 1 });
     const call = { tool_call_id: TC, tool_name: 'memory_write', arguments: '{}', run_id: 'tool-run' };
     router.toolCall(call);
     router.toolCall({ ...call, needs_approval: true, approval_id: 'pause-3', memory_preview: { path: 'chat/prefs', version: 'new' } });
@@ -95,7 +117,25 @@ describe('task router', () => {
   });
 });
 
-describe('mergeTaskRows', () => {
+describe('task snapshots', () => {
+  it('ignores rows without an attempt on load and reconnect', () => {
+    const stale = [{ task_id: T, status: 'failed', summary: 'boom', tool_call_id: TC }];
+    for (const apply of [seedTaskRows, mergeTaskRows]) {
+      const state = apply(parentWith(null), stale);
+      expect(state.tasks).toEqual({});
+      expect(card(state)).toBeUndefined();
+    }
+  });
+
+  it('keeps summaries within one attempt across reconnects and late initial loads', () => {
+    const failed = { task_id: T, status: 'failed', attempt: 1, summary: 'boom', tool_call_id: TC };
+    const first = mergeTaskRows(parentWith(null), [failed]);
+    const live = mergeTaskRows(first, [{ task_id: T, status: 'working', attempt: 2 }]);
+    expect(live.tasks[T].summary).toBeUndefined();
+    expect(card(live)?.summary).toBeUndefined();
+    expect(seedTaskRows(live, [failed]).tasks[T].summary).toBeUndefined();
+  });
+
   it('folds a newer durable row into the chip and the card, and drops a stale one', () => {
     let s = parentWith({ attempt: 1 });
     s = { ...s, tasks: { [T]: { taskId: T, label: 'L', status: 'working', attempt: 1, toolCallId: TC } } };

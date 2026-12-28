@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { buildTimeline, findToolCall, patchToolCall, rowKeys, type EntryView, type TimelineEntry, type TurnEntry } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
-  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, applyTaskTerminal, startTaskAttempt, syncTaskCard, appendHandoffPart,
+  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendHandoffPart,
   resolvePendingApprovals, supersedePendingApprovals,
 } from '@/lib/streamReducer';
 
@@ -99,11 +99,6 @@ describe('stream/replay isomorphism', () => {
   });
 
   it('task terminal outcome: live fold equals the replayed call-display update', () => {
-    // When a task finishes, the server appends a call-display UPDATE to the
-    // spawn entry (title=label, summary, extra.task_id/task_status) and replay
-    // folds it into ToolCall.task. applyTaskTerminal is the live counterpart,
-    // fed from the task's run events — the spawn card must show the same
-    // "task completed" badge and result summary without a reload.
     let live = ensureLiveTurn([], RUN)!;
     live = appendToolCall(live, {
       tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{"agent":"researcher"}',
@@ -111,13 +106,13 @@ describe('stream/replay isomorphism', () => {
     }, '')!;
     live = applyToolResult(live, 'c1', 'task_id: t1\nstatus: working')!;
     // A pre-terminal update stays off the card (liveTaskStatus props own it).
-    expect(applyTaskTerminal(live, 'c1', { id: 't1', label: 'Research topic', status: 'working' })).toBeNull();
-    live = applyTaskTerminal(live, 'c1', { id: 't1', label: 'Research topic', status: 'completed', summary: 'Found 3 sources' })!;
+    expect(syncTaskCard(live, 'c1', { id: 't1', label: 'Research topic', attempt: 1, status: 'working' })).toBeNull();
+    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Research topic', attempt: 1, status: 'completed', summary: 'Found 3 sources' })!;
     // A late event cannot move a terminal card.
-    expect(applyTaskTerminal(live, 'c1', { id: 't1', status: 'failed' })).toBeNull();
+    expect(syncTaskCard(live, 'c1', { id: 't1', status: 'failed', attempt: 1 })).toBeNull();
 
     const rows: EntryView[] = [
-      { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({"agent":"researcher"})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{"agent":"researcher"}', title: 'Research topic', summary: 'Found 3 sources', extra: { task_id: 't1', task_status: 'completed' } } },
+      { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({"agent":"researcher"})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{"agent":"researcher"}', title: 'Research topic', summary: 'Found 3 sources', extra: { task_id: 't1', task_attempt: 1, task_summary_attempt: 1, task_status: 'completed' } } },
       { id: "2", run_id: RUN, kind: 'item', role: 'tool', content: 'task_id: t1\nstatus: working', display: { kind: 'tool_output', call_id: 'c1', output: 'task_id: t1\nstatus: working' } },
     ];
 
@@ -128,7 +123,7 @@ describe('stream/replay isomorphism', () => {
         toolCalls: [{
           tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{"agent":"researcher"}',
           status: 'completed', output: 'task_id: t1\nstatus: working',
-          task: { id: 't1', label: 'Research topic', status: 'completed', summary: 'Found 3 sources' },
+          task: { id: 't1', label: 'Research topic', attempt: 1, status: 'completed', summary: 'Found 3 sources' },
         }],
       },
     ]);
@@ -141,15 +136,15 @@ describe('stream/replay isomorphism', () => {
     // finds no card and reports null, and the socket layer re-folds from
     // s.tasks after appending the card. This pins that recovery.
     let live = ensureLiveTurn([], RUN)!;
-    expect(applyTaskTerminal(live, 'c1', { id: 't1', label: 'Quick job', status: 'failed', summary: 'boom' })).toBeNull();
+    expect(syncTaskCard(live, 'c1', { id: 't1', label: 'Quick job', attempt: 1, status: 'failed', summary: 'boom' })).toBeNull();
     live = appendToolCall(live, {
       tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}',
       needs_approval: undefined, status: null, output: null,
     }, '')!;
-    live = applyTaskTerminal(live, 'c1', { id: 't1', label: 'Quick job', status: 'failed', summary: 'boom' })!;
+    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Quick job', attempt: 1, status: 'failed', summary: 'boom' })!;
 
     const rows: EntryView[] = [
-      { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', title: 'Quick job', summary: 'boom', extra: { task_id: 't1', task_status: 'failed' } } },
+      { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', title: 'Quick job', summary: 'boom', extra: { task_id: 't1', task_attempt: 1, task_summary_attempt: 1, task_status: 'failed' } } },
     ];
 
     const streamParts = (live[live.length - 1] as TurnEntry).parts;
@@ -158,7 +153,7 @@ describe('stream/replay isomorphism', () => {
         type: 'tools',
         toolCalls: [{
           tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', status: null, output: null,
-          task: { id: 't1', label: 'Quick job', status: 'failed', summary: 'boom' },
+          task: { id: 't1', label: 'Quick job', attempt: 1, status: 'failed', summary: 'boom' },
         }],
       },
     ]);
@@ -166,26 +161,21 @@ describe('stream/replay isomorphism', () => {
   });
 
   it('task retry: the card re-arms and the new outcome lands, matching replay', () => {
-    // A retry reopens a task the card already reported as failed. Without
-    // re-arming, applyTaskTerminal's no-move-backwards guard drops the second
-    // outcome and the card keeps a stale failure — while the Tasks panel and a
-    // reload both show it completed.
     let live = ensureLiveTurn([], RUN)!;
     live = appendToolCall(live, {
       tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}',
       needs_approval: undefined, status: null, output: null,
     }, '')!;
-    live = applyTaskTerminal(live, 'c1', { id: 't1', label: 'Flaky job', status: 'failed', summary: 'rate limited', attempt: 1 })!;
+    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', status: 'failed', summary: 'rate limited', attempt: 1 })!;
     // The new attempt's run.started.
-    live = startTaskAttempt(live, 'c1', 2)!;
-    // A replayed run.started for the attempt already shown cannot wipe an
-    // outcome: only a run BEYOND the card's attempt is a new one.
-    expect(startTaskAttempt(live, 'c1', 2)).toBeNull();
-    live = applyTaskTerminal(live, 'c1', { id: 't1', label: 'Flaky job', status: 'completed', summary: 'done', attempt: 2 })!;
+    live = syncTaskCard(live, 'c1', { id: 't1', attempt: 2 })!;
+    expect(findToolCall(live, 'c1')?.task).toEqual({ id: 't1', label: 'Flaky job', attempt: 2 });
+    expect(syncTaskCard(live, 'c1', { id: 't1', status: 'failed', summary: 'stale', attempt: 1 })).toBeNull();
+    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', status: 'completed', summary: 'done', attempt: 2 })!;
+
+    expect(syncTaskCard(live, 'c1', { id: 't1', attempt: 2 })).toBeNull();
 
     const rows: EntryView[] = [
-      // task_summary_attempt mirrors the server's terminal update: the fold's
-      // summary belongs to attempt 2, so replay keeps it.
       { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', title: 'Flaky job', summary: 'done', extra: { task_id: 't1', task_status: 'completed', task_attempt: 2, task_summary_attempt: 2 } } },
     ];
 
@@ -202,57 +192,39 @@ describe('stream/replay isomorphism', () => {
     expect(partsOf(buildTimeline(rows))).toEqual(streamParts);
   });
 
-  it('task retry: a summary from a voided attempt is dropped on replay', () => {
-    // The fold keeps the last NON-EMPTY summary, so after a retry the previous
-    // attempt's failure text survives beside the new status;
-    // task_summary_attempt is its provenance, and older than the card's attempt
-    // means a retry voided it.
-    const spawnRow = (extra: Record<string, unknown>): EntryView[] => ([
-      { id: "1", run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({})', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', title: 'Flaky job', summary: 'rate limited', extra } },
-    ]);
-    const taskOf = (rows: EntryView[]) => {
-      const parts = partsOf(buildTimeline(rows));
-      return (parts[0] as { toolCalls: Array<{ task?: { status?: string; summary?: string } }> }).toolCalls[0].task;
-    };
+  it('requires a task ID, status and positive attempt to replay a task card', () => {
+    const task = { task_id: 't1', task_status: 'failed', task_attempt: 1 };
+    const replay = (extra: Record<string, unknown>) => findToolCall(buildTimeline([{
+      id: '1', run_id: RUN, kind: 'item', role: 'assistant', content: 'spawn_task({})',
+      display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', title: 'Job', summary: 'boom', extra },
+    }]), 'c1');
 
-    // Reload mid-retry: attempt 2 running, attempt 1's failure still in the fold.
-    expect(taskOf(spawnRow({ task_id: 't1', task_status: 'working', task_attempt: 2, task_summary_attempt: 1 })))
-      .toEqual({ id: 't1', label: 'Flaky job', status: 'working', summary: undefined, attempt: 2 });
-    // Attempt 2 finished with an empty summary: the leftover must not pose as
-    // its result.
-    expect(taskOf(spawnRow({ task_id: 't1', task_status: 'completed', task_attempt: 2, task_summary_attempt: 1 })))
-      .toEqual({ id: 't1', label: 'Flaky job', status: 'completed', summary: undefined, attempt: 2 });
-    // A row written before attempts existed carries neither key and keeps its
-    // summary — the legacy shape must not regress.
-    expect(taskOf(spawnRow({ task_id: 't1', task_status: 'failed' })))
-      .toEqual({ id: 't1', label: 'Flaky job', status: 'failed', summary: 'rate limited', attempt: undefined });
+    for (const extra of [
+      { task_id: 't1', task_status: 'failed' },
+      { task_status: 'failed', task_attempt: 1 },
+      { task_id: 't1', task_attempt: 1 },
+      ...[0, -1, 1.5, '1'].map(n => ({ ...task, task_attempt: n, task_summary_attempt: n })),
+    ]) {
+      const call = replay(extra);
+      expect(call?.tool_name).toBe('spawn_task');
+      expect(call?.task).toBeUndefined();
+    }
+    // A retry can leave the previous nonempty summary in the display.
+    for (const status of ['working', 'completed']) {
+      for (const summaryAttempt of [undefined, 1, 3]) {
+        expect(replay({ ...task, task_status: status, task_attempt: 2, task_summary_attempt: summaryAttempt })?.task)
+          .toEqual({ id: 't1', label: 'Job', status, attempt: 2, summary: undefined });
+      }
+    }
   });
 
-  it('task retry: a folded outcome carries its attempt, so a replay cannot wipe it', () => {
-    // syncTaskCard is the one way task state becomes card state, and it folds
-    // the attempt in with the outcome. When each caller passed the parts
-    // separately the live path forgot the attempt, the card read as attempt 1
-    // whatever it was, and a replayed run.started for the attempt it was
-    // ALREADY showing looked like a new one — wiping a real result.
-    let live = ensureLiveTurn([], RUN)!;
-    live = appendToolCall(live, {
-      tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}',
-      needs_approval: undefined, status: null, output: null,
+  it('ignores live task outcomes without a valid attempt', () => {
+    const live = appendToolCall(ensureLiveTurn([], RUN)!, {
+      tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', status: null, output: null,
     }, '')!;
-    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', status: 'failed', summary: 'boom', attempt: 1 })!;
-    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', attempt: 2 })!;
-    live = syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', status: 'completed', summary: 'done', attempt: 2 })!;
-
-    const card = () => (live[live.length - 1] as TurnEntry).parts[0];
-    expect(card()).toEqual({
-      type: 'tools',
-      toolCalls: [{
-        tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', status: null, output: null,
-        task: { id: 't1', label: 'Flaky job', status: 'completed', summary: 'done', attempt: 2 },
-      }],
-    });
-    // The replay of the attempt now on the card changes nothing.
-    expect(syncTaskCard(live, 'c1', { id: 't1', label: 'Flaky job', attempt: 2 })).toBeNull();
+    for (const attempt of [undefined, 0, -1, 1.5]) {
+      expect(syncTaskCard(live, 'c1', { id: 't1', status: 'failed', summary: 'boom', attempt })).toBeNull();
+    }
   });
 
   it('task retry: one sync both re-arms and folds a retry that already ended', () => {
@@ -284,8 +256,8 @@ describe('stream/replay isomorphism', () => {
       tool_call_id: 'c1', tool_name: 'spawn_task', arguments: '{}',
       needs_approval: undefined, status: null, output: null,
     }, '')!;
-    expect(startTaskAttempt(live, 'c1', 2)).toBeNull();
-    expect(startTaskAttempt(live, 'nope', 2)).toBeNull();
+    expect(syncTaskCard(live, 'c1', { id: 't1', attempt: 2 })).toBeNull();
+    expect(syncTaskCard(live, 'nope', { id: 't1', attempt: 2 })).toBeNull();
   });
 
   it('guardrail-blocked turn: thinking → typed error card', () => {
@@ -778,22 +750,6 @@ describe('stream/replay isomorphism', () => {
       { id: "3", entry_id: 'e3', parent_id: 'e2', kind: 'leaf', role: 'assistant', on_path: true },
     ]);
     expect((timeline[1] as TurnEntry).branches).toBeUndefined();
-  });
-
-  it('task display projection: a patched spawn_task call rebuilds its task card', () => {
-    // onTaskUpdate appends an update entry carrying task_* for the spawn
-    // call; the server folds it into the call's display before the client
-    // sees it. This is deliberately replay-only (no streamed counterpart): while
-    // the task is live the chips row carries its status, so the isomorphism
-    // contract does not extend to these fields.
-    const timeline = buildTimeline([
-      { id: "1", run_id: RUN, kind: 'item', role: 'user', content: 'spawn something' },
-      { id: "2", run_id: RUN, kind: 'item', role: 'assistant', display: { kind: 'tool_call', call_id: 'c1', tool_name: 'spawn_task', arguments: '{}', title: 'audit', summary: 'all green', extra: { task_id: 't1', task_status: 'completed' } } },
-      { id: "3", run_id: RUN, kind: 'item', role: 'tool', display: { kind: 'tool_output', call_id: 'c1', output: '{"task_id":"t1"}' } },
-    ]);
-    const turn = timeline[1] as TurnEntry;
-    const tools = turn.parts.find(p => p.type === 'tools') as { toolCalls: Array<{ task?: { id?: string; status?: string; summary?: string } }> };
-    expect(tools.toolCalls[0].task).toEqual({ id: 't1', label: 'audit', status: 'completed', summary: 'all green' });
   });
 });
 
