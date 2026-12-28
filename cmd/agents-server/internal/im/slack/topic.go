@@ -8,26 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// LegacyTopic reproduces the first topic-only names for exact comparison
-// with a saved name. It recognized only contiguous leading recipients.
-func LegacyTopic(raw, botUserID, agent string) string {
-	rest := strings.TrimSpace(raw)
-	addressed := false
-	for strings.HasPrefix(rest, "<@") {
-		ref, next, ok := strings.Cut(rest[2:], ">")
-		if !ok || strings.ContainsAny(ref, "<\n") {
-			break
-		}
-		id, _, _ := strings.Cut(ref, "|")
-		addressed = addressed || (botUserID != "" && id == botUserID)
-		rest = strings.TrimSpace(next)
-	}
-	if addressed && rest != "" {
-		raw = rest
-	}
-	return firstClause(Input(raw, botUserID, nil), agent)
-}
-
 var (
 	// A colon starting a shortcode belongs to the question.
 	recipients = regexp.MustCompile(`^(?:<@[UW][A-Za-z0-9_-]+(?:\|[^<>\n]*)?>(?:[,，：、]|:(?:\s|$))?\s*)+`)

@@ -1623,6 +1623,15 @@ revealed text.
 
 ## Slack and IM
 
+### 5.188 Display saved IM topics
+
+Keep the stored title unless it matches the current topic format and has
+a bot mention to label. Inferring older titles from channel names and full
+message receipts adds queries and can reinterpret user text. Historical
+prefixes and attachment placeholders therefore remain visible as saved.
+
+[Session search and display](../reference/protocol.md#sessions--apiv1sessions)
+
 ### 5.125 One administrator owns each Slack installation
 
 One administrator owns each Slack installation and its sessions. Local turns

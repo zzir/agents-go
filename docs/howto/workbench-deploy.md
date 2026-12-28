@@ -186,7 +186,7 @@ Tables are created automatically on startup:
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
 | `im_definitions` | [Private and global IM behavior](workbench-im-slack.md#create-and-share-an-im-agent), author and version |
 | `im_connection_snapshots` | Definition ID, name, revision and response mode applied to each private connection |
-| `im_session_titles` | Manual renames and original labels for generated Slack conversation titles |
+| `im_session_titles` | Manual title overrides and original agent names for Slack mentions |
 | `im_approvals`, `im_relays` | One-use card references and per-owner, per-thread relay counts and stop state |
 | `im_dm_approvers`, `im_unified_reviewers`, `im_approval_dms` | Private reviewers, explicit grants for channel and scheduled reviews, and links from DM cards to decisions |
 | `im_guardrail_contacts` | Optional Slack member ID shown in safety notices for a connection |

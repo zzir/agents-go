@@ -142,9 +142,9 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 Slack search also matches assistant, channel, DM partner and original schedule
 name. Lists and details return the topic as `name` and may include `im_source`
 with `agent`, `place`, `dm` and `scheduled`. Only the server binding grants access.
-Explicit renames take priority. Generated titles use the original request
-and mention labels from the owner's installations in the same Slack workspace.
-Updated channel and DM labels preserve recognition of earlier titles.
+Use saved titles as written. For a generated topic matching the first request,
+display bot mentions with names from the owner's installations in the same
+Slack workspace. Explicit renames always take priority.
 Reads leave names and recency unchanged.
 
 **Status.** List and detail use the first matching

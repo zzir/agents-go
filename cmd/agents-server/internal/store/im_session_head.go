@@ -7,30 +7,23 @@ import (
 	"github.com/uptrace/bun"
 )
 
-// imSessionTitle records explicit renames. If an installation or place
-// changes name, keep the original labels for matching old generated titles.
-// Neither operation rewrites the transcript or its recency.
+// imSessionTitle tracks explicit renames and the agent addressed in a topic.
 type imSessionTitle struct {
 	bun.BaseModel `bun:"table:im_session_titles,alias:it"`
 	SessionID     string `bun:"session_id,pk,type:uuid"`
 	SessionGen    string `bun:"session_gen,pk"`
 	AccountID     string `bun:"account_id,type:uuid"`
 	Manual        bool
-	Agent, Place  string
+	Agent         string
 }
 
-func rememberIMLabels(ctx context.Context, tx bun.Tx, account, place string) error {
-	q := tx.NewSelect().TableExpr("sessions AS s").
-		ColumnExpr("s.id, s.gen, a.id, FALSE, a.name, p.name").
-		Join("JOIN im_accounts AS a ON a.id=s.im_account_id AND a.owner_id=s.owner_id").
-		Join("JOIN im_places AS p ON p.id=s.im_place_id AND p.account_id=a.id").
-		Where("a.id=? AND s.origin='im' AND s.im_kind IN ('thread','schedule')", account).
-		Where(imTitleCandidate)
-	if place != "" {
-		q = q.Where("p.id=?", place)
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual, agent, place)
-		? ON CONFLICT (session_id, session_gen) DO NOTHING`, q)
+// Topic removes a leading @agent from relays. Match it with the name
+// used when the topic was written even after the installation is renamed.
+func rememberIMAgentName(ctx context.Context, tx bun.Tx, a *IMAccount) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO im_session_titles (session_id, session_gen, account_id, manual, agent)
+		SELECT id, gen, im_account_id, FALSE, ? FROM sessions
+		WHERE im_account_id=? AND owner_id=? AND origin='im' AND im_kind='thread' AND name LIKE '%@%'
+		ON CONFLICT (session_id, session_gen) DO NOTHING`, a.Name, a.ID, a.OwnerID)
 	return err
 }
 
@@ -41,11 +34,8 @@ type IMSessionHead struct {
 	Name, TeamID                     string
 	ID, Gen, Agent, Place, BotUserID string
 	DM                               bool
-	Manual                           bool
-	OriginalAgent, OriginalPlace     string
-	Source, TitleRunID               string
-	Original, Input                  string `bun:"-"`
-	ScheduleName, TargetName         string
+	Source, TitleRunID, TitleAgent   string
+	ScheduleName                     string
 	BotNames                         map[string]string `bun:"-"`
 }
 
@@ -64,10 +54,6 @@ func joinIMHead(q *bun.SelectQuery) *bun.SelectQuery {
 		Where("s.origin='im' AND s.im_kind IN ('thread', 'schedule', 'derived')")
 }
 
-// Both the old prefixed names and the first topic-only names may require
-// the original caption. This is only a prefilter, never proof of a match.
-const imTitleCandidate = `(s.name LIKE '% · %' OR s.name LIKE '%:%:%' OR s.name LIKE '%:%…' OR s.name LIKE '%@%')`
-
 // IMSessionHeads resolves an authorized page as a batch.
 func (s *SessionStore) IMSessionHeads(ctx context.Context, owner string, ids []string) ([]IMSessionHead, error) {
 	if len(ids) == 0 {
@@ -78,9 +64,10 @@ func (s *SessionStore) IMSessionHeads(ctx context.Context, owner string, ids []s
 	}
 	var heads []IMSessionHead
 	q := joinIMHead(s.db.NewSelect().TableExpr("sessions AS s")).
-		ColumnExpr("s.id, s.gen, s.name, a.team_id, a.name AS agent, p.name AS place, p.dm, a.bot_user_id, r.source, t.name AS schedule_name, t.target_name").
-		ColumnExpr("it.manual, it.agent AS original_agent, it.place AS original_place").
-		ColumnExpr("CASE WHEN "+imTitleCandidate+" AND NOT coalesce(it.manual, FALSE) AND s.im_kind <> 'derived' AND r.source IN ('slack','peer') THEN r.id END AS title_run_id").
+		ColumnExpr("s.id, s.gen, s.name, a.team_id, a.name AS agent, p.name AS place, p.dm, a.bot_user_id, r.source, t.name AS schedule_name").
+		ColumnExpr("coalesce(it.agent, a.name) AS title_agent").
+		ColumnExpr(`CASE WHEN s.name LIKE '%@%' AND a.team_id <> '' AND NOT coalesce(it.manual, FALSE)
+			AND s.im_kind = 'thread' AND r.source IN ('slack','peer') THEN r.id END AS title_run_id`).
 		Where("s.owner_id=?", owner)
 	q = q.Where("s.id IN (?)", bun.List(ids))
 	if err := q.Scan(ctx, &heads); err != nil {
@@ -90,7 +77,7 @@ func (s *SessionStore) IMSessionHeads(ctx context.Context, owner string, ids []s
 	// title. A Slack user ID is meaningful only inside its workspace.
 	names := make(map[string]map[string]string)
 	for _, h := range heads {
-		if h.TeamID != "" && names[h.TeamID] == nil && h.TitleRunID != "" {
+		if h.TitleRunID != "" && names[h.TeamID] == nil {
 			names[h.TeamID] = make(map[string]string)
 		}
 	}
@@ -114,20 +101,11 @@ func (s *SessionStore) IMSessionHeads(ctx context.Context, owner string, ids []s
 
 // IMTitleCaptions reads just the original caption, without the injected thread.
 func (s *SessionStore) IMTitleCaptions(ctx context.Context, owner string, runs []string) (map[string]string, error) {
-	return s.imTitleText(ctx, owner, runs, "r.original")
-}
-
-// IMTitleReceipts is for attachment-only messages without a usable caption.
-func (s *SessionStore) IMTitleReceipts(ctx context.Context, owner string, runs []string) (map[string]string, error) {
-	return s.imTitleText(ctx, owner, runs, "r.input")
-}
-
-func (s *SessionStore) imTitleText(ctx context.Context, owner string, runs []string, column string) (map[string]string, error) {
 	if len(runs) == 0 || owner == "" || owner == EveryOwner {
 		return nil, nil
 	}
 	var rows []struct{ ID, Body string }
-	err := s.db.NewSelect().TableExpr("im_runs AS r").Column("r.id").ColumnExpr("? AS body", bun.Ident(column)).
+	err := s.db.NewSelect().TableExpr("im_runs AS r").Column("r.id").ColumnExpr("r.original AS body").
 		Join("JOIN sessions AS s ON s.id=r.session_id AND s.gen=r.session_gen AND s.im_account_id=r.account_id AND s.im_place_id=r.place_id").
 		Join("JOIN im_accounts AS a ON a.id=r.account_id AND a.owner_id=s.owner_id").
 		Where("s.owner_id=? AND s.origin='im' AND r.id IN (?)", owner, bun.List(runs)).
