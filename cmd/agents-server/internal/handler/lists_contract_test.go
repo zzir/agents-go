@@ -29,7 +29,6 @@ func TestListsNeverNull(t *testing.T) {
 	engine.GET("/providers", wrap(NewProviderHandler(store.NewProviderStore(db), nil).List))
 	engine.GET("/workflows", wrap(NewWorkflowHandler(store.NewWorkflowStore(db), store.NewAgentConfigStore(db), store.NewSessionStore(db), nil).List))
 	engine.GET("/mcp-servers", wrap(NewMcpServerHandler(store.NewMcpServerStore(db), nil, nil, "").List))
-	engine.GET("/memories", wrap(NewMemoryHandler(store.NewMemoryStore(db), store.NewSessionStore(db), store.NewAgentConfigStore(db)).List))
 	engine.GET("/skills", wrap(NewSkillHandler(store.NewSkillStore(db)).List))
 	engine.GET("/sessions/:id/traces", wrap(NewTraceHandler(store.NewTraceStore(db), settings.NewReader(store.NewSettingStore(db))).ListBySession))
 	runner := bridgetest.NewRunner(t, db)
@@ -37,7 +36,7 @@ func TestListsNeverNull(t *testing.T) {
 
 	// Guardrails is omitted: its resolver always returns the built-in defs, so
 	// the collection is never empty to begin with.
-	paths := []string{"/agents", "/providers", "/workflows", "/mcp-servers", "/memories", "/skills", "/sessions/none/traces", "/sessions/none/tasks"}
+	paths := []string{"/agents", "/providers", "/workflows", "/mcp-servers", "/skills", "/sessions/none/traces", "/sessions/none/tasks"}
 	for _, p := range paths {
 		w := doJSON(t, engine, http.MethodGet, p, "")
 		if w.Code != http.StatusOK {

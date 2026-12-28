@@ -4110,53 +4110,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List memories
-         * @description Returns full bodies for compatibility. Use /memories/scopes and /memories/files for a directory listing. Session memory is read separately.
-         */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description global, user or agent */
-                    scope_kind?: string;
-                    /** @description An agent id or the caller's user id */
-                    scope_id?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["store.Memory"][];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["handler.ErrorResponse"];
-                    };
-                };
-                /** @description Internal Server Error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["handler.ErrorResponse"];
-                    };
-                };
-            };
-        };
+        get?: never;
         put?: never;
         /**
          * Create memory
@@ -12029,28 +11983,6 @@ export interface components {
             updated_at?: string;
             user_id?: string;
             version?: number;
-        };
-        "store.Memory": {
-            content?: string;
-            created_at?: string;
-            id?: string;
-            /** @description Key is unique within the scope; a session memory's key is path-like. */
-            key?: string;
-            metadata?: string;
-            /**
-             * @description OwnerID is the user who wrote it: the caller, or the session's owner when
-             *     the model did.
-             */
-            owner_id?: string;
-            scope_id?: string;
-            /**
-             * @description ScopeKind is global, user, agent, im_agent, chat or session.
-             *     ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
-             */
-            scope_kind?: string;
-            updated_at?: string;
-            /** @description WrittenBy is user or model. */
-            written_by?: string;
         };
         "store.MemoryAlternative": {
             path?: string;

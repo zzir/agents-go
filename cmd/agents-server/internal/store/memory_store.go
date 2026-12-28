@@ -67,31 +67,6 @@ func (s *MemoryStore) ListInjectable(ctx context.Context, agentConfigID, ownerID
 	return memories, nil
 }
 
-// ListConfig lists the injected memories the caller may see (global rows, the
-// caller's own, and the rows of visible agents), narrowed by kind and scopeID.
-func (s *MemoryStore) ListConfig(ctx context.Context, callerID string, admin bool, kind, scopeID string) ([]Memory, error) {
-	var memories []Memory
-	q := s.db.NewSelect().Model(&memories).
-		Where("(mem.scope_kind IN (?, ?) OR (mem.scope_kind = ? AND mem.scope_id = ?))",
-			MemoryScopeGlobal, MemoryScopeAgent, MemoryScopeUser, callerID)
-	if kind != "" {
-		q = q.Where("mem.scope_kind = ?", kind)
-	}
-	if scopeID != "" {
-		q = q.Where("mem.scope_id = ?", scopeID)
-	}
-	if !admin {
-		// scope_id is text and the agent id a uuid: PostgreSQL needs the cast.
-		visible := s.db.NewSelect().Model((*AgentConfig)(nil)).ColumnExpr("CAST(id AS TEXT)").
-			Where("scope = ? OR owner_id = ?", ScopeGlobal, callerID)
-		q = q.Where("(mem.scope_kind <> ? OR mem.scope_id IN (?))", MemoryScopeAgent, visible)
-	}
-	if err := q.OrderExpr("mem.updated_at DESC").Scan(ctx); err != nil {
-		return nil, fmt.Errorf("listing memories: %w", err)
-	}
-	return memories, nil
-}
-
 // MemoryAgents returns the agents whose memory the caller may open, plus
 // orphan ids an admin can clean up.
 func (s *MemoryStore) MemoryAgents(ctx context.Context, callerID string, admin bool) ([]AgentConfig, []string, error) {

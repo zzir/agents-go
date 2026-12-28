@@ -896,10 +896,10 @@ moves, deletes and thread notes cannot change audience. An unavailable
 alternative cannot be selected. Ordinary agent approvals keep their
 existing behavior.
 
-Page through `GET /memories/files` by scope and read `GET /memories/:id`
-for one file. `GET /memories` includes bodies for global, visible agent and
-personal files only. Use [session routes](#sessions--apiv1sessions) for
-session memory.
+List accessible roots with `GET /memories/scopes`. Page through file metadata
+with `GET /memories/files` by scope, then read a single body with
+`GET /memories/:id`. Use `POST /memories` to write a file. See also the
+[session routes](#sessions--apiv1sessions) for session memory.
 
 Each global, user, agent, IM agent or chat scope holds up to 200 files. The root
 `MEMORY.md` can use 8 KiB and each other file 64 KiB. A session holds

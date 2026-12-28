@@ -756,6 +756,15 @@ size. They fetch details on demand, and stale proposals need fresh approval.
 
 [Spec §2.5i](../reference/spec.md#memory) · [Rules 64 and 113](workbench-invariants.md#memory-and-context)
 
+### 5.187 Browse memory by scope
+
+List metadata for one scope at a time and fetch bodies by file ID.
+A second endpoint returning every visible body duplicated access rules and
+made a directory read grow with every file's content. Clients that need all
+bodies must now fetch them individually.
+
+[Memory API](../reference/protocol.md#memories--apiv1memories) · [Rule 64](workbench-invariants.md#memory-and-context)
+
 ## Tasks and workflows
 
 ### 5.6 Background work runs in process

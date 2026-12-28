@@ -54,7 +54,7 @@ func TestMemoryFilesByScope(t *testing.T) {
 			t.Errorf("foreign read %s = %d", p, w.Code)
 		}
 	}
-	for _, p := range []string{"/memories?scope_kind=other", "/memories/files?scope_kind=other", "/memories/files?scope_kind=agent", "/memories/files?scope_kind=global&limit=0"} {
+	for _, p := range []string{"/memories/files?scope_kind=other", "/memories/files?scope_kind=agent", "/memories/files?scope_kind=global&limit=0"} {
 		if w := doJSON(t, r.alice, http.MethodGet, p, ""); w.Code != 400 {
 			t.Errorf("invalid query %s = %d", p, w.Code)
 		}

@@ -3111,37 +3111,6 @@ components:
         version:
           type: integer
       type: object
-    store.Memory:
-      properties:
-        content:
-          type: string
-        created_at:
-          type: string
-        id:
-          type: string
-        key:
-          description: Key is unique within the scope; a session memory's key is path-like.
-          type: string
-        metadata:
-          type: string
-        owner_id:
-          description: |-
-            OwnerID is the user who wrote it: the caller, or the session's owner when
-            the model did.
-          type: string
-        scope_id:
-          type: string
-        scope_kind:
-          description: |-
-            ScopeKind is global, user, agent, im_agent, chat or session.
-            ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
-          type: string
-        updated_at:
-          type: string
-        written_by:
-          description: WrittenBy is user or model.
-          type: string
-      type: object
     store.MemoryAlternative:
       properties:
         path:
@@ -6357,46 +6326,6 @@ paths:
       tags:
       - mcp-servers
   /memories:
-    get:
-      description: Returns full bodies for compatibility. Use /memories/scopes and
-        /memories/files for a directory listing. Session memory is read separately.
-      parameters:
-      - description: global, user or agent
-        in: query
-        name: scope_kind
-        schema:
-          type: string
-      - description: An agent id or the caller's user id
-        in: query
-        name: scope_id
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                items:
-                  $ref: '#/components/schemas/store.Memory'
-                type: array
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Bad Request
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/handler.ErrorResponse'
-          description: Internal Server Error
-      security:
-      - BearerAuth: []
-      summary: List memories
-      tags:
-      - memories
     post:
       description: An existing key is replaced unless create_only is true.
       requestBody:
