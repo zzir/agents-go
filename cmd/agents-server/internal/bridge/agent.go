@@ -22,7 +22,6 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
-	"github.com/zzir/agents-go/skills"
 )
 
 // AgentDeps holds dependencies for building and running agents. NewRunner
@@ -104,6 +103,7 @@ type BuildResult struct {
 
 	// Trusted MCP names are qualified by server (invariant 89).
 	readOnlyMCP []string
+	skills      []SkillCommand
 
 	// RunGuardrails are the entry agent's guardrails lifted to the RUN level (so
 	// the final output is covered after a handoff); cleared off the root agent.
@@ -496,7 +496,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	mark = bucketToolsSince(agent, mark, store.ToolSourceSandbox, &result.Profile)
 
 	// Skills — loaded from the store; spec may restrict the selection.
-	result.Profile.SkillsIndexChars = attachSkills(ctx, deps, agent, ac.Skills, bc.ownerID)
+	result.attachSkills(ctx, deps.Skills, bc.ownerID)
 	bucketToolsSince(agent, mark, store.ToolSourceSkills, &result.Profile)
 
 	// Handoffs — recursively built; a target with its own provider gets its
@@ -678,85 +678,6 @@ func (b *BuildResult) attachSandboxTools(ctx context.Context, deps *AgentDeps, b
 		b.Profile.SandboxPromptChars = len(p)
 	}
 	return nil
-}
-
-// attachSkills renders the visible skills' index — every one for a nil
-// selection, none for an empty one — with a read_skill tool that resolves
-// own-over-global (decisions §5.29).
-func attachSkills(ctx context.Context, deps *AgentDeps, agent *agents.Agent, selected []string, ownerID string) int {
-	// No owner, no view (as attachMCPServers); an empty owner is a type error
-	// on PostgreSQL's uuid column.
-	if ownerID == "" {
-		return 0
-	}
-	// The owner's view (decisions §5.29); a selection id outside it drops out
-	// like a deleted skill.
-	stored, err := deps.Skills.ListMeta(ctx, ownerID, false)
-	if err != nil {
-		return 0
-	}
-	if selected != nil {
-		allowed := make(map[string]bool, len(selected))
-		for _, id := range selected {
-			allowed[id] = true
-		}
-		filtered := stored[:0]
-		for _, sk := range stored {
-			if allowed[sk.ID] {
-				filtered = append(filtered, sk)
-			}
-		}
-		stored = filtered
-	}
-	if len(stored) == 0 {
-		return 0
-	}
-	// The index advertises MODEL-FACING names (QualifiedName), own-over-global
-	// as read_skill resolves.
-	index := make([]skills.Skill, 0, len(stored))
-	pos := make(map[string]int, len(stored))
-	for _, sk := range stored {
-		name := sk.QualifiedName()
-		if at, seen := pos[name]; seen {
-			if store.Shadows(sk.Scope, sk.OwnerID, ownerID) {
-				index[at].Description = sk.Description
-			}
-			continue
-		}
-		pos[name] = len(index)
-		index = append(index, skills.Skill{Name: name, Description: sk.Description})
-	}
-	advertised := make(map[string]bool, len(pos))
-	for name := range pos {
-		advertised[name] = true
-	}
-	rendered := skills.RenderIndex(index)
-	agent.Instructions = agents.WrapInstructions(agent.Instructions, "", rendered)
-	agent.Tools = append(agent.Tools, readSkillTool(deps.Skills, advertised, ownerID))
-	return len(rendered)
-}
-
-type readSkillArgs struct {
-	Name string `json:"name" jsonschema:"the skill's name exactly as the skills index lists it, e.g. pdf-processing or anthropics/skills:pdf-processing"`
-}
-
-// readSkillTool serves a skill's SKILL.md from the store at call time; only
-// skills whose index entry this agent carries are readable.
-func readSkillTool(store *store.SkillStore, advertised map[string]bool, ownerID string) *agents.Tool {
-	t := agents.NewTool("read_skill",
-		"Read a skill's full SKILL.md instructions by name.",
-		func(ctx context.Context, _ *agents.ToolContext, args readSkillArgs) (string, error) {
-			if !advertised[args.Name] {
-				return "", fmt.Errorf("no skill named %q", args.Name)
-			}
-			sk, err := store.GetByNameFor(ctx, args.Name, ownerID)
-			if err != nil {
-				return "", fmt.Errorf("no skill named %q", args.Name)
-			}
-			return sk.Content, nil
-		})
-	t.ReadOnly = true
-	return t
 }
 
 // bucketToolsSince records the tools appended since mark under source and

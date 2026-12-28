@@ -488,6 +488,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
+	if spec.fresh && spec.direct && im == nil && task == nil {
+		built.selectSkill(spec.input)
+	}
 	allowPromptFallback = !built.guarded
 	partial.reviewOutput = built.reviewOutput
 

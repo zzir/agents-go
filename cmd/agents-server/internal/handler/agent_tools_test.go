@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -73,5 +74,27 @@ func TestToolSourcesFollowTheBuckets(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("toolSources = %v, want %v", got, want)
 		}
+	}
+}
+
+func TestAgentSkillsShowsOnlyCallerMetadata(t *testing.T) {
+	db := testdb.New(t)
+	r := bridgetest.NewRunner(t, db)
+	ac := &store.AgentConfig{Name: "shared", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID}
+	if err := r.Deps.AgentConfigs.Create(t.Context(), ac); err != nil {
+		t.Fatal(err)
+	}
+	for name, owner := range map[string]string{"mine": memberUser.ID, "theirs": otherUser.ID} {
+		sk := &store.Skill{OwnerID: owner, Scope: store.ScopePrivate, Name: name, Description: "description", Content: "private-body"}
+		if err := r.Deps.Skills.Create(t.Context(), sk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := server.New(slog.New(slog.DiscardHandler), usersByToken, nil)
+	s.RegisterAPI(Handlers{Agents: testAgentConfigHandler(db), Playground: NewPlaygroundHandler(r)}.Register)
+	rec := serve(s.Engine, as(memberUser, http.MethodGet, "/api/v1/agents/"+ac.ID+"/skills", ""))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "/mine") || strings.Contains(body, "theirs") || strings.Contains(body, "private-body") {
+		t.Fatalf("catalog: %d %s", rec.Code, body)
 	}
 }

@@ -214,7 +214,19 @@ Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
 to return to the live reply. **Stop** cancels the run immediately.
 Shift-click it or use the adjacent menu to finish the current turn first.
 
-Type `/` to list [workflows](#automate-it) available in this conversation.
+Type `/` at the start of a personal chat message to list commands and
+skills. Type part of a name to filter the menu. Choose a row with the
+arrow keys and Tab or Enter, then add your request. For example, if the
+agent has a `code-review` skill, send `/code-review Check this diff`.
+The normal approval rules apply to reading the skill. You can also start
+a [workflow](#automate-it) with `/workflow`.
+
+Use `/new_skill` on its own to open a blank template. To draft a skill
+from recent messages, send a description such as
+`/new_skill Turn our release checklist into a reusable skill`.
+Review the generated `SKILL.md`, edit it and choose **Create private skill**.
+Cancel to keep your request in the composer. If your agent has a limited
+skill selection, enable the new skill in its settings.
 
 While the agent is working, the hint above your draft stays visible as
 you type. Press Enter or choose **Queue after this step** to let the agent

@@ -114,7 +114,7 @@ func (d *AgentDeps) systemText(ctx context.Context, q systemRequest) (string, er
 	var ac *store.AgentConfig
 	var pv store.Provider
 	if q.binding == "current" {
-		if !allowsCurrent(q.key) || q.current == "" {
+		if (!allowsCurrent(q.key) && q.key != skillDraftKey) || q.current == "" {
 			return "", ErrSystemUnavailable
 		}
 		ac, err = d.AgentConfigs.Runnable(ctx, q.current)

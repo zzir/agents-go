@@ -1,12 +1,13 @@
 import { useEffect, useMemo } from 'react';
 import { ActionList } from '@primer/react';
-import { WorkflowIcon, type Icon } from '@primer/octicons-react';
+import { PlusIcon, SparkleIcon, WorkflowIcon, type Icon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 
 // WORKFLOW_COMMAND leads a message that starts a workflow instead of a turn:
 // "/workflow <name> <brief…>", the name as the hub lists it.
-export const WORKFLOW_COMMAND = /^\/workflow\b[ \t]*/;
+export const WORKFLOW_COMMAND = /^\/workflow(?=\s|$)[ \t]*/;
+export const NEW_SKILL_COMMAND = /^\/new_skill(?=\s|$)\s*/;
 
 // SLASH_PREFIX matches a composer holding nothing but the start of a command
 // ("/", "/wo"), which is when the commands are offered; a space closes the
@@ -33,16 +34,29 @@ export function slashQuery(text: string): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
-export function useSlashCommands(): SlashCommand[] {
+// The server returns the same names and selection used by read_skill.
+// Fetch on opening the menu, so an agent switch never reuses another list.
+export function useSlashCommands(agentId?: string): SlashCommand[] {
   const { data: workflows } = useApi<{ id: string; name: string; description?: string }[]>(
     () => api.workflows.list() as Promise<{ id: string; name: string; description?: string }[]>, [], 'workflows',
   );
+  const { data: catalog } = useApi(async () => ({
+    agentId, skills: agentId ? await api.agents.skills(agentId) : [],
+  }), [agentId]);
   return useMemo<SlashCommand[]>(() => [
+    {
+      id: 'new_skill', insert: '/new_skill ', match: 'new_skill', icon: PlusIcon,
+      description: 'Create a private skill, optionally from a request and recent chat',
+    },
     ...(workflows || []).map(w => ({
       id: 'workflow:' + w.id, insert: `/workflow ${w.name} `, match: 'workflow ' + w.name.toLowerCase(), icon: WorkflowIcon,
       description: w.description || 'Run this workflow here, with a brief',
     })),
-  ], [workflows]);
+    ...(agentId && catalog?.agentId === agentId ? catalog.skills : []).map(sk => ({
+      id: 'skill:' + sk.id, insert: sk.command + ' ', match: (sk.command.slice(1) + ' ' + sk.name).toLowerCase(), icon: SparkleIcon,
+      description: sk.description,
+    })),
+  ], [agentId, catalog, workflows]);
 }
 
 // matchCommands narrows the commands to the typed prefix: an empty query offers
@@ -81,16 +95,25 @@ export function SlashCommandPopup({ open, commands, activeIndex, onPick }: {
   if (!shown) return null;
   return (
     <div className="slash-popup" role="listbox" aria-label="Commands" id="slash-commands">
-      <ActionList role="presentation">
-        {commands.map((c, i) => (
-          <ActionList.Item key={c.id} id={slashOptionID(i)} active={i === activeIndex} role="option" aria-selected={i === activeIndex}
-            onSelect={() => onPick(c)} onMouseDown={e => e.preventDefault()}>
-            <ActionList.LeadingVisual><c.icon size={16} /></ActionList.LeadingVisual>
-            <span className="slash-cmd">{c.insert.trim()}</span>
-            <ActionList.Description variant="inline" truncate>{c.description}</ActionList.Description>
-          </ActionList.Item>
-        ))}
-      </ActionList>
+      {(['Commands', 'Skills'] as const).map(group => {
+        const rows = commands.map((c, i) => ({ c, i })).filter(({ c }) => c.id.startsWith('skill:') === (group === 'Skills'));
+        if (!rows.length) return null;
+        return (
+          <div key={group} role="group" aria-label={group}>
+            <div className="slash-group">{group}</div>
+            <ActionList role="presentation">
+              {rows.map(({ c, i }) => (
+                <ActionList.Item key={c.id} id={slashOptionID(i)} active={i === activeIndex} role="option" aria-selected={i === activeIndex}
+                  onSelect={() => onPick(c)} onMouseDown={e => e.preventDefault()}>
+                  <ActionList.LeadingVisual><c.icon size={16} /></ActionList.LeadingVisual>
+                  <span className="slash-cmd">{c.insert.trim()}</span>
+                  <ActionList.Description variant="inline" truncate>{c.description}</ActionList.Description>
+                </ActionList.Item>
+              ))}
+            </ActionList>
+          </div>
+        );
+      })}
     </div>
   );
 }

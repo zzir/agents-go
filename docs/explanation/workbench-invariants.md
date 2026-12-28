@@ -115,6 +115,7 @@ cite it as `invariant 42`. For public contracts see the
 | 64 | `MemoryPolicies` sets API permissions and quotas for global, user, agent, session and chat memory. `memoryInstructions` controls injection and `memoryScopes` controls tools. Session files follow forks and deletion. Agent files follow agent deletion. |
 | 65 | Thresholds, manual resets and `new_context` share `resetPass`. Reset and hybrid require compaction and enable memory and history tools. Only hybrid requests a [recap](../reference/protocol.md#session-compaction). |
 | 67 | `override_system_prompt` replaces the system layer with agent instructions, even empty ones. Omit that layer from Context. Preserve memory, sandbox, skills and background instructions. |
+| 157 | Use the same visible, selected skill IDs for slash commands, automatic discovery and reads. Recheck the document at invocation. Draft from personal chat without tools and require a separate save. |
 | 87 | Plan capture retired. Keep historical `approved-plan.md` files protected against model edits, deletes and moves. |
 | 91 | Save accepted `todo_write` lists to `checklist.md` in the executing session, including a task's child session. Show it in task detail and carry it through resets. Log failed writes without failing the call. |
 | 98 | Decode a string-valued `todos` as JSON once before validating the array. Reject other shapes. |

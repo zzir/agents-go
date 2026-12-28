@@ -460,6 +460,17 @@ components:
       - RunCompleted
       - RunErrored
       - RunCancelled
+    bridge.SkillCommand:
+      properties:
+        command:
+          type: string
+        description:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      type: object
     bridge.SummaryView:
       properties:
         enabled:
@@ -1879,6 +1890,23 @@ components:
       properties:
         value:
           type: string
+      type: object
+    handler.skillDraft:
+      properties:
+        content:
+          type: string
+      type: object
+    handler.skillDraftRequest:
+      properties:
+        request:
+          maxLength: 16000
+          type: string
+        session_id:
+          description: SessionID optionally supplies the caller's recent personal
+            chat.
+          type: string
+      required:
+      - request
       type: object
     handler.skillImportReq:
       properties:
@@ -4037,6 +4065,101 @@ paths:
       security:
       - BearerAuth: []
       summary: Change an agent's scope
+      tags:
+      - agents
+  /agents/{id}/skills:
+    get:
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/bridge.SkillCommand'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: List skill commands
+      tags:
+      - agents
+  /agents/{id}/skills/draft:
+    post:
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.skillDraftRequest'
+              description: Skill request
+              summary: draft
+        description: Skill request
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.skillDraft'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Draft a private skill with the selected agent's model
       tags:
       - agents
   /agents/{id}/tools:

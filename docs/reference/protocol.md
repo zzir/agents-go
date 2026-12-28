@@ -557,7 +557,8 @@ The following agent options are off by default.
 | `behavior.override_system_prompt` | Omits the shared `system_prompt`, even when the agent's own `instructions` are empty. |
 
 `GET /agents/:id/tools` lists built-ins, connected MCP tools, the skill
-reader and the full [workspace catalog](#sandboxes--apiv1sandboxes). Failed MCP listings are skipped. Replay uses this
+reader and the full [workspace catalog](#sandboxes--apiv1sandboxes).
+Failed MCP listings are skipped. Replay uses this
 list. Each tool reports schema `strict` and the
 `read_only` classification for `on_change`. Credentials belong
 to [providers](#providers--apiv1providers).
@@ -672,6 +673,28 @@ Save a `SKILL.md` as `content`. Its frontmatter supplies `name` and
 `host:name` for other URLs and the bare name for local skills. Names
 must be unique within a repository label and visibility scope.
 Collisions appear in `skipped` ([decision §5.31](../explanation/decisions.md#531-repository-identity-and-skill-publication)).
+
+**Chat commands.** `GET /agents/:id/skills` returns `id`, `name`, `command`
+and `description` for each available skill. The caller must be able to run
+the agent. The list follows the caller's visibility and the agent's skill
+selection. A missing selection allows all visible skills and an empty list
+allows none. Among selected skills with the same qualified name, the
+caller's private copy takes priority.
+
+Start a direct personal message with the returned command. A unique short
+name uses `/name`. Imported skills with colliding short names use their
+qualified name. Use `/skill <qualified-name>` for reserved names. The
+workbench asks for `read_skill` on this request, preserving approval checks.
+It selects the reader for the first call when tool choice is automatic
+and reset is enabled. Ordinary chat still matches skills automatically.
+
+**Drafting.** `POST /agents/:id/skills/draft` accepts `request` (up to
+16,000 characters) and an optional `session_id` for the caller's idle
+personal chat. The selected primary model receives the request and
+recent visible messages on the active branch with common credential
+patterns masked. It receives no tools. The response contains editable
+`content`. No chat turn or skill is stored. The composer sends a separate
+`POST /skills` with private scope only after confirmation.
 
 **Repository groups.** Imported skills share scope and owner by repository.
 

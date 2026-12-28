@@ -960,8 +960,17 @@ func TestAgentToolSurfaceFollowsTheRunRule(t *testing.T) {
 		{adminUser, global.ID, http.StatusOK},
 	}
 	for _, c := range cases {
-		if rec := serve(s.Engine, as(c.user, http.MethodGet, "/api/v1/agents/"+c.id+"/tools", "")); rec.Code != c.want {
-			t.Errorf("%s GET tools of %s = %d, want %d (%s)", c.user.ID, c.id, rec.Code, c.want, rec.Body.String())
+		for _, surface := range []string{"tools", "skills"} {
+			if rec := serve(s.Engine, as(c.user, http.MethodGet, "/api/v1/agents/"+c.id+"/"+surface, "")); rec.Code != c.want {
+				t.Errorf("%s GET %s of %s = %d, want %d (%s)", c.user.ID, surface, c.id, rec.Code, c.want, rec.Body.String())
+			}
+		}
+		wantDraft := c.want
+		if wantDraft == http.StatusOK {
+			wantDraft = http.StatusBadRequest // Empty brief.
+		}
+		if rec := serve(s.Engine, as(c.user, http.MethodPost, "/api/v1/agents/"+c.id+"/skills/draft", "{}")); rec.Code != wantDraft {
+			t.Errorf("draft = %d, want %d (%s)", rec.Code, wantDraft, rec.Body.String())
 		}
 	}
 	// The playground call is the same surface: the admin is told, the member

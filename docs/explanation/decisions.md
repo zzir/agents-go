@@ -945,6 +945,21 @@ in the document or explain how to fetch it.
 
 [Skills](../reference/protocol.md#skills--apiv1skills)
 
+### 5.26b Use the chat skill index for slash commands
+
+Resolve the menu and the model index from the same selected records.
+Loading the winning document by ID avoids switching to an unselected
+private copy with the same name. Registering one tool per skill would
+increase the cost of ordinary requests. Explicit commands use the existing
+reader and its approval path, at the cost of a tool turn.
+
+Drafting needs a model only when the user supplies a brief. Use the
+selected primary model and recent visible messages. Running the full
+agent would also grant workspace tools. A separate save lets the user
+correct the generated document before creating a private skill.
+
+[Rule 157](workbench-invariants.md#memory-and-context) · [Skill commands](../reference/protocol.md#skills--apiv1skills)
+
 ### 5.31 Repository identity and skill publication
 
 Imported skill names include their repository label. Publication and transfer

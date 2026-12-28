@@ -6,11 +6,13 @@ import { consumeDraft, registerComposer } from '@/lib/composer';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { fetchAttachmentConfig, imageAffordance, uploadAttachment, isImageFile, type AttachmentMeta, type AttachmentConfig } from '@/lib/attachments';
-import { SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCommands, WORKFLOW_COMMAND, type SlashCommand } from '@/features/chat/SlashMenu';
+import { SkillDraftDialog, startSkillDraft, type SkillDraft } from '@/features/chat/SkillDraftDialog';
+import { NEW_SKILL_COMMAND, SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCommands, WORKFLOW_COMMAND, type SlashCommand } from '@/features/chat/SlashMenu';
 
 interface MessageInputProps {
   drafts: Drafts;
   sessionId: string;
+  agentId?: string;
   onSend: (text: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
   onLocalSend?: (text: string) => Promise<boolean>;
   joinSlack?: { runId: string; place: string; send: (text: string) => boolean };
@@ -47,7 +49,7 @@ interface AttachmentDraft {
 
 let draftKey = 0;
 
-export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
+export function MessageInput({ drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
   const [sending, setSending] = useState(false);
   const [text, setText] = useState(() => loadDraft(sessionId));
@@ -200,13 +202,14 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
   // Slash commands: offered while the box holds only a command prefix, narrowed
   // as typed, walked with arrows, taken with Enter/Tab; Escape or blur
   // dismisses until the text changes.
-  const allCommands = useSlashCommands();
-  const commands = useMemo(() => onLocalSend ? allCommands.filter(c => !c.id.startsWith('workflow:')) : allCommands, [allCommands, onLocalSend]);
+  const [draftSkill, setDraftSkill] = useState<SkillDraft | null>(null);
+  useEffect(() => () => draftSkill?.controller.abort(), [draftSkill]);
   const query = slashQuery(text);
+  const commands = useSlashCommands(!running && !onLocalSend && query !== null ? agentId : undefined);
   const offered = useMemo(() => (query === null ? [] : matchCommands(commands, query)), [commands, query]);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const popupOpen = !running && query !== null && offered.length > 0 && dismissedFor !== text;
+  const popupOpen = !running && !onLocalSend && query !== null && offered.length > 0 && dismissedFor !== text;
   useEffect(() => { setActiveIndex(0); }, [query]);
   const pick = useCallback((cmd: SlashCommand) => {
     updateText(cmd.insert);
@@ -226,8 +229,8 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
   const queueAs = (queue: 'steer' | 'follow_up') => {
     const trimmed = text.trim();
     if (!onQueue || blocked || !trimmed) return;
-    if (WORKFLOW_COMMAND.test(trimmed)) {
-      toast.info('Send /workflow when the current run finishes');
+    if (WORKFLOW_COMMAND.test(trimmed) || NEW_SKILL_COMMAND.test(trimmed)) {
+      toast.info('Send this command when the current run finishes');
       return;
     }
     if (!onQueue(trimmed, queue)) return;
@@ -242,6 +245,14 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
     if (joinSlack || sendDisabled) return;
     if (queueing) { queueAs('steer'); return; }
     const trimmed = text.trim();
+    if (NEW_SKILL_COMMAND.test(trimmed)) {
+      if (onLocalSend || !agentId) {
+        toast.info('Create skills in a personal chat with an agent selected.');
+        return;
+      }
+      setDraftSkill(startSkillDraft(text, trimmed.replace(NEW_SKILL_COMMAND, ''), agentId, sessionId));
+      return;
+    }
     // Only a regular turn carries images. A workflow starts with its brief.
     const images = !onLocalSend && !WORKFLOW_COMMAND.test(trimmed) && readyAtts.length ? readyAtts : undefined;
     setSending(true);
@@ -264,7 +275,8 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
     // During an IME composition Enter commits the candidate, not the message;
     // keyCode 229 is the older signal for the same in-composition key.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (popupOpen) {
+    const openTemplate = e.key === 'Enter' && text === '/new_skill' && offered[activeIndex]?.id === 'new_skill';
+    if (popupOpen && !openTemplate) {
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
@@ -292,6 +304,13 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
 
   return (
     <div className="chat-input-container">
+      {draftSkill && <SkillDraftDialog draft={draftSkill}
+        onClose={() => setDraftSkill(null)}
+        onSaved={() => {
+          consumeDraft(drafts, sessionId, draftSkill.text, new Set());
+          setDraftSkill(null);
+        }}
+      />}
       <form onSubmit={handleSubmit} className="chat-input-box mobile-actions">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
         {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">{inputHint}</div>}

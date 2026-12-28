@@ -323,16 +323,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 //	@Security		BearerAuth
 //	@Router			/agents/{id}/tools [get]
 func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
-	// Absence answers 404 like the rest of the /agents/:id subtree; only a
-	// real build fault is a 400.
-	ac, err := h.runner.Deps.AgentConfigs.Get(c.Request.Context(), c.Param("id"))
-	if err != nil {
-		return err
-	}
-	if err := visibleRow(c, ac.Scope, ac.OwnerID); err != nil {
-		return err
-	}
-	if err := runnableRow(c, ac.Scope, ac.OwnerID); err != nil {
+	if _, err := h.runnableAgent(c); err != nil {
 		return err
 	}
 	// The surface as the caller's own runs would get it — a member's

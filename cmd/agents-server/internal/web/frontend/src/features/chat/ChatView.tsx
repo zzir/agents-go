@@ -853,6 +853,7 @@ export function ChatView({
               : <Greeting key={`greeting-${sessionId || 'new'}`} />}
             <WorkflowStrip />
             <MessageInput
+              agentId={agentConfigId}
               drafts={drafts}
               key={`input-${sessionId || 'new'}`}
               sessionId={sessionId || ''}
@@ -906,6 +907,7 @@ export function ChatView({
               {im && <IMReplyNotice derived={imKind === 'derived'} joining={target?.intent === 'slack'} />}
             </div>
             <MessageInput
+              agentId={agentConfigId}
               drafts={drafts}
               key={`input-${sessionId}`}
               sessionId={sessionId}

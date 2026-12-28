@@ -19,7 +19,11 @@ vi.mock('@primer/react', () => {
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
   ActionMenu.Overlay = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    ActionList, ActionMenu, Button: 'button',
+    ActionList, ActionMenu, Button: 'button', Flash: 'div',
+    Dialog: ({ children, footerButtons }: { children: ReactNode; footerButtons: { content: string; onClick: () => void; disabled?: boolean }[] }) => (
+      <div role="dialog">{children}{footerButtons.map(b => <button key={b.content} disabled={b.disabled} onClick={b.onClick}>{b.content}</button>)}</div>
+    ),
+    Textarea: ({ value, onChange }: { value: string; onChange: () => void }) => <textarea aria-label="SKILL.md" value={value} onChange={onChange} />,
     IconButton: ({ 'aria-label': label, onClick, disabled, type, variant }: { 'aria-label'?: string; onClick?: (e: unknown) => void; disabled?: boolean; type?: 'submit' | 'button'; variant?: string }) => (
       <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} data-variant={variant} />
     ),
@@ -27,19 +31,26 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'ChecklistIcon', 'WorkflowIcon']
+  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon']
     .map(n => [n, () => null]),
 ));
-const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
+const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
-vi.mock('@/lib/hooks', () => ({ useApi: () => ({ data: [{ id: '1', name: 'release' }, { id: '2', name: 'build' }], loading: false, error: null, reload: () => {}, mutateData: () => {} }) }));
+vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: (text: string) => text }));
+vi.mock('@/lib/hooks', () => ({
+  useApi: (_load: unknown, deps: string[], key: string) => ({
+    data: key === 'workflows' ? [{ id: '1', name: 'release' }] : {
+      agentId: deps[0], skills: deps[0] === 'a' ? [{ id: 'r', name: 'acme/review:lint', command: '/lint', description: 'Review code' }] : [],
+    },
+  }),
+}));
 vi.mock('@/lib/attachments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/attachments')>(),
   fetchAttachmentConfig: async () => ({ enabled: true, max_count: 4 }),
   uploadAttachment: vi.fn(),
 }));
 import { uploadAttachment } from '@/lib/attachments';
-import { setToken, TOKEN_KEY } from '@/lib/api';
+import { api, setToken, TOKEN_KEY } from '@/lib/api';
 import { WSClient } from '@/lib/ws';
 import { EV } from '@/lib/protocol';
 import { MessageInput } from '@/features/chat/MessageInput';
@@ -287,7 +298,7 @@ describe('MessageInput keys', () => {
     expect(ta.getAttribute('aria-activedescendant')).toBe('slash-command-0');
     m.key('Enter');
     expect(m.onSend).not.toHaveBeenCalled();
-    expect(ta.value).toBe('/workflow release ');
+    expect(ta.value).toBe('/new_skill ');
     // A space ends the command, so the offer closes on its own.
     expect(ta.getAttribute('aria-controls')).toBeNull();
     m.type('/wo');
@@ -531,15 +542,78 @@ describe('MessageInput while a run is live', () => {
 
   // What sets up a new run cannot ride on one that is already going: the
   // text stays for when it finishes, and the box says why.
-  it('keeps /workflow for a new run', () => {
+  it('keeps /new_skill and /workflow out of a live run', () => {
     const m = live();
-    for (const text of ['/workflow build', '/workflow release 1.2']) {
+    for (const text of ['/new_skill example', '/workflow release 1.2']) {
       m.type(text);
       m.key('Enter');
       expect(m.textarea().value).toBe(text);
     }
     expect(m.onQueue).not.toHaveBeenCalled();
     expect(toastMock.info).toHaveBeenCalledTimes(2);
+    m.unmount();
+  });
+});
+
+describe('skill commands', () => {
+  function button(host: HTMLElement, label: string) {
+    return [...host.querySelectorAll('button')].find(b => b.textContent === label)!;
+  }
+
+  it('offers agent-specific skills alongside commands and inserts the selected name', async () => {
+    const m = mount({ agentId: 'a' });
+    m.type('/');
+    expect([...m.host.querySelectorAll('.slash-group')].map(el => el.textContent)).toEqual(['Commands', 'Skills']);
+    expect(m.host.textContent).not.toContain('/plan');
+    m.type('/rev');
+    expect(m.host.querySelector('[role=option]')?.textContent).toContain('/lint');
+    m.key('Tab');
+    expect(m.textarea().value).toBe('/lint ');
+    m.type('/lint files');
+    await act(async () => { m.key('Enter'); });
+    expect(m.onSend).toHaveBeenCalledWith('/lint files', undefined);
+    m.type('/lint');
+    m.render({ agentId: 'b' });
+    expect(m.host.querySelector('[role=option]')).toBeNull();
+    m.unmount();
+  });
+
+  it('opens the template without using a model and keeps the draft on cancel', async () => {
+    const draft = vi.spyOn(api.agents, 'draftSkill');
+    const m = mount({ agentId: 'a' });
+    m.type('/new_skill');
+    await act(async () => { m.key('Enter'); });
+    expect(m.host.querySelector<HTMLTextAreaElement>('[aria-label="SKILL.md"]')?.value).toContain('name: my-skill');
+    expect(draft).not.toHaveBeenCalled();
+    act(() => button(m.host, 'Cancel').click());
+    expect(m.textarea().value).toBe('/new_skill');
+    expect(m.onSend).not.toHaveBeenCalled();
+    draft.mockRestore();
+    m.unmount();
+  });
+
+  it('drafts against this chat and only creates the edited private document on confirmation', async () => {
+    const draft = vi.spyOn(api.agents, 'draftSkill').mockResolvedValue({ content: 'example draft' });
+    const save = vi.spyOn(api.skills, 'create').mockRejectedValueOnce(new Error('Name already taken')).mockResolvedValue({ id: 'new' });
+    const m = mount({ agentId: 'a' });
+    m.type('/new_skill reuse our checklist');
+    await act(async () => { m.key('Enter'); });
+    expect(draft).toHaveBeenCalledWith('a', 'reuse our checklist', 's1', expect.any(AbortSignal));
+    const editor = m.host.querySelector<HTMLTextAreaElement>('[aria-label="SKILL.md"]')!;
+    expect(editor.value).toBe('example draft');
+    act(() => { valueSetter.call(editor, 'edited checklist'); editor.dispatchEvent(new Event('input', { bubbles: true })); });
+    act(() => button(m.host, 'Preview').click());
+    expect(m.host.querySelector('.skill-draft-preview')?.textContent).toBe('edited checklist');
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => button(m.host, 'Create private skill').click());
+    expect(m.host.textContent).toContain('Name already taken');
+    await act(async () => button(m.host, 'Create private skill').click());
+    expect(save).toHaveBeenLastCalledWith({ content: 'edited checklist', scope: 'private' });
+    expect(m.host.querySelector('[role=dialog]')).toBeNull();
+    expect(m.textarea().value).toBe('');
+    expect(m.onSend).not.toHaveBeenCalled();
+    draft.mockRestore();
+    save.mockRestore();
     m.unmount();
   });
 });

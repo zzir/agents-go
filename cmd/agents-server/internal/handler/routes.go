@@ -162,6 +162,8 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// The tool surface is assembled by BuildFullAgent, which lives with
 		// the playground handler's deps — not a CRUD concern.
 		agents.GET("/:id/tools", wrap(h.Playground.AgentTools))
+		agents.GET("/:id/skills", wrap(h.Playground.AgentSkills))
+		agents.POST("/:id/skills/draft", wrap(h.Playground.DraftSkill))
 		agents.POST("/:id/decision-test", admin, wrap(h.Playground.TestDecisions))
 		agents.GET("/:id/decision-usage", admin, wrap(h.Playground.DecisionUsage))
 		agents.PUT("/:id", wrap(h.Agents.Update))
