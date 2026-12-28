@@ -6366,7 +6366,7 @@ export interface paths {
         put?: never;
         /**
          * Approve all eligible calls of the displayed pause
-         * @description Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Plans, workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
+         * @description Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
          */
         post: {
             parameters: {
@@ -10888,8 +10888,8 @@ export interface components {
         };
         "handler.approveAllResp": {
             /**
-             * @description Approved counts the calls approved; the pause's other calls (a plan, a
-             *     workflow save, a memory proposal) stay for a decision each.
+             * @description Approved counts the calls approved. Workflow saves and memory proposals
+             *     stay pending for individual review.
              */
             approved?: number;
             run_id?: string;

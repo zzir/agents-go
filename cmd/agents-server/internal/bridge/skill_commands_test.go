@@ -99,6 +99,10 @@ func checkSkillRead(t *testing.T, mode string) {
 		}
 		return sayOutput("ok")
 	})
+	if mode == store.ApprovalModeAlways {
+		// A new turn in an upgraded session follows the current approval policy.
+		markLegacyPlanning(t, r, s)
+	}
 	a.Approval.Mode = mode
 	if err := r.Deps.AgentConfigs.Update(ctx, a.ID, a, nil); err != nil {
 		t.Fatal(err)

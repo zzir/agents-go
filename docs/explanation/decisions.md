@@ -487,7 +487,10 @@ The SDK still provides Plan. The workbench uses per-call approvals and
 the optional checklist. Keeping a second persistent phase would require
 rebuilding its gates for each run and approval resume. Users lose the
 guaranteed read-only exploration stage. Reject older requests for that
-stage to avoid silently executing them with broader access.
+stage to avoid silently executing them with broader access. A read can
+pause before a plan is submitted. Check the old session phase when
+resuming a legacy pause. Mark new pauses so an obsolete session flag
+cannot prevent a new turn from resuming.
 
 [Rules 33 and 90](workbench-invariants.md#approvals-and-planning) · [Runs](../reference/protocol.md#runs--apiv1runs)
 

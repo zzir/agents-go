@@ -1161,8 +1161,8 @@ components:
       properties:
         approved:
           description: |-
-            Approved counts the calls approved; the pause's other calls (a plan, a
-            workflow save, a memory proposal) stay for a decision each.
+            Approved counts the calls approved. Workflow saves and memory proposals
+            stay pending for individual review.
           type: integer
         run_id:
           type: string
@@ -7829,10 +7829,10 @@ paths:
   /sessions/{id}/approvals/approve-all:
     post:
       description: Pass the run ID, approval ID and complete set of eligible call
-        IDs from one pause. Order is immaterial. Plans, workflow saves and memory
-        proposals require individual decisions. The session's own run resumes once.
-        Background tasks and IM sessions require individual decisions. Refresh and
-        review the current pause after a conflict.
+        IDs from one pause. Order is immaterial. Workflow saves and memory proposals
+        require individual decisions. The session's own run resumes once. Background
+        tasks and IM sessions require individual decisions. Refresh and review the
+        current pause after a conflict.
       parameters:
       - description: Session ID
         in: path

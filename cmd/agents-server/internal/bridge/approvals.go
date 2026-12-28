@@ -59,6 +59,7 @@ const agentRegistryKey = "agent_registry"
 const configIDRegistry = `"config_id"`
 const mcpRevisionsKey = "mcp_revisions"
 const commandScopeKey = "command_scope"
+const perCallApprovalsKey = "per_call_approvals"
 
 // ErrCommandScopeChanged prevents replay under another command executor.
 var ErrCommandScopeChanged = errors.New("command executor changed while awaiting approval. Restart the run")
@@ -112,6 +113,8 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 		res.State.Extra = make(map[string]json.RawMessage)
 	}
 	res.State.Extra[agentRegistryKey] = json.RawMessage(configIDRegistry)
+	// New pauses never inherit the retired phase of an upgraded session.
+	res.State.Extra[perCallApprovalsKey] = json.RawMessage("true")
 	if scope, ok := built.pausedCommandScope(res.State); ok {
 		if scope.AgentID == "" {
 			return ErrCommandScopeChanged
@@ -299,6 +302,9 @@ var perCallApprovals = map[string]bool{
 // person confirms one by one.
 var ErrNothingToApproveAll = errors.New("every call of this pause is confirmed one by one")
 
+// ErrRetiredPlan keeps an old read-only run paused until it is cancelled.
+var ErrRetiredPlan = errors.New("this run paused in the retired Plan mode. Cancel it and start a new turn")
+
 // ErrApprovalChanged asks the caller to review the current pause before retrying.
 var ErrApprovalChanged = errors.New("the pending calls changed, refresh and review them before approving")
 
@@ -432,7 +438,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// Never resume an old planning turn with an unrestricted tool set.
 	for _, call := range pending.ParsedToolCalls() {
 		if call.ToolName == "submit_plan" {
-			return "", ErrApprovalChanged
+			return "", ErrRetiredPlan
 		}
 	}
 
@@ -450,6 +456,16 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	sess, err := r.Deps.Sessions.Get(ctx, pending.SessionID)
 	if err != nil {
 		return "", err
+	}
+	// A legacy run could pause on a read before it ever called submit_plan.
+	if string(header.Extra[perCallApprovalsKey]) != "true" {
+		planning, err := r.Deps.Sessions.LegacyPlanning(ctx, sess.Ref())
+		if err != nil {
+			return "", err
+		}
+		if planning {
+			return "", ErrRetiredPlan
+		}
 	}
 	var im *imExecution
 	if !sess.IsIM() && d.im.Click != nil {

@@ -128,7 +128,7 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 33 | Workbench plan mode retired. Reject legacy `plan: true` before starting a run. Keep [SDK planning](../reference/spec.md#plan-mode) independent. |
+| 33 | Workbench plan mode retired. Reject legacy `plan: true` before starting a run. Leave old planning pauses for cancellation, including reads. Keep [SDK planning](../reference/spec.md#plan-mode) independent. |
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |

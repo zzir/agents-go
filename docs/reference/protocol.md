@@ -227,8 +227,10 @@ cancellation.
 
 - The workbench no longer has a planning phase. Old `plan: true` requests
   fail before a run starts (HTTP 400 or WebSocket `config_error`). Omitted
-  and false values use the agent's approval settings. Cancel old pending
-  plan submissions and start a new turn.
+  and false values use the agent's approval settings. Cancel any run
+  paused during planning and start a new turn. This includes pauses on
+  read-only tools. Trying to resume returns HTTP 409 or WebSocket
+  `approval_failed` and leaves the pause available for cancellation.
 - The first valid `workspace_id` binds the session and emits
   `session.workspace_bound` once. A missing or unowned workspace returns
   `400` at binding. The binding overrides later choices

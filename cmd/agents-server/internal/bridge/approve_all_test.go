@@ -123,7 +123,7 @@ func TestApproveAllResumesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: "submit_plan", CallID: "retired", Raw: legacyCall})
-	if _, _, err := runner.ResolveApproval(ctx, "retired", true, ApprovalOnce, "", nil); !errors.Is(err, ErrApprovalChanged) {
+	if _, _, err := runner.ResolveApproval(ctx, "retired", true, ApprovalOnce, "", nil); !errors.Is(err, ErrRetiredPlan) {
 		t.Fatalf("legacy plan resume: %v", err)
 	}
 	if err := runner.Deps.PendingApprovals.Delete(ctx, legacy.RunID); err != nil {
@@ -243,5 +243,42 @@ func TestApprovalBatchRejectsAnIDSharedWithAnIndividualDecision(t *testing.T) {
 	p := &store.PendingApproval{RunID: batch.RunID, ToolCalls: calls}
 	if _, err := batch.match(p); !errors.Is(err, ErrApprovalChanged) {
 		t.Fatalf("ambiguous ID: %v, want ErrApprovalChanged", err)
+	}
+}
+
+func markLegacyPlanning(t *testing.T, r *Runner, sess *store.Session) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := r.db.ExecContext(ctx, "ALTER TABLE sessions ADD COLUMN planning BOOLEAN"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.db.ExecContext(ctx, "UPDATE sessions SET planning = TRUE WHERE id = ?", sess.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyPlanReadApproval(t *testing.T) {
+	ctx := t.Context()
+	r, sess, ac := systemFixture(t, func(int, []byte) []any { return sayOutput("done") })
+	markLegacyPlanning(t, r, sess)
+	// Older planning runs could pause for a named read before submitting a plan.
+	var raw agents.OutputItem
+	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"legacy-read","name":"read_skill","arguments":"{\"name\":\"format\"}"}`), &raw); err != nil {
+		t.Fatal(err)
+	}
+	batch := pausedOn(t, r, sess, ac, &store.Workspace{}, nil, &agents.ToolApprovalItem{
+		Agent: &agents.Agent{Name: ac.Name}, ToolName: "read_skill", CallID: "legacy-read", Raw: raw,
+	})
+	batch.ToolCallIDs = []string{"legacy-read"}
+	if _, _, err := r.ApproveAll(ctx, sess.ID, batch, nil); !errors.Is(err, ErrRetiredPlan) {
+		t.Fatalf("bulk resume of a planning read: %v", err)
+	}
+	for _, approve := range []bool{true, false} {
+		if _, _, err := r.ResolveApproval(ctx, "legacy-read", approve, ApprovalOnce, "", nil); !errors.Is(err, ErrRetiredPlan) {
+			t.Fatalf("planning read decision %v: %v", approve, err)
+		}
+	}
+	if _, err := r.Deps.PendingApprovals.Get(ctx, batch.RunID); err != nil {
+		t.Fatalf("legacy pause must remain cancellable: %v", err)
 	}
 }
