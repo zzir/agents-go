@@ -460,6 +460,17 @@ components:
       - RunCompleted
       - RunErrored
       - RunCancelled
+    bridge.SkillCommand:
+      properties:
+        command:
+          type: string
+        description:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      type: object
     bridge.SummaryView:
       properties:
         enabled:
@@ -1150,8 +1161,8 @@ components:
       properties:
         approved:
           description: |-
-            Approved counts the calls approved; the pause's other calls (a plan, a
-            workflow save, a memory proposal) stay for a decision each.
+            Approved counts the calls approved. Workflow saves and memory proposals
+            stay pending for individual review.
           type: integer
         run_id:
           type: string
@@ -1219,11 +1230,6 @@ components:
         intent:
           description: Intent must be local for a workbench turn on a Slack thread.
           type: string
-        plan:
-          description: |-
-            Plan asks the session to start this run in the planning phase (true) or
-            out of it (false); absent leaves the phase as it stands.
-          type: boolean
         workspace_id:
           description: |-
             WorkspaceID only matters until the session's first workspace-carrying run
@@ -1453,7 +1459,7 @@ components:
             hint, never trusted on its own.
           type: boolean
         write_tool:
-          description: WriteTool marks a known write that cannot be trusted for planning.
+          description: WriteTool marks a known write that cannot be trusted as read-only.
           type: boolean
       type: object
     handler.memoryDeleteReq:
@@ -1592,9 +1598,7 @@ components:
           additionalProperties: {}
           type: object
         read_only:
-          description: |-
-            ReadOnly reports a tool plan mode leaves usable, which "ask before
-            changes" does not ask about.
+          description: ReadOnly marks tools trusted under on_change.
           type: boolean
         source:
           description: |-
@@ -1805,11 +1809,6 @@ components:
           type: integer
         pinned:
           type: boolean
-        planning:
-          description: |-
-            Planning is the session's plan phase: the next run starts read-only until
-            a plan is approved.
-          type: boolean
         status:
           description: Status is idle, running, requires_action or failed.
           type: string
@@ -1876,11 +1875,6 @@ components:
           type: integer
         pinned:
           type: boolean
-        planning:
-          description: |-
-            Planning is the session's plan phase: the next run starts read-only until
-            a plan is approved.
-          type: boolean
         status:
           description: Status is idle, running, requires_action or failed.
           type: string
@@ -1896,6 +1890,23 @@ components:
       properties:
         value:
           type: string
+      type: object
+    handler.skillDraft:
+      properties:
+        content:
+          type: string
+      type: object
+    handler.skillDraftRequest:
+      properties:
+        request:
+          maxLength: 16000
+          type: string
+        session_id:
+          description: SessionID optionally supplies the caller's recent personal
+            chat.
+          type: string
+      required:
+      - request
       type: object
     handler.skillImportReq:
       properties:
@@ -2381,7 +2392,7 @@ components:
         approval_mode:
           description: |-
             Mode is when the agent's tool calls pause for approval: never (only the
-            listed tools), on_change (every tool plan mode would deny), always (every
+            listed tools), on_change (every tool outside the trusted read-only set), always (every
             tool). Empty reads as never.
           type: string
         approve_tools:
@@ -2460,8 +2471,8 @@ components:
             empty lets the model decide.
           type: string
         subagents:
-          description: Subagents grants the agent's chat runs the task tools; nil/true
-            = on.
+          description: Subagents controls whether the model can start and manage tasks
+            in chat. It defaults to false.
           type: boolean
         tool_choice_reset:
           description: ToolChoiceReset resets a pinned tool_choice after a tool runs;
@@ -2755,9 +2766,7 @@ components:
             client implements, e.g. 2025-11-25); empty is the client's latest.
           type: string
         read_only_tools:
-          description: |-
-            ReadOnlyTools are the tools of this server plan mode lets the model call
-            while planning, by the server's own name.
+          description: ReadOnlyTools lists original server names trusted under on_change.
           items:
             type: string
           type: array
@@ -3206,11 +3215,6 @@ components:
             $ref: '#/components/schemas/store.MemoryLayer'
           type: array
           uniqueItems: false
-        plan_preamble_chars:
-          description: |-
-            PlanPreambleChars is the plan-mode preamble, sent only while the session
-            is planning.
-          type: integer
         sandbox_prompt_chars:
           type: integer
         skills_index_chars:
@@ -3356,11 +3360,6 @@ components:
             inherits its parent's.
           type: string
         pinned:
-          type: boolean
-        planning:
-          description: |-
-            Planning is the session's plan phase: the next run starts read-only until
-            a plan is approved.
           type: boolean
         updated_at:
           type: string
@@ -4068,12 +4067,106 @@ paths:
       summary: Change an agent's scope
       tags:
       - agents
+  /agents/{id}/skills:
+    get:
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/bridge.SkillCommand'
+                type: array
+          description: OK
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+      security:
+      - BearerAuth: []
+      summary: List skill commands
+      tags:
+      - agents
+  /agents/{id}/skills/draft:
+    post:
+      parameters:
+      - description: Agent ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/handler.skillDraftRequest'
+              description: Skill request
+              summary: draft
+        description: Skill request
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.skillDraft'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Service Unavailable
+      security:
+      - BearerAuth: []
+      summary: Draft a private skill with the selected agent's model
+      tags:
+      - agents
   /agents/{id}/tools:
     get:
       description: Schema-only definitions (name, description, parameters, strict,
-        read_only, source) of every tool the agent would carry right now; the sandbox
-        tools are listed as a bound workspace would add them. Tools are never executed
-        from here.
+        read_only, source) for the agent, including all workspace tools. Tools are
+        never executed from here.
       parameters:
       - description: Agent config ID
         in: path
@@ -7736,10 +7829,10 @@ paths:
   /sessions/{id}/approvals/approve-all:
     post:
       description: Pass the run ID, approval ID and complete set of eligible call
-        IDs from one pause. Order is immaterial. Plans, workflow saves and memory
-        proposals require individual decisions. The session's own run resumes once.
-        Background tasks and IM sessions require individual decisions. Refresh and
-        review the current pause after a conflict.
+        IDs from one pause. Order is immaterial. Workflow saves and memory proposals
+        require individual decisions. The session's own run resumes once. Background
+        tasks and IM sessions require individual decisions. Refresh and review the
+        current pause after a conflict.
       parameters:
       - description: Session ID
         in: path

@@ -91,12 +91,6 @@ const MemoizedChatView = memo(ChatView);
 // A streaming frame moves no sidebar prop, so the list does not redraw per frame.
 const MemoizedSessionList = memo(SessionListImpl);
 
-// The composer's plan-mode prefix (invariant 33); WORKFLOW_COMMAND lives with
-// the menu that types it.
-const PLAN_COMMAND = /^\/plan\b[ \t]*/;
-// "/plan off <message>" leaves plan mode.
-const PLAN_OFF_COMMAND = /^\/plan[ \t]+off\b[ \t]*/;
-
 function panelKey(p: InspectorPanel): string {
   if (!p) return '';
   if (p.kind === 'task') return `task/${p.taskId}`;
@@ -581,21 +575,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (WORKFLOW_COMMAND.test(input)) {
       return runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
     }
-    // `/plan <message>` runs the message in plan mode, `/plan off <message>`
-    // leaves it (invariant 33). Handled here, not in the composer: it sets the
-    // SESSION's phase, and a new session has no id until the block below makes one.
-    const planOff = PLAN_OFF_COMMAND.test(input);
-    const planned = !planOff && PLAN_COMMAND.test(input);
-    const text = planOff ? input.replace(PLAN_OFF_COMMAND, '') : planned ? input.replace(PLAN_COMMAND, '') : input;
-    if ((planned || planOff) && !text.trim()) {
-      toast.info(planOff ? '/plan off takes the message to run: /plan off <what to do>' : '/plan takes the message to plan for: /plan <what to do>');
-      return false;
-    }
-    // An absent `plan` leaves the session's phase alone — invariant 33.
-    const payload: Record<string, unknown> = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input: text, agent_config_id: agentConfigId };
+    const payload: Record<string, unknown> = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input, agent_config_id: agentConfigId };
     if (attachments?.length) payload.attachment_ids = attachments.map(a => a.id);
-    if (planned) payload.plan = true;
-    if (planOff) payload.plan = false;
     if (workspaceId) payload.workspace_id = workspaceId;
     // Over the server's frame limit the socket would be closed (1009), with
     // no run.error to say why — measured before a conversation is made for it.
@@ -611,7 +592,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     const { id: sid, isNew } = session;
     payload.session_id = sid;
     const clientMsgId = nextClientMsgId();
-    updateSS(sid, s => ({ ...s, messages: [...s.messages, { role: 'user', content: text, clientMsgId, attachments }], ...(isNew ? { loaded: true } : {}) }));
+    updateSS(sid, s => ({ ...s, messages: [...s.messages, { role: 'user', content: input, clientMsgId, attachments }], ...(isNew ? { loaded: true } : {}) }));
     if (!wsRef.current?.send(EV.runCreate, payload)) {
       // The socket dropped between the isConnected() check and the send: roll
       // back the optimistic bubble so it isn't left stranded with no run.
@@ -632,20 +613,14 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       toast.info('Manual workflow runs are unavailable in Slack conversations');
       return false;
     }
-    const off = PLAN_OFF_COMMAND.test(input);
-    const plan = off ? false : PLAN_COMMAND.test(input) ? true : undefined;
-    const text = plan === undefined ? input : input.replace(off ? PLAN_OFF_COMMAND : PLAN_COMMAND, '');
-    if (!text.trim()) {
-      toast.info('Add a message after the plan command');
-      return false;
-    }
+    if (!input.trim()) return false;
     const waiting = ownPending?.id === sid && ownPending.pending;
     const abandon = waiting ? ownPending.runId : undefined;
     if (waiting && !abandon) {
       toast.info('Refresh the conversation before replacing the pending run');
       return false;
     }
-    const payload = { session_id: sid, input: text, plan, intent: 'local', input_id: newInputId(), abandon_run_id: abandon };
+    const payload = { session_id: sid, input, intent: 'local', input_id: newInputId(), abandon_run_id: abandon };
     if (frameTooLarge(EV.runCreate, payload)) {
       toast.error('Message is too large');
       return false;

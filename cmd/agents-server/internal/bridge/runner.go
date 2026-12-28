@@ -105,21 +105,6 @@ func NewRunner(rootCtx context.Context, db *bun.DB, deps *AgentDeps) (*Runner, e
 	return r, nil
 }
 
-// keepSessionMemory writes content under one of the keys the workbench keeps
-// in a session's memory, replacing what an earlier write kept there.
-func (r *Runner) keepSessionMemory(ctx context.Context, ref session.Ref, ownerID, key, content, source, writtenBy string) error {
-	sc := store.SessionMemoryScope(ref)
-	return r.Deps.Memories.Upsert(ctx, &store.Memory{
-		ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, Key: key, Content: content,
-		Metadata: source, WrittenBy: writtenBy, OwnerID: ownerID,
-	}, nil)
-}
-
-// keepApprovedPlan keeps the plan a person approved (invariant 87).
-func (r *Runner) keepApprovedPlan(ctx context.Context, ref session.Ref, ownerID, plan string) error {
-	return r.keepSessionMemory(ctx, ref, ownerID, store.ApprovedPlanKey, plan, store.ApprovedPlanSource, store.MemoryWrittenByUser)
-}
-
 // keepChecklist keeps a run's checklist, its latest state, under the session
 // of the run that wrote it (invariant 91).
 func (r *Runner) keepChecklist(ctx context.Context, sessionID, ownerID, markdown string) error {
@@ -127,7 +112,11 @@ func (r *Runner) keepChecklist(ctx context.Context, sessionID, ownerID, markdown
 	if err != nil {
 		return err
 	}
-	return r.keepSessionMemory(ctx, ref, ownerID, store.ChecklistKey, markdown, store.ChecklistSource, store.MemoryWrittenByModel)
+	sc := store.SessionMemoryScope(ref)
+	return r.Deps.Memories.Upsert(ctx, &store.Memory{
+		ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, Key: store.ChecklistKey, Content: markdown,
+		Metadata: store.ChecklistSource, WrittenBy: store.MemoryWrittenByModel, OwnerID: ownerID,
+	}, nil)
 }
 
 // Hub exposes the run hub so handlers can subscribe to run events, query
@@ -158,29 +147,29 @@ type RunOutcome struct {
 // Hub()); onDone, if non-nil, fires once when the run terminates.
 // ErrSessionBusy when a run is live; a run paused for approval is abandoned
 // first — invariant 19.
-func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input RunInput, plan *bool, onDone func(*RunOutcome)) (string, error) {
+func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input RunInput, onDone func(*RunOutcome)) (string, error) {
 	sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, sessionID)
 	if err != nil {
 		return "", err
 	}
 	if sess.IsIM() {
-		return r.startLocal(r.hub.rootCtx, sess, agentConfigID, workspaceID, input, plan, onDone)
+		return r.startLocal(r.hub.rootCtx, sess, agentConfigID, workspaceID, input, onDone)
 	}
 	r.abandonPaused(r.hub.rootCtx, sessionID, protocol.RunCancelSuperseded)
-	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, input, "", plan, onDone, nil)
+	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, input, "", onDone, nil)
 }
 
 // startWakeRun is StartRun for a task notification delivery: same launch, plus
 // the lineage (the run whose spawn started the chain) the trace records.
 // withholdTrust is set for a delivery of work a trigger started.
 func (r *Runner) startWakeRun(sessionID, agentConfigID, workspaceID, input, parentRunID string, withholdTrust bool) (string, error) {
-	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, RunInput{Text: input, WithholdTrust: withholdTrust}, parentRunID, nil, nil, nil)
+	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, RunInput{Text: input, WithholdTrust: withholdTrust}, parentRunID, nil, nil)
 }
 
 // startRunReserved launches a run under a caller-chosen id (a task's row
 // carries it before the launch); reserved, when non-nil, runs once the session
 // is RESERVED and before the launch, an error from it withdrawing the reservation.
-func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID string, input RunInput, wakeParentRunID string, planIntent *bool, onDone func(*RunOutcome), reserved func() error) (string, error) {
+func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID string, input RunInput, wakeParentRunID string, onDone func(*RunOutcome), reserved func() error) (string, error) {
 	seg, ctx, plan, boundNow, err := r.reserveRun(runID, sessionID, agentConfigID, workspaceID)
 	if err != nil {
 		return "", err
@@ -194,11 +183,6 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 			r.withdrawRun(runID, sessionID, seg)
 			return "", err
 		}
-	}
-	// The slot is held: the plan phase is set atomically with the run using it.
-	if err := r.ApplyPlanIntent(r.hub.rootCtx, sessionID, planIntent); err != nil {
-		r.withdrawRun(runID, sessionID, seg)
-		return "", err
 	}
 	if r.OnRunAttach != nil {
 		r.OnRunAttach(runID)
@@ -301,7 +285,7 @@ type segmentSpec struct {
 	// and publishes its terminal outcome through the normal run lifecycle.
 	resumeErr error
 	// fresh gates the fresh-run extras (session pre-check, run.agent_start,
-	// arming the plan unlock, title generation); a resume already did them.
+	// title generation); a resume already did them.
 	fresh bool
 	// The chat transport and automation flags are independent of model input.
 	direct        bool
@@ -504,6 +488,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
+	if spec.fresh && spec.direct && im == nil && task == nil {
+		built.selectSkill(spec.input)
+	}
 	allowPromptFallback = !built.guarded
 	partial.reviewOutput = built.reviewOutput
 
@@ -541,16 +528,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	sa.SetRunID(runID)
 	sa.SetModel(agent.Model)
 	sa.SetProviderID(built.Config.ProviderID)
-	if spec.fresh {
-		// The SESSION's plan phase (invariant 33), and the unlock this run may
-		// perform. Fresh-only: a resume's rebuild already restored it.
-		if err := r.restorePlanPhase(ctx, built.PlanPhase, sa, sessionRef, ownerID); err != nil {
-			return failTurn("", protocol.CodeConfigError, err, "", "")
-		}
-	}
-	// The profile as this segment sends it, for the Context panel; a failure
-	// costs a panel section, never the run.
-	if err := r.Deps.ContextProfiles.Save(ctx, sessionID, built.SentProfile()); err != nil {
+	if err := r.Deps.ContextProfiles.Save(ctx, sessionID, built.Profile); err != nil {
 		log.Warn("failed to record the session's context profile", "error", err)
 	}
 	runCtx, tracer := newTracer(ctx, sendEvent, r.Deps.Traces, sessionID, runID, spec.wakeParentRunID, r.Deps.SettingReader.SpanDataCap(ctx), r.traceAttachmentRefs)

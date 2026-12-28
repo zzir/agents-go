@@ -103,34 +103,6 @@ func (s *EntryStore) scoped(q *bun.SelectQuery) *bun.SelectQuery {
 	return q.Where("session_id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen)
 }
 
-// SessionIsPlanning reports whether the session should START its next run in
-// the planning phase: one read of Session.Planning, addressed by (id, generation).
-func (s *EntryStore) SessionIsPlanning(ctx context.Context) (bool, error) {
-	var planning bool
-	err := s.db.NewSelect().Model((*Session)(nil)).Column("planning").
-		Where("id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).Scan(ctx, &planning)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil // a session that no longer exists plans for nobody
-		}
-		return false, fmt.Errorf("reading plan phase for session %s: %w", s.ref.ID, err)
-	}
-	return planning, nil
-}
-
-// SetSessionPlanning writes the session's plan phase; last write wins (see
-// armPlanUnlock). A replacement generation under the same id is not this session.
-func (s *EntryStore) SetSessionPlanning(ctx context.Context, planning bool) error {
-	_, err := s.db.NewUpdate().Model((*Session)(nil)).
-		Set("planning = ?", planning).
-		Set("updated_at = ?", time.Now().UTC()).
-		Where("id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("writing plan phase for session %s: %w", s.ref.ID, err)
-	}
-	return nil
-}
-
 // RunHasItems reports whether the run persisted any replayable item entry.
 func (s *EntryStore) RunHasItems(ctx context.Context, runID string) (bool, error) {
 	exists, err := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).

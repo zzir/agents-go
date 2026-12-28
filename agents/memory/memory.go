@@ -72,7 +72,7 @@ type ScopeSpec struct {
 	MaxKeys  int
 	// MaxIndexBytes optionally lowers MaxBytes for the root MEMORY.md.
 	MaxIndexBytes int
-	// Describe says what the scope is for, one line in the tool descriptions.
+	// Describe explains the scope in the mount list returned by memory_view.
 	Describe string
 }
 

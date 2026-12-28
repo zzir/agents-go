@@ -163,7 +163,7 @@ func TestMcpServerToolSelectionRoundTrip(t *testing.T) {
 	}
 }
 
-// The list of tools plan mode admits rides in the server's config, so it
+// The list of trusted read-only tools rides in the server's config, so it
 // crosses the sealed storage with the rest and comes back as saved.
 func TestMcpServerReadOnlyToolsRoundTrip(t *testing.T) {
 	gin.SetMode(gin.TestMode)

@@ -479,7 +479,20 @@ a call failed. Handoffs stay hidden because a target could bypass
 restrictions. Each refusal costs a turn, and the host must identify trusted
 read-only MCP tools.
 
-[Spec §2.12](../reference/spec.md#plan-mode) · [Rules 33 and 89](workbench-invariants.md#approvals-and-planning)
+[Spec §2.12](../reference/spec.md#plan-mode)
+
+### 5.53b Retire workbench plan mode
+
+The SDK still provides Plan. The workbench uses per-call approvals and
+the optional checklist. Keeping a second persistent phase would require
+rebuilding its gates for each run and approval resume. Users lose the
+guaranteed read-only exploration stage. Reject older requests for that
+stage to avoid silently executing them with broader access. A read can
+pause before a plan is submitted. Check the old session phase when
+resuming a legacy pause. Mark new pauses so an obsolete session flag
+cannot prevent a new turn from resuming.
+
+[Rules 33 and 90](workbench-invariants.md#approvals-and-planning) · [Runs](../reference/protocol.md#runs--apiv1runs)
 
 ### 5.68 New messages replace pauses in ordinary chat
 
@@ -513,7 +526,7 @@ prevent this save.
 ### 5.85 Approval modes and per-tool checks
 
 Approval modes cover selected tools, changes or all tools. `on_change` uses
-plan mode's read-only rules, and `exec_command` keeps its own gate. A fixed
+the SDK's read-only classification, and `exec_command` keeps its own gate. A fixed
 checklist would miss new tools. Even a checklist update can prompt for
 approval, and per-tool rules can always add a review.
 
@@ -717,6 +730,17 @@ session when available.
 
 [Rule 34](workbench-invariants.md#tasks-and-workflows) · [Rules 67 and 91](workbench-invariants.md#memory-and-context)
 
+### 5.62b Describe memory mounts once
+
+Put the shared mount list and permissions in the description of
+`memory_view`, which also lists them at the empty path. Repeating this
+information on all seven tools increases every request. A separate
+instruction would require each host to keep it in sync with the tools.
+Callers selecting a subset need to retain the reader for this guidance.
+The store and approval checks still apply to each mutation.
+
+[Spec §2.5i](../reference/spec.md#memory)
+
 ### 5.123 Personal memory stays out of Slack
 
 Personal `user` memory follows its owner across ordinary sessions. Slack
@@ -791,6 +815,16 @@ reach unintended agents. Offering another agent for background work also
 exposes a handoff. Slack uses installation grants and disables handoffs.
 
 [Spec §2.13](../reference/spec.md#213-background-tasks) · [Rule 75](workbench-invariants.md#tasks-and-workflows) · [§5.130](#5130-separate-delegation-from-starting-a-conversation)
+
+### 5.82b Make chat delegation opt-in
+
+Only agents with `behavior.subagents` enabled advertise the four task tools.
+Defaulting to delegation would send their schemas and available workflows
+even on agents that never start a task. Existing agents with an omitted
+setting now need an explicit opt-in. Keep manual workflow starts and the
+separate background command setting independent.
+
+[Rule 34](workbench-invariants.md#tasks-and-workflows) · [Agent settings](../reference/protocol.md#agents--apiv1agents)
 
 ### 5.97 Background commands are tasks
 
@@ -913,6 +947,21 @@ system and rules for resolving paths. Authors must include required content
 in the document or explain how to fetch it.
 
 [Skills](../reference/protocol.md#skills--apiv1skills)
+
+### 5.26b Use the chat skill index for slash commands
+
+Resolve the menu and the model index from the same selected records.
+Loading the winning document by ID avoids switching to an unselected
+private copy with the same name. Registering one tool per skill would
+increase the cost of ordinary requests. Explicit commands use the existing
+reader and its approval path, at the cost of a tool turn.
+
+Drafting needs a model only when the user supplies a brief. Use the
+selected primary model and recent visible messages. Running the full
+agent would also grant workspace tools. A separate save lets the user
+correct the generated document before creating a private skill.
+
+[Rule 157](workbench-invariants.md#memory-and-context) · [Skill commands](../reference/protocol.md#skills--apiv1skills)
 
 ### 5.31 Repository identity and skill publication
 
@@ -1173,6 +1222,16 @@ well enough to enforce isolation. Hosts that require additional command
 restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
+
+### 5.85b Select workspace tools by approval policy
+
+Ordinary execution uses the shell and keeps `apply_patch` for reviewable
+changes with rollback. Advertising every file operation would repeat
+capabilities on each request. A shell can require approval even to list
+a directory. Offer dedicated reads when review is required. Ordinary reads
+depend on the image's shell utilities.
+
+[Rule 156](workbench-invariants.md#workspaces-and-sandboxes)
 
 ### 5.158 Track sandbox holders after eviction
 

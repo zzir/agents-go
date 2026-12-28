@@ -50,6 +50,7 @@ func runIMTaskTest(t *testing.T, mode string) {
 	defer srv.Close()
 	r, ordinary, ac := trustFixture(t, srv.URL)
 	ac.Memory.Tools = true
+	ac.Behavior.Subagents = true
 	ac.Behavior.BackgroundCommands = mode == "command"
 	if _, err := r.db.NewUpdate().Model(ac).Column("memory", "behavior").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func runIMTaskTest(t *testing.T, mode string) {
 	dest := "thread"
 	if mode == "local" {
 		dest = "local"
-		id, err = r.StartRun(sess.ID, "", "", RunInput{Text: "check", Intent: "local"}, nil, nil)
+		id, err = r.StartRun(sess.ID, "", "", RunInput{Text: "check", Intent: "local"}, nil)
 	} else {
 		_, err = r.StartIMRun(id, sess.ID, ac.ID, sess.WorkspaceID, row.Input, func() error { return r.Deps.IM.Claim(ctx, row) })
 	}
@@ -142,7 +143,7 @@ func runIMTaskTest(t *testing.T, mode string) {
 	if err != nil || !child.IsIM() || !child.Hidden || child.IMKind != "task" || child.IMPlaceID != sess.IMPlaceID || task.IMParentRunID != id {
 		t.Fatalf("lost authority: %+v %+v %v", task, child, err)
 	}
-	if _, err := r.StartRun(child.ID, "", "", RunInput{Text: "manual", Intent: "local"}, nil, nil); !errors.Is(err, ErrIMBinding) {
+	if _, err := r.StartRun(child.ID, "", "", RunInput{Text: "manual", Intent: "local"}, nil); !errors.Is(err, ErrIMBinding) {
 		t.Fatal("direct child launch", err)
 	}
 	if mode == "command" {

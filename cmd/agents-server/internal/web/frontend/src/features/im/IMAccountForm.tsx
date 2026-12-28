@@ -380,7 +380,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         label={<>Background tasks <CounterLabel>{form.task_agents.length}</CounterLabel> <span className="im-caption">{form.task_workflows.length} workflows</span></>}>
         <Stack gap="normal">
           <p className="im-caption">Agents need memory tools. Review requests here. Results return to the original chat.</p>
-          {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents in the agent settings.</Flash>}
+          {agent && !agent.behavior?.subagents && <Flash variant="warning">Enable subagents in the agent settings.</Flash>}
           {taskAgents.map(a => (
             <FormControl key={a.id}>
               <Checkbox checked={form.task_agents.includes(a.id)}

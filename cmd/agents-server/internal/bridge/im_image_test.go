@@ -252,7 +252,7 @@ func TestIMVisionOnlyCurrentRun(t *testing.T) {
 
 	// The terminal event can precede IM settlement. Wait for onDone before closing the test database.
 	done := make(chan *RunOutcome, 1)
-	_, err = r.StartRun(row.SessionID, "", "", RunInput{Intent: "local", Text: "next turn"}, nil, func(o *RunOutcome) { done <- o })
+	_, err = r.StartRun(row.SessionID, "", "", RunInput{Intent: "local", Text: "next turn"}, func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}

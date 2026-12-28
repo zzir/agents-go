@@ -117,8 +117,8 @@ type RunCreate struct {
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 	AgentConfigID string   `json:"agent_config_id,omitempty"`
 	WorkspaceID   string   `json:"workspace_id,omitempty"`
-	// Plan: true enters the plan phase, false leaves it, absent keeps it.
-	Plan *bool `json:"plan,omitempty"`
+	// Reject old clients that still request a read-only phase.
+	LegacyPlan bool `json:"plan,omitempty"`
 }
 
 // RunCancel is the client request to cancel an in-flight run.

@@ -115,7 +115,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 	m, srv := newRecordingModel(t, func(int, []byte) []any { return sayOutput("done") })
 	r, _, _, cfgs := newTaskTestRunner(t)
 	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test", ProviderID: testProvider(t, r.db, "endpoint", "k", srv.URL),
-		Handoffs: store.StringList{store.NewID()}, Behavior: store.BehaviorGroup{WorkflowAuthoring: true, BackgroundCommands: true},
+		Handoffs: store.StringList{store.NewID()}, Behavior: store.BehaviorGroup{WorkflowAuthoring: true, BackgroundCommands: true, Subagents: true},
 		Memory: store.MemoryGroup{UserWrite: true}, Compaction: store.CompactionGroup{Enabled: true, Mode: store.CompactionModeReset}}
 	if err := cfgs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 	for _, tc := range []struct{ agent, workspace, intent, text string }{
 		{"", "", "", "msg"}, {"", "", "slack", "msg"}, {store.NewID(), "", "local", "msg"}, {"", store.NewID(), "local", "msg"}, {"", "", "local", ""},
 	} {
-		if _, err := r.StartRun(sess.ID, tc.agent, tc.workspace, RunInput{Intent: tc.intent, Text: tc.text}, nil, nil); !errors.Is(err, ErrIMBinding) {
+		if _, err := r.StartRun(sess.ID, tc.agent, tc.workspace, RunInput{Intent: tc.intent, Text: tc.text}, nil); !errors.Is(err, ErrIMBinding) {
 			t.Errorf("launch %+v: %v", tc, err)
 		}
 	}
@@ -143,7 +143,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan *RunOutcome, 1)
-	id, err := r.StartRun(sess.ID, "", "", RunInput{Text: "local turn", InputID: "ask-1", Intent: "local"}, nil, func(o *RunOutcome) { done <- o })
+	id, err := r.StartRun(sess.ID, "", "", RunInput{Text: "local turn", InputID: "ask-1", Intent: "local"}, func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 	if _, err := r.StartIMRun(store.NewID(), sess.ID, ac.ID, "", "next", func() error { t.Fatal("claimed across approval"); return nil }); !errors.Is(err, ErrSessionAwaitingApproval) {
 		t.Fatal(err)
 	}
-	if _, err := r.StartRun(sess.ID, "", "", RunInput{Intent: "local", Text: "next"}, nil, nil); !errors.Is(err, ErrSessionAwaitingApproval) {
+	if _, err := r.StartRun(sess.ID, "", "", RunInput{Intent: "local", Text: "next"}, nil); !errors.Is(err, ErrSessionAwaitingApproval) {
 		t.Fatal(err)
 	}
 	r.Deps.SandboxManager.Trust().Forget(sess.ID)

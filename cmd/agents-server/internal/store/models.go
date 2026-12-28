@@ -34,12 +34,9 @@ type Session struct {
 	AgentConfigID string `bun:"agent_config_id,nullzero,type:uuid" json:"agent_config_id,omitempty"`
 	// WorkspaceID is the workspace the session is bound to, set once by the first
 	// workspace-carrying run and never rewritten.
-	WorkspaceID string `bun:"workspace_id,nullzero,type:uuid" json:"workspace_id,omitempty"`
-	// Planning is the session's plan phase: the next run starts read-only until
-	// a plan is approved.
-	Planning  bool      `bun:"planning"             json:"planning"`
-	CreatedAt time.Time `bun:"created_at,notnull"   json:"created_at"`
-	UpdatedAt time.Time `bun:"updated_at,notnull"   json:"updated_at"`
+	WorkspaceID string    `bun:"workspace_id,nullzero,type:uuid" json:"workspace_id,omitempty"`
+	CreatedAt   time.Time `bun:"created_at,notnull"   json:"created_at"`
+	UpdatedAt   time.Time `bun:"updated_at,notnull"   json:"updated_at"`
 }
 
 // Task is one piece of background work spawned from a chat session: a
@@ -252,8 +249,7 @@ type HTTPMcpConfig struct {
 	// EnabledTools uses original server names. A nil list preserves legacy
 	// discovery; a saved empty list deliberately exposes nothing.
 	EnabledTools []string `json:"enabled_tools,omitzero"`
-	// ReadOnlyTools are the tools of this server plan mode lets the model call
-	// while planning, by the server's own name.
+	// ReadOnlyTools lists original server names trusted under on_change.
 	ReadOnlyTools []string `json:"read_only_tools,omitempty"`
 }
 
@@ -354,9 +350,6 @@ type PromptProfile struct {
 	// ContextGuidanceChars is the memory and reset guidance the build appended.
 	ContextGuidanceChars int `json:"context_guidance_chars,omitempty"`
 	SkillsIndexChars     int `json:"skills_index_chars,omitempty"`
-	// PlanPreambleChars is the plan-mode preamble, sent only while the session
-	// is planning.
-	PlanPreambleChars int `json:"plan_preamble_chars,omitempty"`
 	// BackgroundChars is the suffix a background run is given; 0 on a chat run.
 	BackgroundChars int `json:"background_chars,omitempty"`
 	// Tools are the attached tools by origin, one bucket per local source and
@@ -384,7 +377,6 @@ const (
 	ToolSourceWorkflows = "workflows"
 	ToolSourceContext   = "context"
 	ToolSourceChecklist = "checklist"
-	ToolSourcePlan      = "plan"
 	// ToolSourceMCP is a prefix: "mcp:<server name>".
 	ToolSourceMCP = "mcp:"
 )

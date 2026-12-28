@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -15,14 +16,12 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-// The surface says where each tool comes from and whether plan mode (and so
-// "ask before changes") leaves it alone; the sandbox tools are listed as a
-// bound workspace would add them, read flags from their own constructors.
+// The full catalog uses the same read-only classification as on_change.
 func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.New(t)
 	agents := store.NewAgentConfigStore(db)
-	ac := &store.AgentConfig{Name: "a", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID, Behavior: store.BehaviorGroup{Checklist: true}}
+	ac := &store.AgentConfig{Name: "a", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID, Behavior: store.BehaviorGroup{Checklist: true, Subagents: true}}
 	if err := agents.Create(context.Background(), ac); err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +41,9 @@ func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 	for _, tl := range tools {
 		byName[tl.Name] = tl
 	}
+	if _, ok := byName["write_file"]; ok {
+		t.Error("the workspace catalog still offers write_file")
+	}
 	if !byName["spawn_task"].Strict {
 		t.Error("spawn_task must retain its strict schema in the Replay tool picker")
 	}
@@ -53,7 +55,6 @@ func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 		"spawn_task":   {Source: store.ToolSourceTasks},
 		"task_status":  {Source: store.ToolSourceTasks, ReadOnly: true},
 		"todo_write":   {Source: store.ToolSourceChecklist},
-		"submit_plan":  {Source: store.ToolSourcePlan},
 	} {
 		got, ok := byName[name]
 		if !ok {
@@ -73,5 +74,27 @@ func TestToolSourcesFollowTheBuckets(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("toolSources = %v, want %v", got, want)
 		}
+	}
+}
+
+func TestAgentSkillsShowsOnlyCallerMetadata(t *testing.T) {
+	db := testdb.New(t)
+	r := bridgetest.NewRunner(t, db)
+	ac := &store.AgentConfig{Name: "shared", Model: "m", Scope: store.ScopeGlobal, OwnerID: adminUser.ID}
+	if err := r.Deps.AgentConfigs.Create(t.Context(), ac); err != nil {
+		t.Fatal(err)
+	}
+	for name, owner := range map[string]string{"mine": memberUser.ID, "theirs": otherUser.ID} {
+		sk := &store.Skill{OwnerID: owner, Scope: store.ScopePrivate, Name: name, Description: "description", Content: "private-body"}
+		if err := r.Deps.Skills.Create(t.Context(), sk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := server.New(slog.New(slog.DiscardHandler), usersByToken, nil)
+	s.RegisterAPI(Handlers{Agents: testAgentConfigHandler(db), Playground: NewPlaygroundHandler(r)}.Register)
+	rec := serve(s.Engine, as(memberUser, http.MethodGet, "/api/v1/agents/"+ac.ID+"/skills", ""))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "/mine") || strings.Contains(body, "theirs") || strings.Contains(body, "private-body") {
+		t.Fatalf("catalog: %d %s", rec.Code, body)
 	}
 }

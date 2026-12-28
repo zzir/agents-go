@@ -64,8 +64,7 @@ type playgroundTool struct {
 	Parameters  map[string]any `json:"parameters,omitempty"`
 	// Strict enables provider-side validation of the tool arguments against parameters.
 	Strict bool `json:"strict,omitempty"`
-	// ReadOnly reports a tool plan mode leaves usable, which "ask before
-	// changes" does not ask about.
+	// ReadOnly marks tools trusted under on_change.
 	ReadOnly bool `json:"read_only,omitempty"`
 	// Source is where the tool comes from: sandbox, skills, tasks, workflows,
 	// context, checklist, or mcp:<server>.
@@ -313,7 +312,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 // definitions, for the Replay tool picker and the agent editor.
 //
 //	@Summary		Agent tool surface
-//	@Description	Schema-only definitions (name, description, parameters, strict, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
+//	@Description	Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including all workspace tools. Tools are never executed from here.
 //	@Tags			agents
 //	@Produce		json
 //	@Param			id	path		string	true	"Agent config ID"
@@ -324,16 +323,7 @@ func (h *PlaygroundHandler) generateStream(c *gin.Context, model agents.Model, m
 //	@Security		BearerAuth
 //	@Router			/agents/{id}/tools [get]
 func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
-	// Absence answers 404 like the rest of the /agents/:id subtree; only a
-	// real build fault is a 400.
-	ac, err := h.runner.Deps.AgentConfigs.Get(c.Request.Context(), c.Param("id"))
-	if err != nil {
-		return err
-	}
-	if err := visibleRow(c, ac.Scope, ac.OwnerID); err != nil {
-		return err
-	}
-	if err := runnableRow(c, ac.Scope, ac.OwnerID); err != nil {
+	if _, err := h.runnableAgent(c); err != nil {
 		return err
 	}
 	// The surface as the caller's own runs would get it — a member's
@@ -344,11 +334,6 @@ func (h *PlaygroundHandler) AgentTools(c *gin.Context) error {
 		return badRequest("building agent: " + err.Error())
 	}
 	defer built.Release()
-	// The FULL surface: unlock the planning phase (it filters MCP listings,
-	// and this build serves no run). Per-run enabled hooks are not evaluated.
-	if built.PlanPhase != nil {
-		_ = built.PlanPhase.Unlock() // a fresh build has no hook armed; cannot fail
-	}
 	readOnly := built.ReadOnlySet()
 	describe := func(t *agents.Tool, source string, fromMCP bool) playgroundTool {
 		return playgroundTool{Name: t.Name, Description: t.Description, Parameters: t.ParamsJSONSchema,

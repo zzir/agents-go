@@ -298,6 +298,11 @@ export const api = {
   },
   agents: {
     ...crud<S['store.AgentConfig']>('/agents'),
+    skills: (id: string) => request<Required<S['bridge.SkillCommand']>[]>(`/agents/${id}/skills`),
+    draftSkill: (id: string, requestText: string, sessionId: string, signal: AbortSignal) =>
+      request<Required<S['handler.skillDraft']>>(`/agents/${id}/skills/draft`, {
+        method: 'POST', signal, body: JSON.stringify({ request: requestText, session_id: sessionId || undefined }),
+      }),
     decisionTest: (id: string) => request<S['bridge.DecisionSample'][]>(`/agents/${id}/decision-test`, { method: 'POST' }),
     decisionUsage: (id: string) => request<Record<string, S['bridge.DecisionUsage']>>(`/agents/${id}/decision-usage`),
     setScope: setScope('/agents'),

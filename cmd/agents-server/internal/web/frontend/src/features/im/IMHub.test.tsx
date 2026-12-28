@@ -999,6 +999,7 @@ describe('IM account boundaries', () => {
   it('offers only workflows with every step agent explicitly selected', async () => {
     await click('Edit');
     await expand('Background tasks');
+    expect(host.textContent).toContain('Enable subagents in the agent settings.');
     expect(host.textContent).not.toContain('Execute plan');
     await act(async () => { checkboxFor('Writer').click(); });
     expect(host.textContent).toContain('Execute plan');

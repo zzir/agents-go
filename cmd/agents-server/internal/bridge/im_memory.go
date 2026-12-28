@@ -26,7 +26,7 @@ func (im *imExecution) separateMemoryReview() bool {
 		im.run.AutomaticChannelTurn(im.wakeParent)
 }
 
-// Replace the built-in mutation handlers before planning wraps them. No
+// Replace the built-in mutation handlers before applying approval rules. No
 // original write handler or SDK approval decision can execute a proposed write.
 func (r *Runner) bindMemoryProposals(run *store.IMRun, tools []*agents.Tool, start int) map[int]string {
 	slots := make(map[int]string)

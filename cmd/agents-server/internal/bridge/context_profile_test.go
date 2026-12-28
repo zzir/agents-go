@@ -13,7 +13,6 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -30,49 +29,14 @@ func profileRunner(t *testing.T) (*Runner, *store.AgentConfig) {
 	return testRunner(context.Background(), t, db), ac
 }
 
-// The preamble and submit_plan are sent only while the session is planning,
-// so the profile the panel reads counts them only then. The build's own
-// profile keeps both: the phase is the session's, read at run time.
-func TestContextProfileCountsPlanOnlyWhilePlanning(t *testing.T) {
-	runner, ac := profileRunner(t)
-	built, err := runner.buildFullAgent(context.Background(), ac.ID, "", false, store.LocalUserID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hasPlanBucket := func(p store.PromptProfile) bool {
-		return slices.ContainsFunc(p.Tools, func(b store.ToolBucket) bool { return b.Source == store.ToolSourcePlan })
-	}
-	want := len(strings.TrimSpace(middleware.DefaultPlanInstructions))
-	if built.Profile.PlanPreambleChars != want || !hasPlanBucket(built.Profile) {
-		t.Fatalf("build profile: preamble=%d (want %d), plan bucket=%v", built.Profile.PlanPreambleChars, want, hasPlanBucket(built.Profile))
-	}
-	if sent := built.SentProfile(); sent.PlanPreambleChars != want || !hasPlanBucket(sent) {
-		t.Fatalf("while planning: preamble=%d, plan bucket=%v, want both counted", sent.PlanPreambleChars, hasPlanBucket(sent))
-	}
-	if err := built.PlanPhase.Unlock(); err != nil {
-		t.Fatal(err)
-	}
-	if sent := built.SentProfile(); sent.PlanPreambleChars != 0 || hasPlanBucket(sent) {
-		t.Fatalf("once executing: preamble=%d, plan bucket=%v, want neither", sent.PlanPreambleChars, hasPlanBucket(sent))
-	}
-	if built.Profile.PlanPreambleChars != want || !hasPlanBucket(built.Profile) {
-		t.Fatal("SentProfile edited the build's own profile")
-	}
-}
-
-// A background run is told it is one; the panel counts that suffix, and
-// nothing of plan mode, which a background run never enters.
 func TestContextProfileCountsTheBackgroundSuffix(t *testing.T) {
 	runner, ac := profileRunner(t)
 	bg, err := runner.buildFullAgent(context.Background(), ac.ID, "", true, store.LocalUserID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bg.Profile.BackgroundChars != len(BackgroundInstructions) || bg.Profile.PlanPreambleChars != 0 {
-		t.Fatalf("background profile: background=%d (want %d), preamble=%d (want 0)", bg.Profile.BackgroundChars, len(BackgroundInstructions), bg.Profile.PlanPreambleChars)
-	}
-	if sent := bg.SentProfile(); sent.BackgroundChars != len(BackgroundInstructions) {
-		t.Fatalf("sent background profile dropped the suffix: %d", sent.BackgroundChars)
+	if bg.Profile.BackgroundChars != len(BackgroundInstructions) {
+		t.Fatalf("background profile: background=%d (want %d)", bg.Profile.BackgroundChars, len(BackgroundInstructions))
 	}
 	chat, err := runner.buildFullAgent(context.Background(), ac.ID, "", false, store.LocalUserID)
 	if err != nil {
@@ -161,8 +125,5 @@ func TestBuildFullAgentProfileCarriesMCPBuckets(t *testing.T) {
 	}
 	if first := slices.IndexFunc(tools, func(b store.ToolBucket) bool { return strings.HasPrefix(b.Source, store.ToolSourceMCP) }); first != len(tools)-1 {
 		t.Fatalf("an mcp bucket before the local ones: %+v", tools)
-	}
-	if sent := built.SentProfile(); !slices.Contains(sent.Tools, last) {
-		t.Fatalf("the sent profile dropped the mcp bucket: %+v", sent.Tools)
 	}
 }

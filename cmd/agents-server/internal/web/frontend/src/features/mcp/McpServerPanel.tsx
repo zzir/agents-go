@@ -164,7 +164,7 @@ export function pack(form: McpFormData): Partial<McpServer> {
   return { ...base, config };
 }
 
-// Only connected servers can list tools. Saved planning permissions remain visible offline.
+// Only connected servers can list tools. Saved read-only permissions remain visible offline.
 function useServerTools(server?: McpServer) {
   const id = server?.status === 'connected' ? server.id : undefined;
   const [tools, setTools] = useState<McpTool[] | null | undefined>(undefined);
@@ -396,7 +396,7 @@ function McpDetails({ server }: { server: McpServer }) {
     <div className="settings-groups">
       <SettingsGroup title="Tool permissions" summary={permissionSummary(f)}>
         <DetailList values={{
-          'Allowed while planning': f.read_only_tools.join(', ') || 'None',
+          'Trusted read-only tools': f.read_only_tools.join(', ') || 'None',
           'Enabled tools': f.enabled_tools === undefined ? 'All, including new tools' : f.enabled_tools.join(', ') || 'None',
           'Tool catalog': tools?.length ? tools.map(tool => (
             <div key={tool.original_name}>

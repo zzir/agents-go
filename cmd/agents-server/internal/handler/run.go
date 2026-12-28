@@ -25,6 +25,8 @@ func NewRunHandler(runner *bridge.Runner) *RunHandler {
 	return &RunHandler{runner: runner}
 }
 
+const retiredPlanError = "Plan mode has been removed. Review the agent approval settings before starting a run."
+
 type createRunReq struct {
 	// Intent must be local for a workbench turn on a Slack thread.
 	Intent  string `json:"intent,omitempty"`
@@ -39,9 +41,8 @@ type createRunReq struct {
 	// WorkspaceID only matters until the session's first workspace-carrying run
 	// permanently binds it; after that it is ignored.
 	WorkspaceID string `json:"workspace_id"`
-	// Plan asks the session to start this run in the planning phase (true) or
-	// out of it (false); absent leaves the phase as it stands.
-	Plan *bool `json:"plan"`
+	// Reject legacy requests that counted on a read-only first phase.
+	LegacyPlan bool `json:"plan" swaggerignore:"true"`
 }
 
 type createRunResp struct {
@@ -78,12 +79,16 @@ func (h *RunHandler) Create(c *gin.Context) error {
 		return badRequest(err.Error())
 	}
 
+	if req.LegacyPlan {
+		return badRequest(retiredPlanError)
+	}
+
 	if wait, ok := preferWait(c.Request); ok {
 		c.Header("Preference-Applied", "wait="+strconv.Itoa(int(wait/time.Second)))
 		return h.createAndWait(c, sessionID, req, wait)
 	}
 
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, nil)
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, nil)
 	if err != nil {
 		return err // busy, deleting, a bad binding, draining: classify
 	}
@@ -122,7 +127,7 @@ func preferWait(r *http.Request) (time.Duration, bool) {
 func (h *RunHandler) createAndWait(c *gin.Context, sessionID string, req createRunReq, wait time.Duration) error {
 	// Buffered so onDone never blocks if the client hangs up first.
 	done := make(chan *bridge.RunOutcome, 1)
-	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, req.Plan, func(res *bridge.RunOutcome) {
+	runID, err := h.runner.StartRun(sessionID, req.AgentConfigID, req.WorkspaceID, bridge.RunInput{Direct: true, Text: req.Input, AttachmentIDs: req.AttachmentIDs, Intent: req.Intent, InputID: req.InputID, AbandonRunID: req.AbandonRunID}, func(res *bridge.RunOutcome) {
 		done <- res
 	})
 	if err != nil {

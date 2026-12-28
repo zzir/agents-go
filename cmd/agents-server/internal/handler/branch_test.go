@@ -102,7 +102,7 @@ type fenceProbe struct {
 
 func (p *fenceProbe) WithSessionTreeFenced(ctx context.Context, id string, fn func() error) error {
 	return p.Runner.WithSessionTreeFenced(ctx, id, func() error {
-		_, p.refused = p.StartRun(id, "", "", bridge.TextInput("mid-move"), nil, nil)
+		_, p.refused = p.StartRun(id, "", "", bridge.TextInput("mid-move"), nil)
 		return fn()
 	})
 }

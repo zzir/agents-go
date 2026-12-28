@@ -61,7 +61,7 @@ func TestRunPanicFailsTheRunWithAnError(t *testing.T) {
 
 	var outcome *RunOutcome
 	done := make(chan struct{})
-	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("go"), nil, func(o *RunOutcome) { outcome = o; close(done) })
+	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("go"), func(o *RunOutcome) { outcome = o; close(done) })
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestRunPanicFailsTheRunWithAnError(t *testing.T) {
 	// And the session runs again.
 	runner.Deps.GuardrailResolver = resolver
 	again := make(chan struct{})
-	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("again"), nil, func(*RunOutcome) { close(again) }); err != nil {
+	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("again"), func(*RunOutcome) { close(again) }); err != nil {
 		t.Fatalf("the session must accept a run after the panic: %v", err)
 	}
 	select {

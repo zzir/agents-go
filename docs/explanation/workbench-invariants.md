@@ -71,7 +71,7 @@ cite it as `invariant 42`. For public contracts see the
 | 42 | Hidden tasks, triggers and approvals inherit session ownership. Workspaces have an owner. Configuration visibility follows `scope` and authorship follows `owner_id`. [Recheck on writes](../reference/protocol.md#authorization) and return 409 on conflict. |
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
-| 76 | Sort by `updated_at`. Transcript changes and planning transitions move it. Renaming, generating titles and changing pins leave it unchanged. |
+| 76 | Sort by `updated_at`. Transcript changes move it. Renaming, generating titles and changing pins leave it unchanged. |
 | 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Clip generated and workflow session titles to 40 runes including the ellipsis. Strip enclosing Markdown from generated names and first-line fallbacks. Reserve space for `(fork N)` within 256 runes. |
 | 82 | Fence the session tree during transfer or branch changes. A live run anywhere returns 409. Block new runs and resumes until release, then drain pending wake-ups. |
@@ -114,8 +114,9 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 64 | `MemoryPolicies` sets API permissions and quotas for global, user, agent, session and chat memory. `memoryInstructions` controls injection and `memoryScopes` controls tools. Session files follow forks and deletion. Agent files follow agent deletion. |
 | 65 | Thresholds, manual resets and `new_context` share `resetPass`. Reset and hybrid require compaction and enable memory and history tools. Only hybrid requests a [recap](../reference/protocol.md#session-compaction). |
-| 67 | `override_system_prompt` replaces the system layer with agent instructions, even empty ones. Omit that layer from Context. Preserve memory, sandbox, skills, planning and background instructions. |
-| 87 | Save approved plans as `approved-plan.md` with source `plan_approval`. Block model edits, deletes and moves to or from that key. Log save failures without undoing approval. |
+| 67 | `override_system_prompt` replaces the system layer with agent instructions, even empty ones. Omit that layer from Context. Preserve memory, sandbox, skills and background instructions. |
+| 157 | Use the same visible, selected skill IDs for slash commands, automatic discovery and reads. Recheck the document at invocation. Draft from personal chat without tools and require a separate save. |
+| 87 | Plan capture retired. Keep historical `approved-plan.md` files protected against model edits, deletes and moves. |
 | 91 | Save accepted `todo_write` lists to `checklist.md` in the executing session, including a task's child session. Show it in task detail and carry it through resets. Log failed writes without failing the call. |
 | 98 | Decode a string-valued `todos` as JSON once before validating the array. Reject other shapes. |
 | 108 | Only checkpoints on the active branch exclude entries through `ExcludedIDs`. A fork remaps those references. `entries.compacted` only optimizes reads. |
@@ -127,12 +128,12 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 33 | Only a person can enable plan mode. Apply `plan` under the run reservation. Omission preserves the session phase, a fork copies it and approved `submit_plan` clears it. |
+| 33 | Workbench plan mode retired. Reject legacy `plan: true` before starting a run. Leave old planning pauses for cancellation, including reads. Keep [SDK planning](../reference/spec.md#plan-mode) independent. |
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
-| 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Only explicitly trusted, enabled tools can enter planning. Ignore remote `readOnlyHint` for authorization. |
+| 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
-| 90 | Planning refusals bypass approval. `on_change` checks every tool outside the planning read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. |
+| 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
 
@@ -147,7 +148,7 @@ cite it as `invariant 42`. For public contracts see the
 | 30 | Run workflows in a hidden child sharing the parent's sandbox. Require a brief from a person, agent or trigger. Agents select by description and request by name. Wake the parent with the result. |
 | 31 | Record each launched step and run in `state.step_runs` with `Advance`. Count all launches toward the step limit. Count backward edges and self-loops per edge toward lap limits, excluding retries. Commit the final outcome with task status. |
 | 32 | Store wake-ups with terminal task state. One worker drains them when the session is free or after startup recovery, grouping only matching inheritance and IM parent runs. Record failed wakes durably. |
-| 34 | Task children receive `BackgroundInstructions` and optional checklists. Omit plan, task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
+| 34 | Delegate only with `behavior.subagents`. Task children receive `BackgroundInstructions` and optional checklists. Omit task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
 | 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. Detail shows the child transcript and trace. |
 | 39 | Offer `save_workflow` only in opted-in chats. Resolve names before review. Invalid proposals return a refusal. Valid saves require approval and store faults cannot bypass it. |
 | 72 | Sweep unreferenced hidden sessions hourly after spawn grace. Expire finished tasks with their transcripts. Retain unresolved deliveries. Collect closed unpublished scheduled sessions after seven days. |
@@ -170,6 +171,7 @@ cite it as `invariant 42`. For public contracts see the
 | ID | Rule |
 |---|---|
 | 27 | The first run specifying a workspace binds the session permanently. Later runs use the bound workspace with its current environment and image. Unbound sessions lack sandbox tools. |
+| 156 | Offer [workspace tools](../reference/protocol.md#sandboxes--apiv1sandboxes) by approval policy. Count the active set in Context. The editor and Replay list the full catalog. |
 | 44 | Route operations through `BackendFor`. Reject unsupported Docker operations with the sandbox name and type. E2B cannot rebuild while preserving storage. |
 | 45 | While workspaces exist, return 409 on changes to type, destination or E2B `template_id`, `auto_pause` and `allow_internet`. Other edits apply on the next run. |
 | 46 | A successful deletion returns 200 with `deleted`. Report any storage left for operator cleanup in `storage_error`. |

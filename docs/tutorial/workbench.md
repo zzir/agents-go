@@ -63,9 +63,10 @@ Open **Settings** from the account menu at the bottom of the sidebar.
    to set **Reasoning effort** and, where supported, **Service tier**.
    Add instructions if needed, check the approval mode and choose **Create agent**.
 
-**Tools & access** controls what the agent can use. **Model settings**
-also includes **Model parameters**. **Advanced** contains history, limits,
-retries and guardrails. All three sections can stay closed.
+**Tools & access** controls what the agent can use. To delegate work,
+enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
+**Model settings** also includes **Model parameters**. **Advanced** contains
+history, limits, retries and guardrails. All three sections can stay closed.
 Workbench runs have no turn limit by default. To set one,
 enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
@@ -213,12 +214,19 @@ Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
 to return to the live reply. **Stop** cancels the run immediately.
 Shift-click it or use the adjacent menu to finish the current turn first.
 
-Type `/` to list available commands. Use `/plan <message>` to let the
-agent explore with read-only tools and submit a plan for approval.
-**Keep planning…** sends it back with your feedback. An approved plan
-is saved in session memory as `approved-plan.md`. Use
-`/plan off <message>` to leave plan mode. See [workflows](#automate-it)
-for `/workflow`.
+Type `/` at the start of a personal chat message to list commands and
+skills. Type part of a name to filter the menu. Choose a row with the
+arrow keys and Tab or Enter, then add your request. For example, if the
+agent has a `code-review` skill, send `/code-review Check this diff`.
+The normal approval rules apply to reading the skill. You can also start
+a [workflow](#automate-it) with `/workflow`.
+
+Use `/new_skill` on its own to open a blank template. To draft a skill
+from recent messages, send a description such as
+`/new_skill Turn our release checklist into a reusable skill`.
+Review the generated `SKILL.md`, edit it and choose **Create private skill**.
+Cancel to keep your request in the composer. If your agent has a limited
+skill selection, enable the new skill in its settings.
 
 While the agent is working, the hint above your draft stays visible as
 you type. Press Enter or choose **Queue after this step** to let the agent
@@ -297,11 +305,13 @@ and bind a workspace to the session.
    to create a working tree on that sandbox, mounted at `/workspace`.
    The first run binds the session to it for good.
 
-Now the agent has `read_file`, `write_file`, `list_files`, `apply_patch` and
-`exec_command`. Set **Approval mode** to **Ask before changes** to review
-writes and commands, or **Always ask** to review reads too. Under **Never
-ask**, use **Require approval for specific tools** to add exceptions.
-Plan submissions, workflow saves and proposed changes to agent or personal
+The agent can inspect the workspace with `exec_command` and edit files with
+`apply_patch`.
+Set **Approval mode** to **Ask before changes** to review patches and commands,
+or **Always ask** to review reads too. Both modes keep the dedicated read tools
+available. Under **Never ask**, use **Require approval for specific
+tools** to add [exceptions](../reference/protocol.md#sandboxes--apiv1sandboxes).
+Workflow saves and proposed changes to agent or personal
 [memory](../howto/workbench-memory.md) still require approval.
 
 For a command, approve once, trust that exact command for this session or

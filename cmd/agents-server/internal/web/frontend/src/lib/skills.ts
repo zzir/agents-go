@@ -1,3 +1,13 @@
+export const NEW_SKILL_TEMPLATE = `---
+name: my-skill
+description: What this skill is for — the model activates it when a task matches.
+---
+
+# My skill
+
+Step-by-step instructions the model follows once activated.
+`;
+
 export interface Skill {
   id: string;
   name: string;

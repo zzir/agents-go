@@ -303,7 +303,7 @@ func (r *Runner) startWorkflowStep(ctx context.Context, req tasks.LaunchRequest,
 	}
 	// The sandbox comes from the PARENT (Inherit); the agent is the step's own.
 	in := store.DecodeInherit(req.Inherit)
-	_, err = r.startRunReserved(req.RunID, req.SessionID, step.AgentConfigID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil, nil)
+	_, err = r.startRunReserved(req.RunID, req.SessionID, step.AgentConfigID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil)
 	return err
 }
 

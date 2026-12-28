@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
@@ -23,7 +22,6 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
-	"github.com/zzir/agents-go/skills"
 )
 
 // AgentDeps holds dependencies for building and running agents. NewRunner
@@ -103,12 +101,9 @@ type BuildResult struct {
 	// (log_sensitive_data) — a separate switch from the trace one.
 	LogSensitive bool
 
-	// PlanPhase is set when built in plan mode: the run starts read-only and the
-	// approved submit_plan unlocks it (spec §2.12).
-	PlanPhase *middleware.PlanPhase
-	// PlanReadOnly are the MCP tools, by exposed name, this agent's servers'
-	// configs let plan mode call — invariant 89.
-	PlanReadOnly []string
+	// Trusted MCP names are qualified by server (invariant 89).
+	readOnlyMCP []string
+	skills      []SkillCommand
 
 	// RunGuardrails are the entry agent's guardrails lifted to the RUN level (so
 	// the final output is covered after a handoff); cleared off the root agent.
@@ -181,9 +176,8 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		result.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
 		result.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
 	}
-	if err == nil && !background && result.Config.Behavior.SubagentsOn() {
-		// The model's background surface, never for a background run (invariant
-		// 34); an agent may opt out (behavior.subagents=false).
+	// Only opted-in chats can delegate work (invariant 34).
+	if err == nil && !background && result.Config.Behavior.Subagents {
 		mark := len(result.Agent.Tools)
 		if im == nil {
 			result.Agent.Tools = append(result.Agent.Tools, r.spawnTool(ctx, ownerID, result))
@@ -296,21 +290,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	for _, r := range bc.cache {
 		applyApprovalMode(r)
 	}
-	// Plan rewrites the ENTRY agent at BUILD time (spec §2.12), last so its
-	// gate covers every tool above; unconditional (invariant 33); never background.
-	if !background && result.Agent != nil {
-		mark := len(result.Agent.Tools)
-		result.Agent, result.PlanPhase = result.plan().Apply(result.Agent)
-		bucketToolsSince(result.Agent, mark, store.ToolSourcePlan, &result.Profile)
-		result.Profile.PlanPreambleChars = len(strings.TrimSpace(middleware.DefaultPlanInstructions))
-	}
 	if im != nil {
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
-			// Plan has folded named approvals into each predicate. Only the exact
-			// proposal tools skip that pause. Their planning and access gates stay.
+			// Only the draft handlers have a separate review path.
 			if name, ok := proposals[i]; ok && t.Name == name {
 				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
+				result.Agent.ApproveTools = slices.DeleteFunc(result.Agent.ApproveTools, func(n string) bool { return n == name })
 			}
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
 				if im.run.Source == "task" {
@@ -326,7 +312,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 			})
 		}
 	}
-	// Checklist and Plan can replace the entry agent with a clone.
+	// The checklist can replace the entry agent with a clone.
 	result.mcpByAgent = bc.mcpByAgent
 	result.commandScopes = bc.commandScopes
 	result.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
@@ -378,18 +364,6 @@ func measureMCPTools(ctx context.Context, agent *agents.Agent, prof *store.Promp
 	}
 	wg.Wait()
 	prof.Tools = append(prof.Tools, buckets...)
-}
-
-// SentProfile is the profile as the NEXT request sends it: an unlocked phase
-// sends neither the preamble nor submit_plan.
-func (b *BuildResult) SentProfile() store.PromptProfile {
-	p := b.Profile
-	if b.PlanPhase != nil && !b.PlanPhase.Executing() {
-		return p
-	}
-	p.PlanPreambleChars = 0
-	p.Tools = slices.DeleteFunc(slices.Clone(p.Tools), func(t store.ToolBucket) bool { return t.Source == store.ToolSourcePlan })
-	return p
 }
 
 // agentBuildCtx threads a recursive handoff build: stack is the recursion PATH
@@ -509,19 +483,20 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
 	bc.mcpByAgent[configID] = attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im)
-	result.PlanReadOnly = planReadOnlyNames(bc.mcpByAgent[configID])
+	result.readOnlyMCP = readOnlyMCPNames(bc.mcpByAgent[configID])
 
 	mark := len(agent.Tools)
 
 	// Sandbox tools — "" means none; a build failure fails the run. Also appends
 	// the sandbox's own prompt (after memories, before the skills index).
-	if err := attachSandboxTools(ctx, deps, bc, configID, agent, approveCommands, ac.Behavior.BackgroundCommands, &result.Profile); err != nil {
+	result.Agent = agent
+	if err := result.attachSandboxTools(ctx, deps, bc, approveCommands); err != nil {
 		return nil, err
 	}
 	mark = bucketToolsSince(agent, mark, store.ToolSourceSandbox, &result.Profile)
 
 	// Skills — loaded from the store; spec may restrict the selection.
-	result.Profile.SkillsIndexChars = attachSkills(ctx, deps, agent, ac.Skills, bc.ownerID)
+	result.attachSkills(ctx, deps.Skills, bc.ownerID)
 	bucketToolsSince(agent, mark, store.ToolSourceSkills, &result.Profile)
 
 	// Handoffs — recursively built; a target with its own provider gets its
@@ -530,7 +505,6 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		return nil, err
 	}
 
-	result.Agent = agent
 	bc.cache[configID] = result
 	return result, nil
 }
@@ -606,7 +580,7 @@ func buildHandoffs(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, agen
 }
 
 // attachedMCP is one server wired onto an agent: its name (the tool prefix)
-// and the tools its config lets plan mode call.
+// and the tools trusted for read-only access.
 type attachedMCP struct {
 	id, name  string
 	updatedAt time.Time
@@ -641,14 +615,13 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id}
 		}
 		agent.MCPServers = append(agent.MCPServers, exposed)
-		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.PlanningTools(hc)})
+		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.TrustedReadTools(hc)})
 	}
 	return attached
 }
 
-// planReadOnlyNames turns each server's read_only_tools into the names the
-// agent sees them by — the one list plan mode admits an MCP tool from.
-func planReadOnlyNames(servers []attachedMCP) []string {
+// Qualify trusted names just as the MCP adapter does.
+func readOnlyMCPNames(servers []attachedMCP) []string {
 	var out []string
 	for _, s := range servers {
 		for _, n := range s.readOnly {
@@ -660,9 +633,8 @@ func planReadOnlyNames(servers []attachedMCP) []string {
 	return out
 }
 
-// attachSandboxTools attaches the bound workspace's sandbox tools; no workspace,
-// no sandbox tools (invariant 27). A build failure fails the run.
-func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, configID string, agent *agents.Agent, approveCommands, backgroundCommands bool, prof *store.PromptProfile) error {
+// attachSandboxTools adds the bound workspace's tools and prompt (invariant 27).
+func (b *BuildResult) attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, approveCommands bool) error {
 	if bc.workspaceID == "" {
 		return nil
 	}
@@ -677,13 +649,13 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 	if err != nil {
 		return err
 	}
-	spec.AgentID = configID
+	spec.AgentID = b.Config.ID
 	if bc.commandScopes == nil {
 		bc.commandScopes = make(map[string]sandboxes.CommandScope)
 	}
-	bc.commandScopes[configID] = spec.CommandScope()
+	bc.commandScopes[b.Config.ID] = spec.CommandScope()
 	var background sandboxes.BackgroundCommand
-	if backgroundCommands {
+	if b.Config.Behavior.BackgroundCommands {
 		background = bc.backgroundCommand
 	}
 	tools, release, err := deps.SandboxManager.SandboxTools(spec, approveCommands, background)
@@ -691,93 +663,21 @@ func attachSandboxTools(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx,
 		return fmt.Errorf("workspace %q: building tools: %w", ws.Name, err)
 	}
 	bc.releases = append(bc.releases, release)
-	agent.Tools = append(agent.Tools, tools...)
+	// Keep dedicated reads when shell access requires review.
+	a := b.Config.Approval
+	if !a.Asks() && !slices.Contains(a.ApproveTools, execCommandToolName) {
+		tools = slices.DeleteFunc(tools, func(t *agents.Tool) bool {
+			return t.ReadOnly && !slices.Contains(a.ApproveTools, t.Name)
+		})
+	}
+	b.Agent.Tools = append(b.Agent.Tools, tools...)
 	// The sandbox's own prompt as a SUFFIX: after the agent's instructions and
 	// memories, before the skills index the caller adds next.
 	if p := spec.Sandbox.Prompt; p != "" {
-		agent.Instructions = agents.WrapInstructions(agent.Instructions, "", p)
-		prof.SandboxPromptChars = len(p)
+		b.Agent.Instructions = agents.WrapInstructions(b.Agent.Instructions, "", p)
+		b.Profile.SandboxPromptChars = len(p)
 	}
 	return nil
-}
-
-// attachSkills renders the visible skills' index — every one for a nil
-// selection, none for an empty one — with a read_skill tool that resolves
-// own-over-global (decisions §5.29).
-func attachSkills(ctx context.Context, deps *AgentDeps, agent *agents.Agent, selected []string, ownerID string) int {
-	// No owner, no view (as attachMCPServers); an empty owner is a type error
-	// on PostgreSQL's uuid column.
-	if ownerID == "" {
-		return 0
-	}
-	// The owner's view (decisions §5.29); a selection id outside it drops out
-	// like a deleted skill.
-	stored, err := deps.Skills.ListMeta(ctx, ownerID, false)
-	if err != nil {
-		return 0
-	}
-	if selected != nil {
-		allowed := make(map[string]bool, len(selected))
-		for _, id := range selected {
-			allowed[id] = true
-		}
-		filtered := stored[:0]
-		for _, sk := range stored {
-			if allowed[sk.ID] {
-				filtered = append(filtered, sk)
-			}
-		}
-		stored = filtered
-	}
-	if len(stored) == 0 {
-		return 0
-	}
-	// The index advertises MODEL-FACING names (QualifiedName), own-over-global
-	// as read_skill resolves.
-	index := make([]skills.Skill, 0, len(stored))
-	pos := make(map[string]int, len(stored))
-	for _, sk := range stored {
-		name := sk.QualifiedName()
-		if at, seen := pos[name]; seen {
-			if store.Shadows(sk.Scope, sk.OwnerID, ownerID) {
-				index[at].Description = sk.Description
-			}
-			continue
-		}
-		pos[name] = len(index)
-		index = append(index, skills.Skill{Name: name, Description: sk.Description})
-	}
-	advertised := make(map[string]bool, len(pos))
-	for name := range pos {
-		advertised[name] = true
-	}
-	rendered := skills.RenderIndex(index)
-	agent.Instructions = agents.WrapInstructions(agent.Instructions, "", rendered)
-	agent.Tools = append(agent.Tools, readSkillTool(deps.Skills, advertised, ownerID))
-	return len(rendered)
-}
-
-type readSkillArgs struct {
-	Name string `json:"name" jsonschema:"the skill's name exactly as the skills index lists it, e.g. pdf-processing or anthropics/skills:pdf-processing"`
-}
-
-// readSkillTool serves a skill's SKILL.md from the store at call time; only
-// skills whose index entry this agent carries are readable.
-func readSkillTool(store *store.SkillStore, advertised map[string]bool, ownerID string) *agents.Tool {
-	t := agents.NewTool("read_skill",
-		"Read a skill's full SKILL.md instructions by name.",
-		func(ctx context.Context, _ *agents.ToolContext, args readSkillArgs) (string, error) {
-			if !advertised[args.Name] {
-				return "", fmt.Errorf("no skill named %q", args.Name)
-			}
-			sk, err := store.GetByNameFor(ctx, args.Name, ownerID)
-			if err != nil {
-				return "", fmt.Errorf("no skill named %q", args.Name)
-			}
-			return sk.Content, nil
-		})
-	t.ReadOnly = true // consulting a skill must survive plan mode
-	return t
 }
 
 // bucketToolsSince records the tools appended since mark under source and

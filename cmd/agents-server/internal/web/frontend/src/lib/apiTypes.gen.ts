@@ -494,6 +494,152 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/{id}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List skill commands */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["bridge.SkillCommand"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{id}/skills/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft a private skill with the selected agent's model */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Agent ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Skill request */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["handler.skillDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.skillDraft"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/{id}/tools": {
         parameters: {
             query?: never;
@@ -503,7 +649,7 @@ export interface paths {
         };
         /**
          * Agent tool surface
-         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) of every tool the agent would carry right now; the sandbox tools are listed as a bound workspace would add them. Tools are never executed from here.
+         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including all workspace tools. Tools are never executed from here.
          */
         get: {
             parameters: {
@@ -6220,7 +6366,7 @@ export interface paths {
         put?: never;
         /**
          * Approve all eligible calls of the displayed pause
-         * @description Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Plans, workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
+         * @description Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
          */
         post: {
             parameters: {
@@ -10361,6 +10507,12 @@ export interface components {
         };
         /** @enum {string} */
         "bridge.RunStatus": "running" | "interrupted" | "completed" | "error" | "cancelled";
+        "bridge.SkillCommand": {
+            command?: string;
+            description?: string;
+            id?: string;
+            name?: string;
+        };
         "bridge.SummaryView": {
             enabled?: boolean;
             summary?: components["schemas"]["store.SessionSummary"];
@@ -10736,8 +10888,8 @@ export interface components {
         };
         "handler.approveAllResp": {
             /**
-             * @description Approved counts the calls approved; the pause's other calls (a plan, a
-             *     workflow save, a memory proposal) stay for a decision each.
+             * @description Approved counts the calls approved. Workflow saves and memory proposals
+             *     stay pending for individual review.
              */
             approved?: number;
             run_id?: string;
@@ -10780,11 +10932,6 @@ export interface components {
             input_id?: string;
             /** @description Intent must be local for a workbench turn on a Slack thread. */
             intent?: string;
-            /**
-             * @description Plan asks the session to start this run in the planning phase (true) or
-             *     out of it (false); absent leaves the phase as it stands.
-             */
-            plan?: boolean;
             /**
              * @description WorkspaceID only matters until the session's first workspace-carrying run
              *     permanently binds it; after that it is ignored.
@@ -10920,7 +11067,7 @@ export interface components {
              *     hint, never trusted on its own.
              */
             read_only_hint?: boolean;
-            /** @description WriteTool marks a known write that cannot be trusted for planning. */
+            /** @description WriteTool marks a known write that cannot be trusted as read-only. */
             write_tool?: boolean;
         };
         "handler.memoryDeleteReq": {
@@ -11003,10 +11150,7 @@ export interface components {
             parameters?: {
                 [key: string]: unknown;
             };
-            /**
-             * @description ReadOnly reports a tool plan mode leaves usable, which "ask before
-             *     changes" does not ask about.
-             */
+            /** @description ReadOnly marks tools trusted under on_change. */
             read_only?: boolean;
             /**
              * @description Source is where the tool comes from: sandbox, skills, tasks, workflows,
@@ -11137,11 +11281,6 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             /** @description Status is idle, running, requires_action or failed. */
             status?: string;
             updated_at?: string;
@@ -11184,11 +11323,6 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             /** @description Status is idle, running, requires_action or failed. */
             status?: string;
             updated_at?: string;
@@ -11200,6 +11334,14 @@ export interface components {
         };
         "handler.setSettingReq": {
             value?: string;
+        };
+        "handler.skillDraft": {
+            content?: string;
+        };
+        "handler.skillDraftRequest": {
+            request: string;
+            /** @description SessionID optionally supplies the caller's recent personal chat. */
+            session_id?: string;
         };
         "handler.skillImportReq": {
             /**
@@ -11451,7 +11593,7 @@ export interface components {
         "store.ApprovalGroup": {
             /**
              * @description Mode is when the agent's tool calls pause for approval: never (only the
-             *     listed tools), on_change (every tool plan mode would deny), always (every
+             *     listed tools), on_change (every tool outside the trusted read-only set), always (every
              *     tool). Empty reads as never.
              */
             approval_mode?: string;
@@ -11507,7 +11649,7 @@ export interface components {
              *     empty lets the model decide.
              */
             stop_at_tools?: string;
-            /** @description Subagents grants the agent's chat runs the task tools; nil/true = on. */
+            /** @description Subagents controls whether the model can start and manage tasks in chat. It defaults to false. */
             subagents?: boolean;
             /** @description ToolChoiceReset resets a pinned tool_choice after a tool runs; nil/true = on. */
             tool_choice_reset?: boolean;
@@ -11712,10 +11854,7 @@ export interface components {
              *     client implements, e.g. 2025-11-25); empty is the client's latest.
              */
             protocol_version?: string;
-            /**
-             * @description ReadOnlyTools are the tools of this server plan mode lets the model call
-             *     while planning, by the server's own name.
-             */
+            /** @description ReadOnlyTools lists original server names trusted under on_change. */
             read_only_tools?: string[];
             /**
              * @description RetryBackoffMs is the base delay for exponential backoff; 0 leaves the
@@ -11957,11 +12096,6 @@ export interface components {
             instructions_chars?: number;
             memory_chars?: number;
             memory_layers?: components["schemas"]["store.MemoryLayer"][];
-            /**
-             * @description PlanPreambleChars is the plan-mode preamble, sent only while the session
-             *     is planning.
-             */
-            plan_preamble_chars?: number;
             sandbox_prompt_chars?: number;
             skills_index_chars?: number;
             /**
@@ -12056,11 +12190,6 @@ export interface components {
              */
             owner_id?: string;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             updated_at?: string;
             /**
              * @description WorkspaceID is the workspace the session is bound to, set once by the first

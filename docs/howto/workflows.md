@@ -90,8 +90,10 @@ snapshot they started with.
 - **In the composer**, type `/workflow ship <brief>`. Type `/` to browse
   commands with the arrow keys. You can also choose **Run** on a definition
   to pick an existing session or create one.
-- **The model** calls `spawn_task(workflow="ship", input=<brief>)` and
-  checks the current step with `task_status(task_id)`.
+- **For the model**, open the agent's **Tools & access** and enable
+  **Spawn subagents & background tasks**. It can then call
+  `spawn_task(workflow="ship", input=<brief>)` and check progress with
+  `task_status(task_id)` or retry a failed workflow with `task_retry`.
 - **Via REST**, send `POST /workflows/:id/runs` with `session_id`, `input`
   and an optional `workspace_id`.
 
@@ -197,7 +199,7 @@ trigger with it.
   Select **Error details** to expand a longer diagnostic.
 - To resume at the failed step in the same session, use the circular arrows
   (**Retry task**) on the row, **Retry** in the detail view or **Retry from
-  here** above the composer. The model can use `task_retry`. The API offers
+  here** above the composer. The API offers
   [`POST /tasks/:id/retry`](../reference/protocol.md#workflows--apiv1workflows).
   Completed and cancelled executions cannot resume.
 - To start over in a regular workbench session, open a finished workflow

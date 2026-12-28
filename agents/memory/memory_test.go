@@ -86,6 +86,27 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMemoryToolsDescribeMountsOnce(t *testing.T) {
+	tools := memory.Tools(specs(), memory.Static(memory.NewInMemoryStore()))
+	var view string
+	for _, tool := range tools {
+		if tool.Name == "memory_view" {
+			view = tool.Description
+		} else if strings.Contains(tool.Description, "Mounts:") {
+			t.Errorf("%s repeats the mount list", tool.Name)
+		}
+	}
+	for _, want := range []string{
+		"session/ this conversation's working notes.",
+		"agent/ what future conversations should know. Changes need approval.",
+		"global/ shared by every agent. Read-only.",
+	} {
+		if strings.Count(view, want) != 1 {
+			t.Errorf("memory_view should include %q once, got %q", want, view)
+		}
+	}
+}
+
 // Writes obey the scope: read-only scopes refuse, limits refuse, and only
 // an Approve scope asks for approval.
 func TestMemoryToolsScopeRules(t *testing.T) {
