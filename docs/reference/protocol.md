@@ -819,9 +819,9 @@ Remaining payloads wait for the next start.
 Editing the brief preserves the queue. Immediate starts use the brief at
 admission, including edits during upload. Later starts reread it.
 Disabling, deleting or retargeting cancels queued deliveries permanently.
-Claimed work can still start at its original destination. Unverifiable
-older targets lose queued payloads but retain replay protection for
-surviving triggers. Failed starts set `last_error`.
+Claimed work can still start at its original destination. Disabling or
+retargeting a trigger keeps its replay keys even if the previous session
+is deleted. Failed starts set `last_error`.
 
 **Webhook authentication.** `POST /hooks/:id` is outside `/api/v1`. Sign
 the body (up to 64 KiB) using `X-Timestamp` and `X-Signature-256`. The

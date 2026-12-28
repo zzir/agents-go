@@ -897,6 +897,15 @@ Already claimed work may still start at the original destination.
 
 [Rule 110](workbench-invariants.md#triggers-and-automation) · [Triggers](../reference/protocol.md#workflows--apiv1workflows)
 
+### 5.189 Retire trigger deliveries at edit time
+
+Keep replay receipts with the surviving trigger in the transaction that
+changes its destination. A startup repair would revisit every installation
+to support old unbound deliveries. Databases with those deliveries no longer
+have a replay guarantee across deletion of the former session.
+
+[Rule 110](workbench-invariants.md#triggers-and-automation)
+
 ### 5.122 Missed ticks coalesce into one run
 
 At startup, each enabled cron trigger gets one delivery if a tick was due

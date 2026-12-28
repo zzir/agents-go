@@ -201,55 +201,39 @@ func TestTriggerDeliveryAcrossConcurrentEdits(t *testing.T) {
 	}
 }
 
-func TestUpgradeKeepsReplayKeysAfterOldSessionDeletion(t *testing.T) {
+func TestRetargetKeepsReplayKeysAfterSessionDeletion(t *testing.T) {
 	ctx := t.Context()
 	db := newTestDB(t)
 	triggers := NewTriggerStore(db)
 	wf, old := seedRefs(t, db)
 	_, current := seedRefs(t, db)
-	trg := &Trigger{SessionID: current.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true}
+	trg := &Trigger{SessionID: old.ID, Target: TriggerTargetWorkflow, WorkflowID: wf.ID, Kind: TriggerKindWebhook, Enabled: true}
 	if err := triggers.Create(ctx, trg); err != nil {
 		t.Fatal(err)
 	}
-	// Before the upgrade, retargeting left all deliveries on the old session.
-	legacy := []Wakeup{
-		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "waiting", State: WakePending, Payload: "private"},
-		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "fired", State: WakeDelivered, Payload: "private"},
-		{SessionID: old.ID, Kind: WakeKindTrigger, SourceID: trg.ID, Attempt: "empty", State: WakeCancelled},
-	}
-	if _, err := db.NewInsert().Model(&legacy).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	_, _, freshID, err := triggers.QueueDelivery(ctx, trg, "fresh", "new", 1)
+	_, _, id, err := triggers.QueueDelivery(ctx, trg, "private", "sig", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := triggers.RetireUnboundDeliveries(ctx); err != nil {
-			t.Fatal(err)
-		}
+	trg.SessionID = current.ID
+	if err := triggers.UpdateSettings(ctx, trg.ID, trg); err != nil {
+		t.Fatal(err)
 	}
 	if err := NewSessionStore(db).Delete(ctx, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range legacy {
-		var got Wakeup
-		if err := db.NewSelect().Model(&got).Where("id = ?", w.ID).Scan(ctx); err != nil {
-			t.Fatal(err)
-		}
-		want := WakeCancelled
-		if w.State == WakeDelivered {
-			want = WakeDelivered
-		}
-		if got.SessionID != current.ID || got.State != want || got.Inherit != "" || got.Payload != "" {
-			t.Fatalf("unexpected replay receipt: %+v", got)
-		}
-		if _, _, _, err := triggers.QueueDelivery(ctx, trg, w.Payload, w.Attempt, 2); !errors.Is(err, ErrDeliveryReplayed) {
-			t.Fatalf("replay of %s: %v", w.Attempt, err)
-		}
+	var receipt Wakeup
+	if err := db.NewSelect().Model(&receipt).Where("id = ?", id).Scan(ctx); err != nil {
+		t.Fatal(err)
 	}
-	if rows, err := NewWakeupStore(db).Pending(ctx, current.ID); err != nil || len(rows) != 1 || rows[0].ID != freshID || rows[0].Payload != "fresh" {
-		t.Fatalf("current backlog after upgrade: %+v, %v", rows, err)
+	if receipt.SessionID != current.ID || receipt.State != WakeCancelled || receipt.Inherit != "" || receipt.Payload != "" {
+		t.Fatalf("unexpected replay receipt: %+v", receipt)
+	}
+	if _, _, _, err := triggers.QueueDelivery(ctx, trg, "private", "sig", 1); !errors.Is(err, ErrDeliveryReplayed) {
+		t.Fatalf("replay after session deletion: %v", err)
+	}
+	if _, batch, _, err := triggers.QueueDelivery(ctx, trg, "fresh", "new", 1); err != nil || len(batch) != 1 || batch[0].Payload != "fresh" {
+		t.Fatalf("new backlog: %+v, %v", batch, err)
 	}
 }
 

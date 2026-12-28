@@ -155,19 +155,6 @@ var (
 	ErrTriggerBacklog = errors.New("the trigger's backlog is full: its session has not taken the deliveries before this one")
 )
 
-// RetireUnboundDeliveries preserves pre-upgrade replay keys even for triggers
-// retargeted before the upgrade. Run once before drains and session deletions.
-func (s *TriggerStore) RetireUnboundDeliveries(ctx context.Context) error {
-	_, err := s.db.NewRaw(`UPDATE wakeups AS w
-		SET state = CASE WHEN w.state = ? THEN ? ELSE w.state END,
-		    payload = '', session_id = trg.session_id
-		FROM triggers AS trg
-		WHERE w.source_id = trg.id AND w.kind = ? AND w.inherit IS NULL
-		  AND (w.state = ? OR w.payload <> '' OR w.session_id <> trg.session_id)`,
-		WakePending, WakeCancelled, WakeKindTrigger, WakePending).Exec(ctx)
-	return err
-}
-
 // QueueDelivery checks the verified destination and returns the trigger
 // snapshot read under the settings lock, including any intervening brief edit.
 // A tick folded into an earlier tick has no new delivery ID.

@@ -175,7 +175,7 @@ func (m *Trigger) deliveryTarget() string {
 	return "workflow:" + m.WorkflowID
 }
 
-// AcceptsDelivery also rejects rows written before the target was recorded.
+// AcceptsDelivery checks the trigger, session and target verified at admission.
 func (m *Trigger) AcceptsDelivery(w *Wakeup) bool {
 	return m.Enabled && m.ID == w.SourceID && m.SessionID == w.SessionID && m.deliveryTarget() == w.Inherit
 }
