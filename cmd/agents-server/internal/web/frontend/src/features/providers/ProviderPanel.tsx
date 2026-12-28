@@ -197,7 +197,7 @@ function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving,
         )}
       </Stack>
       <FormActions saveLabel={providerId ? 'Save changes' : 'Create provider'}
-        saving={saving} saveIssue={saveIssue} saveDisabled={!!saveIssue}
+        saving={saving} saveIssue={saveIssue}
         onSave={() => onSave({ ...form, base_url: form.base_url.trim() })} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );

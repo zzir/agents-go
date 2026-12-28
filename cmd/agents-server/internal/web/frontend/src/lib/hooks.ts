@@ -1,3 +1,4 @@
+import { deletePrompt } from '@/lib/deletePrompt';
 import { useState, useEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
 import { useConfirm } from '@primer/react';
 import { toast } from '@/lib/toast';
@@ -387,12 +388,7 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
 
   // Every delete confirms here — invariant 41. Returns whether the row was deleted.
   const remove = useCallback(async (id: CrudId, label?: string) => {
-    const ok = await confirmDialog({
-      title: label ? `Delete “${label}”?` : 'Delete this item?',
-      content: 'This cannot be undone.',
-      confirmButtonContent: 'Delete',
-      confirmButtonType: 'danger',
-    });
+    const ok = await confirmDialog(deletePrompt('Delete this item?', label, 'This action cannot be undone.'));
     if (!ok) return false;
     try {
       await resource.delete(id);

@@ -1,3 +1,4 @@
+import { deletePrompt } from '@/lib/deletePrompt';
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useState } from 'react';
 import { ActionList, useConfirm } from '@primer/react';
@@ -38,12 +39,8 @@ export function SessionsPanel() {
   const { users, ownerOf, labelFor } = useOwnerLabels();
 
   const remove = useCallback(async (s: SessionRow) => {
-    if (!(await confirm({
-      title: 'Delete session?',
-      content: `"${s.name}" (${ownerLabel(labelFor, s.owner_id)}) and everything in it will be removed.`,
-      confirmButtonContent: 'Delete',
-      confirmButtonType: 'danger',
-    }))) return;
+    if (!(await confirm(deletePrompt('Delete session?', `${s.name} (${ownerLabel(labelFor, s.owner_id)})`,
+      'This permanently deletes the session, messages, traces and tasks. This cannot be undone.')))) return;
     try {
       await api.sessions.delete(s.id);
       // The app drops its state for the conversation as the sidebar's delete

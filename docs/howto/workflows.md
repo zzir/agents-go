@@ -35,7 +35,9 @@ or if it fails to render.
 
 Use the **…** menu to edit a workflow or manage its triggers. In the editor,
 the step name and agent sit together above the instructions. Choose **Save
-changes** at the bottom to apply edits. **Cancel** and the button back to
+changes** at the bottom or press **Ctrl+Enter** (**⌘+Enter** on macOS)
+in a text field. If a required field is missing, the shortcut takes you
+to it instead. **Cancel** and the button back to
 **Workflow** ask before discarding a changed draft. Restoring the
 original values clears the prompt, including for checkboxes.
 

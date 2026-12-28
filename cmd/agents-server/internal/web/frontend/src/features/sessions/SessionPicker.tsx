@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type RefObject, useMemo, useState } from 'react';
 import { Button, Flash, SelectPanel, type SelectPanelItemInput } from '@primer/react';
 import { CommentDiscussionIcon, PinIcon, PlusIcon, TriangleDownIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
@@ -37,8 +37,8 @@ const NEW_SESSION_TEXT = 'New session';
 // SessionPicker chooses ONE session, in the sidebar's order and search, or
 // NEW_SESSION as the first row. The panel is capped at a SMALL height: an
 // overlay fitting neither above nor below lands clamped at the screen's far left.
-export function SessionPicker({ value, onChange, placeholder = 'Select a session…' }:
-  { value: string; onChange: (id: string) => void; placeholder?: string }) {
+export function SessionPicker({ value, onChange, anchorRef, placeholder = 'Select a session…' }:
+  { value: string; onChange: (id: string) => void; placeholder?: string; anchorRef?: RefObject<HTMLButtonElement | null> }) {
   const { data: sessions } = useApi<SessionRef[]>(() => api.sessions.list() as Promise<SessionRef[]>);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
@@ -61,6 +61,7 @@ export function SessionPicker({ value, onChange, placeholder = 'Select a session
   return (
     <SelectPanel
       title="Session"
+      anchorRef={anchorRef}
       className="session-picker-list"
       renderAnchor={({ children: _children, ...anchorProps }) => (
         <Button block alignContent="start" trailingAction={TriangleDownIcon} className="session-picker-anchor"

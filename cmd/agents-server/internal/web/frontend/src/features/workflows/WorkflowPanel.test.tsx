@@ -251,7 +251,8 @@ describe('Workflow management', () => {
   it('opens Run with the current session without expanding the row or starting a run', async () => {
     await render([review]);
     await act(async () => button('Run').click());
-    expect(host.querySelector('[role="dialog"].mobile-actions')?.getAttribute('aria-label')).toBe('Run "Code review"');
+    expect(host.querySelector('[role="dialog"].mobile-actions')?.getAttribute('aria-label')).toBe('Run workflow');
+    expect(host.querySelector('.dialog-target')?.textContent).toBe('Code review');
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Engineering');
     expect(host.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
     expect(run).not.toHaveBeenCalled();

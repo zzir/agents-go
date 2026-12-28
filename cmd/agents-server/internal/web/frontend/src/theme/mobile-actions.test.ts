@@ -10,11 +10,9 @@ beforeEach(() => {
   sheet = document.createElement('style');
   sheet.textContent = css;
   document.head.append(sheet);
-  const rules = sheet.sheet!.cssRules;
-  expect(rules).toHaveLength(1);
-  const phone = rules[0] as CSSMediaRule;
-  expect(phone.conditionText).toBe('(max-width: 767px)');
-  sheet.textContent = Array.from(phone.cssRules, rule => rule.cssText).join('\n')
+  const rules = Array.from(sheet.sheet!.cssRules) as CSSMediaRule[];
+  expect(rules.map(rule => rule.conditionText)).toEqual(['(max-width: 767px)', '(max-width: 767px), (pointer: coarse)']);
+  sheet.textContent = rules.flatMap(media => Array.from(media.cssRules, rule => rule.cssText)).join('\n')
     .replace(/::(?:after|before)/g, ' > .target');
 });
 afterEach(() => {
@@ -26,6 +24,11 @@ function action(component: string) {
   return `<button data-size="small" data-variant="default" data-component="${component}"><span class="target"></span></button>`;
 }
 const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+
+it.each(['session-actions-menu', 'row-actions-menu'])('reserves a full touch target in %s', scope => {
+  document.body.innerHTML = `<ul class="${scope}"><li role="menuitem">Rename</li></ul>`;
+  expect(style('li').minHeight).toBe('44px');
+});
 
 it.each(['side-panel', 'hub-view', 'mobile-actions'])('reserves the full target for %s actions', scope => {
   document.body.innerHTML = `<div class="${scope}">${action('Button')}${action('IconButton')}</div>`;

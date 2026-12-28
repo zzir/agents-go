@@ -1,3 +1,4 @@
+import { deletePrompt } from '@/lib/deletePrompt';
 import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
 import { ActionList, Button, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
@@ -34,9 +35,9 @@ interface SessionItemProps {
   sessionStatus?: SessionStatus;
   onSelect: (id: string | null) => void;
   onPin: (id: string, pinned: boolean) => void;
-  onRename: (s: Session) => void;
-  onFork: (id: string) => void;
-  onDelete: (id: string) => void;
+  onRename: (s: Session, anchor: RefObject<HTMLButtonElement | null>) => void;
+  onFork: (id: string, anchor: HTMLButtonElement | null) => void;
+  onDelete: (id: string, anchor: HTMLButtonElement | null) => void;
 }
 
 type Origin = Exclude<SessionOrigin, 'all'>;
@@ -144,7 +145,7 @@ function SessionItem({ s, sourceHint, activeId, sessionStatus, onSelect, onPin, 
         isActive={s.id === activeId} sessionStatus={sessionStatus} onSelect={onSelect}
         anchorRef={anchorRef} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
-        <ActionMenu.Overlay>
+        <ActionMenu.Overlay width="small" align="end">
           <ActionList className="session-actions-menu">
             {s.im_kind !== 'detached' && <>
               <ActionList.Item onSelect={() => onPin(s.id, !s.pinned)}>
@@ -153,17 +154,17 @@ function SessionItem({ s, sourceHint, activeId, sessionStatus, onSelect, onPin, 
                 </ActionList.LeadingVisual>
                 {s.pinned ? 'Unpin' : 'Pin'}
               </ActionList.Item>
-              <ActionList.Item onSelect={() => onRename(s)}>
+              <ActionList.Item onSelect={() => onRename(s, anchorRef)}>
                 <ActionList.LeadingVisual><PencilIcon size={16} /></ActionList.LeadingVisual>
                 Rename
               </ActionList.Item>
-              <ActionList.Item onSelect={() => onFork(s.id)}>
+              <ActionList.Item onSelect={() => onFork(s.id, anchorRef.current)}>
                 <ActionList.LeadingVisual><RepoForkedIcon size={16} /></ActionList.LeadingVisual>
                 {s.origin === 'im' ? 'Fork privately' : 'Fork'}
               </ActionList.Item>
               <ActionList.Divider />
             </>}
-            <ActionList.Item variant="danger" onSelect={() => onDelete(s.id)}>
+            <ActionList.Item variant="danger" onSelect={() => onDelete(s.id, anchorRef.current)}>
               <ActionList.LeadingVisual><TrashIcon size={16} /></ActionList.LeadingVisual>
               Delete
             </ActionList.Item>
@@ -174,14 +175,15 @@ function SessionItem({ s, sourceHint, activeId, sessionStatus, onSelect, onPin, 
   );
 }
 
-// RenameDialog takes the new name; Enter saves like the footer button.
-function RenameDialog({ session, onClose, onRenamed }: { session: Session; onClose: () => void; onRenamed: (id: string, name: string) => void }) {
+type RenameTarget = { session: Session; anchor: RefObject<HTMLButtonElement | null> };
+function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { onClose: () => void; onRenamed: (id: string, name: string) => void }) {
   const [name, setName] = useState(session.name);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = name.trim();
+  const disabled = busy || !trimmed || trimmed === session.name;
   const save = async () => {
-    if (busy || !trimmed) return;
+    if (disabled) return;
     setBusy(true);
     try {
       await api.sessions.update(session.id, trimmed);
@@ -195,18 +197,19 @@ function RenameDialog({ session, onClose, onRenamed }: { session: Session; onClo
     <Dialog
       className="mobile-actions"
       title="Rename session"
-      onClose={onClose}
-      width="medium"
+      onClose={() => { if (!busy) onClose(); }}
+      width="large"
       initialFocusRef={inputRef}
+      returnFocusRef={anchor}
       footerButtons={[
-        { buttonType: 'default', content: 'Cancel', onClick: onClose },
-        { buttonType: 'primary', content: busy ? 'Saving…' : 'Save', disabled: busy || !trimmed || trimmed === session.name, onClick: () => { void save(); } },
+        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: onClose },
+        { buttonType: 'primary', content: busy ? 'Saving…' : 'Save', disabled, onClick: () => { void save(); } },
       ]}
     >
       <form onSubmit={(e: FormEvent) => { e.preventDefault(); void save(); }}>
         <FormControl required>
           <FormControl.Label>Name</FormControl.Label>
-          <TextInput ref={inputRef} block value={name} onChange={e => setName(e.target.value)} />
+          <TextInput ref={inputRef} block disabled={busy} value={name} onChange={e => setName(e.target.value)} />
         </FormControl>
       </form>
     </Dialog>
@@ -321,21 +324,20 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasMore, loading, limit]);
 
-  const [renaming, setRenaming] = useState<Session | null>(null);
+  const [renaming, setRenaming] = useState<RenameTarget | null>(null);
 
   // The heaviest delete in the app — the conversation goes with its messages,
   // traces and tasks — so it confirms like every other one (invariant 41).
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, anchor: HTMLButtonElement | null) => {
     const row = sessions?.find(s => s.id === id);
     const name = row?.name || id.slice(0, 8);
-    const ok = await confirmDialog({
-      className: 'mobile-actions',
-      title: `Delete “${name}”?`,
-      content: row?.im_kind === 'thread' ? IM_DELETE : 'The session is removed with its messages, traces and tasks. This cannot be undone.',
-      confirmButtonContent: 'Delete',
-      confirmButtonType: 'danger',
-    });
-    if (!ok) return;
+    const ok = await confirmDialog(deletePrompt('Delete session?', name,
+      row?.im_kind === 'thread' ? IM_DELETE : 'This permanently deletes the session, messages, traces and tasks. This cannot be undone.'));
+    // The selected menu item has unmounted by the time the dialog closes.
+    if (!ok) {
+      anchor?.focus({ preventScroll: true });
+      return;
+    }
     try {
       await api.sessions.delete(id);
     } catch (e) {
@@ -348,10 +350,13 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
     invalidate(SESSION_LISTS);
   };
 
-  const handleFork = async (id: string) => {
+  const handleFork = async (id: string, anchor: HTMLButtonElement | null) => {
     const row = sessions?.find(s => s.id === id);
     if (!row || row.im_kind === 'detached') return;
-    if (row.origin === 'im' && !await confirmDialog({ ...IM_FORK, className: 'mobile-actions' })) return;
+    if (row.origin === 'im' && !await confirmDialog({ ...IM_FORK, className: 'mobile-actions', width: 'large' })) {
+      anchor?.focus({ preventScroll: true });
+      return;
+    }
     try {
       const forked = await api.sessions.fork(id) as Session;
       onSelect(forked.id, 'chat');
@@ -402,7 +407,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
         sessionStatus={status}
         onSelect={onSelect}
         onPin={handlePin}
-        onRename={setRenaming}
+        onRename={(session, anchor) => setRenaming({ session, anchor })}
         onFork={handleFork}
         onDelete={handleDelete}
       />
@@ -446,7 +451,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
           </div>
         )}
       </div>
-      {renaming && <RenameDialog session={renaming} onClose={() => setRenaming(null)} onRenamed={handleRenamed} />}
+      {renaming && <RenameDialog {...renaming} onClose={() => setRenaming(null)} onRenamed={handleRenamed} />}
     </>
   );
 }

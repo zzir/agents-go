@@ -75,7 +75,7 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
       trailing={initial.id && current && <IMStatusLabel status={current.enabled ? 'enabled' : 'disabled'} />}
       dirty={dirty} error={error} saving={saving} onCancel={onClose} onSave={() => void save()}
       saveLabel={initial.id ? 'Save changes' : 'Create schedule'}
-      saveDisabled={!dirty || !!saveIssue} saveIssue={saveIssue}>
+      saveDisabled={!dirty} saveIssue={saveIssue}>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">General</Heading>
         <div className="hub-field-pair">

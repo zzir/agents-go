@@ -157,8 +157,12 @@ describe('Provider to agent setup', () => {
     expect(endpoint()).toBe('mine');
     expect(writes).toHaveLength(0);
     await action('Create agent');
+    expect(writes).toHaveLength(0);
+    type(nameField(), 'Researcher');
+    type(model(), 'test.model');
+    await action('Create agent');
     expect(writes).toMatchObject([{
-      provider_id: 'mine', model: '', skills: [], approval: { approval_mode: 'never' },
+      provider_id: 'mine', model: 'test.model', skills: [], approval: { approval_mode: 'never' },
       behavior: { max_tool_concurrency: 8, subagents: false },
     }]);
     await action('New agent');
@@ -237,6 +241,8 @@ describe('Provider to agent setup', () => {
     expect(host.textContent).toContain('This provider does not support service tiers');
     setTier('');
     expect(tier()).toBeNull();
+    type(nameField(), 'Researcher');
+    type(model(), 'test.model');
     await action('Create agent');
     expect(writes[0].model_settings).toBe('');
   });
@@ -268,6 +274,7 @@ describe('Provider to agent setup', () => {
     press('Enter');
     expect(model().value).toBe('deepseek-flash');
     expect(options()).toHaveLength(0);
+    type(nameField(), 'Researcher');
     await action('Create agent');
     expect(writes[0]).toMatchObject({
       provider_id: 'team', model: 'deepseek-flash', context_window: 8192,
@@ -286,7 +293,13 @@ describe('Provider to agent setup', () => {
     act(() => model().focus());
     expect(options()).toHaveLength(2);
     press('ArrowDown');
+    const outerEscape = vi.fn();
+    document.addEventListener('keydown', outerEscape);
     press('Escape');
+    expect(outerEscape).not.toHaveBeenCalled();
+    press('Escape');
+    document.removeEventListener('keydown', outerEscape);
+    expect(outerEscape).toHaveBeenCalledOnce();
     expect(options()).toHaveLength(0);
     expect(model().value).toBe('example');
     type(model(), 'custom/team.model');

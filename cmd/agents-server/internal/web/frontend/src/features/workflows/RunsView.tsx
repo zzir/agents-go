@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { AnchoredOverlay, Button, CounterLabel, Link, PageHeader, RelativeTime, Stack, Tooltip } from '@primer/react';
+import { AnchoredOverlay, Button, CounterLabel, IconButton, Link, PageHeader, RelativeTime, Stack, Tooltip } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
-import { HistoryIcon } from '@primer/octicons-react';
+import { HistoryIcon, XIcon } from '@primer/octicons-react';
 import { HubEmpty } from '@/components/HubEmpty';
 import { InlineMeta } from '@/components/InlineMeta';
 import { RefreshButton } from '@/components/RefreshButton';
@@ -10,7 +10,7 @@ import { Loading } from '@/components/Loading';
 import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { Paged } from '@/components/Paged';
 import { useCompactTable } from '@/components/useCompactTable';
-import { errorSummary } from '@/features/chat/errorSummary';
+import { diagnosticTooltip } from '@/features/chat/errorSummary';
 import { api } from '@/lib/api';
 import { PAGE_SIZE, useApi, useCopy, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
@@ -60,9 +60,9 @@ function RunStatus({ row }: { row: RunRow }) {
   const title = row.error ? 'Error details' : 'Current step';
   return (
     <AnchoredOverlay open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}
-      width="medium" overlayProps={{ role: 'dialog', 'aria-label': title }}
+      width="medium" overlayProps={{ className: 'hub-run-overlay', role: 'dialog', 'aria-label': title }}
       renderAnchor={props => (
-        <Tooltip text={open ? '' : errorSummary(message)} type="description" direction="n">
+        <Tooltip {...diagnosticTooltip(open ? undefined : message)}>
           <button {...props} type="button" className="hub-run-badge" aria-haspopup="dialog"
             aria-label={row.error ? 'Failed, view error details' : undefined}>
             {badge}
@@ -70,10 +70,11 @@ function RunStatus({ row }: { row: RunRow }) {
           </button>
         </Tooltip>
       )}>
-      <div className="hub-run-details">
+      <div className="hub-run-details mobile-actions">
         <div>
           <strong>{title}</strong>
           <Button size="small" onClick={() => void copy(message)}>{copied ? 'Copied' : 'Copy'}</Button>
+          <IconButton icon={XIcon} size="small" variant="invisible" aria-label="Close details" onClick={() => setOpen(false)} />
         </div>
         <p tabIndex={0}>{message}</p>
       </div>

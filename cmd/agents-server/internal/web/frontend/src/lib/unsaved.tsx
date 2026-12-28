@@ -15,7 +15,10 @@ export const FormDirtyContext = createContext(false);
 
 export const DISCARD_PROMPT = {
   title: 'Discard unsaved changes?',
-  content: 'The form has edits that were not saved.',
-  confirmButtonContent: 'Discard',
+  className: 'mobile-actions',
+  width: 'large' as const,
+  content: 'If you leave now, your changes will be lost.',
+  cancelButtonContent: 'Keep editing',
+  confirmButtonContent: 'Discard changes',
   confirmButtonType: 'danger' as const,
 };

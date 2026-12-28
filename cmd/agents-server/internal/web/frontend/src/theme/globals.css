@@ -687,7 +687,9 @@ a:hover {
         border-right: 1px solid var(--borderColor-muted);
         z-index: var(--zIndex-drawer);
         transform: translateX(-100%);
-        transition: transform var(--base-duration-200) var(--base-easing-ease);
+        @media (prefers-reduced-motion: no-preference) {
+            transition: transform var(--base-duration-200) var(--base-easing-ease);
+        }
         display: flex;
         overflow: hidden;
     }
@@ -1166,7 +1168,32 @@ a:hover {
     overflow-wrap: anywhere;
 }
 
+.dialog-target {
+    display: flex;
+    align-items: center;
+    gap: var(--base-size-8);
+    padding: var(--base-size-12);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium);
+    background: var(--bgColor-muted);
+    color: var(--fgColor-default);
+    overflow-wrap: anywhere;
+}
+.dialog-target svg { flex: none; color: var(--fgColor-muted); }
+.dialog-target[data-action="delete"] svg { color: var(--fgColor-danger); }
+.dialog-target + p { margin: var(--base-size-12) 0 0; }
+
+.diagnostic-tooltip[popover] {
+    max-width: min(36ch, calc(100vw - 32px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
 .form-review {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--base-size-4);
     background: none;
     border: none;
     padding: 0;

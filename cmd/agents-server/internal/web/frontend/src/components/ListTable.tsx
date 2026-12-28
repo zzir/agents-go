@@ -174,7 +174,7 @@ export function RowMenu({ label, anchorRef, children }: { label: string; anchorR
         <IconButton icon={KebabHorizontalIcon} variant="invisible" size="small" aria-label={label} />
       </ActionMenu.Anchor>
       <ActionMenu.Overlay width="small" align="end">
-        <ActionList>{children}</ActionList>
+        <ActionList className="row-actions-menu">{children}</ActionList>
       </ActionMenu.Overlay>
     </ActionMenu>
   );

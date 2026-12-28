@@ -10,13 +10,13 @@ import type { IMSessionSource } from '@/lib/im';
 vi.mock('@primer/react/experimental', () => ({ SkeletonText: () => null }));
 vi.mock('@primer/react', () => {
   const Item = ({ children, className, selected, onSelect }: { children?: ReactNode; className?: string; selected?: boolean; onSelect?: () => void }) =>
-    selected === undefined ? <li className={className}>{children}</li> : <button aria-pressed={selected} onClick={onSelect}>{children}</button>;
+    selected === undefined ? <li className={className} onClick={onSelect}>{children}</li> : <button aria-pressed={selected} onClick={onSelect}>{children}</button>;
   const ActionList = ({ children }: { children?: ReactNode }) => <ul>{children}</ul>;
   ActionList.Item = Item;
   ActionList.Group = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   ActionList.GroupHeading = ({ children }: { children?: ReactNode }) => <h3>{children}</h3>;
-  ActionList.TrailingAction = ({ label, onClick }: { label?: string; onClick?: () => void }) =>
-    <button type="button" aria-label={label} onClick={onClick} />;
+  ActionList.TrailingAction = ({ label, onClick, ref }: ComponentProps<'button'> & { label?: string }) =>
+    <button type="button" ref={ref} aria-label={label} onClick={onClick} />;
   ActionList.LinkItem = ({ as: Trigger, className, children, active, ...props }: {
     as: ElementType; className: string; children: ReactNode; active: boolean;
   }) => {
@@ -264,6 +264,19 @@ describe('SessionList', () => {
     await render({ statuses: { a: 'running' } });
     expect(host.querySelector('.session-running')).not.toBeNull();
     expect(document.activeElement).toBe(rename);
+    unmount();
+  });
+
+  it('returns to the actions button after cancelling deletion from the menu', async () => {
+    rows.value = [{ id: 'a', name: 'Review', pinned: false }];
+    const { host, unmount } = await mount({});
+    const anchor = host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review"]')!;
+    act(() => anchor.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menu"] li')].find(li => li.textContent === 'Delete')!;
+    item.tabIndex = -1;
+    item.focus();
+    await act(async () => item.click());
+    expect(document.activeElement).toBe(anchor);
     unmount();
   });
 

@@ -284,7 +284,7 @@ export function WorkflowForm({ editing = false, initial, onSave, onCancel, onDel
   return (
     <HubEditor parent="Workflow" title={editing ? 'Edit workflow' : 'New workflow'}
       dirty={dirty} onSave={save} onCancel={onCancel} onDelete={onDelete} saving={saving}
-      saveLabel={editing ? 'Save changes' : 'Create workflow'} saveIssue={saveIssue} saveDisabled={!!saveIssue || !form.steps.length || (editing && !dirty)}>
+      saveLabel={editing ? 'Save changes' : 'Create workflow'} saveIssue={saveIssue} saveDisabled={!form.steps.length || (editing && !dirty)}>
       <Stack as="section" className="hub-editor-section" gap="normal">
         <Heading as="h3" variant="small">General</Heading>
         {fc('Name', <TextInput block value={form.name} placeholder="e.g. codegen"

@@ -28,6 +28,7 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
   const [busy, setBusy] = useState(false);
 
   const run = useCallback(async () => {
+    if (busy || !userId) return;
     setBusy(true);
     try {
       await move(userId);
@@ -36,15 +37,16 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
       toast.error(e instanceof Error ? e.message : failure);
       setBusy(false);
     }
-  }, [move, userId, onDone, failure]);
+  }, [busy, move, userId, onDone, failure]);
 
   return (
     <Dialog
       title={title}
-      onClose={onClose}
-      width="medium"
+      className="mobile-actions"
+      onClose={() => { if (!busy) onClose(); }}
+      width="large"
       footerButtons={[
-        { buttonType: 'default', content: 'Cancel', onClick: onClose },
+        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: onClose },
         { buttonType: 'primary', content: action, disabled: busy || !userId, onClick: () => { void run(); } },
       ]}
     >
@@ -52,7 +54,7 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
         <FormControl required>
           <FormControl.Label>New owner</FormControl.Label>
           <FormControl.Caption>{caption}</FormControl.Caption>
-          <Select block value={userId} onChange={e => setUserId(e.target.value)}>
+          <Select block disabled={busy} value={userId} onChange={e => setUserId(e.target.value)}>
             {users.length === 0 ? <Select.Option value="">No other account</Select.Option> : null}
             {users.map(u => <Select.Option key={u.id} value={u.id}>{u.name ? `${u.name} (${u.email})` : u.email}</Select.Option>)}
           </Select>

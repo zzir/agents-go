@@ -200,6 +200,8 @@ describe('Workflow runs', () => {
     expect(host.querySelector('[role="dialog"] p')!.textContent).toBe(message);
     await act(async () => host.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click());
     expect(writeText).toHaveBeenCalledWith(message);
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Close details"]')!.click());
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('retries a failed request and ticks live work only while active', async () => {

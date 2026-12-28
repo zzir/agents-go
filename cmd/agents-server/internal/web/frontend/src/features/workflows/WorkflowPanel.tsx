@@ -1,6 +1,7 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useEffect, useRef, useState } from 'react';
 import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
+import { DialogTarget } from '@/components/DialogTarget';
 import { HubPages } from '@/components/HubPages';
 import { previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
@@ -37,11 +38,13 @@ import './hub.css';
 // A session with no workspace bound is offered one: without it, no file or command tools.
 function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessionId: string | null; onClose: () => void }) {
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
-  const close = () => void guardedClose(onClose);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const briefRef = useRef<HTMLTextAreaElement>(null);
   const [defaultTarget] = useState(sessionId || '');
   const [target, setTarget] = useState(defaultTarget);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const close = () => { if (!busy) void guardedClose(onClose); };
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
     () => (target && target !== NEW_SESSION ? api.sessions.get(target) as Promise<{ workspace_id?: string }> : Promise.resolve(null)), [target]);
   const { data: sandboxDefs } = useApi<SandboxLite[]>(() => api.sandboxes.list() as Promise<SandboxLite[]>, [], 'sandboxes');
@@ -52,6 +55,7 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
   // "New session" is made here, on Run, default-named (the start names it after
   // the workflow and brief); a refused start takes it back (invariant 69).
   const run = async () => {
+    if (busy || !target) return;
     setBusy(true);
     try {
       await withPickedSession(target, () => api.sessions.create(), sessionId => {
@@ -70,27 +74,26 @@ function RunDialog({ workflow, sessionId, onClose }: { workflow: Workflow; sessi
     }
   };
   return (
-    <Dialog className="mobile-actions" title={`Run "${workflow.name}"`} onClose={close} width="large"
+    <Dialog className="mobile-actions" title="Run workflow" onClose={close} width="large"
+      initialFocusRef={defaultTarget ? briefRef : pickerRef}
       footerButtons={[
-        { buttonType: 'default', content: 'Cancel', onClick: close },
+        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: close },
         { buttonType: 'primary', content: busy ? 'Starting…' : 'Run', onClick: run, disabled: busy || !target },
       ]}>
       <UnsavedContext value={registry}>
         <UnsavedForm dirty={!!input || target !== defaultTarget || !!workspaceId}>
-          <Stack gap="condensed">
-            <div className="wf-run-hint">
-              It runs in a session of its own and cannot see this one: put everything it needs to know in the brief.
-            </div>
-            {fc('Session', <SessionPicker value={target} onChange={setTarget} />, 'Where the result comes back')}
+          <Stack gap="normal">
+            <DialogTarget action="run" name={workflow.name} />
+            {fc('Session', <SessionPicker anchorRef={pickerRef} value={target} onChange={setTarget} />, 'Results are posted to this session.', { required: true })}
             {unbound && (
               fc('Workspace', <Select block value={workspaceId} onChange={e => setWorkspaceId(e.target.value)}>
                 <Select.Option value="">None — no file or command tools</Select.Option>
                 {(workspaces || []).filter(p => (sandboxDefs || []).some(sb => sb.id === p.sandbox_id))
                   .map(p => <Select.Option key={p.id} value={p.id}>{workspaceLabel(p.name, nameOf(sandboxDefs, p.sandbox_id))}</Select.Option>)}
-              </Select>, 'This session has no workspace bound yet; the one picked here becomes its binding, as a first message\'s would')
+              </Select>, 'Choosing a workspace connects it to this session.')
             )}
-            <Textarea block aria-label="Brief" rows={8} value={input} onChange={e => setInput(e.target.value)} autoFocus
-              placeholder="What this run is about — the brief that leads the first step" />
+            {fc('Brief', <Textarea ref={briefRef} block aria-label="Brief" rows={5} value={input} onChange={e => setInput(e.target.value)}
+              placeholder="What should this workflow do?" />, 'This workflow runs in a separate session. Include any context it needs.')}
           </Stack>
         </UnsavedForm>
       </UnsavedContext>

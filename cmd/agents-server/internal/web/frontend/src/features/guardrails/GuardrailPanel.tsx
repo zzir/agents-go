@@ -85,6 +85,12 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
   const [maxLength, setMaxLength] = useState(numberDraft(initial?.config?.max_length));
   const set = (k: keyof GuardrailFormData, v: string | boolean | string[]) => setForm(prev => ({ ...prev, [k]: v }));
   const stages = form.stages || [];
+  const policyTooLong = form.mode === 'model' && new TextEncoder().encode(policy).length > 4096;
+  const saveIssue = !form.name.trim() ? 'Enter a name'
+    : !stages.length ? 'Select a stage'
+    : form.mode === 'regex' && !pattern ? 'Enter a pattern'
+    : form.mode === 'model' && !policy.trim() ? 'Enter a policy'
+    : policyTooLong ? 'Shorten the policy' : undefined;
   const toggleStage = (st: string) => set('stages', stages.includes(st) ? stages.filter(s => s !== st) : [...stages, st]);
 
   const handleSave = () => {
@@ -123,7 +129,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
             </FormControl>
           ))}
         </Stack>,
-        'Where this guardrail runs. One definition can cover several stages — input, tool arguments and final output alike.',
+        'Choose one or more stages to check.', { missing: !stages.length },
       )}
       {fc('Mode',
         <SegmentedControl aria-label="Guardrail mode" size="small">
@@ -141,7 +147,8 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
       {form.mode === 'model' && <ReviewerStatus />}
       {form.mode === 'model' && fc('Policy',
         <Textarea block rows={4} value={policy} onChange={e => setPolicy(e.target.value)} />,
-        'Only an explicit allow decision passes this check.', { required: true },
+        'Only an explicit allow decision passes this check.',
+        { missing: !policy.trim(), error: policyTooLong ? 'Use at most 4,096 UTF-8 bytes.' : undefined },
       )}
       {form.mode === 'model' && stages.includes('input') && fc('Review input',
         <Select value={inputScope} onChange={e => setInputScope(e.target.value)}>
@@ -157,7 +164,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
           placeholder="(?i)\bbadword\b"
           style={{ fontFamily: 'var(--fontStack-monospace)' }}
         />,
-        'Go regexp syntax. Triggers when matched.',
+        'Go regexp syntax. Triggers when matched.', { missing: !pattern },
       )}
       {form.mode === 'max_length' && fc('Max length',
         <TextInput
@@ -176,7 +183,7 @@ function GuardrailForm({ initial, onSave, onCancel, onDelete, saving }: Guardrai
     <SettingsForm draft={{ ...form, stages: [...stages].sort(), pattern, maxLength, policy, inputScope }}>
       {fields}
       <FormActions saveLabel={initial ? 'Save changes' : 'Create guardrail'} saving={saving}
-        saveIssue={!form.name.trim() ? 'Enter a name' : undefined} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
+        saveIssue={saveIssue} onSave={handleSave} onCancel={onCancel} onDelete={onDelete} />
     </SettingsForm>
   );
 }

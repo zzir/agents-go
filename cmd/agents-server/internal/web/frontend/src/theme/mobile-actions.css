@@ -88,3 +88,10 @@
     left: calc(50% + 6px);
   }
 }
+
+/* Menus are portaled outside the dialog or panel that opened them. */
+@media (max-width: 767px), (pointer: coarse) {
+  :is(.session-actions-menu, .row-actions-menu) [role="menuitem"] {
+    min-height: 44px;
+  }
+}

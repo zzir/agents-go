@@ -9,8 +9,8 @@ const primer = vi.hoisted(() => ({ answer: true, confirm: vi.fn(async () => prim
 vi.mock('@primer/react', () => {
   const Box = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Button: ({ children, disabled, onClick }: ComponentProps<'button'>) =>
-      <button type="button" onClick={onClick} disabled={disabled}>{children}</button>,
+    Button: ({ children, disabled, onClick, 'aria-keyshortcuts': shortcuts }: ComponentProps<'button'>) =>
+      <button type="button" aria-keyshortcuts={shortcuts} onClick={onClick} disabled={disabled}>{children}</button>,
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, TrailingVisual: Box }),
     Stack: Box, Label: 'span', Flash: 'div', useConfirm: () => primer.confirm,
   };
@@ -46,6 +46,38 @@ describe('FormActions', () => {
     act(() => root.render(<FormActions onDelete={vi.fn()} onCancel={vi.fn()} onSave={vi.fn()} />));
     expect([...el.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Delete', 'Cancel', 'Save']);
     act(() => root.unmount());
+  });
+
+  it('reviews the first blocking field or saves the current editor from a text field', () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(el);
+    const save = vi.fn();
+    const render = (saveIssue?: string, saving = false) => act(() => root.render(
+      <HubEditor parent="Workflow" title="Create" dirty onSave={save} onCancel={vi.fn()} saveIssue={saveIssue} saving={saving}>
+        <details><div className="form-field-invalid"><input /></div></details>
+        <textarea />
+      </HubEditor>,
+    ));
+    const press = (keys: KeyboardEventInit) => act(() => {
+      el.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...keys }));
+    });
+    render('Enter a name');
+    expect(el.querySelector<HTMLButtonElement>('[aria-keyshortcuts]')!.disabled).toBe(true);
+    press({ ctrlKey: true });
+    expect(el.querySelector('details')!.open).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('input'));
+    render(undefined, true);
+    press({ metaKey: true });
+    render();
+    press({});
+    press({ ctrlKey: true, isComposing: true });
+    press({ metaKey: true, repeat: true });
+    expect(save).not.toHaveBeenCalled();
+    press({ metaKey: true });
+    press({ ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+    el.remove();
   });
 
   it('asks before discarding an edited form, and keeps it on no', async () => {

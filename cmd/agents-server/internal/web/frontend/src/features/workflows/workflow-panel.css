@@ -33,11 +33,6 @@
   }
 }
 
-.wf-run-hint {
-  font-size: var(--base-text-size-xs);
-  color: var(--fgColor-muted);
-}
-
 .wf-templates {
   display: flex;
   flex-wrap: wrap;

@@ -18,10 +18,12 @@ vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'member' } })
 vi.mock('@/lib/hooks', () => ({
   useCrud: () => ({
     items: draft.reviewer ? [{ id: 'reviewer', scope: 'global', behavior: draft.reviewer === 'decision' ? { purpose: 'decision' } : {} }] : [],
-    editing: draft.editing, adding: !draft.editing, save: draft.save, cancel: vi.fn(),
+    editing: draft.editing && { name: 'Researcher', provider_id: 'team', model: 'test-model', ...draft.editing },
+    adding: !draft.editing, save: draft.save, cancel: vi.fn(),
   }),
   useApi: (_fetcher: unknown, _deps: unknown, key?: string) => ({
     data: key === 'settings' && draft.reviewer ? [{ key: 'system_command_review_agent', value: 'reviewer' }]
+      : key === 'providers' ? [{ id: 'team', name: 'Team', type: 'openai', scope: 'global' }]
       : key === 'guardrails' ? [{ name: 'content_filter' }]
       : key === 'skills' ? draft.skills : key === 'mcp-servers' ? draft.servers : [],
   }),
@@ -46,8 +48,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const render = () => act(() => root.render(<AgentConfigPanel />));
-const save = () => act(() => host.querySelector<HTMLButtonElement>('.form-actions > button:last-child')!.click());
+function render(complete = true) {
+  act(() => root.render(<AgentConfigPanel />));
+  if (complete && !draft.editing) {
+    type(host.querySelector<HTMLInputElement>('.form-identity input')!, 'Researcher');
+    select('provider_id', 'team');
+    type(host.querySelector<HTMLInputElement>('[name=model]')!, 'test-model');
+  }
+}
+const submit = () => host.querySelector<HTMLButtonElement>('.form-actions > button:last-child')!;
+const save = () => act(() => submit().click());
 function toggle(label: string) {
   return [...host.querySelectorAll<HTMLInputElement>('.settings-checkbox input[type=checkbox]')]
     .find(input => input.nextElementSibling?.textContent === label)!;
@@ -134,10 +144,17 @@ describe('agent settings groups', () => {
   });
 
   it('starts with a short form and saves the defaults without opening a group', () => {
-    render();
+    render(false);
     const fields = host.querySelector('.settings-editor .settings-form > .settings-editor-fields')!;
     expect(fields.querySelector('.form-actions')).toBeNull();
     expect(host.querySelector('.form-review')?.textContent).toBe('Enter a name');
+    expect(submit().disabled).toBe(true);
+    type(host.querySelector<HTMLInputElement>('.form-identity input')!, 'Researcher');
+    expect(submit().disabled).toBe(true);
+    select('provider_id', 'team');
+    expect(submit().disabled).toBe(true);
+    type(host.querySelector<HTMLInputElement>('[name=model]')!, 'test-model');
+    expect(submit().disabled).toBe(false);
     expect(fields.nextElementSibling?.classList.contains('form-actions')).toBe(true);
     expect(Array.from(fields.nextElementSibling!.querySelectorAll(':scope > button'), b => b.textContent)).toEqual(['Cancel', 'Create agent']);
     expect(host.querySelector('details[open]')).toBeNull();

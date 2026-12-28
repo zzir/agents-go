@@ -1526,3 +1526,9 @@
   margin-bottom: var(--base-size-4);
 }
 .task-view-checklist .markdown-body ul { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-chip, .process-group, .ToolCallCard, .svg-overlay,
+  .thinking-dots span, .task-row-status-working { animation: none; }
+  .process-icon, .chat-toc-bar { transition: none; }
+}
