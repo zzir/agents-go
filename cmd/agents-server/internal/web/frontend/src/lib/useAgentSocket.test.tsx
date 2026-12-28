@@ -366,6 +366,27 @@ describe('Inspector reads', () => {
 });
 
 describe('useAgentSocket session status', () => {
+  it('retires a restored requester card on expiry without a live run subscription', async () => {
+    const t = await mount(() => S1);
+    apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [{
+      tool_call_id: 'post', tool_name: 'schedule_followup', arguments: '{}', approval_id: 'a', requester_confirmation: true,
+    }] }]);
+    await act(async () => { await t.hook().loadSession(S1); });
+    expect(findToolCall(t.store[S1].messages, 'post')).toMatchObject({ needs_approval: true, requester_confirmation: true });
+    await act(async () => { t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'awaiting_requester', pending_count: 1 }); });
+    expect(apiMock.sessions.messages).toHaveBeenCalledTimes(1);
+    apiMock.sessions.messages.mockResolvedValueOnce([
+      { id: '1', run_id: RUN, kind: 'annotation', role: 'assistant', display: { kind: 'tool_call', call_id: 'post', tool_name: 'schedule_followup', extra: { not_run: 'expired' } } },
+      { id: '2', run_id: RUN, kind: 'annotation', role: 'system', display: { kind: 'cancelled' } },
+    ]);
+    const idle = { session_id: S1, status: 'idle', pending_count: 0 };
+    await act(async () => { t.sock().receive(EV.sessionStatus, idle); });
+    expect(findToolCall(t.store[S1].messages, 'post')).toMatchObject({ status: 'not_run', not_run: 'expired' });
+    await act(async () => { t.sock().receive(EV.sessionStatus, idle); });
+    expect(apiMock.sessions.messages).toHaveBeenCalledTimes(2);
+    await t.unmount();
+  });
+
   // The sidebar's markers are the server's word (invariant 3): the event is
   // handed on as it came, for a conversation this tab never opened too.
   it('hands the server\'s status on, and drops what it heard once an outage may have missed some', async () => {

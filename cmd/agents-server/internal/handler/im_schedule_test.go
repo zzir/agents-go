@@ -291,7 +291,7 @@ func TestIMFollowupRoutes(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	at := time.Now().UTC().Add(time.Hour).Truncate(time.Minute)
+	at := time.Now().UTC().Add(time.Hour).Truncate(time.Minute).Add(27 * time.Second)
 	req := store.IMSchedule{AccountID: a.ID, Name: "CI", Brief: "check status", RunAt: &at, TimeZone: "Asia/Shanghai",
 		SessionID: conv.SessionID, SessionGen: conv.SessionGen, Enabled: true, Silent: true, RequestID: store.NewID()}
 	user.ID = adminUser.ID
@@ -299,6 +299,8 @@ func TestIMFollowupRoutes(t *testing.T) {
 	user.ID = local.ID
 	for _, change := range []func(*store.IMSchedule){
 		func(r *store.IMSchedule) { r.Schedule = "@hourly" },
+		func(r *store.IMSchedule) { r.PostToChannel = true },
+		func(r *store.IMSchedule) { r.FixedMessage = true },
 		func(r *store.IMSchedule) { r.Deadline = &at },
 		func(r *store.IMSchedule) { r.ThreadTS = in.ThreadTS },
 		func(r *store.IMSchedule) { r.ChannelID = in.ChannelID },
@@ -329,6 +331,20 @@ func TestIMFollowupRoutes(t *testing.T) {
 	if replay := call("POST", "", req, 201); replay != first || d.checks != 1 {
 		t.Fatal("duplicate create was not idempotent", replay)
 	}
+	for _, change := range []func(*store.IMSchedule){
+		func(t *store.IMSchedule) { t.Name = "Changed" },
+		func(t *store.IMSchedule) { t.Brief = "Different instructions" },
+		func(t *store.IMSchedule) { t.Silent = !t.Silent },
+		func(t *store.IMSchedule) { t.TimeZone = "Europe/Paris" },
+		func(t *store.IMSchedule) { later := at.Add(time.Second); t.RunAt = &later },
+	} {
+		changed := req
+		change(&changed)
+		call("POST", "", changed, 409)
+	}
+	if d.checks != 1 {
+		t.Fatal("changed request key reuse reached Slack")
+	}
 	d.err = nil
 	path := "/" + saved.ID
 	call("POST", path+"/fire", req, 409)
@@ -348,6 +364,19 @@ func TestIMFollowupRoutes(t *testing.T) {
 	if history := call("GET", path+"/runs", req, 200); !strings.Contains(history, `"status":"cancelled"`) {
 		t.Fatal("missing cancellation", history)
 	}
+
+	fixed := req
+	fixed.RequestID, fixed.Version, fixed.Silent, fixed.FixedMessage = store.NewID(), 0, false, true
+	var reminder IMScheduleView
+	body := call("POST", "", fixed, 201)
+	if err := json.Unmarshal([]byte(body), &reminder); err != nil || reminder.IMSchedule == nil || !reminder.FixedMessage || !reminder.RunAt.Equal(later) {
+		t.Fatal("fixed mode or seconds lost", body, err)
+	}
+	fixed.FixedMessage = false
+	call("POST", "", fixed, 409)
+	fixed.Version = reminder.Version
+	call("PUT", "/"+reminder.ID, fixed, 400)
+	call("DELETE", "/"+reminder.ID+"?version=1", fixed, 204)
 
 	// Only the same unclaimed follow-up can be moved during an outage.
 	queued := *saved.IMSchedule
@@ -391,7 +420,8 @@ func TestIMFollowupTime(t *testing.T) {
 		{"2026-03-08T07:30:00Z", true},
 		{"2026-11-01T01:30:00-04:00", true}, // both occurrences are valid
 		{"2026-11-01T01:30:00-05:00", true},
-		{"2026-11-01T01:30:01-05:00", false},
+		{"2026-11-01T01:30:01-05:00", true},
+		{"2026-11-01T01:30:01.2-05:00", false},
 	} {
 		at, err := time.Parse(time.RFC3339, tc.when)
 		if err != nil {

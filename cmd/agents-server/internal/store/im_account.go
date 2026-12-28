@@ -21,11 +21,33 @@ var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
 // ErrIMAccess is a missing or revoked installation grant.
 var ErrIMAccess = errors.New("IM access unavailable")
 
+// Tool availability and approval policy are independent connection settings.
+type imRequestOptions struct {
+	FollowupTools   bool
+	TieredApprovals bool
+	bun.BaseModel   `bun:"table:im_request_options"`
+	AccountID       string `bun:"account_id,pk,type:uuid"`
+}
+
+func tieredApprovals(ctx context.Context, db bun.IDB, id string) (bool, error) {
+	return db.NewSelect().Model((*imRequestOptions)(nil)).Where("account_id=? AND tiered_approvals", id).Exists(ctx)
+}
+
+// A contact is a display-only referral. It confers no review permissions.
+type imGuardrailContact struct {
+	bun.BaseModel `bun:"table:im_guardrail_contacts"`
+	AccountID     string `bun:"account_id,pk,type:uuid"`
+	UserID        string
+}
+
 func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
 	return db.NewSelect().Model(rows).ColumnExpr("im_accounts.*").
 		ColumnExpr("snap.definition_id, snap.definition_name, snap.definition_version, snap.response_mode").
 		Join("JOIN im_connection_snapshots AS snap ON snap.account_id=im_accounts.id").
 		ColumnExpr("(SELECT d.user_id FROM im_dm_approvers d WHERE d.account_id=im_accounts.id) AS dm_approver").
+		ColumnExpr("(SELECT g.user_id FROM im_guardrail_contacts g WHERE g.account_id=im_accounts.id) AS guardrail_contact").
+		Join("LEFT JOIN im_request_options opt ON opt.account_id=im_accounts.id").
+		ColumnExpr("COALESCE(opt.tiered_approvals, FALSE) AS tiered_approvals, COALESCE(opt.followup_tools, FALSE) AS followup_tools").
 		ColumnExpr("EXISTS (SELECT 1 FROM im_unified_reviewers u JOIN im_dm_approvers d ON d.account_id=u.account_id AND d.user_id=u.user_id WHERE u.account_id=im_accounts.id) AS unified_approvals").
 		ColumnExpr("ib.account_id IS NOT NULL AS image_reading, ib.model AS image_model, ib.provider_id AS image_provider_id, ib.provider_updated_at AS image_provider_updated_at").
 		Join("LEFT JOIN im_image_bindings AS ib ON ib.account_id=im_accounts.id AND ib.agent_config_id=im_accounts.agent_config_id").
@@ -33,6 +55,24 @@ func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
 }
 
 func saveAccountOptions(ctx context.Context, tx bun.Tx, a *IMAccount) error {
+	options := &imRequestOptions{AccountID: a.ID, FollowupTools: a.FollowupTools, TieredApprovals: a.TieredApprovals}
+	if _, err := tx.NewDelete().Model(options).WherePK().Exec(ctx); err != nil {
+		return err
+	}
+	if options.FollowupTools || options.TieredApprovals {
+		if _, err := tx.NewInsert().Model(options).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	contact := &imGuardrailContact{AccountID: a.ID, UserID: a.GuardrailContact}
+	if _, err := tx.NewDelete().Model(contact).WherePK().Exec(ctx); err != nil {
+		return err
+	}
+	if contact.UserID != "" {
+		if _, err := tx.NewInsert().Model(contact).Exec(ctx); err != nil {
+			return err
+		}
+	}
 	if err := saveDMApprover(ctx, tx, a); err != nil {
 		return err
 	}
@@ -220,7 +260,11 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		return err
 	}
 	a.DMApprover = strings.TrimSpace(a.DMApprover)
-	if (a.DMApprover != "" || a.UnifiedApprovals) && !dmApproverID.MatchString(a.DMApprover) {
+	a.GuardrailContact = strings.TrimSpace(a.GuardrailContact)
+	if a.GuardrailContact != "" && !imMemberID.MatchString(a.GuardrailContact) {
+		return fmt.Errorf("%w: enter one Slack member ID for the guardrail contact", ErrIMAccess)
+	}
+	if (a.DMApprover != "" || a.UnifiedApprovals) && !imMemberID.MatchString(a.DMApprover) {
 		return fmt.Errorf("%w: enter one Slack member ID for DM approvals", ErrIMAccess)
 	}
 	if a.Access == "" {

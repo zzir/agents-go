@@ -30,7 +30,7 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	const root = "100.001"
-	long := strings.Repeat("report ", 8000) + "end"
+	long := strings.Repeat("report ", 12000) + "end"
 	full := imageNotice("unsupported") + "\n\n" + long
 	wantPosts := append([]string{"first answer"}, slack.Split(full)...)
 	var models, lookups, downloads, uploads, completions, posts atomic.Int32
@@ -70,12 +70,12 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 				if !strings.Contains(body, "Unread attachment · allowed.png") || strings.Count(body, "data:image/jpeg;base64,") != 1 {
 					t.Error("expected a history placeholder and one current JPEG")
 				}
-				fakeResponse(w, "first answer")
+				fakeReply(w, "first answer")
 			case 2:
 				if strings.Contains(body, "data:image") || !strings.Contains(body, "separate question") {
 					t.Error("second turn must be text only and retain its question")
 				}
-				fakeResponse(w, long)
+				fakeReply(w, long)
 			default:
 				t.Error("unexpected model call")
 			}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
@@ -48,7 +49,10 @@ func (s *Service) automaticReply(ctx context.Context, r *store.IMRun) bool {
 const interruptedReply = "I was interrupted. Check what changed before trying again."
 
 func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.RunOutcome) settlement {
-	status, kind, text := "completed", "reply", out.FinalText
+	status, kind, text := "completed", "reply", out.ChatReply
+	if r.Destination == "local" {
+		text = out.FinalText
+	}
 	switch {
 	case out.Interrupted:
 		status, kind, text = "paused", "approval", "Waiting for approval."
@@ -60,6 +64,8 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 		if s.ctx != nil && s.ctx.Err() != nil {
 			status, kind, text = "interrupted", "error", interruptedReply
 		}
+	case r.DirectRequest() && out.ErrCode == string(agents.CodeGuardrailTripwire):
+		status, kind, text = "failed", "guardrail", guardrailNotice(out.GuardrailStage)
 	case out.ErrCode == bridge.CodeIMImage:
 		status, kind, text = "failed", "error", imageNotice(r.ImageStatus)
 		if r.ImageStatus == "pending" {
@@ -70,8 +76,11 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 		}
 	case out.ErrCode != "" || out.ErrMessage != "":
 		status, kind, text = "failed", "error", "I couldn’t finish. Check what changed before trying again."
-	case strings.TrimSpace(text) == "":
-		text = "I finished without a text reply."
+	case r.Destination != "local" && strings.TrimSpace(text) == "":
+		if r.DirectRequest() && out.MemoryReview {
+			return settlement{run: r, status: "completed"}
+		}
+		status, kind, text = "failed", "error", "I couldn’t prepare a reply. Please try again."
 	}
 	if status == "completed" && r.ImageStatus != "" && r.ImageStatus != "sent" {
 		text = imageNotice(r.ImageStatus) + "\n\n" + text
@@ -84,10 +93,20 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 		if err != nil {
 			logging.Ctx(ctx).Warn("IM approval notice unavailable", "run_id", r.ID)
 		}
-	case (status != "completed" || strings.TrimSpace(out.FinalText) == "") && s.automaticReply(ctx, r):
+		if r.DirectRequest() && (len(posts) == 0 || posts[0].Kind == "approval_dm") {
+			state := store.RequestWorkbench
+			if len(posts) > 0 {
+				state = store.RequestWaiting
+			}
+			posts = append(posts, store.IMOutbound{Kind: "approval_status", Text: state})
+		}
+	case r.DirectRequest() && r.Status == "paused" && (status == "expired" || status == "cancelled"):
+		// The original card or status message is updated when the pause closes.
+		posts = nil
+	case status != "completed" && s.automaticReply(ctx, r):
 		// Never interrupt a discussion with diagnostics for an unsolicited answer.
 		posts = nil
-	case out.OmitChannelReply && !strings.HasPrefix(r.ChannelID, "D"):
+	case out.Cancelled && out.MemoryReview && !strings.HasPrefix(r.ChannelID, "D"):
 		posts = nil
 	case r.Source == "followup" && status != "completed":
 		// Scheduled checks, including their approvals, stay private until a result is ready.
@@ -114,13 +133,17 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			p.SessionID != r.SessionID || p.ScheduleRunID != r.ScheduleRunID || p.UserID != r.Initiator) {
 			return s.db.Receipt(ctx, p, "cancelled", "", "original thread changed", 0)
 		}
-		if r.Source == "wake" || r.Source == "peer" || r.Source == "followup" {
-			if err := s.checkAccess(ctx, r, p); err != nil {
-				if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
-					return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
-				}
-				return err
-			}
+		switch r.Source {
+		case "wake", "peer", "followup":
+			err = s.checkAccess(ctx, r, p)
+		case "schedule":
+			err = s.checkChannelOrigin(ctx, c.client, a, r)
+		}
+		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
+			return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
+		}
+		if err != nil {
+			return err
 		}
 		if r.Withheld {
 			return s.db.Receipt(ctx, p, "cancelled", "", "withheld", 0)
@@ -151,7 +174,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		if !ch.DM && p.File == nil {
 			mentions = s.postMentions(ctx, a, r, p)
 		}
-		if r.Version != a.Version && p.Error != "manual" {
+		if r.Version != a.Version && (p.Error != "manual" || p.Kind == "approval_status") {
 			return s.db.Receipt(ctx, p, "failed", "", "configuration changed", 0)
 		}
 		if (p.Kind == "stop" && r.Status != "running") || (p.Kind == "approval" && (r.Status != "paused" || p.Pause != r.Pause)) {
@@ -163,7 +186,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	}
 	var button string
 	if p.Kind == "approval" {
-		button, err = s.db.ApprovalToken(ctx, p)
+		button, err = s.db.ThreadApprovalToken(ctx, p)
 		if err != nil {
 			return err
 		}
@@ -176,6 +199,17 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
 		}
 		p.Text = dmImageNotice
+	}
+	text := p.Text
+	switch p.Kind {
+	case "guardrail":
+		contact := "an administrator"
+		if r != nil && a.Version == r.Version {
+			contact = memberLabel(ctx, c.client, a, a.GuardrailContact, contact)
+		}
+		text += " For help, contact " + contact + "."
+	case "approval_status":
+		text = requestNotice(ctx, c.client, a, p.Text)
 	}
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		if errors.Is(err, store.ErrIMImageNoticeObsolete) {
@@ -197,7 +231,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			ts = "ephemeral"
 		}
 	default:
-		ts, err = c.client.Post(ctx, slack.Post{ApprovalToken: button, Mentions: mentions, ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: p.Text, Ref: p.ID, StopToken: p.StopToken})
+		ts, err = c.client.Post(ctx, slack.Post{ApprovalToken: button, ConfirmPost: a.TieredApprovals && button != "", FollowupID: p.FollowupID, Mentions: mentions, ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: text, Ref: p.ID, StopToken: p.StopToken})
 	}
 	status, code, delay := deliveryResult(err, p.Attempts)
 	if status == "posted" && ts == "" {

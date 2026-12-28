@@ -54,11 +54,12 @@ func (c PendingToolCall) MemoryTool() bool {
 // IMDecision binds the exact proposal shown to the decision maker. Click
 // is absent for an authenticated workbench owner.
 type IMDecision struct {
-	Pending   *PendingApproval
-	Call      PendingToolCall
-	Approve   bool
-	Click     *IMInbound
-	ExpiresAt time.Time
+	Pending     *PendingApproval
+	Call        PendingToolCall
+	Approve     bool
+	MemoryScope string
+	Click       *IMInbound
+	ExpiresAt   time.Time
 }
 
 func insertApproval(ctx context.Context, tx bun.Tx, r *IMRun, p *IMOutbound) error {
@@ -85,10 +86,10 @@ func insertApproval(ctx context.Context, tx bun.Tx, r *IMRun, p *IMOutbound) err
 	return insertApprovalDM(ctx, tx, r, p)
 }
 
-// ApprovalToken returns a one-time button value only for a live, public proposal.
-func (s *IMStore) ApprovalToken(ctx context.Context, p *IMOutbound) (string, error) {
-	if p.Kind == "approval_dm" {
-		return s.dmApprovalToken(ctx, p)
+// ThreadApprovalToken returns the button value only for a live original-thread card.
+func (s *IMStore) ThreadApprovalToken(ctx context.Context, p *IMOutbound) (string, error) {
+	if p.Kind != "approval" {
+		return "", nil
 	}
 	var card IMApproval
 	err := s.db.NewSelect().Model(&card).Where("outbound_id=? AND account_id=? AND run_id=? AND pause=? AND status='pending'", p.ID, p.AccountID, p.RunID, p.Pause).Scan(ctx)
@@ -97,6 +98,9 @@ func (s *IMStore) ApprovalToken(ctx context.Context, p *IMOutbound) (string, err
 	}
 	return card.Token, err
 }
+
+// ErrIMRequesterOnly identifies a real confirmation clicked by another member.
+var ErrIMRequesterOnly = errors.New("only the requester may confirm the channel post")
 
 // ApprovalForClick checks the exact posted message, including its audience.
 // A click can arrive before the sender has recorded Slack's acknowledgement.
@@ -111,7 +115,7 @@ func approvalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInbou
 	if isDMApproval(in) {
 		return dmApprovalForClick(ctx, db, a, in)
 	}
-	if !slices.Contains(a.Approvers, in.UserID) {
+	if !a.TieredApprovals && !slices.Contains(a.Approvers, in.UserID) {
 		return nil, ErrIMAccess
 	}
 	var card IMApproval
@@ -140,6 +144,14 @@ func approvalForClick(ctx context.Context, db bun.IDB, a *IMAccount, in *IMInbou
 	if post.Status != "posted" || post.PostedTS != in.MessageTS {
 		return nil, ErrIMAccess
 	}
+	if a.TieredApprovals {
+		if post.UserID != in.UserID {
+			return nil, ErrIMRequesterOnly
+		}
+		if !a.AllowsMember(in.UserID) || !a.AllowsChannel(in.ChannelID) || strings.HasPrefix(in.ChannelID, "D") {
+			return nil, ErrIMAccess
+		}
+	}
 	return &card, nil
 }
 
@@ -155,23 +167,59 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 	if err := lockRow(ctx, tx, &pending, "run_id=?", r.ID); err != nil {
 		return err
 	}
-	if !pending.CreatedAt.Equal(d.Pending.CreatedAt) || pending.SessionID != d.Pending.SessionID ||
-		!bytes.Equal(pending.ToolCalls, d.Pending.ToolCalls) || pending.State != d.Pending.State ||
-		!slices.ContainsFunc(pending.ParsedToolCalls(), func(c PendingToolCall) bool {
-			return c.ApprovalID == d.Call.ApprovalID && c.ToolCallID == d.Call.ToolCallID
-		}) {
+	_, call, err := matchCall([]PendingApproval{pending}, d.Call.ToolCallID)
+	if err != nil || call.ApprovalID != d.Call.ApprovalID ||
+		!pending.CreatedAt.Equal(d.Pending.CreatedAt) || pending.SessionID != d.Pending.SessionID ||
+		!bytes.Equal(pending.ToolCalls, d.Pending.ToolCalls) || pending.State != d.Pending.State {
 		return ErrNotFound
+	}
+	if d.Approve && call.MemoryPreview != nil {
+		if !call.MemoryTool() || !call.MemoryPreview.AllowsTarget(d.MemoryScope) {
+			return ErrIMAccess
+		}
+	} else if d.MemoryScope != "" {
+		return ErrIMAccess
+	}
+	if d.Approve && call.ToolName == "cancel_followup" && r.DirectRequest() {
+		available, err := cancellationAvailable(ctx, tx, r, *call)
+		if err != nil {
+			return err
+		}
+		if !available {
+			return ErrNotFound
+		}
+	}
+	if call.RequesterConfirmation {
+		if !r.DirectRequest() || call.ToolName != "schedule_followup" || call.FollowupAt == nil ||
+			(d.Approve && d.Click == nil) {
+			return ErrIMAccess
+		}
 	}
 	actor := a.OwnerID
 	if in := d.Click; in != nil {
+		a.TieredApprovals, err = tieredApprovals(ctx, tx, a.ID)
+		if err != nil {
+			return err
+		}
+		if call.RequesterConfirmation {
+			if !a.TieredApprovals || isDMApproval(in) || in.UserID != r.Initiator || !a.AllowsMember(r.Initiator) {
+				return ErrIMAccess
+			}
+		} else if a.TieredApprovals && (!isDMApproval(in) || d.MemoryScope == MemoryScopeAgent) {
+			return ErrIMAccess
+		}
+		if d.MemoryScope != in.MemoryTarget() {
+			return ErrIMAccess
+		}
 		card, err := approvalForClick(ctx, tx, a, in)
 		if err != nil {
 			return err
 		}
 		validAudience := r.ChannelID == in.ChannelID && r.ThreadTS == in.ThreadTS
 		if isDMApproval(in) {
-			validAudience = validReviewAudience(r, in.UserID, in.ChannelID)
-		} else if r.Destination != "thread" || r.Source == "followup" || (d.Call.MemoryTool() && !strings.HasPrefix(r.ChannelID, "D")) {
+			_, _, allowed := r.reviewCall(a, in.UserID, *call)
+			validAudience = allowed && validReviewAudience(r, in.UserID, in.ChannelID)
+		} else if r.Destination != "thread" || r.Source == "followup" || (call.MemoryTool() && !strings.HasPrefix(r.ChannelID, "D")) {
 			return ErrIMAccess
 		}
 		if card.MemoryReview() || !validAudience ||
@@ -185,6 +233,11 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 		}
 	}
 	now := time.Now().UTC()
+	for _, other := range pending.ParsedToolCalls() {
+		if other.ToolName == "schedule_followup" && other.FollowupAt != nil && !now.Before(*other.FollowupAt) {
+			return ErrNotFound
+		}
+	}
 	if !d.ExpiresAt.IsZero() && !now.Before(d.ExpiresAt) {
 		return ErrNotFound
 	}
@@ -194,6 +247,15 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 	status := "rejected"
 	if d.Approve {
 		status = "approved"
+		if call.MemoryPreview != nil && r.DirectRequest() && strings.HasPrefix(r.ChannelID, "D") && !r.PrivateReview(a) {
+			status = "saving"
+		}
+	}
+	if call.RequesterConfirmation {
+		status = "declined"
+		if d.Approve {
+			status = "confirmed"
+		}
 	}
 	res, err := tx.NewUpdate().Model((*IMApproval)(nil)).Set("status=?", status).Set("decided_at=?", now).Set("decided_by=?", actor).
 		Where("run_id=? AND pause=? AND call_id=? AND approval_id=? AND status='pending'", r.ID, r.Pause, d.Call.ToolCallID, d.Call.ApprovalID).Exec(ctx)
@@ -206,10 +268,27 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 	return nil
 }
 
+// MemoryTarget is present only on a scope-specific reviewer button.
+func (in *IMInbound) MemoryTarget() string {
+	switch in.ActionID {
+	case "approve_agent":
+		return MemoryScopeAgent
+	case "approve_chat":
+		return MemoryScopeChat
+	}
+	return ""
+}
+
 func consumeClick(ctx context.Context, tx bun.Tx, in *IMInbound, sessionID, runID string, approve bool) error {
 	action := "reject"
 	if approve {
 		action = "approve"
+		if target := in.MemoryTarget(); target != "" {
+			if !isDMApproval(in) {
+				return ErrIMAccess
+			}
+			action += "_" + target
+		}
 	}
 	res, err := tx.NewUpdate().Model((*IMInbound)(nil)).
 		Set("status='completed'").Set("updated_at=?", time.Now().UTC()).Set("action_value=''").

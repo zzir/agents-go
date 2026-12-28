@@ -8,11 +8,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/uptrace/bun"
 )
 
-// IMSchedule is an owner's cron rule or one-time check of an existing thread.
+// MaxReminderChars keeps the full text visible in the Slack approval card.
+const MaxReminderChars = 1800
+
+// ValidReminder accepts only fixed bodies that can be reviewed in full.
+func ValidReminder(text string, silent bool) bool {
+	return !silent && strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= MaxReminderChars
+}
+
+// IMSchedule is an owner's cron rule or a one-time request from an existing thread.
 // LastTickAt advances only on automatic ticks, independently of delivery.
 type IMSchedule struct {
 	bun.BaseModel `bun:"table:im_schedules,alias:im_schedules"`
@@ -36,13 +45,17 @@ type IMSchedule struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastTickAt time.Time  `bun:"last_tick_at,nullzero" json:"last_tick_at"`
 
-	// Only follow-ups have an absolute time and an existing thread.
-	RunAt      *time.Time `bun:"run_at,scanonly" json:"run_at,omitempty"`
-	TimeZone   string     `bun:"time_zone,scanonly" json:"time_zone,omitempty"`
-	SessionID  string     `bun:"session_id,scanonly" json:"session_id,omitempty"`
-	SessionGen string     `bun:"session_gen,scanonly" json:"session_gen,omitempty"`
-	ThreadTS   string     `bun:"thread_ts,scanonly" json:"thread_ts,omitempty"`
-	RequestID  string     `bun:"request_id,scanonly" json:"request_id,omitempty"`
+	// Only follow-ups have an absolute time and an originating thread.
+	// PostToChannel marks a one-time post that starts a new thread in the same channel.
+	PostToChannel bool `bun:"post_to_channel,scanonly" json:"post_to_channel,omitempty"`
+	// FixedMessage sends the brief as a fixed reminder instead of an agent task. One-time only.
+	FixedMessage bool       `bun:"fixed_message,scanonly" json:"fixed_message,omitempty"`
+	RunAt        *time.Time `bun:"run_at,scanonly" json:"run_at,omitempty"`
+	TimeZone     string     `bun:"time_zone,scanonly" json:"time_zone,omitempty"`
+	SessionID    string     `bun:"session_id,scanonly" json:"session_id,omitempty"`
+	SessionGen   string     `bun:"session_gen,scanonly" json:"session_gen,omitempty"`
+	ThreadTS     string     `bun:"thread_ts,scanonly" json:"thread_ts,omitempty"`
+	RequestID    string     `bun:"request_id,scanonly" json:"request_id,omitempty"`
 
 	// Latest execution in history, including manual runs. List only.
 	LastRunStatus string     `bun:"last_run_status,scanonly" json:"last_run_status,omitempty"`
@@ -55,6 +68,8 @@ type IMSchedule struct {
 type IMScheduleRun struct {
 	bun.BaseModel `bun:"table:im_schedule_runs,alias:im_schedule_runs"`
 
+	PostToChannel   bool       `bun:"post_to_channel,scanonly" json:"-"`
+	FixedMessage    bool       `bun:"fixed_message,scanonly" json:"-"`
 	ID              string     `bun:"id,pk,type:uuid" json:"id"`
 	OwnerID         string     `bun:"owner_id,type:uuid,nullzero" json:"owner_id"`
 	AccountID       string     `bun:"account_id,type:uuid,nullzero" json:"account_id"`
@@ -120,13 +135,29 @@ func (s *IMStore) GetSchedule(ctx context.Context, id string) (*IMSchedule, erro
 
 // GetScheduleRun loads one execution, including the destination as fired.
 func (s *IMStore) GetScheduleRun(ctx context.Context, id string) (*IMScheduleRun, error) {
-	return getByID[IMScheduleRun](ctx, s.db, "IM schedule run", id)
+	if !IsID(id) {
+		return nil, ErrNotFound
+	}
+	var run IMScheduleRun
+	err := s.selectScheduleRuns(&run).Where("im_schedule_runs.id=?", id).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &run, err
+}
+
+func (s *IMStore) selectScheduleRuns(model any) *bun.SelectQuery {
+	return s.db.NewSelect().Model(model).
+		ColumnExpr("im_schedule_runs.*, cf.schedule_id IS NOT NULL AS post_to_channel, fm.schedule_id IS NOT NULL AS fixed_message").
+		Join("LEFT JOIN im_channel_followups AS cf ON cf.schedule_id=im_schedule_runs.schedule_id").
+		Join("LEFT JOIN im_fixed_reminders AS fm ON fm.schedule_id=im_schedule_runs.schedule_id")
 }
 
 // QueuedSchedules lists the oldest pending starts for one connection.
 func (s *IMStore) QueuedSchedules(ctx context.Context, accountID string) ([]IMScheduleRun, error) {
 	var rows []IMScheduleRun
-	err := s.db.NewSelect().Model(&rows).Where("account_id = ? AND status = 'queued'", accountID).OrderExpr("created_at, id").Limit(50).Scan(ctx)
+	err := s.selectScheduleRuns(&rows).
+		Where("account_id = ? AND status = 'queued'", accountID).OrderExpr("created_at, id").Limit(50).Scan(ctx)
 	return rows, err
 }
 
@@ -185,7 +216,14 @@ func (s *IMStore) ScheduleRuns(ctx context.Context, owner, id, before string, li
 // SaveSchedule pins the account version used to check the destination in
 // Slack. An offline installation never prevents disabling an existing rule.
 func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersion, limit int) error {
-	if (t.RunAt != nil) == (t.Schedule != "") {
+	return s.saveSchedule(ctx, t, accountVersion, limit, nil)
+}
+
+func (s *IMStore) saveSchedule(ctx context.Context, t *IMSchedule, accountVersion, limit int, origin *IMRun) error {
+	if t.FixedMessage && (t.RunAt == nil || !ValidReminder(t.Brief, t.Silent)) {
+		return ErrIMAccess
+	}
+	if (t.RunAt != nil) == (t.Schedule != "") || t.PostToChannel && (t.RunAt == nil || t.DM || t.ID == "" && origin == nil) {
 		return ErrIMAccess
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -202,6 +240,11 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 		if !a.ValidAccess() {
 			return ErrIMAccess
 		}
+		if origin != nil {
+			if err := checkFollowupRequest(ctx, tx, &a, origin, t); err != nil {
+				return err
+			}
+		}
 		var prev IMSchedule
 		creating := t.ID == ""
 		if creating {
@@ -213,13 +256,28 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			if t.RunAt != nil {
 				existing, err := followupByRequest(ctx, tx, t.OwnerID, t.RequestID)
 				if err == nil {
-					if existing.AccountID != t.AccountID || existing.SessionID != t.SessionID || existing.SessionGen != t.SessionGen {
+					if !existing.MatchesFollowupRetry(t) {
 						return ErrIMConflict
+					}
+					if origin != nil {
+						match, err := pendingRequests(tx, (*IMSchedule)(nil), origin).
+							Where("fr.run_id=? AND fr.schedule_id=?", origin.ID, existing.ID).Exists(ctx)
+						if err != nil {
+							return err
+						}
+						if !match {
+							return ErrIMConflict
+						}
 					}
 					*t = *existing
 					return nil
 				}
 				if !errors.Is(err, ErrNotFound) {
+					return err
+				}
+			}
+			if origin != nil {
+				if err := checkMemberFollowupLimit(ctx, tx, origin); err != nil {
 					return err
 				}
 			}
@@ -272,7 +330,20 @@ func (s *IMStore) SaveSchedule(ctx context.Context, t *IMSchedule, accountVersio
 			}
 		}
 		if t.RunAt != nil {
-			return saveFollowup(ctx, tx, t, &a, creating)
+			if err := saveFollowup(ctx, tx, t, &a, creating); err != nil {
+				return err
+			}
+			if origin != nil {
+				if t.PostToChannel {
+					if _, err := tx.NewInsert().Model(&imChannelFollowup{ScheduleID: t.ID}).Exec(ctx); err != nil {
+						return err
+					}
+				}
+				_, err := tx.NewInsert().Model(&imFollowupRequest{
+					ScheduleID: t.ID, RunID: origin.ID, Requester: origin.Initiator,
+				}).Exec(ctx)
+				return err
+			}
 		}
 		return nil
 	})

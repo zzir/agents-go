@@ -36,6 +36,15 @@ func fakeResponse(w http.ResponseWriter, text string) {
 	fakeOutput(w, []any{map[string]any{"type": "message", "id": "m1", "status": "completed", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}})
 }
 
+func replyCall(id, text string) map[string]string {
+	args, _ := json.Marshal(map[string]string{"message": text})
+	return map[string]string{"type": "function_call", "id": "fc_" + id, "call_id": id, "status": "completed", "name": "reply_to_chat", "arguments": string(args)}
+}
+
+func fakeReply(w http.ResponseWriter, text string) {
+	fakeOutput(w, []any{replyCall("reply", text)})
+}
+
 func fakeOutput(w http.ResponseWriter, output []any) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	send := func(event string, n int, resp any) {
@@ -68,14 +77,14 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		}
 		modelCalls.Add(1)
 		if strings.Contains(string(b), "quiet-check") {
-			fakeResponse(w, "NOTHING_TO_REPORT")
+			fakeReply(w, "NOTHING_TO_REPORT")
 			return
 		}
 		if strings.Contains(string(b), "dispatch-peer") {
-			fakeResponse(w, "@bot2 please check this")
+			fakeReply(w, "@bot2 please check this")
 			return
 		}
-		fakeResponse(w, "done")
+		fakeReply(w, "done")
 	}))
 	defer model.Close()
 	provider := &store.Provider{Name: "mock", OwnerID: store.LocalUserID, Scope: store.ScopeGlobal, APIKey: "test", BaseURL: model.URL}

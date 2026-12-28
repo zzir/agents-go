@@ -189,6 +189,8 @@ Tables are created automatically on startup:
 | `im_session_titles` | Manual renames and original labels for generated Slack conversation titles |
 | `im_approvals`, `im_relays` | One-use card references and per-owner, per-thread relay counts and stop state |
 | `im_dm_approvers`, `im_unified_reviewers`, `im_approval_dms` | Private reviewers, explicit grants for channel and scheduled reviews, and links from DM cards to decisions |
+| `im_guardrail_contacts` | Optional Slack member ID shown in safety notices for a connection |
+| `im_card_updates` | Verified destinations and pending edits for approval cards and thread status |
 | `im_memory_proposals` | Temporary versioned memory changes awaiting delivery and review |
 | `im_inbound`, `im_runs`, `im_outbound` | Receipt, execution and delivery records, including private messages |
 | `im_schedules`, `im_schedule_runs`, `im_followups` | Recurring and one-time schedules, execution snapshots and follow-up targets |
@@ -199,7 +201,7 @@ Tables are created automatically on startup:
 | `session_note_progress` | Last reviewed message per session and destination |
 | `session_summaries` | Latest display summary with owner, generation and branch leaf |
 | `session_orders` | Pending local instructions and the source session and generation |
-| `memories` | Global, personal, agent, session and IM location memory files |
+| `memories` | Global, personal, agent, session, IM connection and location memory files |
 | `attachments`       | Image attachments: the bucket key and owner of each upload, and whether a message bound it |
 | `settings` | [Server policies](../reference/configuration.md#runtime-settings), including the IM pause and Slack relay limit |
 | `sandboxes`         | Sandbox rows: where it runs (`docker` / `e2b`) and what runs on it                  |
@@ -260,9 +262,9 @@ RunState 1.10 for every new or re-saved tool pause, even with overflow
 recovery disabled. It reads 1.4 through 1.10. A server limited to 1.9
 discards a 1.10 approval when someone tries to resolve it.
 
-Pause new work and finish outstanding approvals with the writing version
-before switching to an older server. If that is impossible, keep the new
-database intact, stop the new server and restore the pre-upgrade backup
-with its matching binary and key. Work since that backup will be absent
-from the restored database.
+Pause new work and finish outstanding approvals and Slack status deliveries
+with the writing version before switching to an older server. If that is
+impossible, keep the new database intact, stop the new server and restore
+the pre-upgrade backup with its matching binary and key. Work since that
+backup will be absent from the restored database.
 See the [RunState version window](../explanation/decisions.md#518-runstate-compatibility-across-versions).

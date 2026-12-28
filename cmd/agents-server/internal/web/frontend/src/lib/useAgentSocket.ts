@@ -237,6 +237,9 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   // from which cursor, so a range the ring has evicted is asked for once.
   const gapResyncRef = useRef<Record<string, GapResync>>({});
   const loadedRef = useRef<Set<string>>(new Set());
+  // A restored pause may have no run.started on this socket. Its session
+  // status still closes the card after a timeout or another client's decision.
+  const restoredPauses = useRef(new Set<string>());
   // A reconnect or deletion supersedes outstanding Inspector reads.
   const traceReads = useRef(new Map<string, symbol>());
   const taskReads = useRef(new Map<string, symbol>());
@@ -313,6 +316,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     }))).filter(tc => tc.approval_id || !seen.has(tc.approvalRunId + '/' + tc.tool_call_id));
     if (toolCalls.length === 0) return { entries, timeline };
     const runId = pending[0].run_id;
+    if (loadedRef.current.has(sid) && !runMapRef.current[runId]) restoredPauses.current.add(sid);
     const userInput = pending[0].user_input || '';
     // The synthesized rows have no row id: a pending approval was never persisted.
     const out = [...timeline];
@@ -467,6 +471,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   const deleteSession = useCallback((deletedId: string) => {
     deletedRef.current.add(deletedId);
     loadedRef.current.delete(deletedId);
+    restoredPauses.current.delete(deletedId);
     traceReads.current.delete(deletedId);
     taskReads.current.delete(deletedId);
     for (const [runId, sid] of Object.entries(runMapRef.current)) {
@@ -572,6 +577,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       }
       const sid = p.session_id;
       if (!sid || deletedRef.current.has(sid)) return;
+      restoredPauses.current.delete(sid);
       runMapRef.current[p.run_id] = sid;
       sessionRunRef.current[sid] = p.run_id;
       streamBufsRef.current[p.run_id] = '';
@@ -812,7 +818,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       const tc: ToolCall = {
         approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
         tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments,
-        command_review: p.command_review, once_only: p.once_only, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
+        command_review: p.command_review, once_only: p.once_only, requester_confirmation: p.requester_confirmation, memory_preview: p.memory_preview, needs_approval: p.needs_approval || undefined, status: null, output: null,
       };
       updateSS(sid, s => {
         let msgs = appendToolCall(s.messages, tc, flushed);
@@ -978,7 +984,11 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     });
 
     ws.on(EV.sessionStatus, (p: SessionStatusEvent) => {
-      if (p?.session_id && p.status) eventsRef.current.onStatus(p);
+      if (!p?.session_id || !p.status) return;
+      eventsRef.current.onStatus(p);
+      if (p.pending_count === 0 && !p.live_run_id && restoredPauses.current.delete(p.session_id)) {
+        reloadMessages(p.session_id);
+      }
     });
 
     // resyncSessions repairs what an outage may have moved: the session on screen now,
@@ -987,6 +997,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       invalidate(/^im:/);
       eventsRef.current.onIMChanged?.();
       loadedRef.current.clear();
+      restoredPauses.current.clear();
       traceReads.current.clear();
       taskReads.current.clear();
       eventsRef.current.onStatus(null);
@@ -1079,6 +1090,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   // generation to drop in-flight fetches of the old path.
   const forgetLoaded = useCallback((sid: string) => {
     loadedRef.current.delete(sid);
+    restoredPauses.current.delete(sid);
     timelineGenRef.current[sid] = (timelineGenRef.current[sid] || 0) + 1;
     updateSS(sid, s => ({ ...s, loaded: false, entries: [] }));
   }, [updateSS]);

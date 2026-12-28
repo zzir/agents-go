@@ -28,6 +28,9 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 		if strings.Contains(req.body, "Reply locally only") {
 			dst = local
 		}
+		if strings.Contains(req.body, chatReplyTool) != (dst == public) {
+			t.Error("reply tool offered to the wrong audience")
+		}
 		if strings.Contains(req.body, "private-owner-memory") || dst == public && strings.Contains(req.body, "private-local-answer") {
 			t.Error("private content reached the wrong model request")
 		}
@@ -219,7 +222,7 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 		t.Fatal("child did not stop", got)
 	}
 	held.reply <- sayOutput("late reply")
-	stopped.reply <- sayOutput("public answer")
+	stopped.reply <- callOutput("reply", chatReplyTool, `{"message":"public answer"}`)
 	if got := awaitRunSettled(t, r, root.ID); got != RunCompleted {
 		t.Fatal("stopping the child affected the parent", got)
 	}

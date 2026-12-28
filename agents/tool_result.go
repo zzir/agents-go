@@ -28,7 +28,8 @@ type ToolResult struct {
 	Usage *Usage
 
 	// Terminate asks the run to stop after this batch of tools; it takes
-	// effect only when every tool in the batch asks.
+	// effect only when every tool in the batch asks. The final output
+	// uses the last checked result before the model's text cap.
 	Terminate bool
 
 	// IsError marks a failed result for renderers; the content still reaches the model.

@@ -73,6 +73,9 @@ func runOptionsFor(built *BuildResult, sess *session.Session, provider agents.Mo
 	if budget.Window > 0 {
 		opts.Model.InputFilter = budget.InputFilter()
 	}
+	if im := built.im; im != nil && im.run.DirectRequest() {
+		im.configureWork(&opts)
+	}
 	return opts
 }
 

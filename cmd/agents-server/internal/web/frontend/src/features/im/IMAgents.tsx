@@ -93,7 +93,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
       title: account.enabled ? 'Disable this connection?' : 'Delete this connection?',
       content: account.enabled
         ? 'New requests and retries stop. Approved runs won’t resume. Only the owner can re-enable this connection.'
-        : 'Deletes credentials, schedules, thread links, chat memory and delivery records. Conversations become read-only. Slack messages remain.',
+        : 'Deletes credentials, schedules, thread links, IM agent memory, chat memory and delivery records. Conversations become read-only. Slack messages remain.',
       confirmButtonContent: account.enabled ? 'Disable' : 'Delete', confirmButtonType: 'danger',
     })) return false;
     setBusy(true);

@@ -181,6 +181,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
   const collisions = collidingNames(scopes.filter(s => s.scope_kind === 'agent').map(s => ({ id: s.scope_id!, name: s.name })));
   const scopeLabel = (s: Scope) => {
     const name = s.scope_kind === 'chat' ? slackPlace(s) : s.name;
+    if (s.scope_kind === 'im_agent') return { name, suffix: s.scope_id!.slice(0, 8) };
     if (s.scope_kind !== 'agent' || !collisions.has(s.name!)) return { name };
     const hint = !s.agent_scope ? '' : s.agent_scope === 'global' ? 'Global ' : 'Private ';
     return { name, suffix: hint + s.scope_id!.slice(0, 8) };
@@ -213,7 +214,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
       </TreeView.Item>
     );
   };
-  const group = (kind: 'agent' | 'chat', title: string) => {
+  const group = (kind: 'agent' | 'im_agent' | 'chat', title: string) => {
     const children = scopes.filter(s => s.scope_kind === kind);
     if (!children.length) return null;
     const locations = new Map<string, Scope[]>();
@@ -281,6 +282,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           <TreeView aria-label="Memory files" truncate={false}>
             {scopes.filter(s => s.scope_kind === 'global' || s.scope_kind === 'user').map(root)}
             {group('agent', 'Agents')}
+            {group('im_agent', 'IM Agents')}
             {group('chat', 'Chats')}
           </TreeView>
         </div>
@@ -288,8 +290,8 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           {(!file || edit) && (
             <div className="memory-toolbar">
               {scopeName}
-              {active.scope_kind === 'chat' && onDelete && !!files.length &&
-                <Button size="small" variant="danger" onClick={() => void onDelete('/')}>Clear chat memory</Button>}
+              {(active.scope_kind === 'chat' || active.scope_kind === 'im_agent') && onDelete && !!files.length &&
+                <Button size="small" variant="danger" onClick={() => void onDelete('/')}>{active.scope_kind === 'im_agent' ? 'Clear IM agent memory' : 'Clear chat memory'}</Button>}
               {data && !writable && <Label>Read-only</Label>}
             </div>
           )}
@@ -306,6 +308,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
           ) : data && !error && (
             <Stack gap="normal">
               <p>{scope.scope_kind === 'user' ? 'Only agents working for you can read your personal files.'
+                : scope.scope_kind === 'im_agent' ? 'All current and future channels on this Slack connection share these files. Direct messages and other installations cannot read them.'
                 : scope.scope_kind === 'chat' ? 'Every thread in this location shares these files. Future members may learn what is stored here, even after a conversation is deleted.'
                 : scope.scope_kind === 'global' ? 'Every agent can read global files.'
                 : 'All sessions using this agent can read these files.'}</p>

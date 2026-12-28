@@ -1,56 +1,49 @@
 package bridge
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/agents/memory"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
-	"github.com/zzir/agents-go/internal/agentstest"
 )
 
-func TestIMChannelMemoryAudience(t *testing.T) {
-	call := agentstest.FunctionCallItem("fc", "memory_move", "move", `{"path":"session/draft.md","to":"session/next.md"}`)
-	items := []*agents.RunItem{agents.NewModelItem(agents.ItemToolCall, nil, call)}
-	const work = "Release approval pending. Read the plan in docs/plan.md."
-	const note = "I proposed moving `session/draft.md` to `session/next.md`."
-	channel := &imExecution{place: &store.IMPlace{}, run: &store.IMRun{Destination: "thread"}}
-	for _, tc := range []struct{ input, want string }{
-		{work + "\n\n" + note, work},
-		{work + " " + note, work},
-		{"Two tasks。" + note, "Two tasks。"},
-		{"Memory proposal UI ships Friday.", "Memory proposal UI ships Friday."},
-		{work + "\n\nTarget: session/next.md\nFile unchanged.", work},
-		{"- First\n- Second\n\nMemory proposal rejected.", "- First\n- Second"},
-		{note, ""},
-		{"File unchanged.", ""},
-		{"<channel_reply>" + work + "</channel_reply>\nPrivate review text.", work},
-		{"<channel_reply>Partial text", ""},
-		{"周三交稿，周四复核\n\n已提交记忆写入申请，待审批后生效，文件尚未改动。", "周三交稿，周四复核"},
-		{"周三交稿，周四复核（已提议写入 session/draft.md）", "周三交稿，周四复核"},
-		{"周三交稿，周四复核\n已提议写入 session/draft.md\n文件尚未改动，等待审批。", "周三交稿，周四复核"},
-		{work + "\nI submitted a memory change for approval.", work},
-		{"First. Memory updated. Last.", "First. Last."},
-		{"Note: Release approval pending.", "Note: Release approval pending."},
-		{"交付清单（周三）\n版本正在等待审批。", "交付清单（周三）\n版本正在等待审批。"},
-		{"\n" + work + "\n", "\n" + work + "\n"},
+func TestIMSavedAdditionOnlySuppressesExactRetries(t *testing.T) {
+	ctx := t.Context()
+	im := &imExecution{}
+	im.recordAddition(additionID(memory.Change{Key: "MEMORY.md", Text: "new note\n"}))
+	tool := &agents.Tool{
+		Name: "memory_append",
+		NeedsApprovalFunc: func(context.Context, *agents.RunContext, string, string) (bool, error) {
+			return true, nil
+		},
+		OnInvoke: func(context.Context, *agents.ToolContext, string) (agents.ToolResult, error) {
+			return agents.TextResult("invoked"), nil
+		},
+	}
+	im.guardSavedAddition(tool)
+	for _, tc := range []struct {
+		args  string
+		retry bool
+	}{
+		{`{"path":"agent/MEMORY.md","text":"new note"}`, true},
+		{`{"path":"chat/MEMORY.md","text":"new note"}`, true},
+		{`{"path":"session/MEMORY.md","text":"new note"}`, false},
+		{`{"path":"agent/MEMORY.md","text":"another note"}`, false},
+		{`{"path":"chat/week.md","text":"new note"}`, false},
 	} {
-		if got := channel.channelAnswer(tc.input, items); got != tc.want {
-			t.Errorf("channel answer = %q, want %q", got, tc.want)
+		ask, err := tool.NeedsApprovalFunc(ctx, nil, tc.args, "retry")
+		if err != nil || ask == tc.retry {
+			t.Fatalf("approval for %s = %v, %v", tc.args, ask, err)
 		}
-	}
-	if channel.channelAnswer(note, nil) != note {
-		t.Fatal("unrelated answers must not be filtered")
-	}
-	channel.place.DM = true
-	if channel.channelAnswer(note, items) != note {
-		t.Fatal("DM changed")
-	}
-	channel.place.DM, channel.run.Destination = false, "local"
-	if channel.channelAnswer(note, items) != note {
-		t.Fatal("local transcript changed")
+		out, err := tool.OnInvoke(ctx, nil, tc.args)
+		if err != nil || (out.Text() == "invoked") == tc.retry {
+			t.Fatalf("result for %s = %q, %v", tc.args, out.Text(), err)
+		}
 	}
 }
 
@@ -67,7 +60,7 @@ func TestIMChannelMemoryTimeout(t *testing.T) {
 		var outcome *RunOutcome
 		r.IMOutcome = func(out *RunOutcome) { outcome = out }
 		r.imCancelled(&store.PendingApproval{ToolCalls: []byte(tc.calls)}, "expired")
-		if outcome == nil || !outcome.Cancelled || outcome.OmitChannelReply != tc.private {
+		if outcome == nil || !outcome.Cancelled || outcome.MemoryReview != tc.private {
 			t.Fatalf("expiry of %s: %+v", tc.calls, outcome)
 		}
 	}
@@ -125,10 +118,29 @@ func TestIMMemoryProposalToolGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Release()
+	instructions, err := b.Agent.Instructions(ctx, nil, b.Agent)
+	if err != nil || !strings.Contains(instructions, "default to chat/MEMORY.md") ||
+		!strings.Contains(instructions, "agent/MEMORY.md") || !strings.Contains(instructions, "Memory tools cannot change files") || strings.Contains(instructions, store.DefaultMemoryGuidance) {
+		t.Fatal("automatic channel replies need shared memory guidance and draft-only instructions", err)
+	}
+	for _, name := range []string{"memory_view", "memory_search", "memory_write", "memory_append"} {
+		tool := toolNamed(t, b.Agent.Tools, name)
+		props, _ := tool.ParamsJSONSchema["properties"].(map[string]any)
+		path, _ := props["path"].(map[string]any)
+		desc, _ := path["description"].(string)
+		if !strings.Contains(desc, "chat/") || strings.Contains(desc, "session/") ||
+			(name == "memory_view" && (!strings.Contains(tool.Description, "Mounts: chat/") || !strings.Contains(tool.Description, "this thread only"))) {
+			t.Errorf("%s should distinguish chat memory from thread notes: %q, %q", name, desc, tool.Description)
+		}
+	}
 	if !slices.Equal(b.Agent.ApproveTools, []string{"memory_view"}) {
 		t.Fatalf("proposal approvals = %v", b.Agent.ApproveTools)
 	}
 	tc := &agents.ToolContext{RunContext: agents.NewRunContext(sess.ID), Agent: b.Agent, ToolCallID: "call"}
+	reply := toolNamed(t, b.Agent.Tools, chatReplyTool)
+	if reply.NeedsApproval || reply.NeedsApprovalFunc != nil || !strings.Contains(instructions, chatReplyTool) {
+		t.Fatal("reply must be available without approval even in always mode")
+	}
 	const args = `{"path":"session/meeting","text":"draft"}`
 	write := toolNamed(t, b.Agent.Tools, "memory_write")
 	for _, name := range []string{"memory_write", "memory_append", "memory_move", "memory_edit", "memory_delete"} {
@@ -143,7 +155,7 @@ func TestIMMemoryProposalToolGates(t *testing.T) {
 	}
 	out, err := write.OnInvoke(ctx, tc, args)
 	if err != nil || !strings.Contains(out.Summary, "unavailable") ||
-		!strings.Contains(out.Text(), "Return only the requested work") || strings.Contains(out.Text(), "unavailable") {
+		!strings.Contains(out.Text(), "reply_to_chat") || strings.Contains(out.Text(), "unavailable") {
 		t.Fatal(out, err)
 	}
 	if files, err := r.Deps.Memories.ListScope(ctx, store.SessionMemoryScope(sess.Ref())); err != nil || len(files) > 0 {

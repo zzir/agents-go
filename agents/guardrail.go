@@ -83,6 +83,9 @@ type GuardrailPayload struct {
 	ToolName   string
 	ToolCallID string
 	Arguments  string
+	// ToolCallCount counts all function calls in the original response,
+	// including handoffs and unknown tools. It stays the same on resume.
+	ToolCallCount int
 }
 
 // Guardrail inspects a run at one or more stages and decides whether to allow,

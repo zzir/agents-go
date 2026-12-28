@@ -318,12 +318,14 @@ describe('SessionList', () => {
       { id: 'a', name: 'Alpha', pinned: false, status: 'running' },
       { id: 'b', name: 'Beta', pinned: false, status: 'requires_action' },
       { id: 'c', name: 'Gamma', pinned: false, status: 'failed' },
+      { id: 'slack', name: 'Post', pinned: false, status: 'awaiting_requester' },
       { id: 'd', name: 'Delta', pinned: false },
     ];
     const { host, unmount } = await mount();
     const text = (name: string) => [...host.querySelectorAll('.session-row > button')].find(b => b.textContent?.startsWith(name))?.textContent;
     expect(text('Alpha')).toBe('Alpha — running');
     expect(text('Beta')).toBe('Beta — awaiting your approval');
+    expect(text('Post')).toBe('Post — waiting for the requester in Slack');
     // A failed or idle conversation carries no marker.
     expect(text('Gamma')).toBe('Gamma');
     expect(text('Delta')).toBe('Delta');

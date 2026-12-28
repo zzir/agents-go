@@ -200,7 +200,7 @@ func TestIMPauseEndsScheduledTaskApproval(t *testing.T) {
 		t.Fatal(won, err)
 	}
 	// The child can still need a decision after its parent finished.
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, FinalText: "NOTHING_TO_REPORT"})
+	s.outcome(&bridge.RunOutcome{RunID: run.ID, ChatReply: "NOTHING_TO_REPORT"})
 	if err := st.Settings.Set(ctx, settings.KeyIMPauseProactive, "true"); err != nil {
 		t.Fatal(err)
 	}

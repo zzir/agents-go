@@ -11,7 +11,7 @@ go run ./examples/hello
 | Example | Shows |
 |---|---|
 | [`examples/hello`](../../examples/hello/main.go) | A provider, instructions and one `RunSync` call |
-| [`examples/tools`](../../examples/tools/main.go) | Typed function tools via `NewTool` |
+| [`examples/tools`](../../examples/tools/main.go) | A typed function tool that finishes the run and identifies itself in `TerminalTools` |
 | [`examples/toolimage`](../../examples/toolimage/main.go) | A tool returning image content (`ToolOutputImage`) |
 | [`examples/handoffs`](../../examples/handoffs/main.go) | A triage agent delegating to specialists with `HandoffTo` |
 | [`examples/multiagent`](../../examples/multiagent/main.go) | Agent-as-tool orchestration: a manager keeps control while specialists run as nested runs |

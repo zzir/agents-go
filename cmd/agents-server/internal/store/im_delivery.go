@@ -31,6 +31,11 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 		if err := checkRelay(ctx, tx, a, &current); err != nil {
 			return err
 		}
+		if current.Source == "schedule" {
+			if _, err := channelFollowupOrigin(ctx, tx, &current); err != nil {
+				return err
+			}
+		}
 		if current.Source == "followup" {
 			if decision.Click != nil && !isDMApproval(decision.Click) {
 				return ErrIMAccess
@@ -63,6 +68,16 @@ func (s *IMStore) Resume(ctx context.Context, r *IMRun, decision IMDecision) err
 			return err
 		}
 		if err := cancelNotices(ctx, tx, r.ID); err != nil {
+			return err
+		}
+		state := RequestRejected
+		if decision.Approve {
+			state = RequestApproved
+			if decision.Call.MemoryPreview != nil {
+				state = RequestSaving
+			}
+		}
+		if err := finishRequest(ctx, tx, &current, state); err != nil {
 			return err
 		}
 		if current.Source == "schedule" || current.Source == "followup" {
@@ -166,13 +181,26 @@ func (s *IMStore) SettleSegment(ctx context.Context, expected *IMRun, status, re
 				return err
 			}
 		}
+		if err := cancelNotices(ctx, tx, r.ID); err != nil {
+			return err
+		}
 		if endPause {
 			if err := retireApprovals(ctx, tx, r.ID, status); err != nil {
 				return err
 			}
+			state := RequestStopped
+			if status == "expired" {
+				state = RequestExpired
+			}
+			if err := finishRequest(ctx, tx, &r, state); err != nil {
+				return err
+			}
 		}
-		if err := cancelNotices(ctx, tx, r.ID); err != nil {
-			return err
+		// A conflict, refusal or interruption may leave an approval without a write.
+		if status != "paused" {
+			if err := finishMemoryRequest(ctx, tx, &r, false); err != nil {
+				return err
+			}
 		}
 		now := time.Now().UTC()
 		if status == "paused" {
@@ -234,6 +262,15 @@ func (s *IMStore) SettleSegment(ctx context.Context, expected *IMRun, status, re
 			p.AccountID, p.UserID, p.RunID, p.SessionID, p.InboundID = r.AccountID, r.Initiator, r.ID, r.SessionID, r.InboundID
 			p.Generation = r.Generation
 			p.ChannelID, p.ThreadTS, p.Pause = r.ChannelID, r.ThreadTS, r.Pause
+			if p.Kind == "approval_status" {
+				if status != "paused" {
+					return ErrIMAccess
+				}
+				if err := pauseRequest(ctx, tx, &r, p); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := insertPost(ctx, tx, p); err != nil {
 				return err
 			}
@@ -277,7 +314,7 @@ func (s *IMStore) ThreadActivity(ctx context.Context, account string, version in
 		SELECT p.channel_id, p.thread_ts, p.status IN ('unknown','failed') AS blocked
 		FROM im_outbound p JOIN im_runs r ON r.id=p.run_id
 		WHERE p.account_id=? AND r.version=? AND r.destination='thread' AND NOT r.withheld
-		AND r.source<>'followup' AND NOT p.root AND p.kind NOT IN ('stop','approval','approval_dm')
+		AND r.source<>'followup' AND NOT p.root AND p.kind NOT IN ('stop','approval','approval_dm','approval_status')
 		AND p.status IN ('pending','sending','unknown','failed')`, account, version, account, version).Scan(ctx, &rows)
 	return rows, err
 }
@@ -295,7 +332,7 @@ const archivedDelivery = `EXISTS (SELECT 1 FROM sessions s LEFT JOIN im_places l
 
 func blockingPosts(db bun.IDB) *bun.SelectQuery {
 	return db.NewSelect().Model((*IMOutbound)(nil)).
-		Where("status IN ('pending','sending','unknown','failed') AND kind NOT IN ('approval_dm','denied','refusal')").
+		Where("status IN ('pending','sending','unknown','failed') AND kind NOT IN ('approval_dm','approval_status','denied','refusal')").
 		Where("NOT " + archivedDelivery)
 }
 
@@ -355,7 +392,7 @@ func (s *IMStore) NextPosts(ctx context.Context, id string) ([]IMOutbound, error
 	heads := rows[:0]
 	for _, p := range rows {
 		key := p.ChannelID + "/" + p.ThreadTS
-		if p.Kind == "approval_dm" || p.Kind == "denied" || p.Kind == "refusal" {
+		if p.Kind == "approval_dm" || p.Kind == "approval_status" || p.Kind == "denied" || p.Kind == "refusal" {
 			// A lost notice cannot hold up another request or a scheduled root.
 			key = p.ID
 		}
@@ -387,11 +424,29 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 			if run.Withheld || run.AccountID != p.AccountID || run.SessionID != p.SessionID {
 				return ErrIMConflict
 			}
-			if p.Kind == "approval_dm" {
+			p.FollowupID = ""
+			if run.DirectRequest() && (run.Status == "completed" || run.Status == "failed") && run.Version == a.Version &&
+				p.Kind == "reply" && p.Part == 1 && p.File == nil && len(p.Targets) == 0 {
+				err := pendingRequests(tx, (*IMSchedule)(nil), &run).ColumnExpr("im_schedules.id").
+					Where("fr.run_id=?", run.ID).Scan(ctx, &p.FollowupID)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			switch {
+			case p.Kind == "approval_dm":
 				if err := checkReviewSend(ctx, tx, a, &run, p); err != nil {
 					return err
 				}
-			} else if run.Source == "followup" {
+			case run.Source == "schedule":
+				parent, err := channelFollowupOrigin(ctx, tx, &run)
+				if err != nil {
+					return err
+				}
+				if parent != "" && (a.Version != run.Version || p.ScheduleRunID != run.ScheduleRunID || p.ChannelID != run.ChannelID || p.ThreadTS != run.ThreadTS || p.UserID != "" || p.Kind != "reply" || len(p.Targets) > 0) {
+					return ErrIMAccess
+				}
+			case run.Source == "followup":
 				if p.Root || p.ScheduleRunID != run.ScheduleRunID || p.ChannelID != run.ChannelID || p.ThreadTS != run.ThreadTS ||
 					p.UserID != run.Initiator || p.Kind != "reply" || len(p.Targets) > 0 {
 					return ErrIMAccess
@@ -453,6 +508,14 @@ func (s *IMStore) Sending(ctx context.Context, p *IMOutbound, config int) error 
 		if err := requireRows(res); err != nil {
 			return err
 		}
+		// Persist the button before posting. Recovery can verify an unknown
+		// receipt without having the sender's in-memory FollowupID.
+		if p.FollowupID != "" {
+			if _, err := tx.NewUpdate().Model((*imFollowupRequest)(nil)).Set("outbound_id=?", p.ID).
+				Where("run_id=? AND schedule_id=?", p.RunID, p.FollowupID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		p.Version++
 		p.Attempts++
 		p.Status = "sending"
@@ -509,6 +572,26 @@ func (s *IMStore) Receipt(ctx context.Context, p *IMOutbound, status, ts, code s
 		if status == "posted" && (p.Kind == "approval_dm" || p.Kind == "approval") {
 			if err := trackCard(ctx, tx, p.ID); err != nil {
 				return err
+			}
+			if p.Kind == "approval" && strings.HasPrefix(p.ChannelID, "D") {
+				if err := queueRequesterDMEdit(ctx, tx, p); err != nil {
+					return err
+				}
+			}
+		}
+		if p.Kind == "approval_dm" && p.Pause > 0 {
+			if err := reviewReceipt(ctx, tx, p); err != nil {
+				return err
+			}
+		}
+		if p.Kind == "approval_status" && status == "posted" {
+			// A decision may have committed while Slack was accepting the post.
+			var current IMOutbound
+			if err := tx.NewSelect().Model(&current).Where("id=?", p.ID).Scan(ctx); err != nil {
+				return err
+			}
+			if current.Text != p.Text || p.Status == "unknown" {
+				return queueRequestEdit(ctx, tx, p.ID)
 			}
 		}
 		if p.ScheduleRunID != "" {
@@ -588,8 +671,18 @@ func (s *IMStore) RecoverIM(ctx context.Context) error {
 		if _, err := tx.NewUpdate().Model((*IMScheduleRun)(nil)).Set("status='unknown'").Set("reason='restart during send'").Where("id IN (?)", tx.NewSelect().Model((*IMOutbound)(nil)).Column("schedule_run_id").Where("status='sending' AND schedule_run_id IS NOT NULL")).Exec(ctx); err != nil {
 			return err
 		}
-		if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='unknown'").Set("version=version+1").Set("error='restart during send'").Where("status='sending'").Exec(ctx); err != nil {
+		var interrupted []IMOutbound
+		if _, err := tx.NewUpdate().Model((*IMOutbound)(nil)).Set("status='unknown'").Set("version=version+1").Set("error='restart during send'").
+			Where("status='sending'").Returning("id, kind, run_id, pause").Exec(ctx, &interrupted); err != nil {
 			return err
+		}
+		for i := range interrupted {
+			p := &interrupted[i]
+			if p.Kind == "approval_dm" && p.Pause > 0 {
+				if err := reviewReceipt(ctx, tx, p); err != nil {
+					return err
+				}
+			}
 		}
 		now := time.Now().UTC()
 		if _, err := tx.NewUpdate().Model((*IMInbound)(nil)).Set("reason='expired'").Set("text=''").Set("files=NULL").
@@ -668,6 +761,9 @@ func deleteIMSession(ctx context.Context, tx bun.Tx, id string) error {
 	if err := deleteRunImages(ctx, tx, "session_id", id); err != nil {
 		return err
 	}
+	if err := deleteRequestZones(ctx, tx, "session_id", id); err != nil {
+		return err
+	}
 	if err := detachCardUpdates(ctx, tx, id); err != nil {
 		return err
 	}
@@ -708,6 +804,9 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 				return err
 			}
 		}
+		if err := deleteMemoriesOf(ctx, tx, MemoryScopeIMAgent, id); err != nil {
+			return err
+		}
 		places := tx.NewSelect().Model((*IMPlace)(nil)).ColumnExpr("CAST(id AS TEXT)").Where("account_id=?", id)
 		if _, err := tx.NewDelete().Model((*Memory)(nil)).Where("scope_kind='chat' AND scope_id IN (?)", places).Exec(ctx); err != nil {
 			return err
@@ -719,6 +818,18 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 			return err
 		}
 		schedules := tx.NewSelect().Model((*IMSchedule)(nil)).Column("id").Where("account_id=?", id)
+		if err := deleteRequestZones(ctx, tx, "account_id", id); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*imFixedReminder)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*imChannelFollowup)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*imFollowupRequest)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
+			return err
+		}
 		if _, err := tx.NewDelete().Model((*imFollowup)(nil)).Where("schedule_id IN (?)", schedules).Exec(ctx); err != nil {
 			return err
 		}
@@ -731,7 +842,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := deleteApprovalDMs(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
-		for _, model := range []any{(*imConnectionSnapshot)(nil), (*imAutomaticPromotion)(nil), (*imDMApprover)(nil), (*imUnifiedReviewer)(nil), (*IMCardUpdate)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMMemoryProposal)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*imSessionTitle)(nil), (*IMPlace)(nil)} {
+		for _, model := range []any{(*imConnectionSnapshot)(nil), (*imAutomaticPromotion)(nil), (*imDMApprover)(nil), (*imGuardrailContact)(nil), (*imUnifiedReviewer)(nil), (*imRequestOptions)(nil), (*IMCardUpdate)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMMemoryProposal)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*imSessionTitle)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}

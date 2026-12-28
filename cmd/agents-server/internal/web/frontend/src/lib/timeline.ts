@@ -253,6 +253,7 @@ interface ToolCallPatch {
   approval_id?: string;
   command_review?: string;
   once_only?: boolean;
+  requester_confirmation?: boolean;
   memory_preview?: ToolCall['memory_preview'];
   output?: string;
   status?: string | null;

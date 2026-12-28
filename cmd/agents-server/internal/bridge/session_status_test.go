@@ -431,3 +431,20 @@ func TestWithdrawnRunRepublishesTheStatus(t *testing.T) {
 	}
 	awaitStatuses(t, rec, sess.ID, protocol.SessionRunning, protocol.SessionIdle)
 }
+
+func TestSessionStatusSlackRequester(t *testing.T) {
+	sig := &sessionSignals{pending: []PendingCall{{RequesterConfirmation: true}}}
+	states := SessionStates{signals: map[string]*sessionSignals{"thread": sig}}
+	if st := states.Of("thread").Wire("thread"); st.Status != protocol.SessionAwaitingRequester || st.PendingCount != 1 {
+		t.Fatal(st)
+	}
+	sig.waiting = true
+	if got := states.Of("thread").Status; got != protocol.SessionRequiresAction {
+		t.Fatal("task wait hidden", got)
+	}
+	sig.waiting = false
+	sig.pending = append(sig.pending, PendingCall{})
+	if got := states.Of("thread").Status; got != protocol.SessionRequiresAction {
+		t.Fatal("owner review hidden", got)
+	}
+}

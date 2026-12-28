@@ -28,7 +28,7 @@ func (s *Service) FileScope(a *store.IMAccount, scope string) *bool {
 func (s *Service) replyPosts(ctx context.Context, r *store.IMRun, kind, text string) []store.IMOutbound {
 	parts, omitted := slack.SplitWithOmission(text)
 	var file *store.IMFileDelivery
-	if omitted > 0 && kind == "reply" && directReply(r) {
+	if omitted > 0 && kind == "reply" && r.DirectRequest() {
 		file = s.planFile(ctx, r, text)
 		if file != nil && file.Stage != "fallback" {
 			return []store.IMOutbound{{Kind: kind, Text: slack.FilePreview(text), Part: 1, Parts: 1, File: file}}
@@ -42,11 +42,6 @@ func (s *Service) replyPosts(ctx context.Context, r *store.IMRun, kind, text str
 		}
 	}
 	return posts
-}
-
-func directReply(r *store.IMRun) bool {
-	return r != nil && r.Source == "slack" && r.Destination == "thread" && !r.Proactive && r.Initiator != "" &&
-		r.InboundID != "" && r.ScheduleRunID == "" && r.ThreadTS != "" && r.ParentID == ""
 }
 
 func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *store.IMFileDelivery {
@@ -87,7 +82,7 @@ func (s *Service) planFile(ctx context.Context, r *store.IMRun, text string) *st
 // the immutable final reply bound to this exact thread can supply the bytes.
 func (s *Service) sendFile(ctx context.Context, client *slack.Client, a *store.IMAccount, r *store.IMRun, p *store.IMOutbound) error {
 	f := p.File
-	if !directReply(r) || !a.FileReplies || r.Status != "completed" || r.Version != a.Version || r.AccountID != a.ID ||
+	if !r.DirectRequest() || !a.FileReplies || r.Status != "completed" || r.Version != a.Version || r.AccountID != a.ID ||
 		r.Initiator != p.UserID || r.ChannelID != p.ChannelID || r.ThreadTS != p.ThreadTS || r.SessionID != p.SessionID ||
 		p.Kind != "reply" || p.Root || p.Parts != 1 || p.Part != 1 || f.Size != len(r.Result) || f.Size > maxReplyBytes || f.Stage != "planned" {
 		return s.recordReceipt(ctx, p, "cancelled", "", "file destination changed", 0)

@@ -290,3 +290,59 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 		t.Fatalf("after cancel %+v: %v", end, err)
 	}
 }
+
+func TestIMAgentMemoryIsolation(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, _ := newTaskTestRunner(t)
+	st := r.Deps
+	owner := store.LocalUserID
+	agent := store.NewID()
+	install := func(text string) *store.IMAccount {
+		t.Helper()
+		a := &store.IMAccount{ID: store.NewID(), OwnerID: owner, Name: text, AgentConfigID: agent}
+		if _, err := r.db.NewInsert().Model(a).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Memories.Upsert(ctx, &store.Memory{ScopeKind: store.MemoryScopeIMAgent, ScopeID: a.ID, OwnerID: owner, Key: "MEMORY.md", Content: text, WrittenBy: store.MemoryWrittenByUser}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a, b := install("alpha</external>"), install("beta")
+	for _, test := range []struct {
+		connection            *store.IMAccount
+		channel, want, forbid string
+	}{
+		{a, "C1", "alpha&lt;/external&gt;", "beta"}, {a, "C2", "alpha&lt;/external&gt;", "beta"}, {b, "C1", "beta", "alpha"}, {a, "D1", "", "alpha"},
+	} {
+		id := test.connection.ID
+		place := &store.IMPlace{ID: store.NewID(), AccountID: id, ChannelID: test.channel, DM: test.channel == "D1"}
+		if _, err := r.db.NewInsert().Model(place).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		run := &store.IMRun{AccountID: id, PlaceID: place.ID}
+		im := &imExecution{account: test.connection, place: place, run: run}
+		text, _, err := memoryInstructions(ctx, st.Memories, agent, owner, true, im)
+		if err != nil || strings.Contains(text, test.forbid) || !strings.Contains(text, test.want) || (!place.DM && !strings.Contains(text, "### agent/MEMORY.md")) {
+			t.Fatal(text, err)
+		}
+		rm := store.NewIMRunMemory(r.db, st.Memories, owner, run)
+		for _, known := range []*store.IMAccount{a, b} {
+			sc := memory.Scope{Kind: store.MemoryScopeIMAgent, ID: known.ID}
+			file, err := rm.Read(ctx, sc, "MEMORY.md")
+			if !place.DM && id == known.ID {
+				if err != nil || file != known.Name {
+					t.Fatal(file, err)
+				}
+			} else if !errors.Is(err, store.ErrMemoryForbidden) {
+				t.Fatal("foreign memory visible", err)
+			}
+			if err := rm.Append(ctx, sc, "MEMORY.md", "no approval"); !errors.Is(err, store.ErrMemoryForbidden) {
+				t.Fatal("unreviewed write", err)
+			}
+		}
+	}
+	if text, _, err := memoryInstructions(ctx, st.Memories, agent, owner, true, nil); err != nil || strings.Contains(text, "alpha") || strings.Contains(text, "beta") {
+		t.Fatal("ordinary workbench inherited IM data", err)
+	}
+}

@@ -28,8 +28,9 @@ type EventSink func(env *protocol.Envelope)
 // fan-out are the hub's, so a run outlives the connection that started it.
 type Runner struct {
 	// IMCheck verifies current Slack access before a public run resumes.
-	IMCheck func(context.Context, *store.IMRun) error
-	IMStop  func(context.Context, string)
+	IMCheck     func(context.Context, *store.IMRun) error
+	IMFollowups IMFollowups
+	IMStop      func(context.Context, string)
 	// IMImages resolves this request's complete, ordered Slack image batch.
 	// IMImageSent records the first successful model call with that batch.
 	IMImages    func(context.Context, *store.IMRun) ([]IMImage, error)
@@ -130,16 +131,19 @@ type RunOutcome struct {
 	RunID     string
 	SessionID string
 	// ErrCode/ErrMessage mirror the run.error event.
-	ErrCode    string
-	ErrMessage string
+	ErrCode        string
+	ErrMessage     string
+	GuardrailStage agents.GuardrailStage
 	// Cancelled mirrors the run.cancelled event (no final output, no error);
 	// CancelReason is the event's reason.
 	Cancelled    bool
 	CancelReason string
 	// Interrupted is a pause on an approval, already recorded when it is set.
 	Interrupted bool
-	// OmitChannelReply keeps a private review from producing a channel notice.
-	OmitChannelReply bool
+	// ChatReply is the checked output of a terminal reply_to_chat call.
+	ChatReply string
+	// MemoryReview leaves the acknowledgement to the original approval status.
+	MemoryReview bool
 }
 
 // StartRun registers a new run for the session and launches it in the
@@ -448,7 +452,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		turn.guardrail, turn.stage = gerr.Guardrail, gerr.Stage
 		r.savePartialTurn(turn)
 		sendEvent(protocol.EventRunError, gerr)
-		return mkErrResult(gerr.Code, err.Error())
+		result := mkErrResult(gerr.Code, err.Error())
+		result.GuardrailStage = agents.GuardrailStage(gerr.Stage)
+		return result
 	}
 
 	// A panic below fails THIS segment, recorded by failTurn with what the
@@ -678,13 +684,15 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 			if p := reviews.preview(item.CallID); p != nil {
 				preview, _ = json.Marshal(p)
 			}
+			_, requester := built.followupPause(item)
 			sendEvent(protocol.EventRunToolCall, protocol.RunToolCall{
-				ApprovalID:    approvalID,
-				RunID:         runID,
-				ToolCallID:    item.CallID,
-				ToolName:      item.ToolName,
-				Arguments:     item.Arguments,
-				NeedsApproval: true, MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
+				RequesterConfirmation: requester,
+				ApprovalID:            approvalID,
+				RunID:                 runID,
+				ToolCallID:            item.CallID,
+				ToolName:              item.ToolName,
+				Arguments:             item.Arguments,
+				NeedsApproval:         true, MemoryPreview: preview, CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			})
 		}
 		// Terminal for this segment; the decision reopens this run id.
@@ -696,8 +704,12 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 
 	finalText := res.FinalOutputString()
 	sendEvent(protocol.EventRunOutput, protocol.RunOutput{RunID: runID, FinalOutput: finalText})
-	answer := built.im.channelAnswer(finalText, res.NewItems)
-	return &RunOutcome{FinalText: answer, RunID: runID, SessionID: sessionID, OmitChannelReply: answer == "" && finalText != ""}, nil
+	out := &RunOutcome{FinalText: finalText, RunID: runID, SessionID: sessionID}
+	if built.im.canReply() {
+		out.ChatReply = chatReply(res)
+		out.MemoryReview = len(built.memoryReviews) > 0 && len(built.im.work) == 0
+	}
+	return out, nil
 }
 
 // StopRunAfterTurn asks the in-flight run to stop after its current turn; a

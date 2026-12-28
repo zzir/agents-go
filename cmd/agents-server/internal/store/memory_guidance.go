@@ -16,13 +16,20 @@ type MemoryLayer struct {
 	Indexed bool   `json:"indexed"`
 }
 
+// MemoryAlternative pins a second destination for the same addition without copying prior contents.
+type MemoryAlternative struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
 // MemoryPreview is the exact change shown with a pending call.
 type MemoryPreview struct {
-	Version     string   `json:"version,omitempty"`
-	Path        string   `json:"path"`
-	Destination string   `json:"destination,omitempty"`
-	Paths       []string `json:"paths,omitempty"`
-	Before      string   `json:"before,omitempty"`
-	After       string   `json:"after,omitempty"`
-	Error       string   `json:"error,omitempty"`
+	Alternative *MemoryAlternative `json:"alternative,omitempty"`
+	Version     string             `json:"version,omitempty"`
+	Path        string             `json:"path"`
+	Destination string             `json:"destination,omitempty"`
+	Paths       []string           `json:"paths,omitempty"`
+	Before      string             `json:"before,omitempty"`
+	After       string             `json:"after,omitempty"`
+	Error       string             `json:"error,omitempty"`
 }

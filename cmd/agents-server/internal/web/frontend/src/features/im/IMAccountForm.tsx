@@ -29,6 +29,26 @@ import { IMMetadata } from './IMMetadata';
 type Agent = ApiSchemas['store.AgentConfig'];
 type Account = ApiSchemas['handler.IMAccount'];
 
+function memberField(label: string, value: string, placeholder: string, change: (value: string) => void, hint: string) {
+  return fc(label, <TextInput block autoComplete="off" spellCheck={false} value={value} placeholder={placeholder}
+    onChange={e => change(e.target.value)}
+    onPaste={e => {
+      // A single-line input would join IDs copied from separate lines.
+      const text = e.clipboardData.getData('text/plain');
+      if (!/[\r\n]/.test(text)) return;
+      e.preventDefault();
+      change(text.trim().replace(/\s+/g, ' '));
+    }} />, hint);
+}
+
+function memberID(value: string, label: string) {
+  const id = value.trim();
+  if (id && !/^[UW][A-Z0-9]{1,63}$/.test(id)) {
+    throw new Error(`Enter one Slack member ID under Approvals → ${label}.`);
+  }
+  return id;
+}
+
 function draft(a: Account) {
   return {
     name: a.name || '', enabled: !!a.enabled,
@@ -38,6 +58,8 @@ function draft(a: Account) {
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
     members: (a.members || []).join(', '), channels: (a.channels || []).join(', '),
     approvers: (a.approvers || []).join(', '), dm_approver: a.dm_approver || '', unified_approvals: !!a.unified_approvals,
+    followup_tools: !!a.followup_tools, tiered_approvals: !!a.tiered_approvals,
+    guardrail_contact: a.guardrail_contact || '',
     peers: a.peers || [],
     mcp_servers: a.mcp_servers || [], allow_scheduled_peers: !!a.allow_scheduled_peers,
     task_agents: a.task_agents || [], task_workflows: a.task_workflows || [], task_commands: !!a.task_commands,
@@ -209,16 +231,15 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
     let account = existing || savedAccount;
     let definition = selected;
     try {
-      const reviewer = form.dm_approver.trim();
-      if (reviewer && !/^[UW][A-Z0-9]{1,63}$/.test(reviewer)) {
-        throw new Error('Enter one Slack member ID under Approvals → DM approver member ID.');
-      }
+      const reviewer = memberID(form.dm_approver, 'DM approver member ID');
+      const contact = memberID(form.guardrail_contact, 'Guardrail contact member ID');
       const concurrency = parseOptionalPositive(form.concurrency, 'Advanced → Concurrent threads') || 4;
       if (concurrency > 32) throw new Error('Choose 1–32 concurrent threads under Advanced.');
       const settings = {
         ...form, name, app_token: form.app_token.trim(), bot_token: form.bot_token.trim(),
         ...(verify && { verify_image_model: true, image_model: model, image_provider: provider }),
         members: slackIDs(form.members), channels: slackIDs(form.channels), approvers: slackIDs(form.approvers), dm_approver: reviewer,
+        guardrail_contact: contact,
         concurrency,
       };
       if (!account) {
@@ -508,34 +529,34 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         <Disclosure variant="plain" label="How access affects memory">
           {form.access === 'listed' && <p className="im-caption">Unlisted members’ messages and files stay out of model context.</p>}
           <p className="im-caption">Deleting a conversation keeps its shared memory.</p>
-          <p className="im-caption">IM uses session and Slack chat memory. Personal, agent and global memory stay separate.</p>
+          <p className="im-caption">All current and future channels on this connection share IM agent memory. DMs stay separate. IM cannot read ordinary workbench memory.</p>
         </Disclosure>
-        {installed && <p className="im-caption">Narrowing access archives affected chats. Removing a member or peer resets all channel threads.</p>}
+        {installed && <p className="im-caption">Narrowing access archives IM agent memory and affected chats. Removing a member or peer resets all channel threads.</p>}
       </Stack>
       {hasUnavailable && <Flash variant="warning">Remove unavailable servers under Advanced → Shared MCP servers before saving.</Flash>}
       <div className="settings-groups">
-        <SettingsGroup title="Approvals" summary={form.unified_approvals ? 'Private reviews by DM' :
+        <SettingsGroup title="Approvals" summary={form.tiered_approvals ? 'Tiered approvals' : form.unified_approvals ? 'Private reviews by DM' :
           form.dm_approver.trim() || form.approvers.trim() ? 'Slack reviewers configured' : 'Workbench only'}>
           <Stack gap="normal">
+            <CheckboxRow label="Allow one-time follow-ups" checked={form.followup_tools} onChange={v => set('followup_tools', v)}
+              description="Let members schedule or cancel one-time follow-ups by direct mention or DM. Agent approval rules apply." />
+            <CheckboxRow label="Use tiered approvals" checked={form.tiered_approvals} onChange={v => set('tiered_approvals', v)}
+              description="When follow-ups are enabled, members can schedule and cancel their own thread requests without review. For a new channel post, the requester confirms the full task in Slack (up to 1,800 characters)." />
+            {form.followup_tools && form.tiered_approvals && <p className="im-caption">Each member can have 5 pending follow-ups and create 10 per hour on this connection. Stricter agent rules can require owner approval instead.</p>}
             <div className="hub-field-pair">
-              {idField('approvers', 'Approver member IDs', 'U123, U789',
+              {!form.tiered_approvals && idField('approvers', 'Approver member IDs', 'U123, U789',
                 form.unified_approvals ? 'Channel approvals go to the DM approver only.' : 'Approvers need access to the conversation.')}
-              {fc('DM approver member ID',
-                <TextInput block autoComplete="off" spellCheck={false} value={form.dm_approver} placeholder="U123"
-                  onChange={e => setReviewer(e.target.value)}
-                  onPaste={e => {
-                    // A single-line input would join IDs copied from separate lines.
-                    const text = e.clipboardData.getData('text/plain');
-                    if (!/[\r\n]/.test(text)) return;
-                    e.preventDefault();
-                    setReviewer(text.trim().replace(/\s+/g, ' '));
-                  }} />,
+              {memberField('DM approver member ID', form.dm_approver, 'U123', setReviewer,
                 'Other DMs share only user ID and action type.')}
             </div>
             {form.dm_approver.trim() && <CheckboxRow label="Send channel and scheduled approvals by DM"
               checked={form.unified_approvals} onChange={v => set('unified_approvals', v)}
-              description="To review new memory text, the approver must be in the channel and allowed to ask." />}
-            <p className="im-caption">{!form.unified_approvals && 'Channel memory reviews stay in the workbench. '}Sensitive requests require workbench review.</p>
+              description={form.tiered_approvals
+                ? 'The DM reviewer can approve additions for the source channel only. They must be in that channel and allowed to ask. Only the workbench owner can share memory across channels.'
+                : 'To review new memory text, the approver must be in the channel and allowed to ask. They can share additions across all channels on this connection.'} />}
+            <p className="im-caption">{!form.unified_approvals && 'Channel memory reviews stay in the workbench. '}Sensitive requests require workbench review. Direct requests show approval status in the original thread. A confirmed DM may show the reviewer’s name.</p>
+            {memberField('Guardrail contact member ID', form.guardrail_contact, 'U456', v => set('guardrail_contact', v),
+              'Blocked requests show this member’s name without sending a notification. Leave blank to refer to an administrator.')}
           </Stack>
         </SettingsGroup>
         <SettingsGroup title="Advanced" summary={advancedSummary}>{advanced}</SettingsGroup>

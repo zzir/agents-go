@@ -3,33 +3,40 @@ import { Button, CounterLabel, Dialog, Flash, Link, Stack } from '@primer/react'
 import { Disclosure } from '@/components/Disclosure';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
-import { canReviewMemory, MemoryChange } from '@/features/chat/MemoryChange';
+import { canReviewMemory, memoryActions, MemoryChange } from '@/features/chat/MemoryChange';
 import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
-import { MEMORY_MUTATIONS } from '@/lib/protocol';
+import { slackPlace } from '@/lib/im';
+import { MEMORY_MUTATIONS, type IMMemoryScope } from '@/lib/protocol';
 import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 
 type Proposal = Required<ApiSchemas['store.IMMemoryProposal']>;
 const key = 'im:memory-proposals';
 
+function SourceChannel({ proposal }: { proposal: Proposal }) {
+  return <bdi title={proposal.channel_id}>{slackPlace({ name: proposal.channel_name, channel_id: proposal.channel_id })}</bdi>;
+}
+
 function Review({ proposal, name, onClose }: { proposal: Proposal; name: string; onClose: () => void }) {
   const [saving, setSaving] = useState(false);
-  const [stale, setStale] = useState(false);
+  const [stale, setStale] = useState<IMMemoryScope | 'all' | null>(null);
   const [error, setError] = useState('');
   const preview = { ...proposal.preview, path: proposal.preview?.path || '' };
   const valid = MEMORY_MUTATIONS.has(proposal.tool_name) && canReviewMemory(proposal.tool_name, preview);
-  const decide = async (approve: boolean) => {
-    if (saving || (approve && (!valid || stale))) return;
+  const targets = valid ? memoryActions(preview) : [];
+  const unavailable = (scope?: IMMemoryScope) => saving || !valid || stale === 'all' || stale === scope;
+  const decide = async (approve: boolean, scope?: IMMemoryScope) => {
+    if (saving || (approve && unavailable(scope))) return;
     setSaving(true);
     setError('');
     try {
-      await api.im.decideMemory(proposal.id, approve);
+      await api.im.decideMemory(proposal.id, approve, scope);
       onClose();
       toast.success(approve ? 'Memory updated.' : 'Proposal rejected.');
     } catch (e) {
       const status = (e as { status?: number }).status;
-      if (status === 409) setStale(true);
+      if (status === 409 && approve) setStale(targets.length > 1 && !stale && scope ? scope : 'all');
       else if (status === 404) {
         onClose();
         toast.warn('This proposal is no longer available.');
@@ -45,14 +52,16 @@ function Review({ proposal, name, onClose }: { proposal: Proposal; name: string;
       onClose={() => { if (!saving) onClose(); }} position={{ narrow: 'fullscreen', regular: 'center' }}
       footerButtons={[
         { content: 'Reject', disabled: saving, onClick: () => void decide(false) },
-        { content: 'Approve', buttonType: 'primary', disabled: saving || stale || !valid, onClick: () => void decide(true) },
+        ...(targets.length ? targets.map(({ label, scope }) => ({
+          content: label, disabled: unavailable(scope), onClick: () => void decide(true, scope),
+        })) : [{ content: 'Approve', buttonType: 'primary' as const, disabled: unavailable(), onClick: () => void decide(true) }]),
       ]}>
       <Stack gap="normal">
-        <div><strong><bdi>{name}</bdi></strong> already replied in Slack. This decision only affects memory.</div>
-        {preview.path.startsWith('chat/') && <span>Other threads in this channel share this file.</span>}
-        {valid ? <MemoryChange tool={proposal.tool_name} preview={preview} />
+        <div><strong><bdi>{name}</bdi></strong> already replied in <SourceChannel proposal={proposal} />. This decision only affects memory.</div>
+        {valid ? <MemoryChange tool={proposal.tool_name} preview={preview} im />
           : <Flash variant="warning">The change could not be previewed.</Flash>}
-        {stale && <Flash variant="warning">Reject this outdated proposal to dismiss it.</Flash>}
+        {stale && <Flash variant="warning">{stale === 'all' ? 'Reject this outdated proposal to dismiss it.'
+          : 'This destination changed or is unavailable. Nothing was saved. Review the other destination or reject the proposal.'}</Flash>}
         {error && <Flash variant="danger">{error}</Flash>}
       </Stack>
     </Dialog>
@@ -87,6 +96,7 @@ export function IMMemoryProposals({ accounts, openSession }: {
           <div className="im-main">
             <InlineMeta>
               <strong><bdi>{names.get(p.account_id)}</bdi></strong>
+              <SourceChannel proposal={p} />
               <code><bdi>{p.preview?.path || p.tool_name}</bdi></code>
             </InlineMeta>
             <div className="im-caption">

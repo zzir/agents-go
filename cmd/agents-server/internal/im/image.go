@@ -61,7 +61,7 @@ func (s *Service) imageSent(ctx context.Context, r *store.IMRun) error {
 // Resolve the current member's original uploads afresh on every segment,
 // including approval resume. Only a bounded reason may leave this path.
 func (s *Service) images(parent context.Context, r *store.IMRun) ([]bridge.IMImage, error) {
-	if !directReply(r) {
+	if !r.DirectRequest() {
 		return nil, bridge.ErrIMVision
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)

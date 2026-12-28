@@ -37,7 +37,9 @@ describe('IM message presentation', () => {
   it('shows live workbench and follow-up bodies while waiting for receipts', () => {
     const local = '[Owner · workbench · ' + stamp + ']\n' + body;
     const follow = '[Scheduled follow-up · workbench owner]\n' + body;
-    for (const [source, text] of [['workbench', local], ['followup', follow]]) {
+    const requested = '[Scheduled follow-up · Slack member U123]\n' + body;
+    const channel = '[One-time channel post · Slack member U123]\n' + body;
+    for (const [source, text] of [['workbench', local], ['followup', follow], ['followup', requested], ['schedule', channel]]) {
       const v = imMessages(undefined, { id: 'r', source, input: text, status: 'running' });
       expect(v.find('r', text)?.body).toBe(body);
     }

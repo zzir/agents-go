@@ -127,6 +127,7 @@ export interface ChatViewActions {
 interface ChatViewProps {
   drafts: Drafts;
   sessionId: string | null;
+  personalSession: boolean;
   // The session's display name for the top bar ('' until known).
   sessionName?: string;
   // The session's server-side agent binding: `undefined` while not loaded (the
@@ -150,7 +151,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  drafts, sessionId, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
+  drafts, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -785,6 +786,9 @@ export function ChatView({
       {panel?.kind === 'context' && sessionId && (
         <ContextPanel
           sessionId={sessionId}
+          personalSession={personalSession}
+          imPlace={imData.error ? undefined : imData.history?.place}
+          imAgentName={imSource?.agent}
           running={running}
           // entries is replaced by every server re-read of the timeline — a
           // branch switch included, which running alone would miss.

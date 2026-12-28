@@ -16,13 +16,53 @@ import (
 // stay independent of ordinary triggers.
 type imSchedules struct {
 	entries map[string]heldEntry
+	timers  map[string]*imTimer
 	changed func(ownerID, accountID string)
 	wake    func(accountID string)
 }
 
 // EnableIMSchedules wires owner notifications and the connector drain before Start.
 func (s *TriggerScheduler) EnableIMSchedules(changed func(string, string), wake func(string)) {
-	s.im = &imSchedules{entries: map[string]heldEntry{}, changed: changed, wake: wake}
+	s.im = &imSchedules{entries: map[string]heldEntry{}, timers: map[string]*imTimer{}, changed: changed, wake: wake}
+}
+
+type imTimer struct {
+	timer   *time.Timer
+	at      time.Time
+	version int
+}
+
+// holdOnce runs under the clock lock. A timer only carries a revision and
+// deadline. EnqueueSchedule checks both again while claiming the durable fire.
+func (s *TriggerScheduler) holdOnce(id string, t *store.IMSchedule) {
+	if old := s.im.timers[id]; old != nil {
+		if t != nil && old.version == t.Version && old.at.Equal(*t.RunAt) {
+			return
+		}
+		old.timer.Stop()
+		delete(s.im.timers, id)
+	}
+	if t == nil {
+		return
+	}
+	select {
+	case <-s.stop:
+		return
+	default:
+	}
+	expected := store.IMSchedule{ID: id, OwnerID: t.OwnerID, AccountID: t.AccountID, Version: t.Version}
+	entry := &imTimer{at: *t.RunAt, version: t.Version}
+	s.im.timers[id] = entry
+	entry.timer = time.AfterFunc(time.Until(entry.at), func() {
+		s.mu.Lock()
+		if s.im.timers[id] != entry {
+			s.mu.Unlock()
+			return
+		}
+		delete(s.im.timers, id)
+		s.mu.Unlock()
+		s.tickIM(&expected, entry.at)
+	})
 }
 
 func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule, error) {
@@ -35,9 +75,15 @@ func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule,
 		s.mu.Unlock()
 		return nil, err
 	}
+	now := time.Now()
 	keep := map[string]bool{}
+	upcoming := map[string]bool{}
 	for i := range all {
-		if all[i].RunAt != nil {
+		if at := all[i].RunAt; at != nil {
+			if at.After(now) {
+				upcoming[all[i].ID] = true
+				s.holdOnce(all[i].ID, &all[i])
+			}
 			continue
 		}
 		keep[all[i].ID] = true
@@ -48,10 +94,14 @@ func (s *TriggerScheduler) reconcileIM(ctx context.Context) ([]store.IMSchedule,
 			s.holdIM(ctx, id, "")
 		}
 	}
+	for id := range s.im.timers {
+		if !upcoming[id] {
+			s.holdOnce(id, nil)
+		}
+	}
 	s.mu.Unlock()
 	// Startup and the minute reconciliation share this path. Never hold
 	// the cron lock across a delivery, audit callback or connector wake.
-	now := time.Now()
 	expired, err := s.runner.Deps.IM.ExpireQueuedFollowups(ctx, now)
 	if err != nil {
 		return nil, err
@@ -95,11 +145,19 @@ func (s *TriggerScheduler) SyncIM(ctx context.Context, t *store.IMSchedule) {
 	s.mu.Lock()
 	row, err := s.runner.Deps.IM.GetSchedule(ctx, t.ID)
 	switch {
-	case errors.Is(err, store.ErrNotFound), err == nil && (!row.Enabled || row.RunAt != nil):
+	case errors.Is(err, store.ErrNotFound), err == nil && !row.Enabled:
 		s.holdIM(ctx, t.ID, "")
+		s.holdOnce(t.ID, nil)
 	case err != nil:
 		logging.Ctx(ctx).Warn("syncing IM schedule", "error", err, "schedule_id", t.ID)
+	case row.RunAt != nil:
+		s.holdIM(ctx, t.ID, "")
+		if !row.LastTickAt.IsZero() {
+			row = nil
+		}
+		s.holdOnce(t.ID, row)
 	default:
+		s.holdOnce(t.ID, nil)
 		s.holdIM(ctx, row.ID, row.Schedule)
 	}
 	s.mu.Unlock()

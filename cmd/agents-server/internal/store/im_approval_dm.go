@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/uptrace/bun"
+
+	"github.com/zzir/agents-go/agents/memory"
 )
 
 // Private requests have a separate, explicit reviewer. An installation's
@@ -26,7 +28,7 @@ type imUnifiedReviewer struct {
 	UserID        string
 }
 
-var dmApproverID = regexp.MustCompile(`^[UW][A-Z0-9]{1,63}$`)
+var imMemberID = regexp.MustCompile(`^[UW][A-Z0-9]{1,63}$`)
 
 func saveDMApprover(ctx context.Context, tx bun.Tx, a *IMAccount) error {
 	if _, err := tx.NewDelete().Model((*imUnifiedReviewer)(nil)).Where("account_id=?", a.ID).Exec(ctx); err != nil {
@@ -78,6 +80,39 @@ func (r *IMRun) privateReviewFor(reviewer string) bool {
 		return !strings.HasPrefix(r.ChannelID, "D") || r.Initiator == reviewer
 	}
 	return false
+}
+
+// DMReview returns the new memory text for an authorized channel review.
+// The IM service builds follow-up previews separately from verified requests.
+func (r *IMRun) DMReview(a *IMAccount, call PendingToolCall) (path, text string, ok bool) {
+	if !r.PrivateReview(a) && !r.CanNotifyDM(a.DMApprover) {
+		return "", "", false
+	}
+	return r.reviewCall(a, a.DMApprover, call)
+}
+
+// During a claim, dmApprovalForClick verifies the reviewer grant in SQL.
+func (r *IMRun) reviewCall(a *IMAccount, reviewer string, call PendingToolCall) (path, text string, ok bool) {
+	switch call.ToolName {
+	case "schedule_followup", "cancel_followup":
+		return "", "", !a.TieredApprovals && r.DirectRequest()
+	case "memory_view", "memory_search", "read_file", "list_files":
+		return "", "", !a.TieredApprovals
+	case "memory_write", "memory_append":
+		p := call.MemoryPreview
+		if a.TieredApprovals && (p == nil || !strings.HasPrefix(p.Path, MemoryScopeChat+"/")) {
+			return "", "", false
+		}
+		if r.Source != "slack" || strings.HasPrefix(r.ChannelID, "D") ||
+			!a.AllowsChannel(r.ChannelID) || !a.AllowsMember(reviewer) || p == nil || p.Version == "" {
+			return "", "", false
+		}
+		kind, change, err := memory.ParseChange(call.ToolName, call.Arguments)
+		if err == nil {
+			return p.slackAddition(call.ToolName, kind, change, p.Version == newMemoryVersion)
+		}
+	}
+	return "", "", false
 }
 
 // A DM has its own capability and delivery receipt. For a private-only request
@@ -144,18 +179,33 @@ func deleteApprovalDMs(ctx context.Context, tx bun.Tx, field, id string) error {
 	return err
 }
 
-func (s *IMStore) dmApprovalToken(ctx context.Context, p *IMOutbound) (string, error) {
+// DMApprovalForPost reloads the exact call behind a button at send time.
+// Independent proposals and notices without buttons have no paused call.
+func (s *IMStore) DMApprovalForPost(ctx context.Context, p *IMOutbound) (string, *PendingToolCall, error) {
 	var dm imApprovalDM
+	var pending PendingApproval
+	var approvalID, callID string
 	err := s.db.NewSelect().Model(&dm).
+		ColumnExpr("ad.token, ad.buttons, ia.approval_id, ia.call_id, pa.tool_calls").
 		Join("JOIN im_approvals ia ON ia.outbound_id=ad.original_id").
-		Where("ad.outbound_id=? AND ia.account_id=? AND ia.run_id=? AND ia.pause=? AND ia.status='pending'", p.ID, p.AccountID, p.RunID, p.Pause).Scan(ctx)
+		Join("LEFT JOIN pending_approvals pa ON pa.run_id=ia.run_id AND pa.session_id=ia.session_id AND ia.pause>0 AND ad.buttons").
+		Where("ad.outbound_id=? AND ia.account_id=? AND ia.run_id=? AND ia.pause=? AND ia.status='pending'", p.ID, p.AccountID, p.RunID, p.Pause).
+		Where("ia.session_id=?", p.SessionID).
+		Scan(ctx, &dm.Token, &dm.Buttons, &approvalID, &callID, &pending.ToolCalls)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
 	if err != nil || !dm.Buttons {
-		return "", err
+		return "", nil, err
 	}
-	return dm.Token, nil
+	if p.Pause == 0 {
+		return dm.Token, nil, nil
+	}
+	_, call, err := matchCall([]PendingApproval{pending}, callID)
+	if err != nil || call.ApprovalID != approvalID {
+		return "", nil, ErrNotFound
+	}
+	return dm.Token, call, nil
 }
 
 // Check the recipient again under the same installation lock as the claim.

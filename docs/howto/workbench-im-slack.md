@@ -120,6 +120,33 @@ reply can indicate an unread attachment. Mention the bot
 directly to request image reading if the installation supports it.
 Everyone in the channel can still read the bot's replies.
 
+### Remember a fact across threads
+
+In a thread, try “@Helper, remember that the project uses Go 1.27.”
+Check the proposed addition and destination in the workbench or a
+[designated reviewer's DM](#send-private-requests-to-a-designated-reviewer).
+
+- **Save to Agent** shares the addition across all current and future
+  authorized channels on this connection. Use this for project facts.
+  Check the answer in another channel on the same connection.
+- **Channel only** keeps the addition available to new top-level messages
+  and threads in the source channel. Use this for local conventions.
+- **Reject** leaves both files unchanged.
+
+The model suggests a path. It defaults to `chat/MEMORY.md` when the
+audience is unclear and can propose `agent/MEMORY.md` for project facts.
+Only share material suitable for every channel, including when it came
+from a private channel. Choosing another path appends just the new text
+or creates the file there. No existing files are copied. DMs keep their
+own chat memory. Edits to existing text stay with the reviewed file.
+
+For temporary notes, say “Keep this in this thread only.” Files under
+`session/` stay with that thread. To share an existing thread note, ask
+in the original thread to append just the intended fact to `chat/MEMORY.md`
+and review the new request. Existing notes keep their original audience.
+Open [**Context**](workbench-memory.md) in the workbench to see which
+files belong to the channel, the IM agent and the current thread.
+
 ### Review memory proposals
 
 When an **Active** bot answers a channel message without a mention, it
@@ -135,10 +162,11 @@ reply does not confirm that the note was saved.
 Once Slack confirms the full reply, the owner's IM badge includes pending
 memory proposals. Open **IM → Agents → Memory proposals → Review**. The
 count covers every pending proposal. Review the oldest ten first to see
-more. Check the path and preview. A `session/` change affects this conversation. A `chat/`
-change affects other threads in the same channel on this connection.
-Choose **Approve** to apply the change or **Reject** to discard it.
-Neither choice sends another reply. Reject outdated proposals.
+more. Check the source channel, [audience](#remember-a-fact-across-threads),
+path and preview. Choose where to save the addition. If a file has changed,
+you can still review the other destination. Only select it if the audience
+is appropriate. For a fixed destination, approve the reviewed change or
+reject it. Neither choice sends another reply.
 
 With [private reviews](#send-private-requests-to-a-designated-reviewer),
 the reviewer can also approve or reject a new note or an addition from
@@ -280,7 +308,7 @@ one-time follow-ups. Recreate skipped checks from their original threads.
 2. Choose **Review changes** on the connection. Compare the current and
    proposed values, including the agent ID. If the agent changes, disable
    the connection first. Applying that change archives all its conversations,
-   starts fresh chat memory and clears image model verification.
+   starts fresh IM agent and chat memory and clears image model verification.
 3. Select **Apply update**. The connection keeps its own name, credentials
    and grants. If either version changed during review, refresh and compare
    again. Check the agent's access, workspace, schedules and tools. Verify
@@ -302,7 +330,9 @@ token on save. Create a new connection for a different workspace or bot.
 **Changing access.** Removing a member, switching from **All members**
 to a list or revoking a peer grant archives the shared channel conversations
 and starts fresh chat memory. DMs are archived only for members losing
-access. Restricting channels alone archives only the removed channels.
+access. Restricting channels alone archives the removed channels' conversations.
+Any of these restrictions archives the shared IM agent files as well.
+Find them in **Settings → Resources → Memory → Chats** under the connection.
 The owner can still review archived sessions. Mention the bot again to
 start a new passive conversation. Adding members, reordering a list or
 changing only the response mode preserves existing threads.
@@ -377,10 +407,72 @@ a failed check.
 | Mentions work but automatic replies are missing | Check [channel subscriptions](#check-the-bots-event-subscriptions), the response mode, description and site pause. In Passive mode verify the invitation in that thread. Check that the primary model supports structured output and review the [decision limits](../reference/protocol.md#automatic-channel-replies). |
 | Missing permissions or history | Compare installed scopes with the manifest and reinstall after changes. Check [`im:read`](https://docs.slack.dev/reference/methods/conversations.info/) for DMs and [`conversations.replies`](https://docs.slack.dev/reference/methods/conversations.replies/) for threads. |
 
+## Understand status messages
+
+If you mention the bot or send a DM and the request needs approval,
+check the original thread. An existing approval card shows the status.
+For private reviews, the bot posts a short update there without the
+request details or approval buttons. You can leave the thread while
+the bot waits.
+
+- A confirmed DM can show the reviewer's name without pinging them.
+  If delivery fails or the owner must decide, contact the workbench owner.
+- The message changes when the reviewer decides or the request expires.
+  Approval allows one attempt. For memory changes, look for **Memory
+  updated** on that same message. If the file changed in the meantime,
+  the bot reports that it could not save the change.
+- A request to remember something needs only that status. If you also
+  ask a question, the answer arrives separately. For example, asking
+  the bot to remember a project code and total two orders gives you
+  the status and a separate total, even if the reviewer rejects the note.
+- If the bot says it could not prepare a reply, check the workbench
+  transcript for a final `reply_to_chat` call. The model must support
+  function tools. Ordinary assistant text stays in the workbench.
+- A safety notice means the request, an operation or the reply was
+  blocked. Contact the person named in the notice if you need help.
+
+To choose a contact, edit the connection under **IM → Agents → Approvals**.
+Enter one Slack member ID in **Guardrail contact member ID**. The name
+can appear in any authorized channel or DM. The bot does not send the
+contact a message or give them approval rights. Leave it blank to refer
+members to an administrator.
+
+Automatic replies, scheduled work and independent memory proposals
+do not generate these thread updates.
+
 ## Add Slack approvers
 
 Open your connection under **IM → Agents** and expand **Approvals**.
-Enter **Approver member IDs** separated by spaces, commas or newlines
+Enable Slack **Interactivity** before using buttons.
+
+### Use tiered approvals
+
+Turn on **Use tiered approvals** and save the connection. This setting
+defaults to off and applies to this connection only. Scheduling also
+requires **Allow one-time follow-ups**.
+
+| Request | Who decides |
+|---|---|
+| Read available memory, schedule a one-time reminder or check in this thread, or cancel your own pending request here | No approval under the usual agent settings |
+| Publish a new one-time message in this channel | The requester clicks **Confirm post** or **Decline** on the original thread |
+| Add a new note or append text in this channel | A qualified [DM reviewer](#send-private-requests-to-a-designated-reviewer) can choose **Channel only** or **Reject**. The owner can also review it in the workbench. |
+| Share memory across channels, change existing text, or run a sensitive tool that needs approval | The workbench owner |
+
+Each member can have five pending checks and create ten per hour across
+the connection. Cancelling a check or transferring it to the owner through
+a workbench edit frees a pending slot. The hourly count still includes
+that check. A dynamic follow-up checks tool permissions
+again when it runs. Stricter agent approvals and guardrails still apply.
+
+Everyone in the thread can see a channel post confirmation. Check the
+time, publication request and complete message or task before confirming.
+Keep the task within 1,800 characters so the entire request fits on the card.
+The owner can reject it in the workbench. If the review expires, request
+a new time. There is no automatic rescheduling.
+
+### Use the standard approval flow
+
+Leave **Use tiered approvals** off. Enter **Approver member IDs** separated by spaces, commas or newlines
 and save. Reviewers need access to the original conversation. In a DM
 only the listed participant can decide in-thread. Set **Who can ask in
 Slack** separately.
@@ -389,7 +481,7 @@ Channel approvers never receive memory review cards in the thread.
 Without private reviews, the owner decides memory calls in the workbench.
 Other tools can still request approval in the channel.
 
-Keep Slack **Interactivity** enabled. Test **Approve** and **Reject** on
+Test **Approve** and **Reject** on
 a harmless call. Each decision covers one call. If the card lacks detail
 or the proposal is sensitive, ask the owner to review it in the workbench.
 Buttons expire after a decision or timeout. Check **Sources and deliveries**
@@ -409,21 +501,37 @@ for **Approval expired**.
    with the result. If a send is uncertain, check the DM before retrying.
 
 The reviewer must belong to the source channel when receiving a card and
-when clicking. To receive memory proposals they also need permission to ask
-the bot. The DM can contain new channel memory text. Choose a trusted
-reviewer and account for your workspace's Slack retention policy.
+when clicking. To review new memory text they also need permission under
+**Who can ask in Slack**. Choose a trusted reviewer and account for your
+workspace's Slack retention policy.
+
+If a channel request pauses to create or append to a note, check the
+audience, path and full addition in the **Approval requested** DM.
+**Requested by** identifies the Slack member who made the request.
+**Excerpt from the request** marks text taken directly from the message.
+Check an **Agent draft** for accuracy, especially any names or dates.
+Under standard approvals, [choose the audience](#remember-a-fact-across-threads) or reject the
+request to resume it in its original thread. Approval allows one attempt.
+A competing file change prevents the write. A **Memory proposal** arrives
+[after an automatic reply](#review-memory-proposals).
+Deciding it sends no further reply.
+
+If a pending card has no buttons, the owner must review it in the workbench.
+This includes replacements, edits, moves, deletions and additions that
+cannot be shown in full. Use **Open in workbench** when available.
 
 For another member's private request, the reviewer sees the requester's
-Slack ID and action type. The original card tells the requester about this
-disclosure. Questions, arguments, attachments, prior memory and results
-stay out of the reviewer's DM. Scheduled reviews omit the recipient and
-brief. A link never grants access to the workbench.
+Slack ID and action type. A request to schedule or cancel a check also
+shows the time and delivery mode. The task text, attachments, prior memory
+and results stay out of the reviewer's DM. Reviews during scheduled
+execution omit the recipient and brief. A link never grants access to the
+workbench.
 
-Shell commands, workspace writes and tools without a recognized read
-operation require workbench review in this private flow. If the reviewer
-cannot receive the DM, use the workbench. There is no fallback to a channel
-card. A missing memory review DM leaves follow-ups and task results free
-to post. If you delete the conversation, pending proposals expire and
+Shell commands, workspace writes and unrecognized tools require
+workbench review in this private flow. If the reviewer cannot receive the
+DM, use the workbench. There is no fallback to a channel card. A missing
+DM for an independent memory proposal leaves follow-ups and task results
+free to post. If you delete the conversation, pending proposals expire and
 the bot still updates posted cards on the connected workspace. Review
 child tasks and local work in the workbench.
 
@@ -503,22 +611,64 @@ or **Scheduled**, then turn off the pause. Only new work resumes. Pending
 posts stay withheld and thread mute settings stay unchanged. Check
 **Run history** for sends already in flight.
 
-## Follow up once in an existing thread
+## Follow up once in Slack
 
-As owner, open the conversation and choose **… → Schedule follow-up** beside
-**Sources and deliveries**. Review the destination and describe the check.
-Pick a future minute within 30 days and a time zone. For a repeated daylight
-saving minute, select the UTC offset. The agent checks the conversation at
-run time and replies only in the original thread. Follow-ups cannot relay.
+**From Slack.** First enable **Allow one-time follow-ups** under **Approvals**
+on the connection and save. Mention the agent in a channel or send a DM. Choose the
+audience in the request.
+
+- “@Helper, in 60 seconds remind me ‘Join the standup’.” A **Fixed reminder**
+  sends the reviewed text. It skips generation and keeps delivery checks
+  and guardrails.
+- “@Helper, check the build in 30 minutes.” A **Dynamic follow-up** starts
+  work at the chosen time. The reply stays in the original thread by
+  default. DMs always use that thread.
+- “@Helper, in 30 minutes post a new message in this channel summarizing
+  the latest build of project Atlas.” This starts a new thread in the same
+  channel. Include the details the agent will need. The new conversation
+  does not inherit the request thread's history.
+
+If approval is required, check the requester, local time, type, destination and text in the card.
+For a new channel message, also check the quoted publication request.
+The agent uses the requester's Slack time zone when available, with UTC as
+the fallback. Specify a zone if you need a different one. A delay starts
+at the Slack message timestamp and includes approval time. If the time
+passes during review, the card expires. Ask again with a new time.
+
+The confirmation stays in the request thread for both delivery modes.
+Set up recurring schedules in the workbench.
+
+The requester can click **Cancel follow-up** on the confirmation before
+the check starts, even if it has queued. This takes effect directly.
+Alternatively, ask “@Helper, cancel my 3 PM follow-up” in the same thread.
+If that request awaits approval, clicking the original button cancels the
+check and closes the outstanding approval.
+Creating and cancelling by message follow the connection’s
+[approval settings](#use-tiered-approvals).
+The agent checks that the requester still has access when the check runs.
+
+**From the workbench.** As owner, open the conversation and choose
+**… → Schedule follow-up** beside
+**Sources and deliveries**. Pick a time within 30 days, down to the second,
+and a time zone. Select a UTC offset for a repeated daylight saving time.
+Choose **Fixed reminder** to enter the message or **Dynamic follow-up**
+to give the agent a task. Both reply in the original thread. Follow-ups
+cannot relay.
 If saving is interrupted, choose **Retry request** to check the same request.
 
-Find **Once** under **Scheduled**. Edit or cancel before the agent starts.
+Find checks under **Scheduled** with the **Once** label. **New channel post**
+identifies a check that will start its own thread. You can edit the time
+or text, or cancel before the agent starts. To change the type or destination,
+cancel and make a new request. Only the owner can manage a check after
+editing it in the workbench.
 Use **… → Reschedule follow-up** for a queued check, even during a temporary
 disconnect if the connection and thread are unchanged. If it starts first,
-stop it or review approvals in the original workbench conversation.
+open **Run history** to find the running conversation and its approvals.
 
-The clock checks on restart and every minute, including while disconnected.
-It skips checks that miss the 15-minute start window. Running checks and
+A timer queues the check when due. A scan on restart and every minute
+recovers missed timers. A busy thread, disconnection, safety checks or
+Slack delivery can delay the reply. The server skips checks that miss
+the 15-minute start window. Running checks and
 approvals can continue past it. Check **Run history** after connection
 edits, lost access, thread deletion or a site-wide pause.
 
@@ -533,11 +683,10 @@ can use only its own selections. Review **Available in IM** and
 **Excluded from IM**. Slack actions are filtered by tool name. Share only
 tools and data suitable for every allowed member.
 
-**Protect private work.** IM runs can use their own session files and
-the connection's `chat` [memory files](workbench-memory.md) for that channel
-or DM. Threads in the same location can share chat files. Even connections
-using the same definition and agent have separate chat files. IM runs
-cannot access global, agent or personal memory. Local workbench replies
+**Protect private work.** Check the [memory audience](workbench-memory.md)
+before approving. Channels on one connection share IM agent files.
+DMs can use only their own chat and session files. Ordinary workbench
+memory stays separate. Local workbench replies
 in a Slack session can inform later Slack responses.
 Join the live run to guide its answer. For
 private work, fork first. The copy uses ordinary permissions and starts
@@ -573,9 +722,9 @@ link. Use **Verify** for missing receipts.
   Approval waits while online do not count. [Automatic replies](../reference/protocol.md#automatic-channel-replies)
   have a shorter deadline and stay silent after an interrupted run.
 
-Deleting a conversation keeps Slack messages and chat memory. To disconnect,
+Deleting a conversation keeps Slack messages, IM agent and chat memory. To disconnect,
 choose **… → Disable** or use the editor's danger zone. Resolve open
-deliveries before deleting the installation. Deletion removes chat memory
+deliveries before deleting the installation. Deletion removes IM agent and chat memory
 and leaves visible sessions as read-only histories for their owner.
 See the [IM protocol](../reference/protocol.md#im-connections-and-thread-delivery).
 
@@ -628,7 +777,7 @@ and private test channels. Use non-sensitive data.
   mode and apply it to only one connection. Confirm the other keeps its
   previous version, grants and thread context. Check that each admin sees
   the other connection's status without access to its settings or messages.
-- Write distinct test notes in each bot's chat memory. Check that neither
+- Write distinct test notes in each bot's IM agent and chat memory. Check that neither
   can read the other's files or notes from ordinary agent memory.
 - Verify bot identities, mismatched tokens and revocation. Revoked connections
   must block new work and old approvals.
@@ -644,8 +793,10 @@ and private test channels. Use non-sensitive data.
   the note and confirm the file was never created.
 - Enable private reviews with a channel member. Approve a new test note
   by DM, reject another in the workbench and verify both card edits.
-  Check for one write and no channel notices. Remove the reviewer from
-  the channel before clicking a fresh card and verify no decision occurs.
+  Check for one write. For direct mentions, verify that the original
+  status changes in place without showing note contents or controls.
+  Remove the reviewer from the channel before clicking a fresh card and
+  verify no decision occurs.
 - Test silence, scheduled posts, immediate thread replies and receipt
   recovery after disconnecting. Verify message metadata and session history.
 - Check memory, workspace and MCP access for each member. Try the same

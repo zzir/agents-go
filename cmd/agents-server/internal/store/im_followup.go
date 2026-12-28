@@ -26,11 +26,35 @@ type imFollowup struct {
 	TimeZone       string
 }
 
+// Fixed reminders send the reviewed body without running a generative model.
+// A schedule's execution mode cannot change after creation.
+type imFixedReminder struct {
+	bun.BaseModel `bun:"table:im_fixed_reminders"`
+	ScheduleID    string `bun:"schedule_id,pk,type:uuid"`
+}
+
 func selectSchedules(db bun.IDB, model any) *bun.SelectQuery {
+	return joinFollowups(db, model).
+		ColumnExpr("im_schedules.*, f.run_at, f.time_zone, c.session_id, c.session_gen, f.thread_ts, f.request_id, cf.schedule_id IS NOT NULL AS post_to_channel, fm.schedule_id IS NOT NULL AS fixed_message")
+}
+
+func joinFollowups(db bun.IDB, model any) *bun.SelectQuery {
 	return db.NewSelect().Model(model).
-		ColumnExpr("im_schedules.*, f.run_at, f.time_zone, c.session_id, c.session_gen, f.thread_ts, f.request_id").
 		Join("LEFT JOIN im_followups AS f ON f.schedule_id=im_schedules.id").
+		Join("LEFT JOIN im_channel_followups AS cf ON cf.schedule_id=f.schedule_id").
+		Join("LEFT JOIN im_fixed_reminders AS fm ON fm.schedule_id=f.schedule_id").
 		Join("LEFT JOIN im_conversations AS c ON c.session_id=f.session_id AND c.session_gen=f.session_gen AND c.place_id=f.place_id AND c.thread_ts=f.thread_ts")
+}
+
+// MatchesFollowupRetry checks the immutable destination and mode. Once the
+// owner revises a check, the key resolves to its current revision.
+func (t *IMSchedule) MatchesFollowupRetry(other *IMSchedule) bool {
+	if t.AccountID != other.AccountID || t.SessionID != other.SessionID || t.SessionGen != other.SessionGen ||
+		t.PostToChannel != other.PostToChannel || t.FixedMessage != other.FixedMessage {
+		return false
+	}
+	return t.Version > 1 || t.RunAt != nil && other.RunAt != nil && t.RunAt.Equal(*other.RunAt) &&
+		t.TimeZone == other.TimeZone && t.Silent == other.Silent && t.Name == other.Name && t.Brief == other.Brief
 }
 
 // FollowupByRequest allows a create to be acknowledged after a lost response.
@@ -87,9 +111,23 @@ func saveFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule, a *IMAccount, c
 			return ErrIMAccess
 		}
 		_, err := tx.NewInsert().Model(&f).Exec(ctx)
+		if err == nil && t.FixedMessage {
+			_, err = tx.NewInsert().Model(&imFixedReminder{ScheduleID: t.ID}).Exec(ctx)
+		}
 		return err
 	}
 	var prev imFollowup
+	channel, err := isChannelFollowup(ctx, tx, t.ID)
+	if err != nil {
+		return err
+	}
+	fixed, err := tx.NewSelect().Model((*imFixedReminder)(nil)).Where("schedule_id=?", t.ID).Exists(ctx)
+	if err != nil {
+		return err
+	}
+	if channel != t.PostToChannel || fixed != t.FixedMessage {
+		return ErrIMConflict
+	}
 	if err := lockRow(ctx, tx, &prev, "schedule_id=?", t.ID); err != nil {
 		return err
 	}
@@ -98,7 +136,7 @@ func saveFollowup(ctx context.Context, tx bun.Tx, t *IMSchedule, a *IMAccount, c
 		return ErrIMConflict
 	}
 	t.RequestID = prev.RequestID
-	_, err := tx.NewUpdate().Model(&f).Column("run_at", "time_zone").WherePK().Exec(ctx)
+	_, err = tx.NewUpdate().Model(&f).Column("run_at", "time_zone").WherePK().Exec(ctx)
 	return err
 }
 
@@ -269,6 +307,11 @@ func (s *IMStore) ClaimFollowup(ctx context.Context, t *IMScheduleRun, r *IMRun)
 		}
 		if def.Version != t.ScheduleVersion {
 			return ErrIMConflict
+		}
+		if channel, err := isChannelFollowup(ctx, tx, def.ID); err != nil {
+			return err
+		} else if channel {
+			return ErrIMAccess
 		}
 		var tick IMScheduleRun
 		if err := tx.NewSelect().Model(&tick).Where("id=?", t.ID).Scan(ctx); err != nil {

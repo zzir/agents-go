@@ -38,6 +38,15 @@ func applyApprovalMode(r *BuildResult) {
 	tools := make([]*agents.Tool, len(r.Agent.Tools))
 	for i, t := range r.Agent.Tools {
 		tools[i] = t
+		if r.tieredTool(t.Name) {
+			// Keep tool guards in place. Publication still pauses.
+			if t.Name == "schedule_followup" {
+				create := *t
+				create.NeedsApprovalFunc = needsFollowupApproval
+				tools[i] = &create
+			}
+			continue
+		}
 		if ask(t, false) {
 			tools[i] = askBeforeCall(t)
 		}

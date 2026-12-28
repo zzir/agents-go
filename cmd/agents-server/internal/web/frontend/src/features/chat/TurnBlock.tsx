@@ -103,11 +103,11 @@ export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, on
   );
 }
 
-function CancelledCard() {
+function CancelledCard({ expired }: { expired: boolean }) {
   return (
     <div className="cancelled-card">
       <StopIcon size={16} className="cancelled-card-icon" />
-      <span>Run cancelled</span>
+      <span>{expired ? 'Approval expired' : 'Run cancelled'}</span>
     </div>
   );
 }
@@ -225,7 +225,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, displayText, streaming
       {streaming && <StreamingMarkdown text={streaming} displayText={displayText} />}
       {notices.map((part, i) => (
         part.type === 'cancelled'
-          ? <CancelledCard key={'notice-' + i} />
+          ? <CancelledCard key={'notice-' + i} expired={parts.some(p => p.type === 'tools' && p.toolCalls.some(tc => tc.not_run === 'expired'))} />
           : <ErrorCard key={'notice-' + i} message={part.content || 'Unknown error'} code={part.code} guardrail={part.guardrail} stage={part.stage}
               onOpenProviders={openSettings ? () => openSettings('providers') : undefined}
               onRetry={part === failure ? rerun : undefined}

@@ -19,15 +19,17 @@ export function useDeleteMemory(scope: MemoryScopeRef, files: MemoryFile[], onDe
     // TreeView's action shortcut also bubbles to the parent folders.
     if (busy.current) return;
     const directory = path.endsWith('/');
-    const clear = path === '/' && scope.scope_kind === 'chat';
+    const agent = scope.scope_kind === 'im_agent';
+    const clear = path === '/' && (scope.scope_kind === 'chat' || agent);
     const targets = clear ? files : files.filter(f => directory ? f.key.startsWith(path) : f.key === path);
     if (!targets.length) return;
     busy.current = true;
     try {
       if (!await confirm({
-        title: clear ? 'Clear memory for this Slack location?' : directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
-        content: <div>This permanently removes the following from {scope.scope_kind} memory.
-          {clear && ' This affects every thread in the location. Conversation history stays intact.'}
+        title: clear ? agent ? 'Clear IM agent memory for this connection?' : 'Clear memory for this Slack location?' : directory ? `Delete ${targets.length} ${targets.length === 1 ? 'file' : 'files'}?` : 'Delete this file?',
+        content: <div>This permanently removes the following from {agent ? 'IM agent' : scope.scope_kind} memory.
+          {clear && (agent ? ' This affects every channel on the connection. Conversation history stays intact.'
+            : ' This affects every thread in the location. Conversation history stays intact.')}
           <pre className="memory-targets">{targets.map(f => f.key).join('\n')}</pre>
         </div>,
         confirmButtonContent: 'Delete',

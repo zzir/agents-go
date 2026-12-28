@@ -153,7 +153,8 @@ Changes emit `session.status`.
 
 | `status` | Condition |
 |---|---|
-| `requires_action` | An approval on the active branch or a task in `input_required` |
+| `requires_action` | A decision open to the owner on the active branch or a task in `input_required` |
+| `awaiting_requester` | Only the Slack requester can confirm the pending calls. Suppress owner approval alerts. |
 | `running` | An executing session run or a `working` task |
 | `failed` | The latest run entry reports failure or approval expiry. The next run's first write clears it. |
 | `idle` | Otherwise |
@@ -292,6 +293,11 @@ Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
 Only unambiguous ordinary calls saved without a version accept the call ID
 alone. IM always requires all three. A live session run prevents approval
 (`409`).
+
+For IM memory changes, send [`memory_scope`](#memories--apiv1memories)
+in the approval body or WebSocket payload to select the reviewed audience.
+Command trust remains a separate `scope` field. IM accepts only one-time
+decisions.
 
 After a handoff, approval resumes the reachable agent by configuration ID
 under the session owner's access. Renaming preserves identity. A same-name
@@ -871,20 +877,42 @@ deadline stop the run. No raw verdict is returned to the client.
 
 ### Memories — `/api/v1/memories`
 
-`GET /memories/scopes` lists visible mounts and permissions, including
-`chat` mounts for Slack connections the caller owns. For `chat`, set
-`scope_id` to the place ID. Threads at that location share files, which
-survive deleting the last thread. IM runs can use only their own `session`
-files and `chat` files at the bound location on that connection. This
-excludes `global`, `agent` and `user` from prompts and memory tools, including
-local workbench turns in Slack sessions.
+Only the connection owner can browse or edit its Slack roots in
+`GET /memories/scopes`. Each IM session can use its own `session/` files.
+Other available mounts depend on the conversation, including for local
+workbench turns inside Slack sessions.
+
+| REST scope_kind | scope_id | IM tool path | Available to |
+|---|---|---|---|
+| `chat` | Slack place ID | `chat/` | All threads at that channel or DM on the connection |
+| `im_agent` | Slack connection ID | `agent/` | All current and future authorized channels on that connection, excluding DMs |
+
+IM never loads ordinary `agent`, `user` or `global` memory. Each available
+shared mount supplies its own `MEMORY.md` as reference data. Deleting the
+last thread leaves both shared roots intact. Deleting a connection removes
+its live and archived roots. A narrower audience or a different underlying
+agent archives its shared IM agent files under the owner's retired chats.
+
+**Choosing an IM destination.** New files and appends in channels can
+include `alternative` in the memory preview with a second `path` and
+`version`. Both paths have the same relative key. A reviewer must select
+one with `"memory_scope":"chat"` or `"memory_scope":"agent"`. Only the new
+text goes to the alternative. It appends if that file exists. A version
+conflict leaves the selected file unchanged. No destination is inferred
+from a client-supplied ID.
+
+Only a fixed local target accepts an approval without a scope. An IM agent
+write always requires explicit `agent` approval. Replacements, edits,
+moves, deletes and thread notes cannot change audience. An unavailable
+alternative cannot be selected. Ordinary agent approvals keep their
+existing behavior.
 
 Page through `GET /memories/files` by scope and read `GET /memories/:id`
 for one file. `GET /memories` includes bodies for global, visible agent and
 personal files only. Use [session routes](#sessions--apiv1sessions) for
 session memory.
 
-Each global, user, agent or chat scope holds up to 200 files. The root
+Each global, user, agent, IM agent or chat scope holds up to 200 files. The root
 `MEMORY.md` can use 8 KiB and each other file 64 KiB. A session holds
 100 files of up to 1,000,000 bytes each.
 
@@ -895,8 +923,8 @@ Each global, user, agent or chat scope holds up to 200 files. The root
   version on PUT and DELETE to refuse stale changes. The version is
   required for a rename, which must stay within one mount.
 - `POST /memories/delete-directory` requires a `key` ending in `/` and
-  `expected` with every reviewed path and version. Only a `chat` owner can
-  use `/` to clear the place. Conflicts return `409`. Reload before deciding.
+  `expected` with every reviewed path and version. The owner can use `/` to clear
+  a `chat` or `im_agent` root. Conflicts return `409`. Reload before deciding.
 - WebSocket and REST approvals show the same preview. Versions are checked
   at execution. Reject proposals without a preview and request a new one
   ([invariant 113](../explanation/workbench-invariants.md#memory-and-context)).
@@ -1104,7 +1132,7 @@ and [TypeScript definitions](../../cmd/agents-server/internal/web/frontend/src/l
 | `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. |
 | `run.subscribe` | Replay events after `from_seq`. Omit it or use zero for all retained events. |
 | `run.cancel` | Abort immediately or use `mode: "graceful"` to finish the turn. Either abandons a pending chat approval. |
-| `tool.approve` | Send the [reviewed IDs](#approvals--apiv1approvals). `scope` can extend command trust outside IM. |
+| `tool.approve` | Send the [reviewed IDs](#approvals--apiv1approvals). `memory_scope` selects an IM memory audience. `scope` can extend command trust outside IM. |
 | `tool.reject` | Send the same IDs and an optional `reason` for the model. |
 
 ### Server → Client
@@ -1281,7 +1309,7 @@ update also checks the source version. A stale version returns `409`.
 A successful update increments the connection version and triggers
 verification when enabled. Applying a definition preserves the connection name,
 tokens and grants. Changing the agent ID requires a disabled connection,
-archives its conversations and chat memory and clears image verification.
+archives its conversations, IM agent and chat memory and clears image verification.
 Changing only the mode preserves thread context. Pending one-time checks
 can be skipped on connection changes.
 
@@ -1358,7 +1386,41 @@ delivery text unchanged.
 
 **Fork first for privacy.** Local turns enter subsequent model context.
 
-**Delivery.** A run can finish before all fragments arrive. Inspect
+### IM reply delivery
+
+Slack thread and root runs expose `reply_to_chat` with a single nonempty
+`message` string. The destination comes from the run. This tool ends the
+turn without an approval or a network send. Only a final turn with this
+one tool can supply the answer, after tool and output guardrails. Local
+workbench turns, background children and participation decisions cannot
+use it. Ordinary model text stays in the workbench.
+
+Without a valid reply, a direct request gets a fixed error notice unless
+a memory review status already answers the entire request. Automatic replies
+stay silent and scheduled messages fail without publishing a post.
+The server handles [request status](#im-request-status) independently.
+
+For a direct mention or DM, each memory mutation takes a `work` array.
+Before review the model selects the separate questions, tasks and their
+inputs as ordered excerpts of the current member message. An empty array
+means memory alone. A turn containing only reviewed memory changes ends
+after the tools resolve. For a mixed request the model continues with
+the selected work, even when the connection permits a direct write.
+The workbench keeps the original message and tool records. The model's
+view omits memory preparation, mutation calls and their results, including
+rejections and write conflicts. Other tools keep their results. The answer
+still requires `reply_to_chat`.
+
+Direct `memory_write` and `memory_append` calls also take `source`.
+For `message`, the new text must quote the member's Slack text, allowing
+surrounding whitespace. The check excludes retrieved history, sender
+labels and attachment names. Use `summary` for synthesized notes. Invalid
+quotes or work excerpts go back to the model for correction before review.
+The private card identifies the requester from the verified Slack member
+ID and labels the proposed text separately. Only the reviewed text enters
+the file.
+
+A run can finish before all fragments arrive. Inspect
 `GET /accounts/{id}/deliveries` for up to 500 parts, `unknown` and `failed`
 first. Thread history has no such cap. For a failed or unknown part, POST its
 `version` and `action` to `/accounts/{id}/deliveries/{message_id}`. A
@@ -1463,10 +1525,11 @@ Unmentioned channel turns in `active` mode with `source: "slack"` and
 the same turn. Scheduled work and its task results retain their existing
 approvals. The built-in `memory_write`, `memory_append`,
 `memory_edit`, `memory_move` and `memory_delete` tools propose changes to
-`session/` or `chat/` files. Both a staged change and a failed attempt
+`session/`, `chat/` or `agent/` files. Both a staged change and a failed attempt
 return `applied: false` with the same instruction to finish the work.
-The workbench tool summary distinguishes the outcomes. The channel answer
-omits memory receipts and internal paths. A decision updates the review
+The workbench tool summary distinguishes the outcomes. The model is
+instructed to put only the requested work in `reply_to_chat`. The server
+does no sentence filtering. A decision updates the review
 surfaces only. Other tools retain their approval rules.
 
 A proposal becomes available only after the run completes and every
@@ -1492,8 +1555,8 @@ buttons. A conflict leaves the file unchanged and the review pending.
 
 | Request | Result |
 |---|---|
-| `GET /memory-proposals` | `200` with up to 10 pending proposals across owned connections, oldest first. Each includes `id`, `account_id`, `session_id`, `run_id`, `tool_name`, `preview`, `created_at` and `expires_at`. Responses use `Cache-Control: no-store`. |
-| `POST /memory-proposals/{id}/decision` | Send only `{"approve":true}` to apply the reviewed change or `{"approve":false}` to discard it. Both return `204` and notify the owner via `im.changed`. |
+| `GET /memory-proposals` | `200` with up to 10 pending proposals across owned connections, oldest first. Each includes `id`, `account_id`, `channel_id`, `channel_name`, `session_id`, `run_id`, `tool_name`, `preview`, `created_at` and `expires_at`. Responses use `Cache-Control: no-store`. |
+| `POST /memory-proposals/{id}/decision` | Send `{"approve":true,"memory_scope":"agent"}` to share a reviewed addition or select `"chat"` for the source channel. For fixed local targets use `{"approve":true}`. Reject with `{"approve":false}`. Both return `204` and notify the owner via `im.changed`. |
 
 Approval rechecks the connection, permissions, session generation and
 reviewed file versions. The write and decision commit together. Neither
@@ -1503,8 +1566,37 @@ the owner's list and edits any confirmed review card in place.
 - `400` indicates an invalid request or a violation of memory rules.
 - `403` means the caller lacks admin access.
 - `404` covers missing, expired, decided or inaccessible proposals.
-- `409` indicates a conflict such as a changed file. Refresh the list and
-  reject any outdated proposal still listed.
+- `409` indicates a conflict such as a changed file or missing audience.
+  A conflict on one file leaves the other reviewed destination available.
+  Changing the destination requires a separate decision.
+
+### IM request status
+
+Direct mentions and DMs get status in the original Slack thread. An
+existing approval card carries the status. When the review is private,
+an `approval_status` delivery carries a fixed message without decision
+authority, tool details, memory content or workbench links. Subsequent
+private pauses of the run reuse that post. Only verified Slack receipts
+authorize edits. Unresolved status posts do not hold up the answer.
+
+The thread names a reviewer only after confirmed DM delivery. A failed
+or uncertain send has a different message, including after a restart
+during delivery. A decision, expiry or stop
+supersedes outstanding delivery updates. The decision applies to the
+reviewed step. For a memory change, the requester sees success only
+after commit. A conflict or unexecuted write leaves the change unsaved.
+A memory-only request needs no further reply. A separate work answer
+uses the normal [reply delivery](#im-reply-delivery).
+
+A guardrail trip produces a `guardrail` delivery with fixed text for a
+blocked input, withheld reply or stopped operation. It omits policy names,
+matched content and internal errors. The optional connection setting
+`guardrail_contact` accepts a Slack member ID. Its display name can appear
+in the notice without a mention. An empty or unavailable contact falls
+back to an administrator. The contact receives no access or notification.
+
+These notices exclude automatic replies, scheduled work, peer requests,
+local runs and independent memory proposals.
 
 ### IM approvals and peer requests
 
@@ -1513,7 +1605,31 @@ for each paused IM call. IM enforces at least `on_change`, including local
 turns. Grants apply once. Slack buttons use separate references. Review
 child tasks and local turns in the workbench.
 
-Channel approval cards exclude built-in memory calls, including reads.
+**Tiered approvals.** `tiered_approvals` defaults to false per connection.
+With both tiered approvals and `followup_tools` enabled, a direct
+request can schedule one check in its original
+thread or cancel that member's own check there without an extra decision.
+The limit is five pending and ten created per member per connection in
+a rolling hour. A workbench edit releases the pending slot while the
+original creation still counts toward the hourly limit. Existing access rules, explicit tool approvals, `always`,
+guardrails and the due run's own tool checks still apply.
+
+A new channel post normally needs a click by the initiating member in the source
+thread. `requester_confirmation: true` on `run.tool_call` and the pending
+call reserves confirmation for this requester. The owner can reject.
+Check identity, current membership, connection version, pause and exact
+posted card on each decision. A requester decision results in `confirmed`
+or `declined`. A task requiring requester confirmation must fit in full
+within 1,800 characters. Ask for a shorter task if necessary. Explicitly
+stricter agent approvals still require the owner.
+
+Tiered mode ignores `approvers`. The designated reviewer with
+`unified_approvals` can accept only eligible channel additions at their
+original channel scope. This also applies to independent proposals.
+Publishing to IM agent memory and all other gated tools require workbench
+review. Read-only memory tools follow the agent's explicit requirements.
+
+**Standard approvals.** Channel approval cards exclude built-in memory calls, including reads.
 In a mixed pause, only the other calls count toward the channel's card
 total. With private reviews disabled, the owner reviews memory calls in
 the workbench. The original participant's DM keeps its own approval flow.
@@ -1527,12 +1643,34 @@ identity and the operation type.
 
 `unified_approvals` defaults to false and requires a `dm_approver`. When
 enabled, approvals for channel requests, the reviewer's own requests,
-scheduled openings and follow-ups go to the reviewer privately. No approval
-is posted to the source channel. Channel reviews require current membership.
+scheduled openings and follow-ups go to the reviewer privately. Direct
+mentions receive only [status](#im-request-status) in the source channel.
+Channel reviews require current membership.
 Scheduled cards omit the brief and recipient. A private reviewer can decide
-`memory_view`, `memory_search`, `read_file`, `list_files` and eligible [memory proposals](#im-memory-proposals).
-Other tool notices direct the reviewer to the owner. No tool arguments,
-files or prior memory are forwarded.
+`memory_view`, `memory_search`, `read_file` and `list_files` from a fixed
+description. Direct `schedule_followup` and `cancel_followup` reviews
+show the local time and delivery mode. A channel review also shows the
+task summary and any quoted request to publish. Another member's DM
+keeps the task private.
+
+For a paused Slack channel request (`source: "slack"`), the reviewer
+can also decide whether to create a file (`memory_write`) or append text
+(`memory_append`). The same permissions and [preview limits](#im-memory-proposals)
+apply as for independent memory proposals. The preview shows the audience,
+path and complete addition. When both targets are available, the private
+card offers **Save to Agent** and **Channel only** alongside **Reject**.
+[Destination rules](#memories--apiv1memories) also apply to independent
+reviews. Delivery history and notification text omit
+the path and content. Other tool notices direct the reviewer to the owner.
+The server never forwards raw arguments, files or prior memory.
+
+Either decision resumes the paused run in the original thread. Approval
+authorizes one attempt against the reviewed file version or expected
+absence. An **Approved once** receipt confirms the decision. The write
+can still fail if the file changed. After a successful addition with a
+choice of audience, the same run ignores repeat writes or appends of
+the same text to the same relative path in either mount. Matching ignores
+surrounding whitespace. A new request can propose the addition again.
 
 Both surfaces consume the same approval once. The server binds a click to
 the installation version, workspace, app, reviewer, DM, posted timestamp,
@@ -1574,11 +1712,21 @@ Scheduled relays require `allow_relay`, the sender in the receiver's
 
 **One-time thread checks.** Supply `account_id`, `session_id`, `session_gen`,
 `name`, `brief`, `enabled: true`, `run_at`, `time_zone` and a fresh UUID
-`request_id`. Reuse the ID after an uncertain create. `silent` is optional.
+`request_id`. Reuse the ID after an uncertain create with the same
+name, brief, time, zone, destination and mode. Conflicting requests return
+`409` on the original revision. After an edit or cancellation the same key
+and immutable destination and mode return the current revision.
+`silent` is optional.
 Omit cron, deadline, relay and destination fields.
 
-- Choose a future whole minute within 30 days in RFC 3339 and an IANA
-  time zone. Nonzero offsets must match that zone.
+- Choose a future whole second within 30 days in RFC 3339 and an IANA
+  time zone. Nonzero offsets must match that zone. The clock queues work
+  at the deadline and reconciles on startup and every minute.
+- With `fixed_message: true`, `brief` is the reviewed message (up to 1,800
+  characters). Omit `silent` or set it to false. Delivery uses the same
+  guardrails and receipts without generating a reply. The default is a
+  dynamic task starting when due. Preserve the type on edits. Recurring
+  rules cannot set `fixed_message: true`.
 - Only unclaimed checks allow edits. Rescheduling withdraws the queued
   execution and assigns a new ID at the next due time. Deletion cancels
   a pending check and preserves history. Manual fire returns `409`.
@@ -1587,13 +1735,58 @@ Omit cron, deadline, relay and destination fields.
   can invalidate the check. Missing the 15-minute start window produces
   `skipped` even offline.
 
+**Requests from Slack.** `followup_tools` defaults to false per connection.
+Only enabled connections include the scheduling guidance and two tools
+on a direct mention or DM. Both tools are subject
+to [IM approvals](#im-approvals-and-peer-requests). The server fixes the connection and its version,
+source thread, session generation and requester. A follow-up cannot schedule
+another check, change its destination or relay to a peer. Recurring schedules
+remain a workbench action.
+
+- Call `schedule_followup` alone. A mixed batch cannot create a check.
+  It takes `brief`, `fixed_message`, `silent`, `time_zone`
+  and either `delay_seconds` (1–2592000 with an empty `run_at`) or `run_at`
+  (with `delay_seconds: 0`). A delay uses the original Slack timestamp,
+  rounded up to a whole second within the 30-day limit.
+  A stored creation call includes `followup_at`. The pause expires at the
+  earlier of the approval timeout and the earliest due time, even with
+  the timeout disabled. Recheck on claim and retire verified buttons
+  without resuming after expiry. One request run can create at
+  most one check. The site pause and owner quota apply. The task must be
+  an excerpt of the current member message. Capture the requester's Slack
+  time zone at admission for review and confirmation, falling back to UTC.
+  If a check is pending when the confirmation turn fails, send its type,
+  time and destination without the task body. Keep any safety notice.
+- `destination` defaults to `thread` with an empty `channel_request`.
+  For an explicit request to publish in the same channel, use `channel`
+  and quote the request in `channel_request`. Keep the publication request
+  out of `brief`. For a supplied announcement, use the announcement body.
+  Both excerpts are checked against the current message before approval.
+  DMs are thread-only.
+- `post_to_channel: true` on a one-time schedule marks this choice. Preserve
+  it on PUT. The API rejects setting it on POST or changing it on PUT.
+  The clock uses the same `once` claim. A new post uses `source: "schedule"`
+  and `destination: "root"` in a fresh session without the request history.
+  The confirmation and cancellation control stay in the source thread.
+- Call `cancel_followup` alone with an `id` from the requesting member's
+  pending checks in this thread. An outstanding cancellation approval
+  expires when the check is no longer cancellable. A confirmed text reply can also carry a
+  **Cancel follow-up** button. A click by that member on that exact reply
+  withdraws the check directly. Recheck current channel membership and
+  wait for Slack's receipt or a verified history match. An operator-entered
+  timestamp cannot authorize a click or an edit. Both paths allow queued
+  checks until claimed. A workbench revision passes control to the owner.
+- A member's check revalidates the original requester's access at launch,
+  approval resume and delivery. The checked reply stays in the thread when
+  Slack removes its button. A failed edit cannot restore cancellation rights.
+
 **History.** Lists include `last_run_status`, `last_run_at` and optional
 `last_run_reason`. `GET /{id}/runs?limit=50` returns newest first (1–100).
 Use the last execution ID as `before`. Refresh on `im.changed` or reconnect.
 
 | Phase | Status |
 |---|---|
-| Admission | `queued` or `skipped` |
+| Admission | `queued`, `cancelled` or `skipped` |
 | Execution | `running`, `paused` or `silent` |
 | Delivery | `delivering`, then `posted` after all receipts |
 | Needs inspection | `unknown`, `failed` or `abandoned`. Use the account deliveries API for uncertain parts. |

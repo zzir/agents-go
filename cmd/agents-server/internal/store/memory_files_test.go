@@ -87,7 +87,7 @@ func TestRunMemoryScopeGuard(t *testing.T) {
 	if err := sessions.Create(ctx, &Session{ID: sess.ID, OwnerID: alice, Name: "replacement"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := rm.ApplyReviewed(ctx, sc, memory.Change{Op: "write", Key: "new", Text: "old generation", Expected: []memory.Version{}}); !errors.Is(err, memory.ErrConflict) {
+	if err := rm.ApplyReviewed(ctx, sc, memory.Change{Op: "write", Key: "new", Text: "old generation", Expected: []memory.Version{}}, 0); !errors.Is(err, memory.ErrConflict) {
 		t.Fatalf("reviewed create in replacement: %v", err)
 	}
 

@@ -14,12 +14,14 @@ import (
 const reviewKey = "memory_reviews"
 
 type memoryReview struct {
-	Tool     string
-	Args     string
-	Turn     int
-	Scope    store.MemoryScope
-	Expected []memory.Version
-	Preview  store.MemoryPreview
+	Tool      string
+	Args      string
+	Turn      int
+	Scope     store.MemoryScope
+	Expected  []memory.Version
+	Preview   store.MemoryPreview
+	Alternate bool
+	Pause     int
 }
 
 type memoryReviews map[string]*memoryReview
@@ -91,6 +93,21 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 		return err
 	}
 	sc := store.MemoryScope{Kind: kind}
+	if sess.IsIM() && !sess.Detached() && (kind == store.MemoryScopeAgent || kind == store.MemoryScopeChat) {
+		channel, err := r.Deps.Memories.ActiveChannel(ctx, sess.OwnerID, sess.IMAccountID, sess.IMPlaceID)
+		if err != nil {
+			return err
+		}
+		if channel {
+			rev.Scope = store.MemoryScope{Kind: store.MemoryScopeChat, ID: sess.IMPlaceID}
+			if kind == store.MemoryScopeAgent {
+				rev.Scope = store.MemoryScope{Kind: store.MemoryScopeIMAgent, ID: sess.IMAccountID}
+			}
+			err = r.Deps.Memories.PreviewChannelChange(ctx, sess.IMAccountID, sess.IMPlaceID, rev.Scope, &c, &rev.Preview)
+			rev.Expected = c.Expected
+			return err
+		}
+	}
 	switch kind {
 	case store.MemoryScopeSession:
 		ref, err := store.RefFor(ctx, r.db, sid)
@@ -133,7 +150,30 @@ func (r *Runner) previewMemory(ctx context.Context, sid, agentID string, rev *me
 	return err
 }
 
+// Keep the model call and its approval identity intact across sibling pauses.
+// Only the exact invocation may use the other pinned file.
+func (rev *memoryReview) choose(run *store.IMRun, target string) error {
+	_, c, err := memory.ParseChange(rev.Tool, rev.Args)
+	if err != nil {
+		return err
+	}
+	c.Expected = rev.Expected
+	dest, c, err := rev.Preview.SelectIMMemory(run.AccountID, run.PlaceID, rev.Scope, c, target)
+	if err != nil {
+		return err
+	}
+	rev.Alternate = dest != rev.Scope
+	rev.Pause = run.Pause
+	rev.Scope, rev.Expected = dest, c.Expected
+	return nil
+}
+
 type reviewContextKey struct{}
+
+type reviewInvocation struct {
+	*memoryReview
+	saved string
+}
 
 func bindMemoryReview(t *agents.Tool, b *BuildResult) {
 	invoke := t.OnInvoke
@@ -143,7 +183,21 @@ func bindMemoryReview(t *agents.Tool, b *BuildResult) {
 			if rev.Tool != t.Name || rev.Args != args || rev.Preview.Error != "" || rev.Expected == nil {
 				return agents.TextResult("Memory proposal is stale. Inspect the files and propose the change again."), nil
 			}
-			ctx = context.WithValue(ctx, reviewContextKey{}, rev)
+			if rev.Alternate {
+				_, c, err := memory.ParseChange(t.Name, args)
+				if err != nil {
+					return agents.ToolResult{}, err
+				}
+				raw, _ := json.Marshal(map[string]string{"path": rev.Scope.Mount() + "/" + c.Key, "text": c.Text})
+				args = string(raw)
+			}
+			call := &reviewInvocation{memoryReview: rev}
+			out, err := invoke(context.WithValue(ctx, reviewContextKey{}, call), tc, args)
+			if err == nil && b.im != nil && call.saved != "" {
+				b.im.recordAddition(call.saved)
+				return agents.TextResult(out.Text() + ". " + additionComplete).WithSummary(out.Text()), nil
+			}
+			return out, err
 		}
 		return invoke(ctx, tc, args)
 	}
@@ -152,13 +206,20 @@ func bindMemoryReview(t *agents.Tool, b *BuildResult) {
 type reviewedMemory struct{ *store.RunMemory }
 
 func (s reviewedMemory) Apply(ctx context.Context, sc memory.Scope, c memory.Change) error {
-	if rev, _ := ctx.Value(reviewContextKey{}).(*memoryReview); rev != nil {
+	if rev, _ := ctx.Value(reviewContextKey{}).(*reviewInvocation); rev != nil {
 		if rev.Scope.Kind != sc.Kind || rev.Scope.ID != sc.ID {
 			return memory.ErrConflict
 		}
+		if rev.Alternate {
+			c.Op = "append"
+		}
 		c.Expected = rev.Expected
-		return s.ApplyReviewed(ctx, rev.Scope, c)
-	} else if sc.Kind == store.MemoryScopeUser || sc.Kind == store.MemoryScopeAgent {
+		err := s.ApplyReviewed(ctx, rev.Scope, c, rev.Pause)
+		if err == nil && rev.Preview.Alternative != nil {
+			rev.saved = additionID(c)
+		}
+		return err
+	} else if sc.Kind == store.MemoryScopeUser || sc.Kind == store.MemoryScopeAgent || sc.Kind == store.MemoryScopeIMAgent {
 		return store.ErrMemoryForbidden
 	}
 	return s.RunMemory.Apply(ctx, sc, c)

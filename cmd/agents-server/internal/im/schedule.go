@@ -122,7 +122,7 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 			}
 			continue
 		}
-		if t.FireKey == "once" {
+		if t.FireKey == "once" && !t.PostToChannel {
 			err := s.followup(ctx, c, a, t)
 			if _, busy := errors.AsType[bridge.ErrSessionBusy](err); busy || errors.Is(err, bridge.ErrSessionAwaitingApproval) || errors.Is(err, store.ErrIMConflict) {
 				continue
@@ -137,6 +137,24 @@ func (s *Service) schedules(ctx context.Context, c *connection, a *store.IMAccou
 				return err
 			}
 			continue
+		}
+		if t.PostToChannel {
+			_, err := s.checkFollowupRequester(ctx, c.client, a, t.ID, t.ChannelID)
+			if err == nil {
+				err = checkParent(ctx, c.client, t.ChannelID, t.ThreadTS)
+			}
+			if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) {
+				if err := s.db.SkipSchedule(ctx, t.ID, "original thread unavailable"); err != nil {
+					return err
+				}
+				continue
+			}
+			if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
+				continue
+			}
+			if err != nil {
+				return err
+			}
 		}
 		r, err := s.db.BeginSchedule(ctx, t)
 		if errors.Is(err, store.ErrIMConflict) {
@@ -179,9 +197,17 @@ func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccoun
 	if err := checkParent(ctx, c.client, t.ChannelID, t.ThreadTS); err != nil {
 		return err
 	}
-	input := "[Scheduled follow-up · workbench owner]\n" + t.Brief
+	requester, err := s.checkFollowupRequester(ctx, c.client, a, t.ID, t.ChannelID)
+	if err != nil {
+		return err
+	}
+	author := "workbench owner"
+	if requester != "" {
+		author = "Slack member " + requester
+	}
+	input := "[Scheduled follow-up · " + author + "]\n" + t.Brief
 	covered := ""
-	if !t.DM {
+	if !t.DM && !t.FixedMessage {
 		exclude, files, err := s.db.HistoryExclusions(ctx, a.ID, t.ChannelID, t.ThreadTS)
 		if err != nil {
 			return err
@@ -201,7 +227,7 @@ func (s *Service) followup(ctx context.Context, c *connection, a *store.IMAccoun
 		input = historyPrefix(h) + input
 	}
 	if t.Silent {
-		input += "\n\nIf the check succeeded and there is nothing to report, return exactly NOTHING_TO_REPORT."
+		input += "\n\nIf the check succeeded and there is nothing to report, call reply_to_chat with exactly NOTHING_TO_REPORT."
 	}
 	now := time.Now().UTC()
 	r := &store.IMRun{

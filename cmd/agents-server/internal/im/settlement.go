@@ -21,6 +21,23 @@ type settlement struct {
 // A transaction fills in post IDs, file plans and approval tokens even if it rolls back.
 func (s *Service) writeSettlement(ctx context.Context, work settlement) error {
 	posts := slices.Clone(work.posts)
+	if work.run.DirectRequest() && work.status == "failed" && len(posts) == 1 {
+		// Scheduling may already have succeeded before the model failed to
+		// reply. Keep safety notices and never advise a duplicate request.
+		t, err := s.db.PendingFollowupForRun(ctx, work.run)
+		if err != nil {
+			return err
+		}
+		if t != nil {
+			receipt := "Your follow-up was scheduled. " + bridge.FollowupKind(t.FixedMessage) + " · " +
+				bridge.FollowupDestination(t.PostToChannel) + " · " + bridge.FollowupTime(t, work.run.RequestZone) + "."
+			if posts[0].Kind == "error" {
+				posts = nil
+				receipt += " I couldn’t finish the rest of the reply."
+			}
+			posts = append(posts, store.IMOutbound{Kind: "reply", Text: receipt})
+		}
+	}
 	for i := range posts {
 		if file := posts[i].File; file != nil {
 			plan := *file
@@ -33,6 +50,9 @@ func (s *Service) writeSettlement(ctx context.Context, work settlement) error {
 	}
 	if err := s.db.SettleSegment(ctx, work.run, work.status, work.result, posts); err != nil {
 		return err
+	}
+	if work.status == "paused" && work.run.DirectRequest() {
+		s.wakeApprovalClock()
 	}
 	s.changed(ctx, work.run.AccountID, work.run.SessionID)
 	return nil

@@ -192,7 +192,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 				http.Error(w, urls[0], http.StatusBadRequest)
 				return
 			}
-			fakeResponse(w, "answer")
+			fakeReply(w, "answer")
 		case "/api/chat.postMessage":
 			var msg map[string]any
 			if err := json.NewDecoder(req.Body).Decode(&msg); err != nil {
@@ -222,7 +222,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	}
 	openDM := func() {
 		t.Helper()
-		s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "news"})
+		s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "news"})
 		post := nextDM(t, s, a)
 		if err := s.db.Sending(ctx, post, a.Version); err != nil || post.Kind != "reply" || post.Text != "news" {
 			t.Fatal("unexpected scheduled notice", err)

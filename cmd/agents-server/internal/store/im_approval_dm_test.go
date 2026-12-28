@@ -81,7 +81,7 @@ func dmApprovalFixture(t *testing.T, buttons bool) dmApprovalCase {
 	if err := db.Receipt(ctx, original, "posted", "101.001", "", 0); err != nil {
 		t.Fatal(err)
 	}
-	token, err := db.ApprovalToken(ctx, dm)
+	token, _, err := db.DMApprovalForPost(ctx, dm)
 	if err != nil || (token != "") != buttons || token == card.Token {
 		t.Fatal("invalid DM capability", err)
 	}
@@ -92,6 +92,25 @@ func dmApprovalFixture(t *testing.T, buttons bool) dmApprovalCase {
 	click := &IMInbound{AccountID: a.ID, Version: a.Version, EventType: "action", ActionID: "approve", ActionValue: token,
 		DM: true, ChannelID: dm.ChannelID, UserID: dm.UserID, ThreadTS: "102.001", MessageTS: "102.001", TS: "action:102.001"}
 	return dmApprovalCase{db, a, r, IMDecision{Pending: pending, Call: call, Approve: true}, dm, click}
+}
+
+func TestIMApprovalDMRequiresOriginalPause(t *testing.T) {
+	ctx := t.Context()
+	f := dmApprovalFixture(t, true)
+	replacement := f.decision.Call
+	replacement.ApprovalID = NewID()
+	raw, err := json.Marshal([]PendingToolCall{replacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := *f.decision.Pending
+	p.ToolCalls = raw
+	if err := NewPendingApprovalStore(f.db.db).Save(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	if token, call, err := f.db.DMApprovalForPost(ctx, f.dm); !errors.Is(err, ErrNotFound) || token != "" || call != nil {
+		t.Fatal("a replacement using the same call ID must not reach the old DM", err)
+	}
 }
 
 func TestIMApprovalDMRevocation(t *testing.T) {

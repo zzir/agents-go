@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +51,49 @@ func TestToolOutputIsCappedAtTheRunner(t *testing.T) {
 	}
 	if small := runOneTool(t, "short", agents.ExecOptions{ToolOutputLimit: 16}); small != "short" {
 		t.Fatalf("a result under the limit changed: %q", small)
+	}
+}
+
+func TestTerminalToolOutputCap(t *testing.T) {
+	const limit = 128
+	full := strings.Repeat("x", limit) + "middle" + strings.Repeat("y", limit)
+	tool := agents.NewTool("finish", "return a report", func(context.Context, *agents.ToolContext, struct{}) (agents.ToolResult, error) {
+		out := agents.TextResult(full)
+		out.Terminate = true
+		return out, nil
+	})
+	model := agentstest.NewResponseBuilder().FunctionCall("finish", "report", "{}").Build()
+	agent := &agents.Agent{Name: "a", ModelImpl: model, Tools: []*agents.Tool{tool}}
+	check := agents.Guardrail{Name: "check", Stages: []agents.GuardrailStage{agents.StageOutput},
+		Run: func(_ context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
+			if p.Output != full {
+				t.Error("output guardrail missed part of the report")
+			}
+			return agents.Allow(nil), nil
+		}}
+	res, err := agents.RunSync(t.Context(), agent, "go", agents.RunOptions{
+		Exec: agents.ExecOptions{ToolOutputLimit: limit}, Guardrails: []agents.Guardrail{check},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FinalOutput != full || len(res.NewItems) != 2 || !strings.Contains(res.NewItems[1].Display().Output, "[omitted ") {
+		t.Fatal("only the model-facing tool output should be capped")
+	}
+}
+
+func TestTerminalToolsOnlyForTheFinishingBatch(t *testing.T) {
+	finish := func(name string) *agents.Tool {
+		return agents.NewTool(name, "finish", func(context.Context, *agents.ToolContext, struct{}) (agents.ToolResult, error) {
+			return agents.ToolResult{Terminate: true}, nil
+		})
+	}
+	model := agentstest.NewResponseBuilder().
+		FunctionCall("second", "one", "{}").FunctionCall("first", "two", "{}").Build()
+	agent := &agents.Agent{Name: "a", ModelImpl: model, Tools: []*agents.Tool{finish("first"), finish("second")}}
+	res, err := agents.RunSync(t.Context(), agent, "go", agents.RunOptions{})
+	if err != nil || !slices.Equal(res.TerminalTools, []string{"second", "first"}) || res.FinalOutput != "" {
+		t.Fatalf("terminal batch = %+v, %v", res, err)
 	}
 }
 

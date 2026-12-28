@@ -703,7 +703,7 @@ A stale file requires a fresh diff instead of an automatic merge.
 
 ### 5.62 Memory scopes share one store
 
-One table holds global, user, agent, session and Slack chat memory. Separate
+One table holds global, user, agent, session, Slack chat and IM agent memory. Separate
 stores would duplicate file operations, and transcript entries could disappear
 from context during compaction. Sharing storage requires distinct access
 rules, limits and lifetimes for each scope.
@@ -745,7 +745,7 @@ The store and approval checks still apply to each mutation.
 
 Personal `user` memory follows its owner across ordinary sessions. Slack
 uses session files and `chat` memory shared across threads in the same
-location on one connection. Agent or global memory could expose private
+location on one connection. Ordinary agent or global memory could expose private
 notes to other connections. Personal writes by a model require an explicit
 agent setting and approval, which can pause unattended work.
 
@@ -1774,8 +1774,8 @@ connection directly. The cost is a separate review per installation.
 The copy keeps a live reference to the chosen agent. Duplicating agent
 configuration would complicate revocation. Losing access disables affected
 connections. Replacing the agent requires disabling the connection and
-retiring old context, at the cost of thread continuity. Limit IM memory
-to the current session and the connection's chat at that location.
+retiring old context, at the cost of thread continuity. Keep Slack memory
+within the connection under [§5.177](#5177-share-im-agent-files-within-one-connection).
 
 [Rules 114, 115 and 137](workbench-invariants.md#slack-and-im) · [IM definitions](../reference/protocol.md#im-definitions)
 
@@ -1837,22 +1837,246 @@ deletes the connection. It cannot authorize a decision.
 
 ### 5.157 Keep memory review status out of channel replies
 
-A pending notice in a channel becomes stale when someone decides the
-proposal privately. Editing the answer later would expose that decision
-to everyone and make delivery depend on another Slack request.
+Independent proposals remain private. A channel notice could become
+stale and disclose a later decision. Give the model the same instruction
+after either staging outcome. Keep the outcome in the owner's tool summary.
+The owner or designated reviewer checks the review surface.
 
-Give the model the same instruction after either staging outcome. Keep
-the outcome in the owner's tool summary. Request a separate work block.
-Some models return prose anyway. Remove recognizable memory receipts
-by sentence or aside before preparing channel posts or files. Dropping a
-whole line could discard an unpunctuated answer and block its review.
-Leave the original workbench transcript intact. Keep memory calls out
-of in-channel approval counts, including when another tool pauses.
-
-Members cannot infer whether a note was saved from the channel reply.
-Without a private reviewer, the owner must check the workbench.
+[§5.180](#5180-use-an-explicit-slack-reply) retires the work block and
+sentence filters. Direct requests use a separate
+[status](#5178-report-progress-on-direct-slack-requests).
 
 [Rule 138](workbench-invariants.md#slack-and-im) · [IM memory proposals](../reference/protocol.md#im-memory-proposals)
+
+### 5.175 Review paused channel memory additions in the designated DM
+
+A member who mentions the bot can ask it to save the same note as an
+automatic reply. Sending only a workbench link for the mention blocks
+the thread until the owner opens it. A blind approval would hide the
+proposed change from the reviewer.
+
+Use the private review grant and the same preview limits for both
+requests. Load the exact paused call when sending the DM and check it
+again when claiming the decision. Keep the preview out of delivery
+history. The Slack reviewer sees only the addition and its destination.
+
+Keep the ordinary tool pause. A separate proposal would let the model
+finish before the requested write. The cost is that even a successful
+approval can lead to a version conflict when the tool executes.
+
+[Rules 119, 138 and 139](workbench-invariants.md#slack-and-im) · [Private approvals](../reference/protocol.md#im-approvals-and-peer-requests)
+
+### 5.176 Prefer the Slack chat index for requests to remember facts
+
+Each top-level Slack message starts a separate session. The ordinary
+working-note guidance and path examples led models to save requested
+facts in the current thread. Guide Slack runs toward the shared index
+so new threads receive those facts without fetching a topic file.
+
+Keep session files for temporary work, resets and explicit thread-only
+requests. Redirecting a write or importing old notes could share data
+with a larger audience than the reviewer approved. The model can still
+choose the wrong scope, so show the audience during review.
+
+[Rules 112 and 113](workbench-invariants.md#memory-and-context) · [Rule 115](workbench-invariants.md#slack-and-im) · [Memory scopes](../reference/protocol.md#memories--apiv1memories)
+
+### 5.177 Share IM agent files within one connection
+
+Project facts copied into many channel files can drift. Use one IM agent
+root per connection. Keep the same file tools and store. The ordinary
+agent ID and the IM definition ID can each identify several installations.
+Using either for memory would expose private files across installations.
+DMs have a different audience and keep their location-only mounts.
+
+Let the reviewer choose the audience for an addition. An implicit agent
+write could publish a private channel note. A replacement or edit routed
+to another file could overwrite unrelated content. Preview both targets
+before review and bind the selected version to the existing single-use
+decision. This costs a second preview and requires an explicit destination
+whenever both are offered.
+
+A model may repeat an addition when the approved destination differs
+from its request. Report the reviewer's choice as final and retain a
+fingerprint of the saved addition until the run ends. A prompt alone
+cannot prevent a second approval or an unreviewed local copy.
+
+Archive IM agent files alongside retired chats when grants narrow or a
+different agent takes over. This can require reintroducing facts still
+appropriate for the remaining channels.
+
+[Rule 148](workbench-invariants.md#slack-and-im) · [Memory destinations](../reference/protocol.md#memories--apiv1memories)
+
+### 5.178 Report progress on direct Slack requests
+
+Silence during a private review can lead a member to repeat a request.
+Use the existing card when possible. Otherwise show a status in the
+original thread, separately from the private review and final reply.
+Keep automatic participation and independent proposals quiet.
+
+Multiple posts would leave stale prompts. Edit a verified message and
+retain pending edits through delivery races. A reviewer DM may fail,
+so use receipts before displaying the name. Approval grants an attempt
+and cannot confirm that a write succeeded.
+
+Use fixed notices for guardrail trips. Relaying model output or rule
+diagnostics could disclose the blocked material. The contact is local
+to a connection and independent of the reviewer. This costs additional
+Slack lookups and edits. A missing receipt can delay a status update.
+
+[Rule 149](workbench-invariants.md#slack-and-im) · [Request status](../reference/protocol.md#im-request-status)
+
+### 5.179 Identify terminal tool results and preserve the checked answer
+
+A host may publish only results produced by a particular tool. Record
+the final batch's tool names when a terminating turn actually ends a
+successful run. A tool invocation alone leaves the outcome uncertain.
+Another tool may continue the turn, a steer may supersede it or a guardrail
+may block it. The list costs one slice in the result.
+
+A long terminal report needs the same output checks as any other answer.
+Keep its full value after tool guardrails until the batch resolves. Apply
+the model text cap to the tool item in history. Raising the run-wide limit
+would increase context use for every tool. Reading the original arguments
+would bypass replacements. A large terminal value may occupy more memory
+during the turn and reach output checks in full.
+
+[Spec §2.3c](../reference/spec.md#23c-stopping-early)
+
+### 5.180 Use an explicit Slack reply
+
+Only a sole terminal `reply_to_chat` can supply the model's Slack answer.
+The model provides the message. The server supplies the destination,
+checks the final output and owns delivery. Sending inside the tool could
+publish before output review or duplicate a send on continuation.
+
+Matching receipt phrases discarded valid work and missed paraphrases.
+Plain model text stays in the workbench. A model that misses the tool can
+leave a direct request with only a fixed notice. Instructions still matter
+because the model writes the message body.
+
+For direct memory changes, reuse the existing approval status and commit
+the saved state with the write. An accepted review may still encounter a
+version conflict. This adds a transactional status update and can cost
+another Slack edit.
+
+[Rules 149 and 150](workbench-invariants.md#slack-and-im) · [Delivery](../reference/protocol.md#im-reply-delivery)
+
+### 5.181 Separate requested work from direct Slack memory changes
+
+Even with a terminal reply tool, the model could repeat the outcome in
+its answer or include an internal path. Changing the wording of the
+receipt still gave the model the original request and decision.
+
+Have the model select the independent work before review. Check the
+excerpts against the member's message and carry them across pauses.
+Project that work into the next model request, keeping the original
+records for the workbench. A pure memory turn needs no extra generation.
+This preserves the output checks and avoids guessing which sentences to
+delete from a finished answer.
+
+The requester comes from Slack. Verify direct quotes before presenting
+them so the model cannot borrow a byline from an older note. A summary
+can combine several sources, so present it as a draft. The model still
+has to identify the work and distinguish supplied facts from summaries.
+An inaccurate excerpt can cost another model turn.
+
+[Rule 151](workbench-invariants.md#slack-and-im) · [Delivery](../reference/protocol.md#im-reply-delivery)
+
+### 5.182 Bind a member's one-time follow-up to the Slack thread
+
+Expose scheduling, cancellation and their guidance only on direct Slack
+turns for connections that opt in. Reuse tool approvals, clock and thread
+checks. Anchor a relative time
+to the original request so a slow review cannot extend the deadline.
+Recheck the member's access when the agent runs and sends the result.
+
+A process timer alone would lose work on restart. Scheduling a prepared Slack
+message would miss intervening replies and access changes. Letting the
+model choose a destination or schedule from an automatic turn could
+publish to a new audience or create a loop.
+
+Keep a request record and bind the cancellation button to the verified
+reply. A click is the requester's own withdrawal. A cancellation requested
+through the model needs the normal review. This costs an extra receipt
+lookup and a Slack edit. Only the owner manages a revised check.
+
+[Rule 152](workbench-invariants.md#slack-and-im) · [Scheduled messages](../reference/protocol.md#scheduled-messages)
+
+### 5.183 Allow an explicit one-time post to the current Slack channel
+
+Keep thread replies as the default in §5.182. Require a quoted publication
+request to start a channel post. Verify the task excerpt against the same
+message and take the requester and local clock from Slack. Let the reviewer
+check the delivery mode, time and quoted intent before approval. Keep
+confirmation and cancellation in the source thread.
+
+Inferring publication from a channel mention would expand the audience
+of ordinary checks. Forwarding the thread transcript into a new post could
+also expose unrelated context. Reuse the scheduler's fresh root session
+and retain the source binding for access checks. Reserve recurring rules
+and arbitrary destination selection for the workbench.
+
+This costs a stored delivery choice and requester time zone. A member may
+need to restate a task that relies on earlier messages. The model still
+interprets intent, so the quote gives the reviewer evidence to check.
+
+[Rule 153](workbench-invariants.md#slack-and-im) · [Scheduled messages](../reference/protocol.md#scheduled-messages)
+
+### 5.184 Wake one-time Slack requests at their deadline
+
+Use a timer per pending deadline and revision. Keep the durable fire
+claim, startup recovery and per-minute reconciliation. Anchor a delay
+to the original Slack timestamp. The scheduled instant is when work
+becomes eligible. Access checks and delivery still take time.
+
+A minute scan adds noticeable delay to short reminders. Polling every
+second adds idle database traffic. A timer costs process memory for each
+pending request and must be replaced on edits and stopped on cancellation.
+Duplicate callbacks still compete for one durable execution.
+
+Keep the reviewed message separate from a dynamic task. Reuse the
+terminal reply with a local deterministic call for a fixed reminder.
+It needs no generation or Slack history fetch. Generating it again would
+add delay and could change the approved text. Sending directly to Slack
+would bypass guardrails and delivery tracking. The reviewer checks the
+mode and must recreate the request to switch modes.
+
+[Rule 154](workbench-invariants.md#slack-and-im) · [Scheduled messages](../reference/protocol.md#scheduled-messages)
+
+### 5.185 Match Slack review authority to the action and audience
+
+Opt in per connection. Allow a bounded number of one-time checks in
+the requester's thread. Require the requester to confirm publication
+to their current channel. Let an authorized channel reviewer accept
+channel additions. Reserve wider publication and sensitive decisions
+for the owner. An agent can require stricter review.
+
+Sending every reminder to an administrator delays short requests.
+A model verdict adds latency and cannot establish membership or
+consent. Use the validated tool, audience and current Slack identities.
+The trade-off is an explicit policy to maintain and a public confirmation
+card whose buttons are visible even to members who cannot decide.
+
+Persist the due time with the call. Wake at the earliest deadline and
+verify again when claiming the pause. Checking only inside the tool
+could show approval for a reminder already past due. Require a standalone
+creation call so a second approval cannot leave its deadline behind.
+A channel task must fit in the requester's review. Changing the reviewer
+to accommodate a longer message would change who can authorize it.
+
+[Rule 155](workbench-invariants.md#slack-and-im) · [IM approvals](../reference/protocol.md#im-approvals-and-peer-requests)
+
+### 5.186 Give tool guardrails the original call count
+
+Expose the number of function calls from the model response at both tool
+stages. A guardrail can require an action to be the only call before
+approval and again at execution. The count stays fixed when resuming.
+
+A prompt alone cannot enforce this constraint. Counting the remaining
+calls after an approval could turn a mixed batch into an apparent single
+call. Carry one integer per tool call without exposing sibling arguments.
+
+[Guardrail stages](../reference/spec.md#26-guardrails)
 
 ## Retired decisions
 

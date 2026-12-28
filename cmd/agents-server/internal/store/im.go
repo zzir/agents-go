@@ -28,6 +28,9 @@ type IMAccount struct {
 	Channels            StringList `bun:"channels,type:text" json:"channels"`
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
 	DMApprover          string     `bun:"dm_approver,scanonly" json:"dm_approver"`
+	GuardrailContact    string     `bun:"guardrail_contact,scanonly" json:"guardrail_contact"`
+	FollowupTools       bool       `bun:"followup_tools,scanonly" json:"followup_tools"`
+	TieredApprovals     bool       `bun:"tiered_approvals,scanonly" json:"tiered_approvals"`
 	UnifiedApprovals    bool       `bun:"unified_approvals,scanonly" json:"unified_approvals"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`
 	FileReplies         bool       `bun:"file_replies,scanonly" json:"file_replies"`
@@ -150,8 +153,15 @@ type IMRun struct {
 	Gap           bool         `json:"-"`
 	Result        string       `bun:"result" json:"-"`
 	ImageStatus   string       `bun:"image_status,scanonly" json:"image_status,omitempty"`
+	RequestZone   string       `bun:"request_zone,scanonly" json:"-"`
 	CreatedAt     time.Time    `bun:"created_at" json:"created_at"`
 	UpdatedAt     time.Time    `bun:"updated_at" json:"updated_at"`
+}
+
+// DirectRequest identifies a member's mention or DM, excluding unsolicited work.
+func (r *IMRun) DirectRequest() bool {
+	return r != nil && r.Source == "slack" && r.Destination == "thread" && !r.Proactive && r.Initiator != "" &&
+		r.InboundID != "" && r.ScheduleRunID == "" && r.ThreadTS != "" && r.ParentID == ""
 }
 
 // IMOutbound tracks one physical post, including the ambiguous interval before a receipt.
@@ -162,6 +172,7 @@ type IMOutbound struct {
 	ScheduleRunID string      `bun:"schedule_run_id,type:uuid,nullzero" json:"schedule_run_id,omitempty"`
 	Root          bool        `json:"root,omitempty"`
 	Approval      *IMApproval `bun:"-" json:"-"`
+	FollowupID    string      `bun:"-" json:"-"`
 	ID            string      `bun:"id,pk,type:uuid" json:"id"`
 	AccountID     string      `bun:"account_id,type:uuid,nullzero" json:"account_id"`
 	RunID         string      `bun:"run_id,type:uuid,nullzero" json:"run_id"`

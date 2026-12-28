@@ -45,6 +45,9 @@ func archiveRestrictedPlaces(ctx context.Context, tx bun.Tx, prev, next *IMAccou
 	if !members && !channels && !peers && !agentChanged {
 		return nil
 	}
+	if err := archiveAgentMemory(ctx, tx, next.ID); err != nil {
+		return err
+	}
 	var places []IMPlace
 	if err := tx.NewSelect().Model(&places).Where("account_id=? AND channel_id IS NOT NULL", next.ID).Scan(ctx); err != nil {
 		return err

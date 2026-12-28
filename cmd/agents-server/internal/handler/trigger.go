@@ -50,7 +50,7 @@ type TriggerHandler struct {
 
 // maxTriggersPerOwner caps how many triggers one user may hold: unattended
 // starts are spend.
-const maxTriggersPerOwner = 50
+const maxTriggersPerOwner = store.MaxTriggersPerOwner
 
 // NewTriggerHandler returns a handler over the stores and the firer; the
 // workflow and agent stores back the target-visibility checks.

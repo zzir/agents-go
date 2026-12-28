@@ -284,14 +284,13 @@ type Skill struct {
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
 }
 
-// Memory is one remembered text, keyed within its scope (global, user, agent
-// or session); the rules per scope are MemoryPolicies.
+// Memory is one remembered text, keyed within a scope governed by MemoryPolicies.
 type Memory struct {
 	bun.BaseModel `bun:"table:memories,alias:mem"`
 
 	ID string `bun:"id,pk,type:uuid" json:"id"`
-	// ScopeKind is global, user, agent, chat or session.
-	// ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
+	// ScopeKind is global, user, agent, im_agent, chat or session.
+	// ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
 	ScopeKind string `bun:"scope_kind,notnull" json:"scope_kind"`
 	ScopeID   string `bun:"scope_id,notnull"   json:"scope_id,omitempty"`
 	// Gen is the session generation a session memory belongs to; empty otherwise.
@@ -376,6 +375,7 @@ const (
 	// save_workflow (workbench invariant 39).
 	ToolSourceWorkflows = "workflows"
 	ToolSourceContext   = "context"
+	ToolSourceIM        = "Slack"
 	ToolSourceChecklist = "checklist"
 	// ToolSourceMCP is a prefix: "mcp:<server name>".
 	ToolSourceMCP = "mcp:"
@@ -619,9 +619,12 @@ type PendingToolCall struct {
 	MemoryPreview *MemoryPreview `json:"memory_preview,omitempty"`
 	CommandReview string         `json:"command_review,omitempty"`
 	OnceOnly      bool           `json:"once_only,omitempty"`
-	ToolCallID    string         `json:"tool_call_id"`
-	ToolName      string         `json:"tool_name"`
-	Arguments     string         `json:"arguments"`
+	// These are set by the server from the validated follow-up, never by the model.
+	FollowupAt            *time.Time `json:"followup_at,omitempty"`
+	RequesterConfirmation bool       `json:"requester_confirmation,omitempty"`
+	ToolCallID            string     `json:"tool_call_id"`
+	ToolName              string     `json:"tool_name"`
+	Arguments             string     `json:"arguments"`
 }
 
 // ParsedToolCalls decodes the ToolCalls JSON, returning nil on malformed data.

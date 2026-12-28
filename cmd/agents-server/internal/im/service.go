@@ -18,20 +18,22 @@ import (
 
 // Service supervises one connection and one ordered drain per enabled account.
 type Service struct {
-	OnAccountChanged func(ownerID, accountID string)
-	runner           *bridge.Runner
-	db               *store.IMStore
-	client           func(string, string) *slack.Client
-	baseURL          string
-	ctx              context.Context
-	cancel           context.CancelFunc
-	wg               sync.WaitGroup
-	syncMu           sync.Mutex
-	mu               sync.RWMutex
-	accounts         map[string]*connection
-	unsettled        map[string]*settlement
-	imageSlots       chan struct{}
-	decisionSlots    chan struct{}
+	OnAccountChanged  func(ownerID, accountID string)
+	OnScheduleChanged func(context.Context, *store.IMSchedule)
+	runner            *bridge.Runner
+	db                *store.IMStore
+	client            func(string, string) *slack.Client
+	baseURL           string
+	ctx               context.Context
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	syncMu            sync.Mutex
+	mu                sync.RWMutex
+	accounts          map[string]*connection
+	unsettled         map[string]*settlement
+	imageSlots        chan struct{}
+	decisionSlots     chan struct{}
+	approvalWake      chan struct{}
 }
 
 type connection struct {
@@ -52,10 +54,11 @@ func New(r *bridge.Runner, baseURL string) *Service {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		baseURL = ""
 	}
-	s := &Service{decisionSlots: make(chan struct{}, 4), imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
+	s := &Service{approvalWake: make(chan struct{}, 1), decisionSlots: make(chan struct{}, 4), imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
 	r.IMOutcome = s.outcome
 	r.IMStop = s.stopRelay
 	r.IMCheck = s.checkRun
+	r.IMFollowups = s
 	r.IMImages = s.images
 	r.IMImageSent = s.imageSent
 	r.Deps.Settings.OnIMPause = s.cancelWithheld
@@ -113,6 +116,7 @@ func (s *Service) Start(ctx context.Context) error {
 			_ = s.settle(ctx, work)
 		}
 	}
+	s.wg.Go(s.approvalClock)
 	s.wg.Go(func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
@@ -145,6 +149,37 @@ func (s *Service) Start(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (s *Service) wakeApprovalClock() {
+	select {
+	case s.approvalWake <- struct{}{}:
+	default:
+	}
+}
+
+// Reset on a committed pause. The minute scan also recovers a missed wake
+// or a failed claim. An obsolete deadline only causes an extra read.
+func (s *Service) approvalClock() {
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	for s.ctx.Err() == nil {
+		at, err := s.runner.ReapIMApprovals(s.ctx)
+		if err != nil && s.ctx.Err() == nil {
+			logging.Ctx(s.ctx).Warn("IM approval expiry deferred", "error", err)
+		}
+		wait := time.Minute
+		if !at.IsZero() {
+			wait = min(wait, time.Until(at))
+		}
+		timer.Reset(wait)
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.approvalWake:
+		case <-timer.C:
+		}
+	}
 }
 
 // Close stops input, waits for database writes, and leaves unconfirmed posts for recovery.
@@ -452,8 +487,14 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 	if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
 		return store.ErrIMAccess
 	}
+	if err == nil && r.Source == "schedule" {
+		return s.checkChannelOrigin(ctx, client, a, r)
+	}
 	if r.Source == "followup" {
 		if err != nil {
+			return err
+		}
+		if _, err := s.checkFollowupRequester(ctx, client, a, r.ScheduleRunID, r.ChannelID); err != nil {
 			return err
 		}
 		thread, err := s.db.Conversation(ctx, r.SessionID)

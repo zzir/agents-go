@@ -26,9 +26,9 @@ type functionToolResult struct {
 	// usage is what the tool spent on model calls of its own (an agent-as-tool's
 	// nested run, a summarization step). Nil when the tool called no model.
 	usage *Usage
-	// terminate is the tool asking the run to stop after this batch. It only
-	// takes effect when every tool in the batch asks.
-	terminate bool
+	// A terminating tool keeps its checked output for the caller. Even an
+	// empty ToolResult produces a non-nil string. Nil means continue.
+	terminalOutput any
 	// failed marks a call that did not run to a result — see spec §2.7d.
 	failed bool
 }
@@ -279,6 +279,10 @@ func (r *runner) runOneTool(ctx, runCtx context.Context, agent *Agent, run toolR
 	} else if rejected {
 		out = msg
 	}
+	var terminalOutput any
+	if result.Terminate {
+		terminalOutput = out
+	}
 	out = capToolOutput(out, r.opts.Exec.ToolOutputLimit)
 
 	outputItem := newFunctionCallOutputItem(agent, run.Call.CallID, out)
@@ -295,13 +299,13 @@ func (r *runner) runOneTool(ctx, runCtx context.Context, agent *Agent, run toolR
 	outputItem.IsError = result.IsError
 	outputItem.NestedUsage = result.Usage
 	return functionToolResult{
-		call:       run.Call,
-		tool:       run.Tool,
-		outputItem: outputItem,
-		output:     out,
-		usage:      result.Usage,
-		terminate:  result.Terminate,
-		failed:     failed,
+		call:           run.Call,
+		tool:           run.Tool,
+		outputItem:     outputItem,
+		output:         out,
+		usage:          result.Usage,
+		terminalOutput: terminalOutput,
+		failed:         failed,
 	}, nil
 }
 
@@ -411,12 +415,13 @@ func (r *runner) runToolStage(ctx context.Context, agent *Agent, stage Guardrail
 	var replaced bool
 	_, err := r.guardStage(stage, func() (res []GuardrailResult, err error) {
 		res, msg, replaced, err = runStageSequential(ctx, r.rc, guardrails, GuardrailPayload{
-			Stage:      stage,
-			Agent:      agent,
-			ToolName:   run.Call.Name,
-			ToolCallID: run.Call.CallID,
-			Arguments:  run.Call.Arguments,
-			Output:     output,
+			Stage:         stage,
+			Agent:         agent,
+			ToolName:      run.Call.Name,
+			ToolCallID:    run.Call.CallID,
+			ToolCallCount: run.callCount,
+			Arguments:     run.Call.Arguments,
+			Output:        output,
 		})
 		return res, err
 	})

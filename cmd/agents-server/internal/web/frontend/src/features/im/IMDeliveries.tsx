@@ -86,6 +86,7 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
 
 const kinds: Record<string, string> = {
   approval: 'Approval request', approval_dm: 'Approval DM', disclosure: 'Privacy notice', reply: 'Reply', stop: 'Stop control',
+  approval_status: 'Approval status', guardrail: 'Safety notice',
   denied: 'Access denied', refusal: 'Request declined',
 };
 

@@ -29,6 +29,10 @@ scanner := agents.Guardrail{
 | `StageToolInput` | Before the tool runs, on the raw argument JSON | `p.ToolName`, `p.Arguments` |
 | `StageToolOutput` | After the tool runs, before its result reaches the model | `p.ToolName`, `p.Output` |
 
+Use `p.ToolCallCount` at either tool stage to require a call to run alone.
+It includes every function call in the original response, even if another
+call needs approval. See the [guardrail example](../../examples/guardrails/main.go).
+
 ## Decisions
 
 | Decision | Effect |

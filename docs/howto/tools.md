@@ -203,7 +203,13 @@ agents.NewTool("query_orders", "…",
 | `Display` | The renderer you would like: `"diff"`, `"terminal"`, `"table"`, `"json"`, `"markdown"`. A hint — an unknown name falls back to text |
 | `Title` / `Summary` | A card heading when the tool name is not it, and a one-line account of what happened; overrides a consumer may ignore, never reaching the model |
 
-A tool returning a `string`, a struct, or a `[]ToolOutputContent` is wrapped automatically, so `return "sunny", nil` is still the shortest correct tool. The remaining fields — `Terminate`, `IsError`, `Usage` — and the round-trip rule on `Details` are [spec §2.7b](../reference/spec.md#27b-tool-results).
+A tool returning a `string`, a struct, or a `[]ToolOutputContent` is wrapped automatically, so `return "sunny", nil` is still the shortest correct tool. See [spec §2.7b](../reference/spec.md#27b-tool-results) for `IsError`, `Usage` and the round-trip rule on `Details`.
+
+Set `ToolResult.Terminate` to return an answer without another model request.
+All calls in the batch must agree. To require a specific tool to finish alone,
+check `len(res.TerminalTools) == 1` and its name before using
+`res.FinalOutputString()`. The [typed tool example](../../examples/tools/main.go)
+shows this check. See [stopping early](../reference/spec.md#23c-stopping-early).
 
 ### Hand-built tools
 

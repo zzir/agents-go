@@ -44,7 +44,7 @@ function Changes({ account, definition, agents }: { account: Account; definition
       ) : <p>No behavior changes.</p>}
       <p>This connection keeps its name, credentials and permissions.</p>
       {replacingAgent && <Flash variant="warning">
-        {account.enabled && 'Disable this connection first. '}Switching agents archives existing conversations and chat memory, and clears image model verification. Review tool grants before enabling.
+        {account.enabled && 'Disable this connection first. '}Switching agents archives existing conversations, IM agent and chat memory, and clears image model verification. Review tool grants before enabling.
       </Flash>}
       {account.enabled && <Flash variant="warning">Updates skip pending follow-ups and may interrupt active runs.</Flash>}
     </>

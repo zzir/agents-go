@@ -72,14 +72,14 @@ func testThreadFollowup(t *testing.T, mode string) {
 		case "/responses", "/v1/responses":
 			calls.Add(1)
 			if mode == "silent" {
-				fakeResponse(w, "NOTHING_TO_REPORT")
+				fakeReply(w, "NOTHING_TO_REPORT")
 				return
 			}
 			if mode == "approval" {
 				fakeOutput(w, []any{map[string]string{"type": "function_call", "status": "completed", "id": "fc_write", "call_id": "write", "name": "memory_write", "arguments": `{"path":"agent/report","text":"test"}`}})
 				return
 			}
-			fakeResponse(w, "report")
+			fakeReply(w, "report")
 		default:
 			t.Error(req.URL.Path)
 		}
@@ -112,7 +112,7 @@ func testThreadFollowup(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.outcome(&bridge.RunOutcome{RunID: r.ID, FinalText: "root"})
+	s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: "root"})
 	p := nextDM(t, s, a)
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		t.Fatal(err)

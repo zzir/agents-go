@@ -768,7 +768,7 @@ export interface paths {
         put?: never;
         /**
          * Approve tool call
-         * @description Approves a pending tool call and resumes the run under its original run id; stream it via GET /runs/{id}/events (existing cursors stay valid). For exec_command, the optional body scope extends the approval: "once" (default), "same" (trust this exact command for the session), or "all" (trust every command).
+         * @description Approves a pending tool call and resumes the run under its original run id; stream it via GET /runs/{id}/events (existing cursors stay valid). For IM memory, memory_scope selects a reviewed agent or chat destination. For exec_command, the optional body scope extends the approval: "once" (default), "same" (trust this exact command for the session), or "all" (trust every command).
          */
         post: {
             parameters: {
@@ -4529,9 +4529,9 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    /** @description global, user, agent, chat or session */
+                    /** @description global, user, agent, im_agent, chat or session */
                     scope_kind: string;
-                    /** @description Agent ID, Slack place ID, session ID or the caller's user ID */
+                    /** @description Agent ID, Slack connection ID, Slack place ID, session ID or the caller's user ID */
                     scope_id?: string;
                     /** @description Page size, 1 to 200 (default 100) */
                     limit?: number;
@@ -10481,6 +10481,8 @@ export interface components {
             im_schedule_account_id?: string;
             /** @description Kind is "step" for a workflow step waiting to start, empty for a tool call. */
             kind?: string;
+            /** @description RequesterConfirmation reserves confirmation for the requesting Slack member. */
+            requester_confirmation?: boolean;
             run_id?: string;
             /**
              * @description SessionID is the conversation to open; a task's call names its parent
@@ -10608,6 +10610,10 @@ export interface components {
             enabled?: boolean;
             error?: string;
             file_replies?: boolean;
+            /** @description FollowupTools enables scheduling and cancellation tools on direct Slack requests. */
+            followup_tools?: boolean;
+            /** @description GuardrailContact is a Slack member ID displayed for blocked requests. Empty refers to the administrator. */
+            guardrail_contact?: string;
             id?: string;
             image_model?: string;
             image_provider?: string;
@@ -10635,6 +10641,8 @@ export interface components {
             task_commands?: boolean;
             task_workflows?: string[];
             team_id?: string;
+            /** @description TieredApprovals lets members confirm enabled follow-ups and limits the scope of memory reviews. */
+            tiered_approvals?: boolean;
             uncertain?: number;
             /** @description UnifiedApprovals routes channel and scheduled reviews to the DM approver, including eligible channel memory previews. */
             unified_approvals?: boolean;
@@ -10665,6 +10673,8 @@ export interface components {
         };
         "handler.IMMemoryDecision": {
             approve: boolean;
+            /** @description MemoryScope is required for a choice of destinations and for any IM agent write. */
+            memory_scope?: string;
         };
         "handler.IMOverview": {
             accounts?: components["schemas"]["handler.IMAccount"][];
@@ -10696,6 +10706,8 @@ export interface components {
             deadline?: string;
             dm?: boolean;
             enabled?: boolean;
+            /** @description FixedMessage sends the brief as a fixed reminder instead of an agent task. One-time only. */
+            fixed_message?: boolean;
             id?: string;
             last_run_at?: string;
             last_run_reason?: string;
@@ -10705,8 +10717,12 @@ export interface components {
             name?: string;
             next_fire_at?: string;
             owner_id?: string;
+            /**
+             * @description Only follow-ups have an absolute time and an originating thread.
+             *     PostToChannel marks a one-time post that starts a new thread in the same channel.
+             */
+            post_to_channel?: boolean;
             request_id?: string;
-            /** @description Only follow-ups have an absolute time and an existing thread. */
             run_at?: string;
             schedule?: string;
             session_gen?: string;
@@ -10733,8 +10749,8 @@ export interface components {
             owner_id?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, user, agent, chat or session.
-             *     ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
+             * @description ScopeKind is global, user, agent, im_agent, chat or session.
+             *     ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
              */
             scope_kind?: string;
             updated_at?: string;
@@ -10895,6 +10911,8 @@ export interface components {
             run_id?: string;
         };
         "handler.approveReq": {
+            /** @description MemoryScope is required for a choice of destinations and for any IM agent write. */
+            memory_scope?: string;
             scope?: string;
         };
         "handler.attachmentConfigResp": {
@@ -11073,7 +11091,7 @@ export interface components {
         "handler.memoryDeleteReq": {
             /** @description Expected must enumerate every file under Key at its confirmed version. */
             expected?: components["schemas"]["memory.Version"][];
-            /** @description Key is a directory ending in /. A chat owner may use / to clear the entire place. */
+            /** @description Key is a directory ending in /. A connection owner may use / to clear a chat or IM agent. */
             key?: string;
             scope_id?: string;
             scope_kind?: string;
@@ -11085,9 +11103,9 @@ export interface components {
             /** @description Key is a relative path of at most 200 characters. */
             key?: string;
             metadata?: string;
-            /** @description ScopeID identifies the agent, Slack place or session. Omit it for global or personal memory. */
+            /** @description ScopeID identifies the agent, Slack connection, place or session. Omit it for global or personal memory. */
             scope_id?: string;
-            /** @description ScopeKind is global, user, agent, chat or session. */
+            /** @description ScopeKind is global, user, agent, im_agent, chat or session. */
             scope_kind?: string;
             /** @description Version pins the current file, required for a rename. */
             version?: string;
@@ -11281,7 +11299,7 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /** @description Status is idle, running, requires_action or failed. */
+            /** @description Status is idle, running, requires_action, awaiting_requester or failed. */
             status?: string;
             updated_at?: string;
             /**
@@ -11323,7 +11341,7 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /** @description Status is idle, running, requires_action or failed. */
+            /** @description Status is idle, running, requires_action, awaiting_requester or failed. */
             status?: string;
             updated_at?: string;
             /**
@@ -11908,6 +11926,9 @@ export interface components {
         };
         "store.IMMemoryProposal": {
             account_id?: string;
+            /** @description ChannelID and ChannelName identify the source of the proposed addition. */
+            channel_id?: string;
+            channel_name?: string;
             created_at?: string;
             expires_at?: string;
             id?: string;
@@ -12031,13 +12052,17 @@ export interface components {
             owner_id?: string;
             scope_id?: string;
             /**
-             * @description ScopeKind is global, user, agent, chat or session.
-             *     ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
+             * @description ScopeKind is global, user, agent, im_agent, chat or session.
+             *     ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
              */
             scope_kind?: string;
             updated_at?: string;
             /** @description WrittenBy is user or model. */
             written_by?: string;
+        };
+        "store.MemoryAlternative": {
+            path?: string;
+            version?: string;
         };
         "store.MemoryGroup": {
             /**
@@ -12066,6 +12091,7 @@ export interface components {
         };
         "store.MemoryPreview": {
             after?: string;
+            alternative?: components["schemas"]["store.MemoryAlternative"];
             before?: string;
             destination?: string;
             error?: string;
@@ -12075,6 +12101,7 @@ export interface components {
         };
         "store.NotePreview": {
             after?: string;
+            alternative?: components["schemas"]["store.MemoryAlternative"];
             before?: string;
             destination?: string;
             error?: string;

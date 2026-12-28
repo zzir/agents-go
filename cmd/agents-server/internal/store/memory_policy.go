@@ -7,6 +7,7 @@ const (
 	MemoryScopeAgent   = "agent"
 	MemoryScopeSession = "session"
 	MemoryScopeChat    = "chat"
+	MemoryScopeIMAgent = "im_agent"
 
 	MemoryWrittenByUser  = "user"
 	MemoryWrittenByModel = "model"
@@ -24,11 +25,12 @@ const (
 
 // Who may write a scope over the API.
 const (
-	MemoryWriteAdmin        = "admin"
-	MemoryWriteSelf         = "self"
-	MemoryWriteAgentEditor  = "agent_editor"
-	MemoryWriteSessionOwner = "session_owner"
-	MemoryWriteChatOwner    = "chat_owner"
+	MemoryWriteAdmin           = "admin"
+	MemoryWriteSelf            = "self"
+	MemoryWriteAgentEditor     = "agent_editor"
+	MemoryWriteSessionOwner    = "session_owner"
+	MemoryWriteChatOwner       = "chat_owner"
+	MemoryWriteConnectionOwner = "connection_owner"
 )
 
 // MemoryPolicy is one scope kind's API-write rule and limits (invariant 64).
@@ -47,6 +49,7 @@ var MemoryPolicies = map[string]MemoryPolicy{
 	MemoryScopeGlobal:  {Write: MemoryWriteAdmin, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
 	MemoryScopeUser:    {Write: MemoryWriteSelf, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
 	MemoryScopeAgent:   {Write: MemoryWriteAgentEditor, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
+	MemoryScopeIMAgent: {Write: MemoryWriteConnectionOwner, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
 	MemoryScopeChat:    {Write: MemoryWriteChatOwner, MaxBytes: 64 << 10, MaxKeys: 200, MaxIndexBytes: 8 << 10},
 	MemoryScopeSession: {Write: MemoryWriteSessionOwner, MaxBytes: 1_000_000, MaxKeys: 100},
 }

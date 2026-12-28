@@ -211,7 +211,7 @@ func (e envelope) action(id Identity) (Event, bool) {
 	// Slack may omit thread_ts until the first reply to that message.
 	dmRoot := (m.ThreadTS == "" || m.ThreadTS == m.TS) && isDMID(p.Channel.ID)
 	if dmRoot {
-		if (a.ID != ApproveAction && a.ID != RejectAction) || (m.Channel != "" && m.Channel != p.Channel.ID) ||
+		if !ReviewAction(a.ID) || (m.Channel != "" && m.Channel != p.Channel.ID) ||
 			(m.ChannelType != "" && m.ChannelType != "im") || (m.Team != "" && m.Team != id.TeamID) ||
 			m.BotProfile.Deleted || (m.BotProfile.TeamID != "" && m.BotProfile.TeamID != id.TeamID) {
 			return Event{}, false
@@ -222,7 +222,7 @@ func (e envelope) action(id Identity) (Event, bool) {
 	if !ok || m.BotID != id.BotID || (user != "" && user != id.BotUserID) || (app != "" && app != id.AppID) ||
 		p.Container.MessageTS != m.TS || !timestamp.MatchString(m.TS) || !timestamp.MatchString(m.ThreadTS) ||
 		(p.Container.ThreadTS != "" && p.Container.ThreadTS != m.ThreadTS) || a.Type != "button" ||
-		(a.ID != StopAction && a.ID != ApproveAction && a.ID != RejectAction) ||
+		(!dmRoot && a.ID != StopAction && a.ID != ApproveAction && a.ID != RejectAction && a.ID != CancelFollowupAction) ||
 		a.Value == "" || !timestamp.MatchString(a.TS) {
 		return Event{}, false
 	}

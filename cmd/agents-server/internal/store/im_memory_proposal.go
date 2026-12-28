@@ -22,6 +22,11 @@ type IMMemoryProposal struct {
 	CreatedAt time.Time     `json:"created_at"`
 	ExpiresAt time.Time     `json:"expires_at"`
 
+	// ChannelID and ChannelName identify the source of the proposed addition.
+	ChannelID   string `bun:"channel_id,scanonly" json:"channel_id"`
+	ChannelName string `bun:"channel_name,scanonly" json:"channel_name"`
+	PlaceID     string `bun:"place_id,scanonly" json:"-"`
+
 	CallID  string        `json:"-"`
 	Version int           `json:"-"`
 	Scope   MemoryScope   `bun:"scope,type:text" json:"-"`
@@ -47,6 +52,8 @@ func (r *IMRun) AutomaticChannelTurn(parent *IMRun) bool {
 
 func proposalScope(r *IMRun, kind string) (MemoryScope, error) {
 	switch kind {
+	case MemoryScopeAgent:
+		return MemoryScope{Kind: MemoryScopeIMAgent, ID: r.AccountID}, nil
 	case MemoryScopeChat:
 		return MemoryScope{Kind: kind, ID: r.PlaceID}, nil
 	case MemoryScopeSession:
@@ -55,7 +62,7 @@ func proposalScope(r *IMRun, kind string) (MemoryScope, error) {
 	return MemoryScope{}, ErrMemoryForbidden
 }
 
-// ProposeMemory stages a preview without pausing a run or mutating either mount.
+// ProposeMemory stages a preview without pausing the run or mutating files.
 func (s *IMStore) ProposeMemory(ctx context.Context, r *IMRun, callID, tool, args string) error {
 	if r == nil || callID == "" || len(callID) > 512 || !r.Proactive || r.Destination != "thread" {
 		return ErrIMAccess
@@ -76,7 +83,7 @@ func (s *IMStore) ProposeMemory(ctx context.Context, r *IMRun, callID, tool, arg
 	now := time.Now().UTC()
 	p := &IMMemoryProposal{ID: NewID(), RunID: r.ID, SessionID: r.SessionID, AccountID: r.AccountID,
 		Version: r.Version, CallID: callID, ToolName: tool, Scope: sc, Change: change, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}
-	if err := NewMemoryStore(s.db).PreviewChange(ctx, sc, &p.Change, &p.Preview); err != nil {
+	if err := NewMemoryStore(s.db).PreviewChannelChange(ctx, r.AccountID, r.PlaceID, sc, &p.Change, &p.Preview); err != nil {
 		return err
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
@@ -118,7 +125,7 @@ func (p *IMMemoryProposal) checkRun(ctx context.Context, tx bun.Tx, owner, statu
 			return err
 		}
 	}
-	sc, err := proposalScope(&r, p.Scope.Kind)
+	sc, err := proposalScope(&r, p.Scope.Mount())
 	if err != nil || sc != p.Scope || r.AccountID != a.ID || r.Version != a.Version || r.AgentConfigID != a.AgentConfigID ||
 		r.SessionID != p.SessionID || r.Status != status || !r.AutomaticChannelTurn(&parent) ||
 		snap.ResponseMode != "active" || !a.AllowsChannel(r.ChannelID) || !a.AllowsMember(r.Initiator) {
@@ -164,16 +171,17 @@ func (s *IMStore) MemoryReviewSummary(ctx context.Context, owner, account string
 // MemoryProposals returns the oldest pending reviews for this installation owner.
 func (s *IMStore) MemoryProposals(ctx context.Context, owner string) ([]IMMemoryProposal, error) {
 	var rows []IMMemoryProposal
-	err := reviewableMemory(s.db, &rows, owner).OrderExpr("mp.created_at,mp.id").Limit(10).Scan(ctx)
+	err := reviewableMemory(s.db, &rows, owner).ColumnExpr("mp.*, l.channel_id, l.name AS channel_name").
+		OrderExpr("mp.created_at,mp.id").Limit(10).Scan(ctx)
 	return rows, err
 }
 
 // DecideMemoryProposal consumes the proposal in the write transaction. No run resumes.
-func (s *IMStore) DecideMemoryProposal(ctx context.Context, owner, id string, approve bool) error {
-	return s.decideMemory(ctx, owner, id, approve, nil)
+func (s *IMStore) DecideMemoryProposal(ctx context.Context, owner, id string, approve bool, target string) error {
+	return s.decideMemory(ctx, owner, id, approve, target, nil)
 }
 
-func (s *IMStore) decideMemory(ctx context.Context, owner, id string, approve bool, in *IMInbound) error {
+func (s *IMStore) decideMemory(ctx context.Context, owner, id string, approve bool, target string, in *IMInbound) error {
 	if !IsID(id) || !IsID(owner) {
 		return ErrNotFound
 	}
@@ -197,11 +205,15 @@ func (s *IMStore) decideMemory(ctx context.Context, owner, id string, approve bo
 		return p.decideCard(ctx, tx, owner, approve, in)
 	}
 	if !approve {
+		if target != "" {
+			return ErrIMAccess
+		}
 		return s.db.RunInTx(ctx, nil, claim)
 	}
-	if p.Change.Expected == nil || p.Preview.Error != "" || p.Preview.Path != p.Scope.Kind+"/"+p.Change.Key {
-		return ErrIMConflict
+	sc, c, err := p.Preview.SelectIMMemory(p.AccountID, p.PlaceID, p.Scope, p.Change, target)
+	if err != nil {
+		return err
 	}
-	m := &Memory{ScopeKind: p.Scope.Kind, ScopeID: p.Scope.ID, Gen: p.Scope.Gen, WrittenBy: MemoryWrittenByModel, OwnerID: owner}
-	return NewMemoryStore(s.db).applyAs(ctx, m, false, p.Change, claim)
+	m := &Memory{ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, WrittenBy: MemoryWrittenByModel, OwnerID: owner}
+	return NewMemoryStore(s.db).applyAs(ctx, m, false, c, claim)
 }

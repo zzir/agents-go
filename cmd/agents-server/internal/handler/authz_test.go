@@ -1070,6 +1070,15 @@ func TestWebSocketDecisionRejectsUnboundCall(t *testing.T) {
 			t.Fatalf("%s: %s, want a refused decision", event, got.Payload)
 		}
 	}
+	decision := protocol.ToolApprove{ToolCallID: "same", RunID: p.RunID, ApprovalID: "current", MemoryScope: "agent"}
+	if err := conn.WriteJSON(protocol.Envelope{Type: protocol.EventToolApprove, Payload: mustJSON(decision)}); err != nil {
+		t.Fatal(err)
+	}
+	refused := readUntil(t, conn, protocol.EventRunError)
+	var result protocol.RunError
+	if err := json.Unmarshal(refused.Payload, &result); err != nil || result.Code != protocol.CodeApprovalFailed || result.Message != store.ErrIMAccess.Error() {
+		t.Fatal("memory target accepted for a command", string(refused.Payload), err)
+	}
 	if _, err := s.Get(ctx, p.RunID); err != nil {
 		t.Fatalf("refused decision consumed the pause: %v", err)
 	}

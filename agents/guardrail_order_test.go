@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,40 @@ func TestConcurrentInputGuardrailsReplaceInDeclarationOrder(t *testing.T) {
 	}
 	if got := resultNames(res.GuardrailResults); got != "first,second" {
 		t.Errorf("results = %s, want declaration order first,second", got)
+	}
+}
+
+func TestToolGuardrailCallCountAcrossApproval(t *testing.T) {
+	var checked []agents.GuardrailStage
+	tool := agents.NewTool("publish", "publish once", func(context.Context, *agents.ToolContext, struct{}) (string, error) {
+		return "posted", nil
+	})
+	tool.NeedsApproval = true
+	tool.Guardrails = []agents.Guardrail{{
+		Name: "check batch", Stages: []agents.GuardrailStage{agents.StageToolInput, agents.StageToolOutput},
+		Run: func(_ context.Context, _ *agents.RunContext, p agents.GuardrailPayload) (agents.GuardrailDecision, error) {
+			if p.ToolCallCount != 2 {
+				t.Errorf("%s saw %d calls", p.Stage, p.ToolCallCount)
+			}
+			checked = append(checked, p.Stage)
+			return agents.Allow(nil), nil
+		},
+	}}
+	model := agentstest.NewResponseBuilder().FunctionCall("publish", "first", "{}").
+		FunctionCall("unknown", "second", "{}").NewTurn().Text("done").Build()
+	agent := &agents.Agent{Name: "agent", Tools: []*agents.Tool{tool}, ModelImpl: model}
+	opts := agents.RunOptions{Exec: agents.ExecOptions{
+		PreApprovalToolInputGuardrails: true, ToolNotFoundBehavior: agents.ToolNotFoundReturnToModel,
+	}}
+	res, err := agents.RunSync(t.Context(), agent, "publish", opts)
+	if err != nil || len(res.Interruptions) != 1 {
+		t.Fatal("expected one pause", err)
+	}
+	res.State.Approve(res.Interruptions[0], false)
+	if _, err := agents.ResumeRunSync(t.Context(), res.State, opts); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(checked, []agents.GuardrailStage{agents.StageToolInput, agents.StageToolInput, agents.StageToolOutput}) {
+		t.Fatal("unexpected guardrail order", checked)
 	}
 }

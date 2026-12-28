@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 
 	"github.com/uptrace/bun"
 )
@@ -49,6 +50,10 @@ func detachCardUpdates(ctx context.Context, tx bun.Tx, session string) error {
 	return err
 }
 
+// The reviewer confirms the decision. The requester's DM waits for the write.
+const cardStatus = `CASE WHEN cu.direct AND ia.status IN ('saving','saved','unchanged') THEN 'approved'
+	WHEN ia.status='saving' THEN NULL ELSE COALESCE(NULLIF(ia.status,'pending'),cu.status) END`
+
 // CardUpdates selects only confirmed destinations on this installation.
 func (s *IMStore) CardUpdates(ctx context.Context, a *IMAccount) ([]IMCardUpdate, error) {
 	if err := s.expireMemoryCards(ctx, a.ID); err != nil {
@@ -56,17 +61,28 @@ func (s *IMStore) CardUpdates(ctx context.Context, a *IMAccount) ([]IMCardUpdate
 	}
 	var rows []IMCardUpdate
 	err := s.db.NewSelect().Model(&rows).
-		ColumnExpr("cu.outbound_id, cu.account_id, cu.team_id, cu.app_id, cu.channel_id, cu.user_id, cu.posted_ts, cu.direct, cu.memory, COALESCE(cu.status,ia.status) AS status").
+		ColumnExpr("cu.outbound_id, cu.original_id, cu.account_id, cu.team_id, cu.app_id, cu.channel_id, cu.user_id, cu.posted_ts, cu.direct, cu.memory, "+cardStatus+" AS status").
 		Join("LEFT JOIN im_approvals ia ON ia.outbound_id=cu.original_id AND ia.account_id=cu.account_id").
 		Where("cu.account_id=? AND cu.team_id=? AND cu.app_id=?", a.ID, a.TeamID, a.AppID).
-		Where("COALESCE(cu.status,ia.status)<>'pending'").
+		Where(cardStatus + " IS NOT NULL").
 		OrderExpr("ia.decided_at, cu.outbound_id").Scan(ctx)
 	return rows, err
 }
 
 // CardUpdated acknowledges an idempotent edit, including after session deletion.
 func (s *IMStore) CardUpdated(ctx context.Context, u IMCardUpdate) error {
-	_, err := s.db.NewDelete().Model(&u).WherePK().
-		Where("account_id=? AND team_id=? AND app_id=? AND channel_id=? AND posted_ts=?", u.AccountID, u.TeamID, u.AppID, u.ChannelID, u.PostedTS).Exec(ctx)
+	if u.OriginalID != "" && strings.HasPrefix(u.Status, "request_") {
+		// Keep the verified destination for the final decision.
+		_, err := s.db.NewUpdate().Model(&u).WherePK().Set("status=NULL").
+			Where("original_id=? AND status=?", u.OriginalID, u.Status).Exec(ctx)
+		return err
+	}
+	q := s.db.NewDelete().Model(&u).WherePK().
+		Where("account_id=? AND team_id=? AND app_id=? AND channel_id=? AND posted_ts=?", u.AccountID, u.TeamID, u.AppID, u.ChannelID, u.PostedTS)
+	if strings.HasPrefix(u.Status, "request_") {
+		// An earlier acknowledgement must not consume a more recent decision.
+		q = q.Where("status=?", u.Status)
+	}
+	_, err := q.Exec(ctx)
 	return err
 }

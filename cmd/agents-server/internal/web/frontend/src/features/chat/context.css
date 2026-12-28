@@ -179,6 +179,11 @@
 }
 .ctx-row-value { grid-area: value; text-align: end; color: var(--fgColor-muted); }
 .ctx-row-pct { grid-area: percent; text-align: end; }
+.ctx-memory-audience {
+  color: var(--fgColor-muted);
+  margin-bottom: var(--base-size-4);
+}
+.ctx-memory-audience bdi { color: var(--fgColor-default); }
 .ctx-mem-text {
   margin: var(--base-size-2) 0 var(--base-size-6);
   white-space: pre-wrap;

@@ -35,6 +35,19 @@ var _ memory.Store = (*RunMemory)(nil)
 
 // scope never takes a user id from the tool.
 func (rm *RunMemory) scope(ctx context.Context, sc memory.Scope) (MemoryScope, error) {
+	if sc.Kind == MemoryScopeIMAgent {
+		if rm.im == nil || sc.ID != rm.im.AccountID {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+		ok, err := rm.memories.ActiveChannel(ctx, rm.ownerID, sc.ID, rm.im.PlaceID)
+		if err != nil {
+			return MemoryScope{}, err
+		}
+		if !ok {
+			return MemoryScope{}, ErrMemoryForbidden
+		}
+		return MemoryScope{Kind: sc.Kind, ID: sc.ID}, nil
+	}
 	if rm.im != nil && sc.Kind != MemoryScopeChat && (sc.Kind != MemoryScopeSession || sc.ID != rm.im.SessionID) {
 		return MemoryScope{}, ErrMemoryForbidden
 	}
@@ -118,6 +131,9 @@ func (rm *RunMemory) Append(ctx context.Context, sc memory.Scope, key, text stri
 
 // Apply stamps a model's write with the run's owner.
 func (rm *RunMemory) Apply(ctx context.Context, sc memory.Scope, c memory.Change) error {
+	if sc.Kind == MemoryScopeIMAgent {
+		return ErrMemoryForbidden
+	}
 	ms, err := rm.scope(ctx, sc)
 	if err != nil {
 		return err
@@ -126,7 +142,7 @@ func (rm *RunMemory) Apply(ctx context.Context, sc memory.Scope, c memory.Change
 }
 
 // ApplyReviewed pins a paused proposal to the generation its preview covered.
-func (rm *RunMemory) ApplyReviewed(ctx context.Context, sc MemoryScope, c memory.Change) error {
+func (rm *RunMemory) ApplyReviewed(ctx context.Context, sc MemoryScope, c memory.Change, pause int) error {
 	if c.Expected == nil {
 		return memory.ErrConflict
 	}
@@ -136,6 +152,18 @@ func (rm *RunMemory) ApplyReviewed(ctx context.Context, sc MemoryScope, c memory
 	}
 	if sc != current {
 		return memory.ErrConflict
+	}
+	if rm.im != nil {
+		m := &Memory{ScopeKind: sc.Kind, ScopeID: sc.ID, Gen: sc.Gen, OwnerID: rm.ownerID, WrittenBy: MemoryWrittenByModel}
+		return rm.memories.applyAs(ctx, m, false, c, func(ctx context.Context, tx bun.Tx) error {
+			if _, err := lockInstallation(ctx, tx, rm.im.AccountID, rm.im.Version); err != nil {
+				return err
+			}
+			// The edit must roll back with a failed write, even on a stale preview.
+			run := *rm.im
+			run.Pause = pause
+			return finishMemoryRequest(ctx, tx, &run, true)
+		})
 	}
 	return rm.apply(ctx, sc, c)
 }
@@ -169,6 +197,17 @@ func (s *MemoryStore) applyAs(ctx context.Context, m *Memory, admin bool, c memo
 		case MemoryWriteSelf:
 			if m.ScopeID != m.OwnerID {
 				return ErrNotFound
+			}
+		case MemoryWriteConnectionOwner:
+			var a IMAccount
+			if err := shareRow(ctx, tx, &a, "id=?", m.ScopeID); err != nil {
+				return err
+			}
+			if a.OwnerID != m.OwnerID || m.Gen != "" {
+				return ErrNotFound
+			}
+			if m.WrittenBy == MemoryWrittenByModel && (claim == nil || c.Expected == nil) {
+				return ErrMemoryForbidden
 			}
 		case MemoryWriteChatOwner:
 			return guardChat(ctx, tx, m.OwnerID, m.ScopeID)

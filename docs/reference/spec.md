@@ -163,11 +163,14 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 
 | Stop condition | Result |
 |---|---|
-| Every tool returns [`ToolResult.Terminate`](#27b-tool-results) | Last tool output in call order |
+| Every tool returns [`ToolResult.Terminate`](#27b-tool-results) | Last tool output in call order, after tool checks and before the model text cap. Output guardrails see this full result. |
 | `ExecOptions.ShouldStopAfterTurn` returns true | Last message's text if nonempty, else the last tool output or `""` |
 | [`RunControl.StopAfterTurn`](#211b-run-control) prevents a new turn | `StoppedEarly` is true and `FinalOutput` is nil |
 | The current turn finishes with an answer after `StopAfterTurn` | `StoppedEarly` is true and `FinalOutput` contains the answer |
 
+- When a terminating batch finishes the run, `RunResult.TerminalTools` lists
+  that turn's requested tool names in call order, including duplicates.
+  Other outcomes leave it nil. Read the checked answer from `FinalOutput`.
 - The stop hook sees only turns that would continue. Each hook gets a
   shallow copy of `TurnResult`.
 - Pass the hook again on resume. `ResumeRunWith` keeps any stop request
@@ -457,6 +460,9 @@ See [context and memory limits](#context-and-memory-limits) for defaults.
   cancels the other checks. The runner reports results in declaration
   order and applies the first declared replacement.
 - Tool checks run in order until a replacement or trip.
+- `GuardrailPayload.ToolCallCount` at either tool stage counts every
+  function call in the original response, including handoffs and unknown
+  tools. The count stays the same after approval and resume.
 - `PreApprovalToolInputGuardrails` also checks undecided calls that need
   approval. `Replace` skips approval and execution. A call that passes
   these checks runs them again after approval.
@@ -516,7 +522,7 @@ An empty result without an error succeeds.
   `Terminate` requests an [early stop](#23c-stopping-early).
 - `IsError` marks a failure for display. The model still gets the content.
   Handled errors set this flag automatically.
-- After output checks, `ExecOptions.ToolOutputLimit` caps each text part,
+- After tool checks, `ExecOptions.ToolOutputLimit` caps each model-facing text part,
   keeping both ends around `[omitted N bytes]`. Negative values disable
   the cap. Images and files pass through.
 - For native lists, live and stored `Display().Output` contain the same
@@ -1247,7 +1253,7 @@ disable transport retries unless `option.WithMaxRetries` overrides them.
 | `MaxToolConcurrency` | Unlimited | Set a positive limit per turn |
 | [MCP catalog](#216-mcp-client-shared-connections-and-retry) | Protocol TTL from `2026-07-28` | `CacheToolsList` defaults to false for legacy sessions. A zero TTL expires immediately. |
 | [MCP progress](#216-mcp-client-shared-connections-and-retry) | Streamed runs only | Up to 16 queued updates per attempt, 1,024 message characters each. Further notifications are dropped while full. |
-| `ToolOutputLimit` | 64 KiB per text part | Any negative value disables the SDK cap. [Tool-specific caps](#27b-tool-results) still apply. |
+| `ToolOutputLimit` | 64 KiB per model-facing text part | Any negative value disables the SDK cap. [Tool-specific caps](#27b-tool-results) still apply. |
 | [Docker cleanup](#27m-a-sandbox-reports-its-own-timeout-never-the-callers-ending) | 10s per attempt | Killing a persistent exec shares one deadline across both requests. Killing and removing an ephemeral container have separate deadlines. |
 | [Tool loop](#27d-tool-loop-safety-valves) | `MaxRepeatedCalls` and `MaxConsecutiveFailedTurns` both 3 | `toolLoopWindow` spans 3 tool turns. `Abort` fails on the first trip. |
 | [`Plan.ReadOnlyTools`](#plan-mode) | `read_file`, `list_files`, `task_status` | A nil list uses `DefaultReadOnlyTools`. Only non-MCP tools also qualify through `Tool.ReadOnly`. |

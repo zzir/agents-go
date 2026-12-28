@@ -42,6 +42,16 @@ func savePendingApproval(ctx context.Context, db bun.IDB, p *PendingApproval) er
 	return err
 }
 
+// SlackPauses returns the claim and interrupted turn without loading the runner state.
+func (s *PendingApprovalStore) SlackPauses(ctx context.Context) ([]PendingApproval, error) {
+	var rows []PendingApproval
+	err := s.db.NewSelect().Model(&rows).
+		ColumnExpr("pa.run_id,pa.session_id,pa.created_at,pa.user_input,pa.tool_calls").
+		Join("JOIN im_runs AS ir ON ir.id=pa.run_id AND ir.session_id=pa.session_id").
+		Where("ir.status='paused' AND ir.source='slack' AND NOT ir.proactive").Scan(ctx)
+	return rows, err
+}
+
 // Get returns the pending approval for runID, or an ErrNotFound-wrapping error.
 func (s *PendingApprovalStore) Get(ctx context.Context, runID string) (*PendingApproval, error) {
 	p := new(PendingApproval)

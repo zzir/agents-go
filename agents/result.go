@@ -14,6 +14,10 @@ type RunResult struct {
 	// FinalOutput is a string for plain-text agents, the decoded value for an
 	// OutputType.
 	FinalOutput any
+	// TerminalTools lists the tool names requested in the final turn, in
+	// call order, when ToolResult.Terminate ended the run. Otherwise nil.
+	// Consume FinalOutput for the result after output guardrails.
+	TerminalTools []string
 	// LastAgent is the agent that produced the final output (after any handoffs).
 	LastAgent *Agent
 	// Usage is the run's aggregated token usage, a snapshot taken when the

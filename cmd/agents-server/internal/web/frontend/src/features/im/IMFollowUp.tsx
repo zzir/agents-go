@@ -46,6 +46,8 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [name, setName] = useState(initial.name || '');
   const queued = initial.last_run_status === 'queued';
   const [brief, setBrief] = useState(initial.brief || '');
+  const [fixed, setFixed] = useState(!!initial.fixed_message);
+  const tooLong = fixed && Array.from(brief.trim()).length > 1800;
   const [silent, setSilent] = useState(!!initial.silent);
   const { data: settings } = useApi(api.settings.list, [], 'settings');
   const paused = imPaused(settings);
@@ -62,27 +64,32 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Schedule>();
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
-  const dirty = !!pending || name !== (initial.name || '') || brief !== (initial.brief || '') || silent !== !!initial.silent
+  const dirty = !!pending || name !== (initial.name || '') || brief !== (initial.brief || '') || silent !== !!initial.silent || fixed !== !!initial.fixed_message
     || time !== baseline.time || zone !== baseline.zone || (options.length > 1 && choice !== baseline.choice);
   const close = () => { if (!saving) void guardedClose(onClose); };
   // A queued run already has a new proposed time when the dialog opens.
-  const saveDisabled = saving || stale || (!queued && !dirty) || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError);
+  const saveDisabled = saving || tooLong || stale || (!queued && !dirty) || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError);
   const save = async () => {
     if (saveDisabled || !selected) return;
     const data: Schedule = pending || {
       account_id: account.id, session_id: initial.session_id, session_gen: initial.session_gen,
-      name: name.trim(), brief: brief.trim(), silent, enabled: true,
+      name: name.trim(), brief: brief.trim(), silent: !fixed && silent, enabled: true,
+      ...(fixed ? { fixed_message: true } : {}),
       run_at: new Date(selected.at).toISOString(), time_zone: zone,
+      ...(initial.post_to_channel ? { post_to_channel: true } : {}),
       ...(initial.id ? { version: initial.version } : { request_id: key }),
     };
     setSaving(true);
     setError('');
     try {
-      if (initial.id) await api.im.schedules.update(initial.id, data);
-      else await api.im.schedules.create(data);
+      const saved = initial.id ? await api.im.schedules.update(initial.id, data) : await api.im.schedules.create(data);
       invalidate('im:schedules');
       if (initial.id) invalidate('im:schedule-runs:' + initial.id);
-      toast.success(initial.id ? 'Follow-up updated.' : 'Follow-up added to Scheduled.');
+      if (!initial.id && (saved.version ?? 0) > 1) {
+        toast.warn('This follow-up has already changed. Check Scheduled for its current status.');
+      } else {
+        toast.success(initial.id ? 'Follow-up updated.' : 'Follow-up added to Scheduled.');
+      }
       onClose();
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -114,11 +121,13 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
           <div className="im-title">
             <strong><bdi>{account.name}</bdi></strong>
             <span>→&nbsp;<bdi>{place}</bdi></span>
-            <Link href={thread} target="_blank" rel="noreferrer">Slack thread <LinkExternalIcon size={12} /></Link>
+            <Link href={thread} target="_blank" rel="noreferrer">{initial.post_to_channel ? 'Request thread' : 'Slack thread'} <LinkExternalIcon size={12} /></Link>
           </div>
           <InlineMeta className="im-caption">
             {account.team_id && <span>Workspace {account.team_id}</span>}
-            {initial.dm ? 'Replies stay in this direct message thread.' : 'Everyone in the channel can see the reply.'}
+            {initial.dm ? 'Replies stay in this direct message thread.' : initial.post_to_channel
+              ? 'Posts a new message to the channel. Everyone in the channel can see it.'
+              : 'Replies stay in the original thread. Everyone in the channel can see the reply.'}
           </InlineMeta>
         </div>
         {queued && !stale && <Flash variant="warning">This check is queued and may start before you save. Once it starts, you can no longer reschedule it.</Flash>}
@@ -129,7 +138,7 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
               {fc('Name', <TextInput block maxLength={256} value={name} placeholder="Check CI status" onChange={e => setName(e.target.value)} />)}
               <div>
                 <div className="hub-field-pair">
-                  {fc('Date and time', <TextInput block type="datetime-local" value={time}
+                  {fc('Date and time', <TextInput block type="datetime-local" step="1" value={time}
                     onChange={e => setTiming({ zone, time: e.target.value, choice: '' })} />)}
                   <TimeZones zone={zone} onChange={zone => setTiming({ zone, time, choice: '' })} />
                 </div>
@@ -148,10 +157,19 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
                   </>}
                 </p>
               </div>
-              {fc('Brief', <Textarea block value={brief} rows={4} placeholder="What should the agent check in this thread?"
-                onChange={e => setBrief(e.target.value)} />, 'The agent runs once using this conversation. Review approvals in the workbench.')}
-              <CheckboxRow label="Skip empty reports" description={<>Only an exact <code>NOTHING_TO_REPORT</code> reply skips posting.</>}
-                checked={silent} onChange={setSilent} disabled={saving || !!pending || stale} />
+              {fc('Follow-up type', <Select block disabled={!!initial.id} value={fixed ? 'fixed' : 'dynamic'}
+                onChange={e => setFixed(e.target.value === 'fixed')}>
+                <Select.Option value="dynamic">Dynamic follow-up</Select.Option>
+                <Select.Option value="fixed">Fixed reminder</Select.Option>
+              </Select>)}
+              {fc(fixed ? 'Message' : 'Brief', <Textarea block value={brief} rows={4}
+                placeholder={fixed ? 'Message to send at the scheduled time' : 'What should the agent check in this thread?'}
+                onChange={e => setBrief(e.target.value)} />, fixed
+                ? 'The message is sent as written, up to 1,800 characters.'
+                : 'The agent starts work at the scheduled time. Review approvals in the workbench.')}
+              {tooLong && <span className="im-error" role="alert">Shorten the reminder to 1,800 characters.</span>}
+              {!fixed && <CheckboxRow label="Skip empty reports" description={<>Only an exact <code>NOTHING_TO_REPORT</code> reply skips posting.</>}
+                checked={silent} onChange={setSilent} disabled={saving || !!pending || stale} />}
             </fieldset>
           </UnsavedForm>
         </UnsavedContext>

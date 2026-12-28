@@ -72,8 +72,8 @@ func postedIMProposal(t *testing.T, st *store.Stores) store.MemoryScope {
 
 func TestIMMemoryProposalRoutes(t *testing.T) {
 	const root = "/memory-proposals"
-	const approve, reject = `{"approve":true}`, `{"approve":false}`
-	for _, decision := range []string{"approve", "reject", "stale"} {
+	const approve, reject = `{"approve":true,"memory_scope":"chat"}`, `{"approve":false}`
+	for _, decision := range []string{"agent", "chat", "reject", "stale"} {
 		t.Run(decision, func(t *testing.T) {
 			st := store.NewStores(testdb.New(t))
 			scope := postedIMProposal(t, st)
@@ -100,7 +100,8 @@ func TestIMMemoryProposalRoutes(t *testing.T) {
 			raw := imCall(t, owner, "GET", root, "", 200)
 			var rows []store.IMMemoryProposal
 			if json.Unmarshal([]byte(raw), &rows) != nil || len(rows) != 1 || !store.IsID(rows[0].ID) ||
-				rows[0].Preview.Path != "chat/meeting" || rows[0].Preview.After != "Review on Friday" {
+				rows[0].ChannelID != "C1" || rows[0].ChannelName != "#team" || strings.Contains(raw, "place_id") ||
+				rows[0].Preview.Alternative == nil || rows[0].Preview.Alternative.Path != "agent/meeting" || rows[0].Preview.Path != "chat/meeting" || rows[0].Preview.After != "Review on Friday" {
 				t.Fatal("expected one owned proposal", raw)
 			}
 			path := root + "/" + rows[0].ID + "/decision"
@@ -115,10 +116,11 @@ func TestIMMemoryProposalRoutes(t *testing.T) {
 			imCall(t, owner, "POST", root+"/invalid/decision", approve, 404)
 			for _, invalid := range []string{
 				"", `{}`, `null`, `{"approve":null}`, `{"approve":"true"}`, approve + reject,
-				`{"approve":true,"text":"secret"}`, `{"approve":true,"owner_id":"secret"}`,
+				`{"approve":false,"memory_scope":"agent"}`, `{"approve":true,"memory_scope":"global"}`, `{"approve":true,"text":"secret"}`, `{"approve":true,"owner_id":"secret"}`,
 			} {
 				imCall(t, owner, "POST", path, invalid, 400)
 			}
+			imCall(t, owner, "POST", path, `{"approve":true}`, 409)
 			if got := imCall(t, owner, "GET", root, "", 200); got != raw {
 				t.Fatal("invalid request changed the proposal")
 			}
@@ -126,8 +128,14 @@ func TestIMMemoryProposalRoutes(t *testing.T) {
 			ctx := t.Context()
 			var want string
 			switch decision {
-			case "approve":
-				imCall(t, owner, "POST", path, approve, 204)
+			case "agent", "chat":
+				imCall(t, owner, "POST", path, `{"approve":true,"memory_scope":"`+decision+`"}`, 204)
+				if decision == "agent" {
+					if files, err := st.Memories.ListScope(ctx, scope); err != nil || len(files) > 0 {
+						t.Fatal("unexpected local copy", files, err)
+					}
+					scope = store.MemoryScope{Kind: store.MemoryScopeIMAgent, ID: rows[0].AccountID}
+				}
 				want = "Review on Friday"
 			case "reject":
 				imCall(t, owner, "POST", path, reject, 204)
