@@ -163,15 +163,15 @@ type ApproveAllRequest struct {
 // approveAllResp names the resumed run and how many calls were approved.
 type approveAllResp struct {
 	RunID string `json:"run_id"`
-	// Approved counts the calls approved; the pause's other calls (a plan, a
-	// workflow save, a memory proposal) stay for a decision each.
+	// Approved counts the calls approved. Workflow saves and memory proposals
+	// stay pending for individual review.
 	Approved int `json:"approved"`
 }
 
 // ApproveAll approves every call of the session's own pause at once.
 //
 //	@Summary		Approve all eligible calls of the displayed pause
-//	@Description	Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Plans, workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
+//	@Description	Pass the run ID, approval ID and complete set of eligible call IDs from one pause. Order is immaterial. Workflow saves and memory proposals require individual decisions. The session's own run resumes once. Background tasks and IM sessions require individual decisions. Refresh and review the current pause after a conflict.
 //	@Tags			approvals
 //	@Accept			json
 //	@Produce		json
@@ -249,6 +249,9 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 func (h *ApprovalHandler) resolveError(err error) error {
 	if errors.Is(err, store.ErrIMAccess) {
 		return conflict("approval is unavailable for this audience")
+	}
+	if errors.Is(err, bridge.ErrRetiredPlan) {
+		return conflict(bridge.ErrRetiredPlan.Error())
 	}
 	if errors.Is(err, bridge.ErrCommandScopeChanged) {
 		return conflict(bridge.ErrCommandScopeChanged.Error())

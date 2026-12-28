@@ -13,13 +13,8 @@ const (
 	MemoryWrittenByModel = "model"
 )
 
-// ApprovedPlanKey is the session memory an approved plan is kept under, and
-// ApprovedPlanSource its Metadata; the workbench writes it, the model only
-// reads it (invariant 87).
-const (
-	ApprovedPlanKey    = "approved-plan.md"
-	ApprovedPlanSource = "plan_approval"
-)
+// ApprovedPlanKey protects historical plans from model writes (invariant 87).
+const ApprovedPlanKey = "approved-plan.md"
 
 // ChecklistKey is the session memory a run's todo_write keeps its latest
 // list under, and ChecklistSource its Metadata.

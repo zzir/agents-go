@@ -9,15 +9,17 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// plan is the Plan this build's agent is rewritten with; its read-only set is
-// also what on_change asks outside of (invariant 90).
-func (b *BuildResult) plan() middleware.Plan {
-	return middleware.Plan{ReadOnlyTools: append(slices.Clone(middleware.DefaultReadOnlyTools), b.PlanReadOnly...)}
+// ReadOnlySet classifies tools for on_change and the tool catalog.
+func (b *BuildResult) ReadOnlySet() middleware.ReadOnlySet {
+	trusted := make(middleware.ReadOnlySet)
+	for _, name := range middleware.DefaultReadOnlyTools {
+		trusted[name] = true
+	}
+	for _, name := range b.readOnlyMCP {
+		trusted[name] = true
+	}
+	return trusted
 }
-
-// ReadOnlySet is the tools this agent may use while planning, and so the ones
-// its "ask before changes" mode does not ask about.
-func (b *BuildResult) ReadOnlySet() middleware.ReadOnlySet { return b.plan().ReadOnlySet() }
 
 // applyApprovalMode installs the agent's approval mode on every tool it
 // carries — invariant 90; only on_change can reuse a command grant.
@@ -26,7 +28,7 @@ func applyApprovalMode(r *BuildResult) {
 	if r.Agent == nil || (!explicit && !r.Config.Approval.Asks()) {
 		return
 	}
-	readOnly := r.plan().ReadOnlySet()
+	readOnly := r.ReadOnlySet()
 	ask := func(t *agents.Tool, fromMCP bool) bool {
 		if t.Name == execCommandToolName {
 			return explicit || r.Config.Approval.Mode == store.ApprovalModeAlways
@@ -37,7 +39,7 @@ func applyApprovalMode(r *BuildResult) {
 	for i, t := range r.Agent.Tools {
 		tools[i] = t
 		if r.tieredTool(t.Name) {
-			// Preserve tool guards and the Plan gate. Publication still pauses.
+			// Keep tool guards in place. Publication still pauses.
 			if t.Name == "schedule_followup" {
 				create := *t
 				create.NeedsApprovalFunc = needsFollowupApproval

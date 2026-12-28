@@ -12,6 +12,9 @@ func TestSessionToolsStartVisibleLocalChild(t *testing.T) {
 	ctx := t.Context()
 	_, srv := newRecordingModel(t, func(call int, b []byte) []any {
 		if call == 1 {
+			if strings.Contains(string(b), SpawnToolName) {
+				t.Error("session tools advertised delegation without an opt-in")
+			}
 			for _, name := range []string{"session_list", "session_start", "session_send", "session_stop", "history_read", "history_search"} {
 				if !strings.Contains(string(b), name) {
 					t.Errorf("missing %s", name)
@@ -28,7 +31,7 @@ func TestSessionToolsStartVisibleLocalChild(t *testing.T) {
 	if _, err := r.db.NewUpdate().Model(a).Column("session", "approval").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.StartRun(sess.ID, a.ID, sess.WorkspaceID, RunInput{Text: "create a new session"}, nil, nil)
+	id, err := r.StartRun(sess.ID, a.ID, sess.WorkspaceID, RunInput{Text: "create a new session"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

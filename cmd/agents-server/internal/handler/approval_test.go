@@ -31,6 +31,7 @@ func TestResolveErrorMapping(t *testing.T) {
 	}{
 		{"draining", bridge.ErrShuttingDown{}, http.StatusServiceUnavailable, "shutting down"},
 		{"session busy", bridge.ErrSessionBusy{RunID: "r1"}, http.StatusConflict, "r1"},
+		{"retired plan", bridge.ErrRetiredPlan, http.StatusConflict, "Cancel it"},
 		{"unresolved agent", bridge.ErrApprovalAgentConflict, http.StatusConflict, "saved approval"},
 		{"stale state", &bridge.StaleApprovalStateError{RunID: "r2", WantVersion: "2"}, http.StatusConflict, "predates"},
 		{"not resumable", bridge.ErrRunNotResumable{RunID: "r3", Status: bridge.RunCompleted}, http.StatusConflict, "cannot be resumed"},

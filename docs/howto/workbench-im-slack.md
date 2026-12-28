@@ -448,7 +448,8 @@ Enable Slack **Interactivity** before using buttons.
 ### Use tiered approvals
 
 Turn on **Use tiered approvals** and save the connection. This setting
-defaults to off and applies to this connection only.
+defaults to off and applies to this connection only. Scheduling also
+requires **Allow one-time follow-ups**.
 
 | Request | Who decides |
 |---|---|
@@ -612,7 +613,8 @@ posts stay withheld and thread mute settings stay unchanged. Check
 
 ## Follow up once in Slack
 
-**From Slack.** Mention the agent in a channel or send a DM. Choose the
+**From Slack.** First enable **Allow one-time follow-ups** under **Approvals**
+on the connection and save. Mention the agent in a channel or send a DM. Choose the
 audience in the request.
 
 - “@Helper, in 60 seconds remind me ‘Join the standup’.” A **Fixed reminder**
@@ -729,9 +731,10 @@ See the [IM protocol](../reference/protocol.md#im-connections-and-thread-deliver
 ## Allow background work
 
 Background work starts disabled. Under **Advanced → Background tasks**, select
-permitted agents, including the bound agent for self-delegation. Enable
-subagents on the bound agent. For workflows, select every step's agent
-and the workflow. Grants are rechecked at each step, approval and retry.
+permitted agents, including the bound agent for self-delegation. On that
+agent, enable **Tools & access → Spawn subagents & background tasks**.
+For workflows, select every step's agent and the workflow. Grants are
+rechecked at each step, approval and retry.
 
 For long commands, bind a workspace. Enable **Tools & access → Run long
 commands in the background** on the agent and **Advanced → Workspace →

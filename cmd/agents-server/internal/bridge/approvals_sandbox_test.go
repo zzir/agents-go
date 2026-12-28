@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,61 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 	"github.com/zzir/agents-go/sandbox"
 )
+
+// Check actual requests and the persisted Context panel under each policy.
+func TestWorkspaceToolsByApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		approval  store.ApprovalGroup
+		execution []string
+	}{
+		{"default", store.ApprovalGroup{}, []string{"exec_command", "apply_patch"}},
+		{"changes", store.ApprovalGroup{Mode: "on_change"}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"always", store.ApprovalGroup{Mode: "always"}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"command", store.ApprovalGroup{ApproveTools: store.StringList{"exec_command"}}, []string{"exec_command", "apply_patch", "read_file", "list_files"}},
+		{"named read", store.ApprovalGroup{ApproveTools: store.StringList{"read_file"}}, []string{"exec_command", "apply_patch", "read_file"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			model, srv := newRecordingModel(t, func(_ int, _ []byte) []any {
+				return sayOutput("done")
+			})
+			r, sessions, _, configs := newTaskTestRunner(t)
+			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "coder", Model: "gpt-test",
+				ProviderID: testProvider(t, r.db, "model", "k", srv.URL), Approval: tc.approval}
+			if err := configs.Create(ctx, ac); err != nil {
+				t.Fatal(err)
+			}
+			id := store.NewID()
+			createSandbox(t, r, id)
+			sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat", WorkspaceID: createWorkspace(t, r, "work", id)}
+			if err := sessions.Create(ctx, sess); err != nil {
+				t.Fatal(err)
+			}
+			r.Deps.SandboxManager.SetBuildOverride(func(sandboxes.Spec) (sandbox.Sandbox, error) { return &sandbox.LocalSandbox{}, nil })
+			if out := runChat(t, r, sess, ac, "Inspect the workspace"); out.ErrCode != "" || out.Interrupted {
+				t.Fatalf("run: %+v", out)
+			}
+			if got := model.toolsOfCall(1); !slices.Equal(got, tc.execution) {
+				t.Fatalf("tools = %v, want %v", got, tc.execution)
+			}
+			profile, err := r.Deps.ContextProfiles.Get(ctx, sess.ID)
+			if err != nil || profile == nil {
+				t.Fatalf("profile: %v, %v", profile, err)
+			}
+			bucket := store.ToolBucket{Source: store.ToolSourceSandbox}
+			for _, tool := range sandboxes.ToolSurface() {
+				if slices.Contains(tc.execution, tool.Name) {
+					bucket.Count++
+					bucket.Chars += store.ToolChars(tool)
+				}
+			}
+			if !slices.Contains(profile.Tools, bucket) {
+				t.Errorf("profile: %v missing %+v", profile.Tools, bucket)
+			}
+		})
+	}
+}
 
 // The rebuilt agent is the one the SDK re-runs on approval, so the
 // registry MUST carry the run's sandbox-backed tools: built with an empty

@@ -83,7 +83,7 @@ func testAdvisoryReview(t *testing.T, providerType, model string) {
 	if _, err := r.BuildFullAgent(ctx, ac.ID, "", s.OwnerID); err == nil {
 		t.Fatal("built native reviewer as a chat agent")
 	}
-	id, err := r.StartRun(s.ID, a.ID, s.WorkspaceID, RunInput{Direct: true, Text: "show working directory"}, nil, nil)
+	id, err := r.StartRun(s.ID, a.ID, s.WorkspaceID, RunInput{Direct: true, Text: "show working directory"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

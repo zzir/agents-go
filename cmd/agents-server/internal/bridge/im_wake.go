@@ -142,7 +142,7 @@ func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch
 		AgentConfigID: root.AgentConfigID, Source: "wake", ParentID: root.ID, Initiator: root.Initiator, Version: root.Version,
 		ChannelID: root.ChannelID, ThreadTS: thread, Generation: root.Generation, Destination: dest, InputID: batch[0].ID,
 		Input: text, Original: text, Proactive: root.Proactive}
-	_, err = r.startRunReserved(row.ID, sid, in.AgentConfigID, in.WorkspaceID, RunInput{Text: text, im: true, WithholdTrust: true}, root.ID, nil, nil, func() error {
+	_, err = r.startRunReserved(row.ID, sid, in.AgentConfigID, in.WorkspaceID, RunInput{Text: text, im: true, WithholdTrust: true}, root.ID, nil, func() error {
 		if paused, err := r.pausedOnApproval(ctx, sid); err != nil {
 			return err
 		} else if paused {

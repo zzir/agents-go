@@ -177,7 +177,7 @@ func (r *Runner) StartIMRun(runID, sessionID, agentID, workspaceID, text string,
 		return "", ErrIMBinding
 	}
 	input := RunInput{Text: text, WithholdTrust: true, im: true}
-	return r.startRunReserved(runID, sessionID, agentID, workspaceID, input, "", nil, nil, func() error {
+	return r.startRunReserved(runID, sessionID, agentID, workspaceID, input, "", nil, func() error {
 		paused, err := r.pausedOnApproval(r.hub.rootCtx, sessionID)
 		if err != nil {
 			return err
@@ -189,7 +189,7 @@ func (r *Runner) StartIMRun(runID, sessionID, agentID, workspaceID, text string,
 	})
 }
 
-func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, workspaceID string, input RunInput, plan *bool, onDone func(*RunOutcome)) (string, error) {
+func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, workspaceID string, input RunInput, onDone func(*RunOutcome)) (string, error) {
 	if sess.Hidden || (sess.IMKind != "thread" && sess.IMKind != "derived") {
 		return "", ErrIMBinding
 	}
@@ -210,7 +210,7 @@ func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, w
 	row := &store.IMRun{ID: store.NewID(), AccountID: im.account.ID, SessionID: sess.ID, SessionGen: sess.Gen, AgentConfigID: im.account.AgentConfigID, Original: input.Text,
 		InputID: cmp.Or(input.InputID, store.NewID()), Input: workbenchInput(owner, input.Text), Version: im.account.Version}
 	input.Text, input.WithholdTrust, input.im = row.Input, true, true
-	return r.startRunReserved(row.ID, sess.ID, row.AgentConfigID, workspaceID, input, "", nil, onDone, func() error {
+	return r.startRunReserved(row.ID, sess.ID, row.AgentConfigID, workspaceID, input, "", onDone, func() error {
 		if _, err := r.Deps.IM.CheckAccount(ctx, im.account.ID, im.account.Version); err != nil {
 			return err
 		}
@@ -222,9 +222,6 @@ func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, w
 			if len(waiting) != 1 || waiting[0].RunID != input.AbandonRunID || !r.abandonApproval(ctx, &waiting[0], protocol.RunCancelSuperseded) {
 				return ErrSessionAwaitingApproval
 			}
-		}
-		if err := r.ApplyPlanIntent(ctx, sess.ID, plan); err != nil {
-			return err
 		}
 		return r.Deps.IM.StartLocal(ctx, row)
 	})

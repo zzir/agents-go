@@ -221,13 +221,13 @@ describe('TurnBlock controls', () => {
 
   it('binds Approve all to the displayed session, pause and eligible calls', () => {
     const approveAll = vi.fn();
-    const a = pause(calls(['exec_command', 'write_file', 'submit_plan', 'save_workflow', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']), approveAll);
+    const a = pause(calls(['exec_command', 'write_file', 'save_workflow', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']), approveAll);
     const button = a.host.querySelector('.turn-approve-all button') as HTMLButtonElement | null;
     expect(button?.textContent).toBe('Approve all (2)');
     act(() => button!.click());
     expect(approveAll).toHaveBeenCalledWith('s1', { run_id: 'r1', approval_id: 'v1', tool_call_ids: ['c0', 'c1'] });
     a.unmount();
-    const b = pause(calls(['exec_command', 'submit_plan']));
+    const b = pause(calls(['exec_command', 'save_workflow']));
     expect(b.host.querySelector('.turn-approve-all')).toBeNull();
     b.unmount();
   });

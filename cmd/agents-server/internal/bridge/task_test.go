@@ -267,7 +267,7 @@ func TestBuildFullAgentTaskDepthCap(t *testing.T) {
 	ctx := context.Background()
 	runner, _, _, agentConfigs := newTaskTestRunner(t)
 
-	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test"}
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test", Behavior: store.BehaviorGroup{Subagents: true}}
 	if err := agentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}

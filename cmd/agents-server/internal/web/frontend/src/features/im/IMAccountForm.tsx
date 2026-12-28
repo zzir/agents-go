@@ -58,7 +58,7 @@ function draft(a: Account) {
     instructions: a.instructions || '', access: a.access || 'listed', concurrency: String(a.concurrency || 4),
     members: (a.members || []).join(', '), channels: (a.channels || []).join(', '),
     approvers: (a.approvers || []).join(', '), dm_approver: a.dm_approver || '', unified_approvals: !!a.unified_approvals,
-    tiered_approvals: !!a.tiered_approvals,
+    followup_tools: !!a.followup_tools, tiered_approvals: !!a.tiered_approvals,
     guardrail_contact: a.guardrail_contact || '',
     peers: a.peers || [],
     mcp_servers: a.mcp_servers || [], allow_scheduled_peers: !!a.allow_scheduled_peers,
@@ -401,7 +401,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         label={<>Background tasks <CounterLabel>{form.task_agents.length}</CounterLabel> <span className="im-caption">{form.task_workflows.length} workflows</span></>}>
         <Stack gap="normal">
           <p className="im-caption">Agents need memory tools. Review requests here. Results return to the original chat.</p>
-          {agent?.behavior?.subagents === false && <Flash variant="warning">Enable subagents in the agent settings.</Flash>}
+          {agent && !agent.behavior?.subagents && <Flash variant="warning">Enable subagents in the agent settings.</Flash>}
           {taskAgents.map(a => (
             <FormControl key={a.id}>
               <Checkbox checked={form.task_agents.includes(a.id)}
@@ -538,9 +538,11 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
         <SettingsGroup title="Approvals" summary={form.tiered_approvals ? 'Tiered approvals' : form.unified_approvals ? 'Private reviews by DM' :
           form.dm_approver.trim() || form.approvers.trim() ? 'Slack reviewers configured' : 'Workbench only'}>
           <Stack gap="normal">
+            <CheckboxRow label="Allow one-time follow-ups" checked={form.followup_tools} onChange={v => set('followup_tools', v)}
+              description="Let members schedule or cancel one-time follow-ups by direct mention or DM. Agent approval rules apply." />
             <CheckboxRow label="Use tiered approvals" checked={form.tiered_approvals} onChange={v => set('tiered_approvals', v)}
-              description="Members can schedule follow-ups in their thread and cancel their own requests. For a new channel post, the requester confirms the full task in Slack (up to 1,800 characters)." />
-            {form.tiered_approvals && <p className="im-caption">Each member can have 5 pending follow-ups and create 10 per hour on this connection. Stricter agent rules can require owner approval instead.</p>}
+              description="When follow-ups are enabled, members can schedule and cancel their own thread requests without review. For a new channel post, the requester confirms the full task in Slack (up to 1,800 characters)." />
+            {form.followup_tools && form.tiered_approvals && <p className="im-caption">Each member can have 5 pending follow-ups and create 10 per hour on this connection. Stricter agent rules can require owner approval instead.</p>}
             <div className="hub-field-pair">
               {!form.tiered_approvals && idField('approvers', 'Approver member IDs', 'U123, U789',
                 form.unified_approvals ? 'Channel approvals go to the DM approver only.' : 'Approvers need access to the conversation.')}

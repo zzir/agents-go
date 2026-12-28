@@ -56,7 +56,7 @@ func TestSessionOrderAfterPausedRun(t *testing.T) {
 			if action == "stop" {
 				r.CancelRun(first)
 			} else {
-				id, err := r.StartRun(order.SessionID, agent.ID, parent.WorkspaceID, TextInput("manual replacement"), nil, nil)
+				id, err := r.StartRun(order.SessionID, agent.ID, parent.WorkspaceID, TextInput("manual replacement"), nil)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -244,7 +244,7 @@ func TestSessionsCarryDerivedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	runID, err := r.runner.StartRun(quiet.ID, ac.ID, "", bridge.TextInput("hi"), nil, func(*bridge.RunOutcome) { close(done) })
+	runID, err := r.runner.StartRun(quiet.ID, ac.ID, "", bridge.TextInput("hi"), func(*bridge.RunOutcome) { close(done) })
 	if err != nil {
 		t.Fatal(err)
 	}

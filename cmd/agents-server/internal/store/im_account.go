@@ -21,14 +21,16 @@ var ErrIMConflict = errors.New("IM state changed. Refresh before retrying")
 // ErrIMAccess is a missing or revoked installation grant.
 var ErrIMAccess = errors.New("IM access unavailable")
 
-// The connection owner opts into requester confirmations independently of the agent.
-type imTieredApprovals struct {
-	bun.BaseModel `bun:"table:im_tiered_approvals"`
-	AccountID     string `bun:"account_id,pk,type:uuid"`
+// Tool availability and approval policy are independent connection settings.
+type imRequestOptions struct {
+	FollowupTools   bool
+	TieredApprovals bool
+	bun.BaseModel   `bun:"table:im_request_options"`
+	AccountID       string `bun:"account_id,pk,type:uuid"`
 }
 
 func tieredApprovals(ctx context.Context, db bun.IDB, id string) (bool, error) {
-	return db.NewSelect().Model((*imTieredApprovals)(nil)).Where("account_id=?", id).Exists(ctx)
+	return db.NewSelect().Model((*imRequestOptions)(nil)).Where("account_id=? AND tiered_approvals", id).Exists(ctx)
 }
 
 // A contact is a display-only referral. It confers no review permissions.
@@ -44,7 +46,8 @@ func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
 		Join("JOIN im_connection_snapshots AS snap ON snap.account_id=im_accounts.id").
 		ColumnExpr("(SELECT d.user_id FROM im_dm_approvers d WHERE d.account_id=im_accounts.id) AS dm_approver").
 		ColumnExpr("(SELECT g.user_id FROM im_guardrail_contacts g WHERE g.account_id=im_accounts.id) AS guardrail_contact").
-		ColumnExpr("EXISTS (SELECT 1 FROM im_tiered_approvals t WHERE t.account_id=im_accounts.id) AS tiered_approvals").
+		Join("LEFT JOIN im_request_options opt ON opt.account_id=im_accounts.id").
+		ColumnExpr("COALESCE(opt.tiered_approvals, FALSE) AS tiered_approvals, COALESCE(opt.followup_tools, FALSE) AS followup_tools").
 		ColumnExpr("EXISTS (SELECT 1 FROM im_unified_reviewers u JOIN im_dm_approvers d ON d.account_id=u.account_id AND d.user_id=u.user_id WHERE u.account_id=im_accounts.id) AS unified_approvals").
 		ColumnExpr("ib.account_id IS NOT NULL AS image_reading, ib.model AS image_model, ib.provider_id AS image_provider_id, ib.provider_updated_at AS image_provider_updated_at").
 		Join("LEFT JOIN im_image_bindings AS ib ON ib.account_id=im_accounts.id AND ib.agent_config_id=im_accounts.agent_config_id").
@@ -52,13 +55,14 @@ func selectAccounts(db bun.IDB, rows any) *bun.SelectQuery {
 }
 
 func saveAccountOptions(ctx context.Context, tx bun.Tx, a *IMAccount) error {
-	tiered := &imTieredApprovals{AccountID: a.ID}
-	if a.TieredApprovals {
-		if _, err := tx.NewInsert().Model(tiered).On("CONFLICT (account_id) DO NOTHING").Exec(ctx); err != nil {
+	options := &imRequestOptions{AccountID: a.ID, FollowupTools: a.FollowupTools, TieredApprovals: a.TieredApprovals}
+	if _, err := tx.NewDelete().Model(options).WherePK().Exec(ctx); err != nil {
+		return err
+	}
+	if options.FollowupTools || options.TieredApprovals {
+		if _, err := tx.NewInsert().Model(options).Exec(ctx); err != nil {
 			return err
 		}
-	} else if _, err := tx.NewDelete().Model(tiered).WherePK().Exec(ctx); err != nil {
-		return err
 	}
 	contact := &imGuardrailContact{AccountID: a.ID, UserID: a.GuardrailContact}
 	if _, err := tx.NewDelete().Model(contact).WherePK().Exec(ctx); err != nil {

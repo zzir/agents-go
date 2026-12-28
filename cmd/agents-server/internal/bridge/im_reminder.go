@@ -19,7 +19,7 @@ func reminderBuild(im *imExecution, ac *store.AgentConfig, guards []agents.Guard
 		Provider: reminderModel{id: im.run.ID, text: im.run.Original},
 		Config: store.AgentConfig{
 			ID: ac.ID, Name: ac.Name, Model: "fixed-reminder",
-			Behavior: store.BehaviorGroup{MaxTurns: 1, Subagents: new(false)},
+			Behavior: store.BehaviorGroup{MaxTurns: 1},
 			Session:  store.SessionGroup{HistoryLimit: 1},
 		},
 	}

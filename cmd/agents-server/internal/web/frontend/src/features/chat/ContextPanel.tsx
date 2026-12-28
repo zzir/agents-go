@@ -32,7 +32,6 @@ interface PromptProfile {
   sandbox_prompt_chars?: number;
   context_guidance_chars?: number;
   skills_index_chars?: number;
-  plan_preamble_chars?: number;
   background_chars?: number;
   tools?: ToolBucket[];
 }
@@ -83,7 +82,6 @@ function compositionGroups(data: ContextReport): Group[] {
       : layer('Memory', p.memory_chars)),
     ...layer('Sandbox prompt', p.sandbox_prompt_chars),
     ...layer('Context guidance', p.context_guidance_chars),
-    ...layer('Plan mode preamble', p.plan_preamble_chars),
     ...layer('Background suffix', p.background_chars),
   ];
   const tools = (p.tools || []).map(b => ({

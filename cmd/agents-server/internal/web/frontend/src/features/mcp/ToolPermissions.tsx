@@ -55,7 +55,7 @@ export function ToolPermissions({ existing, connected, tools, emptyMessage, enab
           <p className="FormControl-caption">{enabled === undefined
             ? 'All tools are enabled. Changing which tools are enabled keeps future tools off until you select them.'
             : 'Only selected tools are available to agents using this server. New tools stay off.'}</p>
-          <p className="FormControl-caption">Trust allows planning and skips review under “Ask before changes”. “Always ask” still requires approval. IM also requires an explicit server grant.</p>
+          <p className="FormControl-caption">Trust skips review under “Ask before changes”. “Always ask” still requires approval. IM also requires an explicit server grant.</p>
           <div className="Box">
             <div className="Box-header mcp-tools-bar">
               <strong aria-live="polite">{active.length} of {tools.length} enabled</strong>

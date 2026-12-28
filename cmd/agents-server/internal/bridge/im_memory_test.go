@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ func TestIMSeparateMemoryReviewScope(t *testing.T) {
 func TestIMMemoryProposalToolGates(t *testing.T) {
 	ctx := t.Context()
 	r, _, _, configs := newTaskTestRunner(t)
-	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "Meeting assistant", Model: "gpt-test", Memory: store.MemoryGroup{Tools: true}, Approval: store.ApprovalGroup{Mode: store.ApprovalModeAlways}, ProviderID: testProvider(t, r.db, "mock", "test", "https://example.invalid")}
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "Meeting assistant", Model: "gpt-test", Memory: store.MemoryGroup{Tools: true}, Approval: store.ApprovalGroup{Mode: store.ApprovalModeAlways, ApproveTools: store.StringList{"memory_write", "memory_view"}}, ProviderID: testProvider(t, r.db, "mock", "test", "https://example.invalid")}
 	if err := configs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +129,12 @@ func TestIMMemoryProposalToolGates(t *testing.T) {
 		path, _ := props["path"].(map[string]any)
 		desc, _ := path["description"].(string)
 		if !strings.Contains(desc, "chat/") || strings.Contains(desc, "session/") ||
-			!strings.Contains(tool.Description, "Mounts: chat/") || !strings.Contains(tool.Description, "this thread only") {
+			(name == "memory_view" && (!strings.Contains(tool.Description, "Mounts: chat/") || !strings.Contains(tool.Description, "this thread only"))) {
 			t.Errorf("%s should distinguish chat memory from thread notes: %q, %q", name, desc, tool.Description)
 		}
+	}
+	if !slices.Equal(b.Agent.ApproveTools, []string{"memory_view"}) {
+		t.Fatalf("proposal approvals = %v", b.Agent.ApproveTools)
 	}
 	tc := &agents.ToolContext{RunContext: agents.NewRunContext(sess.ID), Agent: b.Agent, ToolCallID: "call"}
 	reply := toolNamed(t, b.Agent.Tools, chatReplyTool)
@@ -139,13 +143,6 @@ func TestIMMemoryProposalToolGates(t *testing.T) {
 	}
 	const args = `{"path":"session/meeting","text":"draft"}`
 	write := toolNamed(t, b.Agent.Tools, "memory_write")
-	out, err := write.OnInvoke(ctx, tc, args)
-	if err != nil || !strings.Contains(out.ModelOutput().(string), "disabled while planning") {
-		t.Fatal(out, err)
-	}
-	if err := b.PlanPhase.Unlock(); err != nil {
-		t.Fatal(err)
-	}
 	for _, name := range []string{"memory_write", "memory_append", "memory_move", "memory_edit", "memory_delete"} {
 		tool := toolNamed(t, b.Agent.Tools, name)
 		if tool.NeedsApproval || tool.NeedsApprovalFunc != nil || tool.ReadOnly {
@@ -156,7 +153,7 @@ func TestIMMemoryProposalToolGates(t *testing.T) {
 	if ask, err := read.NeedsApprovalFunc(ctx, tc.RunContext, `{"path":"session/"}`, "read"); err != nil || !ask {
 		t.Fatal("lost always approval on read", err)
 	}
-	out, err = write.OnInvoke(ctx, tc, args)
+	out, err := write.OnInvoke(ctx, tc, args)
 	if err != nil || !strings.Contains(out.Summary, "unavailable") ||
 		!strings.Contains(out.Text(), "reply_to_chat") || strings.Contains(out.Text(), "unavailable") {
 		t.Fatal(out, err)

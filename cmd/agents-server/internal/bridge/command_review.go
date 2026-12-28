@@ -79,7 +79,7 @@ func (r *Runner) sameLocalSandbox(ctx context.Context, b *BuildResult, sid, owne
 		return false
 	}
 	s, err := r.personalSession(ctx, sid, owner)
-	if err != nil || s.WorkspaceID != scope.WorkspaceID || s.Planning {
+	if err != nil || s.WorkspaceID != scope.WorkspaceID {
 		return false
 	}
 	ws, err := r.Deps.Workspaces.Get(ctx, scope.WorkspaceID)

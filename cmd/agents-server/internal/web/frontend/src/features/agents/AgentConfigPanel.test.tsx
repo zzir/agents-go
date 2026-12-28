@@ -85,7 +85,6 @@ describe('approval modes', () => {
     { name: 'write_file', source: 'sandbox' },
     { name: 'exec_command', source: 'sandbox' },
     { name: 'docs__search', read_only: true, source: 'mcp:docs' },
-    { name: 'submit_plan', source: 'plan' },
   ];
 
   it('offers the three modes', () => {
@@ -102,7 +101,7 @@ describe('approval modes', () => {
 
   // The list can only add a question: under never every tool is on offer,
   // under on_change only the reads the mode lets through, under always
-  // nothing. submit_plan asks by itself and is never offered.
+  // nothing.
   it('suggests what the mode does not already ask about', () => {
     expect(approvalSuggestions(tools, 'never', ['write_file'])).toEqual(['read_file', 'exec_command', 'docs__search']);
     expect(approvalSuggestions(tools, 'on_change', [])).toEqual(['read_file', 'docs__search']);

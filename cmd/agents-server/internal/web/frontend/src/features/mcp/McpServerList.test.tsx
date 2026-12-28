@@ -136,7 +136,7 @@ it('loads tools on connection and keeps the draft across a clear-auth revision',
   }
 });
 
-it('shows a shared server’s planning tools and header names without exposing credentials', async () => {
+it('shows a shared server’s trusted read-only tools and header names without exposing credentials', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('mcp-servers');
   vi.stubGlobal('fetch', async () => Response.json([{

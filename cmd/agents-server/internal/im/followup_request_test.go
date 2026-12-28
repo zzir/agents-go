@@ -232,6 +232,7 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 		check(st.Guardrails.Create(ctx, g))
 		agent.Guardrails.Guardrails = []string{g.Name}
 	}
+	a.FollowupTools = true
 	if slackApproval || tiered {
 		a.TieredApprovals = tiered
 		agent.Approval.Mode = store.ApprovalModeOnChange

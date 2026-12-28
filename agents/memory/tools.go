@@ -35,36 +35,35 @@ type tools struct {
 	resolve Resolver
 }
 
-// Tools mounts each scope at Name/ and builds two read-only tools and five
-// mutation tools. Every mutation goes through the selected store's Apply.
+// Tools mounts each scope at Name/ and routes mutations through the store's Apply.
+// Keep memory_view in the set so the model sees the mounts and permissions.
 func Tools(scopes []ScopeSpec, resolve Resolver) []*agents.Tool {
 	if len(scopes) == 0 {
 		panic("memory.Tools: at least one scope is required")
 	}
 	t := &tools{scopes: scopes, resolve: resolve}
-	intro := t.intro()
 	view := agents.NewToolNonStrict("memory_view",
-		"List a directory two levels deep with sizes or read numbered lines of a file. An empty path lists mounts. "+intro, t.view)
+		"List a directory two levels deep with sizes or read numbered lines of a file. An empty path lists mounts. "+t.intro(), t.view)
 	search := agents.NewToolNonStrict("memory_search",
-		"Find literal text in a file or under a directory. "+intro, t.search)
+		"Find literal text in a file or under a directory.", t.search)
 	view.ReadOnly, search.ReadOnly = true, true
-	write := agents.NewTool("memory_write", "Create or replace one file. "+intro,
+	write := agents.NewTool("memory_write", "Create or replace one file.",
 		func(ctx context.Context, tc *agents.ToolContext, a writeArgs) (string, error) {
 			return t.apply(ctx, tc, Change{Op: "write", Key: a.Path, Text: a.Text})
 		})
-	appendTool := agents.NewTool("memory_append", "Append to a file, creating it if missing. "+intro,
+	appendTool := agents.NewTool("memory_append", "Append to a file, creating it if missing.",
 		func(ctx context.Context, tc *agents.ToolContext, a writeArgs) (string, error) {
 			return t.apply(ctx, tc, Change{Op: "append", Key: a.Path, Text: a.Text})
 		})
-	edit := agents.NewTool("memory_edit", "Replace one unique, exact occurrence of text in a file. "+intro,
+	edit := agents.NewTool("memory_edit", "Replace one unique, exact occurrence of text in a file.",
 		func(ctx context.Context, tc *agents.ToolContext, a editArgs) (string, error) {
 			return t.apply(ctx, tc, Change{Op: "edit", Key: a.Path, Old: a.Old, Text: a.New})
 		})
-	move := agents.NewTool("memory_move", "Rename one file within a mount. Destination must be vacant. "+intro,
+	move := agents.NewTool("memory_move", "Rename one file within a mount. Destination must be vacant.",
 		func(ctx context.Context, tc *agents.ToolContext, a moveArgs) (string, error) {
 			return t.apply(ctx, tc, Change{Op: "move", Key: a.Path, To: a.To})
 		})
-	remove := agents.NewTool("memory_delete", "Delete a file or every file under a directory. Cannot delete a mount. "+intro,
+	remove := agents.NewTool("memory_delete", "Delete a file or every file under a directory. Cannot delete a mount.",
 		func(ctx context.Context, tc *agents.ToolContext, a deleteArgs) (string, error) {
 			return t.apply(ctx, tc, Change{Op: "delete", Key: a.Path})
 		})

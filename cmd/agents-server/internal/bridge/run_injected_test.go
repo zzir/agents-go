@@ -54,7 +54,7 @@ func TestInjectedInputEmitsRunInjected(t *testing.T) {
 	}
 
 	done := make(chan *RunOutcome, 1)
-	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), nil, func(o *RunOutcome) { done <- o })
+	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,8 @@ func TestInjectedInputSurvivesACancelledRun(t *testing.T) {
 			srv := stallingModel(t, release, second, tc.first)
 			defer srv.Close()
 			runner, sessions, _, agentConfigs := newTaskTestRunner(t)
-			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test", ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL)}
+			ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test",
+				ProviderID: testProvider(t, runner.db, "endpoint", "k", srv.URL), Behavior: store.BehaviorGroup{Subagents: true}}
 			if err := agentConfigs.Create(ctx, ac); err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +185,7 @@ func TestInjectedInputSurvivesACancelledRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan *RunOutcome, 1)
-			runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), nil, func(o *RunOutcome) { done <- o })
+			runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), func(o *RunOutcome) { done <- o })
 			if err != nil {
 				t.Fatal(err)
 			}

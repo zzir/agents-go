@@ -6,10 +6,7 @@ interface RejectButtonProps {
   // The rejection, with the reason when one was typed.
   onReject: (reason?: string) => void;
   disabled?: boolean;
-  // What is rejected when not an ordinary call: a step (the reason is kept on
-  // the run's summary, no model reads it) or a plan (the reason is the model's
-  // feedback).
-  kind?: 'step' | 'plan';
+  kind?: 'step';
 }
 
 // The words around the reason, per kind: the menu item that asks for one and
@@ -17,7 +14,6 @@ interface RejectButtonProps {
 const REASON_COPY = {
   call: { ask: 'Reject with reason…', placeholder: 'Why? The model reads this — Enter rejects, Esc cancels' },
   step: { ask: 'Reject with reason…', placeholder: 'Why? Kept on the run — Enter rejects, Esc cancels' },
-  plan: { ask: 'Keep planning…', placeholder: 'What should change? The model revises the plan — Enter sends, Esc cancels' },
 };
 
 // RejectHandle opens the reason box from outside — the card's `n` key.

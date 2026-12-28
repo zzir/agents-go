@@ -29,6 +29,7 @@ type IMAccount struct {
 	Approvers           StringList `bun:"approvers,type:text" json:"approvers"`
 	DMApprover          string     `bun:"dm_approver,scanonly" json:"dm_approver"`
 	GuardrailContact    string     `bun:"guardrail_contact,scanonly" json:"guardrail_contact"`
+	FollowupTools       bool       `bun:"followup_tools,scanonly" json:"followup_tools"`
 	TieredApprovals     bool       `bun:"tiered_approvals,scanonly" json:"tiered_approvals"`
 	UnifiedApprovals    bool       `bun:"unified_approvals,scanonly" json:"unified_approvals"`
 	AllowScheduledPeers bool       `json:"allow_scheduled_peers"`

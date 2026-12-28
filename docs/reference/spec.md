@@ -395,6 +395,7 @@ See [context and memory limits](#context-and-memory-limits) for defaults.
 
 - `memory.Tools` exposes uniquely named mounts such as `session` in
   `session/work/plan.md`. `ScopeSpec` sets write access, approval and limits.
+  The `memory_view` description lists mounts and permissions once for the set.
 - Relative paths reject empty, `.` and `..` components and control characters.
   Directories are implicit. File and directory names cannot collide. Legacy
   collisions resolve `a` as a file and `a/` as a directory.

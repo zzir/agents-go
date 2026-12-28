@@ -16,19 +16,9 @@ import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/a
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { scopeFlipPrompt } from '@/lib/scopeFlipPrompt';
-import { type Skill, type SkillGroup, groupSkills } from '@/lib/skills';
+import { type Skill, type SkillGroup, groupSkills, NEW_SKILL_TEMPLATE } from '@/lib/skills';
 import { BADGE } from '@/lib/badges';
 import { useMe } from '@/lib/me';
-
-const NEW_SKILL_TEMPLATE = `---
-name: my-skill
-description: What this skill is for — the model activates it when a task matches.
----
-
-# My skill
-
-Step-by-step instructions the model follows once activated.
-`;
 
 // What one import did, as the server reports it (skipped entries carry reasons).
 interface ImportResult {

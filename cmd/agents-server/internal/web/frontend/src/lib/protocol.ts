@@ -185,7 +185,7 @@ export const STEP_APPROVAL_TOOL = 'start_step';
 // The decisions Approve all leaves to a person one by one (mirror of the
 // bridge's perCallApprovals).
 export const MEMORY_MUTATIONS = new Set(['memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']);
-export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', ...MEMORY_MUTATIONS]);
+export const PER_CALL_APPROVALS = new Set(['save_workflow', ...MEMORY_MUTATIONS]);
 
 // The server's snapshot bound to a pending memory decision.
 export type IMMemoryScope = 'agent' | 'chat';

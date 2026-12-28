@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,48 @@ import (
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
+
+func TestIMFollowupToolsOptIn(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, configs := newTaskTestRunner(t)
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "Assistant", Model: "gpt-test", Memory: store.MemoryGroup{Tools: true}, ProviderID: testProvider(t, r.db, "mock", "test", "https://example.invalid")}
+	if err := configs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	_, row := setupIMThread(t, r, ac.ID, "")
+	row.CreatedAt = time.Now().UTC()
+	a, err := r.Deps.IM.GetAccount(ctx, row.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im := &imExecution{account: a, place: &store.IMPlace{ID: row.PlaceID, DM: true}, thread: &store.IMConversation{ThreadTS: row.ThreadTS}, run: row}
+	for _, tc := range []struct{ enabled, tiered, service, want bool }{
+		{false, false, true, false},
+		{false, true, true, false},
+		{true, false, false, false},
+		{true, false, true, true},
+	} {
+		a.FollowupTools, a.TieredApprovals = tc.enabled, tc.tiered
+		r.IMFollowups = nil
+		if tc.service {
+			r.IMFollowups = struct{ IMFollowups }{}
+		}
+		b, err := r.buildForRun(ctx, ac.ID, "", false, ac.OwnerID, im)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instructions, err := b.Agent.Instructions(ctx, nil, b.Agent)
+		b.Release()
+		if err != nil || strings.Contains(instructions, followupGuidance) != tc.want {
+			t.Errorf("unexpected guidance for %+v: %v", tc, err)
+		}
+		for _, name := range []string{"schedule_followup", "cancel_followup"} {
+			if slices.ContainsFunc(b.Agent.Tools, func(tool *agents.Tool) bool { return tool.Name == name }) != tc.want {
+				t.Errorf("unexpected availability of %s for %+v", name, tc)
+			}
+		}
+	}
+}
 
 func TestIMFollowupTimeAnchor(t *testing.T) {
 	start := time.Date(2026, 1, 1, 15, 45, 30, 0, time.UTC)

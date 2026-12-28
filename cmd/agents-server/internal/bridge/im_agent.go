@@ -39,7 +39,6 @@ func (im *imExecution) instructions() string {
 	if im.canReply() {
 		target += "\n" + chatReplyGuidance
 		if im.run.DirectRequest() {
-			target += "\n" + followupGuidance
 			target += "\nThe server handles memory acknowledgements. On each memory change, put only the member's independent questions or tasks in work. Use [] for a memory change alone. For a mixed request, answer only that work via reply_to_chat."
 		}
 	}

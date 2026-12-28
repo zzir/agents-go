@@ -52,6 +52,7 @@ func TestPlaygroundChatCompletionsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &store.AgentConfig{OwnerID: pv.OwnerID, Name: "agent", ProviderID: pv.ID, Model: "deepseek-flash",
+		Behavior:      store.BehaviorGroup{Subagents: true},
 		ModelSettings: `{"temperature":0.5,"extra_body":{"max_completion_tokens":64}}`}
 	if err := r.Deps.AgentConfigs.Create(t.Context(), cfg); err != nil {
 		t.Fatal(err)
@@ -101,7 +102,7 @@ func tracedChatGeneration(t *testing.T, r *bridge.Runner, cfg *store.AgentConfig
 		t.Fatal(err)
 	}
 	done := make(chan *bridge.RunOutcome, 1)
-	if _, err := r.StartRun(sess.ID, cfg.ID, "", bridge.TextInput("hello"), nil, func(o *bridge.RunOutcome) { done <- o }); err != nil {
+	if _, err := r.StartRun(sess.ID, cfg.ID, "", bridge.TextInput("hello"), func(o *bridge.RunOutcome) { done <- o }); err != nil {
 		t.Fatal(err)
 	}
 	select {

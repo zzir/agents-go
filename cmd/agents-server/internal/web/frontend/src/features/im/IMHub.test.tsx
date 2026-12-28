@@ -1022,12 +1022,15 @@ describe('IM account boundaries', () => {
     await act(async () => { grant.click(); });
     const tiered = checkboxFor('Use tiered approvals');
     expect(tiered.checked).toBe(false);
+    const followups = checkboxFor('Allow one-time follow-ups');
     await act(async () => { tiered.click(); });
+    expect(followups.checked).toBe(false);
+    await act(async () => { followups.click(); });
     expect(host.textContent).toContain('source channel only');
     expect(host.textContent).toContain('confirms the full task in Slack (up to 1,800 characters)');
     expect(host.textContent).not.toContain('Approver member IDs');
     await click('Save changes');
-    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U9', tiered_approvals: true, unified_approvals: true, approvers: [], members: [] });
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U9', followup_tools: true, tiered_approvals: true, unified_approvals: true, approvers: [], members: [] });
   });
 
   it('saves a separate guardrail contact without giving them approval rights', async () => {
@@ -1055,6 +1058,7 @@ describe('IM account boundaries', () => {
   it('offers only workflows with every step agent explicitly selected', async () => {
     await click('Edit');
     await expand('Background tasks');
+    expect(host.textContent).toContain('Enable subagents in the agent settings.');
     expect(host.textContent).not.toContain('Execute plan');
     await act(async () => { checkboxFor('Writer').click(); });
     expect(host.textContent).toContain('Execute plan');

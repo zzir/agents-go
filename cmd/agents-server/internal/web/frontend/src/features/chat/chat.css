@@ -631,6 +631,34 @@
 .slash-popup .slash-cmd {
   white-space: nowrap;
 }
+.slash-group {
+  padding: var(--base-size-4) var(--base-size-12);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-semibold);
+  color: var(--fgColor-muted);
+}
+.skill-draft-toolbar, .skill-draft-status {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+.skill-draft-toolbar {
+  justify-content: space-between;
+  margin-bottom: var(--base-size-8);
+}
+.skill-draft-editor textarea, .skill-draft-preview {
+  height: min(48dvh, 420px);
+  overflow: auto;
+}
+.skill-draft-editor textarea {
+  font-family: var(--fontStack-monospace);
+  font-size: var(--base-text-size-sm);
+}
+.skill-draft-preview {
+  padding: var(--base-size-12);
+  border: 1px solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+}
 .chat-input-box:focus-within {
   border-color: var(--fgColor-accent);
   box-shadow: inset 0 0 0 1px var(--fgColor-accent);

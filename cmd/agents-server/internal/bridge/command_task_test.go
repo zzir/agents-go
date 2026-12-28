@@ -79,7 +79,7 @@ func (f *commandFixture) chat(t *testing.T) *store.Session {
 		t.Fatal(err)
 	}
 	done := make(chan *RunOutcome, 1)
-	if _, err := f.runner.StartRun(sess.ID, f.agent.ID, f.workspace.ID, TextInput("build it"), nil, func(o *RunOutcome) { done <- o }); err != nil {
+	if _, err := f.runner.StartRun(sess.ID, f.agent.ID, f.workspace.ID, TextInput("build it"), func(o *RunOutcome) { done <- o }); err != nil {
 		t.Fatal(err)
 	}
 	select {

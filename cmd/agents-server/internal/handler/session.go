@@ -523,8 +523,6 @@ func (h *SessionHandler) Fork(c *gin.Context) error {
 		AgentConfigID: src.AgentConfigID,
 		// The workspace binding is copied: a fork continues over the same files.
 		WorkspaceID: src.WorkspaceID,
-		// The plan phase carries over — invariant 33.
-		Planning: src.Planning,
 	}
 	if src.IsIM() {
 		// A private fork takes no shared workspace or Slack binding.

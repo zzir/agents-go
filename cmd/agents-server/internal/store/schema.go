@@ -26,7 +26,7 @@ var schemaModels = []any{
 	(*imDMApprover)(nil),
 	(*imGuardrailContact)(nil),
 	(*imUnifiedReviewer)(nil),
-	(*imTieredApprovals)(nil),
+	(*imRequestOptions)(nil),
 	(*imApprovalDM)(nil),
 	(*IMCardUpdate)(nil),
 	(*IMDefinition)(nil),

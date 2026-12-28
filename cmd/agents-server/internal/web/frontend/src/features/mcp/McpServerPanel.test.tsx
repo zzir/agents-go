@@ -47,7 +47,7 @@ let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
-describe('plan-mode allowance of an MCP server', () => {
+describe('read-only permissions of an MCP server', () => {
   it('shows only live connection details and keeps the configured protocol independent', async () => {
     const host = document.createElement('div');
     const root = createRoot(host);

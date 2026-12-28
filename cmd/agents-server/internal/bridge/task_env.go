@@ -89,7 +89,7 @@ func (r *Runner) launchTask(ctx context.Context, req tasks.LaunchRequest) error 
 	}
 	// The task's own run shares the parent's workspace, and thereby its command-
 	// trust scope; the child's first run CAS-binds its hidden session with it.
-	_, err := r.startRunReserved(req.RunID, req.SessionID, in.TaskAgentID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil, nil)
+	_, err := r.startRunReserved(req.RunID, req.SessionID, in.TaskAgentID, in.WorkspaceID, taskRunInput(req.Input, in), "", nil, nil)
 	return err
 }
 

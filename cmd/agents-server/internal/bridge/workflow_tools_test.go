@@ -136,6 +136,7 @@ func workflowToolsFixture(t *testing.T, modelURL string) (runner *Runner, sess *
 		ac := &store.AgentConfig{OwnerID: store.LocalUserID, Scope: store.ScopeGlobal, Name: name, Model: "gpt-test", ProviderID: pid}
 		if name == "coder" {
 			ac.Behavior.WorkflowAuthoring = true
+			ac.Behavior.Subagents = true
 			coder = ac
 		}
 		if err := agentConfigs.Create(ctx, ac); err != nil {
@@ -173,7 +174,7 @@ func invokeText(t *testing.T, tool *agents.Tool, args string) string {
 func runChat(t *testing.T, runner *Runner, sess *store.Session, ac *store.AgentConfig, input string) *RunOutcome {
 	t.Helper()
 	done := make(chan *RunOutcome, 1)
-	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput(input), nil, func(o *RunOutcome) { done <- o }); err != nil {
+	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput(input), func(o *RunOutcome) { done <- o }); err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
 	select {
@@ -232,7 +233,7 @@ func TestWorkflowAuthoringToolsAreOptInAndChatOnly(t *testing.T) {
 		t.Fatalf("background step tools = %v, want none (no sandbox, no chat surface)", stepTools)
 	}
 
-	// An agent that did not opt in has neither, spawn_task as ever.
+	// The planner opted into neither authoring nor delegation.
 	planner, err := runner.agentConfigByName(ctx, "", "planner")
 	if err != nil {
 		t.Fatal(err)
@@ -245,8 +246,8 @@ func TestWorkflowAuthoringToolsAreOptInAndChatOnly(t *testing.T) {
 	// By content: the first session's wake-up run (the opted-in agent's) may
 	// still be arriving.
 	plannerTools := model.toolsOfBody(t, "hello planner", time.Second)
-	if slices.Contains(plannerTools, WorkflowSaveToolName) || slices.Contains(plannerTools, WorkflowGetToolName) || !slices.Contains(plannerTools, SpawnToolName) {
-		t.Fatalf("planner tools = %v, want spawn_task without the authoring pair", plannerTools)
+	if len(plannerTools) != 0 {
+		t.Fatalf("planner tools = %v, want no tools by default", plannerTools)
 	}
 }
 
@@ -273,7 +274,7 @@ func TestSaveWorkflowCreatesAndUpdatesByName(t *testing.T) {
 	}
 
 	out := invokeText(t, save, buildSpec)
-	if !strings.HasPrefix(out, `Created workflow "build" (3 steps)`) || !strings.Contains(out, "spawn_task(workflow=") {
+	if out != `Created workflow "build" (3 steps).` {
 		t.Fatalf("create said %q", out)
 	}
 	list, err := runner.Deps.Workflows.List(ctx)

@@ -53,9 +53,6 @@ func TestGenerationTraceIdentifiesSameNamedHandoffAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer built.Release()
-	if err := built.PlanPhase.Unlock(); err != nil {
-		t.Fatal(err)
-	}
 
 	var live []protocol.TraceSpan
 	send := func(_ string, v any) {

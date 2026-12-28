@@ -15,7 +15,7 @@ const { answer, confirmSpy, deleteSpy, fileGet, fileList, report, context } = vi
     prompt: { instructions_chars: 40, memory_chars: 1200, memory_layers: [
       { scope: 'agent', indexed: true, chars: 400, omitted: 2 },
       { scope: 'user', indexed: false, chars: 800, omitted: 0 },
-    ], context_guidance_chars: 400, plan_preamble_chars: 640, background_chars: 320 },
+    ], context_guidance_chars: 400, background_chars: 320 },
   };
   return {
     answer, report, context: vi.fn(async (): Promise<unknown> => report),
@@ -90,17 +90,15 @@ describe('ContextPanel', () => {
     unmount();
   });
 
-  // Every layer the build sends is a row under its group: the three the panel
-  // once left out included. The group opens on click; closed, its layers stay
-  // in the list, hidden.
-  it('lists the guidance, plan preamble and background layers under Prompt', async () => {
+  // Collapsed groups keep their layers in the list but hidden.
+  it('lists the guidance and background layers under Prompt', async () => {
     const { host, unmount } = await mount();
     const text = host.textContent || '';
-    for (const label of ['Context guidance', 'Plan mode preamble', 'Background suffix']) {
+    for (const label of ['Context guidance', 'Background suffix']) {
       expect(text).toContain(label);
     }
     const layers = host.querySelectorAll('.ctx-row-sub');
-    expect(layers).toHaveLength(6);
+    expect(layers).toHaveLength(5);
     const memory = [...host.querySelectorAll('.ctx-row-name .inline-meta-stack')];
     expect(memory.map(row => Array.from(row.children, field => field.textContent))).toEqual([
       ['Memory agent/', 'Index + paths, 2 omitted'], ['Memory user/', 'Contents'],

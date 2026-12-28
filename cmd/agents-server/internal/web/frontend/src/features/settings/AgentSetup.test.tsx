@@ -159,7 +159,7 @@ describe('Provider to agent setup', () => {
     await action('Create agent');
     expect(writes).toMatchObject([{
       provider_id: 'mine', model: '', skills: [], approval: { approval_mode: 'never' },
-      behavior: { max_tool_concurrency: 8, subagents: true },
+      behavior: { max_tool_concurrency: 8, subagents: false },
     }]);
     await action('New agent');
     expect(endpoint()).toBe('');

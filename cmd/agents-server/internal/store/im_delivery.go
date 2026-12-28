@@ -842,7 +842,7 @@ func (s *IMStore) DeleteAccount(ctx context.Context, id, owner string, version i
 		if err := deleteApprovalDMs(ctx, tx, "account_id", id); err != nil {
 			return err
 		}
-		for _, model := range []any{(*imConnectionSnapshot)(nil), (*imAutomaticPromotion)(nil), (*imDMApprover)(nil), (*imGuardrailContact)(nil), (*imUnifiedReviewer)(nil), (*imTieredApprovals)(nil), (*IMCardUpdate)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMMemoryProposal)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*imSessionTitle)(nil), (*IMPlace)(nil)} {
+		for _, model := range []any{(*imConnectionSnapshot)(nil), (*imAutomaticPromotion)(nil), (*imDMApprover)(nil), (*imGuardrailContact)(nil), (*imUnifiedReviewer)(nil), (*imRequestOptions)(nil), (*IMCardUpdate)(nil), (*imImageBinding)(nil), (*imFileOption)(nil), (*IMScheduleRun)(nil), (*IMSchedule)(nil), (*IMMemoryProposal)(nil), (*IMApproval)(nil), (*IMInbound)(nil), (*IMOutbound)(nil), (*IMRun)(nil), (*imSessionTitle)(nil), (*IMPlace)(nil)} {
 			if _, err := tx.NewDelete().Model(model).Where("account_id=?", id).Exec(ctx); err != nil {
 				return err
 			}
