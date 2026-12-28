@@ -100,7 +100,7 @@ func NewSessionHandler(d SessionDeps) *SessionHandler {
 type sessionView struct {
 	store.Session
 	IMSource *imSessionSource `json:"im_source,omitempty"`
-	// Status is idle, running, requires_action or failed.
+	// Status is idle, running, requires_action, awaiting_requester or failed.
 	Status string `json:"status"`
 	// LiveRunID is the session's own executing run; a run paused for approval
 	// is not live.

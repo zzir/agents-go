@@ -29,9 +29,9 @@ func TestIMActiveReplyBeforeMemoryReview(t *testing.T) {
 }
 
 func TestIMMemoryApprovalDM(t *testing.T) {
-	for _, mode := range []string{"approve", "reject", "workbench", "left channel", "nonmember"} {
+	for _, mode := range []string{"approve", "approve_agent", "reject", "workbench", "left channel", "nonmember"} {
 		t.Run(mode, func(t *testing.T) {
-			testActiveMemoryReview(t, store.MemoryScopeChat, nil, mode == "approve" || mode == "workbench", mode)
+			testActiveMemoryReview(t, store.MemoryScopeChat, nil, mode == "approve" || mode == "approve_agent" || mode == "workbench", mode)
 		})
 	}
 }
@@ -64,7 +64,7 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 			if !strings.Contains(input, requestText) || !strings.Contains(input, "memory_write") {
 				t.Error("missing meeting or memory tool")
 			}
-			if !strings.Contains(input, "Return only the requested work") || !strings.Contains(input, "preserve the supplied deadlines and weekdays") ||
+			if !strings.Contains(input, "reply_to_chat") || !strings.Contains(input, "preserve the supplied deadlines and weekdays") ||
 				strings.Contains(input, "say the change has not been applied") {
 				t.Error("channel instructions must preserve deadlines and omit memory review details")
 			}
@@ -95,27 +95,17 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 				}
 			}
 			if receipt.Applied == nil || *receipt.Applied || receipt.Status != "" ||
-				!strings.Contains(receipt.Message, "Return only the requested work") || strings.Contains(receipt.Message, "File unchanged") {
+				!strings.Contains(receipt.Message, "reply_to_chat") || strings.Contains(receipt.Message, "File unchanged") {
 				t.Error("a private review must not supply status copy to the model")
 			}
-			// A model may still append a receipt to an otherwise useful answer.
-			switch review {
-			case "":
-				if approve {
-					fakeResponse(w, answer+"（已提议写入 "+path+"）")
-				} else {
-					fakeResponse(w, answer+"\n\n已提交记忆写入申请，待审批后生效。")
-				}
-			case "workbench":
-				fakeResponse(w, "<channel_reply>"+answer+"</channel_reply>\nMemory review pending.")
-			default:
-				fakeResponse(w, answer+"\n\nI submitted a note for `"+path+"`. The file is unchanged pending approval.")
-			}
+			// Ordinary assistant text in the same turn must stay private.
+			fakeOutput(w, []any{map[string]any{"type": "message", "id": "m1", "status": "completed", "role": "assistant",
+				"content": []any{map[string]any{"type": "output_text", "text": "Review the private draft in " + path}}}, replyCall("reply", answer)})
 		case 3:
 			if !strings.Contains(input, followup) {
 				t.Error("missing follow-up question")
 			}
-			fakeResponse(w, "Sam.")
+			fakeReply(w, "Sam.")
 		default:
 			t.Error("unexpected model call")
 			fakeResponse(w, "unexpected")
@@ -198,8 +188,8 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 			if payload["channel"] == "D2" {
 				blocks := fmt.Sprint(payload["blocks"])
 				if review == "" || posts.Load() != 1 || payload["thread_ts"] != nil || strings.Contains(fmt.Sprint(payload["text"]), answer) ||
-					!strings.Contains(blocks, answer) || !strings.Contains(blocks, path) || !strings.Contains(blocks, "<#C1>") ||
-					!strings.Contains(blocks, "action_id:approve") || !strings.Contains(blocks, "action_id:reject") || strings.Contains(blocks, meeting) {
+					!strings.Contains(blocks, "Agent draft\n"+answer) || !strings.Contains(blocks, path) || !strings.Contains(blocks, "<#C1>") ||
+					!strings.Contains(blocks, "action_id:approve_agent") || !strings.Contains(blocks, "action_id:approve_chat") || !strings.Contains(blocks, "action_id:reject") || strings.Contains(blocks, meeting) {
 					t.Error("wrong approval DM content or ordering")
 				}
 				notices.Add(1)
@@ -282,6 +272,9 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 		t.Fatal("unexpected blocking approval", paused, err)
 	}
 	sc := store.MemoryScope{Kind: scope, ID: run.PlaceID}
+	if review == "approve_agent" {
+		sc = store.MemoryScope{Kind: store.MemoryScopeIMAgent, ID: run.AccountID}
+	}
 	if scope == store.MemoryScopeSession {
 		sc.ID, sc.Gen = run.SessionID, run.SessionGen
 	}
@@ -319,7 +312,7 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 		if err != nil || len(pending) != 1 || pending[0].Kind != "approval_dm" {
 			t.Fatal("expected one review", err)
 		}
-		token, err = s.db.ApprovalToken(ctx, &pending[0])
+		token, _, err = s.db.DMApprovalForPost(ctx, &pending[0])
 		if err != nil || token == "" {
 			t.Fatal("missing DM controls", err)
 		}
@@ -342,10 +335,13 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 		t.Fatal(err)
 	}
 	checkMemory(false)
-	if review == "approve" || review == "reject" || review == "left channel" {
+	if review == "approve_agent" || review == "approve" || review == "reject" || review == "left channel" {
 		action := "reject"
 		if approve || review == "left channel" {
-			action = "approve"
+			action = "approve_chat"
+			if review == "approve_agent" {
+				action = review
+			}
 		}
 		click := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "action", DM: true, ActionID: action, ActionValue: token, MessageTS: "7.001", ChannelID: "D2", ThreadTS: "7.001", TS: "action:8.001", UserID: "U2"}
 		if err := s.db.Receive(ctx, click); err != nil {
@@ -357,12 +353,16 @@ func testActiveMemoryReview(t *testing.T, scope string, tools store.StringList, 
 		if review == "left channel" {
 			proposals(1)
 			checkMemory(false)
-		} else if err := s.db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, !approve); !errors.Is(err, store.ErrNotFound) {
+		} else if err := s.db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, !approve, ""); !errors.Is(err, store.ErrNotFound) {
 			t.Fatal("accepted second decision", err)
 		}
 	}
-	if review != "approve" && review != "reject" {
-		if err := s.db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, approve); err != nil {
+	if review != "approve_agent" && review != "approve" && review != "reject" {
+		target := ""
+		if approve && scope == store.MemoryScopeChat {
+			target = scope
+		}
+		if err := s.db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, approve, target); err != nil {
 			t.Fatal(err)
 		}
 	}

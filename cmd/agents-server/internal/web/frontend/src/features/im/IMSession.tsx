@@ -126,7 +126,7 @@ export function IMReplyNotice({ derived, joining }: { derived: boolean; joining:
       <InfoIcon size={14} />
       {joining ? 'Join Slack reply sends guidance to the agent answering in Slack.'
         : derived ? 'Replies stay in this workbench conversation.'
-          : 'New replies stay here. Future Slack replies may use this history and shared chat memory.'}
+          : 'New replies stay here. Future Slack replies may use this history and shared memory.'}
     </div>
   );
 }
@@ -195,7 +195,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
       </div>
       {scheduled ? <div className="im-session-note">Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>
         : task ? <div className="im-session-note">Background task. Results go back to the conversation that started it.</div>
-        : derived && <div className="im-session-note">Workbench only. This conversation keeps the same Slack permissions and chat memory. {derivedFrom && <DerivedSource id={derivedFrom} />}</div>}
+        : derived && <div className="im-session-note">Workbench only. This conversation keeps the same Slack permissions and shared memory. {derivedFrom && <DerivedSource id={derivedFrom} />}</div>}
       <div className="im-session-note" role="status">
         {latest && (latest.status === 'running' || latest.status === 'paused') && <div>{route(latest)}</div>}
         {approvalExpires ? <div>Approval expires <time dateTime={approvalExpires}>{formatTime(approvalExpires, 'long')}</time>.</div>

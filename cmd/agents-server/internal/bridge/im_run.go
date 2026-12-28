@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -23,6 +24,12 @@ type imExecution struct {
 	thread     *store.IMConversation
 	run        *store.IMRun
 	wakeParent *store.IMRun
+	fixed      bool
+
+	// Sibling tools can select work or record successful additions concurrently.
+	memoryMu  sync.Mutex
+	work      []string // nil until a review or a direct write with separate work
+	additions map[string]bool
 }
 
 func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecution, error) {
@@ -114,6 +121,9 @@ func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agen
 		if row.Source != "schedule" || sess.IMKind != "schedule" || !sess.Hidden || row.ThreadTS != "" || row.ChannelID != im.place.ChannelID || row.ScheduleRunID == "" {
 			return nil, store.ErrIMAccess
 		}
+		if err := r.bindScheduledMessage(ctx, im, row); err != nil {
+			return nil, err
+		}
 	case "local":
 		derived := row.Source == "session" && sess.IMKind == "derived"
 		if sess.IMKind == "schedule" || (row.Source != "workbench" && row.Source != "wake" && !derived) {
@@ -133,15 +143,29 @@ func (r *Runner) checkFollowup(ctx context.Context, im *imExecution, row *store.
 		row.Generation != "" || (im.place.DM && row.Initiator != im.place.UserID) || (!im.place.DM && row.Initiator != "") {
 		return store.ErrIMAccess
 	}
+	return r.bindScheduledMessage(ctx, im, row)
+}
+
+func (r *Runner) bindScheduledMessage(ctx context.Context, im *imExecution, row *store.IMRun) error {
 	fire, err := r.Deps.IM.GetScheduleRun(ctx, row.ScheduleRunID)
 	if err != nil {
 		return err
 	}
-	if fire.FireKey != "once" || fire.RunID != row.ID || fire.OwnerID != im.account.OwnerID || fire.AccountID != row.AccountID ||
+	if fire.RunID != row.ID || fire.OwnerID != im.account.OwnerID || fire.AccountID != row.AccountID ||
 		fire.SessionID != row.SessionID || fire.SessionGen != row.SessionGen || fire.ChannelID != row.ChannelID ||
 		fire.ThreadTS != row.ThreadTS || fire.UserID != row.Initiator || fire.DM != im.place.DM || fire.Version != row.Version ||
-		fire.AllowRelay || fire.Manual || fire.Status != row.Status {
+		fire.Status != row.Status || fire.AllowRelay != row.AllowRelay {
 		return store.ErrIMAccess
+	}
+	if row.Source == "followup" && (fire.FireKey != "once" || fire.Manual || fire.PostToChannel) {
+		return store.ErrIMAccess
+	}
+	if fire.FixedMessage {
+		if fire.FireKey != "once" || fire.Manual || fire.AllowRelay || fire.Brief != row.Original ||
+			!store.ValidReminder(fire.Brief, fire.Silent) || fire.PostToChannel != (row.Destination == "root") {
+			return store.ErrIMAccess
+		}
+		im.fixed = true
 	}
 	return nil
 }
@@ -303,7 +327,7 @@ func (r *Runner) imCancelled(p *store.PendingApproval, reason string) {
 	out := &RunOutcome{RunID: p.RunID, SessionID: p.SessionID, Cancelled: true, CancelReason: reason}
 	for _, call := range p.ParsedToolCalls() {
 		if call.MemoryTool() {
-			out.OmitChannelReply = true
+			out.MemoryReview = true
 			break
 		}
 	}

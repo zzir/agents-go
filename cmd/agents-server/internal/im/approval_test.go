@@ -2,6 +2,7 @@ package im
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -46,14 +47,25 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 	}
 	var requests, edits, posts, segments atomic.Int32
 	runner.OnRunAttach = func(string) { segments.Add(1) }
-	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	const question = "Translate the release note 'Memory updated' into Chinese."
+	const answer = "记忆已更新。"
+	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if requests.Add(1) > 1 {
-			fakeResponse(w, "done\n\nMemory proposal for chat/private-name.")
+			var request struct{ Input json.RawMessage }
+			if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
+				t.Error(err)
+			}
+			input := string(request.Input)
+			if !strings.Contains(input, question) || !strings.Contains(input, "history_search") ||
+				strings.Contains(input, "private-name") || strings.Contains(input, "private-content") {
+				t.Error("unexpected work after sibling approvals", input)
+			}
+			fakeReply(w, answer)
 			return
 		}
 		fakeOutput(w, []any{
 			map[string]string{"type": "function_call", "status": "completed", "id": "fc_search", "call_id": "search", "name": "history_search", "arguments": `{"query":"help"}`},
-			map[string]string{"type": "function_call", "status": "completed", "id": "fc_write", "call_id": "write", "name": "memory_write", "arguments": `{"path":"chat/private-name","text":"private-content"}`},
+			map[string]string{"type": "function_call", "status": "completed", "id": "fc_write", "call_id": "write", "name": "memory_write", "arguments": fmt.Sprintf(`{"path":"chat/private-name","text":"private-content","source":"summary","work":[%q]}`, question)},
 		})
 	}))
 	defer model.Close()
@@ -92,7 +104,12 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 		case "/api/chat.postMessage":
 			body, _ := io.ReadAll(req.Body)
 			n := posts.Add(1)
-			if n != 1 || strings.Contains(string(body), "private-") || !strings.Contains(string(body), "https://workbench.test/#/session/") ||
+			if n == 2 {
+				if !strings.Contains(string(body), "approval from the workbench owner") || !strings.Contains(string(body), `"thread_ts":"100.001"`) ||
+					strings.Contains(string(body), "private-") || strings.Contains(string(body), "action_id") || strings.Contains(string(body), "memory") || strings.Contains(string(body), "https://") {
+					t.Error("unsafe or missing status", string(body))
+				}
+			} else if n != 1 || strings.Contains(string(body), "private-") || !strings.Contains(string(body), "https://workbench.test/#/session/") ||
 				!strings.Contains(string(body), "Approval requested (1/1)") || !strings.Contains(string(body), `"action_id":"approve"`) {
 				t.Error("unsafe approval post or missing control", string(body))
 			}
@@ -101,6 +118,10 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 			body, _ := io.ReadAll(req.Body)
 			if !strings.Contains(string(body), `"blocks":[]`) || strings.Contains(string(body), "private-") {
 				t.Error("unexpected update", string(body))
+			}
+			if edits.Load() == 1 && (!strings.Contains(string(body), `"ts":"101.002"`) ||
+				!strings.Contains(string(body), "Memory updated") && !strings.Contains(string(body), "not approved")) {
+				t.Error("workbench decision did not edit the status", string(body))
 			}
 			edits.Add(1)
 			_, _ = io.WriteString(w, `{"ok":true}`)
@@ -112,7 +133,7 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 	s := New(runner, "https://workbench.test")
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", remote.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
-	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C", ThreadTS: "100.001", TS: "100.001", UserID: "U1", Text: "help"}
+	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C", ThreadTS: "100.001", TS: "100.001", UserID: "U1", Text: "Save a summary of the help discussion. " + question}
 	if err := st.IM.Receive(ctx, in); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +155,7 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("posts %+v %v", rows, err)
 		}
-		token, err := st.IM.ApprovalToken(ctx, &rows[0])
+		token, err := st.IM.ThreadApprovalToken(ctx, &rows[0])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,18 +244,32 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 		t.Fatalf("wrong decision: %s by %s", card.Status, card.DecidedBy)
 	}
 	s.updateApprovalCards(ctx, c.client, a)
-	if rows, err := st.IM.NextPosts(ctx, a.ID); err != nil || edits.Load() != 1 || len(rows) != 0 {
-		t.Fatal("a memory-only pause must stay in the workbench", rows, err)
+	if rows, err := st.IM.NextPosts(ctx, a.ID); err != nil || edits.Load() != 1 || len(rows) != 1 || rows[0].Kind != "approval_status" {
+		t.Fatal("a memory-only pause should show only a status", rows, err)
+	}
+	if token := send(); token != "" {
+		t.Fatal("status granted approval rights")
 	}
 	dispatch(click("U2", "102.004", slack.ApproveAction))
-	if _, _, err := runner.ResolveOwnedCall(ctx, old, oldCall, true, "once", "", nil); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := runner.ApproveMemoryAt(ctx, old, oldCall, "chat"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("old UI took new pause", err)
 	}
 	current, call, err := st.PendingApprovals.FindCall(ctx, run.ID, "write")
 	if err != nil || call.ApprovalID == oldCall.ApprovalID {
 		t.Fatal("missing fresh pause", err)
 	}
-	if _, _, err := runner.ResolveOwnedCall(ctx, current, call, approved, "once", "", nil); err != nil {
+	if approved {
+		if _, _, err := runner.ResolveOwnedCall(ctx, current, call, true, "once", "", nil); !errors.Is(err, store.ErrIMAccess) {
+			t.Fatal("accepted approval without a destination", err)
+		}
+		if _, _, err := runner.ApproveMemoryAt(ctx, current, call, "user"); !errors.Is(err, store.ErrIMAccess) {
+			t.Fatal("accepted invalid target", err)
+		}
+		if _, _, err := runner.ApproveMemoryAt(ctx, current, call, "agent"); err != nil {
+			t.Fatal(err)
+		}
+		scope = store.MemoryScope{Kind: store.MemoryScopeIMAgent, ID: a.ID}
+	} else if _, _, err := runner.ResolveOwnedCall(ctx, current, call, false, "once", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	awaitIM(t, func() bool {
@@ -243,10 +278,10 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 	})
 	s.updateApprovalCards(ctx, c.client, a)
 	s.updateApprovalCards(ctx, c.client, a)
-	if edits.Load() != 1 || posts.Load() != 1 || requests.Load() != 2 || segments.Load() != 3 {
+	if edits.Load() != 2 || posts.Load() != 2 || requests.Load() != 2 || segments.Load() != 3 {
 		t.Fatal("unexpected effects", edits.Load(), posts.Load(), requests.Load(), segments.Load())
 	}
-	if rows, err := st.IM.NextPosts(ctx, a.ID); err != nil || len(rows) != 1 || rows[0].Kind != "reply" || rows[0].Text != "done" {
+	if rows, err := st.IM.NextPosts(ctx, a.ID); err != nil || len(rows) != 1 || rows[0].Kind != "reply" || rows[0].Text != answer {
 		t.Fatal("expected only the work result after resuming", rows, err)
 	}
 	note, err := st.Memories.GetByKey(ctx, scope, "private-name")

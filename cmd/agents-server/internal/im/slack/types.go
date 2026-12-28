@@ -2,10 +2,18 @@ package slack
 
 // Button action IDs for the server's single-run controls.
 const (
-	StopAction    = "stop"
-	ApproveAction = "approve"
-	RejectAction  = "reject"
+	StopAction           = "stop"
+	CancelFollowupAction = "cancel_followup"
+	ApproveAction        = "approve"
+	RejectAction         = "reject"
+	ApproveAgentAction   = "approve_agent"
+	ApproveChatAction    = "approve_chat"
 )
+
+// ReviewAction includes the destination buttons used only in reviewer DMs.
+func ReviewAction(id string) bool {
+	return id == ApproveAction || id == RejectAction || id == ApproveAgentAction || id == ApproveChatAction
+}
 
 // Event is the accepted, credential-free subset of a Socket Mode delivery.
 type Event struct {
@@ -47,11 +55,16 @@ type Message struct {
 type Post struct {
 	ChannelID, ThreadTS, Markdown, Ref string
 	StopToken, ApprovalToken           string
+	FollowupID                         string
+	ConfirmPost                        bool
+	ChannelMemory                      bool
 	// Mentions contains approved Slack bot user IDs on the last reply only.
 	Mentions []string
 	// Review metadata is restricted to PostApprovalDM. Keep preview text out of notifications.
 	Requester, WorkbenchURL, ReviewChannel, ReviewPreview string
 	ScheduledReview                                       bool
+	MemoryChoice                                          bool
+	AgentMemory                                           bool
 }
 
 // Root is the first fragment of a scheduled message. It must carry a delivery reference.

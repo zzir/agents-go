@@ -252,7 +252,7 @@ func applyMemory(ctx context.Context, tx bun.Tx, sc MemoryScope, m *Memory, c me
 	}
 	// A person can clear the entire place after confirming its exact
 	// contents. The SDK still refuses deletion of a mount point.
-	if c.Op == "delete" && c.Key == "/" && sc.Kind == MemoryScopeChat && m.WrittenBy == MemoryWrittenByUser {
+	if c.Op == "delete" && c.Key == "/" && (sc.Kind == MemoryScopeChat || sc.Kind == MemoryScopeIMAgent) && m.WrittenBy == MemoryWrittenByUser {
 		slices.SortFunc(files, func(a, b memory.Info) int { return strings.Compare(a.Key, b.Key) })
 		if len(c.Expected) == 0 || !slices.EqualFunc(c.Expected, files, func(v memory.Version, f memory.Info) bool { return v.Key == f.Key && v.Version == f.Version }) {
 			return memory.ErrConflict

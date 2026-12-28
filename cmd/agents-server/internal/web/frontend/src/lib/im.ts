@@ -3,10 +3,10 @@ import type { InjectQueue } from './protocol';
 
 export const IM_FORK = {
   title: 'Fork into a private conversation?',
-  content: 'The new conversation copies the selected history and session memory. It can use your personal memory and regular permissions. It has no Slack connection, chat memory or shared workspace.',
+  content: 'The new conversation copies the selected history and session memory. It can use your personal memory and regular permissions. It has no Slack connection, chat memory, IM agent memory or shared workspace.',
   confirmButtonContent: 'Fork privately',
 };
-export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages and chat memory remain. Pending card edits will still sync. A new request in the Slack thread will start a fresh conversation.';
+export const IM_DELETE = 'Resolve any pending work and deliveries first. This removes local messages, session memory, traces and delivery records. Slack messages, chat memory and IM agent memory remain. Pending card edits will still sync. A new request in the Slack thread will start a fresh conversation.';
 
 export type IMTarget = { runId: string; intent: 'local' | 'slack' };
 export type IMRun = ApiSchemas['store.IMRun'];

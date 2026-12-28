@@ -96,7 +96,7 @@ func TestScheduledDMOnlyPostsContent(t *testing.T) {
 	defer remote.Close()
 	c := &connection{client: slack.NewTestClient("bot", "app", remote.URL)}
 	r := beginDM(t, s, a)
-	s.outcome(&bridge.RunOutcome{RunID: r.ID, FinalText: first + "tail"})
+	s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: first + "tail"})
 	for range 2 {
 		if err := s.send(ctx, c, a, nextDM(t, s, a)); err != nil {
 			t.Fatal(err)
@@ -108,7 +108,7 @@ func TestScheduledDMOnlyPostsContent(t *testing.T) {
 	if err != nil || conv.SessionID != r.SessionID {
 		t.Fatal(conv, err)
 	}
-	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "later"})
+	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "later"})
 	if err := s.send(ctx, c, a, nextDM(t, s, a)); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestScheduledDMOnlyPostsContent(t *testing.T) {
 func TestDMAfterSilentOrRejectedSchedule(t *testing.T) {
 	ctx := t.Context()
 	s, a := testDeliveryService(t, testdb.New(t))
-	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "NOTHING_TO_REPORT"})
+	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "NOTHING_TO_REPORT"})
 	r := beginDM(t, s, a)
 	call := store.PendingToolCall{ToolCallID: "one", ApprovalID: store.NewID()}
 	raw, _ := json.Marshal([]store.PendingToolCall{call})
@@ -167,7 +167,7 @@ func assertTextDMReady(t *testing.T, s *Service, a *store.IMAccount, ts string) 
 func TestTextDMDuringScheduledSend(t *testing.T) {
 	ctx := t.Context()
 	s, a := testDeliveryService(t, testdb.New(t))
-	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, FinalText: "news"})
+	s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "news"})
 	root := nextDM(t, s, a)
 	if err := s.db.Sending(ctx, root, a.Version); err != nil || root.Kind != "reply" {
 		t.Fatal(root, err)
@@ -189,7 +189,7 @@ func TestScheduledDMUnconfirmedRoot(t *testing.T) {
 			db := testdb.New(t)
 			s, a := testDeliveryService(t, db)
 			r := beginDM(t, s, a)
-			s.outcome(&bridge.RunOutcome{RunID: r.ID, FinalText: strings.Repeat("x", 12001)})
+			s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: strings.Repeat("x", 12001)})
 			root := nextDM(t, s, a)
 			if err := s.db.Sending(ctx, root, a.Version); err != nil || root.Kind != "reply" {
 				t.Fatal(root.Kind, err)

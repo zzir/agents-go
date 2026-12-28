@@ -86,6 +86,10 @@ type IMSettings struct {
 	Approvers []string `json:"approvers"`
 	// DMApprover receives private approval requests. Empty disables notifications.
 	DMApprover string `json:"dm_approver"`
+	// GuardrailContact is a Slack member ID displayed for blocked requests. Empty refers to the administrator.
+	GuardrailContact string `json:"guardrail_contact"`
+	// TieredApprovals lets members schedule in their thread and confirm one-time channel posts themselves.
+	TieredApprovals bool `json:"tiered_approvals"`
 	// UnifiedApprovals routes channel and scheduled reviews to the DM approver, including eligible channel memory previews.
 	UnifiedApprovals    bool     `json:"unified_approvals"`
 	AllowScheduledPeers bool     `json:"allow_scheduled_peers"`
@@ -189,6 +193,7 @@ func (h *IMHandler) view(c *gin.Context, a *store.IMAccount) (IMAccount, error) 
 	}
 	out.IMSettings = &IMSettings{
 		MemoryPending: memoryPending, MemoryExpiresAt: expiresAt,
+		GuardrailContact: a.GuardrailContact, TieredApprovals: a.TieredApprovals,
 		DefinitionID: a.DefinitionID, DefinitionName: a.DefinitionName, DefinitionVersion: a.DefinitionVersion,
 		ImageReading: a.ImageReading, CanReadFiles: h.svc.FileScope(a, "files:read"),
 		FileReplies: a.FileReplies, CanUpload: h.svc.FileScope(a, "files:write"),
@@ -406,9 +411,10 @@ func (h *IMHandler) Update(c *gin.Context) error {
 	}
 	a := &store.IMAccount{
 		DefinitionID: prev.DefinitionID, DefinitionName: prev.DefinitionName, DefinitionVersion: prev.DefinitionVersion,
-		ImageReading: req.ImageReading,
-		FileReplies:  req.FileReplies,
-		ID:           id, OwnerID: prev.OwnerID, Version: req.Version, Enabled: req.Enabled,
+		ImageReading:     req.ImageReading,
+		FileReplies:      req.FileReplies,
+		GuardrailContact: req.GuardrailContact, TieredApprovals: req.TieredApprovals,
+		ID: id, OwnerID: prev.OwnerID, Version: req.Version, Enabled: req.Enabled,
 		Name: req.Name, Description: req.Description, AgentConfigID: req.AgentConfigID, WorkspaceID: req.WorkspaceID,
 		ResponseMode: req.ResponseMode, Access: req.Access, Members: req.Members, Channels: req.Channels, Approvers: req.Approvers, DMApprover: req.DMApprover, UnifiedApprovals: req.UnifiedApprovals, AllowScheduledPeers: req.AllowScheduledPeers, Peers: req.Peers,
 		MCPServers: req.MCPServers, Concurrency: req.Concurrency, Instructions: req.Instructions,

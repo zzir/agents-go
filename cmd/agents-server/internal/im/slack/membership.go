@@ -7,9 +7,10 @@ import (
 	"strings"
 )
 
-// User retains only the display name and workspace membership evidence.
+// User retains the display name, preferred clock and membership evidence.
 type User struct {
 	ID, TeamID, Name string
+	TimeZone         string
 	member           bool
 }
 
@@ -23,6 +24,7 @@ func (c *Client) User(ctx context.Context, id string) (User, error) {
 	var result struct {
 		User struct {
 			ID, Name string
+			TimeZone string `json:"tz"`
 			TeamID   string `json:"team_id"`
 			RealName string `json:"real_name"`
 			Profile  struct {
@@ -53,7 +55,7 @@ func (c *Client) User(ctx context.Context, id string) (User, error) {
 	name := cmp.Or(strings.TrimSpace(u.Profile.DisplayName), strings.TrimSpace(u.RealName), u.Name, id)
 	member := id != "USLACKBOT" && !*u.Deleted && !*u.Bot && !*u.Guest && !*u.Single &&
 		!u.External && !u.Stranger && !u.Invited && !u.ProfileOnly && !u.Workflow && !u.Agentforce
-	return User{ID: id, TeamID: u.TeamID, Name: name, member: member}, nil
+	return User{ID: id, TeamID: u.TeamID, Name: name, TimeZone: u.TimeZone, member: member}, nil
 }
 
 // Channel describes a single DM or an internal channel from conversations.info.

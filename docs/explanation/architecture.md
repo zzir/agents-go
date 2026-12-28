@@ -232,7 +232,9 @@ as workflows. `store/im_connection.go` copies a reviewed revision into a
 disabled connection. It keeps the agent ID, so each run checks the current
 agent and owner. Only the connection has Slack credentials, access lists
 and tool grants. Each thread has a session. The bridge limits IM memory
-to that session and the channel or DM on the same connection.
+to that session and its channel or DM, plus connection-wide IM agent
+files in channels. The `agent/` tool mount resolves to `im_agent` by
+connection ID in IM and to ordinary agent files elsewhere.
 
 `internal/im` runs an outbound Socket Mode connection and an ordered drain
 per bot installation. `im/slack` parses events. DMs and mentions enter the
@@ -245,7 +247,10 @@ from future turns. Positive decisions rejoin the ordered
 drain. The SQL store keeps definition and connection versions,
 thread bindings, inbox receipts, runs and physical posts. The bridge
 reserves the same hub slot as workbench input and builds the restricted
-agent from session provenance. An outcome wakes the drain.
+agent from session provenance. For a Slack destination, `bridge/im_reply.go`
+adds a terminal `reply_to_chat` tool. The bridge separates its checked
+answer from the workbench transcript. `im/delivery.go` prepares posts
+after the run settles. An outcome wakes the drain.
 
 For automatic replies in active channels, `bridge/im_memory.go` replaces
 the built-in memory mutations with proposals. `store/im_memory_proposal.go`
@@ -255,10 +260,21 @@ runs and never reserves the hub slot. With private review enabled,
 `store/im_memory_card.go` queues one DM after confirmed delivery.
 `im/approval.go` checks the reviewer and source with Slack. The workbench
 and Slack share one transactional decision and the same card update queue.
+For direct requests, `store/im_request_status.go` ties thread updates to
+the pause and its receipts. `im/request_status.go` renders the fixed
+approval and safety notices.
 
 Recovery reconciles approvals and uncertain deliveries before reopening
 connections. The trigger scheduler shares its clock and catch-up rules
 with IM. Each firing has its own execution record. A first receipt publishes
-the hidden session. Task wake-ups carry their originating IM run through
+the hidden session for a new root. `bridge/im_followup.go` checks the task
+excerpt and any explicit channel request. `im/followup_request.go` rechecks
+Slack access and `store/im_followup_request.go` ties cancellation to the
+requester, schedule and delivery receipt. A one-time channel post uses a
+fresh root while retaining the source thread for access checks.
+`bridge/im_schedule.go` arms a timer for each pending deadline. A fixed
+reminder uses `bridge/im_reminder.go` to invoke just the terminal reply
+through the runner. Dynamic tasks use the configured agent.
+Task wake-ups carry their originating IM run through
 the existing waker. Local session instructions use a separate queue and
 reserve through the same hub. See [the Slack guide](../howto/workbench-im-slack.md).

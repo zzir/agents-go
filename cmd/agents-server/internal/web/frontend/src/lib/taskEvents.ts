@@ -531,7 +531,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
         updateTaskView(p.run_id, v => {
           const tc = {
             approvalRunId: p.run_id, ...(p.approval_id && { approval_id: p.approval_id }),
-            tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, command_review: p.command_review, once_only: p.once_only, memory_preview: p.memory_preview,
+            tool_call_id: p.tool_call_id, tool_name: p.tool_name, arguments: p.arguments, command_review: p.command_review, once_only: p.once_only, requester_confirmation: p.requester_confirmation, memory_preview: p.memory_preview,
             needs_approval: p.needs_approval || undefined, status: null, output: null,
           };
           const msgs = appendToolCall(ensureLiveTurn(v.messages, p.run_id) || v.messages, tc, flushed);

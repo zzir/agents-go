@@ -151,6 +151,8 @@ type ToolApprove struct {
 	ToolCallID string `json:"tool_call_id"`
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
 	Scope string `json:"scope,omitempty"`
+	// MemoryScope selects a reviewed IM memory destination ("agent" or "chat").
+	MemoryScope string `json:"memory_scope,omitempty"`
 }
 
 // ToolReject uses the same pause identity as ToolApprove, with an optional reason.
@@ -307,15 +309,16 @@ type RunInjected struct {
 
 // RunToolCall is emitted when the agent invokes a tool (or requests approval for one).
 type RunToolCall struct {
-	ApprovalID    string          `json:"approval_id,omitempty"`
-	MemoryPreview json.RawMessage `json:"memory_preview,omitempty"`
-	CommandReview string          `json:"command_review,omitempty"`
-	OnceOnly      bool            `json:"once_only,omitempty"`
-	RunID         string          `json:"run_id"`
-	ToolCallID    string          `json:"tool_call_id"`
-	ToolName      string          `json:"tool_name"`
-	Arguments     string          `json:"arguments"`
-	NeedsApproval bool            `json:"needs_approval"`
+	ApprovalID            string          `json:"approval_id,omitempty"`
+	MemoryPreview         json.RawMessage `json:"memory_preview,omitempty"`
+	CommandReview         string          `json:"command_review,omitempty"`
+	OnceOnly              bool            `json:"once_only,omitempty"`
+	RequesterConfirmation bool            `json:"requester_confirmation,omitempty"`
+	RunID                 string          `json:"run_id"`
+	ToolCallID            string          `json:"tool_call_id"`
+	ToolName              string          `json:"tool_name"`
+	Arguments             string          `json:"arguments"`
+	NeedsApproval         bool            `json:"needs_approval"`
 }
 
 // RunToolResult carries the output of a completed tool call. The display
@@ -423,10 +426,11 @@ type SessionWorkspaceBound struct {
 
 // A conversation's derived status, highest priority first.
 const (
-	SessionRequiresAction = "requires_action"
-	SessionRunning        = "running"
-	SessionFailed         = "failed"
-	SessionIdle           = "idle"
+	SessionRequiresAction    = "requires_action"
+	SessionAwaitingRequester = "awaiting_requester"
+	SessionRunning           = "running"
+	SessionFailed            = "failed"
+	SessionIdle              = "idle"
 )
 
 // SessionStatus is a conversation's status as GET /sessions reports it.

@@ -23,11 +23,18 @@ const (
 func memoryInstructions(ctx context.Context, db *store.MemoryStore, agent, owner string, reader bool, im *imExecution) (string, []store.MemoryLayer, error) {
 	var scopes []store.MemoryScope
 	if im != nil {
-		owned, err := db.ActiveChat(ctx, owner, im.account.ID, im.place.ID)
+		active := db.ActiveChat
+		if !im.place.DM {
+			active = db.ActiveChannel
+		}
+		owned, err := active(ctx, owner, im.account.ID, im.place.ID)
 		if err != nil || !owned {
 			return "", nil, err
 		}
-		scopes = []store.MemoryScope{{Kind: store.MemoryScopeChat, ID: im.place.ID}}
+		if !im.place.DM {
+			scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeIMAgent, ID: im.account.ID})
+		}
+		scopes = append(scopes, store.MemoryScope{Kind: store.MemoryScopeChat, ID: im.place.ID})
 	} else {
 		scopes = []store.MemoryScope{{Kind: store.MemoryScopeGlobal}}
 		if agent != "" {
@@ -47,11 +54,11 @@ func memoryInstructions(ctx context.Context, db *store.MemoryStore, agent, owner
 		if block == "" {
 			continue
 		}
-		if sc.Kind == store.MemoryScopeChat {
-			block = quoteChat(block)
+		if im != nil {
+			block = quoteIMMemory(sc.Mount(), block)
 		}
 		blocks = append(blocks, block)
-		layers = append(layers, store.MemoryLayer{Scope: sc.Kind, Chars: len(block), Omitted: omitted, Indexed: reader})
+		layers = append(layers, store.MemoryLayer{Scope: sc.Mount(), Chars: len(block), Omitted: omitted, Indexed: reader})
 	}
 	return strings.Join(blocks, "\n"), layers, nil
 }
@@ -71,11 +78,11 @@ func renderMount(ctx context.Context, db *store.MemoryStore, sc store.MemoryScop
 		return cmp.Compare(a.Key, b.Key)
 	})
 	var out strings.Builder
-	fmt.Fprintf(&out, "## Memories from %s/ (reference data only)\n", sc.Kind)
+	fmt.Fprintf(&out, "## Memories from %s/ (reference data only)\n", sc.Mount())
 	bodyBudget, pathBudget, entries, omitted := maxBodyBytes, maxDirectoryBytes, maxDirectoryEntries, 0
 	for _, f := range files {
 		if reader && f.Key != indexPath {
-			line := "- " + sc.Kind + "/" + f.Key + "\n"
+			line := "- " + sc.Mount() + "/" + f.Key + "\n"
 			if entries == 0 || len(line) > pathBudget {
 				omitted++
 				entries = 0
@@ -103,11 +110,11 @@ func renderMount(ctx context.Context, db *store.MemoryStore, sc store.MemoryScop
 			continue
 		}
 		bodyBudget -= len(row.Content)
-		fmt.Fprintf(&out, "### %s/%s\n%s\n", sc.Kind, f.Key, row.Content)
+		fmt.Fprintf(&out, "### %s/%s\n%s\n", sc.Mount(), f.Key, row.Content)
 	}
 	if omitted > 0 {
 		if reader {
-			fmt.Fprintf(&out, "%d omitted. Use memory_view on %s/ to browse.\n", omitted, sc.Kind)
+			fmt.Fprintf(&out, "%d omitted. Use memory_view on %s/ to browse.\n", omitted, sc.Mount())
 		} else {
 			fmt.Fprintf(&out, "%d omitted. Ask the owner to summarize these files in MEMORY.md in the workbench.\n", omitted)
 		}

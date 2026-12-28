@@ -54,6 +54,11 @@ describe('waiting count', () => {
 });
 
 describe('attentionMessage', () => {
+  it('leaves Slack requester confirmations out of owner alerts', () => {
+    expect(countWaiting([{ id: 'im', status: 'requires_action' }], { im: 'awaiting_requester' })).toBe(0);
+    expect(attentionMessage('Post', 'running', 'awaiting_requester')).toBeNull();
+  });
+
   it('speaks only when a conversation starts to wait or fails', () => {
     expect(attentionMessage('Deploy', 'running', 'requires_action')).toBe('Deploy needs your approval');
     expect(attentionMessage('Deploy', 'running', 'failed')).toBe('Deploy failed');

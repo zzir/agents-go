@@ -137,33 +137,38 @@ func TestIMMemoryVisibilityAndClear(t *testing.T) {
 	if w := doJSON(t, other, http.MethodGet, "/memories/scopes", ""); strings.Contains(w.Body.String(), place.ID) {
 		t.Fatalf("foreign roots %s", w.Body.String())
 	}
-	var expected []memory.Version
-	for _, key := range []string{"a/b", "c"} {
-		payload := `{"scope_kind":"chat","scope_id":"` + place.ID + `","key":"` + key + `","content":"secret"}`
-		w := doJSON(t, owner, http.MethodPost, "/memories", payload)
-		var file MemoryFile
-		if err := json.Unmarshal(w.Body.Bytes(), &file); err != nil || w.Code != 201 || file.Memory == nil {
-			t.Fatalf("new file %d %s", w.Code, w.Body.String())
+	for _, sc := range []store.MemoryScope{{Kind: "chat", ID: place.ID}, {Kind: "im_agent", ID: a.ID}} {
+		if !strings.Contains(root.Body.String(), `"scope_kind":"`+sc.Kind+`"`) {
+			t.Fatalf("missing scope %s", sc.Kind)
 		}
-		expected = append(expected, memory.Version{Key: key, Version: file.Version})
-		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
-			if rec := doJSON(t, other, method, "/memories/"+file.ID, payload); rec.Code != 404 {
-				t.Errorf("foreign %s: %d %s", method, rec.Code, rec.Body.String())
+		var expected []memory.Version
+		for _, key := range []string{"a/b", "c"} {
+			payload := `{"scope_kind":"` + sc.Kind + `","scope_id":"` + sc.ID + `","key":"` + key + `","content":"secret"}`
+			w := doJSON(t, owner, http.MethodPost, "/memories", payload)
+			var file MemoryFile
+			if err := json.Unmarshal(w.Body.Bytes(), &file); err != nil || w.Code != 201 || file.Memory == nil {
+				t.Fatalf("new file %d %s", w.Code, w.Body.String())
+			}
+			expected = append(expected, memory.Version{Key: key, Version: file.Version})
+			for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+				if rec := doJSON(t, other, method, "/memories/"+file.ID, payload); rec.Code != 404 {
+					t.Errorf("foreign %s: %d %s", method, rec.Code, rec.Body.String())
+				}
 			}
 		}
-	}
-	for i := range 2 {
-		payload, _ := json.Marshal(memoryDeleteReq{ScopeKind: "chat", ScopeID: place.ID, Key: "/", Expected: expected[:i+1]})
-		if w := doJSON(t, other, http.MethodPost, "/memories/delete-directory", string(payload)); w.Code != 404 {
-			t.Fatalf("other clear=%d", w.Code)
+		for i := range 2 {
+			payload, _ := json.Marshal(memoryDeleteReq{ScopeKind: sc.Kind, ScopeID: sc.ID, Key: "/", Expected: expected[:i+1]})
+			if w := doJSON(t, other, http.MethodPost, "/memories/delete-directory", string(payload)); w.Code != 404 {
+				t.Fatalf("other clear=%d", w.Code)
+			}
+			w := doJSON(t, owner, http.MethodPost, "/memories/delete-directory", string(payload))
+			if i == 0 && w.Code != 409 || i == 1 && w.Code != 204 {
+				t.Fatalf("clear %d = %d %s", i, w.Code, w.Body.String())
+			}
 		}
-		w := doJSON(t, owner, http.MethodPost, "/memories/delete-directory", string(payload))
-		if i == 0 && w.Code != 409 || i == 1 && w.Code != 204 {
-			t.Fatalf("clear %d = %d %s", i, w.Code, w.Body.String())
+		if files, err := r.runner.Deps.Memories.ListInfo(ctx, sc); err != nil || len(files) > 0 {
+			t.Fatalf("remaining %+v %v", files, err)
 		}
-	}
-	if files, err := r.runner.Deps.Memories.ListInfo(ctx, store.MemoryScope{Kind: "chat", ID: place.ID}); err != nil || len(files) > 0 {
-		t.Fatalf("remaining %+v %v", files, err)
 	}
 }
 

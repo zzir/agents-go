@@ -54,6 +54,7 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 	}
 	s.updateApprovalCards(ctx, c.client, a)
 	s.retireStops(ctx, c.client, a)
+	s.retireFollowupControls(ctx, c.client, a)
 	posts, err := s.db.NextPosts(ctx, a.ID)
 	if err != nil {
 		return err
@@ -89,7 +90,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if in.Version != a.Version {
 		return store.ErrIMAccess
 	}
-	if in.EventType == "action" && (in.ActionID == slack.ApproveAction || in.ActionID == slack.RejectAction) {
+	if in.EventType == "action" && slack.ReviewAction(in.ActionID) {
 		return s.approvalAction(ctx, c.client, a, in)
 	}
 	if _, busy := c.deciding.Load(in.ID); busy {
@@ -123,6 +124,10 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	}
 	automated := peer != "" && in.UserID == "" && a.AllowScheduledPeers
 	ch, u, err := authorizedTarget(ctx, c.client, a, in.ChannelID, in.UserID, automated)
+	cancelClick := in.EventType == "action" && in.ActionID == slack.CancelFollowupAction
+	if err == nil && cancelClick {
+		err = checkChannelMember(ctx, c.client, ch, in.UserID)
+	}
 	if err != nil {
 		// A permanently unavailable destination cannot receive a refusal.
 		// Retire its head before stopping an invalid installation. A temporary
@@ -144,6 +149,9 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 			notice = &store.IMOutbound{Kind: "denied", AccountID: a.ID, UserID: u.ID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Text: "Ask the app owner for access to this assistant."}
 		}
 		return s.db.Reject(ctx, *in, "access", notice)
+	}
+	if cancelClick {
+		return s.cancelFollowupClick(ctx, c.client, a, in)
 	}
 	if in.EventType != "message" && !in.Automatic() {
 		return s.control(ctx, a, *in)
@@ -212,6 +220,11 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	r := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InboundID: in.ID, InputID: in.ID,
 		Proactive: automated || in.Automatic(), AllowRelay: automated, Generation: in.Generation, ParentID: in.ParentID, SenderID: in.SenderID, Source: source, Initiator: u.ID, Destination: "thread", ChannelID: ch.ID, ThreadTS: conv.ThreadTS, Input: input, Original: in.Text, Version: a.Version, CoveredTS: in.TS, Gap: gap}
 	r.ImageStatus = imageStatus
+	if r.DirectRequest() && u.TimeZone != "" && u.TimeZone != "Local" && len(u.TimeZone) <= 128 {
+		if _, err := time.LoadLocation(u.TimeZone); err == nil {
+			r.RequestZone = u.TimeZone
+		}
+	}
 	if imageStatus != "" && imageStatus != "pending" && slack.Input(in.Text, a.BotUserID, nil) == "" {
 		// There is no stand-alone question to put to the model.
 		if err := s.db.Claim(ctx, r); err != nil {

@@ -9,16 +9,18 @@ import (
 	"github.com/zzir/agents-go/agents/memory"
 )
 
+const newMemoryVersion = "new"
+
 // PreviewChange pins the same target versions for in-run and independent reviews.
 func (s *MemoryStore) PreviewChange(ctx context.Context, sc MemoryScope, c *memory.Change, preview *MemoryPreview) error {
-	kind := sc.Kind
+	kind := sc.Mount()
 	*preview = MemoryPreview{Path: kind + "/" + c.Key}
 	files, err := s.ListInfo(ctx, sc)
 	if err != nil {
 		return err
 	}
 	c.Expected = memory.TargetVersions(*c, files)
-	preview.Version = "new"
+	preview.Version = newMemoryVersion
 	if len(c.Expected) > 0 {
 		raw, _ := json.Marshal(c.Expected)
 		sum := sha256.Sum256(raw)
@@ -32,7 +34,7 @@ func (s *MemoryStore) PreviewChange(ctx context.Context, sc MemoryScope, c *memo
 		}
 		before = row.Content
 	}
-	p := MemoryPolicies[kind]
+	p := MemoryPolicies[sc.Kind]
 	c.MaxBytes, c.MaxKeys, c.MaxIndexBytes = p.MaxBytes, p.MaxKeys, p.MaxIndexBytes
 	m, err := memory.Plan(*c, files, before)
 	if err != nil {

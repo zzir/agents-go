@@ -28,6 +28,80 @@ func saveIMFollowup(t *testing.T, r *Runner, origin *store.IMRun, at time.Time) 
 	return def
 }
 
+func TestIMFollowupDeadline(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, cfgs := newTaskTestRunner(t)
+	agent := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "Agent", Memory: store.MemoryGroup{Tools: true}}
+	if err := cfgs.Create(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	_, origin := setupIMThread(t, r, agent.ID, "")
+	future := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	restored := saveIMFollowup(t, r, origin, future)
+	s := NewTriggerScheduler(r, r.Deps.Triggers)
+	defer s.Stop()
+	woke := make(chan time.Time, 3)
+	s.EnableIMSchedules(func(string, string) {}, func(string) { woke <- time.Now() })
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	timer := func(id string) *imTimer {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.im.timers[id]
+	}
+	held := timer(restored.ID)
+	if held == nil || !held.at.Equal(future) {
+		t.Fatal("missing timer after startup")
+	}
+	s.reconcile(ctx)
+	if timer(restored.ID) != held {
+		t.Fatal("reconciliation restarted a live timer")
+	}
+	if err := r.Deps.IM.DeleteSchedule(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	s.SyncIM(ctx, restored)
+	if timer(restored.ID) != nil {
+		t.Fatal("cancel left a timer")
+	}
+	def := saveIMFollowup(t, r, origin, future)
+	s.SyncIM(ctx, def)
+	previous := timer(def.ID)
+	if previous == nil {
+		t.Fatal("create did not register the timer")
+	}
+	at := time.Now().UTC().Truncate(time.Second).Add(2 * time.Second)
+	def.RunAt = &at
+	if err := r.Deps.IM.SaveSchedule(ctx, def, origin.Version, 50); err != nil {
+		t.Fatal(err)
+	}
+	s.SyncIM(ctx, def)
+	if timer(def.ID) == previous {
+		t.Fatal("reschedule kept the stale timer")
+	}
+	select {
+	case fired := <-woke:
+		if fired.Before(at) {
+			t.Fatal("early fire", fired, at)
+		}
+	case <-time.After(time.Until(at) + 4*time.Second):
+		t.Fatal("deadline did not wake the connector without a scan")
+	}
+	s.reconcile(ctx)
+	rows, err := r.Deps.IM.ScheduleRuns(ctx, def.OwnerID, def.ID, "", 5)
+	if err != nil || len(rows) != 1 || !rows[0].DueAt.Equal(at) || rows[0].CreatedAt.Before(at) || len(woke) != 0 || timer(def.ID) != nil {
+		t.Fatal("wrong fire or duplicate wake", rows, err)
+	}
+	other := saveIMFollowup(t, r, origin, future)
+	s.SyncIM(ctx, other)
+	s.Stop()
+	s.SyncIM(ctx, other)
+	if timer(other.ID) != nil {
+		t.Fatal("timer survived shutdown")
+	}
+}
+
 func TestIMFollowupClock(t *testing.T) {
 	ctx := t.Context()
 	r, _, _, cfgs := newTaskTestRunner(t)

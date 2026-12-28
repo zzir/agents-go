@@ -120,7 +120,7 @@ func testIMFileReply(t *testing.T, mode string) {
 	defer remote.Close()
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", remote.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
-	s.outcome(&bridge.RunOutcome{RunID: r.ID, FinalText: text})
+	s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: text})
 	for range 6 {
 		rows, err := s.db.NextPosts(ctx, a.ID)
 		if err != nil {

@@ -39,7 +39,7 @@ func TestIMSettlementUnreadableRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, FinalText: "unverified"})
+	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "unverified"})
 	if work := s.unsettled[run.ID]; work == nil || work.status != "" || work.result != "" || len(work.posts) != 0 {
 		t.Fatal("retained an unverified outcome")
 	}
@@ -61,7 +61,7 @@ func TestIMSettlementRetiredInstallation(t *testing.T) {
 	s, a := testDeliveryService(t, testdb.New(t).WithQueryHook(hook))
 	run := beginDM(t, s, a)
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, FinalText: "report"})
+	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "report"})
 	if err := s.db.Disable(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestIMSettlementWriteFailure(t *testing.T) {
 			s, a := testDeliveryService(t, testdb.New(t).WithQueryHook(hook))
 			run := beginDM(t, s, a)
 			hook.remaining = failures
-			out := &bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, FinalText: "report ready"}
+			out := &bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "report ready"}
 			s.outcome(out)
 			if failures > 1 {
 				if hook.remaining != 1 || len(s.unsettled) != 1 {
@@ -104,7 +104,7 @@ func TestIMSettlementWriteFailure(t *testing.T) {
 				s.recoverSettlements(ctx)
 			}
 			current, err := s.db.GetRun(ctx, run.ID)
-			if err != nil || current.Status != "completed" || current.Result != out.FinalText || len(s.unsettled) != 0 {
+			if err != nil || current.Status != "completed" || current.Result != out.ChatReply || len(s.unsettled) != 0 {
 				t.Fatal(current, err)
 			}
 			tick, err := s.db.GetScheduleRun(ctx, run.ScheduleRunID)
@@ -112,7 +112,7 @@ func TestIMSettlementWriteFailure(t *testing.T) {
 				t.Fatal(tick, err)
 			}
 			post := nextDM(t, s, a)
-			if !post.Root || post.ID != tick.FirstPostID || post.Text != out.FinalText {
+			if !post.Root || post.ID != tick.FirstPostID || post.Text != out.ChatReply {
 				t.Fatal(post)
 			}
 			// A lost commit acknowledgement must not create a second delivery.
@@ -165,7 +165,7 @@ func TestIMSettlementRestartWithoutResult(t *testing.T) {
 	s, a := testDeliveryService(t, db)
 	run := beginDM(t, s, a)
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, FinalText: "never persisted"})
+	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "never persisted"})
 	fresh := New(bridgetest.NewRunner(t, db), "")
 	fresh.client = func(bot, app string) *slack.Client { return slack.NewTestClient(bot, app, "http://127.0.0.1:0") }
 	if err := fresh.Start(ctx); err != nil {
@@ -240,7 +240,7 @@ func TestIMDirectReplyDiagnostics(t *testing.T) {
 	}{
 		{ctx, bridge.RunOutcome{ErrMessage: "internal provider error"}, "failed", "error", "I couldn’t finish. Check what changed before trying again."},
 		{shutdown, bridge.RunOutcome{Cancelled: true}, "interrupted", "error", "I was interrupted. Check what changed before trying again."},
-		{ctx, bridge.RunOutcome{FinalText: " "}, "completed", "reply", "I finished without a text reply."},
+		{ctx, bridge.RunOutcome{FinalText: "private output"}, "failed", "error", "I couldn’t prepare a reply. Please try again."},
 	} {
 		s := &Service{ctx: tc.ctx}
 		tc.out.RunID = run.ID
@@ -289,7 +289,7 @@ func TestIMAutomaticWakeDelivery(t *testing.T) {
 		}
 	}
 	restart(0)
-	success := s.planOutcome(ctx, &wake, &bridge.RunOutcome{RunID: wake.ID, SessionID: wake.SessionID, FinalText: "42"})
+	success := s.planOutcome(ctx, &wake, &bridge.RunOutcome{RunID: wake.ID, SessionID: wake.SessionID, ChatReply: "42"})
 	if len(success.posts) != 1 || success.posts[0].Kind != "reply" || success.posts[0].Text != "42" {
 		t.Fatal("a completed answer should reach the original thread")
 	}

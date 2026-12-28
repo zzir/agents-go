@@ -1,20 +1,30 @@
 # Organizing memory files
 
-Open **Settings → Resources → Memory** for shared or personal files.
-Find session notes in the conversation's **Context** panel.
+Open **Settings → Resources → Memory** to manage shared or personal files.
+Open **Context** in a conversation to inspect the current files. The lists
+can change after the last model request. Expand a file to read it or
+refresh a section to check for updates.
+
+In a Slack channel, **Channel memory** covers all threads in that channel.
+**IM agent memory** covers all authorized channels on the same connection.
+In a direct message, **DM memory** replaces both sections. These shared
+files are read-only in Context. **Session memory** stays with the current
+thread. Session summaries and memory suggestions are for ordinary chats.
 
 | Where | Who can use the note |
 |---|---|
 | Personal (`user`) | Your agents across ordinary sessions. Slack runs cannot read it. |
 | Agents (`agent`) | Ordinary sessions using that agent. |
 | Global (`global`) | Agents in ordinary sessions. Models have read-only access. |
+| IM Agents (`im_agent`) | All authorized channels on one Slack connection, including channels added later. DMs cannot use it. |
 | Chats (`chat`) | All threads in one Slack channel or DM on the same installation. Deleting the last thread leaves the files in place. |
 | Session (`session`) | One conversation, including after compaction or a context reset. |
 
-IM runs use only session and chat files, even when a workbench user starts
-a local turn in a Slack thread. Two bots installed from the same
-[IM agent](workbench-im-slack.md#create-and-share-an-im-agent) have
-separate chat files in the same Slack channel.
+Open **IM Agents** and select a connection by name and ID to manage its
+shared files. Channel tools see those files under `agent/`. Ordinary
+Workbench agent files stay separate. Two connections using the same
+[IM agent](workbench-im-slack.md#create-and-share-an-im-agent) share no
+files. [Choose the destination when reviewing a Slack addition](workbench-im-slack.md#remember-a-fact-across-threads).
 
 For automatic channel replies in **Active** mode, the connection owner
 [reviews proposed changes](workbench-im-slack.md#review-memory-proposals)
@@ -36,7 +46,7 @@ up to 100 paths in an 8 KiB listing. `memory_view` can read unlisted files.
 Without a reader, the model receives up to 512 KiB of contents per scope,
 index first. Both modes report omissions.
 
-Personal and agent proposal switches control writes. Review each change
+Personal and agent proposal switches control ordinary workbench writes. Review each change
 again if its files changed after the proposal. See
 [permissions and limits](../reference/protocol.md#memories--apiv1memories).
 
@@ -87,7 +97,8 @@ for data sent to the provider and review limits.
   on a phone.
 - Hover or focus a row to reveal the trash button. Touchscreens always
   show it. Check the paths before confirming. **Clear chat memory**
-  removes all files for that location.
+  removes all files for that location. **Clear IM agent memory** clears
+  the selected connection’s shared root. Both leave conversations intact.
 - Find **Refresh** under **New file**. Read-only views show **Refresh**
   and **Source** separately.
 

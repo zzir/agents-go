@@ -234,7 +234,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // The active session's name and binding, from the existence-check fetch below
   // and the title_updated / workspace_bound events; the id rejects a response that
   // lands after a session switch.
-  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; origin?: string; imKind?: string; imSource?: IMSessionSource; derivedFrom?: string } | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; hidden?: boolean; origin?: string; imKind?: string; imSource?: IMSessionSource; derivedFrom?: string } | null>(null);
   const [imRevision, setIMRevision] = useState(0);
   // Bindings announced over the socket, per session: the broadcast can land while
   // the session GET is in flight (meta is null then), and an announced binding
@@ -456,7 +456,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         setSessionMeta({
           id: activeSession,
           name: s?.name || '',
-          origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
+          hidden: s?.hidden, origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
           workspaceId: announced || s?.workspace_id || '',
           // The session's server-side agent: the composer's fallback when this
           // browser holds no draft (a fork, another device).
@@ -964,6 +964,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     <MemoizedChatView
       drafts={drafts}
       sessionId={activeSession}
+      personalSession={sessionMeta?.id === activeSession && !sessionMeta.hidden && !imKind}
       imKind={imKind}
       imSource={sessionMeta?.id === activeSession ? sessionMeta.imSource : undefined}
       derivedFrom={sessionMeta?.id === activeSession ? sessionMeta.derivedFrom : undefined}

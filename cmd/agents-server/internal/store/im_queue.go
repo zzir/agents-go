@@ -411,6 +411,11 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 		if err := claimImage(ctx, tx, r); err != nil {
 			return err
 		}
+		if r.DirectRequest() && r.RequestZone != "" {
+			if _, err := tx.NewInsert().Model(&imRequestZone{RunID: r.ID, TimeZone: r.RequestZone}).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		_, err = tx.NewInsert().Model(r).Exec(ctx)
 		return err
 	})
@@ -419,6 +424,9 @@ func (s *IMStore) Claim(ctx context.Context, r *IMRun) error {
 // Unclaim is only for a launch the runner refused before starting its goroutine.
 func (s *IMStore) Unclaim(ctx context.Context, r *IMRun) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := deleteRequestZones(ctx, tx, "id", r.ID); err != nil {
+			return err
+		}
 		res, err := tx.NewDelete().Model((*IMRun)(nil)).Where("id=? AND status='running'", r.ID).Exec(ctx)
 		if err != nil {
 			return err

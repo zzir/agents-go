@@ -120,7 +120,7 @@ func TestIMDefinitionRejectsConnectionFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := root + "/" + d.ID
-	for _, field := range []string{"bot_token", "app_token", "workspace_id", "members", "channels", "approvers", "access", "dm_approver", "unified_approvals", "mcp_servers", "instructions", "enabled", "owner_id", "scope", "id", "definition_id", "session_id", "memory"} {
+	for _, field := range []string{"bot_token", "app_token", "workspace_id", "members", "channels", "approvers", "access", "dm_approver", "guardrail_contact", "unified_approvals", "mcp_servers", "instructions", "enabled", "owner_id", "scope", "id", "definition_id", "session_id", "memory"} {
 		// A null value would be ignored for many Go types. The key alone must fail.
 		extra := fmt.Sprintf(`"%s":null,`, field)
 		imCall(t, owner, "POST", root, "{"+extra+body[1:], 400)

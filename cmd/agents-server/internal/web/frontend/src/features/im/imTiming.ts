@@ -9,16 +9,18 @@ export const zonePrefix = (value: string) => /^(?:CRON_)?TZ=\S+ +/.exec(value)?.
 // own zone may differ, including at a daylight saving transition.
 export function wallTime(instant: number, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   }).formatToParts(instant);
   const part = (key: string) => parts.find(p => p.type === key)?.value;
-  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+  const minute = `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+  return part('second') === '00' ? minute : minute + ':' + part('second');
 }
 
 // Try the offsets on both sides of a possible transition. Round-tripping
-// rejects skipped times and gives both instants for a repeated minute.
+// rejects skipped times and gives both instants for a repeated time.
 export function wallTimeChoices(value: string, timeZone: string) {
-  if (value.length !== 16) return [];
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return [];
+  if (value.length === 19 && value.endsWith(':00')) value = value.slice(0, 16);
   const nominal = Date.parse(value + 'Z');
   if (!Number.isFinite(nominal)) return [];
   const day = 86400000;

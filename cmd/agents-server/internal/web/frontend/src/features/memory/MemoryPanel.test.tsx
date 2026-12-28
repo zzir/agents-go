@@ -47,6 +47,7 @@ const scopes = [
   { scope_kind: 'agent', scope_id: 'other', name: 'Reader', can_write: false, can_delete: false },
   { scope_kind: 'agent', scope_id: 'one', name: 'Twin', can_write: true, can_delete: true },
   { scope_kind: 'agent', scope_id: 'two', name: 'Twin', can_write: false, can_delete: false },
+  { scope_kind: 'im_agent', scope_id: 'a1', name: 'Scout', account_id: 'a1', can_write: true, can_delete: true },
   { scope_kind: 'chat', scope_id: 'place', name: 'team', account_id: 'a1', account_name: 'Scout', can_write: true, can_delete: true },
   { scope_kind: 'chat', scope_id: 'dm', name: 'Alice', dm: true, account_id: 'a2', account_name: 'Ops', can_write: true, can_delete: true },
 ];
@@ -66,7 +67,7 @@ const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
     const personal = kind === 'user';
     const first = personal && !searchParams.has('after');
     const files = first ? ['a', 'a/notes.md'] : personal ? ['ab/k', 'MEMORY.md'] : ['root.md'];
-    return Response.json({ files: files.map(file), can_write: personal || kind === 'agent' || kind === 'chat', can_delete: personal || kind === 'chat', next: first ? 'a/notes.md' : '' });
+    return Response.json({ files: files.map(file), can_write: personal || kind === 'agent' || kind === 'chat' || kind === 'im_agent', can_delete: personal || kind === 'chat' || kind === 'im_agent', next: first ? 'a/notes.md' : '' });
   }
   return Response.json({ ...file('a/notes.md'), content: 'Current note', metadata: '{"tag":42}' });
 });
@@ -261,5 +262,15 @@ describe('MemoryPanel', () => {
       scope_kind: 'agent', scope_id: 'mine', key: 'MEMORY.md', content: 'Topics', metadata: '', create_only: true,
     });
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+it('manages the shared files for one IM connection', async () => {
+  await click('Scout · a1');
+  expect(requests[requests.length - 1]?.path).toBe('/files?scope_kind=im_agent&scope_id=a1&limit=100');
+  expect(host.textContent).toContain('All current and future channels');
+  await click('Clear IM agent memory');
+  expect(requests.find(r => r.method === 'DELETE' || r.method === 'POST')?.body).toMatchObject({
+    scope_kind: 'im_agent', scope_id: 'a1', key: '/',
   });
 });

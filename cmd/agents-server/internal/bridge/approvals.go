@@ -113,6 +113,12 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 		res.State.Extra = make(map[string]json.RawMessage)
 	}
 	res.State.Extra[agentRegistryKey] = json.RawMessage(configIDRegistry)
+	if built.im != nil {
+		built.im.pinWork(res.State)
+	}
+	if built.im != nil && len(built.im.additions) > 0 {
+		res.State.Extra[savedAdditionsKey], _ = json.Marshal(built.im.additions)
+	}
 	if scope, ok := built.pausedCommandScope(res.State); ok {
 		if scope.AgentID == "" {
 			return ErrCommandScopeChanged
@@ -128,7 +134,9 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	}
 	calls := make([]store.PendingToolCall, 0, len(res.Interruptions))
 	for _, item := range res.Interruptions {
+		at, requester := built.followupPause(item)
 		calls = append(calls, store.PendingToolCall{
+			FollowupAt: at, RequesterConfirmation: requester,
 			ApprovalID:    approvalID,
 			MemoryPreview: reviews.preview(item.CallID), CommandReview: built.commandReview, OnceOnly: built.onceOnly(item),
 			ToolCallID: item.CallID,
@@ -307,7 +315,12 @@ func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve
 // ResolveOwnedCall keeps the exact row that passed the caller's ownership
 // check. A repeated tool id elsewhere cannot redirect this decision.
 func (r *Runner) ResolveOwnedCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
-	return r.resolveCall(ctx, pending, call, approve, scope, reason, nil, onDone)
+	return r.resolveCall(ctx, pending, call, approve, scope, reason, "", nil, onDone)
+}
+
+// ApproveMemoryAt selects an IM destination without granting standing tool trust.
+func (r *Runner) ApproveMemoryAt(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, target string) (string, string, error) {
+	return r.resolveCall(ctx, pending, call, true, ApprovalOnce, "", target, nil, nil)
 }
 
 // ResolveSlackCall accepts only a button action corroborated by its durable
@@ -316,12 +329,15 @@ func (r *Runner) ResolveSlackCall(ctx context.Context, pending *store.PendingApp
 	if in == nil || pending.Kind != "" {
 		return store.ErrIMAccess
 	}
-	_, _, err := r.resolveCall(ctx, pending, call, approve, ApprovalOnce, "", in, nil)
+	_, _, err := r.resolveCall(ctx, pending, call, approve, ApprovalOnce, "", in.MemoryTarget(), in, nil)
 	return err
 }
 
-func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason string, click *store.IMInbound, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
+func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval, call *store.PendingToolCall, approve bool, scope ApprovalScope, reason, target string, click *store.IMInbound, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
 	toolCallID := call.ToolCallID
+	if target != "" && (!approve || pending.Kind != "" || !memoryMutation(call.ToolName) || !call.MemoryPreview.AllowsTarget(target)) {
+		return "", pending.SessionID, store.ErrIMAccess
+	}
 	if approve && memoryMutation(call.ToolName) && (call.MemoryPreview == nil || call.MemoryPreview.Error != "") {
 		return "", pending.SessionID, errors.New("this memory proposal cannot be applied. Reject it and ask for a fresh proposal")
 	}
@@ -334,7 +350,7 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 		return runID, pending.SessionID, err
 	}
 	var item *agents.ToolApprovalItem
-	d := approvalDecision{scope: scope, im: store.IMDecision{Pending: pending, Call: *call, Approve: approve, Click: click}, apply: func(state *agents.RunState) error {
+	d := approvalDecision{scope: scope, im: store.IMDecision{Pending: pending, Call: *call, Approve: approve, MemoryScope: target, Click: click}, apply: func(state *agents.RunState) error {
 		if item = findApprovalItem(state, toolCallID); item == nil {
 			return fmt.Errorf("tool call %s not found in run state", toolCallID)
 		}
@@ -513,7 +529,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return "", err
 	}
 	var im *imExecution
-	if !sess.IsIM() && d.im.Click != nil {
+	if !sess.IsIM() && (d.im.Click != nil || d.im.MemoryScope != "") {
 		return "", store.ErrIMAccess
 	}
 	if sess.IsIM() {
@@ -528,15 +544,17 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if im.run.Source == "followup" && d.im.Click != nil && !d.im.Click.DM {
 			return "", store.ErrIMAccess
 		}
-		if ttl := r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes); ttl > 0 {
-			d.im.ExpiresAt = pending.CreatedAt.Add(time.Duration(ttl) * time.Minute)
-			if !time.Now().Before(d.im.ExpiresAt) {
-				if taskMeta != nil {
-					return "", r.checkIMExpiry(mctx, pending, taskMeta.TaskID)
-				}
-				r.abandonApproval(mctx, pending, "expired")
-				return "", store.ErrNotFound
+		ttl := time.Duration(r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes)) * time.Minute
+		d.im.ExpiresAt = approvalDeadline(pending.CreatedAt, ttl, pending.ParsedToolCalls())
+		if !d.im.ExpiresAt.IsZero() && !time.Now().Before(d.im.ExpiresAt) {
+			if taskMeta != nil {
+				return "", r.checkIMExpiry(mctx, pending, taskMeta.TaskID)
 			}
+			r.abandonApproval(mctx, pending, "expired")
+			return "", store.ErrNotFound
+		}
+		if d.im.Call.RequesterConfirmation && d.im.Approve && d.im.Click == nil {
+			return "", store.ErrIMAccess
 		}
 		if im.run.Status != "paused" {
 			return "", store.ErrIMConflict
@@ -580,6 +598,26 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	if raw := state.Extra[reviewKey]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &rebuilt.memoryReviews); err != nil {
 			return "", fmt.Errorf("restoring memory reviews: %w", err)
+		}
+	}
+	if raw := state.Extra[savedAdditionsKey]; im != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, &im.additions); err != nil {
+			return "", fmt.Errorf("restoring saved IM additions: %w", err)
+		}
+	}
+	if raw := state.Extra[imWorkKey]; im != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, &im.work); err != nil {
+			return "", fmt.Errorf("restoring requested Slack work: %w", err)
+		}
+	}
+	if im != nil && d.im.Approve && memoryMutation(d.im.Call.ToolName) {
+		rev := rebuilt.memoryReviews[d.im.Call.ToolCallID]
+		if rev == nil || rev.Args != d.im.Call.Arguments || rev.Tool != d.im.Call.ToolName ||
+			(im.place.DM && d.im.MemoryScope != "") {
+			return "", store.ErrIMAccess
+		}
+		if err := rev.choose(im.run, d.im.MemoryScope); err != nil {
+			return "", err
 		}
 	}
 	// The phase comes from the session's column (invariant 33); a failed read retries.
@@ -757,8 +795,11 @@ func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingAppr
 	r.PublishSessionStatus(ctx, pending.SessionID)
 	// A paused segment has already run postRun. An explicit stop frees its
 	// queue now. Supersession leaves the slot for the user's replacement.
-	if reason == protocol.RunCancelStopped {
+	switch reason {
+	case protocol.RunCancelStopped:
 		r.drainSessionOrders(r.hub.rootCtx)
+	case "expired":
+		r.drainWakeups(ctx, pending.SessionID)
 	}
 	return true
 }

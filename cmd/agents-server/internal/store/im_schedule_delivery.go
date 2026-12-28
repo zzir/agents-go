@@ -35,12 +35,40 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 		if target != "" && channel == t.ChannelID && user == t.UserID {
 			t.TargetName = target
 		}
-		if t.FireKey == "once" || def.Schedule == "" || t.AccountID != a.ID || t.Version != a.Version || t.Status != "queued" || t.ChannelID == "" || a.OwnerID != t.OwnerID {
+		if (t.FireKey == "once") != (def.Schedule == "") || t.AccountID != a.ID || t.Version != a.Version || t.Status != "queued" || t.ChannelID == "" || a.OwnerID != t.OwnerID {
 			return ErrIMAccess
 		}
 		now := time.Now().UTC()
 		if def.AccountID != a.ID || def.ID != t.ScheduleID || !def.Enabled || def.Version != t.ScheduleVersion || (t.Deadline != nil && !now.Before(*t.Deadline)) {
 			return ErrIMAccess
+		}
+		var requester string
+		if t.FireKey == "once" {
+			channel, err := isChannelFollowup(ctx, tx, def.ID)
+			if err != nil {
+				return err
+			}
+			if !channel || t.DM || t.UserID != "" || t.AllowRelay || t.Deadline == nil || t.ChannelID != def.ChannelID {
+				return ErrIMAccess
+			}
+			var f imFollowup
+			if err := shareRow(ctx, tx, &f, "schedule_id=?", def.ID); err != nil {
+				return err
+			}
+			if t.SessionID != f.SessionID || t.SessionGen != f.SessionGen || t.ThreadTS != f.ThreadTS || f.AccountVersion != a.Version {
+				return ErrIMAccess
+			}
+			if err := checkFollowupTarget(ctx, tx, a, t, &f.PlaceID); err != nil {
+				return err
+			}
+			if t.ScheduleVersion == 1 {
+				if err := tx.NewSelect().Model((*imFollowupRequest)(nil)).Column("requester").Where("schedule_id=?", def.ID).Scan(ctx, &requester); err != nil {
+					return err
+				}
+				if !a.AllowsMember(requester) {
+					return ErrIMAccess
+				}
+			}
 		}
 		n, err := tx.NewSelect().Model((*IMRun)(nil)).Where("account_id=? AND destination<>'local' AND status='running'", a.ID).Count(ctx)
 		if err != nil {
@@ -61,8 +89,14 @@ func (s *IMStore) BeginSchedule(ctx context.Context, t *IMScheduleRun) (*IMRun, 
 			return err
 		}
 		input := t.Brief
+		if t.FireKey == "once" {
+			t.ThreadTS = ""
+			if requester != "" {
+				input = "[One-time channel post · Slack member " + requester + "]\n" + t.Brief
+			}
+		}
 		if t.Silent {
-			input += "\n\nIf there is nothing to report, return exactly NOTHING_TO_REPORT."
+			input += "\n\nIf there is nothing to report, call reply_to_chat with exactly NOTHING_TO_REPORT."
 		}
 		*r = IMRun{ID: NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: p.ID, AgentConfigID: a.AgentConfigID, InputID: t.ID, ScheduleRunID: t.ID, Source: "schedule", Proactive: true, Destination: "root", ChannelID: t.ChannelID, Initiator: t.UserID, Status: "running", Original: t.Brief, Input: input, Version: a.Version, AllowRelay: t.AllowRelay && !t.DM, CreatedAt: now, UpdatedAt: now}
 		if _, err := tx.NewInsert().Model(r).Exec(ctx); err != nil {
@@ -80,8 +114,9 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion in
 	if err := lockRow(ctx, tx, &t, "id=?", r.ScheduleRunID); err != nil {
 		return nil, err
 	}
-	if t.RunID != r.ID || (t.FireKey == "once") != (r.Source == "followup") ||
-		(t.FireKey == "once" && (r.ThreadTS == "" || r.ThreadTS != t.ThreadTS || r.SessionGen != t.SessionGen || r.SessionID != t.SessionID)) {
+	if t.RunID != r.ID || r.SessionGen != t.SessionGen || r.SessionID != t.SessionID ||
+		(r.Source == "followup" && (t.FireKey != "once" || r.ThreadTS == "" || r.ThreadTS != t.ThreadTS || r.Destination != "thread")) ||
+		(r.Source == "schedule" && (r.Destination != "root" || t.ThreadTS != "" || r.ThreadTS != "")) {
 		return nil, ErrIMConflict
 	}
 	t.Status = "failed"
@@ -114,7 +149,7 @@ func scheduleOutcome(ctx context.Context, tx bun.Tx, r *IMRun, accountVersion in
 		t.Status = "delivering"
 		for i := range posts {
 			posts[i].ScheduleRunID = t.ID
-			posts[i].Root = i == 0 && t.FireKey != "once"
+			posts[i].Root = i == 0 && r.Destination == "root"
 		}
 		posts[0].ID = NewID()
 		t.FirstPostID = posts[0].ID
@@ -134,7 +169,7 @@ func scheduleReceipt(ctx context.Context, tx bun.Tx, p *IMOutbound, status, ts, 
 	if t.RunID != p.RunID || p.SessionID != t.SessionID || p.AccountID != t.AccountID || p.ChannelID != t.ChannelID {
 		return ErrIMConflict
 	}
-	if t.FireKey == "once" && (p.Root || t.ThreadTS == "" || t.ThreadTS != p.ThreadTS) {
+	if t.FireKey == "once" && (p.Root != (t.ThreadTS == "") || t.ThreadTS != p.ThreadTS) {
 		return ErrIMConflict
 	}
 	t.Status, t.Reason = "delivering", reason
@@ -237,7 +272,7 @@ func (s *IMStore) SweepIM(ctx context.Context, cutoff time.Time) error {
 // active or uncertain delivery keeps its transcript until resolution.
 func (s *IMStore) SweepSchedules(ctx context.Context, cutoff time.Time) error {
 	var ids []string
-	err := s.db.NewSelect().Model((*IMScheduleRun)(nil)).Column("session_id").Where("status IN ('silent','failed','abandoned') AND thread_ts='' AND updated_at<? AND session_id IS NOT NULL", cutoff).Limit(100).Scan(ctx, &ids)
+	err := s.db.NewSelect().Model((*IMScheduleRun)(nil)).Column("session_id").Where("status IN ('silent','failed','abandoned','cancelled') AND thread_ts='' AND updated_at<? AND session_id IS NOT NULL", cutoff).Limit(100).Scan(ctx, &ids)
 	if err != nil {
 		return err
 	}

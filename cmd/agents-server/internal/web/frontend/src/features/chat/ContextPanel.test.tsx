@@ -2,10 +2,12 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { act, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { MemoryScopeRef } from '@/lib/api';
+import type { IMHistory } from '@/lib/im';
 
 // Primer ships CSS the node loader cannot import; the panel's pieces are plain
 // elements here, and the confirm dialog answers whatever the test decides.
-const { answer, confirmSpy, deleteSpy, fileGet, report, context } = vi.hoisted(() => {
+const { answer, confirmSpy, deleteSpy, fileGet, fileList, report, context } = vi.hoisted(() => {
   const answer = { value: false };
   const report = {
     input_tokens: 100, output_tokens: 10, cached_tokens: 0, cache_write_tokens: 0, session_input_tokens: 100, session_output_tokens: 10,
@@ -17,7 +19,11 @@ const { answer, confirmSpy, deleteSpy, fileGet, report, context } = vi.hoisted((
   };
   return {
     answer, report, context: vi.fn(async (): Promise<unknown> => report),
-    fileGet: vi.fn(async () => ({ key: 'notes', content: 'remember this' })),
+    fileGet: vi.fn(async () => ({ scope_kind: 'session', scope_id: 's1', key: 'notes', content: 'remember this', version: 'v1' })),
+    fileList: vi.fn(async ({ scope_kind, scope_id }: MemoryScopeRef) => ({ can_delete: true, files: scope_kind === 'session' ? [
+      { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', version: 'v1' },
+      { id: 'm2', key: 'approved-plan.md', bytes: 24, written_by: 'plan_approval', updated_at: 't2', version: 'v2' },
+    ] : [{ id: scope_id + '-file', key: 'MEMORY.md', bytes: 18, written_by: 'model', updated_at: 't1', version: 'v1' }] })),
     confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null),
   };
 });
@@ -42,14 +48,7 @@ const summary = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ enabled:
 vi.mock('@/lib/api', () => ({
   api: {
     sessions: { summary, notes, decideNotes, context },
-    memories: {
-      delete: deleteSpy,
-      files: async () => ({ can_delete: true, files: [
-        { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', version: 'v1' },
-        { id: 'm2', key: 'approved-plan.md', bytes: 24, written_by: 'plan_approval', updated_at: 't2', version: 'v2' },
-      ] }),
-      get: fileGet,
-    },
+    memories: { delete: deleteSpy, files: fileList, get: fileGet },
   },
 }));
 import { ContextPanel } from '@/features/chat/ContextPanel';
@@ -63,8 +62,9 @@ async function mount(onSettingsOpen: (tab: string) => void = vi.fn(), onCompact?
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  const render = (sessionId = 's1', running = false) => act(async () => {
-    root.render(<ContextPanel sessionId={sessionId} running={running} onClose={() => {}} onSettingsOpen={onSettingsOpen} onCompact={onCompact} />);
+  const render = (sessionId = 's1', running = false, personalSession = true, imPlace?: IMHistory['place']) => act(async () => {
+    root.render(<ContextPanel sessionId={sessionId} personalSession={personalSession} imPlace={imPlace} imAgentName="Dot"
+      running={running} onClose={() => {}} onSettingsOpen={onSettingsOpen} onCompact={onCompact} />);
   });
   await render();
   return { host, render, unmount: () => { act(() => root.unmount()); host.remove(); } };
@@ -215,6 +215,120 @@ describe('ContextPanel', () => {
     expect(compact).toHaveBeenCalledTimes(1);
     unmount();
   });
+});
+
+it('keeps IM thread files available without requesting personal summaries or note suggestions', async () => {
+  summary.mockResolvedValueOnce({ enabled: true });
+  notes.mockResolvedValueOnce({ enabled: true });
+  const { host, render, unmount } = await mount();
+  expect(host.textContent).toContain('Session summary');
+  expect(host.textContent).toContain('Organize session notes');
+  summary.mockClear();
+  notes.mockClear();
+  await render('slack', false, false);
+  await render('slack', true, false);
+  await render('slack', false, false);
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Refresh session memory"]')!.click());
+  expect(host.textContent).toContain('2 files · 36 B');
+  expect(host.textContent).not.toContain('Session summary');
+  expect(host.textContent).not.toContain('Organize session notes');
+  expect(host.textContent).not.toContain('Retry');
+  await render('other', false, false);
+  expect(summary).not.toHaveBeenCalled();
+  expect(notes).not.toHaveBeenCalled();
+  await render('other', false, true);
+  expect(summary).toHaveBeenCalledWith('other');
+  expect(notes).toHaveBeenCalledWith('other');
+  unmount();
+});
+
+const channel = { id: 'place', channel_id: 'C1', account_id: 'connection', dm: false, name: 'team' };
+
+it('shows independent, read-only channel and connection files and loads each body on demand', async () => {
+  const { host, render, unmount } = await mount();
+  fileGet.mockClear();
+  fileList.mockClear();
+  await render('thread', false, false, channel);
+  expect(fileList.mock.calls.map(([s]) => s)).toEqual([
+    { scope_kind: 'chat', scope_id: 'place' },
+    { scope_kind: 'im_agent', scope_id: 'connection' },
+    { scope_kind: 'session', scope_id: 'thread' },
+  ]);
+  const chat = host.querySelector('section[aria-label="Channel memory"]')!;
+  const agent = host.querySelector('section[aria-label="IM agent memory"]')!;
+  expect(chat.textContent).toContain('#team');
+  expect(agent.textContent).toContain('Dot');
+  for (const section of [chat, agent]) {
+    expect(section.textContent).toContain('1 file · 18 B');
+    expect(section.querySelector('.memory-remove')).toBeNull();
+  }
+  expect(fileGet).not.toHaveBeenCalled();
+  const open = (section: Element) => act(async () => section.querySelector<HTMLButtonElement>('button[aria-label="MEMORY.md"]')!.click());
+  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'place', key: 'MEMORY.md', version: 'v1', content: 'Team only' });
+  await open(chat);
+  expect(fileGet).toHaveBeenCalledWith('place-file');
+  fileGet.mockResolvedValueOnce({ scope_kind: 'im_agent', scope_id: 'connection', key: 'MEMORY.md', version: 'v1', content: 'Project fact' });
+  await open(agent);
+  expect(fileGet).toHaveBeenCalledWith('connection-file');
+  expect(chat.querySelector('pre')?.textContent).toBe('Team only');
+  expect(agent.querySelector('pre')?.textContent).toBe('Project fact');
+  fileList.mockClear();
+  fileList.mockResolvedValueOnce({ can_delete: true, files: [] });
+  await act(async () => chat.querySelector<HTMLButtonElement>('button[aria-label="Refresh channel memory"]')!.click());
+  expect(fileList.mock.calls).toEqual([[{ scope_kind: 'chat', scope_id: 'place' }]]);
+  expect(chat.textContent).toContain('0 files · 0 B');
+  expect(chat.textContent).not.toContain('Team only');
+  expect(agent.textContent).toContain('Project fact');
+  unmount();
+});
+
+it('keeps empty scopes visible and retries a failed list independently', async () => {
+  const { host, render, unmount } = await mount();
+  const empty = { can_delete: false, files: [] };
+  fileList.mockResolvedValueOnce(empty).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(empty);
+  await render('thread', false, false, channel);
+  expect(host.querySelector('section[aria-label="Channel memory"]')?.textContent).toContain('0 files · 0 B');
+  expect(host.querySelector('section[aria-label="Session memory"]')?.textContent).toContain('0 files · 0 B');
+  const agent = host.querySelector('section[aria-label="IM agent memory"]')!;
+  expect(agent.textContent).toContain('Could not load files: offline');
+  fileList.mockClear();
+  await act(async () => agent.querySelector<HTMLButtonElement>('button')!.click());
+  expect(fileList.mock.calls).toEqual([[{ scope_kind: 'im_agent', scope_id: 'connection' }]]);
+  expect(agent.textContent).toContain('1 file · 18 B');
+  expect(host.textContent).not.toContain('Retry');
+  unmount();
+});
+
+it('limits DMs to their chat and session and omits shared files for unbound or ordinary chats', async () => {
+  const { host, render, unmount } = await mount();
+  await render('thread', false, false, channel);
+  fileList.mockClear();
+  await render('dm', false, false, { ...channel, dm: true, id: 'inbox', channel_id: 'D1', name: 'Pat' });
+  expect(host.textContent).toContain('DM memory');
+  expect(host.textContent).toContain('DM with Pat');
+  expect(host.textContent).not.toContain('IM agent memory');
+  expect(host.textContent).not.toContain('Channel memory');
+  expect(fileList.mock.calls.map(([s]) => s.scope_id)).toEqual(['inbox', 'dm']);
+  fileList.mockClear();
+  await render('detached', false, false);
+  await render('archived', false, false, { ...channel, channel_id: '' });
+  await render('unknown', false, false, { ...channel, dm: undefined });
+  await render('ordinary', false, true, channel);
+  expect(fileList.mock.calls.map(([s]) => s.scope_kind)).toEqual(['session', 'session', 'session', 'session']);
+  unmount();
+});
+
+it('does not show a reclassified file under its former IM agent or carry previews across connections', async () => {
+  const { host, render, unmount } = await mount();
+  await render('thread', false, false, channel);
+  fileGet.mockResolvedValueOnce({ scope_kind: 'chat', scope_id: 'archive', key: 'MEMORY.md', version: 'v1', content: 'Archived' });
+  await act(async () => host.querySelector<HTMLButtonElement>('section[aria-label="IM agent memory"] .memory-node')!.click());
+  expect(host.textContent).not.toContain('Archived');
+  expect(host.textContent).toContain('Refresh the file list');
+  await render('thread', false, false, { ...channel, account_id: 'another', id: 'other-place' });
+  expect(host.textContent).not.toContain('Refresh the file list');
+  expect(fileList).toHaveBeenCalledWith({ scope_kind: 'im_agent', scope_id: 'another' });
+  unmount();
 });
 
 it('distinguishes failed reads from disabled summary and memory features and retries each independently', async () => {

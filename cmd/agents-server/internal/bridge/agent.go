@@ -177,6 +177,15 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		bc.backgroundCommand = r.backgroundCommand
 	}
 	result, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
+	if err == nil && !background && im != nil && im.run.DirectRequest() && r.IMFollowups != nil {
+		var tools []*agents.Tool
+		tools, err = r.followupTools(ctx, result)
+		if err == nil {
+			mark := len(result.Agent.Tools)
+			result.Agent.Tools = append(result.Agent.Tools, tools...)
+			bucketToolsSince(result.Agent, mark, store.ToolSourceIM, &result.Profile)
+		}
+	}
 	if err == nil {
 		result.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
 		result.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
@@ -220,9 +229,15 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		if result.Config.Memory.Tools || resetMode {
 			tools := r.memoryTools(ctx, ownerID, result)
 			guidance = store.DefaultMemoryGuidance
+			if im != nil {
+				guidance = imMemoryGuidance
+				if !im.place.DM {
+					guidance += "\n" + channelAgentMemoryGuidance
+				}
+			}
 			if im.separateMemoryReview() {
 				proposals = r.bindMemoryProposals(im.run, tools, len(result.Agent.Tools))
-				guidance = automaticMemoryGuidance
+				guidance += "\n" + automaticMemoryGuidance
 			}
 			result.Agent.Tools = append(result.Agent.Tools, tools...)
 		}
@@ -298,19 +313,32 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	}
 	// Plan rewrites the ENTRY agent at BUILD time (spec §2.12), last so its
 	// gate covers every tool above; unconditional (invariant 33); never background.
-	if !background && result.Agent != nil {
+	if !background && result.Agent != nil && (im == nil || !im.fixed) {
 		mark := len(result.Agent.Tools)
 		result.Agent, result.PlanPhase = result.plan().Apply(result.Agent)
 		bucketToolsSince(result.Agent, mark, store.ToolSourcePlan, &result.Profile)
 		result.Profile.PlanPreambleChars = len(strings.TrimSpace(middleware.DefaultPlanInstructions))
 	}
 	if im != nil {
+		// Like a final message, a reply needs no tool approval. Its destination
+		// and delivery remain subject to the same IM checks as the other tools.
+		if im.canReply() {
+			mark := len(result.Agent.Tools)
+			reply := replyToChatTool()
+			if im.run.Destination == "root" && !im.place.DM {
+				reply.Description = "Publish the scheduled content now as a new top-level channel post. Call alone after all other work. Include only the message for the channel."
+			}
+			result.Agent.Tools = append(result.Agent.Tools, reply)
+			bucketToolsSince(result.Agent, mark, store.ToolSourceIM, &result.Profile)
+		}
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
 			// Plan has folded named approvals into each predicate. Only the exact
 			// proposal tools skip that pause. Their planning and access gates stay.
 			if name, ok := proposals[i]; ok && t.Name == name {
 				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
+			} else if (t.Name == "memory_append" || t.Name == "memory_write") && !im.place.DM {
+				im.guardSavedAddition(t)
 			}
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
 				if im.run.Source == "task" {
@@ -482,6 +510,12 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 			return nil, fmt.Errorf("agent %q: %w", ac.Name, gerr)
 		}
 		agent.Guardrails = append(agent.Guardrails, gs...)
+	}
+
+	if bc.im != nil && bc.im.fixed {
+		result = reminderBuild(bc.im, ac, agent.Guardrails)
+		bc.cache[configID] = result
+		return result, nil
 	}
 
 	var approveCommands bool

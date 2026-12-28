@@ -158,7 +158,7 @@ export interface RunStartedEvent {
 export type InjectQueue = 'steer' | 'next_turn' | 'follow_up';
 
 // A session's derived status (mirror of protocol.Session*), highest priority first.
-export type SessionStatus = 'requires_action' | 'running' | 'failed' | 'idle';
+export type SessionStatus = 'requires_action' | 'awaiting_requester' | 'running' | 'failed' | 'idle';
 
 /** The session.status payload, and the same fields on a GET /sessions row. */
 export interface SessionStatusEvent {
@@ -188,7 +188,10 @@ export const MEMORY_MUTATIONS = new Set(['memory_write', 'memory_append', 'memor
 export const PER_CALL_APPROVALS = new Set(['submit_plan', 'save_workflow', ...MEMORY_MUTATIONS]);
 
 // The server's snapshot bound to a pending memory decision.
+export type IMMemoryScope = 'agent' | 'chat';
+
 export interface MemoryPreview {
+  alternative?: { path?: string; version?: string };
   version?: string;
   path: string;
   destination?: string;
@@ -200,7 +203,7 @@ export interface MemoryPreview {
 
 // Both tool.approve and tool.reject carry the version shown on the card.
 // Only ordinary pauses saved before approval IDs can omit it.
-export interface ApprovalIdentity { run_id: string; approval_id: string }
+export interface ApprovalIdentity { run_id: string; approval_id: string; memory_scope?: IMMemoryScope }
 
 export interface PendingCall {
   approval_id?: string;
@@ -210,6 +213,7 @@ export interface PendingCall {
   memory_preview?: MemoryPreview;
   command_review?: string;
   once_only?: boolean;
+  requester_confirmation?: boolean;
 }
 
 // WorkflowState is a workflow task's `state`: the definition snapshot and where

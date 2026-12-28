@@ -14,9 +14,11 @@ import (
 
 // PendingCall is one decision a person is waited on for.
 type PendingCall struct {
-	ApprovalID string `json:"approval_id,omitempty"`
-	ToolCallID string `json:"tool_call_id"`
-	ToolName   string `json:"tool_name"`
+	// RequesterConfirmation reserves confirmation for the requesting Slack member.
+	RequesterConfirmation bool   `json:"requester_confirmation,omitempty"`
+	ApprovalID            string `json:"approval_id,omitempty"`
+	ToolCallID            string `json:"tool_call_id"`
+	ToolName              string `json:"tool_name"`
 	// Kind is "step" for a workflow step waiting to start, empty for a tool call.
 	Kind  string `json:"kind,omitempty"`
 	RunID string `json:"run_id"`
@@ -71,8 +73,10 @@ func (s SessionStates) Of(sessionID string) SessionState {
 	}
 	out := SessionState{LiveRunID: s.live[sessionID], Pending: sig.pending}
 	switch {
-	case len(sig.pending) > 0 || sig.waiting:
+	case sig.waiting || slices.ContainsFunc(sig.pending, func(call PendingCall) bool { return !call.RequesterConfirmation }):
 		out.Status = protocol.SessionRequiresAction
+	case len(sig.pending) > 0:
+		out.Status = protocol.SessionAwaitingRequester
 	case out.LiveRunID != "" || sig.working:
 		out.Status = protocol.SessionRunning
 	case sig.failed:
@@ -130,15 +134,16 @@ func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []stri
 			}
 		}
 		sig := of(a.OpenSessionID)
-		for _, c := range a.Calls() {
+		calls := a.Calls()
+		deadline := approvalDeadline(a.CreatedAt, ttl, calls)
+		for _, c := range calls {
 			call := PendingCall{
-				ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
+				RequesterConfirmation: c.RequesterConfirmation, ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
 				SessionID: a.OpenSessionID, IMScheduleAccountID: a.IMScheduleAccountID,
 				TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
 			}
-			if ttl > 0 {
-				at := a.CreatedAt.Add(ttl)
-				call.ExpiresAt = &at
+			if !deadline.IsZero() {
+				call.ExpiresAt = &deadline
 			}
 			sig.pending = append(sig.pending, call)
 		}

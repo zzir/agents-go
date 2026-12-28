@@ -68,9 +68,9 @@ type MemoryPage struct {
 }
 
 type memoryReq struct {
-	// ScopeKind is global, user, agent, chat or session.
+	// ScopeKind is global, user, agent, im_agent, chat or session.
 	ScopeKind string `json:"scope_kind"`
-	// ScopeID identifies the agent, Slack place or session. Omit it for global or personal memory.
+	// ScopeID identifies the agent, Slack connection, place or session. Omit it for global or personal memory.
 	ScopeID string `json:"scope_id"`
 	// Key is a relative path of at most 200 characters.
 	Key      string `json:"key"`
@@ -85,7 +85,7 @@ type memoryReq struct {
 type memoryDeleteReq struct {
 	ScopeKind string `json:"scope_kind"`
 	ScopeID   string `json:"scope_id"`
-	// Key is a directory ending in /. A chat owner may use / to clear the entire place.
+	// Key is a directory ending in /. A connection owner may use / to clear a chat or IM agent.
 	Key string `json:"key"`
 	// Expected must enumerate every file under Key at its confirmed version.
 	Expected []memory.Version `json:"expected"`
@@ -161,6 +161,13 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 	for _, id := range orphans {
 		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeAgent, ScopeID: id, Name: "Deleted agent " + id, CanDelete: true})
 	}
+	connections, err := h.store.IMMemoryConnections(c.Request.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	for _, a := range connections {
+		out = append(out, MemoryScope{ScopeKind: store.MemoryScopeIMAgent, ScopeID: a.ID, Name: a.Name, AccountID: a.ID, AccountName: a.Name, CanWrite: true, CanDelete: true})
+	}
 	chats, err := h.store.ChatMemoryScopes(c.Request.Context(), u.ID)
 	if err != nil {
 		return err
@@ -177,8 +184,8 @@ func (h *MemoryHandler) Scopes(c *gin.Context) error {
 //	@Summary	List memory file metadata
 //	@Tags		memories
 //	@Produce	json
-//	@Param		scope_kind	query		string	true	"global, user, agent, chat or session"
-//	@Param		scope_id	query		string	false	"Agent ID, Slack place ID, session ID or the caller's user ID"
+//	@Param		scope_kind	query		string	true	"global, user, agent, im_agent, chat or session"
+//	@Param		scope_id	query		string	false	"Agent ID, Slack connection ID, Slack place ID, session ID or the caller's user ID"
 //	@Param		limit		query		int		false	"Page size, 1 to 200 (default 100)"
 //	@Param		after		query		string	false	"Next cursor from the preceding page"
 //	@Success	200			{object}	MemoryPage
@@ -484,8 +491,12 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 		if sess.Detached() || (sess.IsIM() && sess.Hidden) {
 			return sc, false, false, nil
 		}
-	case store.MemoryScopeChat:
-		owned, err := h.store.OwnsChat(ctx, u.ID, id)
+	case store.MemoryScopeChat, store.MemoryScopeIMAgent:
+		owns := h.store.OwnsChat
+		if kind == store.MemoryScopeIMAgent {
+			owns = h.store.OwnsIMConnection
+		}
+		owned, err := owns(ctx, u.ID, id)
 		if err != nil {
 			return sc, false, false, err
 		}
@@ -512,7 +523,7 @@ func (h *MemoryHandler) access(c *gin.Context, kind, id string) (store.MemorySco
 		write := editableRow(c, ac.Scope, ac.OwnerID) == nil
 		return sc, write, write, nil
 	default:
-		return sc, false, false, badRequest("scope_kind must be global, user, agent, chat or session")
+		return sc, false, false, badRequest("scope_kind must be global, user, agent, im_agent, chat or session")
 	}
 	return sc, true, true, nil
 }

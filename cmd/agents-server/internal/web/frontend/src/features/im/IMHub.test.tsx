@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode, type ComponentProps, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
+import { toast } from '@/lib/toast';
 import type { IMDefinition } from '@/lib/api';
 import type { IMTab } from '@/lib/route';
 import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
@@ -18,8 +19,8 @@ vi.mock('@primer/react', async () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Button = ({ children, onClick, disabled, 'aria-expanded': expanded, 'aria-controls': controls, 'aria-label': label }: ComponentProps<'button'>) =>
     <button type="button" aria-label={label} aria-expanded={expanded} aria-controls={controls} onClick={onClick} disabled={disabled}>{children}</button>;
-  const Input = ({ type, value, onChange, onPaste, placeholder, 'aria-label': label, readOnly }: ComponentProps<'input'>) =>
-    <input type={type} aria-label={label} value={value} onChange={onChange} onPaste={onPaste} placeholder={placeholder} readOnly={readOnly} />;
+  const Input = ({ type, step, value, onChange, onPaste, placeholder, 'aria-label': label, readOnly }: ComponentProps<'input'>) =>
+    <input type={type} step={step} aria-label={label} value={value} onChange={onChange} onPaste={onPaste} placeholder={placeholder} readOnly={readOnly} />;
   const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
     <Button disabled={disabled} onClick={onSelect}>{children}</Button>;
   return {
@@ -104,6 +105,7 @@ let others: (typeof mine & { uncertain?: number; queued?: number })[] = [];
 let approvals: { session_id: string; im_schedule_account_id?: string; tool_name: string; run_id: string }[] = [];
 const proposal = {
   account_id: 'a', id: 'proposal', session_id: 'thread', run_id: 'run', tool_name: 'memory_write',
+  channel_id: 'C8', channel_name: 'design',
   preview: { path: 'chat/notes.md', before: 'Draft', after: 'Review by Friday' },
   expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 };
@@ -120,6 +122,7 @@ let secondSchedule = false;
 const followup = { ...schedule, id: 'once', schedule: '', name: 'Check CI', run_at: '2027-11-07T06:15:00Z',
   time_zone: 'America/New_York', session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' };
 let onceStatus: string | undefined;
+let channelPost = false;
 let onceReason: string | undefined;
 const runId = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const requests: { path: string; method?: string; body?: Record<string, unknown> }[] = [];
@@ -177,7 +180,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
   if (path === '/settings') return Response.json(paused ? [{ key: 'im_pause_proactive', value: 'true' }] : []);
   if (path === '/triggers/im' && opts.method === 'POST' && lostReply) { lostReply = false; throw new TypeError('Connection lost'); }
   if (path === '/triggers/im') return Response.json(opts.method === 'POST' ? schedule : [
-    ...(onceStatus !== undefined ? [{ ...followup, last_run_status: onceStatus, last_run_reason: onceReason }] : []),
+    ...(onceStatus !== undefined ? [{ ...followup, post_to_channel: channelPost, last_run_status: onceStatus, last_run_reason: onceReason }] : []),
     ...(secondSchedule ? [{ ...schedule, id: 'weekly', name: 'Notes', schedule: '0 9 * * 1', enabled: false,
       account_id: 'second', last_run_status: 'failed', last_run_at: '2026-05-01T00:00:00Z' }] : []),
     { ...schedule, next_fire_at: '2028-04-05T02:00:00Z', deadline }, { ...schedule, account_id: 'b', id: 'other', name: 'Foreign schedule' },
@@ -299,6 +302,7 @@ beforeEach(async () => {
   longHistory = false;
   secondSchedule = false;
   onceStatus = undefined;
+  channelPost = false;
   onceReason = undefined;
   requests.length = 0;
   confirm.mockClear();
@@ -778,13 +782,13 @@ describe('IM account boundaries', () => {
     expect(host.querySelector('a[aria-current=page]')?.textContent).toBe('Agents 2');
     const list = host.querySelector('.hub-view:not([hidden])')!;
     expect(list.textContent).not.toContain('including DMs');
-    expect(list.textContent).not.toContain('Personal, agent and global memory stay separate');
+    expect(list.textContent).not.toContain('All current and future channels on this connection share IM agent memory');
     expect(host.querySelector('a[href="#/im/scheduled"]')?.textContent).toBe('Scheduled 1');
     expect(requests.filter(r => r.path === '/triggers/im')).toHaveLength(1);
     expect(requests.some(r => r.path.includes('/runs'))).toBe(false);
     await click('Scout');
     await click('How access affects memory');
-    expect(host.querySelector('.im-form')?.textContent).toContain('Personal, agent and global memory stay separate');
+    expect(host.querySelector('.im-form')?.textContent).toContain('All current and future channels on this connection share IM agent memory');
     expect(host.querySelector<HTMLInputElement>('.im-form input[placeholder=Researcher]')?.value).toBe('Scout');
   });
 
@@ -814,6 +818,20 @@ describe('IM account boundaries', () => {
     expect(requests.some(r => r.path === '/im/accounts/second/deliveries')).toBe(true);
   });
 
+  it.each([['Channel only', 'chat'], ['Save to Agent', 'agent']])('sends the %s choice for an automatic reply', async (action, scope) => {
+    const preview = { ...proposal.preview, before: '', version: 'new', alternative: { path: 'agent/notes.md', version: 'v1' } };
+    proposals = [{ ...proposal, preview }];
+    await click('Refresh');
+    await click('Review');
+    expect(host.textContent).toContain('agent/notes.md');
+    expect(host.querySelector('[role="dialog"] bdi[title="C8"]')?.textContent).toBe('#design');
+    expect(host.textContent).toContain('Review by Friday');
+    await click(action);
+    expect(requests.filter(r => r.method === 'POST')).toEqual([{
+      path: '/im/memory-proposals/proposal/decision', method: 'POST', body: { approve: true, memory_scope: scope },
+    }]);
+  });
+
   it.each(['Approve', 'Reject'])('reviews a delivered reply’s memory separately via %s', async action => {
     proposals = [proposal, { ...proposal, id: 'other', account_id: 'b', preview: { ...proposal.preview, path: 'chat/foreign.md' } }];
     expect(host.textContent).not.toContain('Memory proposals');
@@ -825,7 +843,7 @@ describe('IM account boundaries', () => {
     expect(openSession).toHaveBeenCalledWith('thread');
     await click('Review');
     const dialog = host.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain('already replied in Slack');
+    expect(dialog.textContent).toContain('already replied in #design');
     expect(dialog.textContent).toContain('Other threads in this channel');
     expect(dialog.textContent).toContain('Draft');
     expect(dialog.textContent).toContain('Review by Friday');
@@ -835,6 +853,26 @@ describe('IM account boundaries', () => {
     }]);
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(host.textContent).not.toContain('Memory proposals');
+  });
+
+  it('keeps the independently reviewed channel available after an agent version conflict', async () => {
+    const preview = { ...proposal.preview, before: '', version: 'new', alternative: { path: 'agent/notes.md', version: 'v1' } };
+    proposals = [{ ...proposal, preview }];
+    conflict = true;
+    await click('Refresh');
+    expect(host.textContent).toContain('#design');
+    await click('Review');
+    await click('Save to Agent');
+    expect(buttons('Save to Agent')[0].disabled).toBe(true);
+    expect(buttons('Channel only')[0].disabled).toBe(false);
+    expect(buttons('Reject')[0].disabled).toBe(false);
+    expect(requests.filter(r => r.method === 'POST')).toHaveLength(1);
+    conflict = false;
+    await click('Channel only');
+    expect(requests.filter(r => r.method === 'POST').map(r => r.body)).toEqual([
+      { approve: true, memory_scope: 'agent' }, { approve: true, memory_scope: 'chat' },
+    ]);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('keeps rejection available after a stale memory decision and refreshes if another reviewer resolves it', async () => {
@@ -982,8 +1020,26 @@ describe('IM account boundaries', () => {
     await input(field, 'U9');
     expect(grant.checked).toBe(false);
     await act(async () => { grant.click(); });
+    const tiered = checkboxFor('Use tiered approvals');
+    expect(tiered.checked).toBe(false);
+    await act(async () => { tiered.click(); });
+    expect(host.textContent).toContain('source channel only');
+    expect(host.textContent).toContain('confirms the full task in Slack (up to 1,800 characters)');
+    expect(host.textContent).not.toContain('Approver member IDs');
     await click('Save changes');
-    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U9', unified_approvals: true, approvers: [], members: [] });
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: 'U9', tiered_approvals: true, unified_approvals: true, approvers: [], members: [] });
+  });
+
+  it('saves a separate guardrail contact without giving them approval rights', async () => {
+    await click('Edit');
+    const contact = host.querySelector<HTMLInputElement>('input[placeholder=U456]')!;
+    await input(contact, 'U4 U5');
+    await click('Save changes');
+    expect(host.textContent).toContain('Approvals → Guardrail contact member ID');
+    expect(requests.some(r => r.method === 'PUT')).toBe(false);
+    await input(contact, ' U4 ');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ guardrail_contact: 'U4', dm_approver: '', approvers: [] });
   });
 
   it('loads and clears an existing DM approver', async () => {
@@ -1714,6 +1770,11 @@ describe('Scheduled Slack messages', () => {
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('Workspace T1');
     expect(dialog.textContent).toContain('Everyone in the channel');
+    expect(dialog.querySelector<HTMLInputElement>('input[type=datetime-local]')!.step).toBe('1');
+    await select('Follow-up type', 'fixed');
+    expect(dialog.textContent).toContain('sent as written');
+    expect(dialog.textContent).not.toContain('Skip empty reports');
+    await select('Follow-up type', 'dynamic');
     await input(dialog.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Check CI');
     await input(dialog.querySelector<HTMLInputElement>('input[placeholder^="What should"]')!, 'Check the build');
     await select('Time zone', 'America/New_York');
@@ -1731,7 +1792,9 @@ describe('Scheduled Slack messages', () => {
     confirm.mockResolvedValueOnce(false);
     await click('Cancel');
     expect(confirm).toHaveBeenCalledWith(DISCARD_PROMPT);
+    const warning = vi.spyOn(toast, 'warn').mockImplementation(() => {});
     await click('Retry request');
+    expect(warning).toHaveBeenCalledWith('This follow-up has already changed. Check Scheduled for its current status.');
     const posts = requests.filter(r => r.method === 'POST');
     expect(posts).toHaveLength(2);
     expect(posts[0].body).toEqual({
@@ -1740,6 +1803,31 @@ describe('Scheduled Slack messages', () => {
       request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
     });
     expect(posts[1]).toEqual(posts[0]);
+  });
+
+  it('sends a fixed message with second precision and no silent mode', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-01T12:00Z'));
+    const history = {
+      place: { account_id: 'a', channel_id: 'C1', name: 'team' },
+      conversation: { session_id: 'original', session_gen: 'gen1', thread_ts: '1.100' },
+    };
+    await act(async () => {
+      root.render(<IMSession detached={false} accounts={[mine]} history={history} error={null} reload={async () => {}} derived={false} />);
+    });
+    await click('Schedule follow-up');
+    await act(async () => { checkboxFor('Skip empty reports').click(); });
+    await select('Follow-up type', 'fixed');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Standup');
+    const message = host.querySelector<HTMLInputElement>('input[placeholder^="Message to send"]')!;
+    await input(message, 'x'.repeat(1801));
+    await select('Time zone', 'UTC');
+    await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2027-11-01T12:00:41');
+    expect(buttons('Schedule')[0].disabled).toBe(true);
+    await input(message, 'Join the standup');
+    await click('Schedule');
+    expect(requests.find(r => r.method === 'POST')?.body).toMatchObject({
+      fixed_message: true, brief: 'Join the standup', silent: false, run_at: '2027-11-01T12:00:41.000Z',
+    });
   });
 
   it('registers follow-up drafts as dialogs, guards Escape and forgets a discarded dialog when switching tabs', async () => {
@@ -1773,6 +1861,22 @@ describe('Scheduled Slack messages', () => {
     await render('im/scheduled');
     expect(host.querySelector('[role=dialog]')).toBeNull();
     expect(requests.some(r => r.method === 'PUT')).toBe(false);
+  });
+
+  it('retains the channel destination when editing a one-time Slack request', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-01T12:00Z'));
+    onceStatus = '';
+    channelPost = true;
+    await act(async () => { invalidate('im:schedules'); });
+    await show();
+    expect(host.textContent).toContain('New channel post');
+    await click('Open request thread');
+    expect(openSession).toHaveBeenCalledWith('original');
+    await click('Edit follow-up');
+    expect(host.textContent).toContain('Posts a new message to the channel.');
+    await input(host.querySelector<HTMLInputElement>('input[placeholder="Check CI status"]')!, 'Channel CI');
+    await click('Save changes');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ post_to_channel: true, session_id: 'original' });
   });
 
   it('edits and cancels a pending follow-up without offering manual execution or retargeting', async () => {
@@ -1811,11 +1915,11 @@ describe('Scheduled Slack messages', () => {
     await click('Refresh schedules');
     await click('Reschedule follow-up');
     expect(host.textContent).toContain('may start before you save');
-    await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2027-11-02T12:00');
+    await input(host.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2027-11-02T12:00:43');
     await click('Save changes');
     expect(requests.filter(r => r.method === 'PUT')[1]?.body).toEqual({
       version: 8, name: 'Check CI', brief: 'Summarize', account_id: 'a', session_id: 'original', session_gen: 'gen1',
-      run_at: '2027-11-02T16:00:00.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
+      run_at: '2027-11-02T16:00:43.000Z', time_zone: 'America/New_York', enabled: true, silent: false,
     });
     await click('Cancel follow-up');
     expect(requests.find(r => r.method === 'DELETE')?.path).toBe('/triggers/im/once?version=8');

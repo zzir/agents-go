@@ -138,7 +138,7 @@ func TestApprovalDMRootAction(t *testing.T) {
 	action := func(s string) (Event, bool) {
 		return envelope{Type: "interactive", Payload: json.RawMessage(s)}.event(installation)
 	}
-	for _, id := range []string{ApproveAction, RejectAction} {
+	for _, id := range []string{ApproveAction, RejectAction, ApproveAgentAction, ApproveChatAction} {
 		s := strings.Replace(raw, "approve", id, 1)
 		e, ok := action(s)
 		if !ok || !e.DM || e.Type != "action" || e.ChannelID != "D1" || e.MessageTS != "5.001000" || e.ThreadTS != e.MessageTS ||

@@ -68,7 +68,7 @@ func TestIMChannelParticipation(t *testing.T) {
 		if !strings.Contains(text, "private instruction") || !strings.Contains(text, "Arithmetic") {
 			t.Error("full run lost agent instructions or responsibilities")
 		}
-		fakeResponse(w, "7")
+		fakeReply(w, "7")
 	}))
 	defer model.Close()
 	old := http.DefaultTransport

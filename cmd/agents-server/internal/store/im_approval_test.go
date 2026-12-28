@@ -67,7 +67,7 @@ func TestIMApprovalClaimAndStaleClick(t *testing.T) {
 			t.Fatalf("posts %+v %v", posts, err)
 		}
 		p := &posts[0]
-		token, err := db.ApprovalToken(ctx, p)
+		token, err := db.ThreadApprovalToken(ctx, p)
 		if err != nil || token == "" {
 			t.Fatal("missing approval token", err)
 		}

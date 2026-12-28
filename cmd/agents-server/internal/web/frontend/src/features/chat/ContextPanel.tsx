@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { Button, IconButton, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { ChevronRightIcon, MeterIcon, SyncIcon } from '@primer/octicons-react';
@@ -8,8 +8,9 @@ import { LoadError } from '@/components/LoadError';
 import { SessionMemoryTree, formatBytes, useDeleteMemory, type MemoryFile } from '@/features/memory/MemoryTree';
 import { MemoryChange } from '@/features/chat/MemoryChange';
 import { Loading } from '@/components/Loading';
-import { api } from '@/lib/api';
+import { api, type MemoryScopeRef } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
+import { slackPlace, type IMHistory } from '@/lib/im';
 import './context.css';
 
 // One origin's share of the tool surface. unavailable marks a server that
@@ -107,6 +108,10 @@ function compositionGroups(data: ContextReport): Group[] {
 
 interface ContextPanelProps {
   sessionId: string;
+  // Summary and curation need a known, visible, non-IM session.
+  personalSession: boolean;
+  imPlace?: IMHistory['place'];
+  imAgentName?: string;
   // running refetches when a run ends: the report is computed from stored
   // entries, so it only moves at turn boundaries.
   running: boolean;
@@ -208,20 +213,68 @@ function Composition({ groups, total }: { groups: Group[]; total: number }) {
   );
 }
 
-function SessionFile({ file }: { file: MemoryFile }) {
+function ContextFile({ scope, file }: { scope: MemoryScopeRef; file: MemoryFile }) {
   const { data, error, reload } = useApi(() => api.memories.get(file.id), [file.id]);
   if (error) return <LoadError what="file" error={error} onRetry={reload} />;
+  // An archive can move a shared file to a different root while it is opening.
+  if (data && (data.scope_kind !== scope.scope_kind || data.scope_id !== scope.scope_id || data.version !== file.version)) {
+    return <p className="ctx-line">This file changed. Refresh the file list to view it.</p>;
+  }
   return data ? <pre className="ctx-mem-text" role="region" tabIndex={0} aria-label={file.key}>{data.content}</pre> : <Loading kind="inline" />;
 }
 
-function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; running: boolean; reloadKey?: unknown }) {
-  const scope = { scope_kind: 'session', scope_id: sessionId };
-  const { data, error, loading, reload } = useApi(() => api.memories.files(scope), [sessionId, running, reloadKey]);
+function useContextFiles(scope: MemoryScopeRef, running: boolean, reloadKey: unknown) {
+  const list = useApi(() => api.memories.files(scope), [scope.scope_kind, scope.scope_id, running, reloadKey]);
+  return { ...list, scope };
+}
+
+function MemorySection({ title, audience, list, onRefresh, onDelete, children }: {
+  title: string;
+  audience?: ReactNode;
+  list: ReturnType<typeof useContextFiles>;
+  onRefresh?: () => void;
+  onDelete?: (path: string) => void;
+  children?: ReactNode;
+}) {
+  const { scope, data, loading, error, reload } = list;
+  const refreshLabel = title === 'DM memory' || title === 'IM agent memory' ? title : title.toLowerCase();
   const [open, setOpen] = useState('');
   const files = data?.files || [];
   const file = files.find(f => f.id === open);
-  const remove = useDeleteMemory(scope, files, () => void reload());
-  const notes = useApi(() => api.sessions.notes(sessionId), [sessionId, running, reloadKey]);
+  const total = files.reduce((n, r) => n + r.bytes, 0);
+  return (
+    <section className="ctx-sec" aria-label={title}>
+      <div className="ctx-cap ctx-memory-cap">
+        <h3>{title}</h3>
+        {data && <InlineMeta mode="dot"><span>{files.length} {files.length === 1 ? 'file' : 'files'}</span>{formatBytes(total)}</InlineMeta>}
+        {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label={`Refresh ${refreshLabel}`}
+          disabled={loading} onClick={() => { void reload(); onRefresh?.(); }} />}
+      </div>
+      {audience && <div className="ctx-memory-audience">{audience}</div>}
+      {loading && !data && <Loading kind="inline" />}
+      {error && <LoadError what="files" error={error} onRetry={reload} />}
+      {children}
+      <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)} onDelete={onDelete}>
+        {file && <ContextFile key={file.id + ':' + file.version} scope={scope} file={file} />}
+      </SessionMemoryTree>
+    </section>
+  );
+}
+
+function SharedMemory({ scope, title, audience, running, reloadKey }: {
+  scope: MemoryScopeRef; title: string; audience: ReactNode;
+} & Pick<ContextPanelProps, 'running' | 'reloadKey'>) {
+  const list = useContextFiles(scope, running, reloadKey);
+  return <MemorySection title={title} audience={audience} list={list} />;
+}
+
+function SessionMemory({ sessionId, personalSession, running, reloadKey, im }:
+  Pick<ContextPanelProps, 'sessionId' | 'personalSession' | 'running' | 'reloadKey'> & { im: boolean }) {
+  const list = useContextFiles({ scope_kind: 'session', scope_id: sessionId }, running, reloadKey);
+  const { data, error, reload } = list;
+  const remove = useDeleteMemory(list.scope, data?.files || [], () => void reload());
+  const notes = useApi(() => personalSession ? api.sessions.notes(sessionId) : Promise.resolve(null),
+    [personalSession, sessionId, running, reloadKey]);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState('');
   const proposal = notes.data?.proposal;
@@ -256,16 +309,10 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
       setWorking(false);
     }
   }
-  if (!error && !notes.error && !files.length && !enabled && !proposal) return null;
-  const total = files.reduce((n, r) => n + r.bytes, 0);
+  if (!im && !error && !notes.error && !data?.files.length && !enabled && !proposal) return null;
   return (
-    <section className="ctx-sec">
-      <div className="ctx-cap ctx-memory-cap">
-        <h3>Session memory</h3>
-        {data && <InlineMeta mode="dot"><span>{files.length} {files.length === 1 ? 'file' : 'files'}</span>{formatBytes(total)}</InlineMeta>}
-        {!error && <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh session memory" disabled={loading} onClick={() => { void reload(); void notes.reload(); }} />}
-      </div>
-      {error && <LoadError what="files" error={error} onRetry={reload} />}
+    <MemorySection title="Session memory" audience={im && 'Only this conversation'} list={list}
+      onRefresh={personalSession ? notes.reload : undefined} onDelete={data?.can_delete && !error ? remove : undefined}>
       {notes.error && <LoadError what="memory suggestions" error={notes.error} onRetry={notes.reload} />}
       {enabled && !proposal && (
         <>
@@ -301,11 +348,7 @@ function SessionMemory({ sessionId, running, reloadKey }: { sessionId: string; r
       )}
       {working && <p role="status">Preparing review…</p>}
       {notice && <p role="status">{notice}</p>}
-      <SessionMemoryTree files={files} selected={open} onOpen={f => setOpen(f.id === open ? '' : f.id)}
-        onDelete={data?.can_delete && !error ? remove : undefined}>
-        {file && <SessionFile key={file.id + ':' + file.version} file={file} />}
-      </SessionMemoryTree>
-    </section>
+    </MemorySection>
   );
 }
 
@@ -410,8 +453,10 @@ export function ContextPanel(props: ContextPanelProps) {
   return <SessionContext key={props.sessionId} {...props} />;
 }
 
-function SessionContext({ sessionId, running, reloadKey, onClose, onCompact, onSettingsOpen }: ContextPanelProps) {
+function SessionContext({ sessionId, personalSession, imPlace, imAgentName, running, reloadKey, onClose, onCompact, onSettingsOpen }: ContextPanelProps) {
   const { data, loading, error, reload } = useApi(() => api.sessions.context(sessionId) as Promise<ContextReport>, [sessionId, running, reloadKey]);
+  const place = !personalSession && imPlace?.channel_id && imPlace.id && imPlace.account_id
+    && typeof imPlace.dm === 'boolean' ? imPlace : undefined;
   const windowSize = data?.context_window || 0;
   const used = data?.input_tokens || 0;
   const measured = used > 0 || !!data?.growth?.length;
@@ -441,8 +486,19 @@ function SessionContext({ sessionId, running, reloadKey, onClose, onCompact, onS
               )}
             </>
           )}
-          <SessionSummary key={`summary-${sessionId}`} sessionId={sessionId} running={running} reloadKey={reloadKey} />
-          <SessionMemory key={`memory-${sessionId}`} sessionId={sessionId} running={running} reloadKey={reloadKey} />
+          {personalSession && <SessionSummary sessionId={sessionId} running={running} reloadKey={reloadKey} />}
+          {place?.id && (
+            <SharedMemory key={'chat:' + place.id} scope={{ scope_kind: 'chat', scope_id: place.id }}
+              title={place.dm ? 'DM memory' : 'Channel memory'} running={running} reloadKey={place}
+              audience={<><bdi>{slackPlace(place)}</bdi> · All threads</>} />
+          )}
+          {place?.account_id && !place.dm && (
+            <SharedMemory key={'im_agent:' + place.account_id} scope={{ scope_kind: 'im_agent', scope_id: place.account_id }}
+              title="IM agent memory" running={running} reloadKey={place}
+              audience={<><bdi title={`Connection ${place.account_id}`}>{imAgentName || place.account_id.slice(0, 8)}</bdi> · All authorized channels on this connection</>} />
+          )}
+          <SessionMemory key={personalSession ? 'personal' : 'files'} sessionId={sessionId} personalSession={personalSession}
+            im={!!place} running={running} reloadKey={reloadKey} />
         </div>
       )}
     </SidePanel>

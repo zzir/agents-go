@@ -102,11 +102,12 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
           description={<InlineMeta mode="stack">
             <span><bdi>{account.name}</bdi> / <bdi>{schedule.name}</bdi></span>
             {schedule.run_at
-              ? <span>One-time follow-up in <bdi>{destination(schedule, true)}</bdi></span>
+              ? <span>{schedule.post_to_channel ? 'One-time channel post in ' : 'One-time follow-up in '}<bdi>{destination(schedule, true)}</bdi></span>
               : 'Unpublished conversations expire seven days after resolution.'}
+            {schedule.run_at && <span>{schedule.fixed_message ? 'Fixed reminder' : 'Dynamic follow-up'}</span>}
           </InlineMeta>}
           records={records} status={filter} onStatus={setFilter} loading={loading} reload={reload}>
-          {schedule.run_at && schedule.session_id && <Button size="small" onClick={() => openSession(schedule.session_id!)}>Open thread</Button>}
+          {schedule.run_at && schedule.session_id && <Button size="small" onClick={() => openSession(schedule.session_id!)}>{schedule.post_to_channel ? 'Open request thread' : 'Open thread'}</Button>}
           {index > 1 && <Button size="small" onClick={() => onPage([])}>Newest</Button>}
         </IMRecordHeader>
         {error && <LoadError what="run history" error={error} onRetry={reload} />}
@@ -114,12 +115,12 @@ function ScheduleHistory({ schedule, account, openSession, cursors, onPage, onBa
         {!error && !loading && !visible.length && (
           <HubEmpty icon={ClockIcon} title={filter ? 'No matching runs' : before ? 'No older runs' : 'No runs yet'}>
             {filter ? 'Try another status on this page.' : before ? 'Return to newer runs.'
-              : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at) + ' local.' : 'Manual and scheduled runs appear here.'}
+              : schedule.run_at ? 'Scheduled for ' + formatTime(schedule.run_at, 'long') + ' local.' : 'Manual and scheduled runs appear here.'}
           </HubEmpty>
         )}
         {!!visible.length && <div ref={container} className="Box">
           {visible.map(r => (
-            <IMRecord key={r.id} title={schedule.run_at ? 'Follow-up' : r.manual ? 'Manual run' : 'Scheduled run'} status={r.status}
+            <IMRecord key={r.id} title={schedule.post_to_channel ? 'Channel post' : schedule.run_at ? 'Follow-up' : r.manual ? 'Manual run' : 'Scheduled run'} status={r.status}
               timestamp={r.due_at || r.created_at} caption={<bdi title={destination(r)}>{destination(r, true)}</bdi>}
               onOpen={r.session_id ? () => openSession(r.session_id!) : undefined} review={r.status === 'paused'}
               actions={r.run_id && r.session_id && r.status !== 'silent' &&
@@ -158,7 +159,7 @@ interface ScheduleRow {
 }
 
 function Timing({ schedule: t, compact }: ScheduleRow & { compact?: boolean }) {
-  if (t.run_at) return <time dateTime={t.run_at} title={[t.run_at, t.time_zone].filter(Boolean).join(' · ')}>{formatTime(t.run_at)} local</time>;
+  if (t.run_at) return <time dateTime={t.run_at} title={[t.run_at, t.time_zone].filter(Boolean).join(' · ')}>{formatTime(t.run_at, 'long')} local</time>;
   const rule = t.schedule || '';
   const zone = zonePrefix(rule).split('=')[1]?.trim();
   // The API reports the next cron tick even if the deadline will skip it.
@@ -264,6 +265,8 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
           <InlineMeta className="im-caption">
             <bdi>{account.name}</bdi>
             <span>→&nbsp;<bdi title={destination(t)}>{destination(t, true)}</bdi></span>
+            {t.run_at && <span>{t.fixed_message ? 'Fixed reminder' : 'Dynamic follow-up'}</span>}
+            {t.post_to_channel && <span>New channel post</span>}
           </InlineMeta>
           {skipped && t.last_run_reason === 'configuration changed' && <div className="im-caption">
             Connection settings changed. {t.session_id
@@ -290,7 +293,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
       <IMMenu name={t.name!} disabled={busy}>
         {t.run_at && t.session_id && <ActionList.Item onSelect={() => openSession(t.session_id!)}>
           <ActionList.LeadingVisual><CommentDiscussionIcon /></ActionList.LeadingVisual>
-          Open thread
+          {t.post_to_channel ? 'Open request thread' : 'Open thread'}
         </ActionList.Item>}
         {!t.run_at && !pending && <ActionList.Item disabled={!t.enabled} onSelect={() => void fire(row)}>
           <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
@@ -379,7 +382,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
     .sort((a, b) => order[state(a)] - order[state(b)]);
   const visible = schedules.filter(t =>
     (!connection || connection === t.account_id) && (!status || status === state(t)) &&
-    (!query || [t.name, byId.get(t.account_id)?.name, destination(t), t.schedule, t.run_at ? 'Once follow-up' : scheduleSummary(t.schedule || '')]
+    (!query || [t.name, byId.get(t.account_id)?.name, destination(t), t.schedule, t.run_at ? (t.fixed_message ? 'Once fixed reminder' : 'Once dynamic follow-up') : scheduleSummary(t.schedule || '')]
       .some(value => value?.toLowerCase().includes(query))))
     .map(schedule => ({ id: schedule.id!, schedule, account: byId.get(schedule.account_id)! }));
   return (

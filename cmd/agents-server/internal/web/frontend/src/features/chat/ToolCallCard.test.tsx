@@ -67,6 +67,15 @@ const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => 
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
+  it('reserves confirmation for the requester in Slack, including keyboard approval', () => {
+    const m = mount({ ...pending('schedule_followup', {}), approvalRunId: 'r', approval_id: 'current', requester_confirmation: true }, false, undefined, true);
+    expect(m.host.textContent).toContain('Waiting for the requester');
+    expect(m.buttons().map(b => b.textContent)).toEqual(['Reject', 'Reject with reason…']);
+    act(() => { m.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
+    expect(m.approve).not.toHaveBeenCalled();
+    m.unmount();
+  });
+
   it('keeps review advice separate from command authority', () => {
     const m = mount({ ...pending('exec_command', { cmd: 'pwd' }), once_only: true, command_review: 'block' });
     expect(m.host.textContent).toContain('Reviewer recommends rejecting');
@@ -212,10 +221,39 @@ describe('ToolCallCard approval', () => {
     c.unmount();
   });
 
+  it.each([['Channel only', 'chat'], ['Save to Agent', 'agent']])('binds %s to the exact IM pause', (label, scope) => {
+    const path = 'agent/MEMORY.md';
+    const card = mount({ ...pending('memory_append', { path }), approvalRunId: 'r', approval_id: 'p',
+      memory_preview: { path, version: 'old', before: 'Existing', after: 'ExistingNew fact',
+        alternative: { path: 'chat/MEMORY.md', version: 'new' } } }, false, undefined, true);
+    expect(card.host.textContent).toContain('New fact');
+    expect(card.host.textContent).not.toContain('Existing');
+    expect(card.host.textContent).toContain('all current and future channels');
+    expect(card.host.textContent).toContain('chat/MEMORY.md');
+    act(() => { card.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
+    expect(card.approve).not.toHaveBeenCalled();
+    card.click(label);
+    expect(card.approve).toHaveBeenCalledWith('c1', 'once', { run_id: 'r', approval_id: 'p', memory_scope: scope });
+    card.unmount();
+  });
+
+  it('explains which Slack threads will see a reviewed note', () => {
+    for (const [path, hint] of [['chat/MEMORY.md', 'Other threads in this channel or DM'], ['session/notes.md', 'Only this thread']]) {
+      const card = mount({ ...pending('memory_append', { path }), memory_preview: { path, after: 'Draft' } }, false, undefined, true);
+      expect(card.host.textContent).toContain(hint);
+      card.unmount();
+    }
+    const path = 'session/notes.md';
+    const ordinary = mount({ ...pending('memory_append', { path }), memory_preview: { path, after: 'Draft' } });
+    expect(ordinary.host.textContent).not.toContain('Slack');
+    ordinary.unmount();
+  });
+
   it('reviews server paths and source changes including the exact delete set', () => {
     const path = 'agent/notes.md';
     const edit = mount({ ...pending('memory_edit', { path }), memory_preview: { path, before: 'shared\nold', after: 'shared\nnew' } });
     expect(edit.host.textContent).toContain('Everyone using this agent');
+    expect(edit.host.textContent).toContain('Slack cannot access');
     expect(edit.host.querySelector('.diff-del')?.textContent).toBe('-old');
     expect(edit.host.querySelector('.diff-add')?.textContent).toBe('+new');
     edit.unmount();

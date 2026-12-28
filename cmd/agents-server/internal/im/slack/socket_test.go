@@ -246,6 +246,17 @@ func TestStopButtonIdentity(t *testing.T) {
 	if !ok || event.Type != "action" || event.ActionValue != "nonce" || event.UserID != "U2" || event.MessageTS != "5.001000" || event.ThreadTS != "4.001000" {
 		t.Fatalf("button %v", event)
 	}
+	cancel := strings.Replace(data, "stop", CancelFollowupAction, 1)
+	for _, channel := range []string{"C1", "D1"} {
+		frame.Payload = json.RawMessage(strings.ReplaceAll(cancel, "C1", channel))
+		if e, ok := frame.event(installation); !ok || e.ActionID != CancelFollowupAction || e.ChannelID != channel || e.ThreadTS != event.ThreadTS {
+			t.Fatal("lost cancellation button", e)
+		}
+	}
+	frame.Payload = json.RawMessage(strings.ReplaceAll(strings.Replace(cancel, "4.001000", "5.001000", 1), "C1", "D1"))
+	if _, ok := frame.event(installation); ok {
+		t.Fatal("accepted a cancellation on a DM root")
+	}
 	for _, bad := range []string{"A1", "T1", "B1", "5.001000", "C1", "U1", "stop", "button"} {
 		frame.Payload = json.RawMessage(strings.Replace(data, bad, "different", 1))
 		if _, ok := frame.event(installation); ok {

@@ -155,7 +155,13 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	}
 	path := "/accounts/" + row.ID
 	row.BotToken, row.AppToken, row.Members = "xoxb-secret", "xapp-secret", []string{"U1"}
+	row.GuardrailContact = "U2 U3"
+	imCall(t, owner, http.MethodPut, path, imJSON(t, row), 400)
+	row.GuardrailContact = " U2 "
 	v := imCall(t, owner, http.MethodPut, path, imJSON(t, row), 200)
+	if !strings.Contains(v, `"guardrail_contact":"U2"`) {
+		t.Fatal("missing guardrail contact")
+	}
 	if strings.Count(v, SecretMask) != 2 {
 		t.Fatal("missing credential masks")
 	}
@@ -178,6 +184,9 @@ func TestIMAccountOwnerAndEmergencyStop(t *testing.T) {
 	stored, err := st.IM.GetAccount(ctx, row.ID)
 	if err != nil || stored.Version != 3 || stored.ResponseMode != "passive" || stored.BotToken != "xoxb-secret" || stored.AppToken != "xapp-secret" {
 		t.Fatal("mask round trip lost the original credentials", err)
+	}
+	if stored.GuardrailContact != "U2" || stored.DMApprover != "" || len(stored.Approvers) != 0 {
+		t.Fatal("wrong contact or unexpected approval rights")
 	}
 	imCall(t, owner, http.MethodPut, path, v, 409)
 	for _, suffix := range []string{"", "/manifest", "/deliveries"} {

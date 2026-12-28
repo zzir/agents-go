@@ -10,14 +10,21 @@ import (
 	"unicode/utf8"
 
 	"github.com/uptrace/bun"
+
+	"github.com/zzir/agents-go/agents/memory"
 )
 
 // SlackPreview includes an entire new note or appended text. Never forward the
 // existing file, a partial diff or a path for a workbench-only change.
 func (p *IMMemoryProposal) SlackPreview() (path, text string, ok bool) {
-	c := p.Change
-	if c.Expected == nil || p.Preview.Error != "" || p.Preview.Path != p.Scope.Kind+"/"+c.Key ||
-		(p.Scope.Kind != MemoryScopeChat && p.Scope.Kind != MemoryScopeSession) ||
+	if p.Change.Expected == nil {
+		return "", "", false
+	}
+	return p.Preview.slackAddition(p.ToolName, p.Scope.Mount(), p.Change, len(p.Change.Expected) == 0)
+}
+
+func (p *MemoryPreview) slackAddition(tool, kind string, c memory.Change, newFile bool) (path, text string, ok bool) {
+	if p.Error != "" || p.Path != kind+"/"+c.Key || (kind != MemoryScopeChat && kind != MemoryScopeSession && kind != MemoryScopeAgent) ||
 		c.Key == "" || strings.TrimSpace(c.Text) == "" || utf8.RuneCountInString(c.Key) > 200 || utf8.RuneCountInString(c.Text) > 1800 ||
 		strings.ContainsAny(c.Key, "\r\n\t") || strings.IndexFunc(c.Key+c.Text, func(r rune) bool {
 		return unicode.Is(unicode.Cf, r) || unicode.IsControl(r) && r != '\n' && r != '\t'
@@ -25,17 +32,17 @@ func (p *IMMemoryProposal) SlackPreview() (path, text string, ok bool) {
 		return "", "", false
 	}
 	switch {
-	case p.ToolName == "memory_write" && c.Op == "write" && len(c.Expected) == 0 && p.Preview.Before == "" && p.Preview.After == c.Text:
-	case p.ToolName == "memory_append" && c.Op == "append" && p.Preview.After == p.Preview.Before+c.Text:
+	case tool == "memory_write" && c.Op == "write" && newFile && p.Before == "" && p.After == c.Text:
+	case tool == "memory_append" && c.Op == "append" && p.After == p.Before+c.Text:
 	default:
 		return "", "", false
 	}
-	return p.Preview.Path, c.Text, true
+	return p.Path, c.Text, true
 }
 
 func reviewProposal(ctx context.Context, db bun.IDB, owner, id, runID string) (*IMMemoryProposal, error) {
 	var p IMMemoryProposal
-	q := reviewableMemory(db, &p, owner).Where("mp.id=?", id)
+	q := reviewableMemory(db, &p, owner).ColumnExpr("mp.*, l.id AS place_id").Where("mp.id=?", id)
 	if runID != "" {
 		q = q.Where("mp.run_id=?", runID)
 	}
@@ -81,7 +88,10 @@ func (s *IMStore) QueueMemoryReviews(ctx context.Context, a *IMAccount) error {
 				Where("run_id=? AND kind='approval_dm' AND pause=0", r.ID).Scan(ctx, &part); err != nil {
 				return err
 			}
-			_, _, buttons := p.SlackPreview()
+			path, _, buttons := p.SlackPreview()
+			if a.TieredApprovals && !strings.HasPrefix(path, MemoryScopeChat+"/") {
+				buttons = false
+			}
 			post := &IMOutbound{Kind: "approval_dm", Text: "Memory review", Part: part, Parts: part,
 				Approval: &IMApproval{ApprovalID: p.ID, CallID: p.CallID, DMButtons: buttons}}
 			return insertPrivateReview(ctx, tx, &r, post)
@@ -131,7 +141,7 @@ func (s *IMStore) DecideSlackMemory(ctx context.Context, a *IMAccount, card *IMA
 	if !card.MemoryReview() || !isDMApproval(in) || !a.UnifiedApprovals || in.UserID != a.DMApprover || !a.AllowsMember(in.UserID) {
 		return ErrIMAccess
 	}
-	return s.decideMemory(ctx, a.OwnerID, card.ApprovalID, approve, in)
+	return s.decideMemory(ctx, a.OwnerID, card.ApprovalID, approve, in.MemoryTarget(), in)
 }
 
 func (p *IMMemoryProposal) decideCard(ctx context.Context, tx bun.Tx, owner string, approve bool, in *IMInbound) error {
@@ -144,6 +154,9 @@ func (p *IMMemoryProposal) decideCard(ctx context.Context, tx bun.Tx, owner stri
 		card, err := approvalForClick(ctx, tx, &a, in)
 		if err != nil {
 			return err
+		}
+		if a.TieredApprovals && (in.MemoryTarget() == MemoryScopeAgent || p.Scope.Mount() != MemoryScopeChat) {
+			return ErrIMAccess
 		}
 		if _, _, ok := p.SlackPreview(); !ok || !card.MemoryReview() || !isDMApproval(in) || !a.UnifiedApprovals ||
 			a.DMApprover != in.UserID || !a.AllowsMember(in.UserID) || card.ApprovalID != p.ID || card.CallID != p.CallID ||

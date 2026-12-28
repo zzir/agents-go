@@ -86,7 +86,7 @@ func TestIMMemoryProposalClaims(t *testing.T) {
 	ctx := t.Context()
 	st, r := activeMemoryRun(t)
 	db := st.IM
-	for _, path := range []string{"user/a", "global/a", "agent/a", "session/approved-plan.md", "session/checklist.md/a", "chat/../x"} {
+	for _, path := range []string{"user/a", "global/a", "im_agent/a", "session/approved-plan.md", "session/checklist.md/a", "chat/../x"} {
 		if err := db.ProposeMemory(ctx, r, "bad", "memory_write", fmt.Sprintf(`{"path":%q,"text":"x"}`, path)); err == nil {
 			t.Fatalf("accepted %s", path)
 		}
@@ -103,7 +103,7 @@ func TestIMMemoryProposalClaims(t *testing.T) {
 	var wins atomic.Int32
 	for range 6 {
 		wg.Go(func() {
-			err := db.DecideMemoryProposal(ctx, LocalUserID, p.ID, true)
+			err := db.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "")
 			if err == nil {
 				wins.Add(1)
 			} else if !errors.Is(err, ErrNotFound) {
@@ -147,10 +147,16 @@ func TestIMMemoryProposalVersions(t *testing.T) {
 	put("draft", "changed")
 	put("notes/b", "second")
 	for _, p := range rows {
-		if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true); !errors.Is(err, memory.ErrConflict) {
+		if p.Preview.Alternative != nil {
+			t.Fatal("destructive change offered another destination")
+		}
+		if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "agent"); !errors.Is(err, ErrIMAccess) {
+			t.Fatal("changed mutation audience", err)
+		}
+		if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, ""); !errors.Is(err, memory.ErrConflict) {
 			t.Fatal(p.ToolName, err)
 		}
-		if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, false); err != nil {
+		if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, false, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -185,7 +191,7 @@ func TestIMMemoryProposalRevocation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := db.DecideMemoryProposal(ctx, LocalUserID, p.ID, true); !errors.Is(err, ErrNotFound) {
+			if err := db.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, ""); !errors.Is(err, ErrNotFound) {
 				t.Fatal(err)
 			}
 			if err := db.SweepIM(ctx, time.Now().Add(-7*24*time.Hour)); err != nil {
@@ -198,5 +204,99 @@ func TestIMMemoryProposalRevocation(t *testing.T) {
 				t.Fatal(files, err)
 			}
 		})
+	}
+}
+
+func TestIMMemoryDestination(t *testing.T) {
+	ctx := t.Context()
+	st, r := activeMemoryRun(t)
+	chat := MemoryScope{Kind: MemoryScopeChat, ID: r.PlaceID}
+	agent := MemoryScope{Kind: MemoryScopeIMAgent, ID: r.AccountID}
+	for i, path := range []string{"agent/MEMORY.md", "chat/stale", "session/temp", "agent/only"} {
+		if err := st.IM.ProposeMemory(ctx, r, fmt.Sprint(i), "memory_append", fmt.Sprintf(`{"path":%q,"text":"fact"}`, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := deliverMemoryReply(t, st.IM, r)
+	if len(rows) != 4 {
+		t.Fatal("missing proposals")
+	}
+	for _, p := range rows {
+		switch p.Change.Key {
+		case "MEMORY.md":
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, ""); !errors.Is(err, ErrIMAccess) {
+				t.Fatal("implicit sharing", err)
+			}
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "chat"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Memories.GetByKey(ctx, agent, "MEMORY.md"); !errors.Is(err, ErrNotFound) {
+				t.Fatal("wrote to agent", err)
+			}
+			if m, err := st.Memories.GetByKey(ctx, chat, "MEMORY.md"); err != nil || m.Content != "fact" {
+				t.Fatal(m, err)
+			}
+		case "only":
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "agent"); err != nil {
+				t.Fatal(err)
+			}
+			if m, err := st.Memories.GetByKey(ctx, agent, "only"); err != nil || m.Content != "fact" {
+				t.Fatal(m, err)
+			}
+		case "stale":
+			if err := st.Memories.Upsert(ctx, &Memory{ScopeKind: agent.Kind, ScopeID: agent.ID, Key: "stale", Content: "changed", OwnerID: LocalUserID, WrittenBy: MemoryWrittenByUser}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "agent"); !errors.Is(err, memory.ErrConflict) {
+				t.Fatal("lost other change", err)
+			}
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "chat"); err != nil {
+				t.Fatal("other target should remain available", err)
+			}
+		case "temp":
+			if err := st.IM.DecideMemoryProposal(ctx, LocalUserID, p.ID, true, "agent"); !errors.Is(err, ErrIMAccess) {
+				t.Fatal("shared thread notes", err)
+			}
+		}
+	}
+}
+
+func TestIMAgentMemoryLifecycle(t *testing.T) {
+	ctx := t.Context()
+	st, a := testIMAccount(t)
+	scope := MemoryScope{Kind: MemoryScopeIMAgent, ID: a.ID}
+	write := func() {
+		t.Helper()
+		if err := st.Memories.ApplyAs(ctx, &Memory{ScopeKind: scope.Kind, ScopeID: a.ID, OwnerID: a.OwnerID, WrittenBy: MemoryWrittenByUser}, false, memory.Change{Op: "write", Key: "project", Text: "archivable"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	a.Channels = StringList{"C2"}
+	if err := st.IM.SaveAccount(ctx, a, "mask"); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := st.Memories.ListInfo(ctx, scope); err != nil || len(files) != 0 {
+		t.Fatal("connection still has old notes", err)
+	}
+	places, err := st.Memories.ChatMemoryScopes(ctx, a.OwnerID)
+	if err != nil || len(places) != 1 || places[0].ChannelID != "" {
+		t.Fatal(places, err)
+	}
+	archived := MemoryScope{Kind: MemoryScopeChat, ID: places[0].ID}
+	if m, err := st.Memories.GetByKey(ctx, archived, "project"); err != nil || m.Content != "archivable" {
+		t.Fatal(err)
+	}
+	write()
+	if err := st.IM.Disable(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.DeleteAccount(ctx, a.ID, a.OwnerID, a.Version+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range []MemoryScope{scope, archived} {
+		if _, err := st.Memories.GetByKey(ctx, sc, "project"); !errors.Is(err, ErrNotFound) {
+			t.Fatal("orphan files", sc, err)
+		}
 	}
 }

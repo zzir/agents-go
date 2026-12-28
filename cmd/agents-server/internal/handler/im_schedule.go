@@ -205,7 +205,7 @@ func (h *IMScheduleHandler) save(c *gin.Context, prev *store.IMSchedule) error {
 			return nil
 		}
 	} else {
-		if req.SessionID != "" || req.SessionGen != "" || req.ThreadTS != "" || req.TimeZone != "" || req.RequestID != "" {
+		if req.FixedMessage || req.PostToChannel || req.SessionID != "" || req.SessionGen != "" || req.ThreadTS != "" || req.TimeZone != "" || req.RequestID != "" {
 			return badRequest("a thread follow-up requires run_at")
 		}
 		if err := bridge.ValidateCronSchedule(t.Schedule); err != nil {
@@ -267,12 +267,25 @@ func (h *IMScheduleHandler) validateDestination(ctx context.Context, a *store.IM
 // followup accepts only the original session reference from the owner. The
 // destination is resolved here and checked again under lock by SaveSchedule.
 func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IMSchedule) (*store.IMSchedule, error) {
+	if req.PostToChannel != (prev != nil && prev.PostToChannel) {
+		return nil, badRequest("the original follow-up destination is fixed")
+	}
+	if prev != nil && prev.FixedMessage != req.FixedMessage {
+		return nil, badRequest("the follow-up mode cannot change")
+	}
+	if req.FixedMessage && !store.ValidReminder(t.Brief, t.Silent) {
+		return nil, badRequest("fixed reminders must be non-silent messages of at most 1800 characters")
+	}
+	t.PostToChannel, t.FixedMessage = req.PostToChannel, req.FixedMessage
 	if t.Schedule != "" || t.Deadline != nil || req.AllowRelay || !t.Enabled {
 		return nil, badRequest("a one-time follow-up must be enabled and cannot use cron, a deadline or relays")
 	}
 	if !store.IsID(req.SessionID) || req.SessionGen == "" || req.ChannelID != "" || req.UserID != "" || req.ThreadTS != "" || req.DM {
 		return nil, badRequest("provide the original session_id and session_gen without a Slack destination")
 	}
+	at := req.RunAt.UTC()
+	t.RunAt, t.TimeZone = &at, req.TimeZone
+	t.SessionID, t.SessionGen = req.SessionID, req.SessionGen
 	if prev == nil {
 		if !store.IsID(req.RequestID) {
 			return nil, badRequest("provide a request_id UUID for this follow-up")
@@ -281,7 +294,7 @@ func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IM
 		// the original schedule without performing another live Slack check.
 		existing, err := h.st.FollowupByRequest(ctx, t.OwnerID, req.RequestID)
 		if err == nil {
-			if existing.AccountID != t.AccountID || existing.SessionID != req.SessionID || existing.SessionGen != req.SessionGen {
+			if !existing.MatchesFollowupRetry(t) {
 				return nil, store.ErrIMConflict
 			}
 			return existing, nil
@@ -308,29 +321,14 @@ func (h *IMScheduleHandler) followup(ctx context.Context, t, req, prev *store.IM
 		(prev != nil && (prev.ThreadTS != dst.ThreadTS || prev.ChannelID != dst.ChannelID || prev.UserID != dst.UserID)) {
 		return nil, store.ErrIMConflict
 	}
-	at := req.RunAt.UTC()
-	t.RunAt, t.TimeZone = &at, req.TimeZone
-	t.SessionID, t.SessionGen, t.ThreadTS = dst.SessionID, dst.SessionGen, dst.ThreadTS
+	t.ThreadTS = dst.ThreadTS
 	t.ChannelID, t.UserID, t.DM, t.TargetName = dst.ChannelID, dst.UserID, dst.DM, dst.TargetName
 	return nil, nil
 }
 
 func validateFollowupTime(at time.Time, zone string, now time.Time) error {
-	if at.Second() != 0 || at.Nanosecond() != 0 || !at.After(now) || at.After(now.Add(30*24*time.Hour)) {
-		return badRequest("choose a whole minute from the next minute through the next 30 days")
-	}
-	if zone == "" || zone == "Local" || len(zone) > 128 {
-		return badRequest("provide an IANA time zone")
-	}
-	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return badRequest("unknown time zone")
-	}
-	// UTC instants are unambiguous. A wall time carrying a nonzero offset
-	// must actually occur with that offset, including across DST changes.
-	_, actual := at.In(loc).Zone()
-	if _, supplied := at.Zone(); supplied != 0 && supplied != actual {
-		return badRequest("run_at offset does not match time_zone")
+	if err := bridge.ValidateFollowupTime(at, zone, now); err != nil {
+		return badRequest(err.Error())
 	}
 	return nil
 }

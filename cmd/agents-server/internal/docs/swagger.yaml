@@ -410,6 +410,10 @@ components:
           description: Kind is "step" for a workflow step waiting to start, empty
             for a tool call.
           type: string
+        requester_confirmation:
+          description: RequesterConfirmation reserves confirmation for the requesting
+            Slack member.
+          type: boolean
         run_id:
           type: string
         session_id:
@@ -644,6 +648,10 @@ components:
           type: string
         file_replies:
           type: boolean
+        guardrail_contact:
+          description: GuardrailContact is a Slack member ID displayed for blocked
+            requests. Empty refers to the administrator.
+          type: string
         id:
           type: string
         image_model:
@@ -715,6 +723,10 @@ components:
           uniqueItems: false
         team_id:
           type: string
+        tiered_approvals:
+          description: TieredApprovals lets members schedule in their thread and confirm
+            one-time channel posts themselves.
+          type: boolean
         uncertain:
           type: integer
         unified_approvals:
@@ -780,6 +792,10 @@ components:
       properties:
         approve:
           type: boolean
+        memory_scope:
+          description: MemoryScope is required for a choice of destinations and for
+            any IM agent write.
+          type: string
       required:
       - approve
       type: object
@@ -843,6 +859,10 @@ components:
           type: boolean
         enabled:
           type: boolean
+        fixed_message:
+          description: FixedMessage sends the brief as a fixed reminder instead of
+            an agent task. One-time only.
+          type: boolean
         id:
           type: string
         last_run_at:
@@ -860,10 +880,14 @@ components:
           type: string
         owner_id:
           type: string
+        post_to_channel:
+          description: |-
+            Only follow-ups have an absolute time and an originating thread.
+            PostToChannel marks a one-time post that starts a new thread in the same channel.
+          type: boolean
         request_id:
           type: string
         run_at:
-          description: Only follow-ups have an absolute time and an existing thread.
           type: string
         schedule:
           type: string
@@ -908,8 +932,8 @@ components:
           type: string
         scope_kind:
           description: |-
-            ScopeKind is global, user, agent, chat or session.
-            ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
+            ScopeKind is global, user, agent, im_agent, chat or session.
+            ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
           type: string
         updated_at:
           type: string
@@ -1158,6 +1182,10 @@ components:
       type: object
     handler.approveReq:
       properties:
+        memory_scope:
+          description: MemoryScope is required for a choice of destinations and for
+            any IM agent write.
+          type: string
         scope:
           type: string
       type: object
@@ -1466,8 +1494,8 @@ components:
           type: array
           uniqueItems: false
         key:
-          description: Key is a directory ending in /. A chat owner may use / to clear
-            the entire place.
+          description: Key is a directory ending in /. A connection owner may use
+            / to clear a chat or IM agent.
           type: string
         scope_id:
           type: string
@@ -1487,11 +1515,11 @@ components:
         metadata:
           type: string
         scope_id:
-          description: ScopeID identifies the agent, Slack place or session. Omit
-            it for global or personal memory.
+          description: ScopeID identifies the agent, Slack connection, place or session.
+            Omit it for global or personal memory.
           type: string
         scope_kind:
-          description: ScopeKind is global, user, agent, chat or session.
+          description: ScopeKind is global, user, agent, im_agent, chat or session.
           type: string
         version:
           description: Version pins the current file, required for a rename.
@@ -1811,7 +1839,8 @@ components:
             a plan is approved.
           type: boolean
         status:
-          description: Status is idle, running, requires_action or failed.
+          description: Status is idle, running, requires_action, awaiting_requester
+            or failed.
           type: string
         updated_at:
           type: string
@@ -1882,7 +1911,8 @@ components:
             a plan is approved.
           type: boolean
         status:
-          description: Status is idle, running, requires_action or failed.
+          description: Status is idle, running, requires_action, awaiting_requester
+            or failed.
           type: string
         updated_at:
           type: string
@@ -2856,6 +2886,12 @@ components:
       properties:
         account_id:
           type: string
+        channel_id:
+          description: ChannelID and ChannelName identify the source of the proposed
+            addition.
+          type: string
+        channel_name:
+          type: string
         created_at:
           type: string
         expires_at:
@@ -3093,13 +3129,20 @@ components:
           type: string
         scope_kind:
           description: |-
-            ScopeKind is global, user, agent, chat or session.
-            ScopeID identifies the user, agent, Slack place or session. Global files have no scope ID.
+            ScopeKind is global, user, agent, im_agent, chat or session.
+            ScopeID identifies the user, agent, Slack connection, place or session. Global files have no scope ID.
           type: string
         updated_at:
           type: string
         written_by:
           description: WrittenBy is user or model.
+          type: string
+      type: object
+    store.MemoryAlternative:
+      properties:
+        path:
+          type: string
+        version:
           type: string
       type: object
     store.MemoryGroup:
@@ -3139,6 +3182,8 @@ components:
       properties:
         after:
           type: string
+        alternative:
+          $ref: '#/components/schemas/store.MemoryAlternative'
         before:
           type: string
         destination:
@@ -3159,6 +3204,8 @@ components:
       properties:
         after:
           type: string
+        alternative:
+          $ref: '#/components/schemas/store.MemoryAlternative'
         before:
           type: string
         destination:
@@ -4142,6 +4189,7 @@ paths:
     post:
       description: 'Approves a pending tool call and resumes the run under its original
         run id; stream it via GET /runs/{id}/events (existing cursors stay valid).
+        For IM memory, memory_scope selects a reviewed agent or chat destination.
         For exec_command, the optional body scope extends the approval: "once" (default),
         "same" (trust this exact command for the session), or "all" (trust every command).'
       parameters:
@@ -6508,13 +6556,14 @@ paths:
   /memories/files:
     get:
       parameters:
-      - description: global, user, agent, chat or session
+      - description: global, user, agent, im_agent, chat or session
         in: query
         name: scope_kind
         required: true
         schema:
           type: string
-      - description: Agent ID, Slack place ID, session ID or the caller's user ID
+      - description: Agent ID, Slack connection ID, Slack place ID, session ID or
+          the caller's user ID
         in: query
         name: scope_id
         schema:

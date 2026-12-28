@@ -29,8 +29,7 @@ interface SessionItemProps {
   s: Session;
   sourceHint?: string;
   activeId: string | null;
-  isRunning: boolean;
-  isAwaiting: boolean;
+  sessionStatus?: SessionStatus;
   onSelect: (id: string | null) => void;
   onPin: (id: string, pinned: boolean) => void;
   onRename: (s: Session) => void;
@@ -91,7 +90,7 @@ function SessionButton({ ref, topic, source, status, onKeyPress: _onKeyPress, ..
   );
 }
 
-interface SessionRowProps extends Pick<SessionItemProps, 'isRunning' | 'isAwaiting' | 'onSelect' | 'sourceHint'> {
+interface SessionRowProps extends Pick<SessionItemProps, 'sessionStatus' | 'onSelect' | 'sourceHint'> {
   id: string;
   name: string;
   source?: string;
@@ -102,8 +101,10 @@ interface SessionRowProps extends Pick<SessionItemProps, 'isRunning' | 'isAwaiti
 }
 
 // Keep the focused title and its menu stable when other rows change.
-const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isActive, isRunning, isAwaiting, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
-  const status = isAwaiting ? ' — awaiting your approval' : isRunning ? ' — running' : '';
+const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isActive, sessionStatus, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
+  const isAwaiting = sessionStatus === 'requires_action' || sessionStatus === 'awaiting_requester';
+  const status = sessionStatus === 'awaiting_requester' ? ' — waiting for the requester in Slack'
+    : sessionStatus === 'requires_action' ? ' — awaiting your approval' : sessionStatus === 'running' ? ' — running' : '';
   return (
     <ActionList.LinkItem as={SessionButton} topic={name} source={source} status={status}
       className="session-row" active={isActive} aria-current={isActive ? 'page' : undefined} onClick={() => onSelect(id)}>
@@ -128,13 +129,13 @@ const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isAc
   );
 });
 
-function SessionItem({ s, sourceHint, activeId, isRunning, isAwaiting, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
+function SessionItem({ s, sourceHint, activeId, sessionStatus, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   return (
     <>
       <SessionRow id={s.id} name={s.name} sourceHint={sourceHint} source={s.origin === 'im' && s.im_source ? imSessionSource(s.im_source) : undefined}
-        isActive={s.id === activeId} isRunning={isRunning} isAwaiting={isAwaiting} onSelect={onSelect}
+        isActive={s.id === activeId} sessionStatus={sessionStatus} onSelect={onSelect}
         anchorRef={anchorRef} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
         <ActionMenu.Overlay>
@@ -391,8 +392,7 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
         s={s}
         sourceHint={source && (slackPlace({ name: source.place, dm: source.dm }) || source.agent || 'Slack')}
         activeId={activeId}
-        isRunning={status === 'running'}
-        isAwaiting={status === 'requires_action'}
+        sessionStatus={status}
         onSelect={onSelect}
         onPin={handlePin}
         onRename={setRenaming}

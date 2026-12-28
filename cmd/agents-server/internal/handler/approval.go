@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -99,7 +100,7 @@ type approvalResultResp struct {
 // Approve approves the pending tool call identified by the tool_call_id path parameter.
 //
 //	@Summary		Approve tool call
-//	@Description	Approves a pending tool call and resumes the run under its original run id; stream it via GET /runs/{id}/events (existing cursors stay valid). For exec_command, the optional body scope extends the approval: "once" (default), "same" (trust this exact command for the session), or "all" (trust every command).
+//	@Description	Approves a pending tool call and resumes the run under its original run id; stream it via GET /runs/{id}/events (existing cursors stay valid). For IM memory, memory_scope selects a reviewed agent or chat destination. For exec_command, the optional body scope extends the approval: "once" (default), "same" (trust this exact command for the session), or "all" (trust every command).
 //	@Tags			approvals
 //	@Accept			json
 //	@Produce		json
@@ -121,7 +122,7 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 	if err := bindOptional(c, &req); err != nil { // absent → once
 		return err
 	}
-	return h.resolve(c, true, req.toScope(), "")
+	return h.resolve(c, true, req.toScope(), "", req.MemoryScope)
 }
 
 // Reject rejects the pending tool call identified by the tool_call_id path parameter.
@@ -149,7 +150,7 @@ func (h *ApprovalHandler) Reject(c *gin.Context) error {
 	if err := bindOptional(c, &req); err != nil {
 		return err
 	}
-	return h.resolve(c, false, bridge.ApprovalOnce, req.Reason)
+	return h.resolve(c, false, bridge.ApprovalOnce, req.Reason, "")
 }
 
 // ApproveAllRequest identifies the exact pause and eligible calls the user reviewed.
@@ -207,19 +208,31 @@ func (h *ApprovalHandler) ApproveAll(c *gin.Context) error {
 // exec_command decision: "once" (default), "same" (this exact command), "all".
 type approveReq struct {
 	Scope string `json:"scope"`
+	// MemoryScope is required for a choice of destinations and for any IM agent write.
+	MemoryScope string `json:"memory_scope,omitempty"`
 }
 
 func (r approveReq) toScope() bridge.ApprovalScope {
 	return bridge.ParseApprovalScope(r.Scope)
 }
 
-func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.ApprovalScope, reason string) error {
+func resolveReviewedCall(ctx context.Context, r *bridge.Runner, p *ownedCall, approve bool, scope bridge.ApprovalScope, reason, target string) (string, string, error) {
+	if target != "" {
+		if !approve || scope != bridge.ApprovalOnce {
+			return "", p.row.SessionID, store.ErrIMAccess
+		}
+		return r.ApproveMemoryAt(ctx, p.row, p.call, target)
+	}
+	return r.ResolveOwnedCall(ctx, p.row, p.call, approve, scope, reason, nil)
+}
+
+func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.ApprovalScope, reason, target string) error {
 	p := pendingCall(c)
 	if p == nil {
 		return errNotFound
 	}
 	server.SetAuditDetail(c, auditDecision(approve, scope, p.call))
-	runID, _, err := h.runner.ResolveOwnedCall(c.Request.Context(), p.row, p.call, approve, scope, reason, nil)
+	runID, _, err := resolveReviewedCall(c.Request.Context(), h.runner, p, approve, scope, reason, target)
 	if err != nil {
 		return h.resolveError(err)
 	}
@@ -234,6 +247,9 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 }
 
 func (h *ApprovalHandler) resolveError(err error) error {
+	if errors.Is(err, store.ErrIMAccess) {
+		return conflict("approval is unavailable for this audience")
+	}
 	if errors.Is(err, bridge.ErrCommandScopeChanged) {
 		return conflict(bridge.ErrCommandScopeChanged.Error())
 	}

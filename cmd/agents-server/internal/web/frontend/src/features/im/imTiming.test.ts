@@ -9,6 +9,15 @@ describe('One-time Slack follow-ups', () => {
     expect(wallTimeChoices('2027-05-14T03:35', zone)).toEqual([{ at, label: 'UTC+05:45' }]);
   });
 
+  it('keeps seconds in both occurrences of a repeated time and accepts an omitted zero', () => {
+    const zone = 'America/New_York';
+    expect(wallTimeChoices('2027-11-07T01:15:42', zone).map(o => o.at)).toEqual([
+      Date.parse('2027-11-07T05:15:42Z'), Date.parse('2027-11-07T06:15:42Z'),
+    ]);
+    expect(wallTimeChoices('2027-11-07T01:15:00', zone)).toEqual(wallTimeChoices('2027-11-07T01:15', zone));
+    expect(wallTimeChoices('2027-11-07T01:15:01.1', zone)).toEqual([]);
+  });
+
   it('rejects a skipped wall time and offers both offsets when clocks go back', () => {
     const zone = 'America/New_York';
     expect(wallTimeChoices('', zone)).toEqual([]);

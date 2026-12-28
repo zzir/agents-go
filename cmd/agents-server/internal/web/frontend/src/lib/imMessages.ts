@@ -133,7 +133,9 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
       const context = run.source === 'followup' ? slackContext(run.input) : undefined;
       // run.started precedes the receipt. Only drop a known generated
       // follow-up prefix here. The authoritative brief replaces it on refresh.
-      const body = run.original ?? (context ? context.input.replace(/^\[Scheduled follow-up · workbench owner\]\n/, '') : run.input);
+      const body = run.original ?? (context
+        ? context.input.replace(/^\[Scheduled follow-up · (?:workbench owner|Slack member [UW][A-Z0-9]+)\]\n/, '')
+        : run.source === 'schedule' ? run.input.replace(/^\[One-time channel post · Slack member [UW][A-Z0-9]+\]\n/, '') : run.input);
       return { at: run.created_at, body, earlier: context?.earlier, notice: context?.notice,
         source: run.source === 'schedule' ? 'Scheduled' : run.source === 'followup' ? 'Follow-up' : 'Session tool (Workbench only)' };
     }

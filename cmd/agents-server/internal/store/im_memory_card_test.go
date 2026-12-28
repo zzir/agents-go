@@ -40,7 +40,7 @@ func TestIMMemoryApprovalRace(t *testing.T) {
 		t.Fatal("missing review", err)
 	}
 	post := &posts[0]
-	token, err := db.ApprovalToken(ctx, post)
+	token, _, err := db.DMApprovalForPost(ctx, post)
 	if err != nil || token == "" {
 		t.Fatal("no button", err)
 	}
@@ -84,7 +84,7 @@ func TestIMMemoryApprovalRace(t *testing.T) {
 			if i%2 == 0 {
 				err = db.DecideSlackMemory(ctx, a, card, click, true)
 			} else {
-				err = db.DecideMemoryProposal(ctx, a.OwnerID, p.ID, false)
+				err = db.DecideMemoryProposal(ctx, a.OwnerID, p.ID, false, "")
 			}
 			if err == nil {
 				if !winner.CompareAndSwap(0, int32(i+1)) {
@@ -151,7 +151,7 @@ func TestIMMemoryApprovalExpiry(t *testing.T) {
 		if proposal.ID != rows[0].ID {
 			continue
 		}
-		token, err := db.ApprovalToken(ctx, &post)
+		token, _, err := db.DMApprovalForPost(ctx, &post)
 		if err != nil || token == "" {
 			t.Fatal(err)
 		}
@@ -163,7 +163,7 @@ func TestIMMemoryApprovalExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.DecideMemoryProposal(ctx, a.OwnerID, rows[1].ID, false); err != nil {
+	if err := db.DecideMemoryProposal(ctx, a.OwnerID, rows[1].ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if posts, err := db.NextPosts(ctx, a.ID); err != nil || len(posts) != 0 {
@@ -179,7 +179,7 @@ func TestIMMemoryApprovalExpiry(t *testing.T) {
 	if count, first, err := db.MemoryReviewSummary(ctx, a.OwnerID, a.ID); err != nil || count != 0 || first != nil {
 		t.Fatal("expired proposal still counted", count, first, err)
 	}
-	if err := db.DecideMemoryProposal(ctx, a.OwnerID, rows[0].ID, true); !errors.Is(err, ErrNotFound) {
+	if err := db.DecideMemoryProposal(ctx, a.OwnerID, rows[0].ID, true, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatal("expired proposal", err)
 	}
 }
@@ -303,7 +303,11 @@ func TestIMCardEditSurvivesSessionDelete(t *testing.T) {
 				t.Fatal(err)
 			}
 			if status != "expired" {
-				if err := db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, status == "approved"); err != nil {
+				target := ""
+				if status == "approved" {
+					target = MemoryScopeChat
+				}
+				if err := db.DecideMemoryProposal(ctx, a.OwnerID, proposal.ID, status == "approved", target); err != nil {
 					t.Fatal(err)
 				}
 			}

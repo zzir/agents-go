@@ -12,7 +12,7 @@ import { WorkflowSpecBody } from '@/features/chat/WorkflowSpecBody';
 import { parseWorkflowSpec, type WorkflowSpec } from '@/lib/workflowArgs';
 import { CHECKLIST_TOOL, parseChecklist, type ChecklistItem } from '@/lib/checklist';
 import { MEMORY_MUTATIONS } from '@/lib/protocol';
-import { canReviewMemory, MemoryChange } from '@/features/chat/MemoryChange';
+import { canReviewMemory, memoryActions, MemoryChange } from '@/features/chat/MemoryChange';
 import { ChecklistItems } from '@/features/chat/ChecklistItems';
 
 interface ToolCallCardProps {
@@ -256,6 +256,9 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const pendingApproval = !!needs_approval && !status;
   const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
   const preview = toolCall.memory_preview;
+  const targets = im && reviewMemory ? memoryActions(preview) : [];
+  const chooseTarget = targets.length > 0;
+  const requesterOnly = !!toolCall.requester_confirmation;
   const blocked = reviewMemory && !canReviewMemory(tool_name, preview);
   // A call an abandoned pause never ran: the pause was stopped, or a newer
   // message superseded it (invariant 19).
@@ -277,7 +280,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (e.key === 'y' && !blocked) {
+      if (e.key === 'y' && !requesterOnly && !blocked && !chooseTarget) {
         e.preventDefault();
         el.querySelector<HTMLElement>('.disclosure-header')?.focus();
         approve();
@@ -288,7 +291,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, canDecide, approve, blocked]);
+  }, [pendingApproval, canDecide, approve, blocked, chooseTarget, requesterOnly]);
   // Follow a running tool automatically until the reader takes control.
   const [open, setOpen] = useState<boolean | null>(null);
   const shownOutput = output ?? progress;
@@ -308,7 +311,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const showStatus = status === 'approved' || status === 'rejected' || pendingApproval || (isRunning && (!streaming || !expanded)) || failed || notRun;
   const statusLabel = status === 'rejected' ? 'rejected'
     : failed ? 'error'
-    : notRun ? 'not run — ' + (toolCall.not_run === 'superseded' ? 'superseded by a newer message' : 'stopped')
+    : notRun ? 'not run — ' + (toolCall.not_run === 'expired' ? 'approval expired' : toolCall.not_run === 'superseded' ? 'superseded by a newer message' : 'stopped')
     : status === 'approved' ? 'approved'
     : pendingApproval ? 'pending'
     : tool_name === 'exec_command' && !streaming ? 'processing…'
@@ -363,7 +366,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
       className={'ToolCallCard' + (error ? ' ToolCallCard--error' : pendingApproval ? ' ToolCallCard--pending' : complete ? ' ToolCallCard--complete' : '')}
     >
       {reviewMemory && preview && !blocked ? (
-        <MemoryChange tool={tool_name} preview={preview} />
+        <MemoryChange tool={tool_name} preview={preview} im={im} />
       ) : body.kind === 'patch' ? (
         <div className="ToolCallCard-diff markdown-body" dangerouslySetInnerHTML={{ __html: diffHtml }} />
       ) : body.kind === 'markdown' ? (
@@ -393,10 +396,14 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
           : toolCall.command_review === 'ask' ? 'Reviewer needs your judgment.'
           : 'Reviewer unavailable. Check the command manually.'}</p>
       )}
+      {pendingApproval && requesterOnly && <p className="color-fg-muted">Waiting for the requester to confirm the channel post in Slack.</p>}
       {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
       {pendingApproval && canDecide && (onApprove || onReject) && (
         <div className="ToolCallCard-approval" key={toolCall.approval_id}>
-          {blocked ? null : tool_name === 'exec_command' && !im && !toolCall.once_only ? (
+          {blocked || requesterOnly ? null : chooseTarget && decision ? targets.map(({ label, scope }) => (
+            <Button key={scope} size="small" onClick={() => decide(() =>
+              onApprove?.(tool_call_id, 'once', { ...decision, memory_scope: scope }))}>{label}</Button>
+          )) : tool_name === 'exec_command' && !im && !toolCall.once_only ? (
             <>
               <Button size="small" variant="primary" onClick={() => decide(approve)}>
                 Approve once

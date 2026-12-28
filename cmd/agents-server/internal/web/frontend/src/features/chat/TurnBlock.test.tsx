@@ -121,6 +121,14 @@ describe('TurnBlock controls', () => {
   );
   const labels = (host: HTMLElement) => Array.from(host.querySelectorAll('button[aria-label]')).map(b => b.getAttribute('aria-label'));
 
+  it('identifies an expired approval after the cancelled turn is restored', () => {
+    const tool = { tool_name: 'schedule_followup', tool_call_id: 'x', arguments: '{}', output: null, status: 'not_run', not_run: 'expired' };
+    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {} }, actions,
+      { parts: [{ type: 'tools', toolCalls: [tool] }, { type: 'cancelled', content: '' }] });
+    expect(host.querySelector('.cancelled-card')?.textContent).toBe('Approval expired');
+    unmount();
+  });
+
   // A session bound to a workspace: fork, regenerate and the attempt switch
   // say the workspace's files are shared (decisions §5.28).
   it('says the workspace files are shared on a bound session', () => {

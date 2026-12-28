@@ -193,11 +193,18 @@ func tickKey(due time.Time) string { return strconv.FormatInt(due.Unix(), 10) }
 // Stop halts the clock and the reconcile; a fire in progress finishes on its
 // own.
 func (s *TriggerScheduler) Stop() {
+	s.mu.Lock()
 	select {
 	case <-s.stop:
 	default:
 		close(s.stop)
 	}
+	if s.im != nil {
+		for id := range s.im.timers {
+			s.holdOnce(id, nil)
+		}
+	}
+	s.mu.Unlock()
 	s.cron.Stop()
 }
 

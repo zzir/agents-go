@@ -14,6 +14,8 @@ import (
 // IMMemoryDecision applies to the exact change shown to the connection owner.
 type IMMemoryDecision struct {
 	Approve *bool `json:"approve" binding:"required"`
+	// MemoryScope is required for a choice of destinations and for any IM agent write.
+	MemoryScope string `json:"memory_scope,omitempty"`
 }
 
 // MemoryProposals lists pending memory changes for the caller's own connections.
@@ -56,7 +58,10 @@ func (h *IMHandler) DecideMemoryProposal(c *gin.Context) error {
 		return badRequest("set approve to true or false")
 	}
 	u, _ := server.CurrentUser(c)
-	err := h.st.IM.DecideMemoryProposal(c.Request.Context(), u.ID, c.Param("id"), *req.Approve)
+	if req.MemoryScope != "" && (!*req.Approve || (req.MemoryScope != store.MemoryScopeAgent && req.MemoryScope != store.MemoryScopeChat)) {
+		return badRequest("choose agent or chat when approving a memory change")
+	}
+	err := h.st.IM.DecideMemoryProposal(c.Request.Context(), u.ID, c.Param("id"), *req.Approve, req.MemoryScope)
 	switch {
 	case errors.Is(err, store.ErrIMConflict), errors.Is(err, store.ErrIMAccess),
 		errors.Is(err, memory.ErrConflict), errors.Is(err, memory.ErrNotFound):

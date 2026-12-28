@@ -16,6 +16,13 @@ func Input(text, botUserID string, files []string) string {
 	return input(text, botUserID, files, nil)
 }
 
+// QuotesMessage excludes the sender label, thread history and attachment names.
+// A note may add whitespace to keep appended facts on separate lines.
+func QuotesMessage(text, botUserID, note string) bool {
+	fact := strings.TrimSpace(note)
+	return fact != "" && strings.Contains(Input(text, botUserID, nil), fact)
+}
+
 func input(text, botUserID string, files []string, names map[string]string) string {
 	text = reference.ReplaceAllStringFunc(text, func(token string) string {
 		id, label, _ := strings.Cut(token[1:len(token)-1], "|")

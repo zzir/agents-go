@@ -483,8 +483,8 @@ export const api = {
     deleteDefinition: (id: string, version: number) =>
       request<null>(`/im/definitions/${id}?version=${version}`, { method: 'DELETE' }),
     memoryProposals: () => request<Required<S['store.IMMemoryProposal']>[]>('/im/memory-proposals'),
-    decideMemory: (id: string, approve: boolean) =>
-      request<null>(`/im/memory-proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ approve }) }),
+    decideMemory: (id: string, approve: boolean, memory_scope?: 'agent' | 'chat') =>
+      request<null>(`/im/memory-proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ approve, memory_scope }) }),
     schedules: {
       ...crud<S['handler.IMScheduleView']>('/triggers/im'),
       delete: (id: string, version: number) => request<null>(`/triggers/im/${id}?version=${version}`, { method: 'DELETE' }),
