@@ -35,12 +35,14 @@ func TestPendingApprovalRoundTrip(t *testing.T) {
 		t.Fatalf("list by session: %v / %d", err, len(bySession))
 	}
 
-	// FindByToolCall locates the record and the specific call.
-	found, tc, err := s.FindByToolCall(ctx, "call-1")
+	if _, _, err := s.FindCall(ctx, "", "call-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("resolved call without a run ID: %v", err)
+	}
+	found, tc, err := s.FindCall(ctx, p.RunID, "call-1")
 	if err != nil || found.RunID != id("run-1") || tc.ToolName != "shell" {
 		t.Fatalf("find by tool call: %v / %+v / %+v", err, found, tc)
 	}
-	if _, _, err := s.FindByToolCall(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.FindCall(ctx, p.RunID, "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("find unknown call: want ErrNotFound, got %v", err)
 	}
 
@@ -49,7 +51,7 @@ func TestPendingApprovalRoundTrip(t *testing.T) {
 	if err := s.Save(ctx, p); err != nil {
 		t.Fatalf("re-save: %v", err)
 	}
-	all, _ := s.list(ctx)
+	all, _ := s.ListOlderThan(ctx, time.Now().Add(time.Hour))
 	if len(all) != 1 {
 		t.Fatalf("upsert produced %d rows, want 1", len(all))
 	}
@@ -139,7 +141,7 @@ func TestPendingApprovalReap(t *testing.T) {
 	if len(expired) != 1 || expired[0].RunID != id("old") {
 		t.Fatalf("expired = %+v, want the old one only", expired)
 	}
-	if all, _ := s.list(ctx); len(all) != 2 {
+	if all, _ := s.ListOlderThan(ctx, time.Now().Add(time.Hour)); len(all) != 2 {
 		t.Fatalf("listing must not remove anything: %d rows", len(all))
 	}
 }

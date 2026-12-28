@@ -283,9 +283,7 @@ use separate endpoints and never pause a run.
 | Task or workflow step | Use the child run. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
 
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
-Only unambiguous ordinary calls saved without a version accept the call ID
-alone. IM always requires all three. A live session run prevents approval
-(`409`).
+A live session run prevents approval (`409`).
 
 For IM memory changes, send [`memory_scope`](#memories--apiv1memories)
 in the approval body or WebSocket payload to select the reviewed audience.
@@ -294,10 +292,9 @@ decisions.
 
 After a handoff, approval resumes the reachable agent by configuration ID
 under the session owner's access. Renaming preserves identity. A same-name
-replacement cannot inherit the decision. Older name references must be
-unique. A recorded handoff between namesakes remains ambiguous even if one
-survives. Unresolved references leave the pause pending (`409` or
-`approval_failed`). Restore the original configuration or restart the run.
+replacement cannot inherit the decision. Unresolved references leave the
+pause pending (`409` or `approval_failed`). Restore the original configuration
+or restart the run.
 
 **Bulk approval.** `POST /sessions/:id/approvals/approve-all` takes the
 reviewed session run, approval version and every eligible call ID exactly
@@ -935,9 +932,7 @@ without a workspace get neither sandbox tools nor the prompt.
 | `on_change`, `always` or an explicit `exec_command` approval rule | Also `read_file` and `list_files` |
 
 Under `never`, each explicitly listed read tool also remains available
-with its approval rule. Replace any workbench instructions or approval
-rules that refer to `write_file` with rules for the commands and patches you
-want to review. The [SDK file tools](../howto/sandbox.md#filetools-configuration)
+with its approval rule. The [SDK file tools](../howto/sandbox.md#filetools-configuration)
 remain available to Go callers.
 
 | `type` | Required `config` | Defaults | Capability |
@@ -1046,9 +1041,8 @@ Omit `model_settings` to inherit agent settings. A supplied object, even
 [pinned fallback](#providers--apiv1providers) keeps its own model.
 
 Replay uses the traced agent ID, settings and `tools[].strict` for functions
-and handoffs. Without a recorded ID, a unique exact name can select the
-agent. Missing or ambiguous matches require manual selection. Check older
-traces for missing settings before sending.
+and handoffs. Select the agent manually if the traced ID is missing or
+unavailable.
 
 ### ChatGPT OAuth
 

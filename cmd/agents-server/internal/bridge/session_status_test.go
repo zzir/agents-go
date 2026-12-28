@@ -398,7 +398,7 @@ func TestTaskApprovalAnswerMovesTheParentStatus(t *testing.T) {
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending approvals = %d (%v), want the task's one", len(pending), err)
 	}
-	if _, _, err := runner.ResolveApproval(ctx, pending[0].ParsedToolCalls()[0].ToolCallID, true, ApprovalOnce, "", nil); err != nil {
+	if _, _, err := runner.resolveTestCall(ctx, pending[0].RunID, pending[0].ParsedToolCalls()[0].ToolCallID, true, ApprovalOnce, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -128,7 +128,7 @@ func checkSkillRead(t *testing.T, mode string) {
 		if !out.Interrupted || calls.Load() != 1 {
 			t.Fatalf("read bypassed approval: %+v", out)
 		}
-		if _, _, err := r.ResolveApproval(ctx, "read", true, ApprovalOnce, "", func(o *RunOutcome) { done <- o }); err != nil {
+		if _, _, err := r.resolveTestCall(ctx, out.RunID, "read", true, ApprovalOnce, "", func(o *RunOutcome) { done <- o }); err != nil {
 			t.Fatal(err)
 		}
 		out = wait()

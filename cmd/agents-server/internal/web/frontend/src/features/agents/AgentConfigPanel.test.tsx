@@ -82,7 +82,7 @@ describe('toggleListEntry', () => {
 describe('approval modes', () => {
   const tools = [
     { name: 'read_file', read_only: true, source: 'sandbox' },
-    { name: 'write_file', source: 'sandbox' },
+    { name: 'apply_patch', source: 'sandbox' },
     { name: 'exec_command', source: 'sandbox' },
     { name: 'docs__search', read_only: true, source: 'mcp:docs' },
   ];
@@ -95,7 +95,7 @@ describe('approval modes', () => {
   // reads as always, and the mode replaces the "*".
   it('reads a stored agent into a mode', () => {
     expect(initialApproval(undefined)).toEqual({ approval_mode: 'never', approve_tools: [] });
-    expect(initialApproval({ approve_tools: ['write_file'] })).toEqual({ approval_mode: 'never', approve_tools: ['write_file'] });
+    expect(initialApproval({ approve_tools: ['apply_patch'] })).toEqual({ approval_mode: 'never', approve_tools: ['apply_patch'] });
     expect(initialApproval({ approval_mode: 'on_change', approve_tools: [] })).toEqual({ approval_mode: 'on_change', approve_tools: [] });
   });
 
@@ -103,7 +103,7 @@ describe('approval modes', () => {
   // under on_change only the reads the mode lets through, under always
   // nothing.
   it('suggests what the mode does not already ask about', () => {
-    expect(approvalSuggestions(tools, 'never', ['write_file'])).toEqual(['read_file', 'exec_command', 'docs__search']);
+    expect(approvalSuggestions(tools, 'never', ['apply_patch'])).toEqual(['read_file', 'exec_command', 'docs__search']);
     expect(approvalSuggestions(tools, 'on_change', [])).toEqual(['read_file', 'docs__search']);
     expect(approvalSuggestions(tools, 'always', [])).toEqual([]);
     expect(approvalSuggestions(null, 'never', [])).toEqual([]);

@@ -96,13 +96,13 @@ function edit(editor: HTMLTextAreaElement, value: string) {
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-function effortFor(name: string) {
-  act(() => root.render(<ReplayDialog data={{ name }} onClose={() => {}} />));
+function effortFor(agent_config_id: string) {
+  act(() => root.render(<ReplayDialog data={{ agent_config_id }} onClose={() => {}} />));
   act(() => button('Options').click());
   return host.querySelector<HTMLSelectElement>('[aria-label="reasoning effort"]')!;
 }
 
-it.each(['First', 'Second'])('replays none and max, distinguishing Not set from explicit none (%s)', async name => {
+it.each(['a', 'b'])('replays none and max, distinguishing Not set from explicit none (%s)', async name => {
   const effort = effortFor(name);
   expect(effort.selectedOptions[0].textContent).toBe('Not set');
   expect(Array.from(effort.options, o => o.value)).not.toContain('ultra');
@@ -134,6 +134,7 @@ it.each(['Helper', 'Second'])('uses the traced ID even when the name is ambiguou
 });
 
 it.each([
+  { name: 'First' },
   { name: 'Helper' },
   { name: 'Unknown' },
   { name: 'First', agent_config_id: 'deleted' },
@@ -152,7 +153,7 @@ it('opens the traced agent with its original body options and strict schemas', a
   const model_settings = { temperature: 0.5, extra_body: { max_completion_tokens: 64, thinking: { type: 'disabled' } } };
   const tool = { name: 'lookup', strict: true, parameters: { type: 'object' } };
   const handoff = { tool_name: 'transfer', description: 'Transfer', strict: true, parameters: { type: 'object' } };
-  const data = { input: [], model_settings, tools: [tool], handoffs: [handoff] };
+  const data = { agent_config_id: 'b', input: [], model_settings, tools: [tool], handoffs: [handoff] };
   const run = openReplay('Second', data);
   await act(async () => run.click());
   expect(generate.mock.lastCall![0]).toMatchObject({
@@ -169,19 +170,19 @@ it('opens the traced agent with its original body options and strict schemas', a
 });
 
 it('preserves empty traced settings when the agent has since acquired defaults', async () => {
-  act(() => root.render(<ReplayDialog data={{ name: 'First', model_settings: {} }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', model_settings: {} }} onClose={() => {}} />));
   await click('Run');
   expect(generate.mock.lastCall![0].model_settings).toEqual({});
 });
 
 it('blocks replay through a retired backend', () => {
-  effortFor('Old');
+  effortFor('c');
   expect(host.textContent).toContain('reconfigure the unsupported backend');
   expect(button('Run').disabled).toBe(true);
 });
 
 it('blocks non-object extra_body overrides and forwards valid ones unchanged', async () => {
-  const effort = effortFor('Second');
+  const effort = effortFor('b');
   act(() => host.querySelector<HTMLButtonElement>('.replay-options-advanced .disclosure-header')!.click());
   const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="Model settings JSON"]')!;
   const run = button('Run');
@@ -206,7 +207,7 @@ it('allows long agent labels to shrink inside the menu button before Options and
   sheet.textContent = replayStyles;
   host.before(sheet);
   try {
-    act(() => root.render(<ReplayDialog data={{ name: 'First' }} onClose={() => {}} />));
+    act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First' }} onClose={() => {}} />));
     const content = button('Second').querySelector('[data-component="buttonContent"]')!;
     expect(getComputedStyle(content).minWidth).toBe('0px');
     expect(getComputedStyle(content).flexShrink).toBe('1');
@@ -219,7 +220,7 @@ it('allows long agent labels to shrink inside the menu button before Options and
 it('shows the original first and switches to the new response without losing input attachments', async () => {
   const attachment = { id: 'att', url: 'https://cdn.example/photo.png' };
   const data = {
-    name: 'First',
+    agent_config_id: 'a', name: 'First',
     input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'agents-attachment:att' }] }],
     output: [{ role: 'assistant', content: 'Original' }],
   };
@@ -235,7 +236,7 @@ it('shows the original first and switches to the new response without losing inp
 });
 
 it('shows the selected response metrics without dangling separators or unavailable timings', async () => {
-  effortFor('First');
+  effortFor('a');
   generate.mockResolvedValueOnce({
     output: [], duration_ms: 450, ttft_ms: 0, usage: { input_tokens: 3412, output_tokens: 0 },
   });
@@ -253,7 +254,7 @@ it('shows the selected response metrics without dangling separators or unavailab
 
 it('expands in place before Close and preserves a draft and active stream on restore', async () => {
   const onClose = vi.fn();
-  act(() => root.render(<ReplayDialog data={{ name: 'First', model: 'traced-model' }} onClose={onClose} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', model: 'traced-model' }} onClose={onClose} />));
   const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
   const expand = button('Expand replay');
   expect(expand.nextElementSibling).toBe(button('Close'));
@@ -285,7 +286,7 @@ it('expands in place before Close and preserves a draft and active stream on res
 });
 
 it('keeps the original when a cancelled stream finishes late', async () => {
-  act(() => root.render(<ReplayDialog data={{ name: 'First', output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
   let finish!: () => void;
   generate.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({ output: [{ role: 'assistant', content: 'Cancelled response' }] });
@@ -300,7 +301,7 @@ it('keeps the original when a cancelled stream finishes late', async () => {
 
 it('keeps invalid JSON discoverable and sends the selected options after closing them', async () => {
   const data = {
-    name: 'First', handoffs: [{ tool_name: 'transfer', agent_name: 'Agent' }],
+    agent_config_id: 'a', name: 'First', handoffs: [{ tool_name: 'transfer', agent_name: 'Agent' }],
     output_schema: { name: 'Example', schema: { type: 'object' } },
     model_settings: { temperature: 0, top_p: 0.8 },
   };
@@ -328,7 +329,7 @@ it('keeps invalid JSON discoverable and sends the selected options after closing
 
 it('opens full screen on phones, reveals failures on Run and keeps the input when changing panes', async () => {
   narrow = true;
-  act(() => root.render(<ReplayDialog data={{ name: 'First' }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First' }} onClose={() => {}} />));
   expect(host.querySelector('[role="dialog"]')?.getAttribute('data-position-narrow')).toBe('fullscreen');
   expect(button('Expand replay')).toBeUndefined();
   const request = host.querySelector<HTMLElement>('.trace-replay-col-request')!;

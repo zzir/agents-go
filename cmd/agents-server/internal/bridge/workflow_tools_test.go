@@ -448,12 +448,12 @@ func TestSaveWorkflowIsApprovedThenWritten(t *testing.T) {
 	if list, _ := runner.Deps.Workflows.List(ctx); len(list) != 0 {
 		t.Fatalf("written before approval: %d workflows", len(list))
 	}
-	if pending, _, err := runner.Deps.PendingApprovals.FindByToolCall(ctx, "call_1"); err != nil || pending.RunID != first.RunID {
+	if pending, _, err := runner.Deps.PendingApprovals.FindCall(ctx, first.RunID, "call_1"); err != nil || pending.RunID != first.RunID {
 		t.Fatalf("pending approval = %+v (%v), want one on the run", pending, err)
 	}
 
 	resumed := make(chan *RunOutcome, 1)
-	runID, _, err := runner.ResolveApproval(ctx, "call_1", true, ApprovalOnce, "", func(o *RunOutcome) { resumed <- o })
+	runID, _, err := runner.resolveTestCall(ctx, first.RunID, "call_1", true, ApprovalOnce, "", func(o *RunOutcome) { resumed <- o })
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}

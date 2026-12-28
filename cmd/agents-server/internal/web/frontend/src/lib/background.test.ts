@@ -39,10 +39,10 @@ describe('taskItem for a workflow', () => {
   });
 
   it('is waiting when a step has an approval pending', () => {
-    const it_ = taskItem(workflow({ status: 'input_required', pendingCallId: 'c1', pendingToolName: 'write_file' }));
+    const it_ = taskItem(workflow({ status: 'input_required', pendingCallId: 'c1', pendingToolName: 'apply_patch' }));
     expect(it_.status).toBe('input_required');
     expect(it_.pendingCallId).toBe('c1');
-    expect(it_.pendingToolName).toBe('write_file');
+    expect(it_.pendingToolName).toBe('apply_patch');
     // Paused mid-sequence still says where.
     expect(it_.activity).toBe('step 2/2 · test');
   });

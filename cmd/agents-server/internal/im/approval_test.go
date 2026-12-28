@@ -21,7 +21,7 @@ import (
 )
 
 func TestIMApprovalSummary(t *testing.T) {
-	for _, tool := range []string{"exec_command", "write_file", "apply_patch", "private-tool", "memory_move", "memory_edit", "memory_write", "memory_delete"} {
+	for _, tool := range []string{"exec_command", "apply_patch", "private-tool", "memory_move", "memory_edit", "memory_write", "memory_delete"} {
 		call := store.PendingToolCall{ToolCallID: "private-id", ToolName: tool, Arguments: "private-arguments", MemoryPreview: &store.MemoryPreview{Path: "agent/private-name", Before: "private-before", After: "private-after", Version: "a0e1"}}
 		text, buttons := approvalSummary(call)
 		if strings.Contains(text, "private") || buttons == strings.HasPrefix(tool, "memory_") {

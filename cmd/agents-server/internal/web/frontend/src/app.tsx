@@ -664,12 +664,12 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     return wsRef.current.send(EV.runCancel, { run_id: runId, mode: graceful ? 'graceful' : '' });
   }, [activeSession, wsRef, sessionRunRef]);
 
-  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch, decision?: ApprovalIdentity) => {
+  const updateToolCall = useCallback((toolCallId: string, patch: ToolCallPatch, decision: ApprovalIdentity) => {
     if (!activeSession) return;
     updateSS(activeSession, s => {
-      const patched = patchToolCall(s.messages, toolCallId, patch, decision?.run_id, decision?.approval_id);
+      const patched = patchToolCall(s.messages, toolCallId, patch, decision.run_id, decision.approval_id);
       if (patched) return { ...s, messages: patched };
-      if (!decision || !s.taskView) return s;
+      if (!s.taskView) return s;
       const messages = patchToolCall(s.taskView.messages, toolCallId, patch, decision.run_id, decision.approval_id);
       return messages ? { ...s, taskView: { ...s.taskView, messages } } : s;
     });
@@ -677,7 +677,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   const handleApprove = useCallback((toolCallId: string, scope?: string, decision?: ApprovalIdentity) => {
     if (!wsRef.current) return;
-    if (imKind && !decision) {
+    if (!decision) {
       toast.error('Missing approval details — refresh before deciding');
       return;
     }
@@ -710,7 +710,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   const handleReject = useCallback((toolCallId: string, reason?: string, decision?: ApprovalIdentity) => {
     if (!wsRef.current) return;
-    if (imKind && !decision) {
+    if (!decision) {
       toast.error('Missing approval details — refresh before deciding');
       return;
     }
@@ -719,7 +719,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       updateToolCall(toolCallId, { status: null }, decision);
       toast.error('Not connected — rejection not sent, try again');
     }
-  }, [updateToolCall, wsRef, imKind]);
+  }, [updateToolCall, wsRef]);
 
   const handleDeleteSession = useCallback((deletedId: string) => {
     deleteSession(deletedId);

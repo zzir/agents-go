@@ -264,8 +264,8 @@ the transaction when copying into an existing session.
 Hosts can serialize pauses with stable agent keys. The workbench resolves
 configuration IDs within the graph reachable from the original entry agent
 before claiming a decision. Names can collide across scopes, and rebuilding
-only the target could bypass entry policies. Missing or ambiguous references
-leave the approval pending.
+only the target could bypass entry policies. Pauses without explicit
+configuration IDs cannot be resumed.
 
 [Spec §2.1](../reference/spec.md#resuming-a-paused-run) · [Rule 131](workbench-invariants.md#approvals) · [Approval recovery](../reference/protocol.md#approvals--apiv1approvals)
 

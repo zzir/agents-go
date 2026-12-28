@@ -261,7 +261,7 @@ describe('agent settings groups', () => {
     add('Require approval for specific tools');
     const tool = host.querySelector<HTMLInputElement>('[aria-label="Also ask for these tools"]')!;
     expect(document.activeElement).toBe(tool);
-    type(tool, 'write_file');
+    type(tool, 'apply_patch');
     act(() => tool.blur());
     const handoff = host.querySelector<HTMLInputElement>('[name=handoff_description]')!;
     handoff.closest('.settings-group')!.setAttribute('open', '');
@@ -269,7 +269,7 @@ describe('agent settings groups', () => {
     type(handoff, 'Delegate when editing');
     save();
     expect(draft.save.mock.calls[0][0]).toMatchObject({
-      description: 'For the agent list', approval: { approve_tools: ['write_file'] },
+      description: 'For the agent list', approval: { approve_tools: ['apply_patch'] },
       behavior: { handoff_description: 'Delegate when editing' },
     });
   });
@@ -313,7 +313,7 @@ describe('agent settings groups', () => {
   it('keeps hidden custom values and flags unavailable tools before saving', () => {
     draft.editing = {
       id: 'a', owner_id: 'me', tools: ['gone'], behavior: { vision: true, override_system_prompt: true },
-      description: 'Existing', approval: { approve_tools: ['write_file'] },
+      description: 'Existing', approval: { approve_tools: ['apply_patch'] },
       session: { session_tools: true }, model_settings: '{"temperature":0,"extra_body":{"flag":true}}',
     };
     render();
@@ -326,7 +326,7 @@ describe('agent settings groups', () => {
     expect(summaries).toContain('2 custom options');
     save();
     expect(draft.save.mock.calls[0][0]).toMatchObject({
-      description: 'Existing', approval: { approve_tools: ['write_file'] },
+      description: 'Existing', approval: { approve_tools: ['apply_patch'] },
       behavior: { vision: true, override_system_prompt: true }, session: { session_tools: true }, tools: [],
     });
     expect(JSON.parse(draft.save.mock.calls[0][0].model_settings)).toEqual({ temperature: 0, extra_body: { flag: true } });

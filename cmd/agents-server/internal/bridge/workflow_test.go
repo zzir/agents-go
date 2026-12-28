@@ -1172,7 +1172,7 @@ func TestWorkflowPausesBeforeAStepUntilApproved(t *testing.T) {
 		t.Fatalf("after the sweep: %s, want the pause kept", row.Status)
 	}
 
-	runID, _, err := runner.ResolveApproval(ctx, calls[0].ToolCallID, true, ApprovalOnce, "", nil)
+	runID, _, err := runner.resolveTestCall(ctx, pending.RunID, calls[0].ToolCallID, true, ApprovalOnce, "", nil)
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -1187,7 +1187,7 @@ func TestWorkflowPausesBeforeAStepUntilApproved(t *testing.T) {
 		t.Fatalf("log after approval = %+v (pending %q), want three launches, the second under the pause's run", st.StepRuns, st.PendingInput)
 	}
 	// The approval was consumed; a second decision has nothing to act on.
-	if _, _, err := runner.ResolveApproval(ctx, calls[0].ToolCallID, true, ApprovalOnce, "", nil); err == nil {
+	if _, _, err := runner.resolveTestCall(ctx, pending.RunID, calls[0].ToolCallID, true, ApprovalOnce, "", nil); err == nil {
 		t.Fatal("a consumed step approval must not be answerable twice")
 	}
 }
@@ -1204,7 +1204,7 @@ func TestStepRejectRecordsTheReason(t *testing.T) {
 	} {
 		runner, _, info, pending := pausedFixture(t, srv.URL)
 		calls := pending.ParsedToolCalls()
-		if _, _, err := runner.ResolveApproval(ctx, calls[0].ToolCallID, false, ApprovalOnce, reason, nil); err != nil {
+		if _, _, err := runner.resolveTestCall(ctx, pending.RunID, calls[0].ToolCallID, false, ApprovalOnce, reason, nil); err != nil {
 			t.Fatalf("reject with %q: %v", reason, err)
 		}
 		row, err := runner.Deps.Tasks.Get(ctx, info.TaskID)
@@ -1226,7 +1226,7 @@ func TestWorkflowRejectedStepCancelsTheExecution(t *testing.T) {
 	runner, sess, info, pending := pausedFixture(t, srv.URL)
 	calls := pending.ParsedToolCalls()
 
-	runID, _, err := runner.ResolveApproval(ctx, calls[0].ToolCallID, false, ApprovalOnce, "not today", nil)
+	runID, _, err := runner.resolveTestCall(ctx, pending.RunID, calls[0].ToolCallID, false, ApprovalOnce, "not today", nil)
 	if err != nil {
 		t.Fatalf("reject: %v", err)
 	}
@@ -1269,7 +1269,7 @@ func TestWorkflowStopWhilePausedDropsTheStepApproval(t *testing.T) {
 	if err := runner.Deps.PendingApprovals.Save(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := runner.ResolveApproval(ctx, pending.ParsedToolCalls()[0].ToolCallID, true, ApprovalOnce, "", nil)
+	_, _, err := runner.resolveTestCall(ctx, pending.RunID, pending.ParsedToolCalls()[0].ToolCallID, true, ApprovalOnce, "", nil)
 	if _, void := errors.AsType[*ApprovalVoidError](err); !void {
 		t.Fatalf("approve after stop = %v, want ApprovalVoidError", err)
 	}

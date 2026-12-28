@@ -117,7 +117,7 @@ func TestAbandonPausedApproval(t *testing.T) {
 	if notRun, cancelled, reason, prompt := kinds(entriesOf(sid)); notRun != 1 || reason != protocol.RunCancelSuperseded || cancelled != 0 || !prompt {
 		t.Fatalf("persisted turn: not_run=%d reason=%q cancelled=%d prompt=%v, want one superseded call, no marker, the prompt", notRun, reason, cancelled, prompt)
 	}
-	if _, _, err := runner.ResolveApproval(ctx, "call-"+p1, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := runner.resolveTestCall(ctx, p1, "call-"+p1, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a decision after the abandon = %v, want not found", err)
 	}
 

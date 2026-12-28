@@ -94,7 +94,7 @@ export function WorkflowStrip() {
                   size="small" variant="invisible" disabled={busy.has(it.id)} onClick={() => act(it.id, () => dismissTask(it.id))} />
               </>
             ) : it.status === 'input_required' && it.pendingCallId ? (
-              im ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : (
+              im || !it.pendingDecision ? <Button size="small" onClick={() => inspectTask(it.id)}>Review</Button> : (
                 <>
                   <Button size="small" variant="primary" disabled={busy.has(it.id) || held(it.pendingCallId)}
                     onClick={() => decide(it.pendingCallId!, () => approve?.(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>

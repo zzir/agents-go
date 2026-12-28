@@ -224,7 +224,7 @@ func TestIMFollowupApprovalAfterRestart(t *testing.T) {
 		t.Fatal("accepted Slack approval", err)
 	}
 	fresh.IMCheck = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
-	if _, _, err := fresh.ResolveApproval(ctx, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
+	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
 		t.Fatal("ignored revoked access", err)
 	}
 	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }

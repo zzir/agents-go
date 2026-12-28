@@ -171,8 +171,6 @@ func approvalSummary(call store.PendingToolCall) (string, bool) {
 		return "List files in the linked workspace.", true
 	case "exec_command":
 		return "Run a shell command in the linked workspace.", true
-	case "write_file":
-		return "Write a file in the linked workspace.", true
 	case "apply_patch":
 		return "Apply a patch to the linked workspace.", true
 	case "memory_write", "memory_append", "memory_edit", "memory_move", "memory_delete":

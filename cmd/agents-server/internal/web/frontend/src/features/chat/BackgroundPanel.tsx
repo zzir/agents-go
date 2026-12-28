@@ -128,7 +128,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
                   {isLive(it.status) && (
                     <div className="task-row-actions">
                       {pending && im && <Button size="small" onClick={() => onOpen(it.id)}>Review</Button>}
-                      {pending && !im && it.pendingCallId && onApprove && onReject && (
+                      {pending && !im && it.pendingCallId && it.pendingDecision && onApprove && onReject && (
                         <>
                           <Button size="small" variant="primary" disabled={held(it.pendingCallId)} onClick={() => decide(it.pendingCallId!, () => onApprove(it.pendingCallId!, 'once', it.pendingDecision))}>Approve</Button>
                           <RejectButton key={it.pendingCallId} kind={it.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(it.pendingCallId)} onReject={reason => decide(it.pendingCallId!, () => onReject(it.pendingCallId!, reason, it.pendingDecision))} />
@@ -276,7 +276,7 @@ export function BackgroundDetailPanel({ item, view, onBack, onClose, onRetryView
   // Keep retry in view. Starting over is a separate, confirmed menu action.
   const actions = [
     reviewInTranscript && tab !== 'transcript' && <Button key="review" size="small" onClick={() => setTab('transcript')}>Review</Button>,
-    item.status === 'input_required' && !reviewInTranscript && (!im || item.pendingDecision) && item.pendingCallId && onApprove && onReject && (
+    item.status === 'input_required' && !reviewInTranscript && item.pendingDecision && item.pendingCallId && onApprove && onReject && (
       <Fragment key={'decide-' + item.pendingCallId}>
         <Button size="small" variant="primary" disabled={held(item.pendingCallId)} onClick={() => decide(item.pendingCallId!, () => onApprove(item.pendingCallId!, 'once', item.pendingDecision))}>Approve</Button>
         <RejectButton kind={item.pendingToolName === STEP_APPROVAL_TOOL ? 'step' : undefined} disabled={held(item.pendingCallId)} onReject={reason => decide(item.pendingCallId!, () => onReject(item.pendingCallId!, reason, item.pendingDecision))} />

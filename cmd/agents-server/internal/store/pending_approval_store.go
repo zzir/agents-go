@@ -101,62 +101,36 @@ func (s *PendingApprovalStore) ListByParentTasks(ctx context.Context, parentSess
 	return out, nil
 }
 
-// list returns every pending approval, oldest first. Recovery after a
-// restart is lazy: approvals resume from these rows on the next decision.
-func (s *PendingApprovalStore) list(ctx context.Context) ([]PendingApproval, error) {
-	var out []PendingApproval
-	if err := s.db.NewSelect().Model(&out).
-		OrderExpr("created_at ASC").
-		Scan(ctx); err != nil {
-		return nil, fmt.Errorf("listing pending approvals: %w", err)
-	}
-	return out, nil
-}
-
-// FindByToolCall returns the pending approval whose tool_calls contains the
-// given tool call id; matching is done in Go.
-func (s *PendingApprovalStore) FindByToolCall(ctx context.Context, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
-	return s.FindCall(ctx, "", toolCallID)
-}
-
-// FindCall matches a call only inside its specified run. Without a run id a
-// legacy client may decide an unambiguous ordinary call.
+// FindCall looks up a unique call within the reviewed run.
 func (s *PendingApprovalStore) FindCall(ctx context.Context, runID, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
-	if runID != "" {
-		if !IsID(runID) {
-			return nil, nil, ErrNotFound
-		}
-		p, err := s.Get(ctx, runID)
-		if err != nil {
-			return nil, nil, err
-		}
-		return matchCall([]PendingApproval{*p}, toolCallID)
+	if !IsID(runID) || toolCallID == "" {
+		return nil, nil, ErrNotFound
 	}
-	all, err := s.list(ctx)
+	p, err := s.Get(ctx, runID)
 	if err != nil {
 		return nil, nil, err
 	}
-	return matchCall(all, toolCallID)
+	call, err := p.findCall(toolCallID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, call, nil
 }
 
-// A call ID must be unique even within a single pause.
-func matchCall(all []PendingApproval, toolCallID string) (*PendingApproval, *PendingToolCall, error) {
-	var row *PendingApproval
+func (p *PendingApproval) findCall(toolCallID string) (*PendingToolCall, error) {
 	var call *PendingToolCall
-	for i := range all {
-		for _, tc := range all[i].ParsedToolCalls() {
-			if tc.ToolCallID == toolCallID {
-				if row != nil {
-					return nil, nil, ErrNotFound
-				}
-				row, call = &all[i], &tc
+	for _, tc := range p.ParsedToolCalls() {
+		if tc.ToolCallID == toolCallID {
+			if call != nil {
+				return nil, ErrNotFound
 			}
+			call = &tc
 		}
 	}
-	if row == nil {
-		return nil, nil, ErrNotFound
+	if call == nil {
+		return nil, ErrNotFound
 	}
-	return row, call, nil
+	return call, nil
 }
 
 // Claim removes only the pause the caller actually inspected. A later pause

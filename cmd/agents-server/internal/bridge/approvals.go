@@ -21,7 +21,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// approvalSettleTimeout bounds ResolveApproval's wait for the paused segment's postRun.
+// approvalSettleTimeout bounds the wait for the paused segment's postRun.
 const approvalSettleTimeout = 5 * time.Second
 
 // ApprovalVoidError reports an approval whose background task reached a
@@ -54,7 +54,7 @@ func (e *StaleApprovalAttemptError) Error() string {
 		" (now on " + e.CurrentRunID + "); the approval is stale and was discarded"
 }
 
-// Keep registry IDs separate from legacy names, even when their strings coincide.
+// Require an explicit ID registry so a name cannot be mistaken for a configuration ID.
 const agentRegistryKey = "agent_registry"
 const configIDRegistry = `"config_id"`
 const mcpRevisionsKey = "mcp_revisions"
@@ -176,24 +176,16 @@ var ErrApprovalAgentConflict = errors.New("cannot match the saved approval to th
 // ErrApprovalMCPConflict prevents replaying a saved call against a different server or tool policy.
 var ErrApprovalMCPConflict = errors.New("MCP access changed while awaiting approval. Reconnect the original server or restart the run")
 
-// A legacy pause can resolve only unique names. Leave ambiguous references
-// unresolved so the SDK can reject them before the approval is claimed.
-func (b *BuildResult) approvalRegistry(byID bool) map[string]*agents.Agent {
+func (b *BuildResult) approvalRegistry() map[string]*agents.Agent {
 	registry := make(map[string]*agents.Agent, len(b.AgentIDs))
 	for agent, id := range b.AgentIDs {
-		if byID {
-			registry[id] = agent
-		} else if _, seen := registry[agent.Name]; seen {
-			registry[agent.Name] = nil
-		} else {
-			registry[agent.Name] = agent
-		}
+		registry[id] = agent
 	}
 	return registry
 }
 
-func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState, error) {
-	state, err := agents.RunStateFromJSON(data, b.approvalRegistry(byID))
+func (b *BuildResult) restoreApproval(data []byte) (*agents.RunState, error) {
+	state, err := agents.RunStateFromJSON(data, b.approvalRegistry())
 	if err != nil {
 		if _, ok := errors.AsType[*agents.UserError](err); ok {
 			return nil, fmt.Errorf("%w: %w", ErrApprovalAgentConflict, err)
@@ -212,37 +204,12 @@ func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState,
 			return nil, ErrApprovalMCPConflict
 		}
 	}
-	if !byID {
-		// A same-name handoff is ambiguous even if one endpoint disappeared
-		// between the legacy pause and the rebuild.
-		items := state.SessionItems
-		if items == nil {
-			items = state.GeneratedItems
-		}
-		for _, item := range items {
-			if item.Kind == agents.ItemHandoffOutput && item.Agent != nil && item.Agent.Name == item.Display().Text {
-				return nil, ErrApprovalAgentConflict
-			}
-		}
-	}
 	return state, nil
 }
 
 // errResumeStopped is the verify hook's refusal: stopped between the claim and
 // the launch.
 var errResumeStopped = errors.New("the work was stopped before the approval could resume it")
-
-// ResolveApproval applies an approve/reject decision to the pending tool call
-// and resumes the run under the same run id from the persisted RunState; onDone
-// fires when the continuation terminates. sessionID is set whenever the row was
-// loaded.
-func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
-	pending, call, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
-	if err != nil {
-		return "", "", err
-	}
-	return r.ResolveOwnedCall(ctx, pending, call, approve, scope, reason, onDone)
-}
 
 // ResolveOwnedCall keeps the exact row that passed the caller's ownership
 // check. A repeated tool id elsewhere cannot redirect this decision.
@@ -500,9 +467,8 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			}
 		}
 	}
-	registry, byID := header.Extra[agentRegistryKey]
-	if byID && string(registry) != configIDRegistry {
-		return "", errors.New("unsupported agent registry in pending run state")
+	if string(header.Extra[agentRegistryKey]) != configIDRegistry {
+		return "", ErrApprovalAgentConflict
 	}
 	rebuilt, err := r.buildForRun(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
 	if err != nil {
@@ -523,7 +489,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			rebuilt.Release()
 		}
 	}()
-	state, err := rebuilt.restoreApproval(data, byID)
+	state, err := rebuilt.restoreApproval(data)
 	if err != nil {
 		return "", err
 	}
@@ -765,7 +731,7 @@ func findApprovalItem(state *agents.RunState, callID string) *agents.ToolApprova
 // command. Ignored for other tools.
 type ApprovalScope string
 
-// Approval scopes for ResolveApproval — how far an approve decision extends.
+// Approval scopes determine how far a decision extends.
 const (
 	ApprovalOnce        ApprovalScope = "once"
 	ApprovalSameCommand ApprovalScope = "same"

@@ -44,7 +44,7 @@ func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.Agent
 		UserInput:     userInputItems(t, `{"role":"user","content":"run it"}`),
 		Interruptions: items,
 	}
-	stateJSON, err := state.MarshalJSON()
+	stateJSON, err := marshalTestPause(state, ac.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

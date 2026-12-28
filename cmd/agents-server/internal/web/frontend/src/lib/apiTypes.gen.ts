@@ -772,11 +772,11 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: {
-                    /** @description Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs. */
-                    run_id?: string;
-                    /** @description Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs. */
-                    approval_id?: string;
+                query: {
+                    /** @description Run ID from the reviewed pause. */
+                    run_id: string;
+                    /** @description Approval ID from the reviewed call. */
+                    approval_id: string;
                 };
                 header?: never;
                 path: {
@@ -860,11 +860,11 @@ export interface paths {
          */
         post: {
             parameters: {
-                query?: {
-                    /** @description Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs. */
-                    run_id?: string;
-                    /** @description Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs. */
-                    approval_id?: string;
+                query: {
+                    /** @description Run ID from the reviewed pause. */
+                    run_id: string;
+                    /** @description Approval ID from the reviewed call. */
+                    approval_id: string;
                 };
                 header?: never;
                 path: {

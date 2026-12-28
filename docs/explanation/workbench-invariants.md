@@ -105,7 +105,7 @@ cite it as `invariant 42`. For public contracts see the
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
-| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by config ID, falling back to a unique name only on traces without IDs. |
+| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
 | 130 | An explicitly pinned fallback model drops only the primary's `extra_body.model` override for that attempt. Keep the original settings intact. |
 
 ## Memory and context
@@ -135,7 +135,7 @@ cite it as `invariant 42`. For public contracts see the
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. IM proposals and the reply surface follow rules 138 and 150. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
-| 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
+| 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Leave unresolved approvals pending. |
 
 ## Tasks and workflows
 

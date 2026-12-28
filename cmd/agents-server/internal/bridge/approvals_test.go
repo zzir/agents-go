@@ -55,7 +55,7 @@ func TestResolveApprovalBusyKeepsPending(t *testing.T) {
 			Raw:      rawCall,
 		}},
 	}
-	stateJSON, err := state.MarshalJSON()
+	stateJSON, err := marshalTestPause(state, ac.ID)
 	if err != nil {
 		t.Fatalf("marshal run state: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestResolveApprovalBusyKeepsPending(t *testing.T) {
 		t.Fatalf("register blocker: %v", err)
 	}
 
-	_, _, err = runner.ResolveApproval(ctx, "call-busy-1", true, ApprovalOnce, "", nil)
+	_, _, err = runner.resolveTestCall(ctx, pausedRun, "call-busy-1", true, ApprovalOnce, "", nil)
 	if _, ok := errors.AsType[ErrSessionBusy](err); !ok {
 		t.Fatalf("want ErrSessionBusy, got %v", err)
 	}
@@ -86,7 +86,7 @@ func TestResolveApprovalBusyKeepsPending(t *testing.T) {
 	// Once the session frees up, the same decision goes through and consumes
 	// the row.
 	runner.hub.finish("blocker-run", false)
-	runID, _, err := runner.ResolveApproval(ctx, "call-busy-1", true, ApprovalOnce, "", nil)
+	runID, _, err := runner.resolveTestCall(ctx, pausedRun, "call-busy-1", true, ApprovalOnce, "", nil)
 	if err != nil {
 		t.Fatalf("resolve after free: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestResolveApprovalBusyKeepsPending(t *testing.T) {
 	}
 
 	// A second decision for the same call is not found (single execution).
-	if _, _, err := runner.ResolveApproval(ctx, "call-busy-1", true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := runner.resolveTestCall(ctx, pausedRun, "call-busy-1", true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("second resolve: want ErrNotFound, got %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestResolveApprovalDeletingSessionDoesNotRestore(t *testing.T) {
 			Agent: &agents.Agent{Name: "approver"}, ToolName: "shell", CallID: "call-del-1", Raw: rawCall,
 		}},
 	}
-	stateJSON, err := state.MarshalJSON()
+	stateJSON, err := marshalTestPause(state, ac.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestResolveApprovalDeletingSessionDoesNotRestore(t *testing.T) {
 	}
 
 	runner.hub.markSessionDeleting(sess.ID)
-	_, _, err = runner.ResolveApproval(ctx, "call-del-1", true, ApprovalOnce, "", nil)
+	_, _, err = runner.resolveTestCall(ctx, pausedRun, "call-del-1", true, ApprovalOnce, "", nil)
 	if _, ok := errors.AsType[ErrSessionDeleting](err); !ok {
 		t.Fatalf("want ErrSessionDeleting, got %v", err)
 	}
@@ -191,7 +191,7 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 		t.Fatalf("save pending: %v", err)
 	}
 
-	_, _, err := runner.ResolveApproval(ctx, "call-old", true, ApprovalOnce, "", nil)
+	_, _, err := runner.resolveTestCall(ctx, pausedRun, "call-old", true, ApprovalOnce, "", nil)
 	var stale *StaleApprovalStateError
 	if !errors.As(err, &stale) {
 		t.Fatalf("want *StaleApprovalStateError, got %v", err)
@@ -204,12 +204,8 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	}
 }
 
-// A state from an older minor INSIDE the SDK's decode window (1.5 under a 1.6
-// binary) is resumable, so the pre-flight must not report it stale — and above
-// all must not delete it. The gate is the SDK's window, not string equality:
-// an equality gate here destroyed states a purely additive SDK bump resumes
-// fine, which is exactly the failure this test pins.
-func TestResolveApprovalOlderDecodableSchemaNotDiscarded(t *testing.T) {
+// A decodable state without a configuration ID registry cannot identify the reviewed agent.
+func TestApprovalRequiresConfigIDRegistry(t *testing.T) {
 	pausedRun := store.NewID()
 	ctx := context.Background()
 	db := testdb.New(t)
@@ -228,35 +224,23 @@ func TestResolveApprovalOlderDecodableSchemaNotDiscarded(t *testing.T) {
 	}
 	runner := testRunner(ctx, t, db)
 
-	if !agents.RunStateVersionSupported("1.5") {
-		t.Fatal("precondition: 1.5 must be inside the SDK's decode window")
-	}
-	olderState := `{"schema_version":"1.5","current_agent":"approver","current_turn":1,` +
-		`"original_input":[],"generated_items":[],"model_responses":[],` +
-		`"interrupted_response":null,"interruptions":[]}`
+	state := `{"schema_version":"` + agents.RunStateSchemaVersion + `","current_agent":"` + ac.ID + `"}`
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: "call-15", ToolName: "shell"}})
 	if err := approvals.Save(ctx, &store.PendingApproval{
 		RunID:         pausedRun,
 		SessionID:     sess.ID,
 		AgentConfigID: ac.ID,
-		State:         olderState,
+		State:         state,
 		ToolCalls:     calls,
 	}); err != nil {
 		t.Fatalf("save pending: %v", err)
 	}
 
-	// The resolve fails later (the minimal state holds no matching
-	// interruption) — what matters is HOW: not as stale, and without
-	// consuming the row.
-	_, _, err := runner.ResolveApproval(ctx, "call-15", true, ApprovalOnce, "", nil)
-	if err == nil {
-		t.Fatal("expected an error from the minimal state")
-	}
-	if _, ok := errors.AsType[*StaleApprovalStateError](err); ok {
-		t.Fatalf("a decodable 1.5 state was reported stale: %v", err)
+	if _, _, err := runner.resolveTestCall(ctx, pausedRun, "call-15", true, ApprovalOnce, "", nil); !errors.Is(err, ErrApprovalAgentConflict) {
+		t.Fatalf("missing registry: %v", err)
 	}
 	if _, err := approvals.Get(ctx, pausedRun); err != nil {
-		t.Errorf("the decodable pending row must survive, got %v", err)
+		t.Errorf("the unresolved pause must remain pending, got %v", err)
 	}
 }
 
@@ -308,7 +292,7 @@ func TestResolveApprovalTaskNotYetInputRequiredKeepsPending(t *testing.T) {
 			Raw:      rawCall,
 		}},
 	}
-	stateJSON, err := state.MarshalJSON()
+	stateJSON, err := marshalTestPause(state, ac.ID)
 	if err != nil {
 		t.Fatalf("marshal run state: %v", err)
 	}
@@ -323,7 +307,7 @@ func TestResolveApprovalTaskNotYetInputRequiredKeepsPending(t *testing.T) {
 		t.Fatalf("save pending: %v", err)
 	}
 
-	_, _, err = runner.ResolveApproval(ctx, "call-race-1", true, ApprovalOnce, "", nil)
+	_, _, err = runner.resolveTestCall(ctx, pausedRun, "call-race-1", true, ApprovalOnce, "", nil)
 	if _, ok := errors.AsType[*ApprovalNotReadyError](err); !ok {
 		t.Fatalf("want *ApprovalNotReadyError (retryable), got %v", err)
 	}
@@ -341,10 +325,27 @@ func TestResolveApprovalTaskNotYetInputRequiredKeepsPending(t *testing.T) {
 	if err := tasks.MarkInputRequired(ctx, task.ID, task.RunID); err != nil {
 		t.Fatalf("mark input_required: %v", err)
 	}
-	if _, _, err := runner.ResolveApproval(ctx, "call-race-1", true, ApprovalOnce, "", nil); err != nil {
+	if _, _, err := runner.resolveTestCall(ctx, pausedRun, "call-race-1", true, ApprovalOnce, "", nil); err != nil {
 		t.Fatalf("resolve after input_required: %v", err)
 	}
 	if _, err := approvals.Get(ctx, task.RunID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pending row should be consumed after a successful resolve, got %v", err)
 	}
+}
+
+// Single-agent fixtures use the same agent for the run and each interruption.
+func marshalTestPause(state *agents.RunState, id string) ([]byte, error) {
+	state.Extra = map[string]json.RawMessage{agentRegistryKey: json.RawMessage(configIDRegistry)}
+	for _, item := range state.Interruptions {
+		item.Agent = state.CurrentAgent
+	}
+	return state.MarshalJSONWithAgentKeys(map[*agents.Agent]string{state.CurrentAgent: id})
+}
+
+func (r *Runner) resolveTestCall(ctx context.Context, runID, callID string, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (string, string, error) {
+	pending, call, err := r.Deps.PendingApprovals.FindCall(ctx, runID, callID)
+	if err != nil {
+		return "", "", err
+	}
+	return r.ResolveOwnedCall(ctx, pending, call, approve, scope, reason, onDone)
 }
