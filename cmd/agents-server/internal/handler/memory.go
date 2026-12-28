@@ -105,35 +105,6 @@ func (h *MemoryHandler) bind(c *gin.Context) (memoryReq, error) {
 	return req, nil
 }
 
-// List responds with the configuration memories the caller may see.
-//
-//	@Summary		List memories
-//	@Description	Returns full bodies for compatibility. Use /memories/scopes and /memories/files for a directory listing. Session memory is read separately.
-//	@Tags			memories
-//	@Produce		json
-//	@Param			scope_kind	query		string	false	"global, user or agent"
-//	@Param			scope_id	query		string	false	"An agent id or the caller's user id"
-//	@Success		200			{array}		store.Memory
-//	@Failure		400			{object}	ErrorResponse
-//	@Failure		500			{object}	ErrorResponse
-//	@Security		BearerAuth
-//	@Router			/memories [get]
-func (h *MemoryHandler) List(c *gin.Context) error {
-	kind := c.Query("scope_kind")
-	switch kind {
-	case "", store.MemoryScopeGlobal, store.MemoryScopeAgent, store.MemoryScopeUser:
-	default:
-		return badRequest("scope_kind must be global, user or agent")
-	}
-	u, _ := server.CurrentUser(c)
-	memories, err := h.store.ListConfig(c.Request.Context(), u.ID, u.Role == store.RoleAdmin, kind, c.Query("scope_id"))
-	if err != nil {
-		return err
-	}
-	c.JSON(http.StatusOK, nonNilList(memories))
-	return nil
-}
-
 // Scopes lists the roots of the memory tree.
 //
 //	@Summary	List memory scopes and permissions

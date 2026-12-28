@@ -477,27 +477,26 @@ func TestQueuedWebhookCannotFollowAnEdit(t *testing.T) {
 	}
 }
 
-// Neither the next delivery nor a restart may carry a pre-upgrade payload
-// for which the original agent or workflow cannot be established.
-func TestWebhookSkipsUnboundBacklog(t *testing.T) {
+// Reject a mismatched target even if the trigger and session IDs match.
+func TestWebhookSkipsMismatchedTarget(t *testing.T) {
 	ctx := t.Context()
 	r, sess, wf, clock := triggerFixture(t, "https://127.0.0.1:0")
 	trg := agentTrigger(t, clock, sess, wf, store.TriggerKindWebhook)
 	defer holdSession(t, r, sess.ID, trg.AgentConfigID)()
-	legacy := &store.Wakeup{SessionID: sess.ID, Kind: store.WakeKindTrigger, SourceID: trg.ID, Payload: "old", Attempt: "old"}
-	if _, err := r.db.NewInsert().Model(legacy).Exec(ctx); err != nil {
+	other := &store.Wakeup{SessionID: sess.ID, Kind: store.WakeKindTrigger, SourceID: trg.ID, Inherit: "agent:" + store.NewID(), Payload: "old", Attempt: "old"}
+	if _, err := r.db.NewInsert().Model(other).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 	_, batch, id, err := clock.store.QueueDelivery(ctx, trg, "new", "new", maxTriggerBacklog)
 	if err != nil || len(batch) != 1 || batch[0].ID != id {
-		t.Fatal("an unbound payload joined a fresh delivery", err)
+		t.Fatal("another target joined a fresh delivery", err)
 	}
 	r.DrainPendingWakeups(ctx)
 	if rows := owedBy(t, r, trg); len(rows) != 1 || rows[0].ID != id {
 		t.Fatalf("pending after drain: %+v", rows)
 	}
 	if _, err := clock.Deliver(ctx, trg.ID, "old", "old"); !errors.Is(err, ErrDeliveryReplayed) {
-		t.Fatalf("replay after upgrade: %v", err)
+		t.Fatalf("replay after drain: %v", err)
 	}
 }
 

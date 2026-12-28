@@ -316,7 +316,7 @@ func (s *IMStore) SaveAccount(ctx context.Context, a *IMAccount, mask string) er
 		a.AppToken = sealSecret("im_accounts.app_token/"+a.ID, a.AppToken)
 		a.CreatedAt = prev.CreatedAt
 		if a.Name != prev.Name {
-			if err := rememberIMLabels(ctx, tx, a.ID, ""); err != nil {
+			if err := rememberIMAgentName(ctx, tx, prev); err != nil {
 				return err
 			}
 		}

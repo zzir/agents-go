@@ -192,7 +192,6 @@ func (h Handlers) Register(api *gin.RouterGroup) {
 		// Who writes which scope is store.MemoryPolicies, decided per row
 		// inside the handler (invariant 64), so no route-level admin gate.
 		memories := api.Group("/memories")
-		memories.GET("", wrap(h.Memories.List))
 		memories.POST("", wrap(h.Memories.Create))
 		memories.GET("/scopes", wrap(h.Memories.Scopes))
 		memories.GET("/files", wrap(h.Memories.Files))

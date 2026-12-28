@@ -158,11 +158,7 @@ func serve(cfg *config) error {
 		return err
 	}
 
-	// Preserve legacy replay keys before the restart drain or any session
-	// deletion. Fail interrupted tasks before paying their debts (invariant 32).
-	if err := st.Triggers.RetireUnboundDeliveries(ctx); err != nil {
-		return fmt.Errorf("retiring unbound trigger deliveries: %w", err)
-	}
+	// Fail interrupted tasks before paying their debts (invariant 32).
 	svc.Runner.FailOrphanedTasks(ctx)
 	if err := svc.IM.Start(bgCtx); err != nil {
 		return fmt.Errorf("reconciling IM: %w", err)

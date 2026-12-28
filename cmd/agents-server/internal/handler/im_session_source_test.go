@@ -11,30 +11,6 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-func TestIMDisplayName(t *testing.T) {
-	h := store.IMSessionHead{Agent: "Analyst", Place: "#goagents-im-roles", BotUserID: "UA", Source: "peer", Original: "@Analyst 请只回复 17 加 9 的结果，不要再转交"}
-	if got := imDisplayName(store.ClipName(h.Agent+" · "+h.Place+" · "+h.Original), h); got != "请只回复 17 加 9 的结果" {
-		t.Fatal(got)
-	}
-	for _, name := range []string{"Renamed", "Analyst · #goagents-im-roles · Custom", "Agent · #else · Subject"} {
-		if got := imDisplayName(name, h); got != name {
-			t.Fatal(got)
-		}
-	}
-	h.Source = "slack"
-	h.Original = "<@UA>"
-	for _, tc := range []struct{ body, first, want string }{
-		{"[4 images attached to this request only]", "[4 images attached to this request only]", "4 images"},
-		{"[Unread attachment · review.v2.pdf]", "[Unread attachment · review.v2.pdf]", "review.v2.pdf"},
-		{"[Unread attachment · a]\n[Unread attachment · b]", "[Unread attachment · a]", "2 attachments"},
-	} {
-		h.Input = "<external source=\"slack\">[quoted · 2026-12-19 23:59 UTC]\ntext</external>\n[Alice · 2026-12-20 01:01 UTC]\n" + tc.body
-		if got := imDisplayName(store.ClipName(h.Agent+" · "+h.Place+" · "+tc.first), h); got != tc.want {
-			t.Fatal(got)
-		}
-	}
-}
-
 func TestIMTopicHistory(t *testing.T) {
 	ctx := t.Context()
 	r := statusRig(t)
@@ -45,10 +21,6 @@ func TestIMTopicHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const raw = "<@U1> :crescent_moon: 睡前阅读提醒。再请 <@U2> 核对"
-	const projected = "🌙 睡前阅读提醒"
-	const old = "@U1 :crescent_moon: 睡前阅读提醒"
-	const renamed = "@U1 :crescent_moon: 自己改的"
 	create := func(saved, original string, pinned bool) string {
 		t.Helper()
 		s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Name: saved, Origin: "im", IMKind: "thread", IMAccountID: a.ID, IMPlaceID: p.ID, Pinned: pinned}
@@ -61,9 +33,11 @@ func TestIMTopicHistory(t *testing.T) {
 		}
 		return s.ID
 	}
-	legacy := create(store.ClipName("Analyst · #test · @U1 :crescent_moon: 睡前阅读提醒。再请  核对"), raw, true)
-	short := create(old, raw, false)
-	custom := create(renamed, raw, false)
+	const raw = "<@U1> :crescent_moon: 睡前阅读提醒。再请 <@U2> 核对"
+	const savedTopic = "@U1 :crescent_moon: 睡前阅读提醒"
+	prefixed := store.ClipName("Analyst · #test · @U1 :crescent_moon: 睡前阅读提醒。再请  核对")
+	pinned := create(prefixed, raw, true)
+	short := create(savedTopic, raw, false)
 	query := func(needle, params string) []sessionView {
 		t.Helper()
 		w := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions?limit=1&q="+url.QueryEscape(needle)+params, ""))
@@ -73,31 +47,14 @@ func TestIMTopicHistory(t *testing.T) {
 		}
 		return rows
 	}
-	for _, q := range []string{"🌙", projected, ":crescent_moon:"} {
-		got := query(q, "&origin=im")
-		if len(got) != 2 || got[0].ID != legacy || got[0].Name != projected {
-			t.Fatalf("%q: %+v", q, got)
-		}
-		if q != ":crescent_moon:" && (got[1].ID != short || got[1].Name != projected) {
-			t.Fatalf("unmatched topic %q: %+v", q, got)
-		}
+	if got := query("crescent", "&origin=im"); len(got) != 2 || got[0].ID != pinned || got[0].Name != prefixed || got[1].ID != short || got[1].Name != savedTopic {
+		t.Fatalf("saved titles changed: %+v", got)
 	}
-	if rows := query(projected, "&origin=chat"); len(rows) != 0 {
+	if rows := query("crescent", "&origin=chat"); len(rows) != 0 {
 		t.Fatal(rows)
 	}
-	if rows := query(projected, "&before="+short); len(rows) != 0 {
+	if rows := query("crescent", "&before="+short); len(rows) != 0 {
 		t.Fatal(rows)
-	}
-	if rows := query("自己改的", ""); len(rows) != 1 || rows[0].ID != custom || rows[0].Name != renamed {
-		t.Fatal(rows)
-	}
-	w := serve(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+short, `{"pinned":true}`))
-	var saved store.Session
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.Name != projected {
-		t.Fatal(w.Body.String())
-	}
-	if s, err := r.sessions.Get(ctx, short); err != nil || s.Name != old {
-		t.Fatalf("saved name changed: %+v %v", s, err)
 	}
 	for _, bot := range []*store.IMAccount{
 		{ID: store.NewID(), OwnerID: memberUser.ID, TeamID: "T1", Name: "Researcher", BotUserID: "U1"},
@@ -126,44 +83,32 @@ func TestIMTopicHistory(t *testing.T) {
 	if got := query("Ask @Reviewer", ""); len(got) != 1 || got[0].Name != "Ask @Reviewer with @U3 @U4" {
 		t.Fatalf("renamed bot missing: %+v", got)
 	}
-	renameBot("Researcher")
-	attachment := create(store.ClipName("Analyst · #test · [Unread attachment · notes.pdf]"), "<@U2>", false)
-	if _, err := r.db.NewUpdate().Model((*store.IMRun)(nil)).
-		Set("input=?", "[Alice · 2026-12-20 01:01 UTC]\n[Unread attachment · notes.pdf]").
-		Where("session_id=?", attachment).Exec(ctx); err != nil {
-		t.Fatal(err)
+	const attachmentName = "Analyst · #test · [Unread attachment · a]"
+	create(attachmentName, "<@U2>", false)
+	if got := query("attachment", ""); len(got) != 1 || got[0].Name != attachmentName {
+		t.Fatalf("attachment title changed: %+v", got)
 	}
-	if got := query("notes.pdf", ""); len(got) != 1 || got[0].Name != "notes.pdf" {
-		t.Fatalf("missing attachment title: %+v", got)
-	}
-	// An exact legacy topic explicitly entered via Rename must survive reload
-	// and a pin even though it is indistinguishable from a generated string.
-	w = serve(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+short, `{"name":"@U1 :crescent_moon: 睡前阅读提醒"}`))
+	// Renaming to the exact generated topic still pins the literal text.
+	const literal = "Ask @U1 with @U3 @U4"
+	w := serve(r.engine, as(memberUser, http.MethodPatch, "/api/v1/sessions/"+body, `{"name":"`+literal+`"}`))
 	if w.Code != http.StatusOK {
 		t.Fatal(w.Body.String())
 	}
+	var saved store.Session
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
-		w = serve(r.engine, as(memberUser, method, "/api/v1/sessions/"+short, `{"pinned":true}`))
-		if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || w.Code != 200 || saved.Name != old {
+		w = serve(r.engine, as(memberUser, method, "/api/v1/sessions/"+body, `{"pinned":true}`))
+		if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || w.Code != 200 || saved.Name != literal {
 			t.Fatalf("manual title lost: %s", w.Body.String())
 		}
 	}
-	p.Name = "#production-investigations"
-	if _, err := r.db.NewUpdate().Model(p).WherePK().Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	title := store.ClipName(a.Name + " · " + p.Name + " · Ask @U1 to review")
-	if strings.Contains(title, "@") {
-		t.Fatal(title)
-	}
-	id := create(title, "<@U2> Ask <@U1> to review", false)
+	id := create("Ask @U1 to review", "<@U2> Ask <@U1> to review", false)
 	w = serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions/"+id, ""))
-	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || saved.Name != "Ask @Researcher to review" {
+	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || saved.Name != "Ask @Reviewer to review" {
 		t.Fatal(w.Body.String())
 	}
 	w = serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/sessions/"+id+"/fork", "{}"))
 	var fork store.Session
-	if err := json.Unmarshal(w.Body.Bytes(), &fork); err != nil || w.Code != 201 || fork.IsIM() || fork.Name != "Ask @Researcher to review (fork)" {
+	if err := json.Unmarshal(w.Body.Bytes(), &fork); err != nil || w.Code != 201 || fork.IsIM() || fork.Name != "Ask @Reviewer to review (fork)" {
 		t.Fatal(w.Body.String())
 	}
 }
@@ -191,8 +136,7 @@ func TestIMSessionSource(t *testing.T) {
 	}
 	const topic = "T7-IMGT 本人上传的测试图"
 	const first = topic + "，仅回答从左到右的五个颜色。"
-	old := store.ClipName(a.Name + " · " + p.Name + " · " + first)
-	s := makeSession(old)
+	s := makeSession(topic)
 	head := store.IMRun{ID: store.NewID(), SessionID: s.ID, SessionGen: s.Gen, AccountID: a.ID, PlaceID: p.ID, Source: "slack", Original: "<@U1> " + first, Input: "private receipt", CreatedAt: time.Now().UTC()}
 	add(&head)
 	next := head
@@ -233,7 +177,7 @@ func TestIMSessionSource(t *testing.T) {
 	check("#goagents", topic)
 	check("%", "")
 	check("_", "")
-	if row, err := r.sessions.Get(ctx, s.ID); err != nil || row.Name != old {
+	if row, err := r.sessions.Get(ctx, s.ID); err != nil || row.Name != topic {
 		t.Fatalf("display rewrote history: %v %v", row, err)
 	}
 	patch := func(body string, want string) {
@@ -268,7 +212,7 @@ func TestIMScheduledSessionSource(t *testing.T) {
 	a := &store.IMAccount{ID: store.NewID(), OwnerID: memberUser.ID, Name: "Analyst"}
 	p := &store.IMPlace{ID: store.NewID(), AccountID: a.ID, Name: "test", DM: true, ChannelID: "D"}
 	const full = "Daily release review for Hamburg"
-	s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Origin: "im", IMKind: "thread", IMAccountID: a.ID, IMPlaceID: p.ID, Name: store.ClipName(a.Name + " · test · " + full)}
+	s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Origin: "im", IMKind: "thread", IMAccountID: a.ID, IMPlaceID: p.ID, Name: "Saved schedule title"}
 	if err := r.sessions.Create(ctx, s); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +226,7 @@ func TestIMScheduledSessionSource(t *testing.T) {
 	for _, q := range []string{"test", "Hamburg"} {
 		w := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions?q="+q, ""))
 		var rows []sessionView
-		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].Name != full || rows[0].IMSource == nil || !rows[0].IMSource.Scheduled || !rows[0].IMSource.DM || strings.Contains(w.Body.String(), run.Original) {
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].Name != s.Name || rows[0].IMSource == nil || !rows[0].IMSource.Scheduled || !rows[0].IMSource.DM || strings.Contains(w.Body.String(), run.Original) {
 			t.Fatalf("schedule: %s", w.Body)
 		}
 	}

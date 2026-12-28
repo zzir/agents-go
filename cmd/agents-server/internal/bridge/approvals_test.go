@@ -155,9 +155,7 @@ func TestResolveApprovalDeletingSessionDoesNotRestore(t *testing.T) {
 	}
 }
 
-// A pending approval whose serialized RunState predates the current schema
-// version is unresumable: ResolveApproval reports a StaleApprovalStateError and
-// discards the row so it can't wedge the session with a masked 500 on retry.
+// A schema mismatch releases the session without resuming the pending run.
 func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	pausedRun := store.NewID()
 	ctx := context.Background()
@@ -177,9 +175,7 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	}
 	runner := testRunner(ctx, t, db)
 
-	// A state stamped below the SDK's decode floor — the current binary can
-	// never decode it, whatever else moves.
-	staleState := `{"schema_version":"1.1","current_agent":"approver","interruptions":[]}`
+	staleState := `{"schema_version":"1.11","current_agent":"approver","interruptions":[]}`
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: "call-old", ToolName: "shell"}})
 	if err := approvals.Save(ctx, &store.PendingApproval{
 		RunID:         pausedRun,
@@ -196,11 +192,55 @@ func TestResolveApprovalStaleSchemaDiscarded(t *testing.T) {
 	if !errors.As(err, &stale) {
 		t.Fatalf("want *StaleApprovalStateError, got %v", err)
 	}
-	if stale.HaveVersion != "1.1" {
-		t.Errorf("HaveVersion = %q, want 1.1", stale.HaveVersion)
+	if stale.HaveVersion != "1.11" || stale.WantVersion != agents.RunStateSchemaVersion {
+		t.Errorf("unexpected schema mismatch: %v", stale)
 	}
 	if _, err := approvals.Get(ctx, pausedRun); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("stale pending row should be discarded, got %v", err)
+	}
+}
+
+func TestStaleApprovalCancelsOnlyItsTaskAttempt(t *testing.T) {
+	ctx := t.Context()
+	r := testRunner(ctx, t, testdb.New(t))
+	for _, tc := range []struct {
+		name, status, want string
+	}{
+		{"paused", protocol.TaskInputRequired, protocol.TaskCancelled},
+		{"retried", protocol.TaskWorking, protocol.TaskWorking},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			child := &store.Session{ID: store.NewID(), OwnerID: store.LocalUserID, Hidden: true}
+			if err := r.Deps.Sessions.Create(ctx, child); err != nil {
+				t.Fatal(err)
+			}
+			p := &store.PendingApproval{
+				RunID: store.NewID(), SessionID: child.ID, AgentConfigID: store.NewID(),
+				State:     `{"schema_version":"1.11"}`,
+				ToolCalls: json.RawMessage(`[{"tool_call_id":"old","tool_name":"shell","approval_id":"pause"}]`),
+			}
+			task := &store.Task{ID: store.NewID(), ParentSessionID: store.NewID(), ChildSessionID: child.ID, RunID: p.RunID, Status: tc.status}
+			if tc.status == protocol.TaskWorking {
+				task.RunID = store.NewID()
+			}
+			if err := r.Deps.Tasks.Create(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Deps.PendingApprovals.Save(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := r.resolveTestCall(ctx, p.RunID, "old", true, ApprovalOnce, "", nil)
+			if _, ok := errors.AsType[*StaleApprovalStateError](err); !ok {
+				t.Fatalf("resolving incompatible pause: %v", err)
+			}
+			if _, err := r.Deps.PendingApprovals.Get(ctx, p.RunID); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("stale approval survived: %v", err)
+			}
+			got, err := r.Deps.Tasks.Get(ctx, task.ID)
+			if err != nil || got.RunID != task.RunID || got.Status != tc.want {
+				t.Fatalf("task after stale approval: %+v, %v, want %s on %s", got, err, tc.want, task.RunID)
+			}
+		})
 	}
 }
 

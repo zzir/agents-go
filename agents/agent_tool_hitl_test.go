@@ -144,12 +144,7 @@ func TestAgentTool_NestedUsageAccumulatesIntoParent(t *testing.T) {
 	}
 }
 
-// A parent run paused on a nested agent-as-tool approval survives a JSON
-// round-trip: the paused nested state is serialized recursively, so a resume
-// rebuilt with a registry containing the sub-agent CONTINUES the nested run
-// (delete_db executes) instead of restarting it. Before schema 1.2 the nested
-// state was dropped, so the resume restarted the nested run and never ran the
-// gated tool.
+// Restoring the parent must resume the paused child at its gated call.
 func TestAgentTool_NestedStateSerializationRoundTrip(t *testing.T) {
 	var ran bool
 	innerTool := NewTool("delete_db", "dangerous",

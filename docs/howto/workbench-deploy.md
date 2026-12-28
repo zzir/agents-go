@@ -186,7 +186,7 @@ Tables are created automatically on startup:
 | `im_accounts`, `im_places`, `im_conversations` | Slack credentials, locations and thread mappings. See [Connecting Slack](workbench-im-slack.md). |
 | `im_definitions` | [Private and global IM behavior](workbench-im-slack.md#create-and-share-an-im-agent), author and version |
 | `im_connection_snapshots` | Definition ID, name, revision and response mode applied to each private connection |
-| `im_session_titles` | Manual renames and original labels for generated Slack conversation titles |
+| `im_session_titles` | Manual title overrides and original agent names for Slack mentions |
 | `im_approvals`, `im_relays` | One-use card references and per-owner, per-thread relay counts and stop state |
 | `im_dm_approvers`, `im_unified_reviewers`, `im_approval_dms` | Private reviewers, explicit grants for channel and scheduled reviews, and links from DM cards to decisions |
 | `im_guardrail_contacts` | Optional Slack member ID shown in safety notices for a connection |
@@ -258,15 +258,13 @@ Use a disposable database for that probe.
    database is required. After a restart, check **IM → Agents → Verify**
    before retrying interrupted sends.
 
-**Check pending approvals before a rollback.** A database can have compatible
-tables and still hold pauses the older server cannot read. This build writes
-RunState 1.10 for every new or re-saved tool pause, even with overflow
-recovery disabled. It reads 1.4 through 1.10. A server limited to 1.9
-discards a 1.10 approval when someone tries to resolve it.
+**Check pending approvals before changing versions.** The database tables
+can match even when a pending approval uses a different
+[RunState schema](../reference/spec.md#resuming-a-paused-run). Resolving
+such an approval discards it and requires starting the run again.
 
 Pause new work and finish outstanding approvals and Slack status deliveries
-with the writing version before switching to an older server. If that is
+with the writing version before upgrading or rolling back. If that is
 impossible, keep the new database intact, stop the new server and restore
 the pre-upgrade backup with its matching binary and key. Work since that
 backup will be absent from the restored database.
-See the [RunState version window](../explanation/decisions.md#518-runstate-compatibility-across-versions).

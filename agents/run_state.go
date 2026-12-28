@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/openai/openai-go/v4/responses"
@@ -14,13 +13,8 @@ import (
 	"github.com/zzir/agents-go/agents/session"
 )
 
-// RunStateSchemaVersion is the version stamped into serialized RunState;
-// decoding accepts the same major, minor within the window — see decisions §5.18.
-const RunStateSchemaVersion = "1.11"
-
-// runStateOldestDecodableMinor is the oldest minor this decoder accepts — see
-// decisions §5.18.
-const runStateOldestDecodableMinor = 4
+// RunStateSchemaVersion is the only version this SDK writes and resumes.
+const RunStateSchemaVersion = "1.12"
 
 // RunState is the serializable state of a run paused for tool approval: take
 // it from RunResult.State, Approve/Reject, then ResumeRun. MarshalJSON and
@@ -75,7 +69,7 @@ type RunState struct {
 	GuardrailResults []GuardrailResult
 
 	// Extra is host-owned state riding the pause, never read by the SDK — see
-	// decisions §5.18.
+	// decisions §5.190.
 	Extra map[string]json.RawMessage
 
 	// cursor is the server-managed-conversation cursor at the pause.
@@ -247,40 +241,16 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 	return r, nil
 }
 
-type approvalKey struct {
-	tool, callID string
-}
-
-// Older pauses recorded child decisions on the parent. Transfer an exact
-// decision only when a single child owns the key and no parent call claims it.
+// Copy each child's decisions before applying the parent's standing choices.
 func (s *RunState) resumeNestedStates(parent *ApprovalStore) map[string]*RunState {
 	if len(s.nestedToolStates) == 0 {
 		return nil
-	}
-	parentCalls := make(map[approvalKey]bool)
-	if s.InterruptedResponse != nil {
-		for _, out := range s.InterruptedResponse.Output {
-			if out.Type == "function_call" {
-				call := out.AsFunctionCall()
-				parentCalls[approvalKey{call.Name, call.CallID}] = true
-			}
-		}
-	}
-	seen := make(map[approvalKey]bool)
-	for _, nested := range s.nestedToolStates {
-		for _, it := range nested.Interruptions {
-			key := approvalKey{it.ToolName, it.CallID}
-			if seen[key] && !parentCalls[key] {
-				parent.finishCall(it.ToolName, it.CallID)
-			}
-			seen[key] = true
-		}
 	}
 	states := make(map[string]*RunState, len(s.nestedToolStates))
 	for id, nested := range s.nestedToolStates {
 		child := *nested
 		child.Approvals = nested.Approvals.clone()
-		parent.mirrorInto(child.Approvals, nested.Interruptions, parentCalls)
+		parent.shareStanding(child.Approvals, nested.Interruptions)
 		states[id] = &child
 	}
 	return states
@@ -308,7 +278,6 @@ type serialResponse struct {
 	IncompleteReason string `json:"incomplete_reason,omitempty"`
 }
 
-// Pre-1.11 tool-wide grants have no owner. Only exact decisions survive.
 type serialStanding struct {
 	Approved bool   `json:"approved"`
 	Message  string `json:"message,omitempty"`
@@ -353,18 +322,10 @@ type serialRunState struct {
 	// NestedToolStates holds each agent-as-tool nested run's serialized paused
 	// RunState, keyed by parent tool call id; decoded with the same registry.
 	NestedToolStates map[string]json.RawMessage `json:"nested_tool_states,omitempty"`
-	// UsagePending records an unattributed interrupted-response usage (see
-	// RunState.usagePending); a pointer so absent decodes as re-arm.
-	UsagePending *bool `json:"usage_pending,omitempty"`
-	// ToolLoop is the tool-loop valves' count (schema ≥ 1.9); absent starts
-	// it from zero.
-	ToolLoop *toolLoopState `json:"tool_loop,omitempty"`
-	// OverflowRetries defaults to zero for states from before schema 1.10.
-	OverflowRetries int `json:"overflow_retries,omitempty"`
-
-	// Guardrail results accumulated before the pause (schema ≥ 1.3), serialized
-	// lossily as name + output payload — the live guardrail func is not restored.
-	GuardrailResults []serialGuardrailResult `json:"guardrail_results,omitempty"`
+	UsagePending     bool                       `json:"usage_pending,omitempty"`
+	ToolLoop         *toolLoopState             `json:"tool_loop,omitempty"`
+	OverflowRetries  int                        `json:"overflow_retries,omitempty"`
+	GuardrailResults []serialGuardrailResult    `json:"guardrail_results,omitempty"`
 }
 
 // serialPendingInput is the persisted form of RunState.PendingInput: one item
@@ -528,7 +489,7 @@ func (s *RunState) marshalJSON(keys stateAgentKeys) ([]byte, error) {
 		ReasoningItemIDPolicy: reasoningPolicyToString(s.ReasoningItemIDPolicy),
 		GuardrailResults:      toSerialGuardrailResults(s.GuardrailResults),
 		Extra:                 s.Extra,
-		UsagePending:          &s.usagePending,
+		UsagePending:          s.usagePending,
 		OverflowRetries:       s.overflowRetries,
 	}
 	if s.toolLoop.Turns > 0 {
@@ -666,60 +627,20 @@ func serializeResponse(resp *ModelResponse) serialResponse {
 	return sr
 }
 
-// RunStateVersionSupported reports whether a serialized state stamped with
-// version can be decoded by this SDK, from the version string alone.
+// RunStateVersionSupported reports whether version matches this SDK's schema.
 func RunStateVersionSupported(version string) bool {
-	return checkRunStateSchemaVersion(version) == nil
+	return version == RunStateSchemaVersion
 }
 
-// checkRunStateSchemaVersion decides whether a serialized state can be decoded
-// by this build: same major, minor within the window.
-func checkRunStateSchemaVersion(v string) error {
-	major, minor, ok := parseSchemaVersion(v)
-	if !ok {
-		return NewUserError("malformed run state schema version %q (want major.minor, e.g. %q)", v, RunStateSchemaVersion)
-	}
-	// The literal this package stamps, so it parses.
-	wantMajor, wantMinor, _ := parseSchemaVersion(RunStateSchemaVersion)
-	switch {
-	case major != wantMajor:
-		return NewUserError("run state schema version %q is from a different major version than this SDK's %q and cannot be decoded", v, RunStateSchemaVersion)
-	case minor > wantMinor:
-		return NewUserError("run state schema version %q is newer than this SDK's %q; resume it with the SDK that wrote it, or upgrade", v, RunStateSchemaVersion)
-	case minor < runStateOldestDecodableMinor:
-		return NewUserError("run state schema version %q is older than the oldest this SDK decodes (%d.%d)", v, wantMajor, runStateOldestDecodableMinor)
-	}
-	return nil
-}
-
-// parseSchemaVersion splits a "major.minor" version. Anything else — an absent
-// version, a three-part one, a non-number — is not ok.
-func parseSchemaVersion(v string) (major, minor int, ok bool) {
-	majorText, minorText, found := strings.Cut(v, ".")
-	if !found {
-		return 0, 0, false
-	}
-	major, err := strconv.Atoi(majorText)
-	if err != nil || major < 0 {
-		return 0, 0, false
-	}
-	minor, err = strconv.Atoi(minorText)
-	if err != nil || minor < 0 {
-		return 0, 0, false
-	}
-	return major, minor, true
-}
-
-// RunStateFromJSON rebuilds a RunState from MarshalJSON output of a decodable
-// schema version. The registry maps names (or keys from MarshalJSONWithAgentKeys)
-// to every agent that participated in the run.
+// RunStateFromJSON restores a pause written with RunStateSchemaVersion.
+// The registry maps names or MarshalJSONWithAgentKeys keys to every participating agent.
 func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error) {
 	var in serialRunState
 	if err := json.Unmarshal(data, &in); err != nil {
 		return nil, fmt.Errorf("decoding run state: %w", err)
 	}
-	if err := checkRunStateSchemaVersion(in.SchemaVersion); err != nil {
-		return nil, err
+	if !RunStateVersionSupported(in.SchemaVersion) {
+		return nil, NewUserError("run state schema version %q does not match this SDK's %q", in.SchemaVersion, RunStateSchemaVersion)
 	}
 	if in.OverflowRetries < 0 {
 		return nil, NewUserError("run state overflow_retries must be non-negative")
@@ -751,8 +672,7 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 		Extra:                 in.Extra,
 		Approvals:             NewApprovalStore(),
 		overflowRetries:       in.OverflowRetries,
-		// Absent means the debt exists: re-arming is the safe direction.
-		usagePending: in.UsagePending == nil || *in.UsagePending,
+		usagePending:          in.UsagePending,
 	}
 	if st.CurrentAgent == nil {
 		return nil, NewUserError("run state references unknown agent %q; add it to the registry", in.CurrentAgent)

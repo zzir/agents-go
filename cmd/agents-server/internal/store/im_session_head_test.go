@@ -9,19 +9,19 @@ import (
 	"github.com/uptrace/bun"
 )
 
-func TestIMSessionHeadReceipts(t *testing.T) {
+func TestIMSessionHeadCaptions(t *testing.T) {
 	ctx := t.Context()
 	st, a := testIMAccount(t)
 	p := &IMPlace{ID: NewID(), AccountID: a.ID, Name: "#general", ChannelID: "CH"}
 	if _, err := st.IM.db.NewInsert().Model(p).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	s := &Session{ID: NewID(), OwnerID: a.OwnerID, Name: "assistant · #general · topic", Origin: "im", IMKind: "thread", IMPlaceID: p.ID, IMAccountID: a.ID}
+	s := &Session{ID: NewID(), OwnerID: a.OwnerID, Name: "Ask @U2", Origin: "im", IMKind: "thread", IMPlaceID: p.ID, IMAccountID: a.ID}
 	if err := st.Sessions.Create(ctx, s); err != nil {
 		t.Fatal(err)
 	}
 	run := &IMRun{ID: NewID(), SessionID: s.ID, SessionGen: s.Gen, AccountID: a.ID, PlaceID: p.ID,
-		Source: "slack", Original: "<@U>", Input: strings.Repeat("x", 60<<10) + "\n[A · 2026-12-20 01:01 UTC]\n[Unread attachment · data.csv]"}
+		Source: "peer", Original: "@assistant Ask <@U2>", Input: strings.Repeat("x", 60<<10) + "\n[A · 2026-12-20 01:01 UTC]\n[Unread attachment · data.csv]"}
 	if _, err := st.IM.db.NewInsert().Model(run).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -30,16 +30,22 @@ func TestIMSessionHeadReceipts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		receipts, err := st.Sessions.IMTitleReceipts(ctx, owner, []string{run.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
 		if owner != a.OwnerID {
-			if len(captions)+len(receipts) != 0 {
+			if len(captions) != 0 {
 				t.Fatal("foreign input")
 			}
-		} else if captions[run.ID] != run.Original || receipts[run.ID] != run.Input {
-			t.Fatal("caption or receipt missing")
+		} else if captions[run.ID] != run.Original {
+			t.Fatal("caption missing")
+		}
+	}
+	for _, name := range []string{"Helper", "Analyst"} {
+		a.Name = name
+		if err := st.IM.SaveAccount(ctx, a, "********"); err != nil {
+			t.Fatal(err)
+		}
+		heads, err := st.Sessions.IMSessionHeads(ctx, a.OwnerID, []string{s.ID})
+		if err != nil || len(heads) != 1 || heads[0].TitleAgent != "assistant" || heads[0].Agent != name || heads[0].TitleRunID != run.ID {
+			t.Fatal(heads, err)
 		}
 	}
 }
@@ -60,7 +66,7 @@ func TestIMPlaceLabels(t *testing.T) {
 			t.Fatal(err)
 		}
 		old := p
-		sess := &Session{ID: NewID(), OwnerID: a.OwnerID, Name: ClipName(a.Name + " · " + p.Name + " · title"), Origin: "im", IMKind: "thread", IMPlaceID: p.ID, IMAccountID: a.ID}
+		sess := &Session{ID: NewID(), OwnerID: a.OwnerID, Name: "Saved topic", Origin: "im", IMKind: "thread", IMPlaceID: p.ID, IMAccountID: a.ID}
 		if err := st.Sessions.Create(ctx, sess); err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +88,7 @@ func TestIMPlaceLabels(t *testing.T) {
 			}
 		}
 		heads, err := st.Sessions.IMSessionHeads(ctx, a.OwnerID, []string{sess.ID})
-		if err != nil || len(heads) != 1 || heads[0].OriginalPlace != old.Name || heads[0].Place != p.Name || heads[0].Manual {
+		if err != nil || len(heads) != 1 || heads[0].Place != p.Name || heads[0].Name != sess.Name {
 			t.Fatal(heads, err)
 		}
 		found, err := st.Sessions.ListPage(ctx, a.OwnerID, SessionPage{Origin: "im", Query: "éloDIE"})
@@ -91,10 +97,6 @@ func TestIMPlaceLabels(t *testing.T) {
 		}
 		if err := st.Sessions.UpdateFields(ctx, sess.ID, &sess.Name, nil); err != nil {
 			t.Fatal(err)
-		}
-		heads, err = st.Sessions.IMSessionHeads(ctx, a.OwnerID, []string{sess.ID})
-		if err != nil || len(heads) != 1 || !heads[0].Manual {
-			t.Fatal(heads, err)
 		}
 		if err := st.Sessions.Delete(ctx, sess.ID); err != nil {
 			t.Fatal(err)

@@ -53,20 +53,17 @@ func TestApprovalStandingDecisionReplacesItsOwnCallsEarlierOne(t *testing.T) {
 	}
 }
 
-// A nested run's store gets both decisions, so it resolves them the same way.
-func TestApprovalMirrorKeepsStandingAndExactDecisions(t *testing.T) {
-	src := NewApprovalStore()
-	src.Approve(approvalItem("t", "c1"), true)
-	src.Reject(approvalItem("t", "c2"), false, "no")
-
-	dst := NewApprovalStore()
-	src.mirrorInto(dst, []*ToolApprovalItem{approvalItem("t", "c1"), approvalItem("t", "c2")}, nil)
-	if !approvedCall(dst, "c1") || !rejectedCall(dst, "c2") || !approvedCall(dst, "c9") {
-		t.Errorf("mirrored: c1 approved=%v, c2 rejected=%v, c9 approved=%v; want all true",
-			approvedCall(dst, "c1"), rejectedCall(dst, "c2"), approvedCall(dst, "c9"))
+func TestNestedApprovalSharesOnlyStandingDecisions(t *testing.T) {
+	parent, child := NewApprovalStore(), NewApprovalStore()
+	parent.Approve(approvalItem("t", "c1"), true)
+	parent.Reject(approvalItem("t", "c2"), false, "parent only")
+	child.Reject(approvalItem("t", "c3"), false, "child only")
+	parent.shareStanding(child, []*ToolApprovalItem{approvalItem("t", "c2"), approvalItem("t", "c3")})
+	if !approvedCall(child, "c2") || !approvedCall(child, "c9") || !rejectedCall(child, "c3") {
+		t.Fatal("child must keep its exact decision and inherit only the standing grant")
 	}
-	if d, _ := dst.decisionFor(nil, "t", "c2"); d.message != "no" {
-		t.Errorf("mirrored rejection message = %q, want it carried", d.message)
+	if d, ok := parent.decisionFor(nil, "t", "c2"); !ok || d.approved || d.message != "parent only" {
+		t.Fatal("parent lost its exact rejection")
 	}
 }
 
@@ -89,24 +86,5 @@ func TestStandingApprovalFollowsAgentKey(t *testing.T) {
 		if _, ok := store.decisionFor(b, "run", "two"); ok {
 			t.Fatal("other agent inherited approval")
 		}
-	}
-}
-
-func TestLegacyApprovalStateKeepsOnlyExactCalls(t *testing.T) {
-	a := &Agent{Name: "a"}
-	state, err := RunStateFromJSON([]byte(`{"schema_version":"1.10","current_agent":"a","approval_entries":{"run":{"approved_all":true,"rejected_ids":["reject"],"messages":{"reject":"no"}},"edit":{"rejected_all":true,"approved_ids":["accept"]}}}`), map[string]*Agent{"a": a})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range []string{"run", "edit"} {
-		if _, ok := state.Approvals.decisionFor(a, tool, "new"); ok {
-			t.Fatal("unscoped decision survived", tool)
-		}
-	}
-	if d, ok := state.Approvals.decisionFor(a, "run", "reject"); !ok || d.approved || d.message != "no" {
-		t.Fatal("lost exact rejection")
-	}
-	if d, ok := state.Approvals.decisionFor(a, "edit", "accept"); !ok || !d.approved {
-		t.Fatal("lost exact approval")
 	}
 }

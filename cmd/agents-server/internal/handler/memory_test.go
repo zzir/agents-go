@@ -29,7 +29,6 @@ func engineAs(id string, role string, h *MemoryHandler) *gin.Engine {
 		server.SetCurrentUser(c, protocol.UserInfo{ID: id, Email: id + "@example.com", Role: role})
 		c.Next()
 	})
-	e.GET("/memories", wrap(h.List))
 	e.POST("/memories", wrap(h.Create))
 	e.GET("/memories/scopes", wrap(h.Scopes))
 	e.GET("/memories/files", wrap(h.Files))
@@ -40,6 +39,16 @@ func engineAs(id string, role string, h *MemoryHandler) *gin.Engine {
 	e.GET("/sessions/:id/memory", wrap(h.ListSession))
 	e.GET("/sessions/:id/memory/*key", wrap(h.ReadSession))
 	return e
+}
+
+func memoryPage(t *testing.T, e *gin.Engine, query string) MemoryPage {
+	t.Helper()
+	w := doJSON(t, e, http.MethodGet, "/memories/files?scope_kind="+query, "")
+	var page MemoryPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); w.Code != 200 || err != nil || page.Files == nil || strings.Contains(w.Body.String(), `"content":`) {
+		t.Fatalf("listing %s: %d %s (%v)", query, w.Code, w.Body.String(), err)
+	}
+	return page
 }
 
 func newMemoryRig(t *testing.T) (*memoryRig, *store.SessionStore, *store.AgentConfigStore) {
@@ -112,26 +121,18 @@ func TestMemoryWriteRuleByScope(t *testing.T) {
 		}
 	}
 
-	// Listing follows agent visibility, and session rows appear for nobody.
-	w := doJSON(t, r.bob, http.MethodGet, "/memories", "")
-	var rows []store.Memory
-	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range rows {
-		if m.ScopeKind == store.MemoryScopeSession || m.ScopeID == private.ID {
-			t.Fatalf("bob sees %+v", m)
+	// Only visible scopes can be listed. The directory carries no bodies.
+	for path, want := range map[string]int{
+		"global":                      1,
+		"agent&scope_id=" + shared.ID: 2,
+	} {
+		if got := len(memoryPage(t, r.bob, path).Files); got != want {
+			t.Fatalf("%s: got %d files, want %d", path, got, want)
 		}
-	}
-	if len(rows) != 3 {
-		t.Fatalf("bob sees %d rows, want the global one and the shared agent's two", len(rows))
-	}
-	if w := doJSON(t, r.bob, http.MethodGet, "/memories?scope_kind=session", ""); w.Code != 400 {
-		t.Fatalf("session listing under /memories: %d", w.Code)
 	}
 
 	// The session's own routes: list and read, then delete through /memories.
-	w = doJSON(t, r.alice, http.MethodGet, "/sessions/"+sess.ID+"/memory", "")
+	w := doJSON(t, r.alice, http.MethodGet, "/sessions/"+sess.ID+"/memory", "")
 	var infos []SessionMemoryInfo
 	if err := json.Unmarshal(w.Body.Bytes(), &infos); err != nil || len(infos) != 1 || infos[0].Key != "notes.md" || infos[0].Bytes != len("remember") {
 		t.Fatalf("session memory list = %s (%v)", w.Body.String(), err)
@@ -231,11 +232,12 @@ func TestAgentDeleteCascadesItsMemoryOverHTTP(t *testing.T) {
 	if _, err := db.NewDelete().Model((*store.AgentConfig)(nil)).Where("id = ?", ac.ID).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if w := doJSON(t, admin, http.MethodGet, "/memories", ""); !strings.Contains(w.Body.String(), `"id":"`+id+`"`) {
-		t.Fatalf("the admin's list lacks the orphan: %s", w.Body.String())
+	query := "agent&scope_id=" + ac.ID
+	if page := memoryPage(t, admin, query); len(page.Files) != 1 || page.Files[0].ID != id || !page.CanDelete || page.CanWrite {
+		t.Fatalf("unexpected orphan permissions or files: %+v", page)
 	}
-	if w := doJSON(t, alice, http.MethodGet, "/memories", ""); strings.Contains(w.Body.String(), id) {
-		t.Fatalf("a member lists an orphan: %s", w.Body.String())
+	if w := doJSON(t, alice, http.MethodGet, "/memories/files?scope_kind="+query, ""); w.Code != 404 {
+		t.Fatalf("member listing an orphan: %d", w.Code)
 	}
 	edit := `{"scope_kind":"agent","scope_id":"` + ac.ID + `","key":"k","content":"v2"}`
 	for _, c := range []struct {
@@ -273,20 +275,6 @@ func TestUserMemoryIsItsOwnersAlone(t *testing.T) {
 	if code, out := r.post(r.alice, body(r.aliceID, "role")); code != 201 {
 		t.Fatalf("alice naming her own id: %d %v", code, out)
 	}
-	userRows := func(e *gin.Engine, query string) int {
-		t.Helper()
-		var rows []store.Memory
-		if err := json.Unmarshal(doJSON(t, e, http.MethodGet, "/memories"+query, "").Body.Bytes(), &rows); err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		for _, m := range rows {
-			if m.ScopeKind == store.MemoryScopeUser {
-				n++
-			}
-		}
-		return n
-	}
 	for name, e := range map[string]*gin.Engine{"bob": r.bob, "admin": r.admin} {
 		if code, _ := r.post(e, body(r.aliceID, "language")); code != 404 {
 			t.Fatalf("%s writing alice's memory: %d", name, code)
@@ -297,11 +285,11 @@ func TestUserMemoryIsItsOwnersAlone(t *testing.T) {
 		if w := doJSON(t, e, http.MethodDelete, "/memories/"+id, ""); w.Code != 404 {
 			t.Fatalf("%s deleting alice's memory: %d", name, w.Code)
 		}
-		if n := userRows(e, ""); n != 0 {
+		if n := len(memoryPage(t, e, "user").Files); n != 0 {
 			t.Fatalf("%s lists %d user memories", name, n)
 		}
 	}
-	if n := userRows(r.alice, "?scope_kind=user"); n != 2 {
+	if n := len(memoryPage(t, r.alice, "user").Files); n != 2 {
 		t.Fatalf("alice lists %d of her own, want 2", n)
 	}
 	// An edit that leaves scope_id out is still hers.

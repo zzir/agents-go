@@ -142,9 +142,9 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 Slack search also matches assistant, channel, DM partner and original schedule
 name. Lists and details return the topic as `name` and may include `im_source`
 with `agent`, `place`, `dm` and `scheduled`. Only the server binding grants access.
-Explicit renames take priority. Generated titles use the original request
-and mention labels from the owner's installations in the same Slack workspace.
-Updated channel and DM labels preserve recognition of earlier titles.
+Use saved titles as written. For a generated topic matching the first request,
+display bot mentions with names from the owner's installations in the same
+Slack workspace. Explicit renames always take priority.
 Reads leave names and recency unchanged.
 
 **Status.** List and detail use the first matching
@@ -283,7 +283,11 @@ use separate endpoints and never pause a run.
 | Task or workflow step | Use the child run. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
 
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
-A live session run prevents approval (`409`).
+A live session run prevents approval (`409`). Resolving a pause with an
+incompatible [RunState schema](spec.md#resuming-a-paused-run) discards
+the pending approval and returns `409` or `approval_failed`. For a task,
+the same transaction cancels only the attempt that owned the pause.
+A later attempt keeps running. Start a new run for the discarded pause.
 
 For IM memory changes, send [`memory_scope`](#memories--apiv1memories)
 in the approval body or WebSocket payload to select the reviewed audience.
@@ -819,9 +823,9 @@ Remaining payloads wait for the next start.
 Editing the brief preserves the queue. Immediate starts use the brief at
 admission, including edits during upload. Later starts reread it.
 Disabling, deleting or retargeting cancels queued deliveries permanently.
-Claimed work can still start at its original destination. Unverifiable
-older targets lose queued payloads but retain replay protection for
-surviving triggers. Failed starts set `last_error`.
+Claimed work can still start at its original destination. Disabling or
+retargeting a trigger keeps its replay keys even if the previous session
+is deleted. Failed starts set `last_error`.
 
 **Webhook authentication.** `POST /hooks/:id` is outside `/api/v1`. Sign
 the body (up to 64 KiB) using `X-Timestamp` and `X-Signature-256`. The
@@ -896,10 +900,10 @@ moves, deletes and thread notes cannot change audience. An unavailable
 alternative cannot be selected. Ordinary agent approvals keep their
 existing behavior.
 
-Page through `GET /memories/files` by scope and read `GET /memories/:id`
-for one file. `GET /memories` includes bodies for global, visible agent and
-personal files only. Use [session routes](#sessions--apiv1sessions) for
-session memory.
+List accessible roots with `GET /memories/scopes`. Page through file metadata
+with `GET /memories/files` by scope, then read a single body with
+`GET /memories/:id`. Use `POST /memories` to write a file. See also the
+[session routes](#sessions--apiv1sessions) for session memory.
 
 Each global, user, agent, IM agent or chat scope holds up to 200 files. The root
 `MEMORY.md` can use 8 KiB and each other file 64 KiB. A session holds

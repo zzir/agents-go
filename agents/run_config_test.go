@@ -258,16 +258,11 @@ func TestReasoningItemIDPolicy_RunStatePersistence(t *testing.T) {
 		t.Errorf("round-trip policy = %v, want Omit", got.ReasoningItemIDPolicy)
 	}
 
-	// A state at the current schema version but without the reasoning-item-id
-	// field (an older writer) decodes to the default.
-	old := `{"schema_version":"` + RunStateSchemaVersion + `","current_agent":"a","current_turn":1,` +
-		`"original_input":[],"generated_items":[],"model_responses":[],` +
-		`"interrupted_response":null,"interruptions":[]}`
-	got, err = RunStateFromJSON([]byte(old), registry)
+	got, err = RunStateFromJSON(minimalStateJSON(RunStateSchemaVersion), registry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.ReasoningItemIDPolicy != ReasoningItemIDPreserve {
-		t.Errorf("legacy state policy = %v, want Preserve", got.ReasoningItemIDPolicy)
+		t.Errorf("default state policy = %v, want Preserve", got.ReasoningItemIDPolicy)
 	}
 }

@@ -392,8 +392,6 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	// half-done resolve strands the run); reads do not.
 	mctx := context.WithoutCancel(ctx)
 
-	// A RunState outside the SDK's decode window is discarded; an additive bump
-	// still resumes.
 	var header struct {
 		SchemaVersion string                     `json:"schema_version"`
 		Extra         map[string]json.RawMessage `json:"extra"`
@@ -402,25 +400,26 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	if err := json.Unmarshal(data, &header); err != nil {
 		return "", fmt.Errorf("reading pending run state: %w", err)
 	}
-	if v := header.SchemaVersion; !agents.RunStateVersionSupported(v) {
-		if delErr := r.Deps.PendingApprovals.Claim(mctx, pending); delErr != nil {
-			logging.Ctx(ctx).Error("discarding stale pending approval", "error", delErr, "run_id", pending.RunID)
-		} else {
-			r.imCancelled(pending, protocol.RunCancelSuperseded)
-		}
-		r.PublishSessionStatus(mctx, pending.SessionID)
-		return "", &StaleApprovalStateError{RunID: pending.RunID, HaveVersion: v, WantVersion: agents.RunStateSchemaVersion}
-	}
-
-	// A task's pause rebuilds its agent task-shaped, like the original run
-	// (invariant 34).
+	// Discarding a task's pause must also end the matching attempt (invariant 23).
 	taskMeta, err := r.taskMeta(ctx, pending.SessionID)
 	if err != nil {
-		// A task run must not be rebuilt as a chat run: refuse.
 		return "", err
 	}
 	if d.batch && taskMeta != nil {
 		return "", ErrApprovalChanged
+	}
+	if v := header.SchemaVersion; !agents.RunStateVersionSupported(v) {
+		if taskMeta != nil {
+			err = r.cancelTaskApproval(mctx, taskMeta.TaskID, pending, "approval cancelled because the run state schema changed")
+		} else {
+			err = r.Deps.PendingApprovals.Claim(mctx, pending)
+		}
+		if err != nil {
+			return "", fmt.Errorf("discarding incompatible approval: %w", err)
+		}
+		r.imCancelled(pending, protocol.RunCancelSuperseded)
+		r.PublishSessionStatus(mctx, pending.SessionID)
+		return "", &StaleApprovalStateError{RunID: pending.RunID, HaveVersion: v, WantVersion: agents.RunStateSchemaVersion}
 	}
 	// The rebuild carries the owner's role like the original build did.
 	sess, err := r.Deps.Sessions.Get(ctx, pending.SessionID)
@@ -604,14 +603,24 @@ func (r *Runner) checkIMExpiry(ctx context.Context, p *store.PendingApproval, ta
 	if ttl <= 0 || time.Now().Before(p.CreatedAt.Add(time.Duration(ttl)*time.Minute)) {
 		return nil
 	}
-	_, ended, err := r.Deps.Tasks.ClaimPendingCancelled(ctx, taskID, p, "approval expired")
+	if err := r.cancelTaskApproval(ctx, taskID, p, "approval expired"); err != nil {
+		return err
+	}
+	return store.ErrNotFound
+}
+
+func (r *Runner) cancelTaskApproval(ctx context.Context, taskID string, p *store.PendingApproval, reason string) error {
+	claimed, ended, err := r.Deps.Tasks.ClaimPendingCancelled(ctx, taskID, p, reason)
 	if err != nil {
 		return err
+	}
+	if !claimed {
+		return store.ErrNotFound
 	}
 	if ended {
 		r.AnnounceTask(ctx, taskID)
 	}
-	return store.ErrNotFound
+	return nil
 }
 
 // notPausedError names why a task's approval claim found it not paused:
@@ -712,7 +721,7 @@ type StaleApprovalStateError struct {
 func (e *StaleApprovalStateError) Error() string {
 	have := e.HaveVersion
 	have = cmp.Or(have, "unknown")
-	return fmt.Sprintf("paused run %s predates the current server version (state schema %s, want %s) and cannot be resumed — re-initiate the run",
+	return fmt.Sprintf("paused run %s has an incompatible state schema (%s, want %s). Start the run again",
 		e.RunID, have, e.WantVersion)
 }
 

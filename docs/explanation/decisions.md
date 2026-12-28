@@ -169,22 +169,25 @@ resume the saved conversation takes precedence over a supplied
 
 ### 5.18 RunState compatibility across versions
 
-`RunStateFromJSON` accepts compatible schema minors within one major. Exact
-version checks would strand approvals across additive upgrades.
-Reinterpreting existing fields could silently alter a resumed run.
-Maintainers must support older payloads within the window and raise the
-minimum version when meanings change.
+Retired. [§5.190](#5190-require-the-current-runstate-schema) replaces the minor version window.
 
-[Spec §2.1](../reference/spec.md#resuming-a-paused-run)
+### 5.190 Require the current RunState schema
+
+Use one schema for the entire tree of pauses. A range of readable versions
+required guessing which nested call owned a decision stored on its parent.
+Keep exact decisions on the originating run and share only standing choices
+for the same agent and tool. Changing the schema now requires finishing
+pending work with the version that wrote it or starting a new run.
+
+[Spec §2.1](../reference/spec.md#resuming-a-paused-run) · [Approval](../reference/spec.md#approval)
 
 ### 5.18b Overflow retries survive approval pauses
 
 `RunState` records overflow retries already spent. Resetting the count at
 approval would multiply the budget, while storing the remaining allowance
-would prevent callers from changing the limit on resume. A missing count
-defaults to zero and may permit extra retries.
+would prevent callers from changing the limit on resume.
 
-[Spec §2.5g](../reference/spec.md#25g-context-overflow) · [§5.18](#518-runstate-compatibility-across-versions)
+[Spec §2.5g](../reference/spec.md#25g-context-overflow) · [§5.190](#5190-require-the-current-runstate-schema)
 
 ### 5.40 Handoffs tell the target to take over
 
@@ -458,9 +461,9 @@ more calls for people and avoids a parallel shell parser or approval engine.
 [Standing decisions](../reference/spec.md#27-tools) apply to a single agent
 and tool. Names alone could grant unrelated handoff targets access. The
 [workbench](../reference/protocol.md#approvals--apiv1approvals) also pins workspace
-generation and sandbox revision. Older unscoped grants are dropped and
-unverifiable command pauses require restarting. Guarded answers lose live
-text deltas so rejected text never reaches subscribers before the verdict.
+generation and sandbox revision. Unverifiable command pauses require
+restarting. Guarded answers lose live text deltas so rejected text never
+reaches subscribers before the verdict.
 
 ### 5.46 A tool panic takes the tool-error path
 
@@ -756,6 +759,15 @@ size. They fetch details on demand, and stale proposals need fresh approval.
 
 [Spec §2.5i](../reference/spec.md#memory) · [Rules 64 and 113](workbench-invariants.md#memory-and-context)
 
+### 5.187 Browse memory by scope
+
+List metadata for one scope at a time and fetch bodies by file ID.
+A second endpoint returning every visible body duplicated access rules and
+made a directory read grow with every file's content. Clients that need all
+bodies must now fetch them individually.
+
+[Memory API](../reference/protocol.md#memories--apiv1memories) · [Rule 64](workbench-invariants.md#memory-and-context)
+
 ## Tasks and workflows
 
 ### 5.6 Background work runs in process
@@ -887,6 +899,15 @@ retargeting cancels pending deliveries and preserves replay protection.
 Already claimed work may still start at the original destination.
 
 [Rule 110](workbench-invariants.md#triggers-and-automation) · [Triggers](../reference/protocol.md#workflows--apiv1workflows)
+
+### 5.189 Retire trigger deliveries at edit time
+
+Keep replay receipts with the surviving trigger in the transaction that
+changes its destination. A startup repair would revisit every installation
+to support old unbound deliveries. Databases with those deliveries no longer
+have a replay guarantee across deletion of the former session.
+
+[Rule 110](workbench-invariants.md#triggers-and-automation)
 
 ### 5.122 Missed ticks coalesce into one run
 
@@ -1614,6 +1635,15 @@ revealed text.
 
 ## Slack and IM
 
+### 5.188 Display saved IM topics
+
+Keep the stored title unless it matches the current topic format and has
+a bot mention to label. Inferring older titles from channel names and full
+message receipts adds queries and can reinterpret user text. Historical
+prefixes and attachment placeholders therefore remain visible as saved.
+
+[Session search and display](../reference/protocol.md#sessions--apiv1sessions)
+
 ### 5.125 One administrator owns each Slack installation
 
 One administrator owns each Slack installation and its sessions. Local turns
@@ -2112,8 +2142,7 @@ Retired with the [Messages adapter](../howto/models.md#migrating-from-anthropic-
 
 ### 5.88 Deferred tool lists
 
-Retired. See [spec §2.7i](../reference/spec.md#27i-progressive-tool-disclosure) for
-saved-state compatibility.
+Retired. See [spec §2.7i](../reference/spec.md#27i-progressive-tool-disclosure).
 
 ### 5.134b Bind private Slack reads to a single DM
 

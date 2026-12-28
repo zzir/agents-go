@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -80,27 +79,8 @@ func TestRunState_RoundTripCarriesPendingInputAndCursor(t *testing.T) {
 
 func TestRunStateFromJSON_OverflowRetries(t *testing.T) {
 	registry := map[string]*Agent{"a": {Name: "a"}}
-	old, err := RunStateFromJSON(minimalStateJSON("1.9"), registry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if old.overflowRetries != 0 {
-		t.Fatalf("pre-1.10 state spent %d retries, want zero", old.overflowRetries)
-	}
-	// Re-saving an old pause upgrades its schema even without a retry.
-	data, err := old.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved serialRunState
-	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if saved.SchemaVersion != RunStateSchemaVersion || bytes.Contains(data, []byte(`"overflow_retries"`)) {
-		t.Fatalf("re-saved pause should use schema %s without a retry count: %s", RunStateSchemaVersion, data)
-	}
-	bad := []byte(`{"schema_version":"1.10","current_agent":"a","overflow_retries":-1}`)
-	_, err = RunStateFromJSON(bad, registry)
+	bad := []byte(`{"schema_version":"` + RunStateSchemaVersion + `","current_agent":"a","overflow_retries":-1}`)
+	_, err := RunStateFromJSON(bad, registry)
 	if _, ok := errors.AsType[*UserError](err); !ok || !strings.Contains(err.Error(), "overflow_retries") {
 		t.Fatalf("negative retry count: got %v, want a *UserError naming overflow_retries", err)
 	}
@@ -148,71 +128,34 @@ func TestRunState_ApprovalIDsSerializeSorted(t *testing.T) {
 	}
 }
 
-// The decode gate: same major, no newer than this SDK, no older than the oldest
-// minor whose fields still mean what they say. The window is written in terms
-// of the constants rather than literals, so it keeps testing the boundary
-// wherever the next bump moves it — including the case the boundary exists for,
-// a minor just below the floor whose fields the decoder would silently drop.
 func TestRunStateFromJSON_SchemaVersionAcceptance(t *testing.T) {
 	t.Parallel()
 	registry := map[string]*Agent{"a": {Name: "a"}}
-	major, minor, ok := parseSchemaVersion(RunStateSchemaVersion)
-	if !ok {
-		t.Fatalf("RunStateSchemaVersion = %q, want major.minor", RunStateSchemaVersion)
-	}
-	sameMajor := func(minor int) string { return fmt.Sprintf("%d.%d", major, minor) }
-	tests := []struct {
-		name    string
-		version string
-		wantErr bool
-	}{
-		{"current", RunStateSchemaVersion, false},
-		{"oldest decodable minor", sameMajor(runStateOldestDecodableMinor), false},
-		{"below the oldest decodable minor", sameMajor(runStateOldestDecodableMinor - 1), true},
-		{"newer minor", sameMajor(minor + 1), true},
-		{"other major", fmt.Sprintf("%d.0", major+1), true},
-		{"absent", "", true},
-		{"not a number", "1.x", true},
-		{"three parts", RunStateSchemaVersion + ".1", true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := RunStateFromJSON(minimalStateJSON(tc.version), registry)
-			if tc.wantErr {
-				if _, ok := errors.AsType[*UserError](err); !ok {
-					t.Fatalf("err = %v (%T), want a *UserError", err, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("decoding version %q: %v", tc.version, err)
-			}
-		})
+	for _, version := range []string{RunStateSchemaVersion, "1.11", "1.4", "1.13", "2.0", "", "1.x", "1.012", RunStateSchemaVersion + ".0"} {
+		want := version == RunStateSchemaVersion
+		if RunStateVersionSupported(version) != want {
+			t.Errorf("RunStateVersionSupported(%q) should be %v", version, want)
+		}
+		_, err := RunStateFromJSON(minimalStateJSON(version), registry)
+		if want && err != nil {
+			t.Fatalf("current schema: %v", err)
+		}
+		if _, ok := errors.AsType[*UserError](err); !want && !ok {
+			t.Fatalf("schema %q: got %v, want *UserError", version, err)
+		}
 	}
 }
 
-// 1.3 stays outside the window whatever else moves. Tags v0.1.0 and v0.1.1
-// stamped it while the guardrail results were four separate keys, v0.2.0 and
-// v0.2.1 stamped it after they collapsed into today's guardrail_results, and
-// nothing in the string tells the two apart — so accepting 1.3 would decode a
-// v0.1.x state successfully with every guardrail result dropped, and resume is
-// the one path that carries first-turn input-guardrail results forward.
-// Widening the window is fine; widening it back over 1.3 is not.
-func TestRunStateFromJSON_RejectsAmbiguousReleasedMinor(t *testing.T) {
-	t.Parallel()
-	_, err := RunStateFromJSON(minimalStateJSON("1.3"), map[string]*Agent{"a": {Name: "a"}})
-	if _, ok := errors.AsType[*UserError](err); !ok {
-		t.Fatalf("err = %v (%T), want a *UserError refusing 1.3", err, err)
+func TestRunStateRejectsMismatchedChildSchema(t *testing.T) {
+	data := []byte(`{"schema_version":"` + RunStateSchemaVersion + `","current_agent":"a",
+		"nested_tool_states":{"call-1":{"schema_version":"1.11","current_agent":"a"}}}`)
+	_, err := RunStateFromJSON(data, map[string]*Agent{"a": {Name: "a"}})
+	if _, ok := errors.AsType[*UserError](err); !ok || !strings.Contains(err.Error(), "call-1") {
+		t.Fatalf("mismatched child: got %v, want a version error naming the call", err)
 	}
 }
 
-// A state carrying none of the fields later minors added still resumes, reading
-// them through the fallbacks written for them all along. Those fallbacks are
-// what the version window spends: without them an older minor could not be
-// accepted at all, and a run paused for a human would not survive the SDK
-// upgrade that happened while they were deciding.
-func TestRunStateFromJSON_AbsentFieldsFallBackAndResume(t *testing.T) {
+func TestRunStateFromJSON_OptionalFields(t *testing.T) {
 	agent := &Agent{
 		Name:      "a",
 		ModelImpl: &fakeModel{responses: []*ModelResponse{modelResp(messageOutput(t, "carried on"))}},
@@ -221,10 +164,8 @@ func TestRunStateFromJSON_AbsentFieldsFallBackAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An absent field falls back rather than decoding as its zero value, where
-	// zero would mean something else.
-	if !st.usagePending {
-		t.Error("usagePending = false, want the pre-flag default (re-arm attribution)")
+	if st.usagePending || st.overflowRetries != 0 || st.Extra != nil {
+		t.Fatal("a minimal state must have no pending usage, retries or host data")
 	}
 	if !st.PendingInput.Empty() {
 		t.Errorf("PendingInput = %+v, want empty", st.PendingInput)
@@ -242,9 +183,6 @@ func TestRunStateFromJSON_AbsentFieldsFallBackAndResume(t *testing.T) {
 	}
 }
 
-// minimalStateJSON is a serialized state carrying only what the decoder needs
-// to resolve an agent, stamped with the given version. Everything a later minor
-// added is absent, so decoding it exercises the fallbacks.
 func minimalStateJSON(version string) []byte {
 	return []byte(`{"schema_version":"` + version + `","current_agent":"a","current_turn":1,` +
 		`"original_input":[],"generated_items":[],"model_responses":[],` +
