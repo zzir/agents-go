@@ -18,7 +18,7 @@ import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { activates } from '@/lib/activation';
 import { useChatActions, useChatSession } from '@/features/chat/ChatSessionContext';
-import { errorSummary } from './errorSummary';
+import { diagnosticTooltip } from './errorSummary';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
 import { PayloadItem, TraceMetrics, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
 import { fmtDuration } from '@/lib/background';
@@ -424,7 +424,7 @@ function SpanRow({ node, depth, range, loadSpan, focusSpanId, markers }: { node:
   return (
     <>
       {s.error
-        ? <Tooltip text={open ? '' : errorSummary(s.error)} direction="n" delay="medium">{row}</Tooltip>
+        ? <Tooltip {...diagnosticTooltip(open ? undefined : s.error)}>{row}</Tooltip>
         : row}
       {open && failed && (
         <div className="trace-span-error" style={{ marginLeft: indent }}>{s.error}</div>

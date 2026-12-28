@@ -39,13 +39,20 @@ it('tracks stage membership and mode as one draft', async () => {
   const dirty = () => set.mock.lastCall![1];
   const checks = () => host.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
   expect(checks()).toHaveLength(4);
+  const save = () => host.querySelector<HTMLButtonElement>('.form-actions > button:last-child')!;
+  expect(save().disabled).toBe(true);
+  expect(host.querySelector('.form-review')?.textContent).toBe('Enter a pattern');
   act(() => checks()[0].click());
+  act(() => checks()[3].click());
+  expect(host.querySelector('.form-review')?.textContent).toBe('Select a stage');
+  act(() => checks()[3].click());
   expect(checks()).toHaveLength(4);
   expect(dirty()).toBe(true);
   act(() => checks()[0].click());
   expect(dirty()).toBe(false);
   act(() => [...host.querySelectorAll('button')].find(b => b.textContent === 'Max length')!.click());
   expect(dirty()).toBe(true);
+  expect(save().disabled).toBe(false);
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -125,6 +132,16 @@ it('explains how to set up a missing model reviewer and links to the settings ta
     await act(async () => root.render(<GuardrailPanel />));
     await act(async () => host.querySelector<HTMLButtonElement>('tbody th button')!.click());
     expect(host.textContent).toContain('Guarded runs will stop');
+    const policy = host.querySelector('textarea')!;
+    const type = (text: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(policy, text);
+      policy.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('.form-review')?.textContent).toBe('Enter a policy');
+    type('文'.repeat(1366));
+    expect(host.querySelector('.form-review')?.textContent).toBe('Shorten the policy');
+    type('文'.repeat(1365) + '.');
+    expect(host.querySelector('.form-review')).toBeNull();
     await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'System Agents')!.click());
     expect(location.hash).toContain('settings=general');
   } finally {

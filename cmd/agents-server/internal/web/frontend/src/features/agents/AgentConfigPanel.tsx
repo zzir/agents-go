@@ -443,6 +443,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const supportsTier = !unsupported.includes('service_tier');
   const retired = (id: string) => visibleProviders.some(p => p.id === id && !providerMeta(p.type));
   const retiredPrimary = retired(form.provider_id);
+  const invalidProvider = !selectedProvider || retiredPrimary;
   const providerOptions = (selected: string) => visibleProviders.map(p =>
     providerMeta(p.type) ? <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>
       : p.id === selected && <Select.Option key={p.id} value={p.id} disabled>{p.name} (unsupported)</Select.Option>);
@@ -664,7 +665,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       </div>
 
       <div className="settings-field-pair">
-        <FormControl required className={!form.provider_id || (decision && !selectedProvider) || retiredPrimary ? 'form-field-invalid' : undefined}>
+        <FormControl required className={invalidProvider ? 'form-field-invalid' : undefined}>
           <FormControl.Label>Provider</FormControl.Label>
           <Select name="provider_id" value={form.provider_id} onChange={e => {
             const id = e.target.value;
@@ -991,10 +992,9 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       {fields}
       <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
         saving={saving} saveIssue={!form.name.trim() ? 'Enter a name'
-          : !form.provider_id || retiredPrimary || (decision && !selectedProvider) ? 'Choose a provider'
+          : invalidProvider ? 'Choose a provider'
           : !form.model.trim() ? 'Enter a model ID'
           : !decision && invalidAuto ? 'Check command review' : !decision && retiredFallback ? 'Check fallback providers' : undefined}
-        saveDisabled={decision ? !form.name.trim() || !selectedProvider || !form.model.trim() : invalidAuto || retiredPrimary || retiredFallback}
         onSave={() => {
           if (decision) {
             const { name, avatar, description, provider_id, model } = form;

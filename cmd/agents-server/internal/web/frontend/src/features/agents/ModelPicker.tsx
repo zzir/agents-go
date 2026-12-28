@@ -52,6 +52,7 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
       pick(matches[active]);
     } else if (open && e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       search(null);
     }
   }

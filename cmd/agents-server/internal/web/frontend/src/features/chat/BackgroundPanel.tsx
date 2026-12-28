@@ -29,7 +29,7 @@ import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
 import { StatusIcon, statusText } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
 import { useCopy, useNowTicker } from '@/lib/hooks';
-import { errorSummary } from './errorSummary';
+import { diagnosticTooltip } from './errorSummary';
 
 // The panel behind the top bar's Tasks button: spawned tasks and workflow
 // executions in one list, under the one word "Tasks" — invariant 36.
@@ -86,7 +86,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
               const attempt = attemptText(it);
               return (
                 <div key={it.id} className="lens-row task-row">
-                  <Tooltip text={it.error ? errorSummary(it.error) : ''} type="description" direction="n">
+                  <Tooltip {...diagnosticTooltip(it.error)}>
                     <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}
                       data-workflow-failure={reportedWorkflowFailure(it) || undefined}>
                       <span className="task-row-head">

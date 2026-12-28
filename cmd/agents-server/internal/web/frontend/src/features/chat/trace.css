@@ -527,3 +527,7 @@
   border-radius: 1px;
   background: var(--fgColor-accent);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-span-live-dot, .trace-span-bar.live { animation: none; }
+}

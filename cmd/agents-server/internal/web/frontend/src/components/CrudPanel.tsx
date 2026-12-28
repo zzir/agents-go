@@ -147,7 +147,8 @@ export function RowActionsMenu({ name, firstAction, onEdit, editReadOnly, onDupl
   const { me } = useMe();
   const global = scope?.row.scope === 'global';
   const showScope = !!scope && (global ? scope.canDemote : scope.canPromote);
-  if (!firstAction && !children && !onEdit && !onDuplicate && !showScope && !onTransfer && !onDelete) return null;
+  const hasOtherActions = !!(firstAction || children || onEdit || onDuplicate || showScope || onTransfer);
+  if (!hasOtherActions && !onDelete) return null;
   const flip = async () => {
     if (!scope) return;
     const target = global ? 'private' : 'global';
@@ -168,6 +169,7 @@ export function RowActionsMenu({ name, firstAction, onEdit, editReadOnly, onDupl
       {children}
       {showScope && <ActionList.Item onSelect={() => void flip()}>{global ? 'Make private' : 'Make global'}</ActionList.Item>}
       {onTransfer && <ActionList.Item onSelect={onTransfer}>Transfer…</ActionList.Item>}
+      {onDelete && hasOtherActions && <ActionList.Divider />}
       {onDelete && <ActionList.Item variant="danger" onSelect={onDelete}>Delete</ActionList.Item>}
     </RowMenu>
   );

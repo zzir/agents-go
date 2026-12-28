@@ -52,7 +52,7 @@ it('applies a list toggle once and waits for the refreshed state before allowing
 it('tracks a bulk tool selection and preserves a newer enabled state on an unrelated save', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   invalidate('mcp-servers');
-  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true, updated_at: original };
+  const server = { id: 'docs', name: 'Docs', status: 'connected', owner_id: 'me', enabled: true, updated_at: original, config: { endpoint: 'https://example.com/mcp' } };
   const list = vi.spyOn(api.mcpServers, 'list').mockResolvedValue([server]);
   const update = vi.spyOn(api.mcpServers, 'update').mockResolvedValue(server);
   vi.spyOn(api.mcpServers, 'tools').mockResolvedValue([{ name: 'docs__read', original_name: 'read', read_only_hint: true }]);

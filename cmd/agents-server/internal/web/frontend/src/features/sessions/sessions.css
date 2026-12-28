@@ -43,9 +43,6 @@
 .session-awaiting { color: var(--fgColor-attention); }
 
 @media (max-width: 767px), (pointer: coarse) {
-  .session-actions-menu {
-    --control-medium-paddingBlock: var(--base-size-12);
-  }
   .session-row > button {
     min-height: 44px;
     align-content: center;

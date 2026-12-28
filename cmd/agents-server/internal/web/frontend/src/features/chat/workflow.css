@@ -94,7 +94,9 @@
   display: block;
   height: 100%;
   background: var(--fgColor-accent);
-  transition: width var(--base-duration-200) var(--base-easing-ease);
+  @media (prefers-reduced-motion: no-preference) {
+    transition: width var(--base-duration-200) var(--base-easing-ease);
+  }
 }
 
 /* The detail lens's Steps tab: the launch log, one row per started step. */

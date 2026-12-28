@@ -63,6 +63,10 @@ describe('Sandbox settings', () => {
   it('stages internet access and expiry choices until Save', () => {
     render();
     change('Type', 'e2b');
+    change('Name', 'Lab');
+    save();
+    expect(draft.save).not.toHaveBeenCalled();
+    change('Template ID', 'base');
     const pause = field('Pause on expiry') as HTMLInputElement;
     const network = field('Allow outbound network access') as HTMLInputElement;
     expect(pause.type).toBe('checkbox');
@@ -98,6 +102,8 @@ describe('Sandbox settings', () => {
   it('shows SSH only for SSH daemons and preserves drafts across backend changes', () => {
     render();
     expect(field('Image')!.closest('details')).toBeNull();
+    change('Name', 'Lab');
+    change('Image', 'alpine');
     expect(field('SSH private key file')).toBeUndefined();
     change('Daemon address', 'tcp://box:2376');
     expect(field('SSH private key file')).toBeUndefined();
@@ -129,6 +135,8 @@ describe('Sandbox settings', () => {
   ])('reveals and focuses an invalid %s %s on save', (type, label) => {
     render();
     if (type === 'e2b') change('Type', type);
+    change('Name', 'Lab');
+    change(type === 'e2b' ? 'Template ID' : 'Image', type === 'e2b' ? 'base' : 'alpine');
     const input = field(label)!;
     const group = input.closest('details')!;
     group.open = true;

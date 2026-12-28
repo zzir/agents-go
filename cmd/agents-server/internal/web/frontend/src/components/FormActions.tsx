@@ -1,4 +1,5 @@
 import { useContext, useId } from 'react';
+import { ArrowUpIcon } from '@primer/octicons-react';
 import { Button, useConfirm } from '@primer/react';
 import { focusField } from '@/lib/form';
 import { useReadOnly } from '@/lib/access';
@@ -16,7 +17,7 @@ export function FormActions({ onSave, onCancel, onDelete, saving, saveDisabled, 
   onDelete?: (() => void) | null;
   saving?: boolean;
   saveDisabled?: boolean;
-  // Points to the first field needing attention. Each editor owns its save policy.
+  // A blocking field issue links to the first invalid field. Notices are informational.
   saveIssue?: string;
   saveNotice?: string;
   cancelDisabled?: boolean;
@@ -36,11 +37,15 @@ export function FormActions({ onSave, onCancel, onDelete, saving, saveDisabled, 
       {onDelete && <Button onClick={onDelete} disabled={saving || cancelDisabled} variant="danger" className="form-actions-delete">Delete</Button>}
       <div className="form-feedback" id={hintId} role="status">
         {saving ? 'Saving…' : saveIssue
-          ? <button type="button" className="form-review" onClick={e => reviewField(e.currentTarget)}>{saveIssue}</button>
+          ? <button type="button" className="form-review" onClick={e => reviewField(e.currentTarget)}>
+            <ArrowUpIcon size={14} />{saveIssue}
+          </button>
           : saveNotice || (dirty && <span className="form-dirty">Unsaved changes</span>)}
       </div>
       {onCancel && <Button onClick={() => void cancel()} disabled={cancelDisabled || saving}>Cancel</Button>}
-      <Button onClick={onSave} variant="primary" loading={saving} aria-describedby={saveIssue || saveNotice ? hintId : undefined} disabled={saving || saveDisabled}>{saveLabel}</Button>
+      <Button onClick={onSave} variant="primary" loading={saving}
+        aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby={saveIssue || saveNotice ? hintId : undefined}
+        disabled={saving || saveDisabled || !!saveIssue}>{saveLabel}</Button>
     </div>
   );
 }

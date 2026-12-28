@@ -62,7 +62,9 @@
 .disclosure-chevron {
   flex-shrink: 0;
   color: var(--_headerFg);
-  transition: transform var(--base-duration-200);
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform var(--base-duration-200);
+  }
 }
 .disclosure.expanded > .disclosure-header > .disclosure-chevron {
   transform: rotate(90deg);

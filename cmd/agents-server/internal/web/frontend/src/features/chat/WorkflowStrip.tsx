@@ -8,7 +8,7 @@ import { useDecisionHold } from '@/features/chat/useDecisionHold';
 import { STEP_APPROVAL_TOOL } from '@/lib/protocol';
 import { useNowTicker } from '@/lib/hooks';
 import { StatusIcon, StatusLabel } from '@/lib/status';
-import { errorSummary } from './errorSummary';
+import { diagnosticTooltip } from './errorSummary';
 import './workflow.css';
 
 // Only failures share a notification. Every live step keeps its own controls.
@@ -85,7 +85,7 @@ export function WorkflowStrip({ onShowFailures }: { onShowFailures: () => void }
         </div>
       ) : failures.map(it => (
         <div key={it.id} className="wf-bar">
-          <Tooltip text={it.error ? errorSummary(it.error) : ''} type="description" direction="n">
+          <Tooltip {...diagnosticTooltip(it.error)}>
             <button type="button" className="wf-bar-open" onClick={() => inspectTask(it.id)}>
               <WorkflowIcon size={16} />
               <span className="wf-bar-name">{it.label}</span>

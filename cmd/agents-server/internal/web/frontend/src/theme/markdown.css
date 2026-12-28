@@ -20,6 +20,7 @@
    both the first line and the horizontal scrollbar. */
 .markdown-body pre { background: none; }
 .code-block-wrapper {
+  background: var(--bgColor-muted);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -35,6 +36,7 @@
   justify-content: flex-end;
 }
 .code-block-wrapper .btn-octicon {
+  color: var(--fgColor-muted);
   display: grid;
   place-items: center;
   width: var(--base-size-28);
@@ -78,7 +80,7 @@
   right: 1px;
   bottom: 1px;
   height: 90px;
-  background: linear-gradient(transparent, var(--bgColor-default));
+  background: linear-gradient(transparent, var(--bgColor-muted));
   border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
   pointer-events: none;
 }
@@ -109,6 +111,7 @@
    ::after, leaving ::before to extend the control through its 6px margin. */
 @media (max-width: 767px) {
   .code-block-wrapper .btn-octicon {
+  color: var(--fgColor-muted);
     width: 32px;
     height: 32px;
   }
