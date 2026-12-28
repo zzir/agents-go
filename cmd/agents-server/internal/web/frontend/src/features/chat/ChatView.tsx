@@ -707,6 +707,7 @@ export function ChatView({
             isLive={isLive}
             prompt={prompt}
             duration={turnDuration}
+            spans={rid ? traceRuns[rid] : undefined}
             speed={rid ? turnSpeeds[rid] : undefined}
             showSpeed={showSpeed}
             onToggleSpeed={toggleSpeed}

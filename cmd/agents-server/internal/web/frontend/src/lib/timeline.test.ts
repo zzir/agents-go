@@ -7,6 +7,7 @@
 //   2. a user-rejected call keeps status 'rejected' live but replays as 'completed'
 //      (per-call status is not persisted; the rejection notice survives in the output text).
 import { describe, it, expect } from 'vitest';
+import { withToolTimings } from '@/lib/traceGroups';
 import { buildTimeline, findToolCall, patchToolCall, rowKeys, type EntryView, type TimelineEntry, type TurnEntry } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
@@ -16,15 +17,26 @@ import {
 
 const RUN = 'run-1';
 
-it('pairs tool timestamps by call ID and ignores out-of-order clocks', () => {
-  const messages = buildTimeline([
-    { kind: 'item', role: 'assistant', created_at: '2026-01-01T00:00:01Z', display: { kind: 'tool_call', call_id: 'a' } },
-    { kind: 'item', role: 'assistant', created_at: '2026-01-01T00:00:02Z', display: { kind: 'tool_call', call_id: 'b' } },
-    { kind: 'item', role: 'tool', created_at: '2026-01-01T00:00:01Z', display: { kind: 'tool_output', call_id: 'b' } },
-    { kind: 'item', role: 'tool', created_at: '2026-01-01T00:00:04Z', display: { kind: 'tool_output', call_id: 'a' } },
+it('uses function spans when calls and outputs were appended in one batch', () => {
+  const entry = { kind: 'item', run_id: RUN, created_at: '2026-01-01T00:00:10Z' };
+  const parts = partsOf(buildTimeline([
+    { ...entry, role: 'assistant', display: { kind: 'tool_call', call_id: 'a', tool_name: 'search' } },
+    { ...entry, role: 'assistant', display: { kind: 'tool_call', call_id: 'b', tool_name: 'search' } },
+    { ...entry, role: 'tool', display: { kind: 'tool_output', call_id: 'b', output: 'second' } },
+    { ...entry, role: 'tool', display: { kind: 'tool_output', call_id: 'a', output: 'first' } },
+  ]));
+  const span = { name: 'function:search', type: 'function', started_at: '2026-01-01T00:00:01Z',
+    ended_at: '2026-01-01T00:00:04Z', data: { call_id: 'a' } };
+  const second = { ...span, data: { call_id: 'b' } };
+  const [group] = withToolTimings(parts, [
+    { ...second, ended_at: undefined }, { ...second, type: 'generation' },
+    { ...second, ended_at: '2026-01-01T00:00:00Z' }, span,
   ]);
-  expect(findToolCall(messages, 'a')?.timing).toEqual({ start: Date.UTC(2026, 0, 1, 0, 0, 1), end: Date.UTC(2026, 0, 1, 0, 0, 4) });
-  expect(findToolCall(messages, 'b')?.timing).toBeUndefined();
+  if (group.type !== 'tools') throw new Error('expected tool calls');
+  expect(group.toolCalls[0].timing).toEqual({ start: Date.parse(span.started_at), end: Date.parse(span.ended_at) });
+  expect(group.toolCalls[1].timing).toBeUndefined();
+  expect(withToolTimings(parts, [])).toBe(parts);
+  expect(parts[0]).not.toEqual(group);
 });
 
 // streamTurn replays a sequence of reducer applications the way useAgentSocket

@@ -1,4 +1,28 @@
 import type { TraceEventData } from '@/features/chat/TracePanel';
+import type { ToolCall, TurnPart } from '@/lib/timeline';
+
+// A call and its result can share one append timestamp. Only completed
+// function spans in this run measure execution, both live and on replay.
+export function withToolTimings(parts: TurnPart[], spans?: TraceEventData[]): TurnPart[] {
+  if (!spans?.length) return parts;
+  const timings = new Map<string, ToolCall['timing']>();
+  for (const span of spans) {
+    const id = span.data?.call_id;
+    if (span.type !== 'function' || typeof id !== 'string' || !id || !span.started_at || !span.ended_at) continue;
+    const start = Date.parse(span.started_at);
+    const end = Date.parse(span.ended_at);
+    if (end > start) timings.set(id, { start, end });
+  }
+  if (!timings.size) return parts;
+  return parts.map(part => {
+    if (part.type !== 'tools') return part;
+    const toolCalls = part.toolCalls.map(call => {
+      const timing = timings.get(call.tool_call_id);
+      return timing && call.status === 'completed' ? { ...call, timing } : call;
+    });
+    return { ...part, toolCalls };
+  });
+}
 
 // upsertSpan puts a span into its run's events by span id: a span arrives twice
 // (pending on start, full on end), and a live one can race the stored copy.

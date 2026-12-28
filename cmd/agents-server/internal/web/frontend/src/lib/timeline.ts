@@ -107,7 +107,7 @@ interface CompactionInfo {
 // (streamReducer), the replay path (buildTimeline) and every renderer —
 // invariant 16.
 interface ToolCall extends PendingCall {
-  // Elapsed wall time between recorded call and result, including any approval.
+  // Added for display from the run’s completed function spans.
   timing?: { start: number; end: number };
   approvalRunId?: string;
   output: string | null;
@@ -337,7 +337,7 @@ function assemble(
   forks: Map<string, Branches>,
 ): TimelineEntry[] {
   const timeline: TimelineEntry[] = [];
-  const pendingTC = new Map<string, { tc: ToolCall; start: number }>();
+  const pendingTC: Record<string, ToolCall> = {};
   let turn: TurnEntry | null = null;
   const ensureTurn = (): void => {
     if (!turn) { turn = { role: 'turn', parts: [], messageId: '' }; timeline.push(turn); }
@@ -396,7 +396,7 @@ function assemble(
             summary: x.task_summary_attempt === x.task_attempt ? d.summary : undefined,
           };
         }
-        pendingTC.set(d.call_id, { tc, start: Date.parse(e.created_at || '') });
+        pendingTC[d.call_id] = tc;
         const last = turn!.parts[turn!.parts.length - 1];
         if (last && last.type === 'tools') { (last as ToolsPart).toolCalls.push(tc); }
         else { turn!.parts.push({ type: 'tools', toolCalls: [tc] }); }
@@ -404,11 +404,8 @@ function assemble(
       }
       case DISPLAY.toolOutput: {
         if (turn && e.id) (turn as TurnEntry).messageId = e.id;
-        const pending = d.call_id && pendingTC.get(d.call_id);
-        if (pending) {
-          const { tc, start } = pending;
-          const end = Date.parse(e.created_at || '');
-          if (end > start) tc.timing = { start, end };
+        if (d.call_id && pendingTC[d.call_id]) {
+          const tc = pendingTC[d.call_id];
           tc.output = d.output || e.content || '';
           tc.status = 'completed';
           // The output's display is applied conditionally, mirroring
