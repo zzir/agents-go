@@ -693,11 +693,26 @@ func storeFor(t *testing.T, db *bun.DB, id string) *EntryStore {
 	return NewEntryStoreFor(db, refOf(t, db, id))
 }
 
-// The stored append point must say exactly what folding the whole session says,
-// after EVERY path that moves the tip or issues a sequence number — each of
-// which maintains it inside its own transaction. A path that forgets diverges
-// in silence: the next append links a new entry to a tip that is not the tip,
-// and the branch walk stops there with the conversation behind it dropped.
+func checkAppendPoint(t *testing.T, s *EntryStore) {
+	t.Helper()
+	ctx := context.Background()
+	got, err := s.appendPointIn(ctx, s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.load(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := session.AppendPoint{Leaf: session.LeafOf(entries)}
+	for _, e := range entries {
+		want.LastSeq = max(want.LastSeq, e.Seq)
+	}
+	if got != want {
+		t.Fatalf("stored append point %+v, folded %+v", got, want)
+	}
+}
+
 func TestAppendPointMatchesTheFold(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
@@ -777,56 +792,37 @@ func TestAppendPointMatchesTheFold(t *testing.T) {
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {
 			step.run(t)
-			stored, err := s.appendPointIn(ctx, db)
-			if err != nil {
-				t.Fatalf("read the stored append point: %v", err)
-			}
-			folded, err := s.foldAppendPointIn(ctx, db)
-			if err != nil {
-				t.Fatalf("fold the append point: %v", err)
-			}
-			if stored != folded {
-				t.Fatalf("stored append point %+v, folded %+v", stored, folded)
-			}
+			checkAppendPoint(t, s)
 		})
 	}
 }
 
-// A database written before the point was materialized holds entries and no
-// point row. Reading that as "nothing here" would make the next append a new
-// root and leave the whole conversation on an abandoned branch — no error, no
-// missing table, nothing to tell anyone the history had gone.
-func TestAppendPointFallsBackToTheFold(t *testing.T) {
+func TestAppendPointRequiredForNonemptySession(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
-	id := ids(t)
-	sid := NewID()
-	s := NewEntryStoreFor(db, session.Direct(sid))
-	s.SetRunID(id("r1"))
-	seed(t, s, userEntry(t, "one"), userEntry(t, "two"), userEntry(t, "three"))
-
-	// What such a database holds: the entries, without the row.
+	s := NewEntryStoreFor(db, session.Direct(NewID()))
+	if leaf, err := s.Leaf(ctx); err != nil || leaf != "" {
+		t.Fatalf("empty session leaf = %q, err = %v", leaf, err)
+	}
+	s.SetRunID(NewID())
+	seed(t, s, userEntry(t, "one"), userEntry(t, "two"))
 	if _, err := db.NewDelete().Model((*appendPointRow)(nil)).
-		Where("session_id = ?", sid).Where("gen = ?", "").Exec(ctx); err != nil {
-		t.Fatalf("drop the point row: %v", err)
+		Where("session_id = ?", s.ref.ID).Where("gen = ?", s.ref.Gen).Exec(ctx); err != nil {
+		t.Fatal(err)
 	}
 
-	seed(t, s, userEntry(t, "four"))
+	if _, err := s.Leaf(ctx); err == nil || !strings.Contains(err.Error(), "missing append point") {
+		t.Errorf("leaf error = %v, want missing append point", err)
+	}
+	if err := s.Append(ctx, userEntry(t, "three")); err == nil || !strings.Contains(err.Error(), "missing append point") {
+		t.Errorf("append error = %v, want missing append point", err)
+	}
 	entries, err := s.Entries(ctx, session.Cursor{})
-	if err != nil {
-		t.Fatalf("entries: %v", err)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("stored entries = %d, err = %v, want the original two", len(entries), err)
 	}
-	if n := len(session.PathToLeaf(entries, session.LeafOf(entries))); n != 4 {
-		t.Fatalf("the branch walks %d of 4 entries — the append started a new root", n)
-	}
-	// That append also wrote the row, so the fold is paid once per session.
-	exists, err := db.NewSelect().Model((*appendPointRow)(nil)).
-		Where("session_id = ?", sid).Where("gen = ?", "").Exists(ctx)
-	if err != nil {
-		t.Fatalf("look for the point row: %v", err)
-	}
-	if !exists {
-		t.Fatal("the append left no point row, so every later append folds again")
+	if exists, err := s.scoped(db.NewSelect().Model((*appendPointRow)(nil))).Exists(ctx); err != nil || exists {
+		t.Fatalf("append point exists = %v, err = %v, want no row", exists, err)
 	}
 }
 
@@ -846,6 +842,13 @@ func TestForkMaterializesTheDestinationAppendPoint(t *testing.T) {
 	s := storeFor(t, db, src.ID)
 	s.SetRunID(id("r1"))
 	seed(t, s, userEntry(t, "one"), userEntry(t, "two"))
+	original, err := s.Entries(ctx, session.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Branch(ctx, original[0].ID); err != nil {
+		t.Fatal(err)
+	}
 
 	dst := &Session{OwnerID: LocalUserID, ID: NewID(), Name: "dst"}
 	if _, err := s.ForkSession(ctx, dst, "", false); err != nil {
@@ -853,27 +856,13 @@ func TestForkMaterializesTheDestinationAppendPoint(t *testing.T) {
 	}
 	forked := storeFor(t, db, dst.ID)
 
-	stored, err := forked.appendPointIn(ctx, db)
-	if err != nil {
-		t.Fatalf("read the stored append point: %v", err)
-	}
-	folded, err := forked.foldAppendPointIn(ctx, db)
-	if err != nil {
-		t.Fatalf("fold the append point: %v", err)
-	}
-	if stored != folded {
-		t.Fatalf("stored append point %+v, folded %+v", stored, folded)
-	}
+	checkAppendPoint(t, forked)
 
 	// And what is appended next continues the copy's own branch.
 	forked.SetRunID(id("r2"))
 	seed(t, forked, userEntry(t, "three"))
-	entries, err := forked.Entries(ctx, session.Cursor{})
-	if err != nil {
-		t.Fatalf("entries: %v", err)
-	}
-	if n := len(session.PathToLeaf(entries, session.LeafOf(entries))); n != 3 {
-		t.Fatalf("the fork's branch walks %d of 3 entries — the append did not continue it", n)
+	if got, want := contextTexts(t, forked), []string{"one", "three"}; !slices.Equal(got, want) {
+		t.Fatalf("fork branch = %q, want %q", got, want)
 	}
 }
 
@@ -906,17 +895,7 @@ func TestForkCutBeforeACheckpointReadsWhatItCopied(t *testing.T) {
 	}
 	forked := storeFor(t, db, dst.ID)
 
-	got, err := forked.appendPointIn(ctx, db)
-	if err != nil {
-		t.Fatalf("read the stored append point: %v", err)
-	}
-	want, err := forked.foldAppendPointIn(ctx, db)
-	if err != nil {
-		t.Fatalf("fold the append point: %v", err)
-	}
-	if got != want {
-		t.Fatalf("stored append point %+v, folded %+v", got, want)
-	}
+	checkAppendPoint(t, forked)
 
 	forked.SetRunID(id("r2"))
 	seed(t, forked, userEntry(t, "regenerated"))

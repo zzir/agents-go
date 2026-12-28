@@ -56,7 +56,7 @@ cite it as `invariant 42`. For public contracts see the
 | 12 | Set Boolean defaults in Go. Use Bun `notnull` without a `default:` tag so explicit false survives insertion. |
 | 24 | Store complete `session.Entry` JSON, lifting only query columns. Keep the original display, role and source. Show folded entries in full with the checkpoint inline. |
 | 25 | Startup creates missing tables and indexes and checks model and unique index shapes. [Incompatible schemas](../howto/workbench-deploy.md#upgrades-and-rollback) require a fresh database. |
-| 26 | Update the branch tip and highest sequence in `append_points` with the write. If missing, reconstruct both from the log using `foldAppendPointIn`. |
+| 26 | Update the branch tip and highest sequence in `append_points` with the write. Only an empty session may lack this row. Fail tip lookups and appends if a nonempty session lacks it. |
 | 59 | On PostgreSQL, lock the session row before reading or moving the tip and before cascade deletion. SQLite serializes writers. |
 | 60 | Give each imported skill document its own transaction savepoint so one failure skips only that document. |
 | 102 | Lock referenced rows before counting dependencies and deleting. Writers take at least a shared lock on the same row in their transaction on both dialects. |

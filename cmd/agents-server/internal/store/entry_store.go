@@ -66,7 +66,7 @@ func (r *entryRow) BeforeAppendModel(_ context.Context, q bun.Query) error {
 }
 
 // appendPointRow is where one session stands: the branch tip and the highest
-// sequence number it holds, written by every path that moves either — invariant 59.
+// sequence number it holds, written by every path that moves either — invariant 26.
 type appendPointRow struct {
 	bun.BaseModel `bun:"table:append_points,alias:ap"`
 
@@ -305,49 +305,29 @@ func (s *EntryStore) touchSessionIn(ctx context.Context, db bun.IDB) error {
 	return nil
 }
 
-// appendPointIn reads where the session stands: one indexed row, else the fold.
+// Only an empty session can lack an append point — invariant 26.
 func (s *EntryStore) appendPointIn(ctx context.Context, db bun.IDB) (session.AppendPoint, error) {
 	row := new(appendPointRow)
-	err := s.scoped(db.NewSelect().Model(row)).Scan(ctx)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return s.foldAppendPointIn(ctx, db)
-	case err != nil:
+	q := s.scoped(db.NewSelect().Model(row))
+	err := q.Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		exists, checkErr := s.scoped(db.NewSelect().Model((*entryRow)(nil))).Exists(ctx)
+		if checkErr != nil {
+			return session.AppendPoint{}, fmt.Errorf("checking for session entries: %w", checkErr)
+		}
+		if !exists {
+			return session.AppendPoint{}, nil
+		}
+		// A concurrent first append may have committed between the two reads.
+		err = q.Scan(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return session.AppendPoint{}, errors.New("missing append point for nonempty session")
+		}
+	}
+	if err != nil {
 		return session.AppendPoint{}, fmt.Errorf("reading the append point: %w", err)
 	}
 	return session.AppendPoint{Leaf: row.LeafEntryID, LastSeq: row.LastSeq}, nil
-}
-
-// foldAppendPointIn computes the append point the long way, from the rows —
-// the definition the stored point must agree with (invariant 59).
-func (s *EntryStore) foldAppendPointIn(ctx context.Context, db bun.IDB) (session.AppendPoint, error) {
-	// Cross-model adaptation OFF, folded rows included: the tip may well be a
-	// folded row.
-	bare := *s
-	bare.model = ""
-	entries, err := bare.loadIn(ctx, db, true, false)
-	if err != nil {
-		return session.AppendPoint{}, err
-	}
-	at := session.AppendPoint{Leaf: session.LeafOf(entries)}
-	// A MAX over every row, compacted ones included: a folded entry still
-	// consumed its position.
-	if err := s.scoped(db.NewSelect().Model((*entryRow)(nil))).
-		ColumnExpr("COALESCE(MAX(seq), 0)").
-		Scan(ctx, &at.LastSeq); err != nil {
-		return session.AppendPoint{}, fmt.Errorf("reading the last sequence number: %w", err)
-	}
-	return at, nil
-}
-
-// refreshAppendPointIn refolds the session and stores where it now stands, on
-// the handle that moved it.
-func (s *EntryStore) refreshAppendPointIn(ctx context.Context, db bun.IDB) error {
-	at, err := s.foldAppendPointIn(ctx, db)
-	if err != nil {
-		return err
-	}
-	return writeAppendPoint(ctx, db, s.ref, at)
 }
 
 // writeAppendPoint records where a session stands, on the handle that carried
@@ -372,12 +352,8 @@ func writeAppendPoint(ctx context.Context, db bun.IDB, ref session.Ref, at sessi
 // load reads the session's entries in append order; the RUN's view leaves out
 // what the active branch folded, the UI's includes it — invariant 108.
 func (s *EntryStore) load(ctx context.Context, includeCompacted bool) ([]session.Entry, error) {
-	return s.loadIn(ctx, s.db, includeCompacted, false)
-}
-
-func (s *EntryStore) loadIn(ctx context.Context, db bun.IDB, includeCompacted, strict bool) ([]session.Entry, error) {
 	var rows []entryRow
-	q := s.scoped(db.NewSelect().Model(&rows)).
+	q := s.scoped(s.db.NewSelect().Model(&rows)).
 		OrderExpr("seq ASC")
 	if !includeCompacted {
 		// A compacted row comes back without its body, a checkpoint excepted:
@@ -391,7 +367,7 @@ func (s *EntryStore) loadIn(ctx context.Context, db bun.IDB, includeCompacted, s
 	var dropped map[string]bool
 	if !includeCompacted {
 		var err error
-		if dropped, err = s.dropFoldedIn(ctx, db, rows); err != nil {
+		if dropped, err = s.dropFolded(ctx, rows); err != nil {
 			return nil, err
 		}
 	}
@@ -414,10 +390,6 @@ func (s *EntryStore) loadIn(ctx context.Context, db bun.IDB, includeCompacted, s
 		}
 		var stored storedEntry
 		if err := json.Unmarshal([]byte(rows[i].Entry), &stored); err != nil {
-			if strict {
-				// A REMOVAL cannot be decided on a view with a hole in it.
-				return nil, fmt.Errorf("entry %q cannot be decoded: %w", rows[i].EntryID, err)
-			}
 			// One unreadable row must not make the whole session unloadable.
 			skipped[rows[i].EntryID] = resolve(rows[i].ParentID)
 			continue
@@ -453,9 +425,9 @@ func remapLeafTarget(e *session.Entry, remap map[string]string) {
 	}
 }
 
-// dropFoldedIn names the rows the model's view leaves out, and reads back the
+// dropFolded names the rows the model's view leaves out, and reads back the
 // body of a compacted row the active branch still reads — invariant 108.
-func (s *EntryStore) dropFoldedIn(ctx context.Context, db bun.IDB, rows []entryRow) (map[string]bool, error) {
+func (s *EntryStore) dropFolded(ctx context.Context, rows []entryRow) (map[string]bool, error) {
 	// The tip of the rows in hand, not the stored one: one read, one tree.
 	on := onPath(rows, tipOfRows(rows))
 	var checkpoints []session.Entry
@@ -487,7 +459,7 @@ func (s *EntryStore) dropFoldedIn(ctx context.Context, db bun.IDB, rows []entryR
 		return dropped, nil
 	}
 	var bodies []entryRow
-	if err := s.scoped(db.NewSelect().Model(&bodies)).
+	if err := s.scoped(s.db.NewSelect().Model(&bodies)).
 		Column("id", "entry").
 		Where("id IN (?)", bun.List(unread)).Scan(ctx); err != nil {
 		return nil, fmt.Errorf("loading the entries the branch reads again: %w", err)
@@ -1027,10 +999,11 @@ func forkEntriesTx(ctx context.Context, tx bun.Tx, src, dst session.Ref, upToID 
 		if _, err := tx.NewInsert().Model(&copied).Exec(ctx); err != nil {
 			return nil, fmt.Errorf("fork entries write: %w", err)
 		}
-	}
-	// Fold the copy's tip from its rows: the cut decides where the copy ends.
-	if err := (&EntryStore{ref: dst}).refreshAppendPointIn(ctx, tx); err != nil {
-		return nil, err
+		// A fork may end on a remapped branch move.
+		at := session.AppendPoint{Leaf: tipOfRows(copied), LastSeq: copied[len(copied)-1].Seq}
+		if err := writeAppendPoint(ctx, tx, dst, at); err != nil {
+			return nil, err
+		}
 	}
 	return runIDs, nil
 }

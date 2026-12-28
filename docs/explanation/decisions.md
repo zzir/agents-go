@@ -262,6 +262,20 @@ the transaction when copying into an existing session.
 
 [Spec §2.5c](../reference/spec.md#25c-session-layering) · [Spec §2.5d](../reference/spec.md#25d-sessions-are-trees) · [Spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract)
 
+### 5.191 Use explicit session ancestry and stored append points
+
+Parent links define the active path. Inferring a shared prefix from append
+order could put another root into model context and history search. Older
+entries without links remain in the log as independent roots. The OpenAI
+Conversations adapter supplies links as it projects the server's linear list.
+
+The workbench writes the tip and highest sequence with each append or fork.
+Rebuilding a missing point on read would hide incomplete writes and require
+scanning the entire log. Nonempty sessions without that row now fail tip
+lookups and appends until the data is repaired.
+
+[Spec §2.5d](../reference/spec.md#25d-sessions-are-trees) · [Workbench rule 26](workbench-invariants.md#storage-and-concurrency)
+
 ### 5.148 Stable agent keys for approval recovery
 
 Hosts can serialize pauses with stable agent keys. The workbench resolves

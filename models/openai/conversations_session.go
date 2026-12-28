@@ -82,10 +82,13 @@ func (s *ConversationsSession) Entries(ctx context.Context, cur session.Cursor) 
 	if err != nil {
 		return nil, err
 	}
-	// Position in what the server returned is the only number available, and it
-	// can shift if the server drops an item: resuming from AfterSeq is best-effort.
+	// Link the server's linear result before paging. Positions can shift if
+	// the server drops an item, so AfterSeq is best-effort.
 	for i := range entries {
 		entries[i].Seq = int64(i + 1)
+		if i > 0 {
+			entries[i].ParentID = entries[i-1].ID
+		}
 	}
 	page := session.Cursor{AfterSeq: cur.AfterSeq}
 	if cur.Limit > 0 {

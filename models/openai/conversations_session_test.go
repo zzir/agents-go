@@ -144,6 +144,30 @@ func TestConversationsSession_AddGetClear(t *testing.T) {
 	}
 }
 
+func TestConversationsSession_ParentLinks(t *testing.T) {
+	ctx := t.Context()
+	s, _ := newTestSession(t)
+	for _, text := range []string{"first", "second", "third"} {
+		if err := session.NewSession(s).AppendItems(ctx, agents.InputItemsFromText(text), agents.Source{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.Entries(ctx, session.Cursor{AfterSeq: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ParentID != "item_1" || page[1].ParentID != "item_2" {
+		t.Fatalf("unexpected links after the cursor: %+v", page)
+	}
+	recent, err := s.Entries(ctx, session.Cursor{Limit: -2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 2 || recent[0].ID != "item_2" || recent[1].ParentID != recent[0].ID {
+		t.Fatalf("unexpected links in the newest two items: %+v", recent)
+	}
+}
+
 func itemContains(t *testing.T, item agents.InputItem, sub string) bool {
 	t.Helper()
 	b, err := session.MarshalInputItem(item)

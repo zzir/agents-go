@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -165,54 +166,25 @@ func TestTree_PathContinuesPastCompaction(t *testing.T) {
 	}
 }
 
-// A session written before branching existed carries no parent links, so the
-// tree walk reaches only its last entry. The branch continues from there — the
-// next append links to it — and reading only the walk dropped the entire prior
-// conversation from the model's view on the FIRST append after an upgrade,
-// silently, with the entries still on disk.
-func TestTree_LinklessHistoryKeepsItsPrefix(t *testing.T) {
-	ctx := context.Background()
-	st := NewInMemoryStorage("legacy")
-
-	// Three entries as a pre-branching store wrote them: ids, no parents.
-	legacy := make([]Entry, 0, 3)
-	for _, text := range []string{"one", "two", "three"} {
-		e, err := NewItemEntry(userTextItems(text)[0], Source{})
-		if err != nil {
-			t.Fatal(err)
+func TestTree_ParentlessEntriesStartSeparateBranches(t *testing.T) {
+	entries := []Entry{
+		{ID: "first", Kind: EntryKindItem},
+		{ID: "second", Kind: EntryKindItem},
+	}
+	check := func(want ...string) {
+		t.Helper()
+		if got := ids(ActiveBranchOf(entries)); !slices.Equal(got, want) {
+			t.Fatalf("active branch = %v, want %v", got, want)
 		}
-		e.ID, e.Seq = "legacy-"+text, int64(len(legacy)+1)
-		legacy = append(legacy, e)
 	}
-	if err := st.Append(ctx, legacy...); err != nil {
-		t.Fatal(err)
-	}
-	// Append links what it is given; strip the links back off to get the shape
-	// a pre-branching store actually holds.
-	stored, err := st.Entries(ctx, Cursor{})
+	check("second")
+	entries = append(entries, Entry{ID: "child", Kind: EntryKindItem, ParentID: "second"})
+	check("second", "child")
+
+	move, err := NewLeafEntry("first")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range stored {
-		stored[i].ParentID = ""
-	}
-	if n := len(ActiveBranchOf(stored)); n != 3 {
-		t.Fatalf("a linkless history reads %d of 3 entries", n)
-	}
-
-	// The first append after the upgrade links to the last old entry.
-	next, err := NewItemEntry(userTextItems("four")[0], Source{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next.ID, next.Seq, next.ParentID = "new-four", 4, stored[2].ID
-	mixed := append(append([]Entry{}, stored...), next)
-
-	got := ActiveBranchOf(mixed)
-	if len(got) != 4 {
-		t.Fatalf("after the first linked append the branch reads %d of 4 entries — the old conversation was dropped", len(got))
-	}
-	if got[0].ID != "legacy-one" || got[3].ID != "new-four" {
-		t.Errorf("branch = %s..%s, want the whole line oldest-first", got[0].ID, got[3].ID)
-	}
+	entries = append(entries, move)
+	check("first")
 }
