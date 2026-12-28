@@ -114,12 +114,10 @@ export function initialApproval(stored: { approval_mode?: string; approve_tools?
   return { approval_mode: stored?.approval_mode || 'never', approve_tools: stored?.approve_tools ?? [] };
 }
 
-// approvalSuggestions is what "Also ask for these tools" can still add under
-// a mode: the tools the mode does not ask about on its own. submit_plan asks
-// by itself and is never offered.
+// Offer the tools the selected mode does not already ask about.
 export function approvalSuggestions(tools: AgentToolInfo[] | null | undefined, mode: string, listed: string[]): string[] {
   return (tools ?? [])
-    .filter(t => t.source !== 'plan' && !listed.includes(t.name))
+    .filter(t => !listed.includes(t.name))
     .filter(t => mode === 'never' || (mode === 'on_change' && !!t.read_only))
     .map(t => t.name);
 }
@@ -757,7 +755,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             <CheckboxRow label="Author workflows from a session" checked={form.workflow_authoring || false} onChange={v => set('workflow_authoring', v)}
               description="Let the agent read and edit workflows. Each save needs your approval." />
             <CheckboxRow label="Keep a checklist" checked={form.checklist || false} onChange={v => set('checklist', v)}
-              description="Let the agent list steps and mark them complete outside planning mode." />
+              description="Let the agent list steps and mark them complete." />
             <CheckboxRow label="Run long commands in the background" checked={form.background_commands || false} onChange={v => set('background_commands', v)}
               description="The agent can keep working while a command runs and receive its result later." />
             <CheckboxRow label="Spawn subagents & background tasks" checked={form.subagents} onChange={v => set('subagents', v)}
@@ -956,7 +954,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             {/* Older configs spell the default out ("return_to_model" or its
                 alias); it is the default now, so those read as the unset button. */}
             {seg('Tool not found behavior', missingToolMode, MISSING_TOOL_MODES, v => set('tool_not_found_behavior', v),
-              'Applies to unknown tools and handoffs hidden by plan mode.', { narrow: 'dropdown' })}
+              'Applies when the model requests an unknown tool or handoff.', { narrow: 'dropdown' })}
             {seg('Tool loop', form.tool_loop || '', TOOL_LOOP_MODES, v => set('tool_loop', v),
               'For repeated results or failures, warn the model, then let it answer without tools.', { narrow: 'dropdown' })}
             {seg('Reasoning item ID policy', form.reasoning_item_id_policy || '', REASONING_ID_POLICIES, v => set('reasoning_item_id_policy', v),

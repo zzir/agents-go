@@ -69,7 +69,7 @@ func TestCommandReviewer(t *testing.T) {
 			if err := r.Deps.Settings.Set(ctx, settings.KeyCommandAgent, helper.ID); err != nil {
 				t.Fatal(err)
 			}
-			id, err := r.StartRun(s.ID, a.ID, s.WorkspaceID, RunInput{Direct: tc.direct, Text: "show the working directory"}, nil, nil)
+			id, err := r.StartRun(s.ID, a.ID, s.WorkspaceID, RunInput{Direct: tc.direct, Text: "show the working directory"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +77,7 @@ func TestCommandReviewer(t *testing.T) {
 				if status := awaitRunSettled(t, r, id); status != RunCompleted {
 					t.Fatalf("auto: %s", status)
 				}
-				id, err = r.StartRun(s.ID, a.ID, s.WorkspaceID, TextInput("again"), nil, nil)
+				id, err = r.StartRun(s.ID, a.ID, s.WorkspaceID, TextInput("again"), nil)
 				if err != nil {
 					t.Fatal(err)
 				}

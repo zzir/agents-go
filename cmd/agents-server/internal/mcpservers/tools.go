@@ -21,15 +21,15 @@ func ToolEnabled(hc store.HTTPMcpConfig, name string) bool {
 
 var writeVerb = regexp.MustCompile("^(add|append|archive|assign|cancel|create|delete|edit|forward|grant|invite|join|kick|leave|move|openconversation|post|publish|remove|rename|revoke|schedule|send|set|share|submit|unarchive|update|upload|write)")
 
-// KnownWrite marks operations that cannot receive a planning or approval
+// KnownWrite marks operations that cannot receive an approval
 // exemption. A server's readOnlyHint cannot change this decision.
 func KnownWrite(original string) bool {
 	name := imToolSeparator.ReplaceAllString(strings.ToLower(original), "")
 	return imWrites.MatchString(name) || writeVerb.MatchString(strings.TrimPrefix(strings.TrimPrefix(name, "mcp"), "slack"))
 }
 
-// PlanningTools applies the same restrictions to old records as to new saves.
-func PlanningTools(hc store.HTTPMcpConfig) []string {
+// TrustedReadTools applies the same restrictions to old records as to new saves.
+func TrustedReadTools(hc store.HTTPMcpConfig) []string {
 	var names []string
 	for _, name := range hc.ReadOnlyTools {
 		if name != "" && ToolEnabled(hc, name) && !KnownWrite(name) {

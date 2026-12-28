@@ -238,7 +238,7 @@ func (r *mcpServerReq) validate() error {
 	}
 	// Drop obsolete exemptions even on a direct API update. Keep unrelated
 	// config keys (including credential masks) intact.
-	if trusted := mcpservers.PlanningTools(hc); !slices.Equal(trusted, hc.ReadOnlyTools) {
+	if trusted := mcpservers.TrustedReadTools(hc); !slices.Equal(trusted, hc.ReadOnlyTools) {
 		delete(fields, "read_only_tools")
 		if len(trusted) > 0 {
 			fields["read_only_tools"], _ = json.Marshal(trusted)
@@ -646,7 +646,7 @@ type mcpToolInfo struct {
 	OriginalName string `json:"original_name"`
 	// Enabled reflects the server's tool selection, independent of IM policy.
 	Enabled bool `json:"enabled"`
-	// WriteTool marks a known write that cannot be trusted for planning.
+	// WriteTool marks a known write that cannot be trusted as read-only.
 	WriteTool bool `json:"write_tool"`
 	// ReadOnlyHint is the server's own claim that the tool only observes; a
 	// hint, never trusted on its own.

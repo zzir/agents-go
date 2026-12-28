@@ -110,9 +110,6 @@ func (s *SessionStore) QueueOrder(ctx context.Context, o *SessionOrder, name str
 		if err != nil {
 			return err
 		}
-		if src.Planning {
-			return errSessionOrder
-		}
 		n, err := tx.NewSelect().Model((*SessionOrder)(nil)).Where("parent_id=?", src.ID).Count(ctx)
 		if err != nil {
 			return err

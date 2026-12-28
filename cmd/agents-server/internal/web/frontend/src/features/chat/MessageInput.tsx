@@ -47,10 +47,6 @@ interface AttachmentDraft {
 
 let draftKey = 0;
 
-// The commands that set up a NEW run (its plan phase, a workflow start): they
-// cannot ride on one that is already going.
-const NEW_RUN_COMMAND = /^\/(plan|workflow)\b/;
-
 export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
   const [sending, setSending] = useState(false);
@@ -230,8 +226,8 @@ export function MessageInput({ drafts, sessionId, onSend, onLocalSend, joinSlack
   const queueAs = (queue: 'steer' | 'follow_up') => {
     const trimmed = text.trim();
     if (!onQueue || blocked || !trimmed) return;
-    if (NEW_RUN_COMMAND.test(trimmed)) {
-      toast.info('/plan and /workflow start a new run — send it when this one finishes');
+    if (WORKFLOW_COMMAND.test(trimmed)) {
+      toast.info('Send /workflow when the current run finishes');
       return;
     }
     if (!onQueue(trimmed, queue)) return;

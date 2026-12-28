@@ -193,13 +193,10 @@ describe('ToolCallCard approval', () => {
     a.click('Approve');
     expect(a.approve).toHaveBeenCalledWith('c1', 'once');
     a.unmount();
-    // A plan's rejection is feedback to revise from: the card asks for it in
-    // those words, and sends it as the reason.
-    const b = mount(pending('submit_plan', { plan: '# plan' }));
-    expect(b.buttons().map(x => x.textContent)).toEqual(['Approve plan', 'Reject', 'Keep planning…']);
-    b.click('Keep planning…');
+    const b = mount(pending('apply_patch', { patch: 'edit' }));
+    b.click('Reject with reason…');
     const box = b.host.querySelector('textarea') as HTMLTextAreaElement;
-    expect(box.placeholder).toContain('The model revises the plan');
+    expect(box.placeholder).toContain('The model reads this');
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'split step 2');
       box.dispatchEvent(new Event('input', { bubbles: true }));

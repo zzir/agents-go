@@ -146,3 +146,17 @@ func TestCreateRunHonorsPreferWait(t *testing.T) {
 		t.Fatalf("long wait: %d %s, want 200 with the output", w.Code, w.Body.String())
 	}
 }
+
+func TestRetiredPlanRequestDoesNotExecute(t *testing.T) {
+	h := NewRunHandler(nil)
+	engine := newTestEngine()
+	engine.POST("/sessions/:id/runs", wrap(h.Create))
+	req := httptest.NewRequest(http.MethodPost, "/sessions/s/runs", strings.NewReader(`{"plan":true,"input":"change files"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Prefer", "wait=1")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), retiredPlanError) {
+		t.Fatalf("old plan client: %d %s", w.Code, w.Body.String())
+	}
+}

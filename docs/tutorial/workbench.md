@@ -214,12 +214,7 @@ Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
 to return to the live reply. **Stop** cancels the run immediately.
 Shift-click it or use the adjacent menu to finish the current turn first.
 
-Type `/` to list available commands. Use `/plan <message>` to let the
-agent explore with read-only tools and submit a plan for approval.
-**Keep planning…** sends it back with your feedback. An approved plan
-is saved in session memory as `approved-plan.md`. Use
-`/plan off <message>` to leave plan mode. See [workflows](#automate-it)
-for `/workflow`.
+Type `/` to list [workflows](#automate-it) available in this conversation.
 
 While the agent is working, the hint above your draft stays visible as
 you type. Press Enter or choose **Queue after this step** to let the agent
@@ -299,12 +294,12 @@ and bind a workspace to the session.
    The first run binds the session to it for good.
 
 The agent can inspect the workspace with `exec_command` and edit files with
-`apply_patch`. During planning it can only read files and list directories.
+`apply_patch`.
 Set **Approval mode** to **Ask before changes** to review patches and commands,
 or **Always ask** to review reads too. Both modes keep the dedicated read tools
-available after planning. Under **Never ask**, use **Require approval for specific
+available. Under **Never ask**, use **Require approval for specific
 tools** to add [exceptions](../reference/protocol.md#sandboxes--apiv1sandboxes).
-Plan submissions, workflow saves and proposed changes to agent or personal
+Workflow saves and proposed changes to agent or personal
 [memory](../howto/workbench-memory.md) still require approval.
 
 For a command, approve once, trust that exact command for this session or

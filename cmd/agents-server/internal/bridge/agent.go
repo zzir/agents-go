@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/guardrails"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/mcpservers"
@@ -103,12 +102,8 @@ type BuildResult struct {
 	// (log_sensitive_data) — a separate switch from the trace one.
 	LogSensitive bool
 
-	// PlanPhase is set when built in plan mode: the run starts read-only and the
-	// approved submit_plan unlocks it (spec §2.12).
-	PlanPhase *middleware.PlanPhase
-	// PlanReadOnly are the MCP tools, by exposed name, this agent's servers'
-	// configs let plan mode call — invariant 89.
-	PlanReadOnly []string
+	// Trusted MCP names are qualified by server (invariant 89).
+	readOnlyMCP []string
 
 	// RunGuardrails are the entry agent's guardrails lifted to the RUN level (so
 	// the final output is covered after a handoff); cleared off the root agent.
@@ -117,8 +112,7 @@ type BuildResult struct {
 
 	// Profile is what this build put in front of the model (instruction layers
 	// and tool surface, in characters), for the Context panel; ENTRY agent only.
-	Profile      store.PromptProfile
-	sandboxTools []*agents.Tool
+	Profile store.PromptProfile
 
 	// releaseSandbox drops every sandbox-instance reference this build acquired
 	// (entry and handoff targets, folded into one); nil without a sandbox.
@@ -296,21 +290,13 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	for _, r := range bc.cache {
 		applyApprovalMode(r)
 	}
-	// Plan rewrites the ENTRY agent at BUILD time (spec §2.12), last so its
-	// gate covers every tool above; unconditional (invariant 33); never background.
-	if !background && result.Agent != nil {
-		mark := len(result.Agent.Tools)
-		result.Agent, result.PlanPhase = result.plan().Apply(result.Agent)
-		bucketToolsSince(result.Agent, mark, store.ToolSourcePlan, &result.Profile)
-		result.Profile.PlanPreambleChars = len(strings.TrimSpace(middleware.DefaultPlanInstructions))
-	}
 	if im != nil {
 		// A role or policy can change during generation, before a tool executes.
 		for i, t := range result.Agent.Tools {
-			// Plan has folded named approvals into each predicate. Only the exact
-			// proposal tools skip that pause. Their planning and access gates stay.
+			// Only the draft handlers have a separate review path.
 			if name, ok := proposals[i]; ok && t.Name == name {
 				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
+				result.Agent.ApproveTools = slices.DeleteFunc(result.Agent.ApproveTools, func(n string) bool { return n == name })
 			}
 			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
 				if im.run.Source == "task" {
@@ -326,7 +312,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 			})
 		}
 	}
-	// Checklist and Plan can replace the entry agent with a clone.
+	// The checklist can replace the entry agent with a clone.
 	result.mcpByAgent = bc.mcpByAgent
 	result.commandScopes = bc.commandScopes
 	result.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
@@ -378,33 +364,6 @@ func measureMCPTools(ctx context.Context, agent *agents.Agent, prof *store.Promp
 	}
 	wg.Wait()
 	prof.Tools = append(prof.Tools, buckets...)
-}
-
-func (b *BuildResult) planning() bool {
-	return b.PlanPhase != nil && !b.PlanPhase.Executing()
-}
-
-// SentProfile counts only the tools offered in the current phase.
-func (b *BuildResult) SentProfile() store.PromptProfile {
-	p := b.Profile
-	p.Tools = slices.Clone(p.Tools)
-	planning := b.planning()
-	if !planning {
-		p.PlanPreambleChars = 0
-		p.Tools = slices.DeleteFunc(p.Tools, func(t store.ToolBucket) bool { return t.Source == store.ToolSourcePlan })
-	}
-	for i, bucket := range p.Tools {
-		if bucket.Source != store.ToolSourceSandbox {
-			continue
-		}
-		for _, tool := range b.sandboxTools {
-			if !b.offerSandboxTool(tool, planning) {
-				p.Tools[i].Count--
-				p.Tools[i].Chars -= store.ToolChars(tool)
-			}
-		}
-	}
-	return p
 }
 
 // agentBuildCtx threads a recursive handoff build: stack is the recursion PATH
@@ -524,7 +483,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 	// MCP servers — a server not connected is skipped; the entry agent's are
 	// sized once the build is whole (measureMCPTools).
 	bc.mcpByAgent[configID] = attachMCPServers(ctx, deps, agent, ac.Tools, bc.ownerID, bc.im)
-	result.PlanReadOnly = planReadOnlyNames(bc.mcpByAgent[configID])
+	result.readOnlyMCP = readOnlyMCPNames(bc.mcpByAgent[configID])
 
 	mark := len(agent.Tools)
 
@@ -621,7 +580,7 @@ func buildHandoffs(ctx context.Context, deps *AgentDeps, bc *agentBuildCtx, agen
 }
 
 // attachedMCP is one server wired onto an agent: its name (the tool prefix)
-// and the tools its config lets plan mode call.
+// and the tools trusted for read-only access.
 type attachedMCP struct {
 	id, name  string
 	updatedAt time.Time
@@ -656,14 +615,13 @@ func attachMCPServers(ctx context.Context, deps *AgentDeps, agent *agents.Agent,
 			exposed = imMCP{MCPServer: exposed, live: srv, deps: deps, im: im, serverID: id}
 		}
 		agent.MCPServers = append(agent.MCPServers, exposed)
-		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.PlanningTools(hc)})
+		attached = append(attached, attachedMCP{id: row.ID, updatedAt: row.UpdatedAt, name: srv.Name(), readOnly: mcpservers.TrustedReadTools(hc)})
 	}
 	return attached
 }
 
-// planReadOnlyNames turns each server's read_only_tools into the names the
-// agent sees them by — the one list plan mode admits an MCP tool from.
-func planReadOnlyNames(servers []attachedMCP) []string {
+// Qualify trusted names just as the MCP adapter does.
+func readOnlyMCPNames(servers []attachedMCP) []string {
 	var out []string
 	for _, s := range servers {
 		for _, n := range s.readOnly {
@@ -673,16 +631,6 @@ func planReadOnlyNames(servers []attachedMCP) []string {
 		}
 	}
 	return out
-}
-
-// A gated command should not be the only way to inspect the workspace.
-func (b *BuildResult) offerSandboxTool(tool *agents.Tool, planning bool) bool {
-	if planning {
-		return tool.ReadOnly
-	}
-	a := b.Config.Approval
-	return !tool.ReadOnly || a.Asks() || slices.Contains(a.ApproveTools, execCommandToolName) ||
-		slices.Contains(a.ApproveTools, tool.Name)
 }
 
 // attachSandboxTools adds the bound workspace's tools and prompt (invariant 27).
@@ -715,18 +663,13 @@ func (b *BuildResult) attachSandboxTools(ctx context.Context, deps *AgentDeps, b
 		return fmt.Errorf("workspace %q: building tools: %w", ws.Name, err)
 	}
 	bc.releases = append(bc.releases, release)
-	if bc.background || len(bc.stack) > 1 {
-		// Background agents and handoff targets never enter planning.
-		tools = slices.DeleteFunc(tools, func(t *agents.Tool) bool { return !b.offerSandboxTool(t, false) })
-	} else {
-		// Plan approval changes the next turn's tools without rebuilding the agent.
-		for _, tool := range tools {
-			tool.IsEnabled = func(context.Context, *agents.RunContext, *agents.Agent) (bool, error) {
-				return b.offerSandboxTool(tool, b.planning()), nil
-			}
-		}
+	// Keep dedicated reads when shell access requires review.
+	a := b.Config.Approval
+	if !a.Asks() && !slices.Contains(a.ApproveTools, execCommandToolName) {
+		tools = slices.DeleteFunc(tools, func(t *agents.Tool) bool {
+			return t.ReadOnly && !slices.Contains(a.ApproveTools, t.Name)
+		})
 	}
-	b.sandboxTools = tools
 	b.Agent.Tools = append(b.Agent.Tools, tools...)
 	// The sandbox's own prompt as a SUFFIX: after the agent's instructions and
 	// memories, before the skills index the caller adds next.
@@ -812,7 +755,7 @@ func readSkillTool(store *store.SkillStore, advertised map[string]bool, ownerID 
 			}
 			return sk.Content, nil
 		})
-	t.ReadOnly = true // consulting a skill must survive plan mode
+	t.ReadOnly = true
 	return t
 }
 

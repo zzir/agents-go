@@ -280,7 +280,7 @@ func TestSessionStatusIsBroadcast(t *testing.T) {
 	runner.OnBroadcast = rec.record
 
 	done := make(chan *RunOutcome, 1)
-	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("build it"), nil, func(o *RunOutcome) { done <- o })
+	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("build it"), func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestWithdrawnRunRepublishesTheStatus(t *testing.T) {
 	runner.OnBroadcast = rec.record
 
 	refusal := errors.New("refused")
-	_, err := runner.startRunReserved(store.NewID(), sess.ID, ac.ID, "", TextInput("hi"), "", nil, nil, func() error {
+	_, err := runner.startRunReserved(store.NewID(), sess.ID, ac.ID, "", TextInput("hi"), "", nil, func() error {
 		// What a concurrent derivation sees while the slot is held.
 		runner.PublishSessionStatus(context.Background(), sess.ID)
 		return refusal

@@ -171,7 +171,7 @@ type ApprovalGroup struct {
 	// CommandReview enables advice or constrained one-call approval for direct personal requests.
 	CommandReview string `json:"command_review,omitempty"`
 	// Mode is when the agent's tool calls pause for approval: never (only the
-	// listed tools), on_change (every tool plan mode would deny), always (every
+	// listed tools), on_change (every tool outside the trusted read-only set), always (every
 	// tool). Empty reads as never.
 	Mode string `json:"approval_mode,omitempty"`
 	// ApproveTools names tools that pause for approval before each call in

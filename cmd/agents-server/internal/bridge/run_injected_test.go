@@ -54,7 +54,7 @@ func TestInjectedInputEmitsRunInjected(t *testing.T) {
 	}
 
 	done := make(chan *RunOutcome, 1)
-	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), nil, func(o *RunOutcome) { done <- o })
+	runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestInjectedInputSurvivesACancelledRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan *RunOutcome, 1)
-			runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), nil, func(o *RunOutcome) { done <- o })
+			runID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("deploy"), func(o *RunOutcome) { done <- o })
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -102,7 +102,7 @@ func tracedChatGeneration(t *testing.T, r *bridge.Runner, cfg *store.AgentConfig
 		t.Fatal(err)
 	}
 	done := make(chan *bridge.RunOutcome, 1)
-	if _, err := r.StartRun(sess.ID, cfg.ID, "", bridge.TextInput("hello"), nil, func(o *bridge.RunOutcome) { done <- o }); err != nil {
+	if _, err := r.StartRun(sess.ID, cfg.ID, "", bridge.TextInput("hello"), func(o *bridge.RunOutcome) { done <- o }); err != nil {
 		t.Fatal(err)
 	}
 	select {

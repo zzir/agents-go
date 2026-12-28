@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { ActionList } from '@primer/react';
-import { ChecklistIcon, WorkflowIcon, type Icon } from '@primer/octicons-react';
+import { WorkflowIcon, type Icon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 
@@ -22,7 +22,7 @@ export interface SlashCommand {
   insert: string;
   description: string;
   icon: Icon;
-  // What the typed prefix is matched against ("plan", "workflow build").
+  // What the typed prefix is matched against ("workflow build").
   match: string;
 }
 
@@ -33,21 +33,11 @@ export function slashQuery(text: string): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
-// useSlashCommands is every command the composer offers: plan mode, and one
-// "/workflow <name>" per workflow on this server.
 export function useSlashCommands(): SlashCommand[] {
   const { data: workflows } = useApi<{ id: string; name: string; description?: string }[]>(
     () => api.workflows.list() as Promise<{ id: string; name: string; description?: string }[]>, [], 'workflows',
   );
   return useMemo<SlashCommand[]>(() => [
-    {
-      id: 'plan', insert: '/plan ', match: 'plan', icon: ChecklistIcon,
-      description: 'A plan before any change — this message runs in plan mode',
-    },
-    {
-      id: 'plan-off', insert: '/plan off ', match: 'plan off', icon: ChecklistIcon,
-      description: 'Leave plan mode — this message runs unrestrained',
-    },
     ...(workflows || []).map(w => ({
       id: 'workflow:' + w.id, insert: `/workflow ${w.name} `, match: 'workflow ' + w.name.toLowerCase(), icon: WorkflowIcon,
       description: w.description || 'Run this workflow here, with a brief',

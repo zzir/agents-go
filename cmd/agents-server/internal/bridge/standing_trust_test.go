@@ -159,7 +159,7 @@ func TestTriggerRunHonorsOnlyItsOwnCards(t *testing.T) {
 
 	// The person's own turn: every command runs on the session's grant.
 	done := make(chan *RunOutcome, 1)
-	personRun, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("tidy up"), nil, func(o *RunOutcome) { done <- o })
+	personRun, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("tidy up"), func(o *RunOutcome) { done <- o })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestGrantOnATriggerCardAlsoServesThePerson(t *testing.T) {
 	}
 
 	done := make(chan *RunOutcome, 1)
-	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("carry on"), nil, func(o *RunOutcome) { done <- o }); err != nil {
+	if _, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("carry on"), func(o *RunOutcome) { done <- o }); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -437,7 +437,7 @@ func TestPausedCommandPinsExecutor(t *testing.T) {
 	srv := execSeriesModel(t, "echo a")
 	defer srv.Close()
 	r, sess, ac := trustFixture(t, srv.URL)
-	runID, err := r.StartRun(sess.ID, ac.ID, "", TextInput("go"), nil, nil)
+	runID, err := r.StartRun(sess.ID, ac.ID, "", TextInput("go"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

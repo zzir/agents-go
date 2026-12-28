@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -59,7 +58,7 @@ func pausedOn(t *testing.T, runner *Runner, sess *store.Session, ac *store.Agent
 }
 
 // One Approve all on a pause of several calls resumes the run once, with
-// every call approved; a call a person confirms one by one (a plan) is left
+// every call approved; a call a person confirms one by one (a workflow) is left
 // out, and a pause made only of those is refused before anything is claimed.
 func TestApproveAllResumesOnce(t *testing.T) {
 	ctx := context.Background()
@@ -118,19 +117,32 @@ func TestApproveAllResumesOnce(t *testing.T) {
 		t.Fatalf("approve-all with no pause: err = %v, want ErrNotFound", err)
 	}
 
-	// A pause made only of a plan: refused, the row kept.
-	var planRaw agents.OutputItem
-	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-plan","name":"`+middleware.PlanToolName+`","arguments":"{\"plan\":\"x\"}"}`), &planRaw); err != nil {
+	// An older planning pause cannot resume with unrestricted tools.
+	var legacyCall agents.OutputItem
+	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"retired","name":"submit_plan","arguments":"{}"}`), &legacyCall); err != nil {
 		t.Fatal(err)
 	}
-	plan := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: middleware.PlanToolName, CallID: "call-plan", Raw: planRaw})
-	if _, _, err := runner.ApproveAll(ctx, sess.ID, plan, nil); !errors.Is(err, ErrNothingToApproveAll) {
-		t.Fatalf("approve-all on a plan-only pause: err = %v, want ErrNothingToApproveAll", err)
+	legacy := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: "submit_plan", CallID: "retired", Raw: legacyCall})
+	if _, _, err := runner.ResolveApproval(ctx, "retired", true, ApprovalOnce, "", nil); !errors.Is(err, ErrApprovalChanged) {
+		t.Fatalf("legacy plan resume: %v", err)
+	}
+	if err := runner.Deps.PendingApprovals.Delete(ctx, legacy.RunID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A pause made only of a workflow: refused, the row kept.
+	var workflowRaw agents.OutputItem
+	if err := json.Unmarshal([]byte(`{"type":"function_call","call_id":"call-workflow","name":"`+WorkflowSaveToolName+`","arguments":"{}"}`), &workflowRaw); err != nil {
+		t.Fatal(err)
+	}
+	workflowPause := pausedOn(t, runner, sess, ac, ws, nil, &agents.ToolApprovalItem{Agent: &agents.Agent{Name: ac.Name}, ToolName: WorkflowSaveToolName, CallID: "call-workflow", Raw: workflowRaw})
+	if _, _, err := runner.ApproveAll(ctx, sess.ID, workflowPause, nil); !errors.Is(err, ErrNothingToApproveAll) {
+		t.Fatalf("approve-all on a workflow-only pause: err = %v, want ErrNothingToApproveAll", err)
 	}
 	if rows, _ := runner.Deps.PendingApprovals.ListBySession(ctx, sess.ID); len(rows) != 1 {
 		t.Fatalf("the refused pause was claimed: %d rows left", len(rows))
 	}
-	if err := runner.Deps.PendingApprovals.Delete(ctx, plan.RunID); err != nil {
+	if err := runner.Deps.PendingApprovals.Delete(ctx, workflowPause.RunID); err != nil {
 		t.Fatal(err)
 	}
 

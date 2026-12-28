@@ -42,7 +42,7 @@ func createWorkspace(t *testing.T, r *Runner, name, sandboxID string) string {
 func startAndWait(t *testing.T, r *Runner, sessionID, workspaceID string) string {
 	t.Helper()
 	done := make(chan struct{})
-	runID, err := r.StartRun(sessionID, "", workspaceID, TextInput("hi"), nil, func(*RunOutcome) { close(done) })
+	runID, err := r.StartRun(sessionID, "", workspaceID, TextInput("hi"), func(*RunOutcome) { close(done) })
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestRefusedRunDoesNotBind(t *testing.T) {
 	}
 	defer runner.hub.unregister("run-live", seg)
 
-	if _, err := runner.StartRun(sess.ID, "", p, TextInput("hi"), nil, nil); err == nil {
+	if _, err := runner.StartRun(sess.ID, "", p, TextInput("hi"), nil); err == nil {
 		t.Fatal("StartRun succeeded on a busy session")
 	}
 	if got, _ := runner.Deps.Sessions.Get(ctx, sess.ID); got.WorkspaceID != "" {
@@ -210,7 +210,7 @@ func TestInvalidBindingRefusedUnbound(t *testing.T) {
 		"unknown workspace": store.NewID(),
 		"foreign workspace": foreign.ID,
 	} {
-		_, err := runner.StartRun(sess.ID, "", workspaceID, TextInput("hi"), nil, nil)
+		_, err := runner.StartRun(sess.ID, "", workspaceID, TextInput("hi"), nil)
 		if _, ok := errorsAsInvalidBinding(err); !ok {
 			t.Errorf("%s: err = %v, want ErrInvalidBinding", name, err)
 		}

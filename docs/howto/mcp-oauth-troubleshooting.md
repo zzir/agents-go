@@ -49,8 +49,8 @@ allow every tool. Changing **Enabled** for the first time fixes the list,
 so tools the server adds later stay off. Save to apply it to every agent
 using this server. Separate configurations can have different selections.
 
-Check **Trust as read-only** only for tools you have reviewed. It allows
-planning and skips approval under **Ask before changes**. **Always ask**
+Check **Trust as read-only** only for tools you have reviewed. It skips
+approval under **Ask before changes**. **Always ask**
 still requires approval. The provider's hint is advisory. Disabling a
 tool removes its trust. The **IM access** column shows additional limits
 for IM bots. Changing tool permissions preserves OAuth grants and cannot

@@ -31,7 +31,7 @@ func TestSessionToolsStartVisibleLocalChild(t *testing.T) {
 	if _, err := r.db.NewUpdate().Model(a).Column("session", "approval").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.StartRun(sess.ID, a.ID, sess.WorkspaceID, RunInput{Text: "create a new session"}, nil, nil)
+	id, err := r.StartRun(sess.ID, a.ID, sess.WorkspaceID, RunInput{Text: "create a new session"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

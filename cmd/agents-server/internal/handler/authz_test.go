@@ -189,7 +189,7 @@ func TestSessionSubtreesAreTheOwnersAlone(t *testing.T) {
 	// run fails on config at once (no provider), but the hub keeps its record
 	// for a while — long enough to be looked up.
 	done := make(chan struct{})
-	runID, err := r.runner.StartRun(sess.ID, "", "", bridge.TextInput("hi"), nil, func(*bridge.RunOutcome) { close(done) })
+	runID, err := r.runner.StartRun(sess.ID, "", "", bridge.TextInput("hi"), func(*bridge.RunOutcome) { close(done) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +649,7 @@ func TestSessionReassignRefusesALiveTaskInTheTree(t *testing.T) {
 	}
 	runner := bridgetest.NewRunner(t, db)
 	// The task at work: a run live on the hidden child, held by the slow model.
-	runID, err := runner.StartRun(child.ID, ac.ID, "", bridge.TextInput("work"), nil, nil)
+	runID, err := runner.StartRun(child.ID, ac.ID, "", bridge.TextInput("work"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,6 +719,14 @@ func TestRunEventsStayWithTheOwner(t *testing.T) {
 		return conn
 	}
 	owner, stranger := dial(memberUser), dial(otherUser)
+
+	legacy, _ := json.Marshal(map[string]any{"session_id": sess.ID, "plan": true, "input": "edit"})
+	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := readUntil(t, owner, protocol.EventRunError); !strings.Contains(string(ev.Payload), retiredPlanError) {
+		t.Fatalf("old plan client: %s", ev.Payload)
+	}
 
 	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "hello"})
 	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {

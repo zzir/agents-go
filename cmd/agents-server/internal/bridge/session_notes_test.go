@@ -119,7 +119,7 @@ func TestGuardedSessionMessagesExcludeRejectedText(t *testing.T) {
 			if stage == "input" {
 				input = "restricted"
 			}
-			run, err := r.StartRun(s.ID, a.ID, "", TextInput(input), nil, nil)
+			run, err := r.StartRun(s.ID, a.ID, "", TextInput(input), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

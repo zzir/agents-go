@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -50,17 +49,6 @@ func asks(t *testing.T, tool *agents.Tool, rc *agents.RunContext) bool {
 	return need
 }
 
-// deniedWhilePlanning reports whether a call while planning is refused.
-func deniedWhilePlanning(t *testing.T, tool *agents.Tool) bool {
-	t.Helper()
-	out, err := tool.OnInvoke(context.Background(), &agents.ToolContext{}, `{}`)
-	if err != nil {
-		return false // a real tool fault, not the gate: the gate answers as text
-	}
-	s, _ := out.ModelOutput().(string)
-	return strings.Contains(s, "disabled while planning")
-}
-
 // approvalModeRunner is a runner over a workspace with a local sandbox and an
 // entry agent that hands off to a target, both in the given mode.
 func approvalModeRunner(t *testing.T, mode string, approveTools ...string) (*Runner, *store.AgentConfig, *store.Workspace) {
@@ -94,44 +82,21 @@ func approvalModeRunner(t *testing.T, mode string, approveTools ...string) (*Run
 	return runner, entry, ws
 }
 
-// on_change asks about exactly the tools plan mode refuses, tool by tool, on
-// the entry agent (sandbox, tasks, checklist) and on a handoff target that
-// plan mode never touches — invariant 90.
-func TestApprovalModeOnChangeGatesExactlyThePlanDenySet(t *testing.T) {
+// The same read-only classification applies across the full agent graph.
+func TestApprovalModeOnChangeCoversEntryHandoffAndBackground(t *testing.T) {
 	runner, entry, ws := approvalModeRunner(t, store.ApprovalModeOnChange)
 	built, err := runner.buildFullAgent(context.Background(), entry.ID, ws.ID, false, store.LocalUserID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer built.Release()
-	compare := func(name string, agent *agents.Agent, phase *middleware.PlanPhase, wantAsked ...string) {
+	compare := func(name string, agent *agents.Agent, wantAsked ...string) {
 		t.Helper()
-		denied := map[string]bool{}
+		var asked []string
 		for _, tool := range agent.Tools {
-			if tool.Name == middleware.PlanToolName {
-				continue
-			}
-			denied[tool.Name] = deniedWhilePlanning(t, tool)
-		}
-		if err := phase.Unlock(); err != nil {
-			t.Fatal(err)
-		}
-		var asked, refused []string
-		for _, tool := range agent.Tools {
-			if tool.Name == middleware.PlanToolName {
-				continue
-			}
 			if asks(t, tool, nil) {
 				asked = append(asked, tool.Name)
 			}
-			if denied[tool.Name] {
-				refused = append(refused, tool.Name)
-			}
-		}
-		slices.Sort(asked)
-		slices.Sort(refused)
-		if !slices.Equal(asked, refused) {
-			t.Errorf("%s: on_change asks %v, plan mode refuses %v", name, asked, refused)
 		}
 		// The sets are what the surface promises: writes in, reads out.
 		for _, want := range append([]string{"apply_patch", execCommandToolName}, wantAsked...) {
@@ -145,10 +110,7 @@ func TestApprovalModeOnChangeGatesExactlyThePlanDenySet(t *testing.T) {
 			}
 		}
 	}
-	compare("entry", built.Agent, built.PlanPhase, ChecklistToolName, SpawnToolName)
-
-	// The target carries the mode too; the deny set it is compared with is
-	// what its own Plan would refuse.
+	compare("entry", built.Agent, ChecklistToolName, SpawnToolName)
 	var target *agents.Agent
 	for _, h := range built.Agent.Handoffs {
 		target = h.Target
@@ -156,20 +118,13 @@ func TestApprovalModeOnChangeGatesExactlyThePlanDenySet(t *testing.T) {
 	if target == nil {
 		t.Fatal("the entry agent has no handoff target")
 	}
-	planned, phase := built.plan().Apply(target)
-	compare("target", planned, phase)
-	// And a background build, which plan mode never wraps, asks the same.
+	compare("target", target)
 	bg, err := runner.buildFullAgent(context.Background(), entry.ID, ws.ID, true, store.LocalUserID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bg.Release()
-	if bg.PlanPhase != nil {
-		t.Fatal("a background build was put in plan mode")
-	}
-	if !asks(t, toolNamed(t, bg.Agent.Tools, "apply_patch"), nil) || asks(t, toolNamed(t, bg.Agent.Tools, "read_file"), nil) {
-		t.Error("a background run does not follow the agent's approval mode")
-	}
+	compare("background", bg.Agent, ChecklistToolName)
 }
 
 // An MCP tool is a change unless the server's config names it, whatever the
@@ -180,32 +135,21 @@ func TestApprovalModeOnChangeFollowsTheMCPAllowList(t *testing.T) {
 	srv := fakeMCPServer{name: "docs", tools: []*agents.Tool{noopTool("docs__search"), hinted, noopTool("docs__write")}}
 	build := func() *BuildResult {
 		return &BuildResult{
-			Agent:        &agents.Agent{Name: "a", MCPServers: []agents.MCPServer{srv}},
-			PlanReadOnly: []string{"docs__search"},
-			Config:       store.AgentConfig{Approval: store.ApprovalGroup{Mode: store.ApprovalModeOnChange}},
+			Agent:       &agents.Agent{Name: "a", MCPServers: []agents.MCPServer{srv}},
+			readOnlyMCP: []string{"docs__search"},
+			Config:      store.AgentConfig{Approval: store.ApprovalGroup{Mode: store.ApprovalModeOnChange}},
 		}
 	}
 	r := build()
 	applyApprovalMode(r)
-	planned, phase := r.plan().Apply(r.Agent)
-	listed, err := planned.MCPServers[0].ListTools(context.Background(), nil, planned)
+	listed, err := r.Agent.MCPServers[0].ListTools(t.Context(), nil, r.Agent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	denied := map[string]bool{}
 	for _, tool := range listed {
-		denied[tool.Name] = deniedWhilePlanning(t, tool)
-	}
-	if err := phase.Unlock(); err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range listed {
-		if got := asks(t, tool, nil); got != denied[tool.Name] {
-			t.Errorf("%s: asked=%v denied=%v", tool.Name, got, denied[tool.Name])
+		if got, want := asks(t, tool, nil), tool.Name != "docs__search"; got != want {
+			t.Errorf("%s: asked=%v want=%v", tool.Name, got, want)
 		}
-	}
-	if !denied["docs__hinted"] || !denied["docs__write"] || denied["docs__search"] {
-		t.Fatalf("denied = %v, want the hint ignored and the listed name admitted", denied)
 	}
 }
 
@@ -282,4 +226,19 @@ func (f fakeMCPServer) Name() string { return f.name }
 func (f fakeMCPServer) Close() error { return nil }
 func (f fakeMCPServer) ListTools(context.Context, *agents.RunContext, *agents.Agent) ([]*agents.Tool, error) {
 	return slices.Clone(f.tools), nil
+}
+
+func TestReadOnlyMCPNamesComeFromServerConfig(t *testing.T) {
+	got := readOnlyMCPNames([]attachedMCP{
+		{name: "docs", readOnly: []string{"search", "", "fetch"}},
+		{name: "db"},
+		{name: "git", readOnly: []string{"log"}},
+	})
+	want := []string{"docs__search", "docs__fetch", "git__log"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("readOnlyMCPNames = %v, want %v", got, want)
+	}
+	if got := readOnlyMCPNames(nil); len(got) != 0 {
+		t.Fatalf("no servers list %v", got)
+	}
 }

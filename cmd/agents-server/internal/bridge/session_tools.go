@@ -87,7 +87,7 @@ func (r *Runner) sessionTools(agent string, im *imExecution) []*agents.Tool {
 
 	issue := func(ctx context.Context, tc *agents.ToolContext, id, name, text string) (agents.ToolResult, error) {
 		src, err := r.toolSession(ctx, tc, agent, im)
-		if err != nil || src.Planning || src.DerivedFrom != "" {
+		if err != nil || src.DerivedFrom != "" {
 			return agents.ToolResult{}, errSessionTarget
 		}
 		root, ok := r.hub.ActiveRunForSession(src.ID)
@@ -119,7 +119,7 @@ func (r *Runner) sessionTools(agent string, im *imExecution) []*agents.Tool {
 	})
 	stop := agents.NewTool("session_stop", "Stop the active turn in a local session created directly by this conversation.", func(ctx context.Context, tc *agents.ToolContext, in stopSession) (agents.ToolResult, error) {
 		src, err := r.toolSession(ctx, tc, agent, im)
-		if err != nil || src.Planning || !store.IsID(in.SessionID) {
+		if err != nil || !store.IsID(in.SessionID) {
 			return agents.ToolResult{}, errSessionTarget
 		}
 		child, err := r.Deps.Sessions.Get(ctx, in.SessionID)
@@ -155,7 +155,7 @@ func (r *Runner) drainSessionOrders(ctx context.Context) {
 		}
 		id := store.NewID()
 		input := RunInput{Text: o.Text, WithholdTrust: true, im: dst.IsIM()}
-		_, err = r.startRunReserved(id, dst.ID, o.AgentID, dst.WorkspaceID, input, "", nil, nil, func() error {
+		_, err = r.startRunReserved(id, dst.ID, o.AgentID, dst.WorkspaceID, input, "", nil, func() error {
 			paused, err := r.pausedOnApproval(ctx, dst.ID)
 			if err != nil {
 				return err

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/agents/tasks"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
@@ -221,76 +220,9 @@ func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState,
 	return state, nil
 }
 
-// planUnlockPersistTimeout bounds the marker write, detached from the run's
-// cancellation.
-const planUnlockPersistTimeout = 10 * time.Second
-
 // errResumeStopped is the verify hook's refusal: stopped between the claim and
 // the launch.
 var errResumeStopped = errors.New("the work was stopped before the approval could resume it")
-
-// armPlanUnlock makes clearing the session's planning column the PRECONDITION
-// of the first unlock; keep then receives the approved plan — invariant 87.
-func armPlanUnlock(phase *middleware.PlanPhase, sa *store.EntryStore, keep func(ctx context.Context, plan string)) {
-	if phase == nil {
-		return
-	}
-	phase.OnUnlock(func(plan string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), planUnlockPersistTimeout)
-		defer cancel()
-		// Clearing the column IS the durable record of the approval — invariant 33.
-		if err := sa.SetSessionPlanning(ctx, false); err != nil {
-			return fmt.Errorf("persisting the plan-unlock record: %w", err)
-		}
-		if keep != nil && strings.TrimSpace(plan) != "" {
-			keep(ctx, plan)
-		}
-		return nil
-	})
-}
-
-// ApplyPlanIntent records what a run request asked of the session's plan
-// phase before the run starts (invariant 33); nil leaves the phase alone.
-func (r *Runner) ApplyPlanIntent(ctx context.Context, sessionID string, plan *bool) error {
-	if plan == nil {
-		return nil
-	}
-	sa, err := r.Deps.Sessions.OpenEntries(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	planning, err := sa.SessionIsPlanning(ctx)
-	if err != nil {
-		return err
-	}
-	if planning == *plan {
-		return nil
-	}
-	return sa.SetSessionPlanning(ctx, *plan)
-}
-
-// restorePlanPhase puts a plan-mode run into the SESSION's phase (invariant 33)
-// and arms the unlock. A read failure is an error: nothing is claimed yet.
-func (r *Runner) restorePlanPhase(ctx context.Context, phase *middleware.PlanPhase, sa *store.EntryStore, ref session.Ref, ownerID string) error {
-	if phase == nil {
-		return nil
-	}
-	planning, err := sa.SessionIsPlanning(ctx)
-	if err != nil {
-		return fmt.Errorf("reading plan-unlock marker: %w", err)
-	}
-	if !planning {
-		// Armed AFTER the read: a replayed unlock must not write the column twice.
-		_ = phase.Unlock()
-	}
-	armPlanUnlock(phase, sa, func(ctx context.Context, plan string) {
-		// Best effort: the approval stands whether or not its plan was kept.
-		if err := r.keepApprovedPlan(ctx, ref, ownerID, plan); err != nil {
-			logging.Ctx(ctx).Warn("keeping the approved plan", "error", err, "session_id", ref.ID)
-		}
-	})
-	return nil
-}
 
 // ResolveApproval applies an approve/reject decision to the pending tool call
 // and resumes the run under the same run id from the persisted RunState; onDone
@@ -357,9 +289,9 @@ func (r *Runner) resolveCall(ctx context.Context, pending *store.PendingApproval
 }
 
 // perCallApprovals are the decisions ApproveAll leaves to a person one by
-// one: a plan, a workflow definition, a memory the model proposes.
+// one: a workflow definition or a memory the model proposes.
 var perCallApprovals = map[string]bool{
-	middleware.PlanToolName: true, WorkflowSaveToolName: true, "memory_write": true, "memory_append": true,
+	WorkflowSaveToolName: true, "memory_write": true, "memory_append": true,
 	"memory_edit": true, "memory_move": true, "memory_delete": true,
 }
 
@@ -497,6 +429,13 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return "", &StaleApprovalStateError{RunID: pending.RunID, HaveVersion: v, WantVersion: agents.RunStateSchemaVersion}
 	}
 
+	// Never resume an old planning turn with an unrestricted tool set.
+	for _, call := range pending.ParsedToolCalls() {
+		if call.ToolName == "submit_plan" {
+			return "", ErrApprovalChanged
+		}
+	}
+
 	// A task's pause rebuilds its agent task-shaped, like the original run
 	// (invariant 34).
 	taskMeta, err := r.taskMeta(ctx, pending.SessionID)
@@ -581,16 +520,6 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if err := json.Unmarshal(raw, &rebuilt.memoryReviews); err != nil {
 			return "", fmt.Errorf("restoring memory reviews: %w", err)
 		}
-	}
-	// The phase comes from the session's column (invariant 33); a failed read retries.
-	resumeRef, refErr := store.RefFor(ctx, r.db, pending.SessionID)
-	if refErr != nil {
-		return "", fmt.Errorf("resolving session for plan phase: %w", refErr)
-	}
-	resumeStore := store.NewEntryStoreFor(r.db, resumeRef)
-	resumeStore.SetRunID(pending.RunID)
-	if err := r.restorePlanPhase(ctx, rebuilt.PlanPhase, resumeStore, resumeRef, sess.OwnerID); err != nil {
-		return "", err
 	}
 	if err := d.apply(state); err != nil {
 		return "", err

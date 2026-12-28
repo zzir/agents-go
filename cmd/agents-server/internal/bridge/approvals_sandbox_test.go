@@ -16,9 +16,8 @@ import (
 	"github.com/zzir/agents-go/sandbox"
 )
 
-// A plan approval resumes the same run. Check the actual requests and the
-// persisted Context panel snapshot on both sides of the switch.
-func TestWorkspaceToolsAcrossPlanApproval(t *testing.T) {
+// Check actual requests and the persisted Context panel under each policy.
+func TestWorkspaceToolsByApproval(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		approval  store.ApprovalGroup
@@ -32,10 +31,7 @@ func TestWorkspaceToolsAcrossPlanApproval(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			model, srv := newRecordingModel(t, func(call int, _ []byte) []any {
-				if call == 1 {
-					return callOutput("review", "submit_plan", `{"plan":"Update the file."}`)
-				}
+			model, srv := newRecordingModel(t, func(_ int, _ []byte) []any {
 				return sayOutput("done")
 			})
 			r, sessions, _, configs := newTaskTestRunner(t)
@@ -46,51 +42,31 @@ func TestWorkspaceToolsAcrossPlanApproval(t *testing.T) {
 			}
 			id := store.NewID()
 			createSandbox(t, r, id)
-			sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat", WorkspaceID: createWorkspace(t, r, "work", id), Planning: true}
+			sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "chat", WorkspaceID: createWorkspace(t, r, "work", id)}
 			if err := sessions.Create(ctx, sess); err != nil {
 				t.Fatal(err)
 			}
-			check := func(call int, want []string) {
-				t.Helper()
-				if got := model.toolsOfCall(call); !slices.Equal(got, want) {
-					t.Fatalf("request %d tools = %v, want %v", call, got, want)
-				}
-				profile, err := r.Deps.ContextProfiles.Get(ctx, sess.ID)
-				if err != nil || profile == nil {
-					t.Fatalf("profile: %v, %v", profile, err)
-				}
-				if (profile.PlanPreambleChars > 0) != (call == 1) {
-					t.Errorf("request %d planning preamble = %d", call, profile.PlanPreambleChars)
-				}
-				bucket := store.ToolBucket{Source: store.ToolSourceSandbox}
-				for _, tool := range sandboxes.ToolSurface() {
-					if slices.Contains(want, tool.Name) {
-						bucket.Count++
-						bucket.Chars += store.ToolChars(tool)
-					}
-				}
-				if !slices.Contains(profile.Tools, bucket) {
-					t.Errorf("request %d: %v missing %+v", call, profile.Tools, bucket)
-				}
-			}
 			r.Deps.SandboxManager.SetBuildOverride(func(sandboxes.Spec) (sandbox.Sandbox, error) { return &sandbox.LocalSandbox{}, nil })
-			if out := runChat(t, r, sess, ac, "Update the file"); !out.Interrupted {
-				t.Fatalf("plan: %+v", out)
+			if out := runChat(t, r, sess, ac, "Inspect the workspace"); out.ErrCode != "" || out.Interrupted {
+				t.Fatalf("run: %+v", out)
 			}
-			check(1, []string{"read_file", "list_files", "submit_plan"})
-			done := make(chan *RunOutcome, 1)
-			if _, _, err := r.ResolveApproval(ctx, "review", true, ApprovalOnce, "", func(out *RunOutcome) { done <- out }); err != nil {
-				t.Fatal(err)
+			if got := model.toolsOfCall(1); !slices.Equal(got, tc.execution) {
+				t.Fatalf("tools = %v, want %v", got, tc.execution)
 			}
-			select {
-			case out := <-done:
-				if out.ErrCode != "" || out.Interrupted {
-					t.Fatalf("resume: %+v", out)
+			profile, err := r.Deps.ContextProfiles.Get(ctx, sess.ID)
+			if err != nil || profile == nil {
+				t.Fatalf("profile: %v, %v", profile, err)
+			}
+			bucket := store.ToolBucket{Source: store.ToolSourceSandbox}
+			for _, tool := range sandboxes.ToolSurface() {
+				if slices.Contains(tc.execution, tool.Name) {
+					bucket.Count++
+					bucket.Chars += store.ToolChars(tool)
 				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("plan approval did not resume")
 			}
-			check(2, tc.execution)
+			if !slices.Contains(profile.Tools, bucket) {
+				t.Errorf("profile: %v missing %+v", profile.Tools, bucket)
+			}
 		})
 	}
 }

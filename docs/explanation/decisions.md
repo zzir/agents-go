@@ -479,7 +479,17 @@ a call failed. Handoffs stay hidden because a target could bypass
 restrictions. Each refusal costs a turn, and the host must identify trusted
 read-only MCP tools.
 
-[Spec §2.12](../reference/spec.md#plan-mode) · [Rules 33 and 89](workbench-invariants.md#approvals-and-planning)
+[Spec §2.12](../reference/spec.md#plan-mode)
+
+### 5.53b Retire workbench plan mode
+
+The SDK still provides Plan. The workbench uses per-call approvals and
+the optional checklist. Keeping a second persistent phase would require
+rebuilding its gates for each run and approval resume. Users lose the
+guaranteed read-only exploration stage. Reject older requests for that
+stage to avoid silently executing them with broader access.
+
+[Rules 33 and 90](workbench-invariants.md#approvals-and-planning) · [Runs](../reference/protocol.md#runs--apiv1runs)
 
 ### 5.68 New messages replace pauses in ordinary chat
 
@@ -513,7 +523,7 @@ prevent this save.
 ### 5.85 Approval modes and per-tool checks
 
 Approval modes cover selected tools, changes or all tools. `on_change` uses
-plan mode's read-only rules, and `exec_command` keeps its own gate. A fixed
+the SDK's read-only classification, and `exec_command` keeps its own gate. A fixed
 checklist would miss new tools. Even a checklist update can prompt for
 approval, and per-tool rules can always add a review.
 
@@ -1195,15 +1205,13 @@ restrictions must implement them in their own policy or tool wrapper.
 
 [Spec §2.7j](../reference/spec.md#27j-sandbox-command-policy) · [Spec §2.7l](../reference/spec.md#27l-sandbox-tool-argument-decoding)
 
-### 5.85b Select workspace tools by phase
+### 5.85b Select workspace tools by approval policy
 
 Ordinary execution uses the shell and keeps `apply_patch` for reviewable
 changes with rollback. Advertising every file operation would repeat
-capabilities on each request. A shell alone cannot inspect files during
-planning and can require approval even to list a directory. Offer dedicated
-reads in those cases and keep the approval predicates intact. The catalog
-now spans multiple phases, and ordinary reads depend on the image's shell
-utilities.
+capabilities on each request. A shell can require approval even to list
+a directory. Offer dedicated reads when review is required. Ordinary reads
+depend on the image's shell utilities.
 
 [Rule 156](workbench-invariants.md#workspaces-and-sandboxes)
 

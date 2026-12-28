@@ -535,7 +535,7 @@ const (
 )
 
 // SandboxTools shares one sandbox across the workspace tools. The bridge selects
-// tools per phase. Release closes named shells and drops the sandbox reference.
+// tools by approval policy. Release closes named shells and drops the sandbox reference.
 func (m *Manager) SandboxTools(spec Spec, commandApproval bool, background BackgroundCommand) ([]*agents.Tool, func(), error) {
 	sb, release, err := m.Acquire(spec)
 	if err != nil {

@@ -29,8 +29,7 @@ interface AgentOption {
 const BUILTIN_TOOL_NAMES = new Set([
   'exec_command', 'read_file', 'write_file', 'list_files', 'apply_patch',
   'spawn_task', 'task_status', 'task_stop',
-  // The plan/todo tools the chat build injects.
-  'submit_plan', 'todo_write',
+  'todo_write',
 ]);
 
 // toolGroup buckets a traced tool by provenance for the tools picker.

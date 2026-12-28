@@ -37,7 +37,7 @@ func TestToolSelectionAndPlanningTrust(t *testing.T) {
 		if err := json.Unmarshal(raw, &got); err != nil || (got.EnabledTools == nil) != (tc.enabled == nil) {
 			t.Fatalf("selection round trip %s: %v", raw, err)
 		}
-		if trusted := PlanningTools(got); !slices.Equal(trusted, tc.want) {
+		if trusted := TrustedReadTools(got); !slices.Equal(trusted, tc.want) {
 			t.Fatalf("selection %s: planning tools = %v, want %v", raw, trusted, tc.want)
 		}
 	}

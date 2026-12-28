@@ -15,9 +15,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-// The surface says where each tool comes from and whether plan mode (and so
-// "ask before changes") leaves it alone; the sandbox tools are listed as a
-// bound workspace would add them, read flags from their own constructors.
+// The full catalog uses the same read-only classification as on_change.
 func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testdb.New(t)
@@ -56,7 +54,6 @@ func TestAgentToolSurfaceCarriesSourceAndReadOnly(t *testing.T) {
 		"spawn_task":   {Source: store.ToolSourceTasks},
 		"task_status":  {Source: store.ToolSourceTasks, ReadOnly: true},
 		"todo_write":   {Source: store.ToolSourceChecklist},
-		"submit_plan":  {Source: store.ToolSourcePlan},
 	} {
 		got, ok := byName[name]
 		if !ok {

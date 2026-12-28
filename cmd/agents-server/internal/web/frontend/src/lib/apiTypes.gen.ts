@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * Agent tool surface
-         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including workspace tools from both planning and execution. Tools are never executed from here.
+         * @description Schema-only definitions (name, description, parameters, strict, read_only, source) for the agent, including all workspace tools. Tools are never executed from here.
          */
         get: {
             parameters: {
@@ -10781,11 +10781,6 @@ export interface components {
             /** @description Intent must be local for a workbench turn on a Slack thread. */
             intent?: string;
             /**
-             * @description Plan asks the session to start this run in the planning phase (true) or
-             *     out of it (false); absent leaves the phase as it stands.
-             */
-            plan?: boolean;
-            /**
              * @description WorkspaceID only matters until the session's first workspace-carrying run
              *     permanently binds it; after that it is ignored.
              */
@@ -10920,7 +10915,7 @@ export interface components {
              *     hint, never trusted on its own.
              */
             read_only_hint?: boolean;
-            /** @description WriteTool marks a known write that cannot be trusted for planning. */
+            /** @description WriteTool marks a known write that cannot be trusted as read-only. */
             write_tool?: boolean;
         };
         "handler.memoryDeleteReq": {
@@ -11003,10 +10998,7 @@ export interface components {
             parameters?: {
                 [key: string]: unknown;
             };
-            /**
-             * @description ReadOnly reports a tool plan mode leaves usable, which "ask before
-             *     changes" does not ask about.
-             */
+            /** @description ReadOnly marks tools trusted under on_change. */
             read_only?: boolean;
             /**
              * @description Source is where the tool comes from: sandbox, skills, tasks, workflows,
@@ -11137,11 +11129,6 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             /** @description Status is idle, running, requires_action or failed. */
             status?: string;
             updated_at?: string;
@@ -11184,11 +11171,6 @@ export interface components {
             /** @description PendingCount is how many decisions the session and its background tasks wait on. */
             pending_count?: number;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             /** @description Status is idle, running, requires_action or failed. */
             status?: string;
             updated_at?: string;
@@ -11451,7 +11433,7 @@ export interface components {
         "store.ApprovalGroup": {
             /**
              * @description Mode is when the agent's tool calls pause for approval: never (only the
-             *     listed tools), on_change (every tool plan mode would deny), always (every
+             *     listed tools), on_change (every tool outside the trusted read-only set), always (every
              *     tool). Empty reads as never.
              */
             approval_mode?: string;
@@ -11712,10 +11694,7 @@ export interface components {
              *     client implements, e.g. 2025-11-25); empty is the client's latest.
              */
             protocol_version?: string;
-            /**
-             * @description ReadOnlyTools are the tools of this server plan mode lets the model call
-             *     while planning, by the server's own name.
-             */
+            /** @description ReadOnlyTools lists original server names trusted under on_change. */
             read_only_tools?: string[];
             /**
              * @description RetryBackoffMs is the base delay for exponential backoff; 0 leaves the
@@ -11957,11 +11936,6 @@ export interface components {
             instructions_chars?: number;
             memory_chars?: number;
             memory_layers?: components["schemas"]["store.MemoryLayer"][];
-            /**
-             * @description PlanPreambleChars is the plan-mode preamble, sent only while the session
-             *     is planning.
-             */
-            plan_preamble_chars?: number;
             sandbox_prompt_chars?: number;
             skills_index_chars?: number;
             /**
@@ -12056,11 +12030,6 @@ export interface components {
              */
             owner_id?: string;
             pinned?: boolean;
-            /**
-             * @description Planning is the session's plan phase: the next run starts read-only until
-             *     a plan is approved.
-             */
-            planning?: boolean;
             updated_at?: string;
             /**
              * @description WorkspaceID is the workspace the session is bound to, set once by the first

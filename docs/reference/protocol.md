@@ -170,7 +170,7 @@ pending calls. `GET /sessions/:id` adds the calls in `pending`.
 | `POST /branch` | Continue from `entry_id`. Abandoned entries remain with `on_path: false`. To regenerate, branch to a user message and run with empty input. |
 | `POST /fork` | Copy through optional `message_id`, or stop before it with `exclusive: true`. Unknown entries return `404`. IDs and parent links are remapped. Traces copy on a best-effort basis. |
 
-Forks inherit the agent and planning phase. Chat forks share the workspace
+Forks inherit the agent. Chat forks share the workspace
 and working tree. Fork a Slack thread before branching. Its private chat
 copy drops the Slack binding and workspace. Detached or hidden Slack
 sessions cannot be forked.
@@ -196,7 +196,7 @@ can be folded, the server returns `200` with `compacted: false`.
 #### Session memory
 
 `/sessions/:id/memory` lists keys and sizes. Read one file at
-`/sessions/:id/memory/*key`. The workbench stores the last approved plan
+`/sessions/:id/memory/*key`. Previously approved plans remain protected
 in `approved-plan.md` ([invariant 87](../explanation/workbench-invariants.md#memory-and-context)).
 Use [`/memories/:id`](#memories--apiv1memories) to edit or delete a file.
 
@@ -225,8 +225,10 @@ N seconds (maximum ten minutes). The response is `200` with final output or
 an `interrupted` pause, `202` with the ID on timeout, or `502` on failure or
 cancellation.
 
-- Set `plan` to enter or leave planning. Omit it to keep the current
-  phase ([invariant 33](../explanation/workbench-invariants.md#approvals-and-planning)).
+- The workbench no longer has a planning phase. Old `plan: true` requests
+  fail before a run starts (HTTP 400 or WebSocket `config_error`). Omitted
+  and false values use the agent's approval settings. Cancel old pending
+  plan submissions and start a new turn.
 - The first valid `workspace_id` binds the session and emits
   `session.workspace_bound` once. A missing or unowned workspace returns
   `400` at binding. The binding overrides later choices
@@ -308,7 +310,7 @@ once, in any order.
 }
 ```
 
-Decide `submit_plan`, `save_workflow`, memory changes, IM calls, task calls
+Decide `save_workflow`, memory changes, IM calls, task calls
 and unversioned pauses individually. Never apply a previous decision to a
 new version, even when the call IDs match.
 
@@ -544,22 +546,20 @@ invalid values return `400`.
 With compaction enabled, a context overflow also triggers a forced pass
 and a [retry with shorter history](spec.md#25g-context-overflow).
 
-Set `plan` on the [run request](#runs--apiv1runs). The session reports it
-as `planning`. The following agent options are off by default.
+The following agent options are off by default.
 
 | Option | Effect when enabled |
 |---|---|
 | `behavior.subagents` | Adds `spawn_task`, `task_status`, `task_retry` and `task_stop` to ordinary chat. IM also requires [task grants](#im-tasks-and-local-session-tools). |
-| `behavior.checklist` | Adds `todo_write` to chat and background runs. Planning blocks writes. Accepted lists go to `checklist.md` in session memory. |
+| `behavior.checklist` | Adds `todo_write` to chat and background runs. Accepted lists go to `checklist.md` in session memory. |
 | `behavior.workflow_authoring` | Adds `get_workflow` and `save_workflow` to ordinary chat. |
 | `behavior.background_commands` | Allows `exec_command` with `background: true` in chat. IM also requires [a grant](#im-tasks-and-local-session-tools). |
 | `behavior.override_system_prompt` | Omits the shared `system_prompt`, even when the agent's own `instructions` are empty. |
 
 `GET /agents/:id/tools` lists built-ins, connected MCP tools, the skill
-reader and the full [workspace catalog](#sandboxes--apiv1sandboxes) across
-planning and execution. Failed MCP listings are skipped. Replay uses this
+reader and the full [workspace catalog](#sandboxes--apiv1sandboxes). Failed MCP listings are skipped. Replay uses this
 list. Each tool reports schema `strict` and the
-`read_only` classification for planning and `on_change`. Credentials belong
+`read_only` classification for `on_change`. Credentials belong
 to [providers](#providers--apiv1providers).
 
 ### MCP Servers — `/api/v1/mcp-servers`
@@ -575,7 +575,7 @@ Use streamable HTTP. A local stdio server needs an HTTP proxy such as
 | `use_structured_content` | Use only the result's `structuredContent`. |
 | `protocol_version` | Pin a supported version such as `2025-11-25`. Empty selects the latest. |
 | `enabled_tools` | Exact, case-sensitive `original_name` values available to agents. Omitting the field allows all tools, including later additions. An empty array disables all. Null is invalid. |
-| `read_only_tools` | Enabled tools trusted for planning and automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
+| `read_only_tools` | Enabled tools trusted for automatic approval under `on_change`. Disabling a tool removes trust. Recognized writes are ineligible. |
 | `oauth_scopes` | Space-separated requested scopes for all registration methods. An explicit list replaces the defaults. For `https://mcp.slack.com/mcp`, an empty field requests `im:history search:read.im search:read.mpim search:read.private search:read.public`. |
 
 An explicit `oauth_client_id` selects pre-registration. Otherwise the
@@ -638,7 +638,7 @@ connected, enabled global server selected on both the executing agent
 and the IM account. The selector includes servers used exclusively by
 authorized task agents. IM blocks common Slack sending and access-changing methods,
 including gateway aliases. Slack-named tools or servers allow only
-recognized reads. Hints and planning settings cannot override exclusions.
+recognized reads. Hints and read-only settings cannot override exclusions.
 
 ### Settings — `/api/v1/settings`
 
@@ -884,15 +884,13 @@ workspaces get the sandbox tools. The sandbox's unmasked `prompt` follows
 agent instructions and memories and precedes the skills index. Sessions
 without a workspace get neither sandbox tools nor the prompt.
 
-| Phase | Workspace tools sent to the model |
+| Approval policy | Workspace tools sent to the model |
 |---|---|
-| Planning | `read_file` and `list_files` |
-| Execution | `exec_command` and `apply_patch` |
-| Execution with `on_change`, `always` or an explicit `exec_command` approval rule | All four tools |
+| Default | `exec_command` and `apply_patch` |
+| `on_change`, `always` or an explicit `exec_command` approval rule | Also `read_file` and `list_files` |
 
 Under `never`, each explicitly listed read tool also remains available
-during execution with its approval rule. Approval of `submit_plan` switches
-tools on the next model call. Replace any workbench instructions or approval
+with its approval rule. Replace any workbench instructions or approval
 rules that refer to `write_file` with rules for the commands and patches you
 want to review. The [SDK file tools](../howto/sandbox.md#filetools-configuration)
 remain available to Go callers.
@@ -1078,7 +1076,7 @@ and [TypeScript definitions](../../cmd/agents-server/internal/web/frontend/src/l
 
 | Type | Action |
 |---|---|
-| `run.create` | Start a [run](#runs--apiv1runs) with the same `plan` and `attachment_ids` as REST. `workspace_id` applies only until binding. |
+| `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. |
 | `run.subscribe` | Replay events after `from_seq`. Omit it or use zero for all retained events. |
 | `run.cancel` | Abort immediately or use `mode: "graceful"` to finish the turn. Either abandons a pending chat approval. |
 | `tool.approve` | Send the [reviewed IDs](#approvals--apiv1approvals). `scope` can extend command trust outside IM. |

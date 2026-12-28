@@ -32,7 +32,7 @@ func liveRun(t *testing.T, r rig, delay time.Duration) (sessionID, runID string,
 		t.Fatal(err)
 	}
 	ended := make(chan struct{})
-	id, err := r.runner.StartRun(sess.ID, ac.ID, "", bridge.TextInput("hi"), nil, func(*bridge.RunOutcome) { close(ended) })
+	id, err := r.runner.StartRun(sess.ID, ac.ID, "", bridge.TextInput("hi"), func(*bridge.RunOutcome) { close(ended) })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -249,8 +249,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   // it uses the same hljs theme (and dark mode) as every other code block.
   const diffText = body.kind === 'patch' ? diffPreview(body.text, multiFile) : '';
   const diffHtml = useAsyncMarkdown(diffText ? '```diff\n' + diffText + '\n```' : '');
-  // A submitted plan is markdown by instruction; the approval card is the
-  // review surface, so it renders like an answer, not like JSON.
+  // Historical plans remain readable after the command was retired.
   const planHtml = useAsyncMarkdown(body.kind === 'markdown' ? body.text : '');
 
   const pendingApproval = !!needs_approval && !status;
@@ -410,10 +409,10 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
             </>
           ) : (
             <Button size="small" variant="primary" onClick={() => decide(approve)}>
-              {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'submit_plan' ? 'Approve plan' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
+              {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
-          <RejectButton ref={rejectRef} kind={tool_name === 'submit_plan' ? 'plan' : undefined} onReject={reason => decide(() => decision ? onReject?.(tool_call_id, reason, decision) : onReject?.(tool_call_id, reason))} />
+          <RejectButton ref={rejectRef} onReject={reason => decide(() => decision ? onReject?.(tool_call_id, reason, decision) : onReject?.(tool_call_id, reason))} />
         </div>
       )}
     </Disclosure>

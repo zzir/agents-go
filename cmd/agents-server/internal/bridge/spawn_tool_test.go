@@ -127,7 +127,7 @@ func TestModelStartsAWorkflow(t *testing.T) {
 	}
 
 	done := make(chan struct{})
-	chatRunID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("add a feature"), nil, func(*RunOutcome) { close(done) })
+	chatRunID, err := runner.StartRun(sess.ID, ac.ID, "", TextInput("add a feature"), func(*RunOutcome) { close(done) })
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
@@ -260,7 +260,6 @@ func TestSpawnToolOffersTheHandoffTargets(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	defer built.Release()
-	// The tool as the build attaches it, before the plan gate wraps it.
 	spawn := runner.spawnTool(ctx, store.LocalUserID, built)
 	if !strings.Contains(spawn.Description, "- researcher: Digs up facts.") {
 		t.Fatalf("spawn_task must list the handoff target with its description, got %q", spawn.Description)
@@ -332,10 +331,7 @@ func TestSubagentsRequireOptIn(t *testing.T) {
 					t.Errorf("want %s enabled=%v", name, tc.want)
 				}
 			}
-			if err := built.PlanPhase.Unlock(); err != nil {
-				t.Fatal(err)
-			}
-			tools := built.SentProfile().Tools
+			tools := built.Profile.Tools
 			if !tc.want {
 				if len(tools) != 0 {
 					t.Errorf("unexpected tools: %+v", tools)
@@ -434,10 +430,7 @@ func workflowStepTools(t *testing.T, checklist bool) []string {
 	return offered
 }
 
-// A workflow STEP is a background run: no plan mode, no task tools
-// (spawn_task included), and no checklist unless the agent turned it on.
-// Plan mode is a restraint only a person turns on (invariant 33), and nobody
-// started a step by typing.
+// Workflow steps use background tools, including the optional checklist.
 func TestWorkflowStepIsBuiltAsABackgroundRun(t *testing.T) {
 	offered := workflowStepTools(t, false)
 	for _, name := range []string{"submit_plan", "todo_write", "spawn_task", "task_status"} {

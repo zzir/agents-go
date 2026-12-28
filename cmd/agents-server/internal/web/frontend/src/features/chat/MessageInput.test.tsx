@@ -32,7 +32,7 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
 ));
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
-vi.mock('@/lib/hooks', () => ({ useApi: () => ({ data: null, loading: false, error: null, reload: () => {}, mutateData: () => {} }) }));
+vi.mock('@/lib/hooks', () => ({ useApi: () => ({ data: [{ id: '1', name: 'release' }, { id: '2', name: 'build' }], loading: false, error: null, reload: () => {}, mutateData: () => {} }) }));
 vi.mock('@/lib/attachments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/attachments')>(),
   fetchAttachmentConfig: async () => ({ enabled: true, max_count: 4 }),
@@ -287,14 +287,14 @@ describe('MessageInput keys', () => {
     expect(ta.getAttribute('aria-activedescendant')).toBe('slash-command-0');
     m.key('Enter');
     expect(m.onSend).not.toHaveBeenCalled();
-    expect(ta.value).toBe('/plan ');
+    expect(ta.value).toBe('/workflow release ');
     // A space ends the command, so the offer closes on its own.
     expect(ta.getAttribute('aria-controls')).toBeNull();
-    m.type('/pl');
+    m.type('/wo');
     expect(ta.getAttribute('aria-controls')).toBe('slash-commands');
     m.key('Escape');
     expect(ta.getAttribute('aria-controls')).toBeNull();
-    expect(ta.value).toBe('/pl');
+    expect(ta.value).toBe('/wo');
     m.unmount();
   });
 
@@ -531,9 +531,9 @@ describe('MessageInput while a run is live', () => {
 
   // What sets up a new run cannot ride on one that is already going: the
   // text stays for when it finishes, and the box says why.
-  it('keeps /plan and /workflow for a new run', () => {
+  it('keeps /workflow for a new run', () => {
     const m = live();
-    for (const text of ['/plan rewrite the parser', '/workflow release 1.2']) {
+    for (const text of ['/workflow build', '/workflow release 1.2']) {
       m.type(text);
       m.key('Enter');
       expect(m.textarea().value).toBe(text);
