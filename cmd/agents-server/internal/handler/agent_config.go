@@ -93,12 +93,7 @@ func (h *AgentConfigHandler) validateAgentConfig(c *gin.Context, ac *store.Agent
 	if _, err := bridge.DecodeAgentSpec(ac); err != nil {
 		return badRequest(err.Error())
 	}
-	// A fallback provider follows the primary's reference rule; an endpoint-only
-	// entry is checked when the run resolves it.
 	for i, e := range ac.Resilience.FallbackModels {
-		if e.ProviderID == "" {
-			continue
-		}
 		if err := h.providerRef(c, ac, e.ProviderID, fmt.Sprintf("fallback_models[%d].provider_id", i)); err != nil {
 			return err
 		}
@@ -166,26 +161,6 @@ func (h *AgentConfigHandler) providerRef(c *gin.Context, ac *store.AgentConfig, 
 	return nil
 }
 
-// bindAgentConfig reads a Create/Update body. A fallback entry must name a
-// provider — decisions §5.69.
-func bindAgentConfig(c *gin.Context, ac *store.AgentConfig) error {
-	if err := c.ShouldBindJSON(ac); err != nil {
-		return badRequest(err.Error())
-	}
-	if i := ac.Resilience.FallbackModels.InlineKeyAt(); i >= 0 {
-		return badRequest(fmt.Sprintf("fallback_models[%d].api_key: a key lives on a provider; name one by provider_id", i))
-	}
-	for i, e := range ac.Resilience.FallbackModels {
-		if e.ProviderID == "" {
-			return badRequest(fmt.Sprintf("fallback_models[%d].provider_id is required", i))
-		}
-		if e.ProviderType != "" || e.BaseURL != "" {
-			return badRequest(fmt.Sprintf("fallback_models[%d]: provider_type and base_url are read-only; the provider row carries the endpoint", i))
-		}
-	}
-	return nil
-}
-
 // List responds with all agent configurations.
 //
 //	@Summary	List agents
@@ -219,8 +194,8 @@ func (h *AgentConfigHandler) List(c *gin.Context) error {
 //	@Router			/agents [post]
 func (h *AgentConfigHandler) Create(c *gin.Context) error {
 	var ac store.AgentConfig
-	if err := bindAgentConfig(c, &ac); err != nil {
-		return err
+	if err := c.ShouldBindJSON(&ac); err != nil {
+		return badRequest(err.Error())
 	}
 	// id and timestamps are server-owned: BeforeAppendModel stamps the zero ones.
 	ac.ID, ac.CreatedAt = "", time.Time{}
@@ -265,7 +240,7 @@ func (h *AgentConfigHandler) Get(c *gin.Context) error {
 // Update overwrites the agent configuration identified by the id path parameter.
 //
 //	@Summary		Update agent
-//	@Description	Full replace. Each resilience.fallback_models entry names a provider by provider_id; an entry from before provider_id (provider_type/base_url, read-only) is sent back as a provider_id or dropped. Tool selections whose statically known tool names would collide are rejected.
+//	@Description	Full replace. Each resilience.fallback_models entry names a provider by provider_id. Tool selections whose statically known tool names would collide are rejected.
 //	@Tags			agents
 //	@Accept			json
 //	@Produce		json
@@ -279,8 +254,8 @@ func (h *AgentConfigHandler) Get(c *gin.Context) error {
 //	@Router			/agents/{id} [put]
 func (h *AgentConfigHandler) Update(c *gin.Context) error {
 	var ac store.AgentConfig
-	if err := bindAgentConfig(c, &ac); err != nil {
-		return err
+	if err := c.ShouldBindJSON(&ac); err != nil {
+		return badRequest(err.Error())
 	}
 	ctx := c.Request.Context()
 	id := c.Param("id")

@@ -223,10 +223,12 @@ Tables are created automatically on startup:
 
 ## Upgrades and rollback
 
-Back up a compatible database before the first start. Startup rewrites
-legacy wildcard approvals and double-encoded guardrail lists. Update API
-clients to send arrays of names. Restore the backup for an older binary
-that requires encoded strings. Restart command pauses saved before executor
+Back up the database before upgrading. Startup checks the schema and
+leaves agent settings unchanged. Before starting, replace wildcard approvals
+with `approval_mode: "always"`, store guardrail names as a JSON array and
+supply each [fallback](../reference/protocol.md#agents--apiv1agents)
+as a provider ID with an optional model. Remove any inline keys.
+Restart command pauses saved before executor
 pinning. Check [guardrail names](../reference/protocol.md#guardrails--apiv1guardrails)
 for collisions with reserved names.
 

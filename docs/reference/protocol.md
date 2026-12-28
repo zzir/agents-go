@@ -535,12 +535,11 @@ invalid values return `400`.
 - Supply a name and model. Leave `avatar` empty or use a built-in
   `/avatars/<name>.svg` path.
 - `approval.approval_mode` accepts `never` (the default), `on_change` or
-  `always`. Startup converts legacy `"*"` to `always`. New lists reject it.
+  `always`. `approve_tools` takes explicit tool names and rejects `"*"`.
   Listed tools still require approval in every mode.
 - Each `resilience.fallback_models` entry requires a visible `provider_id`.
-  The same reference rules apply as for the primary provider. Replace legacy
-  read-only `provider_type` and `base_url` fields with the provider ID before
-  saving. Inline `api_key` and unknown fields are rejected.
+  The same reference rules apply as for the primary provider. The only
+  optional field is `model`. Credentials belong to the provider.
 - Each `error_handlers` entry's `final_output` must be a string for plain
   text or match `guardrails.output_schema` for structured output.
 

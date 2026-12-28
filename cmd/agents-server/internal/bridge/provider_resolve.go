@@ -128,36 +128,16 @@ func fallbackProviders(ctx context.Context, deps *AgentDeps, ac *store.AgentConf
 	return fallbacks, nil
 }
 
-// fallbackProvider loads the entry's provider row by id, re-checking the
-// reference rule like the primary; an endpoint entry resolves to the first
-// provider the agent may reference at it.
+// Recheck visibility at run time in case the provider changed scope.
 func fallbackProvider(ctx context.Context, deps *AgentDeps, ac *store.AgentConfig, i int, e store.FallbackModel) (store.Provider, error) {
-	if e.ProviderID != "" {
-		pv, err := deps.Providers.Get(ctx, e.ProviderID)
-		if err != nil {
-			return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: provider %s: %w", ac.Name, i, e.ProviderID, err)
-		}
-		if !store.RefVisible(pv.Scope, pv.OwnerID, ac.Scope, ac.OwnerID) {
-			return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: provider %s is out of the agent's scope — repoint the entry", ac.Name, i, e.ProviderID)
-		}
-		return *pv, nil
-	}
-	if _, err := providers.DefFor(e.ProviderType); err != nil {
-		return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: %w — reselect a provider by ID", ac.Name, i, err)
-	}
-	rows, err := deps.Providers.List(ctx)
+	pv, err := deps.Providers.Get(ctx, e.ProviderID)
 	if err != nil {
-		return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: %w", ac.Name, i, err)
+		return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: provider %s: %w", ac.Name, i, e.ProviderID, err)
 	}
-	for _, pv := range rows {
-		if providers.SameEndpoint(pv.Type, pv.BaseURL, e.ProviderType, e.BaseURL) && store.RefVisible(pv.Scope, pv.OwnerID, ac.Scope, ac.OwnerID) {
-			logging.Ctx(ctx).Warn("fallback entry names an endpoint, not a provider; re-save the agent with provider_id",
-				"agent", ac.Name, "index", i, "provider", pv.Name)
-			return pv, nil
-		}
+	if !store.RefVisible(pv.Scope, pv.OwnerID, ac.Scope, ac.OwnerID) {
+		return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: provider %s is out of the agent's scope", ac.Name, i, e.ProviderID)
 	}
-	return store.Provider{}, fmt.Errorf("agent %q: fallback_models[%d]: no provider at %s %s the agent may reference — add one under Providers and re-save the entry with provider_id",
-		ac.Name, i, providers.NormalizeType(e.ProviderType), e.BaseURL)
+	return *pv, nil
 }
 
 // fixedModelProvider pins a provider to one model name (FallbackProvider asks

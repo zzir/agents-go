@@ -254,10 +254,6 @@ func TestAgentConfigRejectsLongName(t *testing.T) {
 	}
 }
 
-// A fallback entry names a provider by id and nothing else: a key in an entry
-// is refused (it lives on the provider), the endpoint fields are read-only,
-// and the provider must exist and be one the agent may reference. A row from
-// before provider_id reads back with its endpoint and never its key.
 func TestAgentConfigFallbackEntriesNameProviders(t *testing.T) {
 	engine, _, db := newAgentEngineDB(t)
 	ctx := context.Background()
@@ -275,37 +271,18 @@ func TestAgentConfigFallbackEntriesNameProviders(t *testing.T) {
 		"removed fallback": {`{"name":"f","model":"m","resilience":{"fallback_models":[{"provider_id":"` + old.ID + `"}]}}`, "edit the provider"},
 		"inline key":       {`{"name":"k","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","api_key":"sk-x"}]}}`, "api_key"},
 		"no provider":      {`{"name":"n","model":"m","resilience":{"fallback_models":[{"model":"m2"}]}}`, "provider_id is required"},
-		"endpoint form":    {`{"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "read-only"},
+		"endpoint form":    {`{"name":"e","model":"m","resilience":{"fallback_models":[{"provider_id":"` + pv.ID + `","base_url":"https://x"}]}}`, "unknown field"},
 		"unknown id":       {`{"name":"u","model":"m","resilience":{"fallback_models":[{"provider_id":"` + store.NewID() + `"}]}}`, "names no provider"},
 		"misspelled key":   {`{"name":"s","model":"m","resilience":{"fallback_models":[{"providerId":"` + pv.ID + `"}]}}`, "unknown field"},
 	} {
 		w := doJSON(t, engine, http.MethodPost, "/agents", tc.body)
-		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) || strings.Contains(w.Body.String(), "sk-x") {
 			t.Errorf("%s: got %d %s, want 400 mentioning %q", name, w.Code, w.Body.String(), tc.want)
 		}
 	}
 	w := doJSON(t, engine, http.MethodPost, "/agents", `{"name":"ok","model":"m","resilience":{"fallback_models":[{"provider_id":"`+pv.ID+`","model":"deepseek-flash"}]}}`)
 	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"provider_id":"`+pv.ID+`"`) {
 		t.Fatalf("a provider the agent may reference: got %d %s", w.Code, w.Body.String())
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(w.Body.Bytes(), &created)
-
-	// A row as an earlier build wrote it: the group holds the chain as a JSON
-	// string, each entry with its own key.
-	legacy := `{"fallback_models":"[{\"model\":\"m\",\"provider_type\":\"anthropic\",\"base_url\":\"https://a.example\",\"api_key\":\"sk-old\"}]"}`
-	if _, err := db.NewUpdate().Model((*store.AgentConfig)(nil)).Set("resilience = ?", legacy).Where("id = ?", created.ID).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	w = doJSON(t, engine, http.MethodGet, "/agents/"+created.ID, "")
-	body := w.Body.String()
-	if w.Code != http.StatusOK || strings.Contains(body, "sk-old") || strings.Contains(body, "api_key") {
-		t.Fatalf("a legacy key must never reach a client: %d %s", w.Code, body)
-	}
-	if !strings.Contains(body, `"provider_type":"anthropic"`) || !strings.Contains(body, `"base_url":"https://a.example"`) {
-		t.Fatalf("a legacy entry reads back with its endpoint: %s", body)
 	}
 }
 

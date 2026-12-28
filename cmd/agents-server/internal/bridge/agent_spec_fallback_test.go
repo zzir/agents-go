@@ -9,11 +9,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-// A fallback entry names a provider by id, under the same reference rule as
-// the primary; an entry from before provider_id names an endpoint and
-// resolves to a provider the agent may reference at it. Anything else fails
-// the build, never runs keyless on a default backend — decisions §5.69.
-func TestFallbackProvidersResolveByIDOrEndpoint(t *testing.T) {
+func TestFallbackProvidersResolveByID(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.New(t)
 	providers := store.NewProviderStore(db)
@@ -55,21 +51,14 @@ func TestFallbackProvidersResolveByIDOrEndpoint(t *testing.T) {
 	if err := resolve(store.FallbackModel{ProviderID: keyless.ID}); err == nil || !strings.Contains(err.Error(), "no API key") {
 		t.Fatalf("a keyless provider = %v, want a refusal", err)
 	}
-	// The endpoint form resolves to a provider the agent may reference at it
-	// ("" and "openai" are one backend, a trailing slash the same host).
-	if err := resolve(store.FallbackModel{ProviderType: "", BaseURL: "", Model: "gpt-x"}); err != nil {
-		t.Fatalf("an endpoint with a visible provider: %v", err)
-	}
-	if err := resolve(store.FallbackModel{ProviderType: "openai", BaseURL: "https://x.example/v1/"}); err == nil || !strings.Contains(err.Error(), "no provider at") {
-		t.Fatalf("an endpoint only another user's provider reaches = %v, want a refusal naming the endpoint", err)
+	if err := resolve(store.FallbackModel{Model: "gpt-x"}); err == nil {
+		t.Fatal("accepted a fallback without a provider ID")
 	}
 	// Old rows retain their type. Neither a primary nor a fallback may
 	// silently reuse those credentials on a default provider.
 	old := mk("old", "anthropic", "", "sk-legacy", store.ScopeGlobal, store.LocalUserID)
-	for _, e := range []store.FallbackModel{{ProviderID: old.ID}, {ProviderType: old.Type}} {
-		if err := resolve(e); err == nil || !strings.Contains(err.Error(), "unknown provider") {
-			t.Fatalf("removed fallback %v: %v", e, err)
-		}
+	if err := resolve(store.FallbackModel{ProviderID: old.ID}); err == nil || !strings.Contains(err.Error(), "unknown provider") {
+		t.Fatalf("removed fallback: %v", err)
 	}
 	ac.ProviderID = old.ID
 	if err := resolve(); err == nil || !strings.Contains(err.Error(), "edit the provider") {

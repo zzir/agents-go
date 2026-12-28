@@ -185,11 +185,10 @@ func (s *AgentConfigStore) rewriteScopeOrOwner(ctx context.Context, id string, w
 
 // checkFallbackRefs reads each fallback provider under the lock the primary
 // takes: gone is ErrProviderRef, out of the row's reach is ErrProviderScope.
-// An entry naming an endpoint instead is resolved at run time.
 func checkFallbackRefs(ctx context.Context, tx bun.Tx, entries FallbackModels, holderScope, holderOwner string) error {
 	for _, e := range entries {
 		if e.ProviderID == "" {
-			continue
+			return ErrProviderRef
 		}
 		pv := new(Provider)
 		if err := shareRow(ctx, tx, pv, "id = ?", e.ProviderID); err != nil {

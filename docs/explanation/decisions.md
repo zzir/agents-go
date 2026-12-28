@@ -320,9 +320,9 @@ for their own routing.
 ### 5.69 Fallbacks reference a provider
 
 Each fallback references a provider visible to the agent and can pin a model.
-Inline credentials would duplicate secret handling and complicate rotation. An
-older endpoint reference must resolve to a permitted provider or the run
-fails. Saving the agent requires choosing a provider ID.
+Inline credentials would duplicate secret handling and complicate rotation.
+Matching by endpoint could select a different credential when providers share
+an address. Older configurations must supply provider IDs before use.
 
 [Rule 9](workbench-invariants.md#credentials-and-connections) · [Agents](../reference/protocol.md#agents--apiv1agents)
 

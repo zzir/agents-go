@@ -2,10 +2,8 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/uptrace/bun"
@@ -86,12 +84,6 @@ func CreateSchema(ctx context.Context, db *bun.DB) error {
 		}
 	}
 	if err := verifySchema(ctx, db); err != nil {
-		return err
-	}
-	if err := migrateGuardrailNames(ctx, db); err != nil {
-		return err
-	}
-	if err := migrateApprovalLists(ctx, db); err != nil {
 		return err
 	}
 	pg := db.Dialect().Name() == dialect.PG
@@ -352,59 +344,4 @@ func identIndex(s, ident string) int {
 		from = i + 1
 	}
 	return -1
-}
-
-// Convert old wildcard rows once so live approval policies have one meaning.
-func migrateApprovalLists(ctx context.Context, db *bun.DB) error {
-	var rows []AgentConfig
-	if err := db.NewSelect().Model(&rows).Column("id", "approval").Where("approval LIKE ?", `%"*"%`).Scan(ctx); err != nil {
-		return err
-	}
-	for i := range rows {
-		ac := &rows[i]
-		if !slices.Contains(ac.Approval.ApproveTools, "*") {
-			continue
-		}
-		ac.Approval.Mode = ApprovalModeAlways
-		ac.Approval.ApproveTools = slices.DeleteFunc(ac.Approval.ApproveTools, func(v string) bool { return v == "*" })
-		if _, err := db.NewUpdate().Model(ac).WherePK().Column("approval").Where("approval LIKE ?", `%"*"%`).Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Rewrite double-encoded lists at startup. The API accepts only native lists.
-func migrateGuardrailNames(ctx context.Context, db *bun.DB) error {
-	var rows []struct{ ID, Guardrails string }
-	if err := db.NewSelect().Table("agent_configs").Column("id", "guardrails").Where("guardrails LIKE ?", `%"guardrails"%`).Scan(ctx, &rows); err != nil {
-		return err
-	}
-	for _, row := range rows {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(row.Guardrails), &fields); err != nil {
-			return err
-		}
-		raw := fields["guardrails"]
-		if len(raw) == 0 || raw[0] != '"' {
-			continue
-		}
-		var encoded string
-		if err := json.Unmarshal(raw, &encoded); err != nil {
-			return err
-		}
-		var names []string
-		if encoded != "" && json.Unmarshal([]byte(encoded), &names) != nil {
-			return fmt.Errorf("invalid guardrail list on agent %s", row.ID)
-		}
-		fields["guardrails"], _ = json.Marshal(names)
-		data, err := json.Marshal(fields)
-		if err != nil {
-			return err
-		}
-		if _, err := db.NewUpdate().Table("agent_configs").Set("guardrails=?", string(data)).Where("id=? AND guardrails=?", row.ID, row.Guardrails).Exec(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -146,7 +146,7 @@ export interface paths {
         };
         /**
          * Update agent
-         * @description Full replace. Each resilience.fallback_models entry names a provider by provider_id; an entry from before provider_id (provider_type/base_url, read-only) is sent back as a provider_id or dropped. Tool selections whose statically known tool names would collide are rejected.
+         * @description Full replace. Each resilience.fallback_models entry names a provider by provider_id. Tool selections whose statically known tool names would collide are rejected.
          */
         put: {
             parameters: {
@@ -11802,16 +11802,8 @@ export interface components {
             value?: string;
         };
         "store.FallbackModel": {
-            base_url?: string;
-            /** @description Model is the model name asked of that provider; empty asks for the agent's own. */
             model?: string;
-            /** @description ProviderID names the provider the entry runs on; required on a write. */
-            provider_id?: string;
-            /**
-             * @description ProviderType and BaseURL are read-only: the endpoint an entry named
-             *     before provider_id, resolved to a provider at run time.
-             */
-            provider_type?: string;
+            provider_id: string;
         };
         "store.Guardrail": {
             config?: number[];
