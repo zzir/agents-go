@@ -135,55 +135,26 @@ func TestVerifyIndexesAcceptsTheCurrentShapes(t *testing.T) {
 	}
 }
 
-func TestMigrateWildcardApproval(t *testing.T) {
-	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
+func TestCreateSchemaLeavesAgentSettingsUntouched(t *testing.T) {
 	ctx := t.Context()
+	db := newTestDB(t)
+	a := &AgentConfig{Name: "example", OwnerID: LocalUserID, Model: "m"}
+	if err := NewAgentConfigStore(db).Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	const approval = `{"approve_tools":["*"]}`
+	const guardrails = `{"guardrails":"[\"filter\"]"}`
+	if _, err := db.NewUpdate().Model(a).WherePK().Set("approval=?", approval).Set("guardrails=?", guardrails).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := CreateSchema(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	agents := NewAgentConfigStore(db)
-	a := &AgentConfig{Name: "legacy", OwnerID: LocalUserID, Model: "m", Approval: ApprovalGroup{ApproveTools: StringList{"*", "write_file"}}}
-	if err := agents.Create(ctx, a); err != nil {
+	var got struct{ Approval, Guardrails string }
+	if err := db.NewSelect().Table("agent_configs").Column("approval", "guardrails").Where("id=?", a.ID).Scan(ctx, &got); err != nil {
 		t.Fatal(err)
 	}
-	if err := CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	got, err := agents.Get(ctx, a.ID)
-	if err != nil || got.Approval.Mode != "always" || strings.Join(got.Approval.ApproveTools, ",") != "write_file" {
-		t.Fatalf("migration: %v, %v", got, err)
-	}
-}
-
-func TestMigrateGuardrailNames(t *testing.T) {
-	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	ctx := t.Context()
-	if err := CreateSchema(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	configs := NewAgentConfigStore(db)
-	a := &AgentConfig{Name: "legacy", OwnerID: LocalUserID, Model: "m"}
-	if err := configs.Create(ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.NewUpdate().Model(a).WherePK().Set("guardrails=?", `{"guardrails":"[\"content_filter\"]","output_schema":"{}"}`).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := CreateSchema(ctx, db); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := configs.Get(ctx, a.ID)
-	if err != nil || strings.Join(got.Guardrails.Guardrails, ",") != "content_filter" || got.Guardrails.OutputSchema != "{}" {
-		t.Fatal("lost guardrail settings", err)
+	if got.Approval != approval || got.Guardrails != guardrails {
+		t.Fatal("schema setup rewrote stored agent settings")
 	}
 }

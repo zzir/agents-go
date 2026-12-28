@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -136,7 +137,7 @@ func TestApprovalModeOnChangeFollowsTheMCPAllowList(t *testing.T) {
 	build := func() *BuildResult {
 		return &BuildResult{
 			Agent:       &agents.Agent{Name: "a", MCPServers: []agents.MCPServer{srv}},
-			readOnlyMCP: []string{"docs__search"},
+			readOnlyMCP: map[string]bool{"docs__search": true},
 			Config:      store.AgentConfig{Approval: store.ApprovalGroup{Mode: store.ApprovalModeOnChange}},
 		}
 	}
@@ -228,14 +229,27 @@ func (f fakeMCPServer) ListTools(context.Context, *agents.RunContext, *agents.Ag
 	return slices.Clone(f.tools), nil
 }
 
+func TestReadOnlyTrustDependsOnToolSource(t *testing.T) {
+	b := &BuildResult{readOnlyMCP: map[string]bool{"docs__search": true}}
+	for _, name := range []string{"read_file", "list_files", "task_status", "docs__search"} {
+		if b.ToolReadOnly(&agents.Tool{Name: name}, false) {
+			t.Errorf("name alone granted local read access to %s", name)
+		}
+	}
+	tool := &agents.Tool{Name: "task_status", ReadOnly: true}
+	if !b.ToolReadOnly(tool, false) || b.ToolReadOnly(tool, true) {
+		t.Fatal("only local tool declarations should be trusted")
+	}
+}
+
 func TestReadOnlyMCPNamesComeFromServerConfig(t *testing.T) {
 	got := readOnlyMCPNames([]attachedMCP{
 		{name: "docs", readOnly: []string{"search", "", "fetch"}},
 		{name: "db"},
 		{name: "git", readOnly: []string{"log"}},
 	})
-	want := []string{"docs__search", "docs__fetch", "git__log"}
-	if !slices.Equal(got, want) {
+	want := map[string]bool{"docs__search": true, "docs__fetch": true, "git__log": true}
+	if !maps.Equal(got, want) {
 		t.Fatalf("readOnlyMCPNames = %v, want %v", got, want)
 	}
 	if got := readOnlyMCPNames(nil); len(got) != 0 {

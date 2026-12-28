@@ -720,14 +720,6 @@ func TestRunEventsStayWithTheOwner(t *testing.T) {
 	}
 	owner, stranger := dial(memberUser), dial(otherUser)
 
-	legacy, _ := json.Marshal(map[string]any{"session_id": sess.ID, "plan": true, "input": "edit"})
-	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: legacy}); err != nil {
-		t.Fatal(err)
-	}
-	if ev := readUntil(t, owner, protocol.EventRunError); !strings.Contains(string(ev.Payload), retiredPlanError) {
-		t.Fatalf("old plan client: %s", ev.Payload)
-	}
-
 	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "hello"})
 	if err := owner.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {
 		t.Fatal(err)
@@ -989,7 +981,7 @@ func TestAgentToolSurfaceFollowsTheRunRule(t *testing.T) {
 func TestApprovalGateReportsAStoreFault(t *testing.T) {
 	r := authzRig(t)
 	_ = r.db.Close()
-	rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/approvals/"+store.NewID()+"/approve", "{}"))
+	rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/approvals/"+store.NewID()+"/approve?run_id="+store.NewID()+"&approval_id="+store.NewID(), "{}"))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("approve with the store down = %d %s, want 500", rec.Code, rec.Body.String())
 	}
@@ -1013,9 +1005,11 @@ func TestSingleDecisionRequiresReviewedPause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save("", "legacy")
-	if _, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, "", "same", ""); err != nil {
-		t.Fatalf("ordinary pre-version pause: %v", err)
+	save("", "unversioned")
+	for _, runID := range []string{"", pause.RunID} {
+		if _, err := ownsApproval(ctx, s, r.sessions, memberUser.ID, runID, "same", ""); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("accepted a call without an approval ID: %v", err)
+		}
 	}
 	old, current := store.NewID(), store.NewID()
 	save(old, "first")

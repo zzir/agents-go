@@ -242,14 +242,11 @@ func (s *MemoryStore) applyAs(ctx context.Context, m *Memory, admin bool, c memo
 }
 
 func checkSessionMemoryPath(c memory.Change) error {
-	if c.Key == ApprovedPlanKey || c.To == ApprovedPlanKey {
-		return fmt.Errorf("%w: %q holds the plan a person approved and is not yours to write", ErrMemoryForbidden, ApprovedPlanKey)
-	}
 	path := c.Key
 	if c.Op == "move" {
 		path = c.To
 	}
-	if c.Op != "delete" && (strings.HasPrefix(path, ApprovedPlanKey+"/") || strings.HasPrefix(path, ChecklistKey+"/")) {
+	if c.Op != "delete" && strings.HasPrefix(path, ChecklistKey+"/") {
 		return fmt.Errorf("%w: that directory would hide a workbench file", ErrMemoryForbidden)
 	}
 	return nil

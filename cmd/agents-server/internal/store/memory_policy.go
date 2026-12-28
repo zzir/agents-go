@@ -13,9 +13,6 @@ const (
 	MemoryWrittenByModel = "model"
 )
 
-// ApprovedPlanKey protects historical plans from model writes (invariant 87).
-const ApprovedPlanKey = "approved-plan.md"
-
 // ChecklistKey is the session memory a run's todo_write keeps its latest
 // list under, and ChecklistSource its Metadata.
 const (

@@ -201,7 +201,7 @@ func (s *IMStore) DMApprovalForPost(ctx context.Context, p *IMOutbound) (string,
 	if p.Pause == 0 {
 		return dm.Token, nil, nil
 	}
-	_, call, err := matchCall([]PendingApproval{pending}, callID)
+	call, err := pending.findCall(callID)
 	if err != nil || call.ApprovalID != approvalID {
 		return "", nil, ErrNotFound
 	}

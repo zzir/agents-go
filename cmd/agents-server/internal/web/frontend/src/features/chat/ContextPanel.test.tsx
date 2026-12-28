@@ -22,7 +22,7 @@ const { answer, confirmSpy, deleteSpy, fileGet, fileList, report, context } = vi
     fileGet: vi.fn(async () => ({ scope_kind: 'session', scope_id: 's1', key: 'notes', content: 'remember this', version: 'v1' })),
     fileList: vi.fn(async ({ scope_kind, scope_id }: MemoryScopeRef) => ({ can_delete: true, files: scope_kind === 'session' ? [
       { id: 'm1', key: 'notes', bytes: 12, written_by: 'model', updated_at: 't1', version: 'v1' },
-      { id: 'm2', key: 'approved-plan.md', bytes: 24, written_by: 'plan_approval', updated_at: 't2', version: 'v2' },
+      { id: 'm2', key: 'summary.md', bytes: 24, written_by: 'user', updated_at: 't2', version: 'v2' },
     ] : [{ id: scope_id + '-file', key: 'MEMORY.md', bytes: 18, written_by: 'model', updated_at: 't1', version: 'v1' }] })),
     confirmSpy: vi.fn(async () => answer.value), deleteSpy: vi.fn(async () => null),
   };
@@ -75,7 +75,7 @@ describe('ContextPanel', () => {
     const { host, unmount } = await mount();
     const del = host.querySelector('button[aria-label="Delete memory notes"]') as HTMLButtonElement | null;
     expect(del).not.toBeNull();
-    expect(host.querySelector('button[aria-label="Delete memory approved-plan.md"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Delete memory summary.md"]')).not.toBeNull();
     expect(fileGet).not.toHaveBeenCalled();
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="notes"]')!.click(); });
     expect(fileGet).toHaveBeenCalledWith('m1');

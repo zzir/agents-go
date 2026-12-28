@@ -123,7 +123,7 @@ export function SessionMemoryTree({ files, selected, onOpen, onDelete, children 
     if (!next.delete(path)) next.add(path);
     return next;
   });
-  const remove = (path: string) => onDelete && path !== 'approved-plan.md' && (
+  const remove = (path: string) => onDelete && (
     <button type="button" className="memory-remove" aria-label={`Delete memory ${path}`} title={`Delete ${path}`} onClick={() => onDelete(path)}>
       <TrashIcon size={14} />
     </button>

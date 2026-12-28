@@ -273,10 +273,10 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh.IMOutcome = r.IMOutcome
-	if _, _, err := fresh.ResolveApproval(ctx, call.ToolCallID, true, ApprovalAll, "", nil); !errors.Is(err, ErrIMBinding) {
+	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalAll, "", nil); !errors.Is(err, ErrIMBinding) {
 		t.Fatal(err)
 	}
-	if _, _, err := fresh.ResolveApproval(ctx, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
+	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
 		t.Fatal(err)
 	}
 	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }

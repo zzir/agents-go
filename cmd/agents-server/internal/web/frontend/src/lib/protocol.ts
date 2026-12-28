@@ -202,7 +202,6 @@ export interface MemoryPreview {
 }
 
 // Both tool.approve and tool.reject carry the version shown on the card.
-// Only ordinary pauses saved before approval IDs can omit it.
 export interface ApprovalIdentity { run_id: string; approval_id: string; memory_scope?: IMMemoryScope }
 
 export interface PendingCall {

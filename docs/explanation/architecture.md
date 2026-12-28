@@ -30,7 +30,7 @@ Run(ctx, agent, input, opts)
   │
   ├─ input normalization ──────────── once, up front, so every middleware
   │                                    inspects the same item list
-  ├─ middleware chain ─────────────── Loop, Approval, Plan, yours
+  ├─ middleware chain ─────────────── Loop, Approval, yours
   │
   └─ run loop ─── per turn ──────────┐
        ├─ budget / cancellation check │
@@ -107,7 +107,7 @@ for signatures.
 |---|---|
 | `agents` | Agents, runner, tools, guardrails, approvals and model decorators |
 | `agents/session`, `agents/compaction` | Session entries, storage contracts, projection and compaction strategies |
-| `agents/middleware` | Approval, planning and evaluation loops |
+| `agents/middleware` | Approval and evaluation loops |
 | `agents/tasks` | Background work, retries, continuations and parent notifications |
 | `agents/history`, `agents/memory` | The model's history search and memory tools |
 | `models/openai` | Responses provider and [Chat Completions adapter](../howto/models.md#chat-completions), both using `openai-go` v4 |

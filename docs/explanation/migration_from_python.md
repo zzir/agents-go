@@ -130,5 +130,5 @@ These are the differences most likely to affect a port from Python v0.18.2.
 | Wrap a provider | `NewRetryProvider`, `NewFallbackProvider` or `NewStreamOnlyProvider`. `NewStreamOnlyModel` adapts a single model. |
 | Store retry settings as JSON | `RetryPolicy` uses `base_delay_ms`, `max_delay_ms`, `attempt_timeout_ms` and `idle_timeout_ms`. |
 | Use runtime JSON schemas | [`NewRawTool`](../howto/tools.md#hand-built-tools) and [`NewDynamicOutputSchema`](../howto/agents.md#structured-output-types) |
-| Compose instructions or wrap a run | [`WrapInstructions`](../howto/agents.md#dynamic-instructions) and [middleware](../howto/running_agents.md#middleware) (`Loop`, `Approval`, `Plan`) |
+| Compose instructions or wrap a run | [`WrapInstructions`](../howto/agents.md#dynamic-instructions) and [middleware](../howto/running_agents.md#middleware) (`Loop`, `Approval`) |
 | Convert configured tool behavior | `ParseToolNotFoundBehavior` and `ToolNotFoundBehavior.String` |

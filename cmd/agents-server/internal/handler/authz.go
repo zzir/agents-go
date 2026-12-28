@@ -71,8 +71,10 @@ func requireRunOwner(c *gin.Context, info bridge.RunInfo, ok bool) error {
 }
 
 // ownsApproval checks the same pause for REST and WebSocket decisions.
-// Only an ordinary legacy pause can be decided without a version.
 func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, sessions *store.SessionStore, userID, runID, toolCallID, approvalID string) (*ownedCall, error) {
+	if approvalID == "" {
+		return nil, store.ErrNotFound
+	}
 	pending, call, err := approvals.FindCall(ctx, runID, toolCallID)
 	if err != nil {
 		return nil, err
@@ -82,9 +84,6 @@ func ownsApproval(ctx context.Context, approvals *store.PendingApprovalStore, se
 		return nil, err
 	}
 	if sess.OwnerID != userID || call.ApprovalID != approvalID {
-		return nil, store.ErrNotFound
-	}
-	if (approvalID != "" && runID == "") || (sess.IsIM() && approvalID == "") {
 		return nil, store.ErrNotFound
 	}
 	return &ownedCall{pending, call}, nil

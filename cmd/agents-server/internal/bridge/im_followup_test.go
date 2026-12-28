@@ -202,7 +202,7 @@ func TestIMFollowupTiers(t *testing.T) {
 		}
 		b.Config.Approval.ApproveTools = nil
 	}
-	for _, name := range []string{"memory_append", "memory_write", "exec_command", "write_file", "external"} {
+	for _, name := range []string{"memory_append", "memory_write", "exec_command", "apply_patch", "external"} {
 		if b.tieredTool(name) {
 			t.Fatal("unexpected exemption", name)
 		}

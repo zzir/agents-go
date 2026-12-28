@@ -631,8 +631,7 @@ func (s *Server) toolFor(mt *mcpsdk.Tool, exposedName string) *agents.Tool {
 		Name:             exposedName,
 		Description:      resolveToolDescription(mt),
 		ParamsJSONSchema: schema,
-		// The server's own readOnlyHint, recorded for consumers; the plan-mode
-		// gate ignores it and admits MCP tools by name only (spec §2.12).
+		// Forward the server's hint as metadata. Hosts decide whether to trust it.
 		ReadOnly: mt.Annotations != nil && mt.Annotations.ReadOnlyHint,
 		// Failures (isError results included) feed back to the model, the SDK-wide
 		// default; otherwise every MCP error would abort the run.

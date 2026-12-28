@@ -116,7 +116,7 @@ func TestBuildAgentRegistryIncludesSandboxTools(t *testing.T) {
 		t.Fatalf("buildForRun(workspace, false): %v", err)
 	}
 	defer withSb.Release()
-	if !hasExec(withSb.approvalRegistry(true)) {
+	if !hasExec(withSb.approvalRegistry()) {
 		t.Error("registry built with a workspace id is missing exec_command")
 	}
 
@@ -127,7 +127,7 @@ func TestBuildAgentRegistryIncludesSandboxTools(t *testing.T) {
 		t.Fatalf("buildForRun(none, false): %v", err)
 	}
 	defer noSb.Release()
-	if hasExec(noSb.approvalRegistry(true)) {
+	if hasExec(noSb.approvalRegistry()) {
 		t.Error("registry built with no workspace id unexpectedly has exec_command")
 	}
 }
@@ -186,19 +186,20 @@ func TestResumeBuildsTheAgentOnce(t *testing.T) {
 			Agent: &agents.Agent{Name: "approver"}, ToolName: "exec_command", CallID: "call-once-1", Raw: rawCall,
 		}},
 	}
-	stateJSON, err := state.MarshalJSON()
+	stateJSON, err := marshalTestPause(state, ac.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: "call-once-1", ToolName: "exec_command", Arguments: args}})
+	pausedRun := store.NewID()
 	if err := runner.Deps.PendingApprovals.Save(ctx, &store.PendingApproval{
-		RunID: store.NewID(), SessionID: sess.ID, AgentConfigID: ac.ID, WorkspaceID: ws.ID, State: string(stateJSON), ToolCalls: calls,
+		RunID: pausedRun, SessionID: sess.ID, AgentConfigID: ac.ID, WorkspaceID: ws.ID, State: string(stateJSON), ToolCalls: calls,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	done := make(chan *RunOutcome, 1)
-	if _, _, err := runner.ResolveApproval(ctx, "call-once-1", true, ApprovalOnce, "", func(res *RunOutcome) { done <- res }); err != nil {
+	if _, _, err := runner.resolveTestCall(ctx, pausedRun, "call-once-1", true, ApprovalOnce, "", func(res *RunOutcome) { done <- res }); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 	var res *RunOutcome

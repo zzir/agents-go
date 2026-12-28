@@ -167,7 +167,7 @@ func claimDecision(ctx context.Context, tx bun.Tx, a *IMAccount, r *IMRun, d IMD
 	if err := lockRow(ctx, tx, &pending, "run_id=?", r.ID); err != nil {
 		return err
 	}
-	_, call, err := matchCall([]PendingApproval{pending}, d.Call.ToolCallID)
+	call, err := pending.findCall(d.Call.ToolCallID)
 	if err != nil || call.ApprovalID != d.Call.ApprovalID ||
 		!pending.CreatedAt.Equal(d.Pending.CreatedAt) || pending.SessionID != d.Pending.SessionID ||
 		!bytes.Equal(pending.ToolCalls, d.Pending.ToolCalls) || pending.State != d.Pending.State {

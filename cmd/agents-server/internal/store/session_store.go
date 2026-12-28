@@ -205,21 +205,6 @@ func (s *SessionStore) Get(ctx context.Context, id string) (*Session, error) {
 	return getByID[Session](ctx, s.db, "session", id)
 }
 
-// LegacyPlanning checks the optional column only for pauses saved before
-// plan mode was retired. Selecting s.* also works on a fresh schema without it.
-func (s *SessionStore) LegacyPlanning(ctx context.Context, ref session.Ref) (bool, error) {
-	var row struct {
-		Session  `bun:",extend"`
-		Planning bool `bun:"planning,scanonly"`
-	}
-	err := s.db.NewSelect().Model(&row).ColumnExpr("s.*").
-		Where("s.id = ? AND s.gen = ?", ref.ID, ref.Gen).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	}
-	return row.Planning, err
-}
-
 // DefaultSessionName is the name a session is created with until it is named
 // by the person or the title generator.
 const DefaultSessionName = "New Session"

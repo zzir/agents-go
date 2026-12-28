@@ -6,7 +6,7 @@ cite it as `invariant 42`. For public contracts see the
 
 - [API contracts](#api-contracts) · [Startup and configuration](#startup-and-configuration) · [Credentials and connections](#credentials-and-connections) · [Storage and concurrency](#storage-and-concurrency)
 - [Ownership and session changes](#ownership-and-session-changes) · [Live chat and reconnects](#live-chat-and-reconnects) · [Providers and replay](#providers-and-replay) · [Memory and context](#memory-and-context)
-- [Approvals and planning](#approvals-and-planning) · [Tasks and workflows](#tasks-and-workflows) · [Triggers and automation](#triggers-and-automation)
+- [Approvals](#approvals) · [Tasks and workflows](#tasks-and-workflows) · [Triggers and automation](#triggers-and-automation)
 - [Workspaces and sandboxes](#workspaces-and-sandboxes) · [Images and attachments](#images-and-attachments) · [Forms and navigation](#forms-and-navigation) · [Slack and IM](#slack-and-im)
 
 ## API contracts
@@ -105,7 +105,7 @@ cite it as `invariant 42`. For public contracts see the
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
-| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by config ID, falling back to a unique name only on traces without IDs. |
+| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
 | 130 | An explicitly pinned fallback model drops only the primary's `extra_body.model` override for that attempt. Keep the original settings intact. |
 
 ## Memory and context
@@ -116,7 +116,7 @@ cite it as `invariant 42`. For public contracts see the
 | 65 | Thresholds, manual resets and `new_context` share `resetPass`. Reset and hybrid require compaction and enable memory and history tools. Only hybrid requests a [recap](../reference/protocol.md#session-compaction). |
 | 67 | `override_system_prompt` replaces the system layer with agent instructions, even empty ones. Omit that layer from Context. Preserve memory, sandbox, skills and background instructions. |
 | 157 | Use the same visible, selected skill IDs for slash commands, automatic discovery and reads. Recheck the document at invocation. Draft from personal chat without tools and require a separate save. |
-| 87 | Plan capture retired. Keep historical `approved-plan.md` files protected against model edits, deletes and moves. |
+| 87 | Retired. Session files follow rule 64. |
 | 91 | Save accepted `todo_write` lists to `checklist.md` in the executing session, including a task's child session. Show it in task detail and carry it through resets. Log failed writes without failing the call. |
 | 98 | Decode a string-valued `todos` as JSON once before validating the array. Reject other shapes. |
 | 108 | Only checkpoints on the active branch exclude entries through `ExcludedIDs`. A fork remaps those references. `entries.compacted` only optimizes reads. |
@@ -124,18 +124,18 @@ cite it as `invariant 42`. For public contracts see the
 | 112 | Only the named user can access personal memory, even for administrators. Outside IM, bind `user` to the run owner and require `memory_user_write` for proposals. Slack uses `chat` across threads at the same location and installation. |
 | 113 | When review applies, approve each mutation separately. At commit check versions, expected absences and every descendant of a deleted directory. Keep read-only mounts immutable. Give agents with readers the index and paths. |
 
-## Approvals and planning
+## Approvals
 
 | ID | Rule |
 |---|---|
-| 33 | Workbench plan mode retired. Reject legacy `plan: true` before starting a run. Leave old planning pauses for cancellation, including reads. Keep [SDK planning](../reference/spec.md#plan-mode) independent. |
+| 33 | Retired. Approval modes follow rule 90. |
 | 35 | List child task approvals in the requesting session with the task identity. |
 | 37 | `pause_before` atomically files a `step` approval and marks the task `input_required`. Claim the decision once. Use ordinary listing, expiry and stop behavior. Emit `task.updated` without creating a run. |
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. IM proposals and the reply surface follow rules 138 and 150. |
 | 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
-| 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Accept unique legacy names. Leave unresolved approvals pending. |
+| 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Leave unresolved approvals pending. |
 
 ## Tasks and workflows
 

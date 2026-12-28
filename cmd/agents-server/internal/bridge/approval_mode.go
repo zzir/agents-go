@@ -5,20 +5,15 @@ import (
 	"slices"
 
 	"github.com/zzir/agents-go/agents"
-	"github.com/zzir/agents-go/agents/middleware"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// ReadOnlySet classifies tools for on_change and the tool catalog.
-func (b *BuildResult) ReadOnlySet() middleware.ReadOnlySet {
-	trusted := make(middleware.ReadOnlySet)
-	for _, name := range middleware.DefaultReadOnlyTools {
-		trusted[name] = true
+// ToolReadOnly uses local tool declarations and the server-specific MCP allowlist.
+func (b *BuildResult) ToolReadOnly(t *agents.Tool, fromMCP bool) bool {
+	if fromMCP {
+		return b.readOnlyMCP[t.Name]
 	}
-	for _, name := range b.readOnlyMCP {
-		trusted[name] = true
-	}
-	return trusted
+	return t.ReadOnly
 }
 
 // applyApprovalMode installs the agent's approval mode on every tool it
@@ -28,12 +23,11 @@ func applyApprovalMode(r *BuildResult) {
 	if r.Agent == nil || (!explicit && !r.Config.Approval.Asks()) {
 		return
 	}
-	readOnly := r.ReadOnlySet()
 	ask := func(t *agents.Tool, fromMCP bool) bool {
 		if t.Name == execCommandToolName {
 			return explicit || r.Config.Approval.Mode == store.ApprovalModeAlways
 		}
-		return r.Config.Approval.Mode == store.ApprovalModeAlways || (r.Config.Approval.Asks() && !readOnly.Admits(t, fromMCP))
+		return r.Config.Approval.Mode == store.ApprovalModeAlways || (r.Config.Approval.Asks() && !r.ToolReadOnly(t, fromMCP))
 	}
 	tools := make([]*agents.Tool, len(r.Agent.Tools))
 	for i, t := range r.Agent.Tools {

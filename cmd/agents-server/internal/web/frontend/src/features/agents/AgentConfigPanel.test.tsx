@@ -6,7 +6,7 @@ vi.mock('@primer/react', () => ({}));
 vi.mock('@primer/react/experimental', () => ({}));
 vi.mock('@/lib/hooks', () => ({ useApi: () => ({}), useCrud: () => ({}) }));
 vi.mock('@/lib/api', () => ({ api: {} }));
-import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, danglingRefs, flattenConfig, initialApproval, legacyFallbackProvider, nestConfig, resolveFallbackEntry, toggleListEntry } from '@/features/agents/AgentConfigPanel';
+import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, danglingRefs, flattenConfig, initialApproval, nestConfig, toggleListEntry } from '@/features/agents/AgentConfigPanel';
 
 describe('flattenConfig / nestConfig', () => {
   // A distinct value per grouped key, so a key that fell out or landed in the
@@ -82,7 +82,7 @@ describe('toggleListEntry', () => {
 describe('approval modes', () => {
   const tools = [
     { name: 'read_file', read_only: true, source: 'sandbox' },
-    { name: 'write_file', source: 'sandbox' },
+    { name: 'apply_patch', source: 'sandbox' },
     { name: 'exec_command', source: 'sandbox' },
     { name: 'docs__search', read_only: true, source: 'mcp:docs' },
   ];
@@ -95,7 +95,7 @@ describe('approval modes', () => {
   // reads as always, and the mode replaces the "*".
   it('reads a stored agent into a mode', () => {
     expect(initialApproval(undefined)).toEqual({ approval_mode: 'never', approve_tools: [] });
-    expect(initialApproval({ approve_tools: ['write_file'] })).toEqual({ approval_mode: 'never', approve_tools: ['write_file'] });
+    expect(initialApproval({ approve_tools: ['apply_patch'] })).toEqual({ approval_mode: 'never', approve_tools: ['apply_patch'] });
     expect(initialApproval({ approval_mode: 'on_change', approve_tools: [] })).toEqual({ approval_mode: 'on_change', approve_tools: [] });
   });
 
@@ -103,7 +103,7 @@ describe('approval modes', () => {
   // under on_change only the reads the mode lets through, under always
   // nothing.
   it('suggests what the mode does not already ask about', () => {
-    expect(approvalSuggestions(tools, 'never', ['write_file'])).toEqual(['read_file', 'exec_command', 'docs__search']);
+    expect(approvalSuggestions(tools, 'never', ['apply_patch'])).toEqual(['read_file', 'exec_command', 'docs__search']);
     expect(approvalSuggestions(tools, 'on_change', [])).toEqual(['read_file', 'docs__search']);
     expect(approvalSuggestions(tools, 'always', [])).toEqual([]);
     expect(approvalSuggestions(null, 'never', [])).toEqual([]);
@@ -112,44 +112,6 @@ describe('approval modes', () => {
   it('names the current mode in the list caption', () => {
     expect(approvalListHint('on_change')).toContain('now: Ask before changes');
     expect(approvalListHint('')).toContain('now: Never ask');
-  });
-});
-
-describe('legacyFallbackProvider', () => {
-  const providers = [
-    { id: 'oa', type: '', base_url: '' },
-    { id: 'chat', type: 'chat_completions', base_url: '' },
-    { id: 'gw', type: 'openai', base_url: 'https://gw.example/v1' },
-  ];
-
-  // The server's own matching: "" and "openai" are one backend, a trailing
-  // slash the same host, and a provider by id needs no matching at all.
-  it('finds the provider at the endpoint an old entry named', () => {
-    expect(legacyFallbackProvider({ model: 'm' }, providers)).toBe('oa');
-    expect(legacyFallbackProvider({ provider_type: 'openai' }, providers)).toBe('oa');
-    expect(legacyFallbackProvider({ provider_type: 'chat_completions' }, providers)).toBe('chat');
-    expect(legacyFallbackProvider({ provider_type: 'openai', base_url: 'https://gw.example/v1/' }, providers)).toBe('gw');
-    expect(legacyFallbackProvider({ provider_type: 'openai', base_url: 'https://other.example' }, providers)).toBeUndefined();
-    expect(legacyFallbackProvider({ provider_type: 'chat_completions', base_url: 'https://gw.example/v1' }, providers)).toBeUndefined();
-  });
-});
-
-describe('resolveFallbackEntry', () => {
-  const providers = [{ id: 'chat', type: 'chat_completions', base_url: 'https://gw.example/v1' }];
-  it('a fresh entry has no endpoint yet and stays editable', () => {
-    expect(resolveFallbackEntry({ provider_id: '' }, providers)).toEqual({ providerId: '', unreachable: false });
-    expect(resolveFallbackEntry({}, [])).toEqual({ providerId: '', unreachable: false });
-  });
-  it('an entry naming a provider is that provider', () => {
-    expect(resolveFallbackEntry({ provider_id: 'chat' }, providers)).toEqual({ providerId: 'chat', unreachable: false });
-  });
-  it('a legacy endpoint entry resolves to its match, or is unreachable', () => {
-    expect(resolveFallbackEntry({ provider_type: 'chat_completions', base_url: 'https://gw.example/v1/' }, providers)).toEqual({ providerId: 'chat', unreachable: false });
-    expect(resolveFallbackEntry({ provider_type: 'openai', base_url: '' }, providers)).toEqual({ providerId: '', unreachable: true });
-  });
-  it('never resolves a retired backend even if a row still carries that type', () => {
-    const legacy = { provider_type: 'anthropic', base_url: '' };
-    expect(resolveFallbackEntry(legacy, [{ id: 'old', type: 'anthropic' }])).toEqual({ providerId: '', unreachable: true });
   });
 });
 

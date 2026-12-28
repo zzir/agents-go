@@ -302,18 +302,11 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     const offPathRuns = new Set(entries.filter(e => e.run_id && e.on_path === false).map(e => e.run_id));
     const pending = (pendingAll || []).filter(p => !p.task_id && !offPathRuns.has(p.run_id));
     const timeline = buildTimeline(entries);
-    if (!pending || pending.length === 0) return { entries, timeline };
-    const seen = new Set<string>();
-    for (const m of timeline) {
-      if (m.role !== 'turn') continue;
-      for (const part of m.parts) {
-        if (part.type === 'tools') for (const tc of part.toolCalls) seen.add(m.runId + '/' + tc.tool_call_id);
-      }
-    }
+    if (pending.length === 0) return { entries, timeline };
     const toolCalls: ToolCall[] = pending.flatMap(p => (p.tool_calls || []).map(tc => ({
       ...tc, approvalRunId: p.run_id,
       output: null, status: null, needs_approval: true,
-    }))).filter(tc => tc.approval_id || !seen.has(tc.approvalRunId + '/' + tc.tool_call_id));
+    })));
     if (toolCalls.length === 0) return { entries, timeline };
     const runId = pending[0].run_id;
     if (loadedRef.current.has(sid) && !runMapRef.current[runId]) restoredPauses.current.add(sid);

@@ -140,28 +140,7 @@ export function danglingNote(count: number, noun: string): string {
   return `${count} selected ${noun}${count === 1 ? '' : 's'} no longer exist${count === 1 ? 's' : ''} or cannot be referenced here — saving removes ${count === 1 ? 'it' : 'them'}.`;
 }
 
-// A fallback entry as the API carries it: a provider by id, or — read-only,
-// from before provider_id — the endpoint the entry named.
-export interface FallbackEntry { provider_id?: string; model?: string; provider_type?: string; base_url?: string }
-
-// resolveFallbackEntry is what the fallback row renders: a fresh entry stays
-// editable; an endpoint-form entry is unreachable when no visible provider matches.
-export function resolveFallbackEntry(e: FallbackEntry, providers: { id: string; type?: string; base_url?: string }[]): { providerId: string; unreachable: boolean } {
-  if (e.provider_id) return { providerId: e.provider_id, unreachable: false };
-  const legacy = e.provider_type !== undefined || e.base_url !== undefined;
-  if (!legacy) return { providerId: '', unreachable: false };
-  const match = legacyFallbackProvider(e, providers);
-  return { providerId: match || '', unreachable: !match };
-}
-
-// legacyFallbackProvider resolves an endpoint-form entry the way the server
-// does: "" and "openai" are one backend, a trailing slash the same host.
-export function legacyFallbackProvider(e: FallbackEntry, providers: { id: string; type?: string; base_url?: string }[]): string | undefined {
-  const host = (u?: string) => (u || '').trim().replace(/\/+$/, '');
-  const meta = providerMeta(e.provider_type);
-  if (!meta) return;
-  return providers.find(p => providerMeta(p.type)?.type === meta.type && host(p.base_url) === host(e.base_url))?.id;
-}
+export interface FallbackEntry { provider_id: string; model?: string }
 
 const MCP_STATUS_NOTE: Record<string, string> = {
   connected: 'connected', connecting: 'connecting', authorizing: 'authorizing',
@@ -467,12 +446,9 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const providerOptions = (selected: string) => visibleProviders.map(p =>
     providerMeta(p.type) ? <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>
       : p.id === selected && <Select.Option key={p.id} value={p.id} disabled>{p.name} (unsupported)</Select.Option>);
-  // An endpoint-form fallback entry shows and saves as the provider it resolves
-  // to; one no provider reaches is read-only and dropped on save.
   const fallbacks = form.fallback_models || [];
-  const fallbackProviderId = (e: FallbackEntry) => resolveFallbackEntry(e, visibleProviders).providerId;
   const setFallback = (i: number, patch: Partial<FallbackEntry>) =>
-    set('fallback_models', fallbacks.map((e, j) => j === i ? { provider_id: fallbackProviderId(e), model: e.model, ...patch } : e));
+    set('fallback_models', fallbacks.map((e, j) => j === i ? { ...e, ...patch } : e));
   const visibleMcp = (mcpServers || []).filter(refOK);
   const visibleSkills = (skills || []).filter(refOK);
   // A selected id the loaded list lacks is dangling; before the list loads
@@ -577,12 +553,8 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     form.history_limit && `History limit ${form.history_limit}`,
     form.compaction_enabled && compactionMode,
   );
-  const missingFallback = !!providers && fallbacks.some(e => resolveFallbackEntry(e, visibleProviders).unreachable);
-  const retiredFallback = fallbacks.some(e => e.provider_id && retired(e.provider_id));
-  const fallbackWarning = summary(
-    retiredFallback && 'Change or remove the unsupported fallback',
-    missingFallback && 'Saving removes an unavailable fallback',
-  );
+  const retiredFallback = fallbacks.some(e => retired(e.provider_id));
+  const fallbackWarning = retiredFallback && 'Change or remove the unsupported fallback';
   const turnLimit = countLabel(Number(form.max_turns), 'turn');
   const customBehavior = form.stop_at_tools || form.tool_choice_reset === false
     || form.max_tool_concurrency !== '8' || form.tool_loop || form.reasoning_item_id_policy
@@ -668,7 +640,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
             Retry: form.retry_enabled,
             'Retry policy': form.retry_policy,
             'Fallback models': fallbacks.length ? <InlineMeta mode="stack">
-              {fallbacks.map((e, i) => <InlineMeta key={i}>{providerName(fallbackProviderId(e))}{e.model || form.model}</InlineMeta>)}
+              {fallbacks.map((e, i) => <InlineMeta key={i}>{providerName(e.provider_id)}{e.model || form.model}</InlineMeta>)}
             </InlineMeta> : null,
             Guardrails: form.guardrails?.join(', '),
             'Output schema': form.output_schema,
@@ -975,15 +947,15 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
               <FormControl.Label>Fallback models</FormControl.Label>
               <Stack gap="condensed">
                 {fallbacks.map((e, i) => {
-                  const { providerId, unreachable } = resolveFallbackEntry(e, visibleProviders);
+                  const providerId = e.provider_id;
                   return (
                     <div key={i} className="form-row">
-                      <Select value={providerId} disabled={unreachable} aria-label={`Fallback ${i + 1} endpoint`} block
+                      <Select value={providerId} aria-label={`Fallback ${i + 1} endpoint`} block
                         onChange={ev => setFallback(i, { provider_id: ev.target.value })}>
-                        <Select.Option value="">{unreachable ? `No endpoint for ${e.provider_type || 'openai'} ${e.base_url || ''}`.trim() : 'Select an endpoint…'}</Select.Option>
+                        <Select.Option value="">Select an endpoint…</Select.Option>
                         {providerOptions(providerId)}
                       </Select>
-                      <TextInput value={e.model || ''} disabled={unreachable} aria-label={`Fallback ${i + 1} model`} placeholder="Model (empty = this agent's)" block
+                      <TextInput value={e.model || ''} aria-label={`Fallback ${i + 1} model`} placeholder="Model (empty = this agent's)" block
                         onChange={(ev: React.ChangeEvent<HTMLInputElement>) => setFallback(i, { model: ev.target.value })} />
                       <IconButton className="form-row-action" icon={XIcon} variant="invisible" aria-label={`Remove fallback ${i + 1}`}
                         onClick={() => set('fallback_models', fallbacks.filter((_, j) => j !== i))} />
@@ -994,7 +966,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
                   <Button size="small" onClick={() => set('fallback_models', [...fallbacks, { provider_id: '' }])}>Add fallback</Button>
                 </div>
               </Stack>
-              <FormControl.Caption>Fallbacks run in order. Saving removes entries without a matching provider.</FormControl.Caption>
+              <FormControl.Caption>Fallbacks run in order. Choose a provider for each entry. Blank entries are skipped.</FormControl.Caption>
             </FormControl>
           </AgentOptionSection>
 
@@ -1062,7 +1034,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
           }
           const model_settings = Object.keys(ms).length > 0 ? JSON.stringify(ms) : '';
           const fallback_models = fallbacks
-            .map(e => ({ provider_id: fallbackProviderId(e), model: e.model || undefined }))
+            .map(e => ({ provider_id: e.provider_id, model: e.model || undefined }))
             .filter(e => e.provider_id);
           const numbers: Partial<Record<NumericField, number>> = {};
           for (const [k, label] of Object.entries(NUMERIC_FIELDS) as [NumericField, string][]) {

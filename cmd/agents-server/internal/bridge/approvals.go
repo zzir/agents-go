@@ -21,7 +21,7 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// approvalSettleTimeout bounds ResolveApproval's wait for the paused segment's postRun.
+// approvalSettleTimeout bounds the wait for the paused segment's postRun.
 const approvalSettleTimeout = 5 * time.Second
 
 // ApprovalVoidError reports an approval whose background task reached a
@@ -54,12 +54,11 @@ func (e *StaleApprovalAttemptError) Error() string {
 		" (now on " + e.CurrentRunID + "); the approval is stale and was discarded"
 }
 
-// Keep registry IDs separate from legacy names, even when their strings coincide.
+// Require an explicit ID registry so a name cannot be mistaken for a configuration ID.
 const agentRegistryKey = "agent_registry"
 const configIDRegistry = `"config_id"`
 const mcpRevisionsKey = "mcp_revisions"
 const commandScopeKey = "command_scope"
-const perCallApprovalsKey = "per_call_approvals"
 
 // ErrCommandScopeChanged prevents replay under another command executor.
 var ErrCommandScopeChanged = errors.New("command executor changed while awaiting approval. Restart the run")
@@ -119,8 +118,6 @@ func (r *Runner) persistInterruption(res *agents.RunResult, runID, sessionID, wo
 	if built.im != nil && len(built.im.additions) > 0 {
 		res.State.Extra[savedAdditionsKey], _ = json.Marshal(built.im.additions)
 	}
-	// New pauses never inherit the retired phase of an upgraded session.
-	res.State.Extra[perCallApprovalsKey] = json.RawMessage("true")
 	if scope, ok := built.pausedCommandScope(res.State); ok {
 		if scope.AgentID == "" {
 			return ErrCommandScopeChanged
@@ -179,24 +176,16 @@ var ErrApprovalAgentConflict = errors.New("cannot match the saved approval to th
 // ErrApprovalMCPConflict prevents replaying a saved call against a different server or tool policy.
 var ErrApprovalMCPConflict = errors.New("MCP access changed while awaiting approval. Reconnect the original server or restart the run")
 
-// A legacy pause can resolve only unique names. Leave ambiguous references
-// unresolved so the SDK can reject them before the approval is claimed.
-func (b *BuildResult) approvalRegistry(byID bool) map[string]*agents.Agent {
+func (b *BuildResult) approvalRegistry() map[string]*agents.Agent {
 	registry := make(map[string]*agents.Agent, len(b.AgentIDs))
 	for agent, id := range b.AgentIDs {
-		if byID {
-			registry[id] = agent
-		} else if _, seen := registry[agent.Name]; seen {
-			registry[agent.Name] = nil
-		} else {
-			registry[agent.Name] = agent
-		}
+		registry[id] = agent
 	}
 	return registry
 }
 
-func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState, error) {
-	state, err := agents.RunStateFromJSON(data, b.approvalRegistry(byID))
+func (b *BuildResult) restoreApproval(data []byte) (*agents.RunState, error) {
+	state, err := agents.RunStateFromJSON(data, b.approvalRegistry())
 	if err != nil {
 		if _, ok := errors.AsType[*agents.UserError](err); ok {
 			return nil, fmt.Errorf("%w: %w", ErrApprovalAgentConflict, err)
@@ -215,37 +204,12 @@ func (b *BuildResult) restoreApproval(data []byte, byID bool) (*agents.RunState,
 			return nil, ErrApprovalMCPConflict
 		}
 	}
-	if !byID {
-		// A same-name handoff is ambiguous even if one endpoint disappeared
-		// between the legacy pause and the rebuild.
-		items := state.SessionItems
-		if items == nil {
-			items = state.GeneratedItems
-		}
-		for _, item := range items {
-			if item.Kind == agents.ItemHandoffOutput && item.Agent != nil && item.Agent.Name == item.Display().Text {
-				return nil, ErrApprovalAgentConflict
-			}
-		}
-	}
 	return state, nil
 }
 
 // errResumeStopped is the verify hook's refusal: stopped between the claim and
 // the launch.
 var errResumeStopped = errors.New("the work was stopped before the approval could resume it")
-
-// ResolveApproval applies an approve/reject decision to the pending tool call
-// and resumes the run under the same run id from the persisted RunState; onDone
-// fires when the continuation terminates. sessionID is set whenever the row was
-// loaded.
-func (r *Runner) ResolveApproval(ctx context.Context, toolCallID string, approve bool, scope ApprovalScope, reason string, onDone func(*RunOutcome)) (runID, sessionID string, err error) {
-	pending, call, err := r.Deps.PendingApprovals.FindByToolCall(ctx, toolCallID)
-	if err != nil {
-		return "", "", err
-	}
-	return r.ResolveOwnedCall(ctx, pending, call, approve, scope, reason, onDone)
-}
 
 // ResolveOwnedCall keeps the exact row that passed the caller's ownership
 // check. A repeated tool id elsewhere cannot redirect this decision.
@@ -317,9 +281,6 @@ var perCallApprovals = map[string]bool{
 // ErrNothingToApproveAll is ApproveAll on a pause whose every call is one a
 // person confirms one by one.
 var ErrNothingToApproveAll = errors.New("every call of this pause is confirmed one by one")
-
-// ErrRetiredPlan keeps an old read-only run paused until it is cancelled.
-var ErrRetiredPlan = errors.New("this run paused in the retired Plan mode. Cancel it and start a new turn")
 
 // ErrApprovalChanged asks the caller to review the current pause before retrying.
 var ErrApprovalChanged = errors.New("the pending calls changed, refresh and review them before approving")
@@ -451,13 +412,6 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		return "", &StaleApprovalStateError{RunID: pending.RunID, HaveVersion: v, WantVersion: agents.RunStateSchemaVersion}
 	}
 
-	// Never resume an old planning turn with an unrestricted tool set.
-	for _, call := range pending.ParsedToolCalls() {
-		if call.ToolName == "submit_plan" {
-			return "", ErrRetiredPlan
-		}
-	}
-
 	// A task's pause rebuilds its agent task-shaped, like the original run
 	// (invariant 34).
 	taskMeta, err := r.taskMeta(ctx, pending.SessionID)
@@ -472,16 +426,6 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 	sess, err := r.Deps.Sessions.Get(ctx, pending.SessionID)
 	if err != nil {
 		return "", err
-	}
-	// A legacy run could pause on a read before it ever called submit_plan.
-	if string(header.Extra[perCallApprovalsKey]) != "true" {
-		planning, err := r.Deps.Sessions.LegacyPlanning(ctx, sess.Ref())
-		if err != nil {
-			return "", err
-		}
-		if planning {
-			return "", ErrRetiredPlan
-		}
 	}
 	var im *imExecution
 	if !sess.IsIM() && (d.im.Click != nil || d.im.MemoryScope != "") {
@@ -523,9 +467,8 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			}
 		}
 	}
-	registry, byID := header.Extra[agentRegistryKey]
-	if byID && string(registry) != configIDRegistry {
-		return "", errors.New("unsupported agent registry in pending run state")
+	if string(header.Extra[agentRegistryKey]) != configIDRegistry {
+		return "", ErrApprovalAgentConflict
 	}
 	rebuilt, err := r.buildForRun(ctx, pending.AgentConfigID, pending.WorkspaceID, taskMeta != nil, sess.OwnerID, im)
 	if err != nil {
@@ -546,7 +489,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			rebuilt.Release()
 		}
 	}()
-	state, err := rebuilt.restoreApproval(data, byID)
+	state, err := rebuilt.restoreApproval(data)
 	if err != nil {
 		return "", err
 	}
@@ -788,7 +731,7 @@ func findApprovalItem(state *agents.RunState, callID string) *agents.ToolApprova
 // command. Ignored for other tools.
 type ApprovalScope string
 
-// Approval scopes for ResolveApproval — how far an approve decision extends.
+// Approval scopes determine how far a decision extends.
 const (
 	ApprovalOnce        ApprovalScope = "once"
 	ApprovalSameCommand ApprovalScope = "same"

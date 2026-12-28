@@ -677,7 +677,7 @@ func TestIMReviewerSensitiveTools(t *testing.T) {
 			t.Errorf("unexpected %s notice: %q", tool, text)
 		}
 	}
-	for _, tool := range []string{"memory_write", "memory_edit", "memory_delete", "submit_plan", "exec_command", "apply_patch", "write_file", "unknown-private"} {
+	for _, tool := range []string{"memory_write", "memory_edit", "memory_delete", "exec_command", "apply_patch", "unknown-private"} {
 		text, buttons := reviewerNotice(r, a, store.PendingToolCall{ToolName: tool, Arguments: "private-args", MemoryPreview: &store.MemoryPreview{Path: "session/private-file", Before: "private-note"}}, 1, 1)
 		if buttons || strings.Contains(text, "private-") {
 			t.Errorf("unsafe %s approval: %q", tool, text)

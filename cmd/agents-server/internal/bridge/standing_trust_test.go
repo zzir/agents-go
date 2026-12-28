@@ -133,7 +133,7 @@ func pausedCommand(t *testing.T, runner *Runner, sessionID, runID string) store.
 func decide(t *testing.T, runner *Runner, runID string, call store.PendingToolCall, scope ApprovalScope) *RunOutcome {
 	t.Helper()
 	done := make(chan *RunOutcome, 1)
-	if _, _, err := runner.ResolveApproval(context.Background(), call.ToolCallID, true, scope, "", func(o *RunOutcome) { done <- o }); err != nil {
+	if _, _, err := runner.resolveTestCall(context.Background(), runID, call.ToolCallID, true, scope, "", func(o *RunOutcome) { done <- o }); err != nil {
 		t.Fatalf("resolve %s as %s: %v", call.ToolCallID, scope, err)
 	}
 	select {
@@ -454,7 +454,7 @@ func TestPausedCommandPinsExecutor(t *testing.T) {
 	scope := built.commandScopes[ac.ID]
 	scope.Generation++
 	built.commandScopes[ac.ID] = scope
-	if _, err := built.restoreApproval([]byte(rows[0].State), true); !errors.Is(err, ErrCommandScopeChanged) {
+	if _, err := built.restoreApproval([]byte(rows[0].State)); !errors.Is(err, ErrCommandScopeChanged) {
 		t.Fatalf("changed executor: %v", err)
 	}
 }

@@ -60,7 +60,7 @@ func testHandoffApproval(t *testing.T, change string) {
 		t.Fatalf("expected a pause at the handoff target, got %+v", first)
 	}
 	fresh := testRunner(ctx, t, r.db)
-	pending, call, err := fresh.Deps.PendingApprovals.FindByToolCall(ctx, "read")
+	pending, call, err := fresh.Deps.PendingApprovals.FindCall(ctx, first.RunID, "read")
 	if err != nil || pending.RunID != first.RunID || pending.AgentConfigID != entry.ID {
 		t.Fatalf("expected pending approval on the entry run, got %+v (%v)", pending, err)
 	}
@@ -91,7 +91,7 @@ func testHandoffApproval(t *testing.T, change string) {
 	}
 
 	if change == "removed" || change == "replaced" {
-		if _, _, err := fresh.ResolveApproval(ctx, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, ErrApprovalAgentConflict) {
+		if _, _, err := fresh.resolveTestCall(ctx, first.RunID, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, ErrApprovalAgentConflict) {
 			t.Fatalf("expected a conflict for an unreachable handoff target, got %v", err)
 		}
 		row, err := fresh.Deps.PendingApprovals.Get(ctx, first.RunID)
@@ -151,48 +151,25 @@ func handoffApprovalModel(t *testing.T, content string, calls *atomic.Int32) str
 	return srv.URL
 }
 
-func TestApprovalRegistrySeparatesLegacyNamesFromIDs(t *testing.T) {
+func TestApprovalRegistryUsesOnlyConfigIDs(t *testing.T) {
 	state := pausedState(t)
 	entry := state.CurrentAgent
 	target := &agents.Agent{Name: entry.Name}
 	// A name can itself be the ID of another agent.
 	other := &agents.Agent{Name: "target"}
 	built := &BuildResult{AgentIDs: map[*agents.Agent]string{entry: "entry", target: "target", other: "other"}}
-	legacy, err := state.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := built.restoreApproval(legacy, false); !errors.Is(err, ErrApprovalAgentConflict) {
-		t.Fatalf("ambiguous legacy name: %v", err)
-	}
-
 	state.CurrentAgent, state.Interruptions[0].Agent = target, target
 	data, err := state.MarshalJSONWithAgentKeys(built.AgentIDs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, err := built.restoreApproval(data, true)
+	restored, err := built.restoreApproval(data)
 	if err != nil || restored.CurrentAgent != target || restored.Interruptions[0].Agent != target {
 		t.Fatalf("config ID selected the wrong agent: %v", err)
 	}
 	delete(built.AgentIDs, target)
-	if _, err := built.restoreApproval(data, true); !errors.Is(err, ErrApprovalAgentConflict) {
+	if _, err := built.restoreApproval(data); !errors.Is(err, ErrApprovalAgentConflict) {
 		t.Fatalf("unreachable ID fell back to a name: %v", err)
-	}
-	restored, err = built.restoreApproval(legacy, false)
-	if err != nil || restored.CurrentAgent != entry || restored.Interruptions[0].Agent != entry {
-		t.Fatalf("unique legacy name failed to restore: %v", err)
-	}
-
-	// The target disappeared, leaving its namesake as the only match.
-	output := userInputItems(t, `{"type":"function_call_output","call_id":"handoff","output":"ok"}`)[0]
-	state.SessionItems = []*agents.RunItem{{Kind: agents.ItemHandoffOutput, Agent: entry, HandoffTo: target, RawInput: &output}}
-	legacy, err = state.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := built.restoreApproval(legacy, false); !errors.Is(err, ErrApprovalAgentConflict) {
-		t.Fatalf("legacy handoff resumed on its own source: %v", err)
 	}
 }
 
@@ -243,7 +220,7 @@ func TestApprovalPinsMCPServerAndRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	built.mcpByAgent["entry"] = []attachedMCP{server}
-	if _, err := built.restoreApproval([]byte(pending.State), true); err != nil {
+	if _, err := built.restoreApproval([]byte(pending.State)); err != nil {
 		t.Fatal("unrelated server edit invalidated the approval", err)
 	}
 	for _, replacement := range [][]attachedMCP{
@@ -252,7 +229,7 @@ func TestApprovalPinsMCPServerAndRevision(t *testing.T) {
 		{{name: server.name, id: server.id, updatedAt: server.updatedAt.Add(time.Second)}},
 	} {
 		built.mcpByAgent["entry"] = replacement
-		if _, err := built.restoreApproval([]byte(pending.State), true); !errors.Is(err, ErrApprovalMCPConflict) {
+		if _, err := built.restoreApproval([]byte(pending.State)); !errors.Is(err, ErrApprovalMCPConflict) {
 			t.Fatalf("resumed with changed MCP server: %v", err)
 		}
 	}

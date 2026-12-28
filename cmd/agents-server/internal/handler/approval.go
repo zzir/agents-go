@@ -105,9 +105,9 @@ type approvalResultResp struct {
 //	@Accept			json
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
-//	@Param			run_id			query		string		false	"Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs."
+//	@Param			run_id			query		string		true	"Run ID from the reviewed pause."
 //
-//	@Param			approval_id		query		string		false	"Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs."
+//	@Param			approval_id		query		string		true	"Approval ID from the reviewed call."
 //
 //	@Param			body			body		approveReq	false	"Optional approval scope"
 //	@Success		202				{object}	approvalResultResp
@@ -133,9 +133,9 @@ func (h *ApprovalHandler) Approve(c *gin.Context) error {
 //	@Accept			json
 //	@Produce		json
 //	@Param			tool_call_id	path		string		true	"Tool call ID"
-//	@Param			run_id			query		string		false	"Run ID from the reviewed pause. Required unless the ordinary call predates approval IDs."
+//	@Param			run_id			query		string		true	"Run ID from the reviewed pause."
 //
-//	@Param			approval_id		query		string		false	"Approval ID from the reviewed call. Required unless the ordinary call predates approval IDs."
+//	@Param			approval_id		query		string		true	"Approval ID from the reviewed call."
 //
 //	@Param			body			body		rejectReq	false	"Optional rejection reason"
 //	@Success		202				{object}	approvalResultResp
@@ -249,9 +249,6 @@ func (h *ApprovalHandler) resolve(c *gin.Context, approve bool, scope bridge.App
 func (h *ApprovalHandler) resolveError(err error) error {
 	if errors.Is(err, store.ErrIMAccess) {
 		return conflict("approval is unavailable for this audience")
-	}
-	if errors.Is(err, bridge.ErrRetiredPlan) {
-		return conflict(bridge.ErrRetiredPlan.Error())
 	}
 	if errors.Is(err, bridge.ErrCommandScopeChanged) {
 		return conflict(bridge.ErrCommandScopeChanged.Error())

@@ -117,8 +117,6 @@ type RunCreate struct {
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 	AgentConfigID string   `json:"agent_config_id,omitempty"`
 	WorkspaceID   string   `json:"workspace_id,omitempty"`
-	// Reject old clients that still request a read-only phase.
-	LegacyPlan bool `json:"plan,omitempty"`
 }
 
 // RunCancel is the client request to cancel an in-flight run.
@@ -143,11 +141,10 @@ type RunSubscribe struct {
 	FromSeq int    `json:"from_seq,omitempty"`
 }
 
-// ToolApprove identifies the reviewed run, pause and call. Only legacy
-// non-IM pauses without an approval ID allow a call ID alone.
+// ToolApprove identifies the reviewed run, pause and call.
 type ToolApprove struct {
-	ApprovalID string `json:"approval_id,omitempty"`
-	RunID      string `json:"run_id,omitempty"`
+	ApprovalID string `json:"approval_id"`
+	RunID      string `json:"run_id"`
 	ToolCallID string `json:"tool_call_id"`
 	// Scope extends an exec_command approval: "once" (default), "same" or "all".
 	Scope string `json:"scope,omitempty"`
@@ -157,8 +154,8 @@ type ToolApprove struct {
 
 // ToolReject uses the same pause identity as ToolApprove, with an optional reason.
 type ToolReject struct {
-	ApprovalID string `json:"approval_id,omitempty"`
-	RunID      string `json:"run_id,omitempty"`
+	ApprovalID string `json:"approval_id"`
+	RunID      string `json:"run_id"`
 	ToolCallID string `json:"tool_call_id"`
 	Reason     string `json:"reason,omitempty"`
 }

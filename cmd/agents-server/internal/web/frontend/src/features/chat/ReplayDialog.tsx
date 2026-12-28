@@ -25,9 +25,8 @@ interface AgentOption {
   provider_id?: string;
 }
 
-// Keep write_file in the built-in group for historical traces.
 const BUILTIN_TOOL_NAMES = new Set([
-  'exec_command', 'read_file', 'write_file', 'list_files', 'apply_patch',
+  'exec_command', 'read_file', 'list_files', 'apply_patch',
   'spawn_task', 'task_status', 'task_stop',
   'todo_write',
 ]);
@@ -46,16 +45,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   const { data: agentList, error: agentsError } = useRunnableAgents<AgentOption>();
   const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
-  const [selectedId, setSelectedId] = useState<string>();
-  // Resolve once. A refresh must not undo a manual selection or silently
-  // redirect a legacy trace when another agent takes the same name.
-  useEffect(() => {
-    if (!agentList || selectedId !== undefined) return;
-    const matches = agentList.filter(a => data.agent_config_id !== undefined
-      ? String(a.id) === data.agent_config_id
-      : !!data.name && a.name === data.name);
-    setSelectedId(matches.length === 1 ? String(matches[0].id) : '');
-  }, [agentList, selectedId, data.agent_config_id, data.name]);
+  const [selectedId, setSelectedId] = useState(typeof data.agent_config_id === 'string' ? data.agent_config_id : '');
   const selectedAgent = agents.find(a => String(a.id) === selectedId);
   const agentId = selectedAgent ? String(selectedAgent.id) : '';
   const [model, setModel] = useState(typeof data.model === 'string' ? data.model : '');

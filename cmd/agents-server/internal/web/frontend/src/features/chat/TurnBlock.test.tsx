@@ -221,7 +221,7 @@ describe('TurnBlock controls', () => {
 
   it('binds Approve all to the displayed session, pause and eligible calls', () => {
     const approveAll = vi.fn();
-    const a = pause(calls(['exec_command', 'write_file', 'save_workflow', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']), approveAll);
+    const a = pause(calls(['exec_command', 'apply_patch', 'save_workflow', 'memory_write', 'memory_append', 'memory_edit', 'memory_move', 'memory_delete']), approveAll);
     const button = a.host.querySelector('.turn-approve-all button') as HTMLButtonElement | null;
     expect(button?.textContent).toBe('Approve all (2)');
     act(() => button!.click());
@@ -233,7 +233,7 @@ describe('TurnBlock controls', () => {
   });
 
   it('withholds Approve all for IM, legacy, incomplete, mixed and duplicate calls', () => {
-    const pending = calls(['exec_command', 'write_file', 'apply_patch']);
+    const pending = calls(['exec_command', 'read_file', 'apply_patch']);
     const im = pause(pending, vi.fn(), true);
     expect(im.host.querySelector('.turn-approve-all')).toBeNull();
     im.unmount();

@@ -24,8 +24,7 @@ type Tool struct {
 	// is a configuration error reported when called. TextResult covers the common case.
 	OnInvoke func(ctx context.Context, tc *ToolContext, argsJSON string) (ToolResult, error)
 
-	// ReadOnly is the tool's own hint that it only observes, read by plan-mode
-	// gates; nothing enforces it.
+	// ReadOnly describes an observation-only tool. Hosts decide which declarations to trust.
 	ReadOnly bool
 
 	// IsEnabled, when non-nil, hides the tool for the current turn on false.

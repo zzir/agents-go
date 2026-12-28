@@ -22,7 +22,6 @@ import (
 	openaiProvider "github.com/zzir/agents-go/models/openai"
 )
 
-// Provider types also appear in legacy fallback entries as provider_type.
 // Only an empty type defaults to openai (invariant 128).
 const (
 	TypeOpenAI          = "openai"

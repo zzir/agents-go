@@ -31,13 +31,13 @@ interface ToolCallCardProps {
 }
 
 type ArgBody =
-  | { kind: 'patch' | 'command' | 'json' | 'markdown'; text: string }
+  | { kind: 'patch' | 'command' | 'json'; text: string }
   | { kind: 'todos'; text: string; todos: ChecklistItem[] }
   | { kind: 'workflow'; text: string; spec: WorkflowSpec }
   | { kind: 'memory'; text: string; path: string };
 
 // primaryArg picks what a tool call's card shows: the raw field with real
-// newlines for the tools reviewed at approval time (patch, command, plan,
+// newlines for the tools reviewed at approval time (patch, command,
 // checklist, definition), else pretty JSON.
 function primaryArg(toolName: string, args: string): ArgBody {
   try {
@@ -52,9 +52,6 @@ function primaryArg(toolName: string, args: string): ArgBody {
     if (toolName === 'exec_command' && typeof parsed.cmd === 'string') {
       const cmd = parsed.workdir ? `cd ${parsed.workdir} && ${parsed.cmd}` : parsed.cmd;
       return { kind: 'command', text: cmd };
-    }
-    if (toolName === 'submit_plan' && typeof parsed.plan === 'string') {
-      return { kind: 'markdown', text: parsed.plan };
     }
     if ((toolName === 'memory_write' || toolName === 'memory_append') && typeof parsed.text === 'string') {
       const path = typeof parsed.path === 'string' ? parsed.path
@@ -112,7 +109,6 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
       case 'exec_command':
         return typeof p.cmd === 'string' && p.cmd ? { text: p.cmd.split('\n')[0], mono: true } : null;
       case 'read_file':
-      case 'write_file':
         return typeof p.path === 'string' && p.path ? { text: p.path, mono: true } : null;
       case 'list_files':
         return { text: typeof p.path === 'string' && p.path ? p.path : 'working dir', mono: true };
@@ -121,8 +117,6 @@ function argSummary(toolName: string, args: string): { text: string; mono: boole
         const done = todos.filter((td: { status?: string }) => td?.status === 'completed').length;
         return todos.length ? { text: `${done}/${todos.length} done`, mono: false } : null;
       }
-      case 'submit_plan':
-        return typeof p.plan === 'string' && p.plan ? { text: p.plan.split('\n')[0], mono: false } : null;
       case 'save_workflow':
       case 'get_workflow':
         return typeof p.name === 'string' && p.name ? { text: p.name, mono: false } : null;
@@ -181,11 +175,9 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const decision = useMemo(() => toolCall.approvalRunId && toolCall.approval_id
     ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
     : undefined, [toolCall.approvalRunId, toolCall.approval_id]);
-  const canDecide = !!decision || (!im && !toolCall.approval_id);
   const approve = useCallback((scope: 'once' | 'same' | 'all' = 'once') => {
     if (decision) onApprove?.(tool_call_id, scope, decision);
-    else if (canDecide) onApprove?.(tool_call_id, scope);
-  }, [canDecide, onApprove, decision, tool_call_id]);
+  }, [onApprove, decision, tool_call_id]);
   const { retryableByCallId, liveTaskStatusByCallId, liveTaskLabelByCallId, taskLabelById } = useChatTaskLookups();
   // Keyed by this session's call ids, so a card in a foreign transcript simply
   // misses — no live badge, no retry offer.
@@ -249,8 +241,6 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   // it uses the same hljs theme (and dark mode) as every other code block.
   const diffText = body.kind === 'patch' ? diffPreview(body.text, multiFile) : '';
   const diffHtml = useAsyncMarkdown(diffText ? '```diff\n' + diffText + '\n```' : '');
-  // Historical plans remain readable after the command was retired.
-  const planHtml = useAsyncMarkdown(body.kind === 'markdown' ? body.text : '');
 
   const pendingApproval = !!needs_approval && !status;
   const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
@@ -275,7 +265,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const rejectRef = useRef<RejectHandle>(null);
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || !pendingApproval || !canDecide) return;
+    if (!el || !pendingApproval || !decision) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
@@ -290,7 +280,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [pendingApproval, canDecide, approve, blocked, chooseTarget, requesterOnly]);
+  }, [pendingApproval, decision, approve, blocked, chooseTarget, requesterOnly]);
   // Follow a running tool automatically until the reader takes control.
   const [open, setOpen] = useState<boolean | null>(null);
   const shownOutput = output ?? progress;
@@ -368,8 +358,6 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
         <MemoryChange tool={tool_name} preview={preview} im={im} />
       ) : body.kind === 'patch' ? (
         <div className="ToolCallCard-diff markdown-body" dangerouslySetInnerHTML={{ __html: diffHtml }} />
-      ) : body.kind === 'markdown' ? (
-        <div className="ToolCallCard-plan markdown-body" dangerouslySetInnerHTML={{ __html: planHtml }} />
       ) : body.kind === 'workflow' ? (
         <WorkflowSpecBody spec={body.spec} pending={pendingApproval} />
       ) : body.kind === 'memory' ? (
@@ -396,10 +384,10 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
           : 'Reviewer unavailable. Check the command manually.'}</p>
       )}
       {pendingApproval && requesterOnly && <p className="color-fg-muted">Waiting for the requester to confirm the channel post in Slack.</p>}
-      {pendingApproval && !canDecide && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
-      {pendingApproval && canDecide && (onApprove || onReject) && (
+      {pendingApproval && !decision && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
+      {pendingApproval && decision && (onApprove || onReject) && (
         <div className="ToolCallCard-approval" key={toolCall.approval_id}>
-          {blocked || requesterOnly ? null : chooseTarget && decision ? targets.map(({ label, scope }) => (
+          {blocked || requesterOnly ? null : chooseTarget ? targets.map(({ label, scope }) => (
             <Button key={scope} size="small" onClick={() => decide(() =>
               onApprove?.(tool_call_id, 'once', { ...decision, memory_scope: scope }))}>{label}</Button>
           )) : tool_name === 'exec_command' && !im && !toolCall.once_only ? (
@@ -419,7 +407,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
               {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
-          <RejectButton ref={rejectRef} onReject={reason => decide(() => decision ? onReject?.(tool_call_id, reason, decision) : onReject?.(tool_call_id, reason))} />
+          <RejectButton ref={rejectRef} onReject={reason => decide(() => onReject?.(tool_call_id, reason, decision))} />
         </div>
       )}
     </Disclosure>

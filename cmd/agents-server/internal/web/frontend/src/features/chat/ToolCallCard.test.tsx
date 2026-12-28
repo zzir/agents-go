@@ -62,8 +62,10 @@ function mount(toolCall: ToolCall, stale?: boolean, onInspectTask?: (taskId: str
   return { host, approve, reject, buttons, click, unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
+const identity = { run_id: 'r', approval_id: 'pause' };
 const pending = (tool_name: string, args: Record<string, unknown>): ToolCall => ({
   tool_call_id: 'c1', tool_name, arguments: JSON.stringify(args), needs_approval: true,
+  approvalRunId: identity.run_id, approval_id: identity.approval_id,
 } as ToolCall);
 
 describe('ToolCallCard approval', () => {
@@ -98,7 +100,14 @@ describe('ToolCallCard approval', () => {
   });
 
   it('does not downgrade a versioned ordinary call with a missing run ID', () => {
-    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approval_id: 'current' });
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: undefined, approval_id: 'current' });
+    expect(m.buttons()).toEqual([]);
+    expect(m.host.textContent).toContain('Missing approval details');
+    m.unmount();
+  });
+
+  it('withholds decisions for an ordinary call without a pause version', () => {
+    const m = mount({ ...pending('read_file', { path: 'a' }), approval_id: undefined });
     expect(m.buttons()).toEqual([]);
     expect(m.host.textContent).toContain('Missing approval details');
     m.unmount();
@@ -115,7 +124,7 @@ describe('ToolCallCard approval', () => {
   });
 
   it('does not approve an IM call without its pause version, even with the keyboard shortcut', () => {
-    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r' }, false, undefined, true);
+    const m = mount({ ...pending('exec_command', { cmd: 'ls' }), approvalRunId: 'r', approval_id: undefined }, false, undefined, true);
     expect(m.buttons()).toEqual([]);
     expect(m.host.textContent).toContain('Missing approval details');
     act(() => { m.host.querySelector('.disclosure-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); });
@@ -132,9 +141,9 @@ describe('ToolCallCard approval', () => {
     m.click('Approve once');
     m.click('Trust this command');
     m.click('Trust all this session');
-    expect(m.approve.mock.calls).toEqual([['c1', 'once'], ['c1', 'same'], ['c1', 'all']]);
+    expect(m.approve.mock.calls).toEqual([['c1', 'once', identity], ['c1', 'same', identity], ['c1', 'all', identity]]);
     m.click('Reject');
-    expect(m.reject).toHaveBeenCalledWith('c1', undefined);
+    expect(m.reject).toHaveBeenCalledWith('c1', undefined, identity);
     m.unmount();
   });
 
@@ -162,7 +171,7 @@ describe('ToolCallCard approval', () => {
     expect(m.reject).not.toHaveBeenCalled();
     expect(m.host.querySelector('textarea')).not.toBeNull();
     key('Enter');
-    expect(m.reject.mock.calls).toEqual([['c1', 'use staging']]);
+    expect(m.reject.mock.calls).toEqual([['c1', 'use staging', identity]]);
     m.unmount();
   });
 
@@ -176,7 +185,7 @@ describe('ToolCallCard approval', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     m.click('Reject');
-    expect(m.reject.mock.calls).toEqual([['c1', 'wrong target']]);
+    expect(m.reject.mock.calls).toEqual([['c1', 'wrong target', identity]]);
     m.unmount();
   });
 
@@ -191,7 +200,7 @@ describe('ToolCallCard approval', () => {
     expect(m.reject).not.toHaveBeenCalled();
     m.click('Reject with reason…');
     key('Enter');
-    expect(m.reject.mock.calls).toEqual([['c1', undefined]]);
+    expect(m.reject.mock.calls).toEqual([['c1', undefined, identity]]);
     m.unmount();
   });
 
@@ -200,7 +209,7 @@ describe('ToolCallCard approval', () => {
     expect(a.host.textContent).toContain('Version v123');
     expect(a.buttons().map(b => b.textContent)).toEqual(['Approve', 'Reject', 'Reject with reason…']);
     a.click('Approve');
-    expect(a.approve).toHaveBeenCalledWith('c1', 'once');
+    expect(a.approve).toHaveBeenCalledWith('c1', 'once', identity);
     a.unmount();
     const b = mount(pending('apply_patch', { patch: 'edit' }));
     b.click('Reject with reason…');
@@ -211,7 +220,7 @@ describe('ToolCallCard approval', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
-    expect(b.reject.mock.calls).toEqual([['c1', 'split step 2']]);
+    expect(b.reject.mock.calls).toEqual([['c1', 'split step 2', identity]]);
     b.unmount();
     const c = mount(pending('save_workflow', { name: 'w' }));
     expect(c.buttons()[0].textContent).toBe('Save workflow');
@@ -261,7 +270,7 @@ describe('ToolCallCard approval', () => {
     const del = mount({ ...pending('memory_delete', { path: 'user/a/' }), memory_preview: { path: 'user/a/', paths } });
     expect(del.host.querySelector('pre')?.textContent).toBe(paths.join('\n'));
     del.click('Approve');
-    expect(del.approve).toHaveBeenCalledWith('c1', 'once');
+    expect(del.approve).toHaveBeenCalledWith('c1', 'once', identity);
     del.unmount();
   });
 
@@ -294,12 +303,12 @@ describe('ToolCallCard approval', () => {
     key(box!, 'n');
     expect(m.approve).not.toHaveBeenCalled();
     key(header, 'y');
-    expect(m.approve).toHaveBeenCalledWith('c1', 'once');
+    expect(m.approve).toHaveBeenCalledWith('c1', 'once', identity);
     expect(document.activeElement).toBe(header);
     m.unmount();
-    const other = mount(pending('write_file', { path: 'a' }));
+    const other = mount(pending('apply_patch', { path: 'a' }));
     key(other.host.querySelector('.disclosure-header')!, 'y');
-    expect(other.approve).toHaveBeenCalledWith('c1', 'once');
+    expect(other.approve).toHaveBeenCalledWith('c1', 'once', identity);
     other.unmount();
   });
 
