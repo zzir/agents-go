@@ -1873,7 +1873,10 @@ describe('Scheduled Slack messages', () => {
     channelPost = true;
     await act(async () => { invalidate('im:schedules'); });
     await show();
-    expect(host.textContent).toContain('New channel post');
+    const schedule = host.querySelector('.im-schedule')!;
+    expect(schedule.querySelector('.im-title button')!.textContent).not.toContain('Once');
+    expect(schedule.querySelector('.im-title')!.textContent).toContain('Once');
+    expect(schedule.querySelector('.list-clip.im-caption')!.textContent).toContain('New channel post');
     await click('Open request thread');
     expect(openSession).toHaveBeenCalledWith('original');
     await click('Edit follow-up');

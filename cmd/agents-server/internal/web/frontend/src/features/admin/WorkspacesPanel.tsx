@@ -1,3 +1,4 @@
+import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo } from 'react';
 import { ActionList, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
@@ -75,10 +76,10 @@ export function WorkspacesPanel() {
   }, [confirm, reload]);
 
   const columns = useMemo<Column<WorkspaceRow>[]>(() => [
-    { header: 'Workspace', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 120, renderCell: p => <span className="list-clip" title={p.name}>{p.name}</span> },
+    { header: 'Workspace', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 120, renderCell: p => <OverflowText>{p.name}</OverflowText> },
     { header: 'Owner', id: 'owner', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: p => <OwnerCell ownerId={p.owner_id} ownerOf={ownerOf} labelFor={labelFor} /> },
-    { header: 'Sandbox', id: 'sandbox', width: 'growCollapse', minWidth: 90, maxWidth: 180, renderCell: p => <span className="list-clip" title={p.sandbox}>{p.sandbox}</span> },
-    { header: 'Storage', id: 'storage', width: 'growCollapse', minWidth: 140, renderCell: p => <span className="list-clip" title={p.storage_hint}>{volumeOf(p.storage_hint) || p.storage_hint || '—'}</span> },
+    { header: 'Sandbox', id: 'sandbox', width: 'growCollapse', minWidth: 90, maxWidth: 180, renderCell: p => <OverflowText>{p.sandbox}</OverflowText> },
+    { header: 'Storage', id: 'storage', width: 'growCollapse', minWidth: 140, renderCell: p => <OverflowText fullText={p.storage_hint}>{volumeOf(p.storage_hint) || p.storage_hint || '—'}</OverflowText> },
     { header: 'Sessions', id: 'sessions', width: 'auto', minWidth: 90, renderCell: p => <span className="list-nowrap">{p.session_count ?? 0}</span> },
     // The list is newest first, so the date it sorts on is on the row.
     { header: 'Created', id: 'created', width: 'auto', minWidth: 130, renderCell: p => <span className="list-nowrap">{p.created_at ? formatTime(p.created_at) : ''}</span> },

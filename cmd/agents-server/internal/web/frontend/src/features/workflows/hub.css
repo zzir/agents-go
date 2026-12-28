@@ -208,16 +208,12 @@
   white-space: nowrap;
 }
 
-.hub-run-name,
-.hub-run-status {
+.hub-run-name {
   display: flex;
   align-items: center;
   gap: var(--base-size-8);
   min-width: 0;
   max-width: 100%;
-}
-
-.hub-run-name {
   font-weight: var(--base-text-weight-semibold);
 }
 
@@ -232,6 +228,9 @@
 }
 
 .hub-run-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--base-size-24);
   flex-shrink: 0;
   text-transform: capitalize;
 }
@@ -240,9 +239,42 @@
   color: var(--fgColor-muted);
 }
 
-.hub-run-error {
-  color: var(--fgColor-danger);
+button.hub-run-badge {
+  gap: var(--base-size-6);
+  font: inherit;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--borderRadius-full);
+  cursor: pointer;
 }
+
+button.hub-run-badge:is(:hover, :focus-visible, [aria-expanded="true"]) > span:first-child {
+  background-color: var(--bgColor-neutral-muted);
+}
+
+.hub-run-details {
+  padding: var(--base-size-16);
+  font-size: var(--base-text-size-sm);
+}
+
+.hub-run-details > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hub-run-details p {
+  margin: var(--base-size-12) 0 0;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--base-text-size-xs);
+}
+
+.hub-run-meta bdi { min-width: 0; }
 
 /* Use the same table slot and pager on narrow panes. */
 .hub-run-list {
@@ -259,7 +291,7 @@
   padding: var(--base-size-12) var(--base-size-16);
 }
 
-.hub-run-list .Box-row > :is(.hub-run-meta, .hub-clip) {
+.hub-run-list .Box-row > .hub-run-meta {
   grid-column: 1 / -1;
   font-size: var(--text-caption-size);
 }

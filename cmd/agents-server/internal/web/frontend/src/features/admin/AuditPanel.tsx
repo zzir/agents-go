@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, PageHeader, Stack } from '@primer/react';
 import { Blankslate, type Column } from '@primer/react/experimental';
 import { LogIcon } from '@primer/octicons-react';
+import { OverflowText } from '@/components/OverflowText';
 import { ListTable } from '@/components/ListTable';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
@@ -35,17 +36,18 @@ function ResourceCell({ e }: { e: AuditRow }) {
   const detail = e.detail ? ` (${e.detail})` : '';
   if (isSessionAction(e.action)) {
     return (
-      <code className="list-code audit-cell" title={e.resource}>
-        <Link href={viewHash(e.resource, null, null)}>{e.resource.slice(0, 8)}</Link>{detail}
+      <code className="list-code audit-cell audit-session">
+        <Link title={e.resource} href={viewHash(e.resource, null, null)}>{e.resource.slice(0, 8)}</Link>
+        {detail && <OverflowText>{detail.trim()}</OverflowText>}
       </code>
     );
   }
-  return <code className="list-code audit-cell" title={e.resource}>{e.resource.slice(0, 8)}{detail}</code>;
+  return <code className="list-code audit-cell"><OverflowText fullText={e.resource + detail}>{e.resource.slice(0, 8) + detail}</OverflowText></code>;
 }
 
-const action = (e: AuditRow) => <code className="list-code audit-cell">{e.action}</code>;
-const actor = (e: AuditRow) => <span className="audit-cell">{e.actor_email || e.actor_id}</span>;
-const when = (e: AuditRow) => e.created_at && <time className="audit-cell" dateTime={e.created_at}>{formatTime(e.created_at, 'long')}</time>;
+const action = (e: AuditRow) => <code className="list-code audit-cell"><OverflowText>{e.action}</OverflowText></code>;
+const actor = (e: AuditRow) => <OverflowText className="audit-cell">{e.actor_email || e.actor_id}</OverflowText>;
+const when = (e: AuditRow) => e.created_at && <time className="audit-cell" dateTime={e.created_at}><OverflowText>{formatTime(e.created_at, 'long')}</OverflowText></time>;
 
 const columns: Column<AuditRow>[] = [
   { header: 'Action', id: 'action', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: action },

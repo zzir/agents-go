@@ -10,6 +10,7 @@ import { FormActions } from '@/components/FormActions';
 import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { useReadOnly } from '@/lib/access';
+import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
 import { listEmpty } from '@/features/settings/listEmpty';
@@ -483,8 +484,8 @@ function sandboxDetails(s: SandboxRow) {
     return {
       badges: <Label variant={BADGE.type}>E2B</Label>,
       meta: <>
-        <div className="sandbox-source">Template <code>{c.template_id || '(no template ID)'}</code></div>
-        <div>{c.api_url || 'api.e2b.app'}</div>
+        <div className="sandbox-source">Template <code><OverflowText>{c.template_id || '(no template ID)'}</OverflowText></code></div>
+        <OverflowText>{c.api_url || 'api.e2b.app'}</OverflowText>
         <div>{c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry'}</div>
         <div>{c.allow_internet ? 'Internet enabled' : 'No internet'}</div>
       </>,
@@ -494,8 +495,8 @@ function sandboxDetails(s: SandboxRow) {
   return {
     badges: <Label variant={BADGE.type}>{c.host ? 'Remote Docker' : 'Local Docker'}</Label>,
     meta: <>
-      {c.image && <div className="sandbox-source">Image <code>{c.image}</code></div>}
-      {c.host && <div>{c.host.replace(/^ssh:\/\//, '')}</div>}
+      {c.image && <div className="sandbox-source">Image <code><OverflowText>{c.image}</OverflowText></code></div>}
+      {c.host && <OverflowText>{c.host.replace(/^ssh:\/\//, '')}</OverflowText>}
       {c.runtime && <div>Runtime {c.runtime}</div>}
       <div>{c.network ? `Network ${c.network}` : 'No network'}</div>
       {c.ssh_insecure_host_key && <div className="sandbox-warning"><AlertIcon />Host key verification disabled</div>}

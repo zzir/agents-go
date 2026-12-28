@@ -1217,7 +1217,10 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 .skills-group-head .resource-row-head {
     min-width: 0;
-    row-gap: var(--base-size-4);
+    flex-wrap: nowrap;
+}
+.skills-group-head .resource-row-head > :not(h3) {
+    flex-shrink: 0;
 }
 @container (max-width: 480px) {
     .skills-group-head {
@@ -1225,8 +1228,8 @@ textarea.textarea-grow.textarea-rows-4 {
     }
 }
 .skills-group-head h3 {
+    min-width: 0;
     font-size: var(--base-text-size-sm);
-    overflow-wrap: anywhere;
 }
 /* Each skill has one action. Extend its name button over the row. */
 .skills-group .resource-row {
@@ -1406,6 +1409,29 @@ nav.list-pagination {
   white-space: nowrap;
   min-width: 0;
   max-width: 100%;
+}
+.list-value {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.list-value:is(:hover, :focus-visible) {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  outline-offset: -2px;
+}
+.list-value[aria-expanded="true"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .list-nowrap {
   white-space: nowrap;

@@ -21,6 +21,7 @@ export interface BackgroundItem {
   summary?: string;
   // How far a countable sequence has got, 0..1; absent for a task.
   progress?: number;
+  stepPosition?: string;
   attempt?: number;
   maxAttempts?: number;
   // The approval it is stuck on, answerable from the row, and the agent that
@@ -39,14 +40,16 @@ export interface BackgroundItem {
 // stepProgress reads where a workflow stands: the current step's ordinal and
 // name, the completed fraction, and — once launches outnumber steps (a backward
 // edge) — the run count, so a loop shows. A person's retry does not count.
-export function stepProgress(state?: WorkflowState): { activity?: string; progress?: number } {
+export function stepProgress(state?: WorkflowState): Pick<BackgroundItem, 'activity' | 'progress' | 'stepPosition'> {
   const steps = state?.steps || [];
   const idx = state ? steps.findIndex(s => s.id === state.step_id) : -1;
   if (idx < 0 || steps.length === 0) return {};
   const step = steps[idx];
   const runs = (state?.step_runs || []).filter(r => !r.retry).length;
+  const stepPosition = `${idx + 1}/${steps.length}`;
   return {
-    activity: `step ${idx + 1}/${steps.length}${step?.name ? ' · ' + step.name : ''}${runs > steps.length ? ` (run ${runs})` : ''}`,
+    stepPosition,
+    activity: `step ${stepPosition}${step?.name ? ' · ' + step.name : ''}${runs > steps.length ? ` (run ${runs})` : ''}`,
     progress: idx / steps.length,
   };
 }

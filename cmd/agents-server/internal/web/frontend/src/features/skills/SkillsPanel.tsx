@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActionList, FormControl, TextInput, Textarea, Label, Stack, useConfirm } from '@primer/react';
 import { RepoIcon } from '@primer/octicons-react';
 import { RowMenu } from '@/components/ListTable';
+import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
 import { FormActions } from '@/components/FormActions';
 import { SettingsForm } from '@/components/SettingsForm';
@@ -240,7 +241,7 @@ export function SkillsPanel() {
             <li className="skills-group" key={group.key}>
               <div className="Box-row skills-group-head">
                 <div className="resource-row-head">
-                  <h3>{group.label}</h3>
+                  <h3><OverflowText>{group.label}</OverflowText></h3>
                   {/* A repo publishes as one group. */}
                   {group.scope && <ScopeBadge row={owner} meId={me?.id} />}
                   <span className="resource-row-sub">{group.skills.length} skill{group.skills.length === 1 ? '' : 's'}</span>

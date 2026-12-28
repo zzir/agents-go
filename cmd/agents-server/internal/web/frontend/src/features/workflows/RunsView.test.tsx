@@ -12,6 +12,10 @@ vi.mock('@primer/react', async () => {
   const Button = ({ children, 'aria-label': label, disabled, onClick }: ComponentProps<'button'>) =>
     <button aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
   return {
+    Tooltip: ({ children, text }: { children: ReactNode; text: string }) => <span data-tip={text}>{children}</span>,
+    AnchoredOverlay: ({ renderAnchor, open, onOpen, children }: {
+      renderAnchor: (props: ComponentProps<'button'>) => ReactNode; open: boolean; onOpen: () => void; children: ReactNode;
+    }) => <>{renderAnchor({ onClick: onOpen })}{open && <div role="dialog">{children}</div>}</>,
     Stack: ({ children, ref }: ComponentProps<'div'>) => <div ref={ref}>{children}</div>,
     RelativeTime: ({ datetime }: { datetime: string }) => <time dateTime={datetime} />,
     Flash: Pass, CounterLabel: Pass, Label: Pass, Button, IconButton: Button, Link: 'a',
@@ -155,7 +159,12 @@ describe('Workflow runs', () => {
       expect(link.textContent).toBe('Release');
       expect(link.getAttribute('href')).toBe('#/session/session-1/tasks/run-1');
       expect(rows.querySelector('time')?.dateTime).toBe('2026-10-04T08:00:00.000Z');
-      for (const value of ['#2', 'Step failed', 'Daily', '3.0s', 'No session']) expect(rows.textContent).toContain(value);
+      for (const value of ['#2', 'Daily', '3.0s', 'No session']) expect(rows.textContent).toContain(value);
+      expect(rows.textContent).not.toContain('Step failed');
+      const failure = rows.querySelector<HTMLButtonElement>('[data-tip="Step failed"] button')!;
+      expect(failure.textContent).toBe('failed');
+      act(() => failure.click());
+      expect(rows.querySelector('[role="dialog"]')?.textContent).toContain('Step failed');
       const ctrlClick = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
       link.dispatchEvent(ctrlClick);
       expect(ctrlClick.defaultPrevented).toBe(false);
@@ -176,6 +185,23 @@ describe('Workflow runs', () => {
     expect(list).toHaveBeenCalledOnce();
   });
 
+  it('previews only a short failure and copies the entire error on demand', async () => {
+    const message = 'Timeout.\nDetailed diagnostic';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: 2, items: [
+      { task_id: 'a', status: 'failed', summary: message },
+      { task_id: 'b', status: 'failed' },
+    ] });
+    await render();
+    expect(host.querySelectorAll('button.hub-run-badge')).toHaveLength(1);
+    expect(host.textContent).not.toContain('Timeout');
+    act(() => host.querySelector<HTMLButtonElement>('[data-tip="Timeout."] button')!.click());
+    expect(host.querySelector('[role="dialog"] p')!.textContent).toBe(message);
+    await act(async () => host.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click());
+    expect(writeText).toHaveBeenCalledWith(message);
+  });
+
   it('retries a failed request and ticks live work only while active', async () => {
     vi.useFakeTimers();
     vi.spyOn(api.tasks, 'list').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ total: 1, items: [{
@@ -185,7 +211,8 @@ describe('Workflow runs', () => {
     await render();
     expect(host.textContent).toContain('Could not load workflow runs: offline');
     await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Retry')!.click());
-    expect(host.textContent).toContain('step 1/1 · Plan');
+    expect(host.querySelector('.hub-run-activity')?.textContent).toBe('1/1');
+    expect(host.querySelector('[data-tip="step 1/1 · Plan"]')).not.toBeNull();
     expect(host.textContent).toContain('5.0s');
     act(() => { vi.advanceTimersByTime(1000); });
     expect(host.textContent).toContain('6.0s');

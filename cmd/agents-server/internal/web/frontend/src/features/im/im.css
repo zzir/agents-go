@@ -157,7 +157,34 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   min-width: 0;
   font-weight: var(--base-text-weight-normal);
 }
-.im-identity .im-title { row-gap: var(--base-size-2); }
+.im-identity .im-title {
+  flex-wrap: nowrap;
+  row-gap: var(--base-size-2);
+}
+.im-identity .im-title > :not(.im-title-link, strong) { flex-shrink: 0; }
+.im-identity .im-title strong, .im-agent-row .im-caption > bdi { min-width: 0; }
+.im-identity .im-title .im-title-link {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.im-agent-row .im-caption.inline-meta { flex-wrap: nowrap; }
+.im-agent-row .im-caption > span { white-space: nowrap; }
+.im-agent-row .im-caption:has(> :nth-child(4)) { flex-wrap: wrap; }
+.im-record-summary:not(.expanded) .im-caption > bdi {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.im-identity .im-main { container-type: inline-size; }
+@container (width < 18rem) {
+  /* Reserve the full first line for the name when several badges compete. */
+  .im-identity .im-title:has(> :nth-child(3)) { flex-wrap: wrap; }
+  .im-identity .im-title:has(> :nth-child(3)) > :first-child { flex-basis: 100%; }
+  .im-agent-row .im-caption.inline-meta { flex-wrap: wrap; }
+}
 .im-identity .im-caption, .im-identity .im-error {
   margin-top: var(--base-size-2);
   font-size: var(--text-caption-size);
@@ -172,6 +199,7 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   padding: var(--base-size-12);
 }
 .im-compact .im-identity { gap: var(--base-size-8); }
+.im-compact .Box-row > .im-actions:empty { margin: 0; }
 .im-compact .Box-row > .im-actions { margin: var(--base-size-negative-8) var(--base-size-negative-8) var(--base-size-negative-8) 0; }
 @media (min-width: 768px) {
   .im-compact .Box-row > .im-actions > button { min-width: 44px; min-height: 44px; }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { DataTable, Table, type Column, type UniqueRow } from '@primer/react/experimental';
 import { ChevronDownIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
+import { OverflowText } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ResourceDescription } from '@/components/ResourceRow';
 import { Loading } from '@/components/Loading';
@@ -36,7 +37,7 @@ export function ResourceTable<T extends UniqueRow & { description?: string }>({
           <InlineMeta mode="dot" className="resource-summary">
             {details.map(({ header, renderCell }) => {
               const text = renderCell(row);
-              return text && <span key={header} title={text}>{text}</span>;
+              return text && <OverflowText key={header}>{text}</OverflowText>;
             })}
           </InlineMeta>
         ) : row.description && <ResourceDescription>{row.description}</ResourceDescription>}
@@ -45,7 +46,9 @@ export function ResourceTable<T extends UniqueRow & { description?: string }>({
   );
   const columns: Column<T>[] = [
     { header: nameHeader, id: 'name', rowHeader: true, width: 'growCollapse', renderCell: identity },
-    ...details.map(column => ({ ...column, id: column.header })),
+    ...details.map(({ header, width, renderCell }) => ({
+      header, width, id: header, renderCell: (row: T) => <OverflowText>{renderCell(row)}</OverflowText>,
+    })),
     actionsColumn(actions),
   ];
 

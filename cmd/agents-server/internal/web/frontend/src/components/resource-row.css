@@ -19,7 +19,13 @@
 }
 
 .resource-list .resource-row-head {
-  row-gap: var(--base-size-4);
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.resource-list .resource-row-head > :not(.resource-row-title, h3),
+.resource-row-title .form-status-dot {
+  flex-shrink: 0;
 }
 
 .resource-list .resource-row-title {
@@ -29,13 +35,15 @@
   font-size: var(--base-text-size-sm);
   font-weight: var(--base-text-weight-semibold);
   line-height: var(--base-size-20);
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
-.resource-list .resource-row-title button {
+.resource-list .resource-row-title > button {
   color: inherit;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   text-align: start;
 }
 
@@ -59,11 +67,6 @@
   line-height: 1.5;
 }
 
-/* A row without a detail page must expose the full text here. */
-.resource-list .resource-row-main:not(:has(.resource-row-title button)) > .resource-row-sub {
-  white-space: normal;
-}
-
 .resource-row .resource-row-meta:empty {
   display: none;
 }
@@ -74,6 +77,19 @@
 
 .resource-row .resource-row-meta > * {
   min-width: 0;
+}
+
+.resource-row .resource-row-meta > :is(.list-clip, :has(.list-clip)) {
+  flex: 1 1 0;
+}
+
+.resource-row .resource-row-meta:has(.list-clip) {
+  flex-wrap: nowrap;
+}
+
+@container (width < 480px) {
+  .resource-row .resource-row-meta:has(.list-clip) { flex-wrap: wrap; }
+  .resource-row .resource-row-meta > :is(.list-clip, :has(.list-clip)) { flex-basis: 100%; }
 }
 
 .resource-row .resource-row-meta svg {
@@ -111,22 +127,12 @@
   gap: var(--base-size-12);
 }
 
-.resource-compact .resource-row-head { flex-wrap: nowrap; }
-.resource-compact .resource-row-title { min-width: 0; }
-
 .resource-summary {
   display: flex;
   margin-top: var(--base-size-2);
   color: var(--fgColor-muted);
   font-size: var(--base-text-size-xs);
   line-height: 1.5;
-}
-
-.resource-summary > span[title],
-.resource-compact .resource-row-title button {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .resource-summary > span:last-child:not(:only-child) {
@@ -153,7 +159,7 @@
   margin-inline: var(--base-size-6);
 }
 .resource-description[open] summary > svg { transform: rotate(180deg); }
-.resource-description[open] .resource-summary span:first-child {
+.resource-description[open] .list-clip {
   white-space: normal;
   overflow-wrap: anywhere;
 }

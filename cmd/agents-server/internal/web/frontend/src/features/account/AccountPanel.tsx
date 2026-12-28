@@ -1,3 +1,4 @@
+import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ActionList, Button, Dialog, Flash, FormControl, Heading, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
 import { Blankslate, type Column } from '@primer/react/experimental';
@@ -88,7 +89,7 @@ function PatSection() {
   }, [confirm, reload]);
 
   const columns = useMemo<Column<PatRow>[]>(() => [
-    { header: 'Name', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: p => <span className="list-clip" title={p.name}>{p.name}</span> },
+    { header: 'Name', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: p => <OverflowText>{p.name}</OverflowText> },
     { header: 'Created', id: 'created', width: 'auto', minWidth: 120, renderCell: p => <span className="list-nowrap">{p.created_at ? formatTime(p.created_at) : ''}</span> },
     { header: 'Last used', id: 'used', width: 'auto', minWidth: 120, renderCell: p => <span className="list-nowrap">{p.last_used_at ? formatTime(p.last_used_at) : 'never'}</span> },
     { header: 'Expires', id: 'expires', width: 'auto', minWidth: 120, renderCell: p => <span className="list-nowrap">{p.expires_at ? formatTime(p.expires_at) : 'never'}</span> },

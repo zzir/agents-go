@@ -1,4 +1,5 @@
-import { OwnerName, type UserLabel } from '@/lib/owners';
+import { OverflowText } from '@/components/OverflowText';
+import type { UserLabel } from '@/lib/owners';
 import './admin.css';
 
 // OwnerCell names a row's author the way every admin table does; a row with no
@@ -15,12 +16,12 @@ export function OwnerCell({ ownerId, ownerOf, labelFor }: {
   if (owner?.name && owner.email) {
     return (
       <span className="list-person-text">
-        <span className="list-clip">{owner.name}</span>
-        <span className="list-clip account-muted">{owner.email}</span>
+        <OverflowText>{owner.name}</OverflowText>
+        <OverflowText className="account-muted">{owner.email}</OverflowText>
       </span>
     );
   }
-  return <OwnerName owner={owner} fallback={labelFor(ownerId)} />;
+  return <OverflowText>{owner?.name || owner?.email || labelFor(ownerId)}</OverflowText>;
 }
 
 // ownerLabel is the text form of the same, for search and confirmations.

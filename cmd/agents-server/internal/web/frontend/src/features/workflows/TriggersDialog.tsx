@@ -14,6 +14,7 @@ import { Disclosure } from '@/components/Disclosure';
 import { FormActions } from '@/components/FormActions';
 import { HubEditor } from '@/components/HubEditor';
 import { HubEmpty } from '@/components/HubEmpty';
+import { previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
@@ -202,16 +203,16 @@ export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone,
           <span className="resource-row-title wf-trigger-title">
             {!targetName ? <KindIcon size={14} /> : t.target === 'agent'
               ? <AgentAvatar name={targetName} avatar={targetAvatar} size={20} /> : <WorkflowIcon size={14} />}
-            <bdi className="hub-clip" title={targetName}>{targetName || kind}</bdi>
+            <bdi className="hub-clip" onMouseEnter={previewOverflow}>{targetName || kind}</bdi>
           </span>
           {targetName && <Label className="wf-trigger-kind" variant={BADGE.type}>{kind}</Label>}
           {!t.enabled && <Label variant="secondary">Disabled</Label>}
         </div>
         <InlineMeta className="resource-row-sub wf-trigger-summary">
-          <span className="wf-trigger-context">
+          <span className="wf-trigger-context" onMouseEnter={previewOverflow}>
             {t.kind === 'cron' && <span title={t.schedule}>{triggerTiming(t, timezone)} →&nbsp;</span>}
             {targetName && t.kind === 'webhook' && <span className="wf-trigger-webhook">Webhook →&nbsp;</span>}
-            <bdi title={sessionName}>{sessionName}</bdi>
+            <bdi>{sessionName}</bdi>
           </span>
           <span className={t.last_error ? 'wf-trigger-error' : undefined}>
             {triggerStatus(t)}

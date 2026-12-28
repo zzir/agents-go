@@ -13,6 +13,7 @@ import { useTransfer } from '@/components/TransferDialog';
 import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
 import { useMe } from '@/lib/me';
+import { OverflowText } from '@/components/OverflowText';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api, type ApiSchemas } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
@@ -576,7 +577,7 @@ export function McpServerPanel() {
                 {s.config && s.config.auth_mode === 'oauth' && <Label variant={BADGE.type}>OAuth</Label>}
               </>}
               meta={<>
-                {s.config?.endpoint && <div>{s.config.endpoint}</div>}
+                {s.config?.endpoint && <OverflowText>{s.config.endpoint}</OverflowText>}
                 {s.status === 'connected' && isSlackOAuth(s.config) && <SlackCatalogStatus server={s} />}
                 {editable && AUTH_PENDING.has(s.status) && authorizeLink[s.id] && (
                   <Link href={authorizeLink[s.id].url} target="_blank" rel="noopener">Open sign-in page</Link>
