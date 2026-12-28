@@ -1,8 +1,10 @@
 import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
-import { ActionList, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
-import { AlertIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { ActionList, Button, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
+import { AlertIcon, ClockIcon, CommentDiscussionIcon, XCircleFillIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { IM_DELETE, IM_FORK, imSessionSource, slackPlace, type IMSessionSource } from '@/lib/im';
+import { CompactEmpty } from '@/components/CompactEmpty';
+import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { api } from '@/lib/api';
 import { invalidate, useApi, useDebouncedValue } from '@/lib/hooks';
@@ -100,20 +102,24 @@ interface SessionRowProps extends Pick<SessionItemProps, 'sessionStatus' | 'onSe
   setMenuOpen: (value: boolean) => void;
 }
 
+const activity = {
+  running: { label: 'running', className: 'session-running', visual: <Spinner size="small" srText={null} /> },
+  requires_action: { label: 'awaiting your approval', className: 'session-awaiting', visual: <AlertIcon /> },
+  awaiting_requester: { label: 'waiting for the requester in Slack', className: 'session-requester', visual: <ClockIcon /> },
+  failed: { label: 'failed', className: 'session-failed', visual: <XCircleFillIcon /> },
+};
+
 // Keep the focused title and its menu stable when other rows change.
 const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isActive, sessionStatus, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
-  const isAwaiting = sessionStatus === 'requires_action' || sessionStatus === 'awaiting_requester';
-  const status = sessionStatus === 'awaiting_requester' ? ' — waiting for the requester in Slack'
-    : sessionStatus === 'requires_action' ? ' — awaiting your approval' : sessionStatus === 'running' ? ' — running' : '';
+  const marker = sessionStatus && sessionStatus !== 'idle' ? activity[sessionStatus] : undefined;
+  const status = marker ? ' — ' + marker.label : '';
   return (
     <ActionList.LinkItem as={SessionButton} topic={name} source={source} status={status}
       className="session-row" active={isActive} aria-current={isActive ? 'page' : undefined} onClick={() => onSelect(id)}>
       <span className="session-title">{name}</span>
       {sourceHint && <span className="session-source-hint" aria-hidden="true">{sourceHint}</span>}
-      {status && <>
-        <span className={isAwaiting ? 'session-awaiting' : 'session-running'} aria-hidden="true">
-          {isAwaiting ? <AlertIcon /> : <Spinner size="small" srText={null} />}
-        </span>
+      {marker && <>
+        <span className={marker.className} aria-hidden="true">{marker.visual}</span>
         <span className="sr-only">{status}</span>
       </>}
       <ActionList.TrailingAction
@@ -220,6 +226,7 @@ export function SessionList({ ref, onNew, onOpenHub, collapseButton, ...rows }: 
   const q = query.trim() ? debounced : '';
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const clearSearch = () => { setQuery(''); searchRef.current?.focus(); };
   const searchButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
@@ -281,18 +288,18 @@ export function SessionList({ ref, onNew, onOpenHub, collapseButton, ...rows }: 
               searchButton.current?.focus();
             }}
             trailingAction={query ? <TextInput.Action icon={XIcon} aria-label="Clear search"
-              onClick={() => { setQuery(''); searchRef.current?.focus(); }} /> : undefined}
+              onClick={clearSearch} /> : undefined}
           />
         </div>
       )}
-      <SessionRows key={origin + ':' + q} {...rows} origin={origin} query={query.trim()} q={q} />
+      <SessionRows key={origin + ':' + q} {...rows} origin={origin} query={query.trim()} q={q} clearSearch={clearSearch} />
     </>
   );
 }
 
 // A new scope or settled search starts at page one without showing the previous results.
-function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onRenamed: onRenamedNotify, statuses, origin, query, q }:
-  SessionRowsProps & { origin: SessionOrigin; query: string; q: string }): ReactElement {
+function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onRenamed: onRenamedNotify, statuses, origin, query, q, clearSearch }:
+  SessionRowsProps & { origin: SessionOrigin; query: string; q: string; clearSearch: () => void }): ReactElement {
   const confirmDialog = useConfirm();
   // How much of the list is shown: a page, then one more per scroll to the
   // end. A longer prefix, not a next page, so a refresh keeps it whole.
@@ -406,11 +413,12 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
     <>
       <div className="sidebar-scroll">
         {error && <LoadError what="sessions" error={error} onRetry={() => reload()} />}
-        {!error && !visible.length && (
-          <div className="blankslate" role="status">
-            {pending ? (query ? 'Searching…' : 'Loading sessions…') : emptyText}
-          </div>
-        )}
+        {!error && !visible.length && (pending
+          ? query ? <div className="compact-empty" role="status">Searching…</div> : <Loading kind="list" />
+          : <CompactEmpty title={emptyText} icon={query ? SearchIcon : CommentDiscussionIcon}>
+              {query ? <Button size="small" onClick={clearSearch}>Clear search</Button>
+                : origin === 'im' ? 'Conversations from IM will appear here.' : 'Choose New to start a conversation.'}
+            </CompactEmpty>)}
         {visible.length > 0 && (
           <ActionList>
             {pinned.length > 0 && (

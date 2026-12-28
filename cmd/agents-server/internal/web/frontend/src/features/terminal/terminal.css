@@ -16,10 +16,13 @@
   isolation: isolate;
 }
 
-/* Dragged to the bottom: only the header bar remains (its height matches the
-   left sidebar's footer — same 4px padding, small controls and 1px border),
-   and sessions stay alive exactly like when the whole panel is hidden. */
+/* Keep sessions mounted when only the header is visible. */
+.terminal-panel-collapsed {
+  height: var(--bottom-bar-height);
+}
 .terminal-panel-collapsed .terminal-panel-header {
+  height: 100%;
+  padding-block: 0;
   border-bottom: none;
 }
 .terminal-panel-collapsed .terminal-panel-body,

@@ -1,9 +1,16 @@
-/* A failed list read: one line and its Retry, above the rows. */
+/* Leave room for Retry even in the narrow sidebar. */
 .load-error {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--base-size-8);
+}
+
+.load-error button { flex: none; }
+
+.load-error-text > div {
+  font-size: var(--base-text-size-xs);
+  margin-top: var(--base-size-4);
 }
 
 .load-error-text {

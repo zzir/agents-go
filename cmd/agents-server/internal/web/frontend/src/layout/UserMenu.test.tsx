@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadNotifyPref, saveNotifyPref } from '@/lib/attention';
@@ -9,14 +9,14 @@ import { UserMenu } from './UserMenu';
 // Keep the account state real. Primer's CSS needs a browser.
 vi.mock('@primer/react', () => {
   const Pass = ({ children }: { children?: ReactNode }) => <>{children}</>;
-  const Item = ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
-    <button disabled={disabled} onClick={onSelect}>{children}</button>;
+  const Item = ({ children, onSelect, disabled, 'aria-current': current }: { children: ReactNode; onSelect: () => void; disabled?: boolean; 'aria-current'?: string }) =>
+    <button aria-current={current === 'page' ? current : undefined} disabled={disabled} onClick={onSelect}>{children}</button>;
   return {
     FocusKeys: {},
     AnchoredOverlay: ({ renderAnchor, open, onOpen, onClose, children }: {
       renderAnchor: (props: object) => ReactNode; open: boolean; onOpen: () => void; onClose: () => void; children: ReactNode;
     }) => <>{renderAnchor({ onClick: open ? onClose : onOpen })}{open && <div role="dialog">{children}</div>}</>,
-    ActionList: Object.assign(Pass, { Group: Pass, GroupHeading: Pass, Divider: Pass, LeadingVisual: Pass, Description: Pass, Item }),
+    ActionList: Object.assign(Pass, { Group: Pass, GroupHeading: Pass, Divider: Pass, LeadingVisual: Pass, TrailingVisual: Pass, Description: Pass, Item }),
   };
 });
 
@@ -34,16 +34,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(compact = false) {
+function mount(compact = false, hubs?: ComponentProps<typeof UserMenu>['hubs']) {
   const account = { me: { id: 'me', name: 'Local' }, loading: false, error: false, reload: vi.fn() };
   act(() => root.render(
-    <MeContext value={account}><UserMenu compact={compact} onSettingsOpen={settings} /></MeContext>,
+    <MeContext value={account}><UserMenu hubs={hubs} compact={compact} onSettingsOpen={settings} /></MeContext>,
   ));
   return el.querySelector<HTMLButtonElement>('[aria-label="Account menu"]')!;
 }
-const action = (name: string) => [...el.querySelectorAll('button')].find(b => b.textContent === name)!;
+const action = (name: string) => [...el.querySelectorAll('button')].find(b =>
+  [...b.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent === name))!;
 
 describe('UserMenu', () => {
+  it.each(['workflows', 'im'] as const)('marks %s and opens both destinations from the expanded menu', active => {
+    const onWorkflows = vi.fn();
+    const onIM = vi.fn();
+    const anchor = mount(false, { active, onWorkflows, onIM, notice: { info: '2 awaiting approval', count: 2 } });
+    expect(anchor.querySelector('.user-menu-dot')).not.toBeNull();
+    expect(anchor.getAttribute('aria-description')).toContain('2 awaiting approval');
+    expect(el.querySelector('.user-menu-count')).toBeNull();
+    act(() => anchor.click());
+    expect(el.querySelector('.user-menu-count')?.textContent).toBe('2');
+    expect(el.querySelector('[aria-current="page"]')).toBe(action(active === 'im' ? 'IM' : 'Workflows'));
+    act(() => action('Workflows').click());
+    expect(onWorkflows).toHaveBeenCalledOnce();
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    act(() => anchor.click());
+    act(() => action('IM').click());
+    expect(onIM).toHaveBeenCalledOnce();
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('keeps the IM destination without a badge when there is no notice', () => {
+    const anchor = mount(false, { active: null, onWorkflows: vi.fn(), onIM: vi.fn(), notice: {} });
+    expect(anchor.querySelector('.user-menu-dot')).toBeNull();
+    act(() => anchor.click());
+    expect(action('IM')).toBeDefined();
+    expect(el.querySelector('[aria-current], .user-menu-count')).toBeNull();
+  });
+
   it('opens Settings without duplicating its theme controls', () => {
     const anchor = mount();
     act(() => anchor.click());
@@ -61,6 +89,9 @@ describe('UserMenu', () => {
     act(() => anchor.click());
     expect(el.querySelector('[role="dialog"]')!.textContent).not.toContain('Theme');
     expect(action('Settings')).toBeDefined();
+    expect(action('Workflows')).toBeUndefined();
+    expect(action('IM')).toBeUndefined();
+    expect(anchor.querySelector('.user-menu-chevron, .user-menu-dot')).toBeNull();
     act(() => action('Desktop notifications').click());
     expect(el.querySelector('[role="dialog"]')).toBeNull();
     act(() => anchor.click());

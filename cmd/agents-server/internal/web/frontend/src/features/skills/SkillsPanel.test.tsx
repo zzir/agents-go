@@ -21,7 +21,7 @@ vi.mock('@primer/react', async () => {
 });
 vi.mock('@primer/react/experimental', () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-  return { Blankslate: Object.assign(Box, { Description: Box }), SkeletonText: () => null };
+  return { Blankslate: Object.assign(Box, { Heading: Box, Visual: Box, Description: Box }), SkeletonText: () => null };
 });
 const importSkill = vi.hoisted(() => vi.fn(async () => ({ created: ['example'] })));
 vi.mock('@/lib/api', () => ({ api: { skills: { list: async () => [], import: importSkill } } }));

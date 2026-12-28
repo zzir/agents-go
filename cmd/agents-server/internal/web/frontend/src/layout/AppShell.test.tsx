@@ -3,7 +3,7 @@ import { act, useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FocusTrapHookSettings } from '@primer/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { IMEntry } from '@/features/im/IMEntry';
+import type { UserMenu } from './UserMenu';
 import { AppShell } from './AppShell';
 
 const primer = vi.hoisted(() => ({
@@ -15,7 +15,8 @@ vi.mock('@primer/react', () => ({
   IconButton: ({ 'aria-label': label, 'aria-expanded': expanded, 'aria-controls': controls, description, onClick, ref }: ComponentProps<'button'> & { description?: string }) =>
     <button aria-label={label} aria-expanded={expanded} aria-controls={controls} data-description={description} onClick={onClick} ref={ref} />,
 }));
-vi.mock('./UserMenu', () => ({ UserMenu: () => <button aria-label="Account menu" /> }));
+vi.mock('./UserMenu', () => ({ UserMenu: ({ hubs }: ComponentProps<typeof UserMenu>) =>
+  <button aria-label="Account menu" data-hub={hubs?.active} data-count={hubs?.notice.count} /> }));
 
 let role = 'member';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { role } }) }));
@@ -51,7 +52,7 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
     return (
       <AppShell mobileTitle="Session" onSettingsOpen={vi.fn()} sidebarPane={toggle => <>{toggle}<input /></>}
         waitingCount={waiting} onSidebarSearch={onSidebarSearch}
-        onNewSession={onNewSession} onOpenHub={onOpenHub} imEntry={<IMEntry onOpen={onOpenIM} selected={false} />}
+        onNewSession={onNewSession} onOpenHub={onOpenHub} activeHub="workflows" onOpenIM={onOpenIM}
         sidebarOpen={open} onSidebarToggle={setOpen}>
         Chat
       </AppShell>
@@ -66,14 +67,16 @@ const labels = (area: string) => Array.from(host.querySelectorAll(area + ' butto
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 const click = (label: string) => act(() => button(label).click());
 
-it.each([true, false])('groups desktop hubs at the bottom across collapse and expand (admin %s)', admin => {
+it.each([true, false])('moves hub shortcuts out of the account menu only on the rail (admin %s)', admin => {
   localStorage.setItem('paneWidth', '260');
   const { onOpenIM, onOpenHub, onNewSession } = mount(false, admin);
   const hubs = ['Workflows', 'IM'];
   const list = host.querySelector('input');
-  expect(labels('.sidebar-footer')).toEqual(['Account menu', ...hubs]);
-  click('IM');
-  click('Workflows');
+  expect(button('Workflows')).toBeNull();
+  expect(button('IM')).toBeNull();
+  expect(button('Account menu').dataset.hub).toBe('workflows');
+  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(labels('.sidebar-footer')).toEqual(['Account menu']);
   const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
   handle.focus();
   act(() => {
@@ -81,18 +84,24 @@ it.each([true, false])('groups desktop hubs at the bottom across collapse and ex
   });
   expect(document.activeElement).toBe(handle);
   expect(host.querySelector('.sidebar-footer')).toBeNull();
+  expect(button('Account menu').dataset.hub).toBeUndefined();
+  expect(labels('.sidebar-rail-account')).toEqual(['Account menu']);
   expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', ...hubs, 'Account menu']);
   expect(labels('.sidebar-rail-foot')).toEqual([...hubs, 'Account menu']);
   click('IM');
   click('Workflows');
   click('New');
-  expect(onOpenHub).toHaveBeenCalledTimes(2);
-  expect(onOpenIM).toHaveBeenCalledTimes(2);
+  expect(onOpenHub).toHaveBeenCalledOnce();
+  expect(onOpenIM).toHaveBeenCalledOnce();
   expect(host.querySelector('.im-count') !== null).toBe(admin);
   expect(onNewSession).toHaveBeenCalledOnce();
   click('Expand sidebar');
   expect(host.querySelector('input')).toBe(list);
-  expect(labels('.sidebar-footer')).toEqual(['Account menu', ...hubs]);
+  expect(button('Workflows')).toBeNull();
+  expect(button('IM')).toBeNull();
+  expect(button('Account menu').dataset.hub).toBe('workflows');
+  expect(button('Account menu').dataset.count).toBe(admin ? '1' : undefined);
+  expect(labels('.sidebar-footer')).toEqual(['Account menu']);
 });
 
 it('passes focus between the desktop toggles and preserves the mounted list and chosen width', () => {
@@ -139,6 +148,7 @@ it('searching from the rail expands and delegates focus to the search field', ()
 it.each([true, false])('keeps IM in the phone header even when the desktop rail was collapsed (admin %s)', admin => {
   localStorage.setItem('paneWidthCollapsed', '1');
   mount(true, admin);
+  expect(button('Account menu').dataset.hub).toBeUndefined();
   expect(labels('.mobile-header-actions')).toEqual(['IM', 'Account menu']);
   expect(host.querySelector('.sidebar-rail, .sidebar-footer')).toBeNull();
   expect(button('Collapse sidebar')).toBeNull();

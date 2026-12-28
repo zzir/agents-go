@@ -66,8 +66,12 @@
   .mobile-header-actions { gap: var(--base-size-4); }
   .sidebar-search { padding-bottom: var(--base-size-8); }
   /* The input clips its contents inside the border. Leave 44px for Clear. */
-  .sidebar-search .TextInput-wrapper { min-height: calc(44px + 2 * var(--borderWidth-thin)); }
-  .sidebar-search input { font-size: 16px; }
+  .sidebar-search .TextInput-wrapper,
+  .list-toolbar .list-toolbar-search {
+    min-height: calc(44px + 2 * var(--borderWidth-thin));
+    padding-block: 0;
+  }
+  :is(.sidebar-search, .list-toolbar) input { font-size: 16px; }
 
   /* Stop stays at the far edge, separated from the approval controls. */
   .side-panel :is(.task-row-actions, .lens-extra-actions) { column-gap: 6px; }

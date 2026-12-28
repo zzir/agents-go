@@ -475,7 +475,7 @@ describe('Unified IM agent editor', () => {
   it('lets a reader expand a long description even when the source is gone', async () => {
     connection.description = 'Help the team with customer questions. '.repeat(6);
     definitions = [];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Scout');
     const preview = section('Description');
     expect(preview.querySelector('[title]')?.getAttribute('title')).toBe(connection.description);
@@ -500,7 +500,7 @@ describe('Unified IM agent editor', () => {
 
   it('shows connected aliases once, filters by shared behavior and keeps redacted rows out of search', async () => {
     definitions = [{ ...definition, owner_id: 'other', scope: 'global' }, { ...definition, id: 'local', name: 'Notes' }];
-    await click('Refresh');
+    await click('Refresh agents');
     const list = host.querySelector('ul[aria-label="IM agents"]')!;
     expect(list.children.length).toBe(3);
     const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Filter agents"]')!;
@@ -548,7 +548,7 @@ describe('IM account boundaries', () => {
 
   it('drops open connection credentials and cached private definitions after an admin loses privileges', async () => {
     definitions = [{ ...definition, owner_id: 'other', name: 'Private definition' }];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Edit');
     await toggleGroup('Manage credentials');
     expect(host.querySelectorAll('input[type=password]')).toHaveLength(2);
@@ -563,7 +563,7 @@ describe('IM account boundaries', () => {
   it('reviews an exact global revision and applies only the two versions, retaining the local alias', async () => {
     definitions = [{ ...definition, owner_id: 'other', scope: 'global', name: 'Published', version: 2,
       description: 'Answer release questions', response_mode: 'active' }];
-    await click('Refresh');
+    await click('Refresh agents');
     expect(buttons('Review changes')).toHaveLength(1);
     expect(host.textContent).not.toContain('Foreign snapshot');
     await click('Edit');
@@ -591,7 +591,7 @@ describe('IM account boundaries', () => {
 
   it('requires a disabled connection to change agents and warns about archived context and image verification', async () => {
     definitions = [{ ...definition, version: 2, agent_config_id: 'new' }];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review changes');
     const modal = host.querySelector('[role=dialog]')!;
     expect(modal.textContent).toMatch(/Writer.*Reader.*Disable this connection first/);
@@ -600,7 +600,7 @@ describe('IM account boundaries', () => {
     await click('Cancel');
     connection.enabled = false;
     connection.status = 'disabled';
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review changes');
     expect(buttons('Apply update')[0].disabled).toBe(false);
     await click('Apply update');
@@ -609,7 +609,7 @@ describe('IM account boundaries', () => {
 
   it('prevents use or application after a missing agent or superseded revision', async () => {
     definitions = [{ ...definition, version: 2 }];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review changes');
     expect(buttons('Apply update')[0].disabled).toBe(false);
     definitions = [{ ...definition, version: 3, agent_config_id: '' }];
@@ -628,7 +628,7 @@ describe('IM account boundaries', () => {
 
   it('keeps a snapshot after the source becomes another user’s private definition', async () => {
     definitions = [{ ...definition, owner_id: 'other', name: 'Withdrawn', version: 2 }];
-    await click('Refresh');
+    await click('Refresh agents');
     expect(buttons('Review changes')).toHaveLength(0);
     await click('Edit');
     const editor = host.querySelector('.im-form')!;
@@ -795,7 +795,7 @@ describe('IM account boundaries', () => {
   it('uses the same menu and owner-only warnings across wide and compact agent lists', async () => {
     const name = 'Support for the enterprise customer success team';
     others = [{ ...mine, id: 'second', name, uncertain: 2, queued: 3 }];
-    await click('Refresh');
+    await click('Refresh agents');
     const list = host.querySelector('ul[aria-label="IM agents"]')!;
     expect(list.children.length).toBe(3);
     expect(buttons('Research assistant')).toHaveLength(0);
@@ -821,7 +821,7 @@ describe('IM account boundaries', () => {
   it.each([['Channel only', 'chat'], ['Save to Agent', 'agent']])('sends the %s choice for an automatic reply', async (action, scope) => {
     const preview = { ...proposal.preview, before: '', version: 'new', alternative: { path: 'agent/notes.md', version: 'v1' } };
     proposals = [{ ...proposal, preview }];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review');
     expect(host.textContent).toContain('agent/notes.md');
     expect(host.querySelector('[role="dialog"] bdi[title="C8"]')?.textContent).toBe('#design');
@@ -859,7 +859,7 @@ describe('IM account boundaries', () => {
     const preview = { ...proposal.preview, before: '', version: 'new', alternative: { path: 'agent/notes.md', version: 'v1' } };
     proposals = [{ ...proposal, preview }];
     conflict = true;
-    await click('Refresh');
+    await click('Refresh agents');
     expect(host.textContent).toContain('#design');
     await click('Review');
     await click('Save to Agent');
@@ -878,7 +878,7 @@ describe('IM account boundaries', () => {
   it('keeps rejection available after a stale memory decision and refreshes if another reviewer resolves it', async () => {
     proposals = [proposal];
     conflict = true;
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review');
     await click('Approve');
     expect(host.textContent).toContain('outdated proposal');
@@ -892,7 +892,7 @@ describe('IM account boundaries', () => {
 
   it('hides memory proposals on Scheduled and blocks approval without a complete preview', async () => {
     proposals = [{ ...proposal, tool_name: 'memory_delete' }];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Review');
     expect(host.textContent).toContain('could not be previewed');
     expect(buttons('Approve')[0].disabled).toBe(true);
@@ -913,7 +913,7 @@ describe('IM account boundaries', () => {
     vi.useFakeTimers();
     try {
       proposals = [{ ...proposal, expires_at: new Date(Date.now() + 2000).toISOString() }];
-      await click('Refresh');
+      await click('Refresh agents');
       await click('Review');
       expect(host.textContent).toContain('Review by Friday');
       proposals = [];
@@ -929,7 +929,7 @@ describe('IM account boundaries', () => {
   it('keeps a full queue compact and closes a removed proposal instead of switching its decision target', async () => {
     connection.memory_pending = 14;
     proposals = Array.from({ length: 10 }, (_, i) => ({ ...proposal, id: String(i) }));
-    await click('Refresh');
+    await click('Refresh agents');
     expect(buttons('Review')).toHaveLength(0);
     expect(host.textContent).toContain('14 memory proposals');
     await click('Memory proposals 14');
@@ -949,7 +949,7 @@ describe('IM account boundaries', () => {
       { session_id: 'elsewhere', im_schedule_account_id: 'b', tool_name: 'foreign_tool', run_id: 'r2' },
       { session_id: 'ordinary', tool_name: 'local_tool', run_id: 'r3' },
     ];
-    await click('Refresh');
+    await click('Refresh agents');
     expect(host.textContent).toContain('Scheduled approvals 1');
     expect(host.textContent).toContain('memory_write');
     expect(host.textContent).not.toMatch(/foreign_tool|local_tool/);
@@ -979,7 +979,7 @@ describe('IM account boundaries', () => {
       { ...mine, id: 'same', bot_user_id: 'U3', name: 'Peer' },
       { ...mine, id: 'different', team_id: 'T2', bot_user_id: 'U4', name: 'Other workspace' },
     ];
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Edit');
     expect(section('Collaboration').getAttribute('aria-expanded')).toBe('false');
     await expand('Collaboration');
@@ -1274,7 +1274,7 @@ describe('IM account boundaries', () => {
   it('keeps clean connections quiet and shows a site-wide pause across tabs', async () => {
     expect(host.textContent).not.toMatch(/0 queued|0 awaiting approval|0 to verify|paused site-wide/);
     paused = true;
-    await click('Refresh');
+    await click('Refresh agents');
     const active = () => host.querySelector('.hub-view:not([hidden])')!.textContent;
     const link = () => host.querySelector('.hub-view:not([hidden]) a[href$="?settings=general"]');
     expect(active()).toContain('Automatic Slack replies and schedules are paused site-wide');
@@ -1291,10 +1291,10 @@ describe('IM account boundaries', () => {
 
   it('reports a failed pause status refresh and clears it on retry', async () => {
     settingsFailed = true;
-    await click('Refresh');
+    await click('Refresh agents');
     expect(host.querySelector('.hub-view:not([hidden])')!.textContent).toContain('Could not load site-wide pause status');
     settingsFailed = false;
-    await click('Refresh');
+    await click('Refresh agents');
     expect(host.textContent).not.toContain('Could not load site-wide pause status');
   });
 
@@ -1994,7 +1994,7 @@ describe('Scheduled Slack messages', () => {
   it('sorts enabled rules first and filters local rows without fetching history', async () => {
     others = [{ ...mine, id: 'second', name: 'Peer' }];
     secondSchedule = true;
-    await click('Refresh');
+    await click('Refresh agents');
     await act(async () => { invalidate('im:schedules'); });
     await show();
     const filter = (label: string, value: string) => act(async () => {
@@ -2036,7 +2036,7 @@ describe('Scheduled Slack messages', () => {
 
   it('reflects a resume in Server settings without losing a draft on the other IM tab', async () => {
     paused = true;
-    await click('Refresh');
+    await click('Refresh agents');
     await click('Edit');
     await input(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!, 'Unsaved');
     await show();

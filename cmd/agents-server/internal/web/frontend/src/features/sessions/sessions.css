@@ -29,12 +29,16 @@
   font-size: var(--base-text-size-xs);
   font-weight: var(--base-text-weight-normal);
 }
+.session-requester,
+.session-failed,
 .session-running,
 .session-awaiting {
   display: flex;
   flex: none;
   margin-inline-start: auto;
 }
+.session-requester { color: var(--fgColor-muted); }
+.session-failed { color: var(--fgColor-danger); }
 .session-running { color: var(--fgColor-accent); }
 .session-awaiting { color: var(--fgColor-attention); }
 
@@ -64,14 +68,6 @@
     position: absolute;
     inset: 0;
   }
-}
-
-/* Empty state — muted centered hint inside the sidebar */
-.sidebar-scroll .blankslate {
-  padding: var(--base-size-24) var(--base-size-16);
-  text-align: center;
-  color: var(--fgColor-muted);
-  font-size: var(--base-text-size-xs);
 }
 
 /* SessionPicker (the Conversation SelectPanel in forms) */

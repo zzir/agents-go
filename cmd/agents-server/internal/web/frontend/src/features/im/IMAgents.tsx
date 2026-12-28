@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActionList, Button, IconButton, Label, Link, PageHeader, Select, useConfirm } from '@primer/react';
-import { DependabotIcon, SearchIcon, SyncIcon } from '@primer/octicons-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActionList, Button, Label, Link, PageHeader, Select, useConfirm } from '@primer/react';
+import { DependabotIcon, SearchIcon } from '@primer/octicons-react';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeBadge } from '@/components/CrudPanel';
 import { Disclosure } from '@/components/Disclosure';
@@ -8,6 +8,7 @@ import { HubEmpty } from '@/components/HubEmpty';
 import { HubPages } from '@/components/HubPages';
 import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
+import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { Paged } from '@/components/Paged';
 import { canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
@@ -34,9 +35,9 @@ type Editor =
 
 type Review = { account: Account; definition: IMDefinition };
 
-export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notice, ready = true, approvals, openSession }: {
+export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notice, refreshing = false, ready = true, approvals, openSession }: {
   rows: IMRow[]; agents: Agent[]; accounts?: Account[]; onChanged: () => void;
-  hidden: boolean; notice?: ReactNode; ready?: boolean; approvals?: ReactNode; openSession?: (id: string) => void;
+  hidden: boolean; notice?: ReactNode; refreshing?: boolean; ready?: boolean; approvals?: ReactNode; openSession?: (id: string) => void;
 }) {
   const { me, loading } = useMe();
   const admin = me?.role === 'admin';
@@ -44,6 +45,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
   const [editor, setEditor] = useState<Editor | null>(null);
   const [review, setReview] = useState<Review>();
   useEffect(() => { if (hidden) setReview(undefined); }, [hidden]);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
@@ -289,12 +291,12 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
             <PageHeader.Title as="h2">IM agents</PageHeader.Title>
           </PageHeader.TitleArea>
           <PageHeader.Actions>
-            <IconButton icon={SyncIcon} size="small" variant="invisible" aria-label="Refresh" onClick={onChanged} />
+            <RefreshButton label="Refresh agents" loading={refreshing} onRefresh={onChanged} />
           </PageHeader.Actions>
           {!admin && <PageHeader.Description>Create a private agent or copy a shared one.</PageHeader.Description>}
         </PageHeader>
         {!editor && approvals}
-        <ListToolbar search={{ placeholder: 'Search agents', value: search, onChange: v => { setSearch(v); page.setIndex(0); } }}>
+        <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search agents', value: search, onChange: v => { setSearch(v); page.setIndex(0); } }}>
           <Select aria-label="Filter agents" size="small" value={filter} onChange={e => { setFilter(e.target.value); page.setIndex(0); }}>
             <Select.Option value="all">All</Select.Option>
             <Select.Option value="mine">Mine</Select.Option>
@@ -306,8 +308,8 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           <Paged page={page} label="Agent pages">
             <ul className="Box im-agents" aria-label="IM agents">{page.items.map(renderRow)}</ul>
           </Paged>
-        ) : rows.length ? (
-          <HubEmpty icon={SearchIcon} title="No matching agents" actions={<Button size="small" onClick={clearFilters}>Clear filters</Button>}>
+        ) : ready && rows.length ? (
+          <HubEmpty icon={SearchIcon} title="No matching agents" actions={<Button size="small" onClick={() => { clearFilters(); searchRef.current?.focus(); }}>Clear filters</Button>}>
             Try a different name or filter.
           </HubEmpty>
         ) : ready && <HubEmpty icon={DependabotIcon} title="No agents yet">Choose an agent and a response mode to get started.</HubEmpty>}

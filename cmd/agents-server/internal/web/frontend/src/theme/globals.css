@@ -75,6 +75,8 @@ a:hover {
    chat top bar, and side-panel header — they must sit on the same 48px line. */
 :root {
     --topbar-height: 48px;
+    /* Align the account row with the collapsed terminal, including the top border. */
+    --bottom-bar-height: calc(var(--control-small-size, 28px) + var(--base-size-8) + var(--borderWidth-thin));
     /* The IM source and Inspector back rows include the same bottom rule. */
     --detail-bar-height: calc(var(--base-size-40) + var(--borderWidth-thin));
 
@@ -311,9 +313,7 @@ a:hover {
 }
 
 .sidebar-rail-account {
-    border-top: 1px solid var(--borderColor-muted);
     margin-top: var(--base-size-4);
-    padding-block: var(--base-size-2);
 }
 
 /* Sidebar body — flex column so fixed actions stay put and scroll area scrolls */
@@ -356,25 +356,59 @@ a:hover {
     min-height: 0;
 }
 
-/* Sidebar footer */
+/* Align both account triggers with the collapsed terminal. */
+.sidebar-footer,
+.sidebar-rail-account {
+    height: var(--bottom-bar-height);
+    border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+    flex-shrink: 0;
+}
+
 .sidebar-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--base-size-4);
-    padding: var(--base-size-4) var(--base-size-8);
-    border-top: 1px solid var(--borderColor-muted);
-    flex-shrink: 0;
+    padding-inline: var(--base-size-8);
     min-width: 0;
 }
 
-/* Center full-size hub buttons on the same line as the collapsed terminal. */
-.sidebar-hub-actions {
-    display: flex;
+.sidebar-rail-foot button[aria-current] {
+    color: var(--fgColor-accent);
+    background: var(--bgColor-accent-muted);
+    font-weight: var(--base-text-weight-medium);
+}
+.sidebar-footer .user-menu-trigger {
+    width: 100%;
+}
+.user-menu-avatar {
+    position: relative;
+    display: inline-flex;
     flex-shrink: 0;
-    align-items: center;
-    gap: var(--base-size-4);
-    height: var(--control-small-size, 28px);
+}
+.user-menu-dot {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--base-size-8);
+    height: var(--base-size-8);
+    border-radius: var(--borderRadius-full);
+    background: var(--bgColor-danger-emphasis);
+    box-shadow: 0 0 0 2px var(--bgColor-default);
+}
+.user-menu-chevron {
+    flex-shrink: 0;
+    margin-inline-start: auto;
+    color: var(--fgColor-muted);
+}
+.user-menu-count {
+    display: inline-block;
+    min-width: var(--base-size-16);
+    padding-inline: var(--base-size-4);
+    text-align: center;
+    font-size: var(--base-text-size-xs);
+    line-height: var(--base-size-16);
+    color: var(--fgColor-onEmphasis);
+    background: var(--bgColor-danger-emphasis);
+    border-radius: var(--borderRadius-full);
 }
 
 .user-menu-trigger {
@@ -1247,9 +1281,28 @@ textarea.textarea-grow.textarea-rows-4 {
     flex-shrink: 0;
 }
 
+.hub-empty-actions { margin-top: var(--base-size-16); }
+
+.compact-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--base-size-8);
+    padding: var(--base-size-24) var(--base-size-16);
+    color: var(--fgColor-muted);
+    font-size: var(--base-text-size-xs);
+}
+.compact-empty strong {
+    color: var(--fgColor-default);
+    font-size: var(--base-text-size-sm);
+}
+
 /* Loading states (components/Loading): the list skeleton sits where rows
    will, the panel spinner centers in its body, the inline line is muted. */
 .loading-list {
+    display: grid;
+    gap: var(--base-size-16);
     padding: var(--base-size-12) var(--base-size-16);
 }
 .loading-panel {
@@ -1340,6 +1393,15 @@ textarea.textarea-grow.textarea-rows-4 {
     background: var(--bgColor-muted);
     color: var(--fgColor-muted);
     box-shadow: inset 0 0 0 1px var(--borderColor-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .list-refresh[aria-busy="true"] svg {
+    animation: list-refresh 1s linear infinite;
+  }
+}
+@keyframes list-refresh {
+  to { transform: rotate(360deg); }
 }
 
 /* Keep filter and Add together when the search needs a full row. */

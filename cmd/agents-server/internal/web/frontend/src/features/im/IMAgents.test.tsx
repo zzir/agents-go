@@ -127,7 +127,7 @@ describe('IM definitions', () => {
     await click('Clear filters');
     expect(button(mine.name)).toBeDefined();
     expect(button(shared.name)).toBeDefined();
-    await click('Refresh');
+    await click('Refresh agents');
     expect(changed).toHaveBeenCalledOnce();
   });
 

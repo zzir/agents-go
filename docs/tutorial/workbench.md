@@ -243,8 +243,10 @@ for the exchange, with a *Queued input* row where the run picked it up.
 ## Find a conversation
 
 The blue bar marks the open session. A ring beside a title means the
-agent is running. An amber alert means it needs your approval. Hover over
-a shortened title or focus it with the keyboard to read it in full.
+agent is running. An amber alert means it needs your approval. A clock
+means the agent is waiting for the requester in Slack. A red cross marks
+a failed run. Hover over a title or focus it with the keyboard to read
+the full name and current status.
 Open **…** to pin, rename, fork or delete a session. On a phone, open the
 sidebar and tap **…** beside any title without switching conversations.
 Tap **Close sidebar** at the top left to return to the open conversation.
@@ -265,8 +267,19 @@ On desktop, choose **Collapse sidebar** at the top left or drag the edge
 past its minimum width to switch to an icon rail. An amber dot on
 **Expand sidebar** means a session needs approval, even outside your filter.
 Choose **Expand sidebar** to restore your list or **Search** to start typing
-immediately. **New** stays at the top. **Workflows**, **IM**
-and your account menu stay at the bottom.
+immediately. **New** stays at the top.
+
+With the desktop sidebar expanded, click your name or avatar at the bottom
+to open **Workflows** or **IM**. The menu highlights the current destination.
+A red dot on your avatar means IM needs attention. Open the menu to see
+the count or a **!** if the status is unavailable. The icon rail keeps
+both shortcuts above the avatar. On a phone, find **IM** in the header
+and **Workflows** in the session drawer.
+
+In Workflows, IM and Settings lists, use the **×** in the search field or
+press Escape there to clear a query. **Clear filters** also resets the
+filters on the IM list. If a refresh fails, the previous rows stay visible.
+Choose **Retry** above them to try again.
 
 ## Replay a model call
 
@@ -379,8 +392,8 @@ and time.
 
 ## Automate it
 
-Open **Workflows** at the bottom of the desktop sidebar or from the session
-drawer on a phone. In **Workflow**, choose **New workflow**
+Open **Workflows** from the [account menu or icon rail](#find-a-conversation)
+on desktop, or from the session drawer on a phone. In **Workflow**, choose **New workflow**
 to put together a sequence of steps. Start it with **Run** or type
 `/workflow <name> <brief>` in a session. **Triggers** lets you start it on a
 schedule or from a signed webhook. In **Runs**, click the workflow name to
@@ -398,8 +411,8 @@ discarding unsaved changes.
 ## Bookmark a view
 
 Open a task or trace and copy the address from the browser. The part
-starting with `#` identifies the view. Selecting the **Workflows** or
-**IM** button again takes you back to the first tab of that hub.
+starting with `#` identifies the view. Selecting **Workflows** or
+**IM** again takes you back to the first tab of that hub.
 
 | View | Address fragment |
 |---|---|

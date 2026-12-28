@@ -26,7 +26,6 @@ import { checkAuth, getToken, api, exchangeCode, logout, tokenChanged, TOKEN_KEY
 import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
 import { IM_FORK, mayInject, newInputId, type IMSessionSource, type IMTarget } from '@/lib/im';
 import type { ApprovalIdentity } from '@/lib/protocol';
-import { IMEntry } from '@/features/im/IMEntry';
 import { useHubNavigation } from '@/lib/useHubNavigation';
 import { UnsavedContext } from '@/lib/unsaved';
 import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
@@ -966,7 +965,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
         <AppShell mobileTitle={mobileTitle} waitingCount={waiting}
           mobileInspector={activeSession && !hubTab && <MobileInspector panel={activePanel} attention={taskAttention} onPanelChange={setActivePanel} />}
-          imEntry={<IMEntry selected={isIMTab(hubTab)} onOpen={openIM} />}
+          activeHub={isIMTab(hubTab) ? 'im' : hubTab ? 'workflows' : null} onOpenIM={openIM}
           onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
           onNewSession={handleNewSession} onOpenHub={openWorkflows}
           onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
