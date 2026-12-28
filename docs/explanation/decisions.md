@@ -811,6 +811,19 @@ must keep the original `Info` because its JSON omits the run ID.
 
 [Spec §2.13](../reference/spec.md#213-background-tasks)
 
+### 5.192 Bind timeline results to explicit task attempts
+
+The timeline uses the task ID and attempt on each snapshot or run start.
+A run ID identifies one execution. Treating it as the task ID splits retries
+across cards. Assigning an unnumbered result to the current attempt can
+replace a retry with an earlier failure.
+
+The display fold preserves nonempty fields across updates, so a summary
+needs its own matching attempt. Incomplete records retain their tool calls
+but lose unverified task details.
+
+[Task protocol](../reference/protocol.md#tasks--apiv1tasks) · [Rules 20 and 21](workbench-invariants.md#tasks-and-workflows)
+
 ### 5.57 Background results wait for delivery
 
 The workbench records any required wake-up in the transaction that finishes a

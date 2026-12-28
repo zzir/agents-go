@@ -257,7 +257,7 @@ describe('tool progress frames', () => {
     const ws = t.sock();
     const watch = () => act(async () => { t.hook().watchTask(S1, 'task', S2); });
     await watch();
-    ws.receive(EV.runStarted, { parent_session_id: S1, task_id: 'task', session_id: S2, run_id: RUN });
+    ws.receive(EV.runStarted, { parent_session_id: S1, task_id: 'task', attempt: 1, session_id: S2, run_id: RUN });
     ws.receive(EV.runToolCall, call);
     ws.receive(EV.runToolProgress, chunk);
     t.hook().unwatchTask(S1);
@@ -620,7 +620,7 @@ describe('useAgentSocket run events', () => {
     expect(t.store[S1].tasksLoaded).toBe(true);
     expect(t.store[S1].tasksError).toBe('503 unavailable');
     expect(toast.error).not.toHaveBeenCalled();
-    apiMock.sessions.tasks.mockImplementation(async () => [{ task_id: 'task-1', status: 'working', label: 'probe', child_session_id: 'c1', run_id: 'r1' }]);
+    apiMock.sessions.tasks.mockImplementation(async () => [{ task_id: 'task-1', attempt: 1, status: 'working', label: 'probe', child_session_id: 'c1', run_id: 'r1' }]);
     await act(async () => { t.hook().loadTasks(S1); });
     expect(t.store[S1].tasksError).toBeUndefined();
     expect(Object.keys(t.store[S1].tasks)).toEqual(['task-1']);

@@ -37,11 +37,13 @@ interface DisplayExtra {
   // Which run of the task this describes (1 for the original); tells a new
   // attempt from a replay.
   task_attempt?: number;
-  // Which attempt wrote the folded summary. The fold keeps the last non-empty
-  // summary, so after a retry this provenance is what lets assemble drop the
-  // previous attempt's text.
+  // The last nonempty summary can survive a retry in the folded display.
   task_summary_attempt?: number;
   [k: string]: unknown;
+}
+
+export function isTaskAttempt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 // Display kinds. Mirrors agents/run_items.go — keep in sync.
@@ -122,8 +124,8 @@ interface ToolCall extends PendingCall {
   // extra is the result's Details bag (a task_id, a command), folded from the
   // same two paths.
   extra?: DisplayExtra;
-  // Terminal task outcome for a spawn_task call, from the display projection.
-  task?: { id?: string; label?: string; status?: string; summary?: string; attempt?: number };
+  // The task attempt shown on a spawn or background command card.
+  task?: { id: string; label?: string; status?: string; summary?: string; attempt: number };
   // progress is live output the tool pushed while running — NOT the result, which
   // `output` is and which replaces it. Live-only: a reload shows the result alone.
   progress?: string;
@@ -386,12 +388,11 @@ function assemble(
         const x = d.extra;
         const tc: ToolCall = { tool_call_id: d.call_id, tool_name: d.tool_name || '', arguments: d.arguments || '', output: null, status: null };
         if (typeof x?.not_run === 'string') { tc.status = 'not_run'; tc.not_run = x.not_run; }
-        if (x?.task_id || x?.task_status) {
-          // A summary from an earlier attempt than the card's is a leftover a
-          // retry voided; the fold cannot blank it, so compare provenance. Rows
-          // from before attempts existed keep theirs.
-          const stale = typeof x.task_attempt === 'number' && (x.task_summary_attempt ?? 0) < x.task_attempt;
-          tc.task = { id: x.task_id, label: d.title, status: x.task_status, summary: stale ? undefined : d.summary, attempt: x.task_attempt };
+        if (x?.task_id && x.task_status && isTaskAttempt(x.task_attempt)) {
+          tc.task = {
+            id: x.task_id, label: d.title, status: x.task_status, attempt: x.task_attempt,
+            summary: x.task_summary_attempt === x.task_attempt ? d.summary : undefined,
+          };
         }
         pendingTC[d.call_id] = tc;
         const last = turn!.parts[turn!.parts.length - 1];

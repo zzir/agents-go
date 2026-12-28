@@ -132,7 +132,7 @@ describe('BackgroundListPanel', () => {
   it('keeps the attempt and retry when a failed task has no reported reason', async () => {
     const retryTask = vi.fn();
     const m = await renderPanel(<BackgroundListPanel loading={false} onClose={noop} />, { ...actions, retryTask }, [
-      { ...item, status: 'failed', retryable: true, maxAttempts: 3 },
+      { ...item, status: 'failed', retryable: true, attempt: 1, maxAttempts: 3 },
     ]);
     expect(m.host.querySelector('.task-error-toggle')).toBeNull();
     expect(m.host.textContent).toContain('Attempt 1 of 3');

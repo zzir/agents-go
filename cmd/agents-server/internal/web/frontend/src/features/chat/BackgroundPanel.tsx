@@ -102,7 +102,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
               const pending = it.status === 'input_required';
               const elapsed = itemDuration(it, now);
               const StatusIcon = STATUS_ICONS[it.status];
-              const showAttempt = (it.attempt || 1) > 1 || it.retryable;
+              const showAttempt = it.attempt !== undefined && (it.attempt > 1 || it.retryable);
               return (
                 <div key={it.id} className="lens-row task-row">
                   <button type="button" data-lens-item={it.id} className="task-row-open" onClick={() => onOpen(it.id)}>
@@ -120,7 +120,7 @@ export function BackgroundListPanel({ onClose, loading }: { onClose: () => void;
                   </button>
                   {it.status === 'failed' && (it.error || showAttempt) && (
                     <TaskFailure message={it.error}>
-                      {showAttempt && <span className="task-row-activity">Attempt {it.attempt || 1}{it.maxAttempts ? ' of ' + it.maxAttempts : ''}</span>}
+                      {showAttempt && <span className="task-row-activity">Attempt {it.attempt}{it.maxAttempts ? ' of ' + it.maxAttempts : ''}</span>}
                       {it.retryable && <IconButton icon={SyncIcon} size="small" variant="invisible"
                         aria-label="Retry task" tooltipDirection="sw" onClick={() => retryTask(it.id)} />}
                     </TaskFailure>
