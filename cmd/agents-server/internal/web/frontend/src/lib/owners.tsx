@@ -1,4 +1,3 @@
-import { Tooltip } from '@primer/react';
 import { api } from '@/lib/api';
 import { useApi, invalidate } from '@/lib/hooks';
 import { useIsAdmin } from '@/lib/me';
@@ -40,16 +39,4 @@ export function useOwnerLabels() {
     return u?.name || u?.email || ownerId.slice(0, 8);
   };
   return { users, ownerOf, labelFor };
-}
-
-// OwnerName names a person by the NAME they signed in with, the email (too long
-// for a column) on hover; an account with no name shows its email once.
-export function OwnerName({ owner, fallback }: { owner?: UserLabel; fallback: string }) {
-  const shown = owner?.name || owner?.email || fallback;
-  if (!owner?.name || !owner.email) return <span className="list-clip" title={shown}>{shown}</span>;
-  return (
-    <Tooltip text={owner.email} direction="n" type="description">
-      <span className="list-clip">{owner.name}</span>
-    </Tooltip>
-  );
 }

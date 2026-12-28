@@ -207,7 +207,7 @@ describe('Workflow management', () => {
     expect(empty.textContent).toBe('0 steps');
     expect(empty.children).toHaveLength(1);
     expect(named.firstElementChild?.textContent).toBe('1 step');
-    expect(named.querySelector('bdi')?.title).toBe('Check · test');
+    expect(named.querySelector('bdi')?.textContent).toBe('Check · test');
   });
 
   it('keeps branch details without rendering a diagram in a narrow pane', async () => {

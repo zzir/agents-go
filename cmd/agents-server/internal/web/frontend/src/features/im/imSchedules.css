@@ -14,7 +14,8 @@
   align-items: start;
   gap: var(--base-size-2);
 }
-.im-schedule-meta { grid-column: 1 / -1; margin-inline-start: var(--base-size-24); row-gap: var(--base-size-2); }
+.im-timing > * { min-width: 0; max-width: 100%; }
+.im-schedule-meta { min-width: 0; grid-column: 1 / -1; margin-inline-start: var(--base-size-24); row-gap: var(--base-size-2); }
 .im-schedule-meta .im-last-run { flex-basis: 100%; }
 @container (width < 640px) {
   .im-hub .list-toolbar:has(.im-schedule-filters) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }

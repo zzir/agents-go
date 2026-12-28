@@ -1,3 +1,4 @@
+import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useEffect, useMemo } from 'react';
 import { ActionList, Label, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
@@ -71,8 +72,8 @@ export function MembersPanel() {
         <span className="list-person">
           <UserAvatar user={u} size={24} />
           <span className="list-person-text">
-            <span className="list-clip">{displayName(u)}</span>
-            <span className="list-clip account-muted">{u.email}</span>
+            <OverflowText>{displayName(u)}</OverflowText>
+            <OverflowText className="account-muted">{u.email}</OverflowText>
           </span>
         </span>
       ),

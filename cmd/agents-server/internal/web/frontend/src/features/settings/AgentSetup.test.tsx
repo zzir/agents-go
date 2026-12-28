@@ -127,8 +127,8 @@ describe('Provider to agent setup', () => {
     type(host.querySelector<HTMLInputElement>('input[aria-label="Search agents"]')!, 'searchable ending');
     const preview = host.querySelector<HTMLElement>('section tbody th .resource-row-sub')!;
     expect(preview.textContent).toBe(description);
-    expect(preview.title).toBe(description);
-    expect(preview.style.maxWidth).toBe('100%');
+    expect(preview.classList.contains('list-clip')).toBe(true);
+    expect(preview.title).toBe('');
   });
 
   it('shows every matching agent without pagination at either width', async () => {

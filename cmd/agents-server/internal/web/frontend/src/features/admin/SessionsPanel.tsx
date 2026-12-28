@@ -1,3 +1,4 @@
+import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useState } from 'react';
 import { ActionList, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
@@ -59,9 +60,9 @@ export function SessionsPanel() {
   const workspaceOf = useCallback((s: SessionRow) => s.workspace_id ? (workspaceNames[s.workspace_id] ?? s.workspace_id) : '', [workspaceNames]);
 
   const columns = useMemo<Column<SessionRow>[]>(() => [
-    { header: 'Session', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: s => <span className="list-clip" title={s.name}>{s.name}</span> },
+    { header: 'Session', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 160, renderCell: s => <OverflowText>{s.name}</OverflowText> },
     { header: 'Owner', id: 'owner', width: 'growCollapse', minWidth: 120, maxWidth: 260, renderCell: s => <OwnerCell ownerId={s.owner_id} ownerOf={ownerOf} labelFor={labelFor} /> },
-    { header: 'Workspace', id: 'workspace', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: s => <span className="list-clip" title={workspaceOf(s)}>{workspaceOf(s) || '—'}</span> },
+    { header: 'Workspace', id: 'workspace', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: s => <OverflowText>{workspaceOf(s) || '—'}</OverflowText> },
     { header: 'Updated', id: 'updated', width: 'auto', minWidth: 130, renderCell: s => <span className="list-nowrap">{s.updated_at ? formatTime(s.updated_at) : ''}</span> },
     actionsColumn<SessionRow>(s => (
       <RowMenu label={`Actions for ${s.name}`}>

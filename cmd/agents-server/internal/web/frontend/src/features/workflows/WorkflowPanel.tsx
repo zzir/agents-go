@@ -2,6 +2,7 @@ import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useEffect, useState } from 'react';
 import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
 import { HubPages } from '@/components/HubPages';
+import { previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ListToolbar } from '@/components/ListToolbar';
 import { useCompactTable } from '@/components/useCompactTable';
@@ -191,12 +192,12 @@ export function WorkflowPanel({ sessionId, hidden }: { sessionId: string | null;
               <Disclosure key={w.id} as="div" variant="plain" className="disclosure-row hub-row wf-definition" label={<>
                 <div className="resource-row-main">
                   <div className="resource-row-head">
-                    <span className="resource-row-title" title={w.name}>{w.name}</span>
+                    <span className="resource-row-title" onMouseEnter={previewOverflow}>{w.name}</span>
                     <ScopeBadge row={w} meId={me?.id} />
                   </div>
                   <InlineMeta className="resource-row-sub wf-sequence">
                     <span>{steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
-                    {sequence && <bdi className="hub-clip" title={sequence}>{sequence}</bdi>}
+                    {sequence && <bdi className="hub-clip" onMouseEnter={previewOverflow}>{sequence}</bdi>}
                   </InlineMeta>
                 </div>
                 <div className="resource-row-actions" onClick={e => e.stopPropagation()}>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Link, Truncate } from '@primer/react';
+import { Link } from '@primer/react';
+import { OverflowText, previewOverflow } from './OverflowText';
 import { InlineMeta } from './InlineMeta';
 import './resource-row.css';
 
@@ -16,7 +17,7 @@ export function ResourceName({ status, title, onOpen, badges }: ResourceNameProp
     <div className="resource-row-head">
       <span className="resource-row-title">
         {status && <span className="form-status-dot" aria-hidden="true" style={{ background: status.color }} />}
-        {onOpen ? <Link as="button" type="button" onClick={onOpen}>{title}</Link> : title}
+        {onOpen ? <Link as="button" type="button" onClick={onOpen} onMouseEnter={previewOverflow}>{title}</Link> : <OverflowText>{title}</OverflowText>}
       </span>
       {badges}
     </div>
@@ -24,7 +25,7 @@ export function ResourceName({ status, title, onOpen, badges }: ResourceNameProp
 }
 
 export function ResourceDescription({ children }: { children: string }) {
-  return <Truncate className="resource-row-sub" title={children} maxWidth="100%">{children}</Truncate>;
+  return <OverflowText className="resource-row-sub">{children}</OverflowText>;
 }
 
 export function ResourceRow({ sub, meta, connectionAction, actions, children, ...name }: ResourceNameProps & {
@@ -38,7 +39,7 @@ export function ResourceRow({ sub, meta, connectionAction, actions, children, ..
     <li className="Box-row resource-row">
       <div className="resource-row-main">
         <ResourceName {...name} />
-        {sub && (typeof sub === 'string' && name.onOpen
+        {sub && (typeof sub === 'string'
           ? <ResourceDescription>{sub}</ResourceDescription>
           : <div className="resource-row-sub">{sub}</div>)}
         {(name.status || meta) && <InlineMeta as="div" className="resource-row-meta">

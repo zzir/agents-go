@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { CounterLabel, IconButton, Link, PageHeader, RelativeTime, Stack } from '@primer/react';
+import { AnchoredOverlay, Button, CounterLabel, IconButton, Link, PageHeader, RelativeTime, Stack, Tooltip } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
 import { HistoryIcon, SyncIcon } from '@primer/octicons-react';
 import { HubEmpty } from '@/components/HubEmpty';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
+import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { Paged } from '@/components/Paged';
 import { useCompactTable } from '@/components/useCompactTable';
+import { errorSummary } from '@/features/chat/errorSummary';
 import { api } from '@/lib/api';
-import { PAGE_SIZE, useApi, useNowTicker } from '@/lib/hooks';
+import { PAGE_SIZE, useApi, useCopy, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
 import { TASK_KIND_WORKFLOW, type TaskRow } from '@/lib/protocol';
@@ -40,21 +42,42 @@ function RunName({ row, onOpen }: { row: RunRow; onOpen: OpenRun }) {
   return (
     <span className="hub-run-name">
       {row.sessionId ? (
-        <Link className="hub-clip" title={row.label} href={viewHash(row.sessionId, { kind: 'task', taskId: row.id }, null)}
+        <Link className="hub-clip" onMouseEnter={previewOverflow} href={viewHash(row.sessionId, { kind: 'task', taskId: row.id }, null)}
           onClick={e => navigate(e, () => onOpen(row.sessionId, row.id))}>{row.label}</Link>
-      ) : <span className="hub-clip" title={row.label}>{row.label}</span>}
+      ) : <OverflowText>{row.label}</OverflowText>}
       {row.attempt !== undefined && row.attempt > 1 && <CounterLabel>#{row.attempt}</CounterLabel>}
     </span>
   );
 }
 
-function RunBadge({ row }: { row: RunRow }) {
-  return <span className="hub-run-badge"><StatusLabel status={row.status} size="small" /></span>;
-}
-
-function RunDetail({ row }: { row: RunRow }) {
-  const detail = row.error || row.activity;
-  return detail && <span className={row.error ? 'hub-clip hub-run-error' : 'hub-clip hub-run-activity'} title={detail}>{detail}</span>;
+function RunStatus({ row }: { row: RunRow }) {
+  const [open, setOpen] = useState(false);
+  const { copy, copied } = useCopy();
+  const badge = <StatusLabel status={row.status} size="small" />;
+  const message = row.error || row.activity;
+  if (!message) return <span className="hub-run-badge">{badge}</span>;
+  const title = row.error ? 'Error details' : 'Current step';
+  return (
+    <AnchoredOverlay open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}
+      width="medium" overlayProps={{ role: 'dialog', 'aria-label': title }}
+      renderAnchor={props => (
+        <Tooltip text={open ? '' : errorSummary(message)} type="description" direction="n">
+          <button {...props} type="button" className="hub-run-badge" aria-haspopup="dialog"
+            aria-label={row.error ? 'Failed, view error details' : undefined}>
+            {badge}
+            {row.stepPosition && <span className="hub-run-activity">{row.stepPosition}</span>}
+          </button>
+        </Tooltip>
+      )}>
+      <div className="hub-run-details">
+        <div>
+          <strong>{title}</strong>
+          <Button size="small" onClick={() => void copy(message)}>{copied ? 'Copied' : 'Copy'}</Button>
+        </div>
+        <p tabIndex={0}>{message}</p>
+      </div>
+    </AnchoredOverlay>
+  );
 }
 
 function Started({ row }: { row: RunRow }) {
@@ -114,12 +137,12 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
   const columns = useMemo<Column<RunRow>[]>(() => [
     { header: 'Workflow', field: 'label', rowHeader: true, width: 'growCollapse', renderCell: r => <RunName row={r} onOpen={onOpenRun} /> },
     {
-      header: 'Status', id: 'status', width: 'growCollapse', minWidth: 170,
-      renderCell: r => <span className="hub-run-status"><RunBadge row={r} /><RunDetail row={r} /></span>,
+      header: 'Status', id: 'status', width: '10.5rem',
+      renderCell: r => <RunStatus row={r} />,
     },
     {
       header: 'Session', field: 'sessionName', width: 'growCollapse',
-      renderCell: r => <span className="hub-clip" title={r.sessionName}>{r.sessionName}</span>,
+      renderCell: r => <OverflowText>{r.sessionName}</OverflowText>,
     },
     { header: 'Started', id: 'started', width: 'auto', renderCell: r => <Started row={r} /> },
     { header: 'Duration', id: 'duration', width: 'auto', align: 'end', renderCell: r => itemDuration(r, now) },
@@ -157,11 +180,10 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
                     <RunName row={r} onOpen={onOpenRun} />
                     <span className="hub-run-duration">{itemDuration(r, now)}</span>
                     <InlineMeta className="hub-run-meta">
-                      <RunBadge row={r} />
-                      {r.sessionName && <bdi className="hub-clip" title={r.sessionName}>{r.sessionName}</bdi>}
+                      <RunStatus row={r} />
+                      {r.sessionName && <bdi><OverflowText>{r.sessionName}</OverflowText></bdi>}
                       <Started row={r} />
                     </InlineMeta>
-                    <RunDetail row={r} />
                   </li>
                 ))}
               </ul>

@@ -17,8 +17,16 @@
 
 .list-table .audit-cell {
   display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.list-table .audit-session {
+  display: flex;
+  gap: var(--base-size-4);
+}
+
+.audit-session a {
+  flex-shrink: 0;
 }
 
 .audit-cell + .audit-cell {

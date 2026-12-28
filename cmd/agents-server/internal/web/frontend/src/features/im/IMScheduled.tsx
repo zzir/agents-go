@@ -3,6 +3,7 @@ import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, 
 import { DataTable, Table, type Column } from '@primer/react/experimental';
 import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, SyncIcon, TrashIcon } from '@primer/octicons-react';
 import { actionsColumn } from '@/components/ListTable';
+import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ListToolbar } from '@/components/ListToolbar';
 import { useCompactTable } from '@/components/useCompactTable';
@@ -158,19 +159,35 @@ interface ScheduleRow {
   account: Account;
 }
 
+function scheduleCaption({ account, schedule: t }: ScheduleRow, compact: boolean) {
+  return [
+    `${account.name} → ${destination(t, compact)}`,
+    t.run_at && (t.fixed_message ? 'Fixed reminder' : 'Dynamic follow-up'),
+    t.post_to_channel && 'New channel post',
+  ].filter(Boolean).join(' · ');
+}
+
 function Timing({ schedule: t, compact }: ScheduleRow & { compact?: boolean }) {
-  if (t.run_at) return <time dateTime={t.run_at} title={[t.run_at, t.time_zone].filter(Boolean).join(' · ')}>{formatTime(t.run_at, 'long')} local</time>;
+  if (t.run_at) return (
+    <time dateTime={t.run_at} title={[t.run_at, t.time_zone].filter(Boolean).join(' · ')}>
+      <OverflowText>{formatTime(t.run_at, 'long') + ' local'}</OverflowText>
+    </time>
+  );
   const rule = t.schedule || '';
   const zone = zonePrefix(rule).split('=')[1]?.trim();
   // The API reports the next cron tick even if the deadline will skip it.
   const afterDeadline = t.next_fire_at && t.deadline && Date.parse(t.next_fire_at) >= Date.parse(t.deadline);
   return (
     <InlineMeta className="im-timing" mode={compact ? 'gap' : 'stack'}>
-      <span title={rule}>{scheduleSummary(rule)}{zone && ' ' + zone}</span>
+      <span title={rule}><OverflowText>{scheduleSummary(rule) + (zone ? ' ' + zone : '')}</OverflowText></span>
       {t.enabled && t.next_fire_at && (afterDeadline
-        ? <span className="im-caption">No scheduled run before the deadline</span>
-        : <time className="im-caption" dateTime={t.next_fire_at}>Next run {formatTime(t.next_fire_at)} local</time>)}
-      {t.enabled && t.deadline && <time className="im-caption" dateTime={t.deadline}>Deadline {formatTime(t.deadline)} local</time>}
+        ? <OverflowText className="im-caption">No scheduled run before the deadline</OverflowText>
+        : <time className="im-caption" dateTime={t.next_fire_at}>
+          <OverflowText>{`Next run ${formatTime(t.next_fire_at)} local`}</OverflowText>
+        </time>)}
+      {t.enabled && t.deadline && <time className="im-caption" dateTime={t.deadline}>
+        <OverflowText>{`Deadline ${formatTime(t.deadline)} local`}</OverflowText>
+      </time>}
     </InlineMeta>
   );
 }
@@ -258,16 +275,13 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
         <State className={state(t) === 'enabled' ? 'im-enabled' : ''} aria-label={state(t)} />
         <div className="im-main">
           <div className="im-title">
-            <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} title="View run history">{t.name}</Link>
+            <Link as="button" type="button" className="im-title-link" onClick={() => showHistory(id)} onMouseEnter={previewOverflow}>{t.name}</Link>
             {t.run_at && <IMStatusLabel status="once" />}
             {account.status !== 'connected' && <IMStatusLabel status={account.status}>Connection {account.status}</IMStatusLabel>}
           </div>
-          <InlineMeta className="im-caption">
-            <bdi>{account.name}</bdi>
-            <span>→&nbsp;<bdi title={destination(t)}>{destination(t, true)}</bdi></span>
-            {t.run_at && <span>{t.fixed_message ? 'Fixed reminder' : 'Dynamic follow-up'}</span>}
-            {t.post_to_channel && <span>New channel post</span>}
-          </InlineMeta>
+          <OverflowText className="im-caption" fullText={scheduleCaption(row, false)}>
+            {scheduleCaption(row, true)}
+          </OverflowText>
           {skipped && t.last_run_reason === 'configuration changed' && <div className="im-caption">
             Connection settings changed. {t.session_id
               ? <span>Reschedule from the <Link as="button" type="button" onClick={() => openSession(t.session_id!)}>original thread</Link>.</span>

@@ -1,3 +1,4 @@
+import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo } from 'react';
 import { ActionList, Label, useConfirm } from '@primer/react';
 import type { Column } from '@primer/react/experimental';
@@ -53,7 +54,7 @@ export function AdminWorkflowsPanel() {
   const columns = useMemo<Column<WorkflowRow>[]>(() => [
     {
       header: 'Name', id: 'name', rowHeader: true, width: 'growCollapse', minWidth: 140,
-      renderCell: r => <span className="list-clip" title={r.name}>{r.name}</span>,
+      renderCell: r => <OverflowText>{r.name}</OverflowText>,
     },
     {
       // A badge needs its own room: 'auto' collapses the column to the header
@@ -62,7 +63,7 @@ export function AdminWorkflowsPanel() {
       renderCell: r => (r.scope === 'global' ? <Label variant={BADGE.scope}>Global</Label> : <span className="resource-row-sub">Private</span>),
     },
     { header: 'Owner', id: 'owner', width: 'growCollapse', minWidth: 120, maxWidth: 240, renderCell: r => <OwnerCell ownerId={r.owner_id} ownerOf={ownerOf} labelFor={labelFor} /> },
-    { header: 'Detail', id: 'detail', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: r => <span className="list-clip" title={r.detail}>{r.detail}</span> },
+    { header: 'Detail', id: 'detail', width: 'growCollapse', minWidth: 100, maxWidth: 220, renderCell: r => <OverflowText>{r.detail}</OverflowText> },
     actionsColumn<WorkflowRow>(r => (
       <RowMenu label={`Actions for ${r.name}`}>
         <ActionList.Item onSelect={() => { void flip(r); }}>{r.scope === 'global' ? 'Unpublish' : 'Publish'}</ActionList.Item>

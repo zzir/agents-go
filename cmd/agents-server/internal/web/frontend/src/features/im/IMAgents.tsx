@@ -6,6 +6,7 @@ import { ScopeBadge } from '@/components/CrudPanel';
 import { Disclosure } from '@/components/Disclosure';
 import { HubEmpty } from '@/components/HubEmpty';
 import { HubPages } from '@/components/HubPages';
+import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { ListToolbar } from '@/components/ListToolbar';
 import { Paged } from '@/components/Paged';
@@ -234,8 +235,8 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           {!restricted && <AgentAvatar avatar={agent?.avatar} name={agent?.name || name} size={32} />}
           <div className="im-main">
             <div className="im-title">
-              {restricted ? <strong>{name}</strong> :
-                <Link as="button" type="button" className="im-title-link" disabled={busy} onClick={openRow}>{name}</Link>}
+              {restricted ? <strong><OverflowText>{name}</OverflowText></strong> :
+                <Link as="button" type="button" className="im-title-link" disabled={busy} onMouseEnter={previewOverflow} onClick={openRow}>{name}</Link>}
               {d ? d.scope === 'private' && own(d) ? <Label>Private</Label> : <ScopeBadge row={d} meId={me?.id} />
                 : a?.owned && <Label>Private</Label>}
               {a ? <IMStatusLabel status={a.status} /> : d?.scope === 'private' && <Label>Draft</Label>}
@@ -243,14 +244,14 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
             {!restricted && <>
               <InlineMeta className="im-caption">
                 <span>{mode === 'active' ? 'Active' : 'Passive'}</span>
-                {agent ? <bdi>{agent.name}</bdi> : <span className="im-error">Agent unavailable</span>}
-                {d && name !== d.name && <bdi>{d.name}</bdi>}
+                {agent ? <bdi><OverflowText>{agent.name}</OverflowText></bdi> : <span className="im-error">Agent unavailable</span>}
+                {d && name !== d.name && <bdi><OverflowText>{d.name}</OverflowText></bdi>}
                 {d && !own(d) && <span>{owner(d)}</span>}
                 {!!a?.queued && <span>{a.queued} queued</span>}
                 {!!a?.awaiting && <span>{a.awaiting} awaiting approval</span>}
                 {!!a?.memory_pending && <span>{a.memory_pending} memory {a.memory_pending === 1 ? 'proposal' : 'proposals'}</span>}
               </InlineMeta>
-              {description && <p className="im-caption im-description" title={description}>{description}</p>}
+              {description && <OverflowText className="im-caption">{description}</OverflowText>}
               {a?.error && <div className="im-error">{a.error}</div>}
             </>}
           </div>
