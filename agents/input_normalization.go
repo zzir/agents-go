@@ -131,74 +131,47 @@ func inputItemAsMap(item InputItem) map[string]any {
 }
 
 // dropOrphanToolCalls removes tool calls with no matching output — the API rejects
-// them — plus the reasoning bound to each; a call without a call_id is kept.
+// them — and reasoning with no retained successor. Keep calls without a call_id.
 func dropOrphanToolCalls(items []InputItem, itemMaps []map[string]any) ([]InputItem, []map[string]any) {
 	completed := map[string]bool{} // outputType + call id
 	for _, m := range itemMaps {
-		if m == nil {
+		cid, _ := m["call_id"].(string)
+		if cid == "" {
 			continue
 		}
 		typ, _ := m["type"].(string)
 		for _, outType := range toolCallToOutputType {
-			if typ != outType {
-				continue
-			}
-			if cid, ok := m["call_id"].(string); ok && cid != "" {
+			if typ == outType {
 				completed[outType+":"+cid] = true
+				break
 			}
-			break
 		}
 	}
 
+	// Reasoning needs a retained successor. Walk backwards so a whole
+	// chain follows the next non-reasoning item (spec §2.1b).
 	dropped := make([]bool, len(items))
-	droppedCount := 0
-	for i, m := range itemMaps {
-		if m == nil {
-			continue
-		}
+	kept := len(items)
+	for i, m := range slices.Backward(itemMaps) {
 		typ, _ := m["type"].(string)
-		outType, isCall := toolCallToOutputType[typ]
-		if !isCall {
-			continue
+		if typ == "reasoning" {
+			dropped[i] = i+1 == len(items) || dropped[i+1]
+		} else if outType, isCall := toolCallToOutputType[typ]; isCall {
+			cid, _ := m["call_id"].(string)
+			dropped[i] = cid != "" && !completed[outType+":"+cid]
 		}
-		cid, _ := m["call_id"].(string)
-		if cid == "" || completed[outType+":"+cid] {
-			continue
+		if dropped[i] {
+			kept--
 		}
-		dropped[i] = true
-		droppedCount++
 	}
-	if droppedCount == 0 {
+	if kept == len(items) {
 		return items, itemMaps
 	}
 
-	// A reasoning item is tied to the next non-reasoning item; scan backward
-	// so chained reasoning items collapse together — see spec §2.1b.
-	dropReasoning := make([]bool, len(items))
-	for i := len(items) - 1; i >= 0; i-- {
-		m := itemMaps[i]
-		if m == nil || m["type"] != "reasoning" || dropped[i] {
-			continue
-		}
-		for next := i + 1; next < len(items); next++ {
-			if dropReasoning[next] {
-				continue
-			}
-			nm := itemMaps[next]
-			if nm != nil && nm["type"] == "reasoning" {
-				continue
-			}
-			if dropped[next] {
-				dropReasoning[i] = true
-			}
-			break
-		}
-	}
-
-	outItems := make([]InputItem, 0, len(items))
-	outMaps := make([]map[string]any, 0, len(itemMaps))
+	outItems := make([]InputItem, 0, kept)
+	outMaps := make([]map[string]any, 0, kept)
 	for i := range items {
-		if dropped[i] || dropReasoning[i] {
+		if dropped[i] {
 			continue
 		}
 		outItems = append(outItems, items[i])
