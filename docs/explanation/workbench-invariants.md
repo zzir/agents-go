@@ -72,7 +72,7 @@ cite it as `invariant 42`. For public contracts see the
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
 | 76 | Sort by `updated_at`. Transcript changes move it. Renaming, generating titles and changing pins leave it unchanged. |
-| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
+| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. Keep a workflow pick by ID while its command name matches. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Clip generated and workflow session titles to 40 runes including the ellipsis. Strip enclosing Markdown from generated names and first-line fallbacks. Reserve space for `(fork N)` within 256 runes. |
 | 82 | Fence the session tree during transfer or branch changes. A live run anywhere returns 409. Block new runs and resumes until release, then drain pending wake-ups. |
 
@@ -198,7 +198,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 41 | Use one `useConfirm` dialog for deletes, clearing settings, scope changes or discarding edits. Check `UnsavedForm` on cancel, close and navigation. |
 | 50 | Use `AgentAvatar` with a validated catalog path or name initial. Include config ID beside names and use `AgentPicker`. Sizes are 20px inline, 32px on two-line rows and 80px on forms. |
-| 51 | Keep visited Settings, Workflows and IM panels mounted with drafts and scroll positions. Pause hidden updates. Check dialog edits on tab changes and all tabs on exit. Restore the URL on cancellation. |
+| 51 | Keep visited Settings, Workflows and IM panels mounted with drafts and scroll positions. Pause hidden updates. Check only drafts that would close, including hidden tabs on exit. Back and Forward ask once and restore the full URL on cancellation. |
 | 61 | One `PanelDialog` hosts Settings. Narrow screens start in the directory. Admin filters default to Mine, All includes everyone. Token mode hides Members and ownership filters. Push once and replace on section changes. |
 | 66 | Switches take effect immediately. Checkboxes edit drafts. Compare normalized values, including implicit defaults, to detect unsaved edits. Confirm sensitive trace or debug logging. Show read-only details as text. |
 | 68 | Desktop switches between a 48px rail and a mounted 260–400px list (default 300px). Animate only snaps. Keep Search and New above, hubs and account below. The mobile drawer traps focus. |

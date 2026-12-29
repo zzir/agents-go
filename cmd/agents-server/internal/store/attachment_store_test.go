@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -42,9 +43,17 @@ func TestAttachmentStoreLifecycle(t *testing.T) {
 		t.Fatalf("empty batch: %v %v", meta, err)
 	}
 
-	// MarkBound is idempotent.
+	// An upload lost during agent setup leaves the rest of the draft removable.
+	if err := s.MarkBound(ctx, []string{a.ID, store.NewID()}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("binding a missing upload: %v", err)
+	}
+	if got, err := s.Get(ctx, a.ID); err != nil || got.Bound {
+		t.Fatalf("partially bound draft: %+v, %v", got, err)
+	}
+
+	// MarkBound is idempotent, including repeated image IDs in one message.
 	for range 2 {
-		if err := s.MarkBound(ctx, []string{a.ID}); err != nil {
+		if err := s.MarkBound(ctx, []string{a.ID, a.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}

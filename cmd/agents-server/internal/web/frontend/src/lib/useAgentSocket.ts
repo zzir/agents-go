@@ -2,7 +2,7 @@ import type { AttachmentMeta } from '@/lib/attachments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IMRun } from './im';
 import { WSClient } from '@/lib/ws';
-import { EV, ERR, type InjectQueue, type PendingCall, type RunDiagnostic, type RunStartedEvent, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
+import { EV, ERR, type ChatRunRequest, type InjectQueue, type PendingCall, type RunDiagnostic, type RunStartedEvent, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
 import { buildTimeline, type DisplayExtra, type EntryView, type TimelineEntry, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
@@ -188,23 +188,24 @@ export interface SessionEvents {
 
 export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, drafts: Drafts) {
   const wsRef = useRef<WSClient | null>(null);
-  // IM sends leave the draft in place until this tab's exact input starts.
+  // Sends leave the draft in place until this tab's exact input starts.
   // Another tab or Slack can start a run in the meantime.
-  const acknowledgements = useRef(new Map<string, (started: boolean) => void>());
-  const sendLocal = useCallback((payload: { input_id: string; session_id: string; input: string }) => {
+  const acknowledgements = useRef(new Map<string, (started: boolean, sessionId?: string) => void>());
+  const sendRun = useCallback((payload: ChatRunRequest) => {
     return new Promise<boolean>(resolve => {
       const pending = acknowledgements.current;
       const timeout = window.setTimeout(() => {
         toast.error('No confirmation yet. Check the conversation before sending again.');
         finish(false);
       }, 15000);
-      function finish(started: boolean) {
+      function finish(started: boolean, sessionId?: string) {
+        if (sessionId !== undefined && sessionId !== payload.session_id) return;
         window.clearTimeout(timeout);
         pending.delete(payload.input_id);
         resolve(started);
       }
       pending.set(payload.input_id, finish);
-      if (!wsRef.current?.send(EV.runCreate, { ...payload, intent: 'local' })) {
+      if (!wsRef.current?.send(EV.runCreate, payload)) {
         toast.error('Connection lost — message not sent');
         finish(false);
       }
@@ -564,12 +565,10 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     ws.on(EV.runStarted, (p: RunStartedEvent) => {
       // A background task run (a sub-agent's, a workflow step's) is the router's alone.
       if (tasks.runStarted(p)) return;
-      if (p.origin === 'im') {
-        if (p.source === 'workbench' && p.input_id) pending.get(p.input_id)?.(true);
-        changed({ session_id: p.session_id });
-      }
+      if (p.origin === 'im') changed({ session_id: p.session_id });
       const sid = p.session_id;
       if (!sid || deletedRef.current.has(sid)) return;
+      if (p.input_id && (p.origin !== 'im' || p.source === 'workbench')) pending.get(p.input_id)?.(true, sid);
       restoredPauses.current.delete(sid);
       runMapRef.current[p.run_id] = sid;
       sessionRunRef.current[sid] = p.run_id;
@@ -697,33 +696,13 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     });
 
     ws.on(EV.runError, (p: { input_id?: string; run_id?: string; session_id?: string; code?: string; message: string; guardrail?: string; stage?: string }) => {
-      if (p.input_id) {
-        // A refused local start can carry the competing run's id. Never
-        // terminate it or roll back another tab's optimistic bubble.
-        pending.get(p.input_id)?.(false);
+      // A refused start may name the competing run. Leave that run intact.
+      if (p.input_id || p.code === ERR.sessionBusy) {
+        if (p.input_id) pending.get(p.input_id)?.(false, p.session_id);
         toast.error(p.message || 'Message not sent');
         return;
       }
       if (p.run_id && tasks.error({ run_id: p.run_id, message: p.message })) { dropRunRefs(p.run_id); return; }
-      // The session already has a live run (a double-send from another tab): a
-      // toast, not a terminal error. The rejected send's optimistic bubble (the
-      // newest with a clientMsgId and no run/row id) rolls back.
-      if (p.code === ERR.sessionBusy) {
-        toast.error(p.message || 'Session already has an active run');
-        const sid = p.session_id || (p.run_id ? runMapRef.current[p.run_id] : undefined);
-        if (sid) {
-          updateSS(sid, s => {
-            for (let i = s.messages.length - 1; i >= 0; i--) {
-              const m = s.messages[i];
-              if (m.role === 'user' && m.clientMsgId && m.messageId === undefined && m.runId === undefined) {
-                return { ...s, messages: s.messages.slice(0, i).concat(s.messages.slice(i + 1)) };
-              }
-            }
-            return s;
-          });
-        }
-        return;
-      }
       // An approve/reject the server refused: the optimistic card status was
       // never rolled back, so rebuild the paused turn from the durable approval
       // row. A refusal with no ids means the session on screen.
@@ -1088,5 +1067,5 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     updateSS(sid, s => ({ ...s, loaded: false, entries: [] }));
   }, [updateSS]);
 
-  return { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued };
+  return { wsRef, sendRun, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued };
 }

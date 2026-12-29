@@ -303,6 +303,10 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 	if _, err := r.StartRun(sess.ID, "", "", RunInput{Intent: "local", Text: "next"}, nil); !errors.Is(err, ErrSessionAwaitingApproval) {
 		t.Fatal(err)
 	}
+	invalid := RunInput{Intent: "local", InputID: "replacement", AbandonRunID: row.ID, AttachmentIDs: []string{store.NewID()}}
+	if id, err := r.StartRun(sess.ID, "", "", invalid, nil); id != "" || !errors.Is(err, ErrInvalidAttachment) {
+		t.Fatalf("invalid local replacement: %q, %v", id, err)
+	}
 	r.Deps.SandboxManager.Trust().Forget(sess.ID)
 	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll(testCommandScope(t, r, ac.ID, ordinary.WorkspaceID))
 	fresh, err := NewRunner(context.Background(), r.db, r.Deps)

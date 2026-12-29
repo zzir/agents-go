@@ -453,9 +453,11 @@ describe('stream/replay isomorphism', () => {
       { role: 'user', content: 'hello', runId: RUN },
       { role: 'turn', parts: [], runId: RUN },
     ]);
-    // The sender's optimistic bubble is already trailing — no duplicate.
-    const sender = ensureLiveTurn([{ role: 'user', content: 'hello' }], RUN, 'hello')!;
+    // A stored prompt is already trailing — no duplicate.
+    const sender = ensureLiveTurn([{ role: 'user', content: 'hello', messageId: 'm1' }], RUN, 'hello')!;
     expect(sender.filter(m => m.role === 'user')).toHaveLength(1);
+    const repeated = ensureLiveTurn([{ role: 'user', content: 'hello', runId: 'other' }], RUN, 'hello')!;
+    expect(repeated.filter(m => m.role === 'user')).toHaveLength(2);
   });
 
   it('mergeLiveTail: history fetched after live events keeps both sides', () => {
@@ -490,7 +492,7 @@ describe('stream/replay isomorphism', () => {
       { id: "1", run_id: 'run-old', kind: 'item', role: 'user', content: 'hello', entry_id: 'u1' },
     ]);
     const stale: TimelineEntry[] = [
-      { role: 'user', content: 'hello', clientMsgId: 'c1' },
+      { role: 'user', content: 'hello', runId: 'run-old' },
       { role: 'turn', parts: [{ type: 'text', content: 'OLD ANSWER' }], runId: 'run-old' },
     ];
     // No live run: the stale turn is dropped, the bubble dedups onto its row.
@@ -500,20 +502,15 @@ describe('stream/replay isomorphism', () => {
     expect(merged.filter(m => m.role === 'turn').map(m => (m as TurnEntry).runId)).toEqual([RUN]);
   });
 
-  it('mergeLiveTail: two identical optimistic sends both survive one persisted copy', () => {
-    // First "x" is already persisted; two optimistic "x" bubbles (distinct
-    // clientMsgIds, no messageId) sit in the live tail. Content-only dedup is
-    // one-to-one: one bubble consumes the persisted copy, the second must NOT
-    // also collapse onto it — that used to drop the genuine second send.
-    const persisted = buildTimeline([
-      { id: "1", run_id: 'r0', kind: 'item', role: 'user', content: 'x' },
-    ]);
+  it('mergeLiveTail: two identical sends both survive one persisted copy', () => {
     const live: TimelineEntry[] = [
-      { role: 'user', content: 'x', clientMsgId: 'c1' },
-      { role: 'user', content: 'x', clientMsgId: 'c2' },
+      { role: 'user', content: 'x', runId: 'r1' },
+      { role: 'user', content: 'x', runId: 'r2' },
     ];
-    const merged = mergeLiveTail(persisted, live);
-    expect(merged.filter(m => m.role === 'user')).toHaveLength(2);
+    for (const runId of ['r1', undefined]) {
+      const stored: TimelineEntry = { role: 'user', content: 'x', messageId: 'm', runId };
+      expect(mergeLiveTail([stored], live)).toEqual([stored, live[1]]);
+    }
   });
 
   // An input the run reads from its queue (a steer, a follow-up) is a user
@@ -566,9 +563,9 @@ describe('stream/replay isomorphism', () => {
     expect(rowKeys([
       { role: 'user', content: 'q', messageId: '7', runId: RUN },
       { role: 'turn', parts: [], messageId: '8' },
-      { role: 'user', content: 'next', clientMsgId: 'c3' },
+      { role: 'user', content: 'next', runId: '3' },
       { role: 'system', content: 'note' },
-    ] as TimelineEntry[])).toEqual(['user-m7', 'turn-m8', 'user-cc3', 'msg-i3']);
+    ] as TimelineEntry[])).toEqual(['user-m7', 'turn-m8', 'user-r3', 'msg-i3']);
   });
 
   it('mergeLiveTail: a run an injection split keeps the turn the store does not have yet', () => {

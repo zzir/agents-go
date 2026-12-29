@@ -3,7 +3,7 @@
 import { api } from '@/lib/api';
 
 // AttachmentMeta is an uploaded image as every surface passes it around: the
-// run request (ids), the optimistic bubble, run.started and stored entries.
+// run request (ids), run.started and stored entries.
 export interface AttachmentMeta {
   id: string;
   url: string;

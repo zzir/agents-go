@@ -1,6 +1,7 @@
 import { remember } from './recent';
 import type { AttachmentMeta } from './attachments';
 
+export type WorkflowPick = { id: string; name: string };
 export type Drafts = ReturnType<typeof draftsFor>;
 
 // Bind even late upload and queue callbacks to their original account.
@@ -8,6 +9,9 @@ export type Drafts = ReturnType<typeof draftsFor>;
 export function draftsFor(userId: string) {
   if (!userId) throw new Error('Drafts need a signed-in account');
   const prefix = 'chat.user.' + userId + '.';
+  // A send outlives the mounted composer, but never a page reload.
+  const sending = new Set<string>();
+  const listeners = new Set<() => void>();
 
   function loadKey(kind: string, sessionId: string): string {
     try {
@@ -27,10 +31,35 @@ export function draftsFor(userId: string) {
     }
   }
 
+  function loadWorkflow(sessionId: string): WorkflowPick | undefined {
+    const saved = loadKey('workflow', sessionId);
+    if (!saved) return;
+    try {
+      const pick = JSON.parse(saved);
+      if (typeof pick?.id === 'string' && typeof pick.name === 'string') return pick;
+    } catch { /* Ignore malformed local data. */ }
+  }
+
+  function saveDraft(sessionId: string, text: string, workflow?: WorkflowPick) {
+    saveKey('draft', sessionId, text);
+    saveKey('workflow', sessionId, workflow ? JSON.stringify(workflow) : '');
+  }
+
   return {
+    isSending: (sessionId: string) => sending.has(sessionId),
+    subscribeSending(fn: () => void) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+    setSending(sessionId: string, pending: boolean) {
+      if (pending) sending.add(sessionId);
+      else sending.delete(sessionId);
+      for (const notify of listeners) notify();
+    },
+
     loadDraft: (sessionId: string) => loadKey('draft', sessionId),
-    saveDraft: (sessionId: string, text: string) => saveKey('draft', sessionId, text),
-    clearDraft: (sessionId: string) => saveKey('draft', sessionId, ''),
+    loadWorkflow, saveDraft,
+    clearDraft: (sessionId: string) => saveDraft(sessionId, ''),
 
     // Only completed uploads survive a session switch.
     loadAttachmentDraft(sessionId: string): AttachmentMeta[] {
@@ -67,7 +96,7 @@ export function draftsFor(userId: string) {
     },
 
     clearSessionPrefs(sessionId: string) {
-      for (const kind of ['draft', 'attdraft', 'agent', 'workspace']) saveKey(kind, sessionId, '');
+      for (const kind of ['draft', 'workflow', 'attdraft', 'agent', 'workspace']) saveKey(kind, sessionId, '');
     },
   };
 }

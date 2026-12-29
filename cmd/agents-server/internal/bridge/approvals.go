@@ -470,7 +470,7 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 			// A revoked model grant cannot be retried on this upload. Claim
 			// the exact decision as usual, then end the run without tools.
 			verify := func() error { return r.Deps.IM.Resume(mctx, im.run, d.im) }
-			spec := segmentSpec{input: pending.UserInput, resumeErr: ErrIMVision, failCode: CodeIMImage}
+			spec := segmentSpec{input: TextInput(pending.UserInput), resumeErr: ErrIMVision, failCode: CodeIMImage}
 			return r.resumeSegment(pending.RunID, pending.SessionID, pending.AgentConfigID, pending.WorkspaceID, spec, verify, onDone)
 		}
 		return "", fmt.Errorf("rebuilding agent: %w", err)

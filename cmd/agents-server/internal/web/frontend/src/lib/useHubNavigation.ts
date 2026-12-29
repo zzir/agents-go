@@ -1,31 +1,50 @@
-import { useCallback, useRef } from 'react';
-import { isIMTab, writeHash, type Hub } from '@/lib/route';
+import { useCallback, useEffect, useRef } from 'react';
+import { isIMTab, readHash, writeHash, type HashState, type Hub } from '@/lib/route';
 import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
 
-// A tab switch closes only the current dialog. Leaving IM or Workflows
-// entirely also discards page editors, including those on a hidden tab.
-export function useHubNavigation(tab: Hub | null, settings: string | null, onSelect: (tab: Hub) => void) {
+// Settings and the hub below it keep their own drafts. Ask once for the
+// editors the destination will unmount, including those on hidden tabs.
+export function useHubNavigation(
+  { sessionId, panel, hub: tab, settings }: HashState,
+  onSelect: (tab: Hub) => void,
+  applyHash: (route: HashState) => void,
+) {
   const { registry, guardedClose } = useUnsavedRegistry();
+  const { registry: settingsEdits, guardedClose: guardSettings } = useUnsavedRegistry();
   const confirming = useRef(false);
-  const navigate = useCallback((next: Hub | null, move: () => void) => {
+  const navigate = useCallback((next: Hub | null, move: () => void, nextSettings = settings) => {
     // Back may deliver both popstate and hashchange for the same move.
     if (confirming.current) return;
     const withinHub = next && isIMTab(next) === isIMTab(tab);
-    if (!tab || next === tab || !registry.any(withinHub ? 'dialog' : undefined)) {
-      move();
-      return;
-    }
+    const discardHub = tab && next !== tab && registry.any(withinHub ? 'dialog' : undefined);
+    const discardSettings = settings !== null && nextSettings === null && settingsEdits.any();
+    if (!discardHub && !discardSettings) return move();
+
     confirming.current = true;
+    const guard = discardSettings ? guardSettings : guardedClose;
     let left = false;
-    void guardedClose(() => { left = true; move(); }).finally(() => {
+    void guard(() => { left = true; move(); }).finally(() => {
       confirming.current = false;
-      // Back/Forward already moved the URL. Restore it only on cancellation
-      // so that accepting Back preserves Forward. A click leaves it unchanged.
-      if (!left) writeHash(null, null, tab, settings, true);
+      // Restore the full view only on cancellation. Accepting Back keeps Forward.
+      if (!left) writeHash(sessionId, panel, tab, settings, true);
     });
-  }, [tab, settings, registry, guardedClose]);
+  }, [sessionId, panel, tab, settings, registry, guardedClose, settingsEdits, guardSettings]);
+
+  useEffect(() => {
+    const onHash = () => {
+      const next = readHash();
+      navigate(next.hub, () => applyHash(readHash()), next.settings);
+    };
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
+    };
+  }, [navigate, applyHash]);
+
   const selectTab = useCallback((next: Hub) => navigate(next, () => onSelect(next)), [navigate, onSelect]);
   const openWorkflows = useCallback(() => selectTab('definitions'), [selectTab]);
   const openIM = useCallback(() => selectTab('im'), [selectTab]);
-  return { registry, navigate, selectTab, openWorkflows, openIM };
+  return { registry, settingsEdits, navigate, selectTab, openWorkflows, openIM };
 }

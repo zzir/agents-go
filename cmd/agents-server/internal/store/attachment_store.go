@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,18 +88,31 @@ func entryAttachments(byID map[string]Attachment, ids []string) []EntryAttachmen
 	return out
 }
 
-// MarkBound flips the named rows to bound. Idempotent: rebinding an already
-// bound attachment (the same image sent in a second message) changes nothing.
+// MarkBound binds all distinct uploads or none. A draft can lose an upload
+// between the initial check and the end of agent setup.
 func (s *AttachmentStore) MarkBound(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := s.db.NewUpdate().Model((*Attachment)(nil)).
-		Set("bound = ?", true).
-		Where("id IN (?)", bun.List(ids)).Exec(ctx); err != nil {
-		return fmt.Errorf("binding attachments: %w", err)
-	}
-	return nil
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewUpdate().Model((*Attachment)(nil)).
+			Set("bound = ?", true).
+			Where("id IN (?)", bun.List(ids)).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("binding attachments: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != int64(len(ids)) {
+			return fmt.Errorf("binding attachments: upload %w", ErrNotFound)
+		}
+		return nil
+	})
 }
 
 // ListUnboundBefore returns rows never accepted by a run and older than

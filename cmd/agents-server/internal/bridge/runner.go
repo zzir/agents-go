@@ -13,7 +13,6 @@ import (
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/agents/tasks"
-	"github.com/zzir/agents-go/cmd/agents-server/internal/attachments"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/sandboxes"
@@ -151,8 +150,13 @@ func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input Ru
 	if sess.IsIM() {
 		return r.startLocal(r.hub.rootCtx, sess, agentConfigID, workspaceID, input, onDone)
 	}
-	r.abandonPaused(r.hub.rootCtx, sessionID, protocol.RunCancelSuperseded)
-	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, input, "", onDone, nil)
+	if err := r.prepareAttachments(r.hub.rootCtx, &input, sess.OwnerID, agentConfigID); err != nil {
+		return "", err
+	}
+	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, input, "", onDone, func() error {
+		r.abandonPaused(r.hub.rootCtx, sessionID, protocol.RunCancelSuperseded)
+		return nil
+	})
 }
 
 // startWakeRun is StartRun for a task notification delivery: same launch, plus
@@ -266,12 +270,8 @@ func (r *Runner) panicOutcome(runID, sessionID string, p any) *RunOutcome {
 // segmentSpec is what differs between a fresh segment and a resume
 // continuation; execStreamed holds everything they share.
 type segmentSpec struct {
-	// input is the user text announced in run.started and persisted when the
-	// segment fails before the SDK's own per-turn save.
-	input string
-	// attachmentIDs are the message's image attachments (fresh runs only;
-	// resumes re-announce text alone — the entries already hold the images).
-	attachmentIDs []string
+	// Resumes re-announce text alone. Earlier entries already hold the images.
+	input RunInput
 	// wakeParentRunID is a wake-up run's lineage, stamped on every trace span
 	// (see wsProcessor.parentRunID). Empty for ordinary runs and resumes.
 	wakeParentRunID string
@@ -283,9 +283,6 @@ type segmentSpec struct {
 	// fresh gates the fresh-run extras (session pre-check, run.agent_start,
 	// title generation); a resume already did them.
 	fresh bool
-	// The chat transport and automation flags are independent of model input.
-	direct        bool
-	withholdTrust bool
 	// built is a resume's agent, built by the approval path; the segment
 	// releases it. nil means the segment builds (and releases) its own.
 	built *BuildResult
@@ -333,31 +330,15 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 			lookupErr = store.ErrIMAccess
 		}
 	}
-	if im != nil || r.withholdsTrust(ctx, runID, task, spec.fresh, spec.withholdTrust) {
+	if im != nil || r.withholdsTrust(ctx, runID, task, spec.fresh, spec.input.WithholdTrust) {
 		own := r.Deps.SandboxManager.Trust().WithholdRun(trustSessionID(sessionID, task), runID)
 		ctx = sandboxes.WithRunTrust(ctx, own)
 	}
-	// Attachments are validated before anything is announced; run.started
-	// carries their metadata.
-	attMeta, attErr := r.validateAttachments(ctx, ownerID, spec.attachmentIDs)
-	if attErr != nil {
-		// Ids that failed validation never reach the turn's record.
-		spec.attachmentIDs = nil
+	started := protocol.RunStarted{
+		RunID: runID, SessionID: sessionID, Input: spec.input.Text,
+		InputID: spec.input.InputID, Attachments: spec.input.attachments,
 	}
-
-	// A resume re-announces the prompt for a browser attached at resume;
-	// earlier subscribers dedup it.
-	started := protocol.RunStarted{RunID: runID, SessionID: sessionID, Input: spec.input}
 	im.announce(&started)
-	if attErr == nil && len(spec.attachmentIDs) > 0 {
-		base := r.Deps.SettingReader.S3Config(ctx).PublicBaseURL
-		for _, id := range spec.attachmentIDs {
-			a := attMeta[id]
-			started.Attachments = append(started.Attachments, protocol.AttachmentRef{
-				ID: a.ID, URL: attachments.PublicURL(base, a.Key),
-			})
-		}
-	}
 	if task != nil {
 		started.ParentSessionID = task.ParentSessionID
 		started.ParentRunID = task.ParentRunID
@@ -368,7 +349,17 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		started.Attempt = task.Attempt
 		started.MaxAttempts = task.MaxAttempts
 	}
-	sendEvent(protocol.EventRunStarted, started)
+	// A correlated send consumes a draft. A failed build cannot save unchecked input.
+	pending := spec.input.InputID != ""
+	if !pending {
+		sendEvent(protocol.EventRunStarted, started)
+	}
+	sendError := func(e protocol.RunError) {
+		if pending {
+			e.InputID, e.SessionID = spec.input.InputID, sessionID
+		}
+		sendEvent(protocol.EventRunError, e)
+	}
 
 	mkResult := func() *RunOutcome {
 		return &RunOutcome{RunID: runID, SessionID: sessionID}
@@ -387,7 +378,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// turn (on its own context), then run.cancelled with who cancelled it.
 	failCancelled := func(turn partialTurn) *RunOutcome {
 		if allowPromptFallback {
-			turn.userAttachments = spec.attachmentIDs
+			turn.userAttachments = spec.input.AttachmentIDs
 		} else {
 			turn.userInput = ""
 			turn.userAttachments = nil
@@ -398,7 +389,11 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		if _, shutdown := errors.AsType[ErrShuttingDown](context.Cause(ctx)); shutdown {
 			reason = protocol.RunCancelShutdown
 		}
-		sendEvent(protocol.EventRunCancelled, protocol.RunCancelled{RunID: runID, Reason: reason})
+		if pending {
+			sendError(protocol.RunError{RunID: runID, Code: protocol.CodeStreamError, Message: "run cancelled before start"})
+		} else {
+			sendEvent(protocol.EventRunCancelled, protocol.RunCancelled{RunID: runID, Reason: reason})
+		}
 		res := mkResult()
 		res.Cancelled = true
 		res.CancelReason = reason
@@ -409,13 +404,13 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// cancel; only ErrNotFound is session_not_found (as the REST path's classify).
 	failLookup := func(err error, absentMsg string) *RunOutcome {
 		if isCancellation(ctx, err) {
-			return failCancelled(partialTurn{sessionID: sessionID, runID: runID, userInput: spec.input})
+			return failCancelled(partialTurn{sessionID: sessionID, runID: runID, userInput: spec.input.Text})
 		}
 		code, msg := protocol.CodeConfigError, err.Error()
 		if errors.Is(err, store.ErrNotFound) {
 			code, msg = protocol.CodeSessionNotFound, absentMsg
 		}
-		sendEvent(protocol.EventRunError, protocol.RunError{RunID: runID, Code: code, Message: msg})
+		sendError(protocol.RunError{RunID: runID, Code: code, Message: msg})
 		return mkErrResult(code, msg)
 	}
 
@@ -426,8 +421,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 			sessionID:        sessionID,
 			runID:            runID,
 			model:            model,
-			userInput:        spec.input,
-			userAttachments:  spec.attachmentIDs,
+			userInput:        spec.input.Text,
+			userAttachments:  spec.input.AttachmentIDs,
 			injected:         partial.injected,
 			partialReasoning: partialReasoning,
 			partialText:      partialText,
@@ -443,7 +438,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 		turn.annRole, turn.annMsg, turn.code = "error", err.Error(), gerr.Code
 		turn.guardrail, turn.stage = gerr.Guardrail, gerr.Stage
 		r.savePartialTurn(turn)
-		sendEvent(protocol.EventRunError, gerr)
+		sendError(gerr)
 		result := mkErrResult(gerr.Code, err.Error())
 		result.GuardrailStage = agents.GuardrailStage(gerr.Stage)
 		return result
@@ -457,10 +452,6 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 			out = failTurn("", protocol.CodeInternal, fmt.Errorf("internal error: %v", p), partial.Reasoning(), partial.Text())
 		}
 	}()
-
-	if attErr != nil {
-		return failTurn("", protocol.CodeConfigError, attErr, "", "")
-	}
 
 	// A session that does not exist refuses the run; this read (RefFor for a
 	// resume) is what lets EndSessionDelete lift the mark.
@@ -486,41 +477,43 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
-	if spec.fresh && spec.direct && im == nil && task == nil {
-		built.selectSkill(spec.input)
+	if spec.fresh && spec.input.Direct && im == nil && task == nil {
+		built.selectSkill(spec.input.Text)
 	}
-	allowPromptFallback = !built.guarded
 	partial.reviewOutput = built.reviewOutput
 
 	agent := built.Agent
 	provider := built.Provider
 
-	if len(spec.attachmentIDs) > 0 {
-		if !built.Config.Behavior.Vision {
-			return failTurn(agent.Model, protocol.CodeConfigError,
-				errors.New("this agent does not accept images — enable Vision in its Behavior settings"), "", "")
-		}
-		if !r.Deps.SettingReader.S3Config(ctx).Complete() {
-			return failTurn(agent.Model, protocol.CodeConfigError,
-				errors.New("image attachments are not configured — an admin must fill the Attachment storage settings"), "", "")
-		}
-		// Bound NOW: a run paused on an approval can outlive the orphan reaper's grace.
-		if err := r.Deps.Attachments.MarkBound(ctx, spec.attachmentIDs); err != nil {
-			return failTurn(agent.Model, protocol.CodePersistError, err, "", "")
-		}
-	}
-
 	if provider == nil {
+		allowPromptFallback = !pending && !built.guarded && len(spec.input.AttachmentIDs) == 0
 		return failTurn(agent.Model, protocol.CodeConfigError, errors.New("no API key configured for this agent"), "", "")
-	}
-
-	if spec.fresh {
-		sendEvent(protocol.EventRunAgentStart, protocol.RunAgentStart{RunID: runID, AgentName: agent.Name, AgentConfigID: agentConfigID})
 	}
 
 	sessionRef, refErr := store.RefFor(ctx, r.db, sessionID)
 	if refErr != nil {
 		return failLookup(refErr, "cannot resolve this session's history")
+	}
+	if len(spec.input.AttachmentIDs) > 0 {
+		if !built.Config.Behavior.Vision {
+			return failTurn(agent.Model, protocol.CodeConfigError, errVisionDisabled, "", "")
+		}
+		if !r.Deps.SettingReader.S3Config(ctx).Complete() {
+			return failTurn(agent.Model, protocol.CodeConfigError, ErrAttachmentStorage, "", "")
+		}
+		// Bound NOW: a run paused on an approval can outlive the orphan reaper's grace.
+		if err := r.Deps.Attachments.MarkBound(ctx, spec.input.AttachmentIDs); err != nil {
+			return failTurn(agent.Model, protocol.CodePersistError, err, "", "")
+		}
+	}
+
+	allowPromptFallback = !built.guarded
+	if pending {
+		sendEvent(protocol.EventRunStarted, started)
+		pending = false
+	}
+	if spec.fresh {
+		sendEvent(protocol.EventRunAgentStart, protocol.RunAgentStart{RunID: runID, AgentName: agent.Name, AgentConfigID: agentConfigID})
 	}
 	sa := store.NewEntryStoreFor(r.db, sessionRef)
 	sa.SetRunID(runID)
@@ -556,9 +549,9 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	res, err := r.drainStream(stream, runID, sendEvent, &partial, built.AgentIDs)
 	// Only the first pause of a direct turn is eligible. A second pause
 	// always follows the ordinary durable approval path.
-	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.withholdTrust
-	if err == nil && personal && spec.direct && len(spec.attachmentIDs) == 0 && ctrl.Pending().Empty() {
-		if r.reviewCommand(ctx, built, res, ctrl, spec.input, sessionID, runID, ownerID) {
+	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.input.WithholdTrust
+	if err == nil && personal && spec.input.Direct && len(spec.input.AttachmentIDs) == 0 && ctrl.Pending().Empty() {
+		if r.reviewCommand(ctx, built, res, ctrl, spec.input.Text, sessionID, runID, ownerID) {
 			r.hub.setControl(runID, ctrl)
 			sendEvent(protocol.EventRunDiagnostic, protocol.RunDiagnostic{RunID: runID, Type: "command_review", Message: "Approved one read-only command for this request."})
 			res, err = r.drainStream(agents.ResumeRunWith(runCtx, res.State, opts, ctrl), runID, sendEvent, &partial, built.AgentIDs)
@@ -573,7 +566,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	}
 
 	if personal {
-		go r.maybeGenerateTitle(r.hub.rootCtx, sess, built.Config.ID, spec.input, sendEvent)
+		go r.maybeGenerateTitle(r.hub.rootCtx, sess, built.Config.ID, spec.input.Text, sendEvent)
 	}
 
 	out, err = r.finishResult(res, runID, sessionID, workspaceID, built, sendEvent)
@@ -589,13 +582,10 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 // to the hub, and returns its outcome.
 func (r *Runner) runStreamed(ctx context.Context, runID, sessionID, agentConfigID, workspaceID string, input RunInput, wakeParentRunID string) *RunOutcome {
 	return r.execStreamed(ctx, runID, sessionID, agentConfigID, workspaceID, segmentSpec{
-		input:           input.Text,
-		attachmentIDs:   input.AttachmentIDs,
+		input:           input,
 		wakeParentRunID: wakeParentRunID,
 		failCode:        protocol.CodeStreamError,
 		fresh:           true,
-		direct:          input.Direct,
-		withholdTrust:   input.WithholdTrust,
 		start: func(ctx context.Context, agent *agents.Agent, opts agents.RunOptions) (agents.RunStream, *agents.RunControl) {
 			// Empty input means "continue from the branch point" (regenerate):
 			// an empty ITEM LIST.
@@ -617,7 +607,7 @@ func (r *Runner) runStreamed(ctx context.Context, runID, sessionID, agentConfigI
 // when a run is live.
 func (r *Runner) ResumeRun(runID string, state *agents.RunState, built *BuildResult, sessionID, agentConfigID, workspaceID string, verify func() error, onDone func(*RunOutcome)) (string, error) {
 	spec := segmentSpec{
-		input:    session.UserText(state.UserInput),
+		input:    TextInput(session.UserText(state.UserInput)),
 		failCode: protocol.CodeResumeError,
 		built:    built,
 		start: func(ctx context.Context, _ *agents.Agent, opts agents.RunOptions) (agents.RunStream, *agents.RunControl) {

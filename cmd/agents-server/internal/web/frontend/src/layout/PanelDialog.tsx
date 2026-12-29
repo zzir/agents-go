@@ -12,8 +12,7 @@ import { useAuthMode } from '@/lib/authMode';
 import { useNarrow } from '@/lib/hooks';
 import { useIsAdmin } from '@/lib/me';
 import { currentViewHash, settingsHash } from '@/lib/route';
-import { UnsavedContext } from '@/lib/unsaved';
-import { useUnsavedRegistry } from '@/lib/useUnsavedRegistry';
+import { UnsavedContext, type UnsavedRegistry } from '@/lib/unsaved';
 
 export interface DialogTab {
   key: string;
@@ -40,7 +39,7 @@ function TabLoadError() {
 }
 
 // One settings hub (invariant 61), with a directory on narrow screens.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, search, focusPanelOnOpen, onTabChange, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, search, focusPanelOnOpen, onTabChange, edits, onClose }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
@@ -50,6 +49,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
   focusPanelOnOpen?: boolean;
   // Returning to the phone directory clears the section in the URL.
   onTabChange: (tab: string | undefined) => void;
+  edits: UnsavedRegistry;
   onClose: () => void;
 }) {
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
@@ -94,11 +94,6 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
   // Keep-alive (invariant 51): a tab's panel is loaded on first visit and STAYS
   // mounted (hidden); the value is the component, or TabLoadError if its chunk 404'd.
   const [loaded, setLoaded] = useState<Record<string, React.ComponentType>>({});
-
-  // The forms inside with unsaved edits, whichever tab holds them (panels
-  // stay mounted): every close path asks before discarding them.
-  const { registry: unsaved, guardedClose } = useUnsavedRegistry();
-  const close = () => guardedClose(onClose);
 
   useEffect(() => {
     if (loaded[tab]) return;
@@ -146,7 +141,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
     <Dialog
       {...dialogProps}
       className="settings-dialog"
-      onClose={() => void close()}
+      onClose={onClose}
       renderBody={({ children }) => (
         <Dialog.Body className="settings-body" style={{ padding: 0 }}>
           {children}
@@ -168,7 +163,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
             }}>All settings</Button>
           </div>
         )}
-        <UnsavedContext value={unsaved}>
+        <UnsavedContext value={edits}>
           <div ref={content} className="settings-content" hidden={showDirectory}>
             <AgentSetup>
               {all.map(t => {

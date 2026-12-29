@@ -28,20 +28,20 @@ const TerminalPanel = React.lazy(() =>
   import('@/features/terminal/TerminalPanel').then(m => ({ default: m.TerminalPanel })),
 );
 import { checkAuth, getToken, api, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
-import { EV, TASK_KIND_WORKFLOW, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
-import { IM_FORK, mayInject, newInputId, type IMSessionSource, type IMTarget } from '@/lib/im';
+import { EV, TASK_KIND_WORKFLOW, newInputId, type ChatRunRequest, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
+import { IM_FORK, mayInject, type IMSessionSource, type IMTarget } from '@/lib/im';
 import type { ApprovalIdentity } from '@/lib/protocol';
 import { useHubNavigation } from '@/lib/useHubNavigation';
 import { UnsavedContext } from '@/lib/unsaved';
 import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
-import { WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
+import { resolveWorkflow, WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { reportedWorkflowFailure } from '@/lib/background';
 import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
 import { patchApprovalBatch } from '@/lib/approvalBatch';
 import { syncTaskCard } from '@/lib/streamReducer';
-import { draftsFor } from '@/lib/drafts';
+import { draftsFor, type WorkflowPick } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
 import { MeContext, useMeLoader, type MeState } from '@/lib/me';
@@ -87,11 +87,6 @@ function refetchAfterSettings() {
   invalidate('sandboxes');
   invalidate(SESSION_LISTS);
 }
-
-// Monotonic id stamped on each optimistic user bubble: the socket layer rolls
-// back one specific un-sent message by it, and the reducer dedups identical sends.
-let clientMsgSeq = 0;
-function nextClientMsgId(): string { return 'c' + (++clientMsgSeq); }
 
 const MemoizedChatView = memo(ChatView);
 // A streaming frame moves no sidebar prop, so the list does not redraw per frame.
@@ -222,8 +217,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const [hubTab, setHubTab] = useState(initialRoute.hub);
   // Opening from a control and restoring a URL can both land on Preferences.
   const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | null>(initialRoute.settings != null ? 'url' : null);
-  const settingsOpen = settingsOrigin !== null;
   const [settingsTab, setSettingsTab] = useState(initialRoute.settings || undefined);
+  const settings = settingsOrigin === null ? null : settingsTab ?? '';
+  const settingsOpen = settings !== null;
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -231,8 +227,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     setHubTab(tab);
     setSidebarOpen(false);
   }, []);
-  const { registry: hubEdits, navigate, selectTab, openWorkflows, openIM } =
-    useHubNavigation(hubTab, settingsOpen ? (settingsTab ?? '') : null, selectHub);
   const sessionList = useRef<SessionListActions>(null);
   const narrow = useNarrow();
   const narrowRef = useRef(narrow);
@@ -297,20 +291,21 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     }
     if (viewMoved) settingsPushedRef.current = false;
     if (opening) settingsPushedRef.current = true;
-    writeHash(activeSession, activePanel, hubTab, settingsOpen ? (settingsTab ?? '') : null, viewMoved || opening);
-  }, [activeSession, activePanel, hubTab, settingsOpen, settingsTab]);
+    writeHash(activeSession, activePanel, hubTab, settings, viewMoved || opening);
+  }, [activeSession, activePanel, hubTab, settingsOpen, settings]);
 
-  const closeSettings = useCallback(() => {
+  const closeSettings = useCallback((source: 'control' | 'url') => {
+    if (!settingsOpenRef.current) return;
     setPanelSearch(undefined);
     setSettingsOrigin(null);
     setSettingsTab(undefined);
     settingsOpenRef.current = false;
     refetchAfterSettings();
-    if (settingsPushedRef.current && readHash().settings != null) {
-      settingsPushedRef.current = false;
+    if (source === 'control' && settingsPushedRef.current && readHash().settings !== null) {
       closingBackRef.current = true;
       window.history.back();
     }
+    settingsPushedRef.current = false;
   }, [setSettingsTab]);
 
   // A lens belongs to a conversation: none open, none shown.
@@ -318,44 +313,23 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (!activeSession) setActivePanel(null);
   }, [activeSession]);
 
-  // The URL is read back on every navigation (hashchange and popstate both fire;
-  // the handler is idempotent); the settings parameter opens or closes the dialog.
-  useEffect(() => {
-    const apply = ({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
-      setView(null);
-      setRunTarget(null);
-      if (settings == null) setPanelSearch(undefined);
-      // Normalize an unknown address in place, even when the empty view is already open.
-      if (!sessionId && !hub && settings == null) writeHash(null, null, null, null, false);
-      if (settings != null) {
-        setSettingsTab(settings || undefined);
-        setSettingsOrigin('url');
-      } else {
-        // Both events fire for one navigation: the ref makes the second a no-op.
-        if (settingsOpenRef.current) {
-          settingsOpenRef.current = false;
-          setSettingsTab(undefined);
-          refetchAfterSettings();
-        }
-        setSettingsOrigin(null);
-        settingsPushedRef.current = false;
-      }
-      setHubTab(hub);
-      if (hub) return; // the conversation beside the hub stays as it was
-      setActiveSession(sessionId);
-      setActivePanel(prev => panelKey(prev) === panelKey(panel) ? prev : panel);
-    };
-    const onHash = () => {
-      // Read the current destination again after any pending confirmation.
-      navigate(readHash().hub, () => apply(readHash()));
-    };
-    window.addEventListener('hashchange', onHash);
-    window.addEventListener('popstate', onHash);
-    return () => {
-      window.removeEventListener('hashchange', onHash);
-      window.removeEventListener('popstate', onHash);
-    };
-  }, [navigate, setView]);
+  const applyHash = useCallback(({ sessionId, panel, hub, settings }: ReturnType<typeof readHash>) => {
+    setView(null);
+    if (hub !== hubTab) setRunTarget(null);
+    if (settings !== null) {
+      setSettingsTab(settings || undefined);
+      setSettingsOrigin('url');
+    } else {
+      closeSettings('url');
+      if (!sessionId && !hub) writeHash(null, null, null, null, false);
+    }
+    setHubTab(hub);
+    if (hub) return; // the conversation beside the hub stays as it was
+    setActiveSession(sessionId);
+    setActivePanel(prev => panelKey(prev) === panelKey(panel) ? prev : panel);
+  }, [setView, hubTab, setRunTarget, setSettingsTab, closeSettings]);
+  const { registry: hubEdits, settingsEdits, navigate, selectTab, openWorkflows, openIM } =
+    useHubNavigation({ sessionId: activeSession, panel: activePanel, hub: hubTab, settings }, selectHub, applyHash);
 
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
@@ -421,7 +395,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     },
   }), [refreshOwnPending, imKind]);
 
-  const { wsRef, sendLocal, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents, drafts);
+  const { wsRef, sendRun, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents, drafts);
 
   // patchTask applies a server-confirmed task state (the stop API's response)
   // directly, for when no hub broadcast will come (a paused task stopped after
@@ -532,42 +506,34 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   // The /workflow command: the name, then the brief; the reload brings in the
   // started note the server writes.
-  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId: string, workspaceId?: string) => {
+  const runWorkflowCommand = useCallback(async (rest: string, agentConfigId: string, workspaceId?: string, pick?: WorkflowPick) => {
     const token = getToken();
     const spec = rest.trim();
     if (!spec) {
       toast.error('Which workflow? /workflow <name> <brief>');
       return false;
     }
-    let workflows: { id: string; name: string }[];
+    let wf;
     try {
-      workflows = await api.workflows.list() as { id: string; name: string }[];
+      const workflows = await api.workflows.list();
+      if (!workflows.length) {
+        toast.error(narrowRef.current ? 'No workflows yet. Tap your avatar and choose Workflows to add one.'
+          : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
+        return false;
+      }
+      wf = resolveWorkflow(spec, workflows, pick);
     } catch (e) {
       toast.error((e as Error).message || 'Could not list workflows');
       return false;
     }
-    // The name may hold spaces, so it is matched against the list — the
-    // longest name the text starts with — and what follows it is the brief.
-    const lower = spec.toLowerCase();
-    const wf = workflows
-      .filter(w => lower === w.name.toLowerCase() || lower.startsWith(w.name.toLowerCase() + ' '))
-      .sort((a, b) => b.name.length - a.name.length)[0];
-    if (!wf) {
-      toast.error(workflows.length
-        ? `No workflow named "${spec.split(/\s+/)[0]}". Available: ${workflows.map(w => w.name).join(', ')}`
-        : narrowRef.current ? 'No workflows yet. Tap your avatar and choose Workflows to add one.'
-        : 'No workflows yet — the Workflows hub in the sidebar is where to add one');
-      return false;
-    }
     if (!token || token !== getToken()) return false;
-    const brief = spec.slice(wf.name.length).trim();
     const session = await ensureSession(agentConfigId);
     if (!session || token !== getToken()) return false;
     const sid = session.id;
     try {
       // The composer's workspace rides along as on a message: it binds an unbound
       // session before the start — invariant 27.
-      const body: { session_id: string; input: string; workspace_id?: string } = { session_id: sid, input: brief };
+      const body: { session_id: string; input: string; workspace_id?: string } = { session_id: sid, input: wf.brief };
       if (workspaceId) body.workspace_id = workspaceId;
       await api.workflows.run(wf.id, body);
       if (session.isNew) openCreatedSession(sid, agentConfigId, workspaceId);
@@ -584,7 +550,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     }
   }, [ensureSession, openCreatedSession, sessionMeta, reloadTimeline]);
 
-  const handleSend = useCallback(async (input: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[]) => {
+  const handleSend = useCallback(async (input: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[], pick?: WorkflowPick) => {
     if (!wsRef.current?.isConnected()) {
       toast.error('Connection lost, reconnecting — message not sent');
       return false;
@@ -592,9 +558,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     // `/workflow <name> <brief>` starts a workflow into this conversation
     // instead of a turn — the composer's way to what the hub's Run… does.
     if (WORKFLOW_COMMAND.test(input)) {
-      return runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId);
+      return runWorkflowCommand(input.replace(WORKFLOW_COMMAND, ''), agentConfigId, workspaceId, pick);
     }
-    const payload: Record<string, unknown> = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input, agent_config_id: agentConfigId };
+    const payload: ChatRunRequest = { session_id: activeSession || PLACEHOLDER_SESSION_ID, input_id: newInputId(), input, agent_config_id: agentConfigId };
     if (attachments?.length) payload.attachment_ids = attachments.map(a => a.id);
     if (workspaceId) payload.workspace_id = workspaceId;
     // Over the server's frame limit the socket would be closed (1009), with
@@ -603,28 +569,15 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       toast.error('Message is too large');
       return false;
     }
-    // No active session: the first message makes one (invariant 69). It has no
-    // history, so it is marked loaded, or the load-session effect would drop
-    // the bubble.
     const session = await ensureSession(agentConfigId);
     if (!session) return false;
     const { id: sid, isNew } = session;
     payload.session_id = sid;
-    const clientMsgId = nextClientMsgId();
-    updateSS(sid, s => ({ ...s, messages: [...s.messages, { role: 'user', content: input, clientMsgId, attachments }], ...(isNew ? { loaded: true } : {}) }));
-    if (!wsRef.current?.send(EV.runCreate, payload)) {
-      // The socket dropped between the isConnected() check and the send: roll
-      // back the optimistic bubble so it isn't left stranded with no run.
-      updateSS(sid, s => ({ ...s, messages: s.messages.filter(m => !(m.role === 'user' && m.clientMsgId === clientMsgId)) }));
-      toast.error('Connection lost, reconnecting — message not sent');
-      return false;
-    }
+    if (!await sendRun(payload)) return false;
     if (isNew) openCreatedSession(sid, agentConfigId, workspaceId);
     return true;
-  }, [activeSession, updateSS, wsRef, runWorkflowCommand, ensureSession, openCreatedSession]);
+  }, [activeSession, sendRun, wsRef, runWorkflowCommand, ensureSession, openCreatedSession]);
 
-  // Unlike an ordinary send, an IM send has no optimistic bubble. Keep the
-  // draft until the server confirms that *this* local turn has started.
   const handleLocalSend = useCallback(async (input: string) => {
     const sid = activeSession;
     if (!sid || (imKind !== 'thread' && imKind !== 'derived')) return false;
@@ -639,7 +592,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       toast.info('Refresh the conversation before replacing the pending run');
       return false;
     }
-    const payload = { session_id: sid, input, intent: 'local', input_id: newInputId(), abandon_run_id: abandon };
+    const payload: ChatRunRequest = { session_id: sid, input, intent: 'local', input_id: newInputId(), abandon_run_id: abandon };
     if (frameTooLarge(EV.runCreate, payload)) {
       toast.error('Message is too large');
       return false;
@@ -650,8 +603,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       confirmButtonContent: 'Abandon and send locally', confirmButtonType: 'danger',
     })) return false;
     if (activeSessionRef.current !== sid) return false;
-    return sendLocal(payload);
-  }, [activeSession, imKind, ownPending, confirm, sendLocal]);
+    return sendRun(payload);
+  }, [activeSession, imKind, ownPending, confirm, sendRun]);
 
   // handleInject queues a message on the live run — a steer read at its next
   // step, or a follow-up taken when it finishes; what could not be queued goes
@@ -663,7 +616,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       toast.info('The run changed — your message is still in the box');
       return false;
     }
-    const item = { clientMsgId: target ? newInputId() : nextClientMsgId(), runId, text, queue };
+    const item = { clientMsgId: newInputId(), runId, text, queue };
     queueInput(sid, item);
     api.runs.inject(runId, { queue, input: text, ...(target && { intent: target.intent, input_id: item.clientMsgId }) }).catch((e: Error & { status?: number }) => {
       // Only what is still queued comes back here: the run's end returns the rest.
@@ -1039,7 +992,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
             conversations. */}
         {settingsOpen && (
           <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={adminTabs} search={panelSearch} readOnly={!isAdmin} activeTab={settingsTab}
-            focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} onClose={closeSettings} />
+            focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} edits={settingsEdits}
+            onClose={() => navigate(hubTab, () => closeSettings('control'), null)} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at
             the moment a send fails. */}

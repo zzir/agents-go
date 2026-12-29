@@ -1036,6 +1036,9 @@ Check `GET /attachments/config` for limits. `POST /attachments` accepts one
 checks its header and bytes and returns `201` with `id`, public `url`, `mime`
 and `size`. Unconfigured storage returns `503`. Foreign IDs return `404`.
 `DELETE /attachments/{id}` returns `409` after a run accepts the image.
+Run creation checks uploads before binding a workspace or replacing a pause.
+Missing, foreign or excess uploads and agents without Vision return `400`.
+Unavailable attachment storage returns `503`.
 
 Admins [configure the bucket](../howto/attachments.md#configuring-the-bucket)
 with `PUT /attachments/storage`. Send `{}` to clear it. Saving requires a
@@ -1133,13 +1136,19 @@ and [TypeScript definitions](../../cmd/agents-server/internal/web/frontend/src/l
 
 | Type | Action |
 |---|---|
-| `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. |
+| `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. Optional `input_id` identifies this send across tabs. |
 | `run.subscribe` | Replay events after `from_seq`. Omit it or use zero for all retained events. |
 | `run.cancel` | Abort immediately or use `mode: "graceful"` to finish the turn. Either abandons a pending chat approval. |
 | `tool.approve` | Send the [reviewed IDs](#approvals--apiv1approvals). `memory_scope` selects an IM memory audience. `scope` can extend command trust outside IM. |
 | `tool.reject` | Send the same IDs and an optional `reason` for the model. |
 
 ### Server → Client
+
+For a chat send, match `session_id` and `input_id` on `run.started` before
+clearing the draft. A send with an `input_id` waits for agent setup before
+that confirmation. A refusal echoes both IDs in `run.error` and may name a
+competing run. A missing confirmation does not imply failure. Check the
+conversation before retrying, as `input_id` does not deduplicate requests.
 
 Route events by `run_id`. For background runs, group by `task_id` under
 `parent_session_id`. `attempt` distinguishes retries from replay.

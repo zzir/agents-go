@@ -3,11 +3,13 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/attachments"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
@@ -24,6 +26,7 @@ type RunInput struct {
 	im            bool
 	Text          string
 	AttachmentIDs []string
+	attachments   []protocol.AttachmentRef
 	// WithholdTrust starts the run without the session's standing command
 	// trust: a trigger's turn, or a wake-up reporting work one started.
 	WithholdTrust bool
@@ -72,24 +75,49 @@ func imageMessage(text string, urls []string) (agents.InputItem, error) {
 	return session.UnmarshalInputItem(raw)
 }
 
-// validateAttachments checks a run's attachment_ids: bounded in count, present,
-// and owned by the session's owner (a foreign id reads as missing).
-func (r *Runner) validateAttachments(ctx context.Context, ownerID string, ids []string) (map[string]store.Attachment, error) {
+var (
+	// ErrInvalidAttachment identifies uploads the sender must remove or replace.
+	ErrInvalidAttachment = errors.New("invalid attachment")
+	// ErrAttachmentStorage means the workbench cannot serve uploaded images.
+	ErrAttachmentStorage = errors.New("image attachments are not configured — an admin must fill the Attachment storage settings")
+	errVisionDisabled    = fmt.Errorf("%w: this agent does not accept images — enable Vision in its Behavior settings", ErrInvalidAttachment)
+)
+
+// Check uploads before a send can bind the workspace or supersede an approval.
+// Local IM input uses the connection's agent, even when the request omitted it.
+func (r *Runner) prepareAttachments(ctx context.Context, in *RunInput, ownerID, agentID string) error {
+	ids := in.AttachmentIDs
 	if len(ids) == 0 {
-		return nil, nil
+		return nil
 	}
 	if len(ids) > attachments.MaxPerMessage {
-		return nil, fmt.Errorf("a message carries at most %d images, got %d", attachments.MaxPerMessage, len(ids))
+		return fmt.Errorf("%w: a message carries at most %d images, got %d", ErrInvalidAttachment, attachments.MaxPerMessage, len(ids))
 	}
 	meta, err := r.Deps.Attachments.MetaBatch(ctx, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, id := range ids {
-		a, ok := meta[id]
-		if !ok || (ownerID != "" && a.OwnerID != ownerID) {
-			return nil, fmt.Errorf("attachment %s not found", id)
+		if a, ok := meta[id]; !ok || a.OwnerID != ownerID {
+			return fmt.Errorf("%w: attachment %s not found", ErrInvalidAttachment, id)
 		}
 	}
-	return meta, nil
+	ac, err := r.Deps.AgentConfigs.Runnable(ctx, agentID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err != nil || !store.Visible(ac.Scope, ac.OwnerID, ownerID, false) {
+		return fmt.Errorf("%w: agent not found", ErrInvalidAttachment)
+	}
+	if !ac.Behavior.Vision {
+		return errVisionDisabled
+	}
+	cfg := r.Deps.SettingReader.S3Config(ctx)
+	if !cfg.Complete() {
+		return ErrAttachmentStorage
+	}
+	for _, id := range ids {
+		in.attachments = append(in.attachments, protocol.AttachmentRef{ID: id, URL: attachments.PublicURL(cfg.PublicBaseURL, meta[id].Key)})
+	}
+	return nil
 }

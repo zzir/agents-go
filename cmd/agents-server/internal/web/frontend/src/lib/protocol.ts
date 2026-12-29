@@ -132,6 +132,23 @@ export function parseTaskNotification(content: string | undefined | null): null 
   return { text, label: first ? first.label : null, taskId: first ? first.taskId : null, items };
 }
 
+// Client input IDs must survive wrapping by the server and distinguish the
+// same message sent by different tabs. randomUUID requires a secure context.
+export function newInputId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface ChatRunRequest {
+  session_id: string;
+  input_id: string;
+  input: string;
+  agent_config_id?: string;
+  workspace_id?: string;
+  attachment_ids?: string[];
+  intent?: 'local';
+  abandon_run_id?: string;
+}
+
 export interface RunStartedEvent {
   run_id: string;
   session_id?: string;

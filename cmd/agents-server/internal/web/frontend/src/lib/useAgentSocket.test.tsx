@@ -646,15 +646,43 @@ describe('useAgentSocket run events', () => {
     await t.unmount();
   });
 
-  it('session_busy rolls back the newest unsent bubble and leaves the rest', async () => {
+  it('keeps the losing draft and the winning turn when two tabs send the same text', async () => {
     const t = await mount(() => S1);
-    const updateSS = (fn: (s: SessionState) => SessionState) => { t.store[S1] = fn(t.store[S1] || defaultSS()); };
-    updateSS(s => ({ ...s, loaded: true, messages: [
-      { role: 'user', content: 'first', messageId: 'row-1', entryId: 'e1' },
-      { role: 'user', content: 'again', clientMsgId: 'c1' },
-    ] }));
-    await act(async () => { t.sock().receive(EV.runError, { session_id: S1, code: ERR.sessionBusy, message: 'busy' }); });
-    expect(t.store[S1].messages.map(m => (m as { content?: string }).content)).toEqual(['first']);
+    const payload = { session_id: S1, input: 'again', input_id: 'mine', attachment_ids: ['image'] };
+    const sent = t.hook().sendRun(payload);
+    expect(t.sock().sentOf(EV.runCreate)).toEqual([payload]);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, input_id: 'other', input: payload.input });
+    t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'mine', code: ERR.sessionBusy, message: 'busy' });
+    expect(await sent).toBe(false);
+    expect(t.store[S1]).toMatchObject({ running: true, liveRunId: RUN, messages: [
+      { role: 'user', content: 'again', runId: RUN }, { role: 'turn', runId: RUN },
+    ] });
+    await t.unmount();
+  });
+
+  it('accepts the matching start once, even on replay', async () => {
+    const t = await mount(() => S1);
+    const payload = { session_id: S1, input: 'hello', input_id: 'mine' };
+    const sent = t.hook().sendRun(payload);
+    t.sock().receive(EV.runError, { ...payload, session_id: S2, message: 'unrelated' });
+    const start = { ...payload, run_id: RUN, attachments: [{ id: 'image', url: 'img' }] };
+    t.sock().receive(EV.runStarted, start);
+    t.sock().receive(EV.runStarted, start);
+    expect(await sent).toBe(true);
+    expect(t.store[S1].messages).toMatchObject([{ role: 'user', attachments: start.attachments }, { role: 'turn' }]);
+    await t.unmount();
+  });
+
+  it('does not accept an unconfirmed send on timeout or disconnect', async () => {
+    const t = await mount(() => S1);
+    vi.useFakeTimers();
+    const payload = { session_id: S1, input: 'again', input_id: 'mine' };
+    const first = t.hook().sendRun(payload);
+    vi.advanceTimersByTime(15000);
+    expect(await first).toBe(false);
+    const second = t.hook().sendRun({ ...payload, input_id: 'retry' });
+    await act(async () => { t.sock().drop(); });
+    expect(await second).toBe(false);
     await t.unmount();
   });
 });
@@ -693,8 +721,8 @@ describe('IM socket', () => {
 
   it('correlates a refused start to the local draft without ending the competing Slack run', async () => {
     const t = await mount(() => S1);
-    const payload = { session_id: S1, input: 'private draft', intent: 'local', input_id: 'tab-1' };
-    const sent = t.hook().sendLocal(payload);
+    const payload = { session_id: S1, input: 'private draft', intent: 'local' as const, input_id: 'tab-1' };
+    const sent = t.hook().sendRun(payload);
     expect(t.sock().sentOf(EV.runCreate)).toEqual([payload]);
     t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', channel_id: 'C', input_id: 'inbound', input: '[someone] question' });
     t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'tab-1', code: ERR.sessionBusy, message: 'busy' });
@@ -708,7 +736,7 @@ describe('IM socket', () => {
   it('acknowledges the exact wrapped input, coalesces cache invalidations and matches injected IDs', async () => {
     const t = await mount(() => S1);
     vi.useFakeTimers();
-    const sent = t.hook().sendLocal({ session_id: S1, input: 'q', input_id: 'own' });
+    const sent = t.hook().sendRun({ session_id: S1, input: 'q', intent: 'local', input_id: 'own' });
     t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', input: '[me] q', input_id: 'own', source: 'workbench', destination: 'local' });
     expect(await sent).toBe(true);
     t.hook().queueInput(S1, { clientMsgId: 'queue-1', runId: RUN, queue: 'steer', text: 'same' });

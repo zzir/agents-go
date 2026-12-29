@@ -1,21 +1,21 @@
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ClipboardEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, Button, IconButton, Spinner } from '@primer/react';
 import { ImageIcon, PaperAirplaneIcon, PlusIcon, SquareCircleIcon, TriangleDownIcon, XIcon, SyncIcon, WorkflowIcon, CommandPaletteIcon } from '@primer/octicons-react';
 import { isComposing } from '@/lib/keyboard';
-import type { Drafts } from '@/lib/drafts';
+import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { consumeDraft, registerComposer } from '@/lib/composer';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { fetchAttachmentConfig, imageAffordance, uploadAttachment, isImageFile, type AttachmentMeta, type AttachmentConfig } from '@/lib/attachments';
 import { SkillDraftDialog, startSkillDraft, type SkillDraft } from '@/features/chat/SkillDraftDialog';
-import { NEW_SKILL_COMMAND, SlashCommandPopup, matchCommands, slashOptionID, slashQuery, useSlashCommands, WORKFLOW_COMMAND, type SlashCommand } from '@/features/chat/SlashMenu';
+import { NEW_SKILL_COMMAND, SlashCommandPopup, matchCommands, slashOptionID, slashQuery, matchesWorkflowName, useSlashCommands, WORKFLOW_COMMAND, type SlashCommand } from '@/features/chat/SlashMenu';
 
 interface MessageInputProps {
   drafts: Drafts;
   sessionId: string;
   agentId?: string;
   shortcuts?: boolean;
-  onSend: (text: string, attachments?: AttachmentMeta[]) => Promise<boolean>;
+  onSend: (text: string, attachments?: AttachmentMeta[], workflow?: WorkflowPick) => Promise<boolean>;
   onLocalSend?: (text: string) => Promise<boolean>;
   joinSlack?: { runId: string; place: string; send: (text: string) => boolean };
   onCancel: (graceful?: boolean) => void;
@@ -53,8 +53,8 @@ let draftKey = 0;
 
 export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, onLocalSend, joinSlack, onCancel, disabled, blocked, hint, running, onQueue, allowAttachments, toolbar, plusItems }: MessageInputProps) {
   const { loadDraft, saveDraft, clearDraft, loadAttachmentDraft, saveAttachmentDraft } = drafts;
-  const [sending, setSending] = useState(false);
-  const [text, setText] = useState(() => loadDraft(sessionId));
+  const sending = useSyncExternalStore(drafts.subscribeSending, () => drafts.isSending(sessionId));
+  const [{ text, workflow }, setDraft] = useState(() => ({ text: loadDraft(sessionId), workflow: drafts.loadWorkflow(sessionId) }));
   const [atts, setAtts] = useState<AttachmentDraft[]>([]);
   const [attCfg, setAttCfg] = useState<AttachmentConfig | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -98,7 +98,8 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // While a run is live the box queues text on it; everything a new run
   // would carry waits for one.
   const queueing = running && !!onQueue && !joinSlack;
-  const inputHint = blocked || (queueing ? 'Enter queues after this step' : hint);
+  const workflowHint = workflow && `Workflow · ${workflow.name} · ${workflow.id.slice(0, 8)}`;
+  const inputHint = blocked || (queueing ? 'Enter queues after this step' : hint || workflowHint);
 
   const addFiles = useCallback((files: File[]) => {
     const cfg = attCfg;
@@ -146,13 +147,21 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     addFiles(files);
     // Mixed clipboards (a screenshot tool offering text + image) keep the text.
     const txt = e.clipboardData.getData('text/plain');
-    if (txt) setText(prev => { const next = prev + txt; saveDraft(sessionId, next); return next; });
+    if (txt) setDraft(prev => {
+      const text = prev.text + txt;
+      saveDraft(sessionId, text, prev.workflow);
+      return { ...prev, text };
+    });
   }, [addFiles, sessionId, saveDraft]);
 
-  const updateText = useCallback((v: string) => {
-    setText(v);
-    saveDraft(sessionId, v);
-  }, [sessionId, saveDraft]);
+  const updateText = (value: string, pick = workflow) => {
+    if (pick) {
+      const command = value.trimStart();
+      if (!WORKFLOW_COMMAND.test(command) || !matchesWorkflowName(command.replace(WORKFLOW_COMMAND, ''), pick.name)) pick = undefined;
+    }
+    setDraft({ text: value, workflow: pick });
+    saveDraft(sessionId, value, pick);
+  };
 
   const autoResize = useCallback(() => {
     const el = textareaRef.current;
@@ -186,15 +195,15 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // quoted via the panel's quote button): append on its own line and focus.
   useLayoutEffect(() => {
     const insert = (injected: string) => {
-      setText(prev => {
-        const next = prev ? (prev.endsWith('\n') ? prev : prev + '\n') + injected : injected;
-        saveDraft(sessionId, next);
-        return next;
+      setDraft(prev => {
+        const text = prev.text && !prev.text.endsWith('\n') ? prev.text + '\n' + injected : prev.text + injected;
+        saveDraft(sessionId, text, prev.workflow);
+        return { ...prev, text };
       });
       textareaRef.current?.focus();
     };
-    const consume = (sent: string, images: Set<string>) => {
-      setText(current => current === sent ? '' : current);
+    const consume = (sent: string, images: Set<string>, workflowId?: string) => {
+      setDraft(current => current.text === sent && current.workflow?.id === workflowId ? { text: '', workflow: undefined } : current);
       if (images.size) setAtts(current => current.filter(a => !a.meta || !images.has(a.meta.id)));
     };
     registerComposer({ drafts, sessionId, insert, consume });
@@ -213,10 +222,10 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   const [activeIndex, setActiveIndex] = useState(0);
   const popupOpen = !running && !onLocalSend && query !== null && offered.length > 0 && dismissedFor !== text;
   useEffect(() => { setActiveIndex(0); }, [query]);
-  const pick = useCallback((cmd: SlashCommand) => {
-    updateText(cmd.insert);
+  const pick = (cmd: SlashCommand) => {
+    updateText(cmd.insert, cmd.workflow);
     textareaRef.current?.focus();
-  }, [updateText]);
+  };
 
   const showShortcuts = shortcuts && !running && !onLocalSend && !blocked && !disabled && !sending && !text && !atts.length;
   const startCommand = (prefix: string) => {
@@ -237,13 +246,13 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
   // images in the strip stay for the next new message.
   const queueAs = (queue: 'steer' | 'follow_up') => {
     const trimmed = text.trim();
-    if (!onQueue || blocked || !trimmed) return;
+    if (!onQueue || sendDisabled) return;
     if (WORKFLOW_COMMAND.test(trimmed) || NEW_SKILL_COMMAND.test(trimmed)) {
       toast.info('Send this command when the current run finishes');
       return;
     }
     if (!onQueue(trimmed, queue)) return;
-    setText('');
+    setDraft({ text: '', workflow: undefined });
     clearDraft(sessionId);
   };
 
@@ -264,19 +273,20 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
     }
     // Only a regular turn carries images. A workflow starts with its brief.
     const images = !onLocalSend && !WORKFLOW_COMMAND.test(trimmed) && readyAtts.length ? readyAtts : undefined;
-    setSending(true);
+    if (drafts.isSending(sessionId)) return;
+    drafts.setSending(sessionId, true);
     try {
-      const accepted = onLocalSend ? await onLocalSend(trimmed) : await onSend(trimmed, images);
+      const accepted = onLocalSend ? await onLocalSend(trimmed) : await onSend(trimmed, images, workflow);
       if (!accepted) return;
       const sent = new Set(images?.map(a => a.id));
-      consumeDraft(drafts, sessionId, text, sent);
+      consumeDraft(drafts, sessionId, text, sent, workflow?.id);
       for (const a of atts) {
         if (a.meta && sent.has(a.meta.id) && a.localUrl.startsWith('blob:')) URL.revokeObjectURL(a.localUrl);
       }
     } catch {
       toast.error('Could not send the message. Check the conversation before trying again.');
     } finally {
-      setSending(false);
+      drafts.setSending(sessionId, false);
     }
   };
 
@@ -320,7 +330,9 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
       />}
       <form onSubmit={handleSubmit} className="chat-input-box mobile-actions">
         <SlashCommandPopup open={popupOpen} commands={offered} activeIndex={activeIndex} onPick={pick} />
-        {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">{inputHint}</div>}
+        {inputHint && (!blocked || text) && <div className="chat-input-hint" role="status">
+          {inputHint === workflowHint ? <span className="list-clip" title={inputHint}>{inputHint}</span> : inputHint}
+        </div>}
         {atts.length > 0 && (
           <div className="chat-attachment-strip">
             {atts.map(a => (
@@ -396,7 +408,7 @@ export function MessageInput({ shortcuts, drafts, sessionId, agentId, onSend, on
               aria-label={'Join Slack reply · ' + joinSlack.place} title={'Send guidance for the reply to ' + joinSlack.place}
               onClick={() => {
                 if (joinSlack.send(text.trim())) {
-                  setText('');
+                  setDraft({ text: '', workflow: undefined });
                   clearDraft(sessionId);
                 }
               }}>Join Slack reply</Button>

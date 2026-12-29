@@ -46,6 +46,8 @@ vi.mock('@primer/react', () => {
 });
 import { UnsavedForm } from '@/components/UnsavedForm';
 import { useReadOnly } from '@/lib/access';
+import { readHash, type HashState } from '@/lib/route';
+import { useHubNavigation } from '@/lib/useHubNavigation';
 import { PanelDialog, type DialogTab } from './PanelDialog';
 
 const g = globalThis as Record<string, unknown>;
@@ -58,9 +60,18 @@ beforeAll(() => {
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 beforeEach(() => { primer.confirm.mockClear(); primer.answer = true; narrow = false; });
 
+function Settings(props: Omit<ComponentProps<typeof PanelDialog>, 'edits'>) {
+  const [restored, setRestored] = useState<HashState>();
+  const route = restored ?? { ...readHash(), settings: props.activeTab ?? '' };
+  const { settingsEdits, navigate } = useHubNavigation(route, vi.fn(), setRestored);
+  if (route.settings === null) return null;
+  return <PanelDialog {...props} activeTab={route.settings || undefined} edits={settingsEdits}
+    onClose={() => navigate(route.hub, props.onClose, null)} />;
+}
+
 function Panel() { return <UnsavedForm><input aria-label="name" readOnly={useReadOnly()} /></UnsavedForm>; }
 const Icon = () => <svg />;
-const tabs = [{ key: 'a', label: 'A', icon: Icon as never, load: async () => ({ default: Panel }) }];
+const tabs = [{ key: 'providers', label: 'Providers', icon: Icon as never, load: async () => ({ default: Panel }) }];
 
 describe('Settings navigation', () => {
   function Preferences() { return <><h2>Preferences</h2><Panel /></>; }
@@ -76,7 +87,7 @@ describe('Settings navigation', () => {
     const el = document.body.appendChild(document.createElement('div'));
     const root = createRoot(el);
     const show = (activeTab?: string) => root.render(
-      <PanelDialog title="Settings" tabs={available} adminTabs={member ? undefined : admin} focusPanelOnOpen={focusPanelOnOpen}
+      <Settings title="Settings" tabs={available} adminTabs={member ? undefined : admin} focusPanelOnOpen={focusPanelOnOpen}
         readOnly={member} activeTab={activeTab} onTabChange={onTabChange} onClose={vi.fn()} />,
     );
     const onTabChange = vi.fn(show);
@@ -285,20 +296,58 @@ describe('Settings navigation', () => {
   });
 });
 
-async function open() {
+async function open(activeTab?: string) {
   const onClose = vi.fn();
   const el = document.createElement('div');
   document.body.appendChild(el);
   const root = createRoot(el);
-  await act(async () => root.render(<PanelDialog title="Settings" tabs={tabs} readOnly={false} onTabChange={vi.fn()} onClose={onClose} />));
+  await act(async () => root.render(<Settings title="Settings" tabs={tabs} activeTab={activeTab} readOnly={false} onTabChange={vi.fn()} onClose={onClose} />));
   // The tab's chunk resolves after a microtask.
   await act(async () => { await Promise.resolve(); });
   const gesture = (name: string) => act(async () => { (el.querySelector(`[data-gesture="${name}"]`) as HTMLButtonElement).click(); });
   const edit = () => act(async () => { el.querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true })); });
-  return { onClose, gesture, edit, unmount: () => act(async () => { root.unmount(); el.remove(); }) };
+  return { el, onClose, gesture, edit, unmount: () => act(async () => { root.unmount(); el.remove(); }) };
 }
 
 describe('PanelDialog unsaved guard', () => {
+  it('keeps a draft and the full session URL when Back is canceled, then allows Back and Forward', async () => {
+    const session = '#/session/s/traces/run';
+    const settings = session + '?settings=providers';
+    history.replaceState(null, '', session);
+    history.pushState(null, '', settings);
+    const d = await open('providers');
+    const step = (direction: 'back' | 'forward') => act(async () => {
+      const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+      history[direction]();
+      await changed;
+    });
+    try {
+      const input = d.el.querySelector('input')!;
+      input.value = 'My provider';
+      await d.edit();
+      primer.answer = false;
+      await step('back');
+      expect(primer.confirm).toHaveBeenCalledOnce();
+      expect(location.hash).toBe(settings);
+      expect(d.el.querySelector('input')).toBe(input);
+      expect(input.value).toBe('My provider');
+
+      primer.answer = true;
+      await step('back');
+      expect(primer.confirm).toHaveBeenCalledTimes(2);
+      expect(location.hash).toBe(session);
+      expect(d.el.querySelector('input')).toBeNull();
+      await step('forward');
+      expect(location.hash).toBe(settings);
+      expect(d.el.querySelector('input')?.value).toBe('');
+      await step('back');
+      expect(primer.confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      await d.unmount();
+      history.replaceState(null, '', '/');
+    }
+  });
+
   it('closes a dialog without edits at once', async () => {
     const d = await open();
     await d.gesture('escape');

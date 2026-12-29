@@ -23,12 +23,6 @@ export function imSessionSource(source: IMSessionSource): string {
   return [source.agent, 'Slack', place, source.scheduled && 'Scheduled'].filter(Boolean).join(' · ');
 }
 
-// Client input IDs must survive wrapping by the server and distinguish the
-// same message sent by different tabs. randomUUID requires a secure context.
-export function newInputId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-}
-
 export function slackPlace(p?: ApiSchemas['store.IMPlace']): string {
   if (!p) return '';
   if (p.dm) return 'DM with ' + (p.name || p.user_id || p.channel_id);

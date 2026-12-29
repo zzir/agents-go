@@ -227,6 +227,9 @@ func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, w
 	if agentID != "" && agentID != im.account.AgentConfigID {
 		return "", ErrIMBinding
 	}
+	if err := r.prepareAttachments(ctx, &input, sess.OwnerID, im.account.AgentConfigID); err != nil {
+		return "", err
+	}
 	owner, err := r.Deps.Users.ByID(ctx, sess.OwnerID)
 	if err != nil {
 		return "", err

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,24 +110,61 @@ func TestRunEventsBroadcastToAllConnections(t *testing.T) {
 	watcher := join(1) // browser B: never sends run.create
 	sender := join(2)  // browser A
 
-	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, Input: "hello from A"})
+	// The TLS fixture rejects generation after a valid start.
+	api := fakeModelsAPI(t, "test", new(atomic.Int32))
+	defer api.Close()
+	pv := &store.Provider{OwnerID: sess.OwnerID, Name: "endpoint", BaseURL: api.URL + "/v1", APIKey: "test"}
+	if err := runner.Deps.Providers.Create(t.Context(), pv); err != nil {
+		t.Fatal(err)
+	}
+	agent := &store.AgentConfig{OwnerID: sess.OwnerID, Name: "agent", Model: "gpt-test", ProviderID: pv.ID, Behavior: store.BehaviorGroup{Vision: true}}
+	if err := runner.Deps.AgentConfigs.Create(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+	bucket := newFakeS3(t)
+	storageSettings(t, runner.Deps.Settings, bucket)
+	a := &store.Attachment{OwnerID: sess.OwnerID, Key: "images/a.png", Mime: "image/png", Size: 1}
+	if err := runner.Deps.Attachments.Create(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	create, _ := json.Marshal(protocol.RunCreate{SessionID: sess.ID, AgentConfigID: agent.ID, Input: "hello from A", InputID: "send-a", AttachmentIDs: []string{a.ID}})
+	// A refused start replies only to the sender and identifies the unsent draft.
+	if err := runner.WithSessionTreeFenced(t.Context(), sess.ID, func() error {
+		if err := sender.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {
+			return err
+		}
+		var refused protocol.RunError
+		if err := json.Unmarshal(readUntil(t, sender, protocol.EventRunError).Payload, &refused); err != nil {
+			return err
+		}
+		if refused.SessionID != sess.ID || refused.InputID != "send-a" || refused.Code != protocol.CodeSessionBusy {
+			t.Fatalf("refusal = %+v", refused)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := sender.WriteJSON(protocol.Envelope{Type: protocol.EventRunCreate, Payload: create}); err != nil {
 		t.Fatal(err)
 	}
 
-	// The nonexistent agent config fails the build, so the run's whole event
-	// stream is run.started + run.error — both must reach the WATCHER.
 	started := readUntil(t, watcher, protocol.EventRunStarted)
 	var sp protocol.RunStarted
 	if err := json.Unmarshal(started.Payload, &sp); err != nil {
 		t.Fatal(err)
 	}
-	if sp.SessionID != sess.ID || sp.Input != "hello from A" {
+	if sp.SessionID != sess.ID || sp.Input != "hello from A" || sp.InputID != "send-a" {
 		t.Fatalf("watcher run.started = %+v, want session %s with the sender's input", sp, sess.ID)
+	}
+	if len(sp.Attachments) != 1 || sp.Attachments[0].ID != a.ID || sp.Attachments[0].URL != bucket.public.URL+"/"+a.Key {
+		t.Fatalf("wrong attachment acknowledgement: %+v", sp.Attachments)
 	}
 	readUntil(t, watcher, protocol.EventRunError)
 	// The sender sees its own run too, via the same broadcast path.
-	readUntil(t, sender, protocol.EventRunStarted)
+	if got := readUntil(t, sender, protocol.EventRunStarted); string(got.Payload) != string(started.Payload) {
+		t.Fatalf("sender and watcher saw different starts: %s vs %s", got.Payload, started.Payload)
+	}
 
 	// Joining a still-live run would legitimately replay the first prompt.
 	waitForExit(sp.RunID)
@@ -138,7 +176,7 @@ func TestRunEventsBroadcastToAllConnections(t *testing.T) {
 	started2 := readUntil(t, watcher2, protocol.EventRunStarted)
 	var sp2 protocol.RunStarted
 	_ = json.Unmarshal(started2.Payload, &sp2)
-	if sp2.Input != "second" {
+	if sp2.Input != "second" || sp2.InputID != "" {
 		t.Fatalf("late-joining watcher got %+v, want the second run", sp2)
 	}
 	// The mid-run attach itself (register → LiveRunIDs → Subscribe-with-replay)

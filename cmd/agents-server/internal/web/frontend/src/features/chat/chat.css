@@ -692,7 +692,7 @@
 }
 @media (max-width: 767px) {
   .slash-popup [role="option"] > div { min-height: var(--touch-target); }
-  .slash-popup [data-component="ActionList.Description"] { display: none; }
+  .slash-popup .slash-hint { display: none; }
 }
 .slash-group {
   padding: var(--base-size-4) var(--base-size-12);

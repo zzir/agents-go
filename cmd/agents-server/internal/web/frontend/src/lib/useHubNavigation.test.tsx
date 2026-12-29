@@ -16,16 +16,22 @@ let navigate: ReturnType<typeof useHubNavigation>['navigate'];
 let openWorkflows: () => void;
 let openIM: () => void;
 const onSelect = vi.fn();
+const applyHash = vi.fn();
 
 function DialogDraft() {
   const { registry } = useUnsavedRegistry('dialog');
   return <UnsavedContext value={registry}><UnsavedForm dirty><input /></UnsavedForm></UnsavedContext>;
 }
 
-function Probe({ tab, dirty = true, settings = null, dialog }: { tab: Hub; dirty?: boolean; settings?: string | null; dialog?: boolean }) {
-  const nav = useHubNavigation(tab, settings, onSelect);
+function Probe({ tab, dirty = true, settings = null, dialog, edited }: {
+  tab: Hub; dirty?: boolean; settings?: string | null; dialog?: boolean; edited?: boolean;
+}) {
+  const nav = useHubNavigation({ sessionId: null, panel: null, hub: tab, settings }, onSelect, applyHash);
   ({ navigate, openWorkflows, openIM } = nav);
   return <UnsavedContext value={nav.registry}>
+    {settings !== null && <UnsavedContext value={nav.settingsEdits}>
+      <div hidden><UnsavedForm dirty={edited}><input /></UnsavedForm></div>
+    </UnsavedContext>}
     {dialog && <DialogDraft />}
     <div hidden><UnsavedForm dirty={dirty}><input /></UnsavedForm></div>
   </UnsavedContext>;
@@ -36,6 +42,7 @@ beforeEach(() => {
   root = createRoot(document.createElement('div'));
   confirm.mockReset().mockResolvedValue(false);
   onSelect.mockClear();
+  applyHash.mockClear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -86,22 +93,43 @@ describe('hub navigation', () => {
     expect(move).toHaveBeenCalledTimes(2);
   });
 
-  it('restores the current view on canceled Back and asks once for a pair of browser events', async () => {
-    act(() => root.render(<Probe tab="runs" settings="general" />));
-    history.replaceState(null, '', '#/session/s/tasks/t');
-    const move = vi.fn();
-    await act(async () => {
-      navigate(null, move);
-      navigate(null, move);
-    });
+  function go(hash: string) {
+    history.replaceState(null, '', hash);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+
+  it('asks once when a move discards drafts in both Settings and the hub', async () => {
+    act(() => root.render(<Probe tab="runs" settings="general" edited />));
+    await act(async () => go('#/session/s/tasks/t'));
     expect(confirm).toHaveBeenCalledOnce();
-    expect(move).not.toHaveBeenCalled();
+    expect(applyHash).not.toHaveBeenCalled();
     expect(location.hash).toBe('#/workflows/runs?settings=general');
     confirm.mockResolvedValueOnce(true);
-    history.replaceState(null, '', '#/session/s/tasks/t');
-    await act(async () => navigate(null, move));
-    expect(move).toHaveBeenCalledOnce();
+    await act(async () => go('#/session/s/tasks/t'));
+    expect(applyHash).toHaveBeenCalledOnce();
     expect(location.hash).toBe('#/session/s/tasks/t');
+  });
+
+  it('ignores a background hub draft when only Settings closes, then guards leaving the hub', async () => {
+    act(() => root.render(<Probe tab="im" settings="general" />));
+    await act(async () => go('#/im'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(applyHash).toHaveBeenCalled();
+    act(() => root.render(<Probe tab="im" />));
+    await act(async () => go('#/workflows'));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(location.hash).toBe('#/im');
+  });
+
+  it('keeps edits across Settings sections and checks hidden drafts on exit to the same hub', async () => {
+    act(() => root.render(<Probe tab="runs" settings="general" edited dirty={false} />));
+    await act(async () => go('#/workflows/runs?settings'));
+    expect(confirm).not.toHaveBeenCalled();
+    act(() => root.render(<Probe tab="runs" settings="" edited dirty={false} />));
+    await act(async () => go('#/workflows/runs'));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(location.hash).toBe('#/workflows/runs?settings');
   });
 
   it.each([
