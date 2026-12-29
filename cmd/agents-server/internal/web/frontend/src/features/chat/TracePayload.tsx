@@ -222,13 +222,3 @@ export function prettyMaybeJSON(v: unknown): string {
     return s;
   }
 }
-
-// ResponseItems lists response items with the shared tag + preview +
-// expandable-full treatment.
-export function ResponseItems({ items, prefix }: { items: PayloadRecord[]; prefix: string }) {
-  return (
-    <>
-      {items.map((item, i) => <PayloadItem key={prefix + i} {...payloadEntry(item)} />)}
-    </>
-  );
-}

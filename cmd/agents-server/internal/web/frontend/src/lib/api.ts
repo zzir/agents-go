@@ -475,7 +475,6 @@ export const api = {
   },
   im: {
     listDefinitions: () => request<IMDefinition[]>('/im/definitions'),
-    getDefinition: (id: string) => request<IMDefinition>(`/im/definitions/${id}`),
     createDefinition: (data: IMDefinitionFields) =>
       request<IMDefinition>('/im/definitions', { method: 'POST', body: JSON.stringify(data) }),
     updateDefinition: (id: string, data: IMDefinitionFields & { version: number }) =>
