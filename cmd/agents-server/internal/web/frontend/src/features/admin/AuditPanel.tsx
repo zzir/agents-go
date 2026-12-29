@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, PageHeader, Stack } from '@primer/react';
-import { Blankslate, type Column } from '@primer/react/experimental';
+import { HubEmpty } from '@/components/HubEmpty';
+import type { Column } from '@primer/react/experimental';
 import { LogIcon } from '@primer/octicons-react';
 import { OverflowText } from '@/components/OverflowText';
 import { ListTable } from '@/components/ListTable';
@@ -102,13 +103,7 @@ export function AuditPanel() {
         onRetry={reload}
         search={{ placeholder: 'Search loaded entries', match: matches }}
         cursor={{ loadMore: data?.before ? loadOlder : undefined, busy: busy || loading }}
-        empty={(
-          <Blankslate>
-            <Blankslate.Visual><LogIcon size={24} /></Blankslate.Visual>
-            <Blankslate.Heading>Nothing recorded yet</Blankslate.Heading>
-            <Blankslate.Description>The first change, approval or login writes the first line.</Blankslate.Description>
-          </Blankslate>
-        )}
+        empty={<HubEmpty icon={LogIcon} title="Nothing recorded yet">The first change, approval or login writes the first line.</HubEmpty>}
       />
     </Stack>
   );

@@ -23,7 +23,8 @@ import { IMMetadata } from './IMMetadata';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
 import { IMReviewDialog } from './IMReviewDialog';
-import { IMMenu, IMStatusLabel } from './IMControls';
+import { RowMenu } from '@/components/ListTable';
+import { IMStatusLabel } from './IMControls';
 import './imAgents.css';
 
 type Agent = ApiSchemas['store.AgentConfig'];
@@ -265,7 +266,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
             : !admin && usable(d) ? <Button size="small" onClick={() => duplicate(d)}>Duplicate</Button>
             : <Button size="small" onClick={() => view(d)}>View</Button>)}
         </div>
-        {(a ? a.owned || a.enabled : d && (admin || own(d))) && <IMMenu name={name} disabled={busy}>
+        {(a ? a.owned || a.enabled : d && (admin || own(d))) && <RowMenu label={`Actions for ${name}`} disabled={busy}>
           {a?.owned && <ActionList.Item onSelect={openRow}>Edit</ActionList.Item>}
           {a?.owned && !a.uncertain && <ActionList.Item onSelect={deliveries}>Deliveries</ActionList.Item>}
           {a?.owned && d && <ActionList.Divider />}
@@ -279,7 +280,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           {d && canDeleteRow(admin, me?.id, d) &&
             <ActionList.Item variant="danger" onSelect={() => void change(d, 'delete')}>{a ? 'Delete behavior' : 'Delete'}</ActionList.Item>}
           {a && <ActionList.Item variant="danger" onSelect={() => void stop(a)}>{a.enabled ? 'Disable' : 'Delete connection'}</ActionList.Item>}
-        </IMMenu>}
+        </RowMenu>}
       </li>
     );
   };
@@ -306,7 +307,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         </ListToolbar>
         {visible.length ? (
           <Paged page={page} label="Agent pages">
-            <ul className="Box im-agents" aria-label="IM agents">{page.items.map(renderRow)}</ul>
+            <ul className="Box" aria-label="IM agents">{page.items.map(renderRow)}</ul>
           </Paged>
         ) : ready && rows.length ? (
           <HubEmpty icon={SearchIcon} title="No matching agents" actions={<Button size="small" onClick={() => { clearFilters(); searchRef.current?.focus(); }}>Clear filters</Button>}>

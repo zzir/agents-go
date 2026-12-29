@@ -1,7 +1,8 @@
 import { deletePrompt } from '@/lib/deletePrompt';
 import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
-import { ActionList, Button, ActionMenu, Dialog, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
+import { ActionList, Button, ActionMenu, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { AlertIcon, ClockIcon, CommentDiscussionIcon, XCircleFillIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XIcon } from '@primer/octicons-react';
 import { IM_DELETE, IM_FORK, imSessionSource, slackPlace, type IMSessionSource } from '@/lib/im';
 import { CompactEmpty } from '@/components/CompactEmpty';
@@ -192,25 +193,15 @@ function RenameDialog({ session, anchor, onClose, onRenamed }: RenameTarget & { 
     }
   };
   return (
-    <Dialog
-      className="mobile-actions"
-      title="Rename session"
-      onClose={() => { if (!busy) onClose(); }}
-      width="large"
-      initialFocusRef={inputRef}
-      returnFocusRef={anchor}
-      footerButtons={[
-        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: onClose },
-        { buttonType: 'primary', content: busy ? 'Saving…' : 'Save', disabled, onClick: () => { void save(); } },
-      ]}
-    >
+    <FormDialog title="Rename session" initialFocusRef={inputRef} returnFocusRef={anchor}
+      saving={busy} saveDisabled={disabled} onSave={save} onClose={onClose}>
       <form onSubmit={(e: FormEvent) => { e.preventDefault(); void save(); }}>
         <FormControl required>
           <FormControl.Label>Name</FormControl.Label>
           <TextInput ref={inputRef} block disabled={busy} value={name} onChange={e => setName(e.target.value)} />
         </FormControl>
       </form>
-    </Dialog>
+    </FormDialog>
   );
 }
 

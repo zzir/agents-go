@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ActionList, Button, Flash, IconButton, Link, PageHeader, RelativeTime, Select, Stack, useConfirm } from '@primer/react';
 import { DataTable, Table, type Column } from '@primer/react/experimental';
 import { CircleSlashIcon, ClockIcon, CommentDiscussionIcon, HistoryIcon, MailIcon, PencilIcon, PlayIcon, SearchIcon, TrashIcon } from '@primer/octicons-react';
-import { actionsColumn } from '@/components/ListTable';
+import { actionsColumn, RowMenu } from '@/components/ListTable';
 import { OverflowText, previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
 import { RefreshButton } from '@/components/RefreshButton';
@@ -18,7 +18,7 @@ import { formatTime } from '@/lib/time';
 import { toast } from '@/lib/toast';
 import { HubEmpty } from '@/components/HubEmpty';
 import { HubPages } from '@/components/HubPages';
-import { IMMenu, IMRecordHeader, IMStatusLabel } from './IMControls';
+import { IMRecordHeader, IMStatusLabel } from './IMControls';
 import { DeliveryActions, IMReceipt } from './IMDeliveries';
 import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
@@ -306,7 +306,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
     const { pending, busy } = operations[id] || {};
     const canManage = !t.run_at || (t.enabled && state(t) !== 'history');
     return (canManage || t.session_id) && (
-      <IMMenu name={t.name!} disabled={busy}>
+      <RowMenu label={`Actions for ${t.name}`} disabled={busy}>
         {t.run_at && t.session_id && <ActionList.Item onSelect={() => openSession(t.session_id!)}>
           <ActionList.LeadingVisual><CommentDiscussionIcon /></ActionList.LeadingVisual>
           {t.post_to_channel ? 'Open request thread' : 'Open thread'}
@@ -324,7 +324,7 @@ function ScheduleRows({ rows, edit, showHistory, openSession }: {
           <ActionList.LeadingVisual>{t.run_at ? <CircleSlashIcon /> : <TrashIcon />}</ActionList.LeadingVisual>
           {t.run_at ? 'Cancel follow-up' : 'Delete'}
         </ActionList.Item>}
-      </IMMenu>
+      </RowMenu>
     );
   };
   const columns: Column<ScheduleRow>[] = [
@@ -412,7 +412,7 @@ export function IMScheduled({ scheduleQuery, accounts, openSession, approvals, h
     )}>
       {!hidden && editing?.run_at && editingAccount && <IMFollowUp initial={editing} account={editingAccount}
         stale={!current || current.version !== editing.version || state(current) !== 'enabled'} onClose={() => setDetail(undefined)} />}
-      <PageHeader className="im-page-header">
+      <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium">
           <PageHeader.Title as="h2"><span id="im-schedules-title">Scheduled messages</span></PageHeader.Title>
         </PageHeader.TitleArea>

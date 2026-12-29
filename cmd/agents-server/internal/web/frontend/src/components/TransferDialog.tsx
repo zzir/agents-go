@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { Dialog, FormControl, Select, Stack } from '@primer/react';
+import { FormControl, Select, Stack } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { useMe } from '@/lib/me';
 import { LOCAL_USER_ID, useOwnerLabels } from '@/lib/owners';
 import { toast } from '@/lib/toast';
@@ -40,16 +41,8 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
   }, [busy, move, userId, onDone, failure]);
 
   return (
-    <Dialog
-      title={title}
-      className="mobile-actions"
-      onClose={() => { if (!busy) onClose(); }}
-      width="large"
-      footerButtons={[
-        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: onClose },
-        { buttonType: 'primary', content: action, disabled: busy || !userId, onClick: () => { void run(); } },
-      ]}
-    >
+    <FormDialog title={title} saving={busy} saveLabel={action} saveDisabled={!userId}
+      onSave={run} onClose={onClose}>
       <Stack gap="normal">
         <FormControl required>
           <FormControl.Label>New owner</FormControl.Label>
@@ -60,7 +53,7 @@ export function OwnerDialog({ title, action, caption, failure, users, move, onCl
           </Select>
         </FormControl>
       </Stack>
-    </Dialog>
+    </FormDialog>
   );
 }
 

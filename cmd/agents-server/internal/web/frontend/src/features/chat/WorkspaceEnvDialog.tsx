@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Dialog, Flash, Spinner } from '@primer/react';
+import { Flash, Spinner } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import type { ReactElement } from 'react';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
@@ -89,14 +90,8 @@ export function WorkspaceEnvDialog({ workspace, sessionCount, onClose }: Workspa
       ? ` This workspace is used by ${sessionCount} session${sessionCount === 1 ? '' : 's'}.`
       : '';
     return (
-      <Dialog
-        title="Recreate the container?"
-        onClose={() => setConfirming(false)}
-        footerButtons={[
-          { content: 'Back', onClick: () => setConfirming(false) },
-          { content: saving ? 'Saving…' : 'Save', buttonType: 'primary', disabled: saving, onClick: () => { void save(); } },
-        ]}
-      >
+      <FormDialog title="Recreate the container?" width="xlarge" saving={saving}
+        cancelLabel="Back" onClose={() => setConfirming(false)} onSave={save}>
         <p>
           The container for “{workspace.name}” is recreated at its <strong>next run</strong>.
         </p>
@@ -105,27 +100,13 @@ export function WorkspaceEnvDialog({ workspace, sessionCount, onClose }: Workspa
           touched. Open terminals are closed; a run already in progress finishes on the container it
           started with.{used}
         </p>
-      </Dialog>
+      </FormDialog>
     );
   }
 
   return (
-    <Dialog
-      title={`Environment — ${workspace.name}`}
-      onClose={onClose}
-      width="xlarge"
-      footerButtons={[
-        { content: 'Cancel', onClick: onClose },
-        {
-          content: saving ? 'Saving…' : 'Save',
-          buttonType: 'primary',
-          disabled: !vars || saving || !!invalid,
-          // Only a change to what the container gets is worth a warning;
-          // anything else saves straight through.
-          onClick: () => { if (changed) setConfirming(true); else void save(); },
-        },
-      ]}
-    >
+    <FormDialog title={`Environment — ${workspace.name}`} width="xlarge" saving={saving}
+      saveDisabled={!vars || !!invalid} onClose={onClose} onSave={() => changed ? setConfirming(true) : void save()}>
       {error && <Flash variant="danger">{error}</Flash>}
       {!error && !vars && <Spinner size="small" />}
       {vars && (
@@ -140,6 +121,6 @@ export function WorkspaceEnvDialog({ workspace, sessionCount, onClose }: Workspa
           )}
         </>
       )}
-    </Dialog>
+    </FormDialog>
   );
 }

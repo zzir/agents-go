@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { DialogProps } from '@primer/react';
 
 // Primer ships CSS the node loader cannot import; the confirm answers what
 // the test set.
@@ -13,11 +14,17 @@ vi.mock('@primer/react', () => {
       <button type="button" aria-keyshortcuts={shortcuts} onClick={onClick} disabled={disabled}>{children}</button>,
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, TrailingVisual: Box }),
     Stack: Box, Label: 'span', Flash: 'div', useConfirm: () => primer.confirm,
+    Dialog: ({ children, onClose, className, footerButtons }: DialogProps & { children: ReactNode }) =>
+      <div role="dialog" className={className} onKeyDown={e => { if (e.key === 'Escape') onClose('escape'); }}>
+        {children}
+        {footerButtons?.map(b => <button key={b.buttonType} disabled={b.disabled} onClick={b.onClick}>{b.content}</button>)}
+      </div>,
   };
 });
 import { ReadOnlyContext } from '@/lib/access';
 import { FormDirtyContext } from '@/lib/unsaved';
 import { FormActions } from './FormActions';
+import { FormDialog } from './FormDialog';
 import { HubEditor } from './HubEditor';
 
 const g = globalThis as Record<string, unknown>;
@@ -38,6 +45,37 @@ async function clickCancel(dirty: boolean) {
   await act(async () => root.unmount());
   return onCancel;
 }
+
+it('keeps an editor dialog open during save and restores all dismissal paths after failure', () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  const onSave = vi.fn(), onClose = vi.fn();
+  const render = (saving: boolean, saveDisabled = false) => act(() => root.render(
+    <FormDialog title="New workspace" saving={saving} saveDisabled={saveDisabled} saveLabel="Create"
+      savingLabel="Creating…" onSave={onSave} onClose={onClose}><input /></FormDialog>,
+  ));
+  const pressEscape = () => el.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  render(false, true);
+  expect(el.querySelector('[role=dialog].mobile-actions')).not.toBeNull();
+  const [cancel, save] = el.querySelectorAll('button');
+  expect(save.disabled).toBe(true);
+  render(false);
+  save.click();
+  expect(onSave).toHaveBeenCalledOnce();
+  render(true);
+  expect(save.textContent).toBe('Creating…');
+  expect(cancel.disabled).toBe(true);
+  expect(save.disabled).toBe(true);
+  cancel.click();
+  pressEscape();
+  expect(onClose).not.toHaveBeenCalled();
+  render(false);
+  expect(save.textContent).toBe('Create');
+  cancel.click();
+  pressEscape();
+  expect(onClose).toHaveBeenCalledTimes(2);
+  act(() => root.unmount());
+});
 
 describe('FormActions', () => {
   it('puts Delete first and Save last when all actions are present', () => {

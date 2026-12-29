@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Dialog, Flash, Link, Select, Stack, Textarea, TextInput } from '@primer/react';
+import { Flash, Link, Select, Stack, Textarea, TextInput } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { ClockIcon, LinkExternalIcon } from '@primer/octicons-react';
 import { CheckboxRow } from '@/components/CheckboxRow';
 import { InlineMeta } from '@/components/InlineMeta';
@@ -66,7 +67,6 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const { registry, guardedClose } = useUnsavedRegistry('dialog');
   const dirty = !!pending || name !== (initial.name || '') || brief !== (initial.brief || '') || silent !== !!initial.silent || fixed !== !!initial.fixed_message
     || time !== baseline.time || zone !== baseline.zone || (options.length > 1 && choice !== baseline.choice);
-  const close = () => { if (!saving) void guardedClose(onClose); };
   // A queued run already has a new proposed time when the dialog opens.
   const saveDisabled = saving || tooLong || stale || (!queued && !dirty) || !name.trim() || !brief.trim() || !selected || (!pending && !!timeError);
   const save = async () => {
@@ -106,16 +106,10 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
   const thread = 'https://app.slack.com/client/' + [account.team_id, initial.channel_id, 'thread', initial.channel_id + '-' + initial.thread_ts]
     .map(v => encodeURIComponent(v!)).join('/');
   return (
-    <Dialog title={queued ? 'Reschedule follow-up' : initial.id ? 'Edit follow-up' : 'Schedule follow-up'} onClose={close}
-      className="mobile-actions" width="large" position={{ narrow: 'fullscreen', regular: 'center' }}
-      footerButtons={[
-        { content: 'Cancel', onClick: close, disabled: saving },
-        {
-          content: saving ? 'Saving…' : pending ? 'Retry request' : initial.id ? 'Save changes' : 'Schedule',
-          buttonType: 'primary', onClick: () => void save(),
-          disabled: saveDisabled,
-        },
-      ]}>
+    <FormDialog title={queued ? 'Reschedule follow-up' : initial.id ? 'Edit follow-up' : 'Schedule follow-up'}
+      position={{ narrow: 'fullscreen', regular: 'center' }} saving={saving} saveDisabled={saveDisabled}
+      saveLabel={pending ? 'Retry request' : initial.id ? 'Save changes' : 'Schedule'}
+      onSave={save} onClose={() => void guardedClose(onClose)}>
       <Stack gap="normal">
         <div className="im-followup-target">
           <div className="im-title">
@@ -176,6 +170,6 @@ export function IMFollowUp({ initial, account, onClose, stale }: {
         {(stale || error) && <Flash variant="danger" role="alert">{stale
           ? (initial.id ? 'This follow-up has changed. Reopen it from Scheduled.' : 'This conversation has changed. Reopen the original Slack thread.') : error}</Flash>}
       </Stack>
-    </Dialog>
+    </FormDialog>
   );
 }

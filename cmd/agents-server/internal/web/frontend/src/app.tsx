@@ -6,7 +6,6 @@ import {
   ContainerIcon, DatabaseIcon, FileDirectoryIcon, GearIcon, PersonIcon, PeopleIcon, ChatIcon, LogIcon, WorkflowIcon,
 } from '@primer/octicons-react';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { CommandPalette, ShortcutHelp } from '@/features/commands/CommandPalette';
 import { useCommands } from '@/features/commands/useCommands';
 import type { DraftPick, Result } from '@/features/commands/commands';
 import { RunDialog } from '@/features/workflows/WorkflowPanel';
@@ -21,6 +20,8 @@ import { ChatView, type ChatViewActions, type InspectorPanel } from '@/features/
 import { MobileInspector } from '@/features/chat/ChatTopBar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
+const CommandPalette = React.lazy(() => import('@/features/commands/CommandPalette').then(m => ({ default: m.CommandPalette })));
+const ShortcutHelp = React.lazy(() => import('@/features/commands/CommandPalette').then(m => ({ default: m.ShortcutHelp })));
 const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ default: m.IMHub })));
 // Lazy: the xterm chunk loads when the terminal panel first opens; the panel
 // then stays mounted while hidden — invariant 81.
@@ -937,9 +938,10 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
             </React.Suspense>
           )}
         </AppShell>
-        {view === 'search' && <CommandPalette userId={userId} settings={[...SETTINGS_TABS, ...(adminTabs || [])]}
-          admin={isAdmin} close={() => setView(null)} choose={chooseCommand} />}
-        {view === 'help' && <ShortcutHelp close={() => setView(null)} />}
+        {view && <React.Suspense fallback={null}>
+          {view === 'search' ? <CommandPalette userId={userId} settings={[...SETTINGS_TABS, ...(adminTabs || [])]}
+            admin={isAdmin} close={() => setView(null)} choose={chooseCommand} /> : <ShortcutHelp close={() => setView(null)} />}
+        </React.Suspense>}
         {runTarget && <UnsavedContext value={hubEdits}>
           <RunDialog workflow={runTarget} sessionId={targetSession} onClose={() => setRunTarget(null)} />
         </UnsavedContext>}

@@ -257,8 +257,10 @@ Type a name, use the arrow keys to highlight a result and press Enter.
 Escape closes the palette. Press **?** outside text fields, menus, dialogs
 and the terminal for keyboard shortcuts.
 
-**All** previews up to five matches per category. Choose a category to
-see more. **Sessions** searches titles and first messages. Selecting an
+The palette opens with recent items and **Go to** shortcuts. Type in
+**All** to search across categories and preview up to five matches each.
+Choose a category to load only its results. **Sessions** searches titles
+and first messages. Selecting an
 agent or workspace applies it to the new session draft and keeps your
 text. Selecting a workflow opens **Run workflow** for confirmation.
 Selecting a provider, skill, MCP server or sandbox opens its Settings

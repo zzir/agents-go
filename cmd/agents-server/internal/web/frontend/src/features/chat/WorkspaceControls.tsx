@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dialog, Select, Stack, TextInput, useConfirm } from '@primer/react';
+import { Select, Stack, TextInput, useConfirm } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { api } from '@/lib/api';
 import { fc } from '@/lib/form';
 import { toast } from '@/lib/toast';
@@ -47,20 +48,8 @@ export function NewWorkspaceDialog({ sandboxes, initialSandboxId, onCreated, onC
   };
 
   return (
-    <Dialog
-      title="New workspace"
-      onClose={onClose}
-      width="large"
-      footerButtons={[
-        { content: 'Cancel', onClick: onClose },
-        {
-          content: saving ? 'Creating…' : 'Create',
-          buttonType: 'primary',
-          disabled: !sandbox || !name.trim() || saving || !!envError(env),
-          onClick: () => { void create(); },
-        },
-      ]}
-    >
+    <FormDialog title="New workspace" saving={saving} saveLabel="Create" savingLabel="Creating…"
+      saveDisabled={!sandbox || !name.trim() || !!envError(env)} onSave={create} onClose={onClose}>
       <Stack gap="normal">
         {fc('Sandbox', (
           <Select block value={sandboxId} onChange={e => setSandboxId(e.target.value)}>
@@ -83,7 +72,7 @@ export function NewWorkspaceDialog({ sandboxes, initialSandboxId, onCreated, onC
           <EnvEditor vars={env} onChange={setEnv} disabled={saving} />
         ), envError(env))}
       </Stack>
-    </Dialog>
+    </FormDialog>
   );
 }
 

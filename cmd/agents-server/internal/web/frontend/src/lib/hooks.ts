@@ -245,8 +245,9 @@ interface UseApiResult<T> {
 
 /** Fetches on mount and when `deps` change. With a `key` the response is shared
  * through apiCache: a mount finds the last answer at once, and a reload or
- * invalidate(key) reaches every consumer. Pick a key that changes with `deps`. */
-export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], key?: string): UseApiResult<T> {
+ * invalidate(key) reaches every consumer. Pass null to skip reads and subscriptions. */
+export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyList = [], key?: string): UseApiResult<T> {
+  const enabled = fetcher !== null;
   const cached = key ? getCached(key) : undefined;
   const [data, setData] = useState<T | null>(cached && cached.at > 0 ? cached.data as T : null);
   const [loading, setLoading] = useState(!(cached && cached.at > 0));
@@ -256,6 +257,7 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
   const genRef = useRef(0);
 
   const reload = useCallback(async (opts?: { throwOnError?: boolean }) => {
+    if (!fetcher) return;
     const gen = ++genRef.current;
     setLoading(true);
     try {
@@ -273,7 +275,7 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
       if (gen === genRef.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, key]);
+  }, [...deps, key, enabled]);
 
   const mutateData = useCallback((fn: (prev: T | null) => T | null) => {
     // Bump the generation so any in-flight reload's result is discarded — the
@@ -289,6 +291,13 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
   }, [key]);
 
   useEffect(() => {
+    if (!enabled) {
+      genRef.current++;
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     if (!key) { reload(); return; }
     const entry = getCached(key);
     if (entry && entry.at > 0) {
@@ -298,19 +307,20 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
       if (Date.now() - entry.at <= CACHE_TTL_MS) return;
     }
     reload();
-  }, [reload, key]);
+  }, [reload, key, enabled]);
 
   useEffect(() => {
-    if (!key) return;
+    if (!enabled || !key) return;
     return subscribe(key, ev => {
       if (ev.kind === 'invalidate') { reload(); return; }
       setData(ev.data as T);
       setError(null);
       setLoading(false);
     });
-  }, [key, reload]);
+  }, [key, reload, enabled]);
 
-  return { data, loading, error, reload, mutateData };
+  return enabled ? { data, loading, error, reload, mutateData }
+    : { data: null, loading: false, error: null, reload, mutateData };
 }
 
 type CrudId = string | number;

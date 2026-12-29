@@ -1,8 +1,9 @@
 import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
-import { IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
+import { Button, IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
+import { KeybindingHint } from '@primer/react/experimental';
 import { CommandPaletteIcon, PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
-import { shortcutModifier } from '@/lib/keyboard';
+import { paletteShortcut } from '@/lib/keyboard';
 import { IMEntry, IMStatus } from '@/features/im/IMEntry';
 import { UserMenu } from '@/layout/UserMenu';
 
@@ -13,7 +14,6 @@ const PANE_DEFAULT = 300;
 // As wide as the top bars are tall (--topbar-height): the rail's first button
 // sits on their line.
 const RAIL_WIDTH = 48;
-const paletteShortcut = shortcutModifier === '⌘' ? '⌘K' : 'Ctrl K';
 
 interface AppShellProps {
   mobileTitle: string;
@@ -39,7 +39,7 @@ export function AppShell({
   const narrow = useNarrow();
   const sidebarId = useId();
   const commands = <IconButton icon={CommandPaletteIcon} variant="invisible" aria-label="Command palette"
-    aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" description={paletteShortcut} onClick={onCommands} />;
+    aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" keybindingHint={paletteShortcut} onClick={onCommands} />;
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -113,10 +113,10 @@ export function AppShell({
               {!narrow && !rail && (
                 <div className="sidebar-footer">
                   {accountMenu}
-                  <button className="command-trigger" type="button" onClick={onCommands} aria-label="Command palette"
+                  <Button size="small" variant="invisible" leadingVisual={CommandPaletteIcon} onClick={onCommands} aria-label="Command palette"
                     aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="Command palette">
-                    <CommandPaletteIcon /><kbd>{paletteShortcut}</kbd>
-                  </button>
+                    <KeybindingHint keys={paletteShortcut} size="small" />
+                  </Button>
                 </div>
               )}
             </div>

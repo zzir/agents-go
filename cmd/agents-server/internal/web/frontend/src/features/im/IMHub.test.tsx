@@ -31,7 +31,8 @@ vi.mock('@primer/react', async () => {
     IconButton: ({ icon: Icon, ...props }: ComponentProps<'button'> & { icon: ComponentType }) => <Button {...props}><Icon /></Button>,
     UnderlineNav: Object.assign(({ children }: ComponentProps<'nav'>) => <nav>{children}</nav>, { Item: ({ children, href, counter, onSelect, 'aria-current': current }: ComponentProps<'a'> & { counter?: number }) =>
       <a href={href} aria-current={current} onClick={onSelect}>{children} {counter}</a> }),
-    ActionList: Object.assign(Box, { Item, LinkItem: 'a', LeadingVisual: Box, Divider: Box }),
+    ActionList: Object.assign(({ children, className }: ComponentProps<'div'>) => <div className={className}>{children}</div>,
+      { Item, LinkItem: 'a', LeadingVisual: Box, Divider: Box }),
     ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div> }),
     Truncate: ({ children, title }: ComponentProps<'span'>) => <span title={title}>{children}</span>,
     Heading: Box, CounterLabel: Box, RelativeTime: Box, Banner: ({ title, description }: { title: string; description: ReactNode }) => <div>{title}{description}</div>,
@@ -809,6 +810,7 @@ describe('IM account boundaries', () => {
     expect(list.textContent).toContain('3 queued');
     expect(buttons(name)).toHaveLength(1);
     expect(buttons('Actions for ' + name)).toHaveLength(1);
+    expect(buttons('Deliveries')[0].closest('.row-actions-menu')).not.toBeNull();
     expect(buttons('Deliveries')).toHaveLength(1);
     expect(buttons('Verify (2)')).toHaveLength(1);
     await input(search, '');

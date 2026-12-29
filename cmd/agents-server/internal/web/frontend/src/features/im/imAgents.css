@@ -1,8 +1,3 @@
-.im-agents {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .im-agent-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

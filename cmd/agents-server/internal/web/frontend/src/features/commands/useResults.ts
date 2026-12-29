@@ -12,20 +12,28 @@ import { sections, type Filter, type Result } from './commands';
 type Named = { name?: string; id?: string };
 
 export function useResults(userId: string, settings: DialogTab[], admin: boolean, query: string, filter: Filter, limit: number) {
-  const sessionQuery = filter === 'All' || filter === 'Sessions' ? query : '';
-  const q = useDebouncedValue(sessionQuery, 180);
+  const recent = useMemo(() => recentKeys(userId), [userId]);
+  const home = filter === 'All' && !query;
+  const all = filter === 'All' && !home;
+  const wants = (scope: Filter, kind: string) =>
+    all || filter === scope || (home && recent.some(key => key.startsWith(kind + ':')));
+  const resourcesOpen = all || filter === 'Resources';
+  const workspaceOpen = wants('Workspaces', 'workspace');
+  const searchSessions = filter === 'All' || filter === 'Sessions';
+  const q = useDebouncedValue(query, 180);
+  const count = filter === 'Sessions' || (home && recent.some(key => key.startsWith('session:'))) ? limit : 5;
   // Keep the query with its response. A late response must never activate a
   // session from a previous search on Enter.
-  const sessions = useApi(async () => ({ q, rows: await api.sessions.list({ q, limit }) }), [q, limit]);
-  const agents = useRunnableAgents();
-  const workflows = useApi(api.workflows.list, [], 'workflows');
-  const workspaces = useWorkspaces();
-  const sandboxes = useSandboxes();
-  const providers = useApi(api.providers.list, [], 'providers');
-  const skills = useApi(api.skills.list, [], 'skills');
-  const servers = useApi(api.mcpServers.list, [], 'mcp-servers');
-  const recent = useMemo(() => recentKeys(userId), [userId]);
-  const sessionRows = sessions.data?.q === sessionQuery ? sessions.data.rows : [];
+  const sessions = useApi(searchSessions && query === q
+    ? async () => ({ q, rows: await api.sessions.list({ q, limit: count }) }) : null, [q, count]);
+  const agents = useRunnableAgents(wants('Agents', 'agent'));
+  const workflows = useApi(wants('Workflows', 'workflow') ? api.workflows.list : null, [], 'workflows');
+  const workspaces = useWorkspaces(workspaceOpen);
+  const sandboxes = useSandboxes(workspaceOpen || resourcesOpen);
+  const providers = useApi(resourcesOpen ? api.providers.list : null, [], 'providers');
+  const skills = useApi(resourcesOpen ? api.skills.list : null, [], 'skills');
+  const servers = useApi(resourcesOpen ? api.mcpServers.list : null, [], 'mcp-servers');
+  const sessionRows = sessions.data?.q === query ? sessions.data.rows : [];
   const items: Result[] = [
     { kind: 'action', id: 'new', name: 'New session', type: 'Action' },
     { kind: 'page', id: 'definitions', name: 'Workflows', type: 'Page' },
@@ -63,7 +71,7 @@ export function useResults(userId: string, settings: DialogTab[], admin: boolean
   const failed = sources.filter(s => s.error);
   return {
     groups: sections(items, filter, query, recent),
-    busy: sessionQuery !== q || sources.some(s => s.loading),
+    busy: (searchSessions && query !== q) || sources.some(s => s.loading),
     retry: failed.length ? () => failed.forEach(s => void s.reload()) : null,
     more: filter === 'Sessions' && hasMoreSessions(sessionRows, limit),
   };
