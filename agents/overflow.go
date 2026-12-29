@@ -59,7 +59,7 @@ func (r *runner) recoverOverflow(ctx context.Context, err error) ([]InputItem, b
 			return r.recoverOverflowViaStorage(ctx, sess, cs)
 		}
 	}
-	if sess == nil || !r.opts.Compaction.active(CompactAtSavePoint) {
+	if !r.compactorActive(CompactAtSavePoint) {
 		// Nothing here can shrink the context; writing the turn anyway would
 		// mark a steer delivered.
 		return nil, false

@@ -45,7 +45,9 @@ func (r *runner) startInput(ctx context.Context) ([]InputItem, error) {
 	}
 	// Compact before projecting: the compactor reasons about entries, and
 	// projection turns whatever survives into model input.
-	entries, _ = r.compactContext(ctx, CompactBeforeRun, entries)
+	if r.compactorActive(CompactBeforeRun) {
+		entries, _ = r.compactContext(ctx, CompactBeforeRun, entries)
+	}
 	history, err := session.ProjectEntries(r.historyWindow(entries), r.opts.Conversation.Projectors)
 	if err != nil {
 		return nil, err

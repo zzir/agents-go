@@ -45,30 +45,18 @@ type CompactionOptions struct {
 	Points CompactionPoint
 }
 
-// active reports whether compaction runs at point.
-func (c CompactionOptions) active(point CompactionPoint) bool {
-	if c.Compactor == nil {
+// Check ownership before loading a whole branch for a run-level pass.
+func (r *runner) compactorActive(point CompactionPoint) bool {
+	sess, c := r.opts.Conversation.Session, r.opts.Compaction
+	if sess == nil || c.Compactor == nil || c.Points != 0 && !c.Points.Has(point) {
 		return false
 	}
-	return c.Points == 0 || c.Points.Has(point)
+	_, selfCompacting := sess.Storage().(session.CompactionAware)
+	return !selfCompacting
 }
 
-// compactContext asks the Compactor what the model's context should be,
-// returning entries unchanged when compaction is off, inapplicable or failed —
-// see spec §2.5f.
+// compactContext runs an enabled pass, retaining the input on failure (spec §2.5f).
 func (r *runner) compactContext(ctx context.Context, point CompactionPoint, entries []session.Entry) ([]session.Entry, bool) {
-	if !r.opts.Compaction.active(point) {
-		return entries, false
-	}
-	if r.opts.Conversation.Session == nil {
-		return entries, false
-	}
-	if _, ok := r.opts.Conversation.Session.Storage().(session.CompactionAware); ok {
-		// A self-compacting storage takes the after-run point instead.
-		return entries, false
-	}
-
-	// The span opens only when a pass actually runs.
 	span := r.trace.StartCompactionSpan(r.agentParentID())
 	before := len(entries)
 	out, err := r.opts.Compaction.Compactor.Compact(ctx, entries)
@@ -118,17 +106,13 @@ func (p CompactionPoint) String() string {
 // recompactAtSavePoint rebuilds the run's context from the persisted log at
 // CompactAtSavePoint; ok=false leaves the caller's context alone — see spec §2.5f.
 func (r *runner) recompactAtSavePoint(ctx context.Context) (input []InputItem, ok bool, err error) {
-	if !r.opts.Compaction.active(CompactAtSavePoint) {
-		return nil, false, nil
-	}
-	sess := r.opts.Conversation.Session
-	if sess == nil {
+	if !r.compactorActive(CompactAtSavePoint) {
 		return nil, false, nil
 	}
 
 	// The whole branch is compacted; the history limit bounds the projection
 	// afterwards.
-	entries, err := sess.ContextEntries(ctx, session.Cursor{})
+	entries, err := r.opts.Conversation.Session.ContextEntries(ctx, session.Cursor{})
 	if err != nil {
 		return nil, false, err
 	}
@@ -214,7 +198,7 @@ type CompactionCheckpointer interface {
 // checkpointAfterRun appends the run's compaction as a checkpoint entry and
 // reports whether it wrote one.
 func (r *runner) checkpointAfterRun(ctx context.Context) bool {
-	if !r.opts.Compaction.active(CompactAfterRun) || r.opts.Conversation.Session == nil {
+	if !r.compactorActive(CompactAfterRun) {
 		return false
 	}
 	cp, ok := r.opts.Compaction.Compactor.(CompactionCheckpointer)

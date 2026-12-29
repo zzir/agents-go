@@ -330,8 +330,8 @@ limits each SQLite pool to one connection to serialize writes.
 | `CompactAtSavePoint` | Rebuilds context from the saved turn and earlier history. |
 | `CompactAfterRun` | After final persistence, a `CompactionCheckpointer` can append an `EntryKindCompaction`. |
 
-- `CompactionAware` storage handles after-run compaction itself and bypasses
-  the run-level compactor.
+- `CompactionAware` storage handles after-run compaction itself. The runner
+  skips its own compaction passes and the history reads for those passes.
 - After a pass fails, the `compaction` span records the error and the run
   continues with the original context.
 - Equal results (`session.Entry.Equal`) skip rebuilding and checkpointing.
