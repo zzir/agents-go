@@ -8,7 +8,6 @@ import { CHECK_ICON } from '@/lib/markdownShared';
 import { rowKeys, type TimelineEntry } from '@/lib/timeline';
 import { labelRuns } from '@/lib/runLabels';
 import { turnSpeed, loadSpeedPref, saveSpeedPref } from '@/lib/turnSpeed';
-import { queuedInputMarkers } from '@/lib/queuedInputs';
 import { useScrollToBottom, useCopy } from '@/lib/hooks';
 import type { DraftPick } from '@/features/commands/commands';
 import type { Drafts, WorkflowPick } from '@/lib/drafts';
@@ -40,8 +39,7 @@ import type { AttachmentMeta } from '@/lib/attachments';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
 import { ComposerDock } from '@/features/chat/ComposerDock';
 import { latestChecklist } from '@/lib/checklist';
-import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, type TraceGroupView } from '@/features/chat/TracePanel';
-import { groupTraceRuns, lastGenerationSpan } from '@/lib/traceGroups';
+import { TraceInspector } from './TraceInspector';
 import { ContextPanel } from '@/features/chat/ContextPanel';
 import { ChatTopBar } from '@/features/chat/ChatTopBar';
 import { useInspectorNavigation } from './useInspectorNavigation';
@@ -156,11 +154,11 @@ export function ChatView({
   const messages = state.messages;
   const {
     entries, loaded, loadError, branchPending, streaming, reasoning, running, compacting, diagnostics, traceRuns,
-    liveRunId, tracesLoaded, tracesError, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
+    liveRunId, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
   } = state;
   const {
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
-    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadTraces, onLoadEarlier,
+    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadEarlier,
   } = actions;
   const { chat, remember } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
   const im = !!imKind;
@@ -212,7 +210,6 @@ export function ChatView({
     saveSessionWorkspace(sessionId || '', id);
   }, [sessionId, saveSessionWorkspace]);
 
-  const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
   const { data: agentConfigs, error: agentsError, reload: reloadAgents } = useRunnableAgents<AgentConfig>();
   // Whether the composer can send at all; null agents are a list not yet in
   // hand, never "no agents".
@@ -361,25 +358,11 @@ export function ChatView({
     return (workflow ? 'workflow result: ' : 'task result: ') + which;
   }, [tasks, im, imData.history, imData.error, detached]);
 
-  const { turnRunMap, userRunMap, runLabels, staleRuns } = useMemo(
-    () => labelRuns(state.messages, entries, traceRuns, runLabelFor),
-    [state.messages, entries, traceRuns, runLabelFor],
+  const labels = useMemo(
+    () => labelRuns(messages, entries, traceRuns, runLabelFor),
+    [messages, entries, traceRuns, runLabelFor],
   );
-
-  // Wake-up run → the run whose spawn_task started the chain, read off the
-  // trace's parent_run_id — invariant 22.
-  const traceRunParents = useMemo(() => {
-    const parents: Record<string, string> = {};
-    for (const [rid, evs] of Object.entries(traceRuns)) {
-      for (const ev of evs) {
-        if (ev.parent_run_id && ev.parent_run_id !== rid) {
-          parents[rid] = ev.parent_run_id;
-          break;
-        }
-      }
-    }
-    return parents;
-  }, [traceRuns]);
+  const { turnRunMap, userRunMap } = labels;
 
   // Each run's output throughput, for the turn footer's duration ↔ speed flip.
   const turnSpeeds = useMemo(() => {
@@ -395,21 +378,13 @@ export function ChatView({
     setShowSpeed(next);
   }, [showSpeed]);
 
-  // The Traces lens's entries: a run with its wake-up runs chained under it,
-  // each run's events as a segment.
-  const { traceGroups, traceRootOf } = useMemo(() => {
-    const { groups, rootOf } = groupTraceRuns(Object.keys(traceRuns), traceRunParents);
-    const views: TraceGroupView[] = groups.map(g => ({ rootId: g.rootId, segments: g.runIds.map(rid => ({ runId: rid, events: traceRuns[rid] || [] })) }));
-    return { traceGroups: views, traceRootOf: rootOf };
-  }, [traceRuns, traceRunParents]);
-
-  // A turn's Trace button opens its run's lens, landing on the run's last model call.
-  const openTrace = useCallback((runId: string) => {
+  // From a turn, focus its last model call. From the list, restore the row on Back.
+  const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
+  const openTrace = useCallback((runId: string, fromList = false) => {
+    if (fromList) remember('trace', runId);
+    setTraceActiveRun(fromList ? null : runId);
     onPanelChange({ kind: 'run', runId });
-    setTraceActiveRun(runId);
-  }, [onPanelChange]);
-  // The trace opened from a turn lands on that run's last model call.
-  const traceFocusSpan = useMemo(() => traceActiveRun ? lastGenerationSpan(traceRuns[traceActiveRun])?.span_id : undefined, [traceActiveRun, traceRuns]);
+  }, [onPanelChange, remember]);
 
   const compact = useCallback(() => { void onCompact(); }, [onCompact]);
 
@@ -445,14 +420,6 @@ export function ChatView({
     onWatchTask(sessionId, inspectedId, inspectedChild);
     return () => onUnwatchTask(sessionId);
   }, [sessionId, inspectedId, inspectedChild, inspectedApproval, onWatchTask, onUnwatchTask]);
-
-  // Runs the trace panel can offer "jump to message" for: those with an anchor
-  // in the RENDERED timeline. A regenerated-away attempt has none, so it gets
-  // no button.
-  const messageRunIds = useMemo(
-    () => new Set([...Object.values(userRunMap), ...Object.values(turnRunMap)]),
-    [userRunMap, turnRunMap],
-  );
 
   // Reverse navigation: scroll the chat to the run's user message and flash
   // it, mirroring the message → trace direction of openTrace.
@@ -500,7 +467,6 @@ export function ChatView({
   }, [agentConfigs]);
   const workspaceBound = !!sessionBinding?.workspaceId;
   const checklist = useMemo(() => latestChecklist(messages), [messages]);
-  const traceMarkers = useMemo(() => queuedInputMarkers(messages, imView?.preview), [messages, imView]);
   const session = useMemo<ChatSessionState>(
     () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
     [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
@@ -727,82 +693,14 @@ export function ChatView({
 
   const isEmpty = loaded && !before && messages.length === 0;
 
-  // The run lens's entry: the exchange holding the run the URL names (a
-  // wake-up run resolves to its root's).
-  const inspectedGroup = panel?.kind === 'run' ? traceGroups.find(g => g.rootId === (traceRootOf[panel.runId] || panel.runId)) : undefined;
-
-  // The first page can omit a deep link's run or an earlier parent. Resolve
-  // lineage before displaying totals, without fetching any span payloads.
-  const needsHistory = !!traceBefore && (panel?.kind === 'run' || panel?.kind === 'trace') &&
-    ((panel.kind === 'run' && !inspectedGroup) || Object.values(traceRunParents).some(id => !traceRuns[id]));
-  useEffect(() => {
-    if (needsHistory && tracesLoaded && !tracesError) onLoadTraces('all');
-  }, [needsHistory, tracesLoaded, tracesError, onLoadTraces]);
-
-  const traceCount = traceBefore ? traceGroups.length + '+' : traceGroups.length;
-  const retryTraces = () => onLoadTraces(state.traceRetry ?? 'latest');
-  const [jump, setJump] = useState<string | null>(null);
-  useEffect(() => {
-    if (!jump) return;
-    if (inspectedGroup?.rootId !== jump || earlierError) { setJump(null); return; }
-    if (loadingEarlier) return;
-    if (messageRunIds.has(jump)) jumpToRun(jump);
-    else if (before) { onLoadEarlier(); return; }
-    setJump(null);
-  }, [jump, inspectedGroup, earlierError, loadingEarlier, messageRunIds, jumpToRun, before, onLoadEarlier]);
-
   // The Inspector's lenses, rendered by the empty branch too: a session that
   // never spoke can still own background work (a workflow started on it) and
   // open the task lens.
   const sidePanels = (
     <>
-      {panel?.kind === 'trace' && (
-        <TraceDrawer
-          loading={!tracesLoaded || needsHistory}
-          error={tracesError}
-          onRetry={retryTraces}
-          groups={needsHistory ? [] : traceGroups}
-          loadOlder={traceBefore ? () => onLoadTraces('older') : undefined}
-          liveRunId={liveRunId}
-          runLabels={runLabels}
-          imLabels={imView?.labels}
-          imRuns={imView?.runs}
-          staleRuns={staleRuns}
-          markers={traceMarkers}
-          // Opened from the list, a run has no span to land on.
-          onOpen={rid => { remember('trace', rid); setTraceActiveRun(null); onPanelChange({ kind: 'run', runId: rid }); }}
-          onClose={() => onPanelChange(null)}
-        />
-      )}
-      {panel?.kind === 'run' && inspectedGroup && !needsHistory && (
-        <TraceRunPanel
-          key={inspectedGroup.rootId}
-          error={tracesError}
-          onRetry={retryTraces}
-          group={inspectedGroup}
-          question={imView?.labels[inspectedGroup.rootId]?.title || runLabels[inspectedGroup.rootId]}
-          total={traceCount}
-          liveRunId={liveRunId}
-          imRuns={imView?.runs}
-          staleRuns={staleRuns}
-          markers={traceMarkers}
-          focusSpanId={inspectedGroup.segments.some(s => s.runId === traceActiveRun) ? traceFocusSpan : undefined}
-          onJump={messageRunIds.has(inspectedGroup.rootId) ? () => jumpToRun(inspectedGroup.rootId)
-            : before && !staleRuns.has(inspectedGroup.rootId) ? () => setJump(inspectedGroup.rootId) : undefined}
-          onBack={() => onPanelChange({ kind: 'trace' })}
-          onClose={() => onPanelChange(null)}
-        />
-      )}
-      {panel?.kind === 'run' && (!inspectedGroup || needsHistory) && (
-        <TraceRunMissingPanel
-          error={tracesError}
-          onRetry={retryTraces}
-          runId={panel.runId}
-          total={traceCount}
-          loading={!tracesLoaded || needsHistory}
-          onBack={() => onPanelChange({ kind: 'trace' })}
-          onClose={() => onPanelChange(null)}
-        />
+      {(panel?.kind === 'trace' || panel?.kind === 'run') && (
+        <TraceInspector panel={panel} state={state} actions={actions} labels={labels} imView={imView}
+          focusRun={traceActiveRun} onOpen={rid => openTrace(rid, true)} onJump={jumpToRun} />
       )}
       {panel?.kind === 'context' && sessionId && (
         <ContextPanel

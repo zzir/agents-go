@@ -31,6 +31,7 @@ vi.mock('@/layout/SidePanel', () => ({
 }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, type TraceEventData, type TraceGroupView } from '@/features/chat/TracePanel';
+import { TraceInspector } from './TraceInspector';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -55,8 +56,9 @@ function mount(el: ReactNode) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => { root.render(<Harness>{el}</Harness>); });
-  return { container, unmount: () => { act(() => root.unmount()); container.remove(); } };
+  const render = (child: ReactNode) => act(() => root.render(<Harness>{child}</Harness>));
+  render(el);
+  return { container, render, unmount: () => { act(() => root.unmount()); container.remove(); } };
 }
 
 const t = (s: number) => new Date(Date.UTC(2026, 9, 21, 0, 0, s)).toISOString();
@@ -70,6 +72,35 @@ const GROUPS: TraceGroupView[] = [
 const LABELS = { r1: 'hello', r2: 'again' };
 const lens = { staleRuns: new Set<string>(), markers: {}, onRetry: noop };
 const drawer = { ...lens, loading: false, onClose: noop };
+
+it('resolves a wake-up deep link before showing totals and pages back to its root message', () => {
+  const wake = [{ ...gen('g2', 20), name: 'child', parent_run_id: 'root' }];
+  const state = { messages: [], tracesLoaded: true, traceRuns: { wake }, traceBefore: 'more', before: 'earlier', liveRunId: null };
+  const labels = { staleRuns: new Set<string>(), userRunMap: {}, turnRunMap: {}, runLabels: { root: 'question' } };
+  const actions = { onLoadTraces: vi.fn(), onLoadEarlier: vi.fn(), onPanelChange: vi.fn() };
+  const props = { panel: { kind: 'run', runId: 'wake' } as const, focusRun: 'wake', onOpen: noop, onJump: vi.fn(), actions };
+  const m = mount(<TraceInspector {...props} labels={labels} state={state} />);
+  expect(actions.onLoadTraces).toHaveBeenCalledExactlyOnceWith('all');
+  expect(m.container.textContent).toContain('loading');
+  expect(m.container.querySelector('.trace-span')).toBeNull();
+  m.render(<TraceInspector {...props} labels={labels} state={{ ...state, tracesError: 'offline', traceRetry: 'all' }} />);
+  expect(actions.onLoadTraces).toHaveBeenCalledOnce();
+  act(() => Array.from(m.container.querySelectorAll('button')).find(b => b.textContent === 'Retry')!.click());
+  expect(actions.onLoadTraces.mock.calls).toEqual([['all'], ['all']]);
+
+  const full = { ...state, traceBefore: undefined, traceRuns: { root: [gen('g1', 10)], wake } };
+  m.render(<TraceInspector {...props} labels={labels} state={full} />);
+  expect(m.container.querySelector('.lens-head-id')?.textContent).toBe('root');
+  expect(m.container.querySelector('.trace-span-focus')?.textContent).toContain('child');
+  act(() => m.container.querySelector<HTMLButtonElement>('[aria-label="Jump to message"]')!.click());
+  expect(actions.onLoadEarlier).toHaveBeenCalledOnce();
+  expect(props.onJump).not.toHaveBeenCalled();
+  m.render(<TraceInspector {...props} labels={{ ...labels, userRunMap: { 0: 'root' } }} state={full} />);
+  expect(props.onJump).toHaveBeenCalledExactlyOnceWith('root');
+  m.render(<TraceInspector {...props} labels={{ ...labels, staleRuns: new Set(['root']) }} state={full} />);
+  expect(m.container.querySelector('[aria-label="Jump to message"]')).toBeNull();
+  m.unmount();
+});
 
 describe('TraceDrawer', () => {
   it('marks the loaded count as partial and asks for an older page', () => {
