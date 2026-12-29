@@ -57,7 +57,7 @@ func BenchmarkLongSession(b *testing.B) {
 	bench := func(name string, read func() (any, error)) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
-			var size int
+			var size, messages int
 			for b.Loop() {
 				rows, err := read()
 				if err != nil {
@@ -68,13 +68,31 @@ func BenchmarkLongSession(b *testing.B) {
 					b.Fatal(err)
 				}
 				size = len(data)
+				if page, ok := rows.(store.MessagePage); ok {
+					messages = len(page.Entries)
+				}
 			}
 			b.ReportMetric(float64(size), "json-B/op")
+			if messages > 0 {
+				b.ReportMetric(float64(messages), "messages/op")
+			}
 		})
 	}
 	bench("messages/all", func() (any, error) { return entries.GetEntries(ctx) })
 	bench("messages/latest100", func() (any, error) { return sessions.MessagePage(ctx, chat, "", "", 100) })
 	bench("messages/append2", func() (any, error) { return sessions.MessagePage(ctx, chat, "", after, 100) })
+	page, err := sessions.MessagePage(ctx, chat, "", "", 100)
+	if err != nil {
+		b.Fatal(err)
+	}
+	update, err := session.NewUpdateEntry(page.Entries[0].EntryID, agents.ItemDisplay{Text: "updated"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := entries.Append(ctx, update); err != nil {
+		b.Fatal(err)
+	}
+	bench("messages/latest100Updated", func() (any, error) { return sessions.MessagePage(ctx, chat, "", "", 100) })
 	bench("traces/summary/runs21", func() (any, error) { return traces.ListSummaryByRun(ctx, chat.ID, "", 21) })
 	for _, limit := range []int{0, 100} {
 		bench(fmt.Sprintf("traces/summary/limit%d", limit), func() (any, error) { return traces.ListSummaryBySession(ctx, chat.ID, "", limit) })
