@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect"
@@ -92,6 +93,96 @@ func TestSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	runSessionContract(t, sessions.New(db, "sess-1"))
+}
+
+// An imported ID can put the last sequence ahead of the local clock.
+func TestSQLSession_ClearPreservesCursorAcrossHandles(t *testing.T) {
+	ctx := t.Context()
+	db := sessionTestDB(t)
+	repo := sessions.NewRepo(db)
+	chat, err := repo.Create(ctx, session.CreateOptions{ID: "chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := sessions.New(db, "chat")
+	future := time.Now().Add(time.Hour).UnixNano()
+	importTail := func(st session.Storage, floor int64) int64 {
+		t.Helper()
+		imported := session.NewAnnotationEntry(session.ItemDisplay{}, session.Source{})
+		imported.ID = session.EntryIDFor(floor)
+		if err := st.Append(ctx, imported, session.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := st.Entries(ctx, session.Cursor{Limit: -1})
+		if err != nil || len(rows) != 1 || rows[0].Seq <= floor {
+			t.Fatalf("tail = %+v, want a position past %d: %v", rows, floor, err)
+		}
+		return rows[0].Seq
+	}
+	resume := func(st session.Storage, last int64) {
+		t.Helper()
+		if err := st.Clear(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Append(ctx, session.Entry{Item: []byte("invalid")}); err == nil {
+			t.Fatal("invalid entry committed")
+		}
+		if err := st.Append(ctx, session.Entry{}); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := st.Entries(ctx, session.Cursor{AfterSeq: last})
+		if err != nil || len(rows) != 1 || rows[0].Seq <= last || rows[0].ParentID != "" {
+			t.Fatalf("after clearing at %d, got %+v, want one new root: %v", last, rows, err)
+		}
+	}
+
+	directLast := importTail(direct, future)
+	last := importTail(chat.Storage(), future+100)
+	// Exercise an upgrade with existing entries in both scopes.
+	if _, err := db.ExecContext(ctx, "DROP TABLE IF EXISTS agent_session_floors"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.CreateSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := direct.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := chat.Storage().Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := repo.Open(ctx, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume(reopened.Storage(), last)
+	if err := chat.Storage().Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	last = importTail(chat.Storage(), future+200)
+	resume(reopened.Storage(), last)
+	if err := chat.Storage().Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(ctx, "chat"); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := repo.Create(ctx, session.CreateOptions{ID: "chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.Append(ctx, session.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := replacement.Entries(ctx, session.Cursor{})
+	if err != nil || len(rows) != 1 || rows[0].Seq >= future {
+		t.Fatalf("replacement inherited a prior cursor: %+v, %v", rows, err)
+	}
+	resume(sessions.New(db, "chat"), directLast)
+	n, err := db.NewSelect().Table("agent_session_floors").Count(ctx)
+	if err != nil || n != 0 {
+		t.Fatalf("after delete and direct append, got %d leftover floors: %v", n, err)
+	}
 }
 
 // Two writers on one session must not fork it: reading the append point and

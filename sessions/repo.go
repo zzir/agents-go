@@ -122,16 +122,18 @@ func (r *Repo) Delete(ctx context.Context, id string) error {
 // deleteSessionRows removes one session's row, entries and task rows.
 func deleteSessionRows(ctx context.Context, tx bun.Tx, id string) error {
 	// The session ROW goes first: an append proves its destination exists by
-	// updating it (touchIn), so concurrent appends fail rather than orphan (spec §2.5e2).
+	// updating it (beginWrite), so concurrent appends fail rather than orphan (spec §2.5e2).
 	if _, err := tx.NewDelete().Model((*sessionRow)(nil)).
 		Where("id = ?", id).Exec(ctx); err != nil {
 		return err
 	}
 	// Every generation this REPO made, and only those: the direct scope (an
 	// empty generation) belongs to New(db, id) and is not this repo's to delete.
-	if _, err := tx.NewDelete().Model((*entry)(nil)).
-		Where("session_id = ?", id).Where("gen <> ?", "").Exec(ctx); err != nil {
-		return err
+	for _, model := range []any{(*entry)(nil), (*sequenceFloor)(nil)} {
+		if _, err := tx.NewDelete().Model(model).
+			Where("session_id = ?", id).Where("gen <> ?", "").Exec(ctx); err != nil {
+			return err
+		}
 	}
 	// Task rows go with the session in both roles, by id rather than (id, gen):
 	// the row is gone, so every generation of this id is unreachable.

@@ -174,6 +174,13 @@ One `*bun.DB` can serve many sessions, a repo and a task store. On SQLite,
 repo-created session with `repo.Open(ctx, id)` because `sessions.New(db, id)`
 uses a separate [direct scope](../reference/spec.md#25e2-the-entry-lifecycle-contract).
 
+Run `sessions.CreateSchema` again when upgrading an existing database. It adds
+`agent_session_floors` without rewriting entries. After `Clear`, this table
+keeps only the session ID, generation and last sequence number until the next
+append or deletion of that generation. An older version that already cleared
+the entries left no sequence number to recover. For those sessions, start
+with an empty [cursor](../reference/spec.md#sequence-numbers).
+
 ### OpenAI Conversations (server-side)
 
 `openai.ConversationsSession` stores history **server-side** under an OpenAI conversation ID — there is no local store at all. The conversation is created lazily on first use unless you attach an existing one:

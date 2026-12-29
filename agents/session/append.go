@@ -13,8 +13,7 @@ type AppendPoint struct {
 	// Leaf is the id of the entry the next one extends. Empty starts a root.
 	Leaf string
 
-	// LastSeq is the highest sequence number ever issued, not the highest still
-	// held (they differ after a removal); SeqFor's clock floor tolerates the latter.
+	// LastSeq is the highest sequence number ever issued, including cleared entries.
 	LastSeq int64
 }
 

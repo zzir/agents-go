@@ -717,6 +717,19 @@ makes one extra call to `sessions.New`.
 
 [Spec §2.5e2](../reference/spec.md#25e2-the-entry-lifecycle-contract) · [SQL sessions](../howto/sessions.md#sql-sessions-sqlite--postgresql)
 
+### 5.200 Preserve SQL session cursors across a clear
+
+Imported entries and clock changes can leave the last sequence ahead of
+the clock. A cursor at that position would miss later appends if clearing
+the session also reset its sequence. A handle-local counter would disappear
+on restart or when another handle appended.
+
+Save the tail sequence in the clearing transaction and consume it in the
+next append transaction. This adds a small table and an extra lookup when
+appending to an empty session. Nonempty sessions still use the indexed tail.
+
+[Sequence numbers](../reference/spec.md#sequence-numbers) · [SQL upgrades](../howto/sessions.md#sql-sessions-sqlite--postgresql)
+
 ### 5.117 An entry store is bound to one session
 
 Each workbench `EntryStore` binds to a single session generation. Resolving
