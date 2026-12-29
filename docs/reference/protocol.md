@@ -213,8 +213,10 @@ edge expands to keep consecutive entries of a run together.
   An unchanged session returns an empty array and the same cursor.
 - On `reset: true`, replace the whole window and both cursors. A stale
   cursor, a gap larger than the limit or a changed projection can trigger
-  a reset. Branch moves, compactions and display updates can require a
-  complete transcript. Subsequent ordinary appends still return deltas.
+  a reset. A display update resets to the latest page and applies even to
+  targets on older pages. Updates do not consume the message limit.
+  Branch moves and compactions can require a complete transcript.
+  Subsequent ordinary appends still return deltas.
 
 Treat cursors as opaque and use them only within the same session. Invalid
 limits, malformed cursors and combining `before` with `after` return `400`.

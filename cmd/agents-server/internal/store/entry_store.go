@@ -703,16 +703,21 @@ func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryVie
 		return nil, fmt.Errorf("getting entries: %w", err)
 	}
 
-	return projectMessages(ctx, s.db, rows), nil
+	return projectMessages(ctx, s.db, rows, nil), nil
 }
 
-func projectMessages(ctx context.Context, db bun.IDB, rows []entryRow) []EntryView {
+func projectMessages(ctx context.Context, db bun.IDB, rows []entryRow, superseded map[string]bool) []EntryView {
 	entries := make([]session.Entry, 0, len(rows))
 	meta := make(map[string]entryRow, len(rows))
 	for i := range rows {
 		var e session.Entry
 		if err := json.Unmarshal([]byte(rows[i].Entry), &e); err != nil {
 			continue
+		}
+		if e.Kind == session.EntryKindUpdate && len(superseded) > 0 {
+			if u, err := e.UpdatePayload(); err == nil && u.TargetID == "" && superseded[u.TargetCallID] {
+				continue
+			}
 		}
 		meta[e.ID] = rows[i]
 		entries = append(entries, e)

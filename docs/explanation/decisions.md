@@ -1776,15 +1776,30 @@ in one snapshot. Keep the existing complete transcript endpoint.
 
 Fixed row counts split tool calls from their results. Extend the older
 edge through a contiguous run, accepting that one large turn can exceed
-the requested limit. Branch moves, compactions and folded display updates
-can change earlier rows. Reuse the complete projection in these cases
-and resume incremental reads from its high water mark.
+the requested limit. Branch moves and compactions can change earlier
+rows. Reuse the complete projection in these cases and resume incremental
+reads from its high water mark. See [§5.204](#5204-page-amended-messages)
+for display updates.
 
 A trace run can resume after other runs have started. Page by the first
 stored span and include every span in each selected run. A cursor on the
 latest span alone would move a resumed run between pages. Recover missing
 parents from the full summary. The two supporting indexes add storage and
 write cost. A large run can still return many spans.
+
+[Rule 158](workbench-invariants.md#live-chat-and-reconnects)
+
+### 5.204 Page amended messages
+
+A single display amendment used to send the entire transcript on every
+open. Count visible messages at the boundary and fold the indexed updates
+in store order. A trailing amendment advances the cursor. An amendment
+can precede its target, so restricting both reads to the page would miss
+updates. A repeated call ID belongs to the last matching tool call.
+
+This reads all amendments on each window. Older pages with tool calls
+also check newer displays for repeated IDs. Accept these reads to avoid
+a second, mutable representation of the transcript.
 
 [Rule 158](workbench-invariants.md#live-chat-and-reconnects)
 
