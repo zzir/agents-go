@@ -306,23 +306,14 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	}
 
 	// From the hub record, as the run registered, not a second store lookup.
-	var task *TaskMeta
-	var ownerID string
-	if info, ok := r.hub.Info(runID); ok {
-		task, ownerID = info.Task, info.OwnerID
-	}
-	// The run's own grants, kept by run id for a resume and the tasks it spawns.
+	info, _ := r.hub.Info(runID)
+	task, ownerID := info.Task, info.OwnerID
 	sess, lookupErr := r.Deps.Sessions.Get(ctx, sessionID)
 	var im *imExecution
-	if lookupErr == nil && sess.IsIM() {
-		im, lookupErr = r.execution(ctx, sess, runID, agentConfigID, workspaceID)
-		if im != nil && (im.run.Status != "running" || (spec.built != nil && spec.built.im == nil)) {
-			lookupErr = store.ErrIMAccess
-		}
-		if (task != nil) != (sess.IMKind == "task") || sess.OwnerID != ownerID {
-			lookupErr = store.ErrIMAccess
-		}
+	if lookupErr == nil {
+		im, lookupErr = r.segmentIM(ctx, sess, info, spec.built)
 	}
+	// The run's own grants, kept by run id for a resume and the tasks it spawns.
 	if im != nil || r.withholdsTrust(ctx, runID, task, spec.fresh, spec.input.WithholdTrust) {
 		own := r.Deps.SandboxManager.Trust().WithholdRun(trustSessionID(sessionID, task), runID)
 		ctx = sandboxes.WithRunTrust(ctx, own)
@@ -470,7 +461,8 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	// The session THIS run writes: a task's is its own, not the parent's the
 	// run context names (trustSessionID).
 	built.runSessionID = sessionID
-	if spec.fresh && spec.input.Direct && im == nil && task == nil {
+	freshChat := spec.fresh && task == nil && im == nil
+	if freshChat && spec.input.Direct {
 		built.selectSkill(spec.input.Text)
 	}
 	partial.reviewOutput = built.reviewOutput
@@ -542,7 +534,7 @@ func (r *Runner) execStreamed(ctx context.Context, runID, sessionID, agentConfig
 	res, err := r.drainStream(stream, runID, sendEvent, &partial, built.AgentIDs)
 	// Only the first pause of a direct turn is eligible. A second pause
 	// always follows the ordinary durable approval path.
-	personal := spec.fresh && task == nil && im == nil && !sess.Hidden && spec.wakeParentRunID == "" && !spec.input.WithholdTrust
+	personal := freshChat && !sess.Hidden && spec.wakeParentRunID == "" && !spec.input.WithholdTrust
 	if err == nil && personal && spec.input.Direct && len(spec.input.AttachmentIDs) == 0 && ctrl.Pending().Empty() {
 		if r.reviewCommand(ctx, built, res, ctrl, spec.input.Text, sessionID, runID, ownerID) {
 			r.hub.setControl(runID, ctrl)
@@ -700,30 +692,29 @@ func (r *Runner) CancelRun(runID string) {
 }
 
 func (r *Runner) stopRun(runID string, graceful bool) {
+	ctx := r.hub.rootCtx
 	if r.IM != nil {
-		r.IM.StopRelay(r.hub.rootCtx, runID)
+		r.IM.StopRelay(ctx, runID)
 	}
 	if graceful && r.hub.StopAfterTurn(runID) {
 		return
 	}
-	if info, ok := r.hub.Info(runID); ok && info.Status == RunInterrupted && info.Task == nil {
-		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
-			r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
-			return
-		}
+	info, _ := r.hub.Info(runID)
+	pausedChat := info.Status == RunInterrupted && info.Task == nil
+	if !pausedChat && r.hub.Cancel(runID) {
+		return
 	}
-	if !r.hub.Cancel(runID) {
-		// A restart leaves a durable pause without a hub record.
-		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {
-			if sess, err := r.Deps.Sessions.Get(r.hub.rootCtx, pending.SessionID); err == nil && sess.IsIM() {
-				if sess.IMKind == "task" {
-					if task, err := r.Deps.Tasks.ByChildSession(r.hub.rootCtx, sess.ID); err == nil && task.RunID == runID {
-						_, _ = r.StopTask(task.ID, false)
-					}
-					return
-				}
-				r.abandonApproval(r.hub.rootCtx, pending, protocol.RunCancelStopped)
-			}
+	pending, err := r.Deps.PendingApprovals.Get(ctx, runID)
+	if err != nil {
+		// A concurrent resume may have claimed the pause.
+		if pausedChat {
+			r.hub.Cancel(runID)
 		}
+		return
 	}
+	if pausedChat {
+		r.abandonApproval(ctx, pending, protocol.RunCancelStopped)
+		return
+	}
+	r.stopRestoredIMApproval(ctx, pending)
 }

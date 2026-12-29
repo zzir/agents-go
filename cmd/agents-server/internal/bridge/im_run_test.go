@@ -280,6 +280,47 @@ func TestIMRuntimeSkipsOrdinarySegments(t *testing.T) {
 	}
 }
 
+func TestIMStopAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	r, sessions, _, cfgs := newTaskTestRunner(t)
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "a", Model: "gpt-test", Memory: store.MemoryGroup{Tools: true}}
+	if err := cfgs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	thread, row := setupIMThread(t, r, ac.ID, "")
+	ordinary := &store.Session{ID: store.NewID(), OwnerID: store.LocalUserID, Name: "chat"}
+	if err := sessions.Create(ctx, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	var settled []string
+	r.IM = &imStub{outcome: func(out *RunOutcome) {
+		if out.Cancelled && out.CancelReason == protocol.RunCancelStopped {
+			settled = append(settled, out.RunID)
+		}
+	}}
+	// Only persisted approvals survive the restart. There are no hub records.
+	for _, p := range []store.PendingApproval{
+		{RunID: row.ID, SessionID: thread.ID, State: "{}"},
+		{RunID: store.NewID(), SessionID: ordinary.ID, State: "{}"},
+	} {
+		if err := r.Deps.PendingApprovals.Save(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		r.CancelRun(p.RunID)
+		_, err := r.Deps.PendingApprovals.Get(ctx, p.RunID)
+		var want error
+		if p.RunID == row.ID {
+			want = store.ErrNotFound
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("approval after stop for %s: %v", p.SessionID, err)
+		}
+	}
+	if !slices.Equal(settled, []string{row.ID}) {
+		t.Fatalf("settled runs = %v, want only %s", settled, row.ID)
+	}
+}
+
 func TestIMApprovalAfterRestart(t *testing.T) {
 	ctx := t.Context()
 	model := execSeriesModel(t, "echo first", "echo second")

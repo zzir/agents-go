@@ -96,11 +96,21 @@ func (r *Runner) checkIMRun(ctx context.Context, im *imExecution) error {
 	return r.IM.CheckRun(ctx, row)
 }
 
-// execution refuses a missing or stale run, including after a restart.
-func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agentID, workspaceID string) (*imExecution, error) {
+// A segment needs the current running grant even if approval already rebuilt the agent.
+func (r *Runner) segmentIM(ctx context.Context, sess *store.Session, info RunInfo, built *BuildResult) (*imExecution, error) {
 	if !sess.IsIM() {
 		return nil, nil
 	}
+	im, err := r.execution(ctx, sess, info.RunID, info.AgentConfigID, info.WorkspaceID)
+	if (info.Task != nil) != (sess.IMKind == "task") || sess.OwnerID != info.OwnerID ||
+		im != nil && (im.run.Status != "running" || built != nil && built.im == nil) {
+		return im, store.ErrIMAccess
+	}
+	return im, err
+}
+
+// execution refuses a missing or stale IM run, including after a restart.
+func (r *Runner) execution(ctx context.Context, sess *store.Session, runID, agentID, workspaceID string) (*imExecution, error) {
 	if sess.IMKind == "task" {
 		return r.imTaskExecution(ctx, sess, runID, agentID, workspaceID)
 	}
@@ -335,6 +345,22 @@ func (r *Runner) injectionID(runID, input string) string {
 		}
 	}
 	return ""
+}
+
+// A restart leaves a durable pause without a hub record. Only IM runs use
+// this fallback, and a task approval must be stopped through the task itself.
+func (r *Runner) stopRestoredIMApproval(ctx context.Context, pending *store.PendingApproval) {
+	sess, err := r.Deps.Sessions.Get(ctx, pending.SessionID)
+	if err != nil || !sess.IsIM() {
+		return
+	}
+	if sess.IMKind != "task" {
+		r.abandonApproval(ctx, pending, protocol.RunCancelStopped)
+		return
+	}
+	if task, err := r.Deps.Tasks.ByChildSession(ctx, sess.ID); err == nil && task.RunID == pending.RunID {
+		_, _ = r.StopTask(task.ID, false)
+	}
 }
 
 // CancelIMRun stops work that has lost its authorization. A paused
