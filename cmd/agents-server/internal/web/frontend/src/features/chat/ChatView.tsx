@@ -167,7 +167,17 @@ export function ChatView({
   const detached = imKind === 'detached';
   const scheduled = imKind === 'schedule';
   const restricted = im && imKind !== 'thread' && imKind !== 'derived';
-  const imData = useIMHistory(im && !detached ? sessionId : null);
+  const imScope = useMemo(() => {
+    if (!im || detached) return;
+    const ids = new Set<string>();
+    for (const row of messages) if ('runId' in row && row.runId) ids.add(row.runId);
+    if (liveRunId) ids.add(liveRunId);
+    if (panel?.kind === 'trace' || panel?.kind === 'run') {
+      for (const id of Object.keys(traceRuns)) ids.add(id);
+    }
+    return [...ids].join(',');
+  }, [im, detached, messages, liveRunId, panel?.kind, traceRuns]);
+  const imData = useIMHistory(im && !detached ? sessionId : null, imScope);
   const live = running && liveRunId === state.liveIM?.id ? state.liveIM : undefined;
   const imView = useMemo(() => im ? imMessages(imData.history, live, imData.accounts, imData.emoji) : undefined,
     [im, imData.history, live, imData.accounts, imData.emoji]);

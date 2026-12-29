@@ -2304,6 +2304,19 @@ query. Delivery updates reuse the existing invalidation events.
 
 [Rule 159](workbench-invariants.md#slack-and-im) · [IM reply delivery](../reference/protocol.md#im-reply-delivery)
 
+### 5.205 Read Slack receipts for visible runs
+
+Chat requests the runs on its visible branch, the active run and any
+runs shown in the trace inspector. The schedule view requests the selected
+run. Opening Sources and deliveries loads the complete session history.
+
+Loading the whole thread on every receipt update repeats work for older
+turns. A fixed window can miss the current branch or a resumed approval.
+Keep the latest status and outstanding delivery warnings independent of
+the selected IDs. Large views require several bounded requests.
+
+[Rule 159](workbench-invariants.md#slack-and-im) · [IM reply delivery](../reference/protocol.md#im-reply-delivery)
+
 ## Retired decisions
 
 ### 5.23 Unused SDK interfaces

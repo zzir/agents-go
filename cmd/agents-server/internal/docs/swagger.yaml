@@ -814,6 +814,10 @@ components:
             $ref: '#/components/schemas/store.IMRun'
           type: array
           uniqueItems: false
+        summary:
+          $ref: '#/components/schemas/store.IMHistorySummary'
+          description: Summary reports the latest run and unresolved deliveries across
+            the session when run_ids is set.
       type: object
     handler.IMMemoryDecision:
       properties:
@@ -2915,6 +2919,21 @@ components:
           type: string
         time_zone:
           type: string
+      type: object
+    store.IMHistorySummary:
+      properties:
+        destination:
+          type: string
+        failed:
+          type: boolean
+        proactive:
+          type: boolean
+        source:
+          type: string
+        status:
+          type: string
+        unknown:
+          type: boolean
       type: object
     store.IMInjection:
       properties:
@@ -5941,6 +5960,12 @@ paths:
         required: true
         schema:
           type: string
+      - description: Up to 100 comma-separated run IDs. Empty selects only thread
+          metadata and summary. Omit for full history.
+        in: query
+        name: run_ids
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -5948,6 +5973,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/handler.IMHistory'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
         "404":
           content:
             application/json:

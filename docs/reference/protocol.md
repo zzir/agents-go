@@ -1445,6 +1445,12 @@ of an attached conversation. Both use the original request's run ID.
   `time_zone`, `fixed_message`, `post_to_channel` and execution `status`.
   Only an unrevised fixed reminder can include `message`.
 
+Pass `run_ids` as a comma-separated list of up to 100 UUIDs to limit
+runs, deliveries and both maps to those runs in this session. An empty
+list requests just the thread metadata and `summary`. The summary reports
+the latest run's status and route, plus `unknown` and `failed` delivery
+flags across the session. Omit `run_ids` for complete history.
+
 A reply can still be pending, unconfirmed, failed or cancelled. Match
 `deliveries` by `run_id`, `pause` and `kind: "reply"`. Check every part for
 `posted`. A shared file can have an empty `posted_ts`. The follow-up's own

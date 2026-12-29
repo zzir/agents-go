@@ -253,39 +253,84 @@ func TestIMApplyReviewedDefinition(t *testing.T) {
 
 func imHistoryFixture(t *testing.T) (*store.Stores, *store.IMAccount, *store.IMPlace, *store.IMRun) {
 	t.Helper()
-	ctx := t.Context()
-	st := store.NewStores(testdb.New(t))
+	return attachIMHistory(t, store.NewStores(testdb.New(t)))
+}
+
+func attachIMHistory(tb testing.TB, st *store.Stores) (*store.Stores, *store.IMAccount, *store.IMPlace, *store.IMRun) {
+	tb.Helper()
+	ctx := tb.Context()
 	local, err := st.Users.EnsureLocalUser(ctx)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	ac := &store.AgentConfig{ID: store.NewID(), Name: "a", Scope: store.ScopePrivate, OwnerID: local.ID, Memory: store.MemoryGroup{Tools: true}}
 	if err := st.AgentConfigs.Create(ctx, ac); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	a := &store.IMAccount{OwnerID: local.ID, Name: "team", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret", Enabled: true, Members: store.StringList{"U2"}}
 	if err := testdb.CreateIMAccount(ctx, st.IM, a, SecretMask); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	a.TeamID, a.AppID, a.BotID, a.BotUserID = "T1", "A1", "B1", "U1"
 	if err := st.IM.Verify(ctx, a); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventID: "Ev1", EventType: "message", UserID: "U2", ChannelID: "D1", TS: "1.000001", ThreadTS: "1.000001", DM: true}
 	if err := st.IM.Receive(ctx, in); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	place := &store.IMPlace{AccountID: a.ID, ChannelID: in.ChannelID, UserID: in.UserID, DM: true, Name: "DM name"}
 	conv, err := st.IM.Attach(ctx, in, place, "DM topic", "")
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	run := &store.IMRun{ID: store.NewID(), SessionID: conv.SessionID, SessionGen: conv.SessionGen, PlaceID: place.ID, AccountID: a.ID, Version: a.Version, AgentConfigID: ac.ID,
 		InboundID: in.ID, Source: "slack", Destination: "thread", Initiator: in.UserID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Original: "owner-only body"}
 	if err := st.IM.Claim(ctx, run); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return st, a, place, run
+}
+
+// Measure a chat refresh through the owner route, including SQL and JSON.
+func BenchmarkIMHistoryPage(b *testing.B) {
+	db := testdb.New(b)
+	st, account, _, current := attachIMHistory(b, store.NewStores(db))
+	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: account.OwnerID, Role: store.RoleAdmin})
+	var runs []store.IMRun
+	var posts []store.IMOutbound
+	var ids []string
+	for i := range 1000 {
+		r := *current
+		r.ID, r.InboundID = store.NewID(), store.NewID()
+		r.CreatedAt = current.CreatedAt.Add(-time.Duration(i+1) * time.Minute)
+		r.Status, r.Input, r.Result = "completed", "[Alice] Update please", strings.Repeat("answer ", 80)
+		runs = append(runs, r)
+		posts = append(posts, store.IMOutbound{ID: store.NewID(), AccountID: account.ID, SessionID: r.SessionID,
+			RunID: r.ID, ChannelID: r.ChannelID, ThreadTS: r.ThreadTS, UserID: r.Initiator,
+			Kind: "reply", Part: 1, Parts: 1, Status: "posted", Text: r.Result, CreatedAt: r.CreatedAt})
+		if i < 50 {
+			ids = append(ids, r.ID)
+		}
+	}
+	if _, err := db.NewInsert().Model(&runs).Exec(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.NewInsert().Model(&posts).Exec(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	url := server.APIPrefix + "/im/sessions/" + current.SessionID + "?run_ids=" + strings.Join(ids, ",")
+	b.ReportAllocs()
+	var size int
+	for b.Loop() {
+		w := httptest.NewRecorder()
+		owner.ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
+		if w.Code != http.StatusOK {
+			b.Fatal(w.Code, w.Body.String())
+		}
+		size = w.Body.Len()
+	}
+	b.ReportMetric(float64(size), "json-B/op")
 }
 
 func TestIMSessionHistoryReplyAndFollowup(t *testing.T) {
@@ -346,6 +391,22 @@ func TestIMSessionHistoryReplyAndFollowup(t *testing.T) {
 	if list := imCall(t, owner, http.MethodGet, "/accounts/"+account.ID+"/deliveries", "", 200); strings.Contains(list, answer) {
 		t.Fatal("account delivery list exposed a reply")
 	}
+	path += "?run_ids="
+	for _, ids := range []string{"", store.NewID()} {
+		scoped := path + ids
+		var empty IMHistory
+		if err := json.Unmarshal([]byte(imCall(t, owner, "GET", scoped, "", 200)), &empty); err != nil ||
+			empty.Summary == nil || empty.Summary.Status != "completed" || empty.Place == nil ||
+			len(empty.Runs)+len(empty.Replies)+len(empty.Followups)+len(empty.Deliveries) != 0 {
+			t.Fatalf("out-of-page data: %+v, %v", empty, err)
+		}
+	}
+	imCall(t, owner, "GET", path+"invalid", "", 400)
+	imCall(t, owner, "GET", path+strings.Repeat(run.ID+",", 100)+run.ID, "", 400)
+	path += store.NewID() + "," + run.ID
+	if page := read(); len(page.Runs) != 1 || len(page.Deliveries) != 1 || page.Replies[run.ID].Text != answer || page.Followups[run.ID] != f {
+		t.Fatal("missing visible reply or receipt", page)
+	}
 }
 
 func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
@@ -381,6 +442,11 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 	}
 	if h.Deliveries[0].DM || h.Deliveries[0].TargetName != "" {
 		t.Fatal("session history already includes the place", body)
+	}
+	var summary IMHistory
+	if err := json.Unmarshal([]byte(imCall(t, owner, "GET", history+"?run_ids=", "", 200)), &summary); err != nil ||
+		summary.Summary == nil || !summary.Summary.Unknown || len(summary.Deliveries) != 0 {
+		t.Fatal("unconfirmed delivery disappeared from the session banner", summary, err)
 	}
 	deliveries := "/accounts/" + a.ID + "/deliveries"
 	imCall(t, foreign, http.MethodGet, deliveries, "", 404)

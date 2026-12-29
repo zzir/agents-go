@@ -46,7 +46,7 @@ function destination(t: Schedule | Run, compact = false) {
 }
 
 function RunDeliveries({ run, account }: { run: Run; account: Account }) {
-  const { history, error, reload } = useIMHistory(run.session_id!);
+  const { history, error, reload } = useIMHistory(run.session_id!, run.run_id ?? '');
   if (error) return <LoadError what="deliveries" error={error} onRetry={reload} />;
   if (!history) return <Loading kind="inline" />;
   const messages = history.deliveries?.filter(m => m.run_id === run.run_id && m.session_id === run.session_id

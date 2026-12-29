@@ -212,7 +212,7 @@ const fetchMock = async (url: string, opts: RequestInit) => {
     { account_id: 'b', schedule_id: 'sch', id: 'private', status: 'paused', session_id: 'private', brief: 'Foreign execution' },
     { account_id: 'a', schedule_id: 'elsewhere', id: 'other-run', status: 'paused', session_id: 'elsewhere', brief: 'Unrelated execution' },
   ]);
-  if (path === '/im/sessions/hidden') return Response.json({ deliveries: [
+  if (path === '/im/sessions/hidden?run_ids=r') return Response.json({ deliveries: [
     { id: 'm', account_id: 'a', schedule_run_id: 'execution', run_id: 'r', root: true, status: 'unknown', version: 2, session_id: 'hidden' },
     { id: 'x', account_id: 'a', run_id: 'another', status: 'failed', version: 2, session_id: 'hidden' },
     { id: 'y', account_id: 'a', schedule_run_id: 'wrong', run_id: 'r', status: 'failed', version: 2, session_id: 'hidden' },
@@ -1235,6 +1235,32 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('conversation parent-s');
     expect(host.textContent).toContain('Task result → Workbench only');
     expect(host.textContent).not.toContain('Future Slack replies');
+  });
+
+  it('loads visible runs in bounded batches and keeps full history for the open dialog', async () => {
+    const history = vi.spyOn(api.im, 'history').mockImplementation(async (_, ids) => ids
+      ? { summary: { status: 'paused', unknown: true }, runs: ids.map(id => ({ id })), deliveries: [] }
+      : { runs: [{ id: 'earlier', original: 'Older request' }] });
+    function Chat({ scope }: { scope: string }) {
+      const data = useIMHistory('thread', scope);
+      return <><span>{data.history?.runs?.length} turns</span><IMSession detached={false} {...data} /></>;
+    }
+    const show = (scope: string) => act(async () => { root.render(<Chat scope={scope} />); });
+    await show('');
+    expect(history).toHaveBeenCalledWith('thread', []);
+    expect(host.textContent).toContain('Awaiting approval');
+    expect(host.textContent).toContain('delivery unconfirmed');
+    await show(Array.from({ length: 101 }, (_, i) => String(i)).join(','));
+    expect(history.mock.calls.map(([, ids]) => ids?.length)).toEqual([0, 100, 1]);
+    expect(host.textContent).toContain('101 turns');
+    await show('other-branch');
+    await act(async () => { invalidate('im:history:thread'); });
+    expect(history).toHaveBeenLastCalledWith('thread', ['other-branch']);
+    expect(host.textContent).toContain('1 turns');
+    await click('Sources and deliveries');
+    expect(history).toHaveBeenLastCalledWith('thread');
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain('Older request');
+    expect(host.textContent).toContain('1 turns');
   });
 
   it('keeps delivery and interruption warnings visible with the sources dialog closed', async () => {
@@ -2277,7 +2303,7 @@ describe('Scheduled Slack messages', () => {
     expect(host.textContent).toContain('Published report');
     expect(host.textContent).toContain('No delivery recorded.');
     expect(buttons('Deliveries')[1].getAttribute('aria-expanded')).toBe('true');
-    expect(requests.filter(r => r.path === '/im/sessions/posted')).toHaveLength(1);
+    expect(requests.filter(r => r.path === '/im/sessions/posted?run_ids=done')).toHaveLength(1);
   });
 
   it('does not let a delayed Run now replace an editor opened while it was pending', async () => {

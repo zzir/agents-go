@@ -530,7 +530,10 @@ export const api = {
       request<null>(`/im/accounts/${id}/deliveries/${message}`, { method: 'POST', body: JSON.stringify(data) }),
     // The dictionary is cached for a day. Keep the previous full table out of new sessions.
     emoji: () => request<Record<string, string>>('/im/emoji?v=1'),
-    history: (id: string) => request<S['handler.IMHistory']>(`/im/sessions/${id}`),
+    history: (id: string, runIds?: string[]) => {
+      const query = runIds === undefined ? '' : '?run_ids=' + encodeURIComponent(runIds.join(','));
+      return request<S['handler.IMHistory']>(`/im/sessions/${id}${query}`);
+    },
   },
   runs: {
     // Queues input on a live run; 409 when the run is paused, starting or over.

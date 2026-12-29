@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActionList, Dialog, IconButton, Link, Stack } from '@primer/react';
 import { CalendarIcon, ChevronRightIcon, ClockIcon, HistoryIcon, ImageIcon, InfoIcon } from '@primer/octicons-react';
 import { InlineMeta } from '@/components/InlineMeta';
+import { Loading } from '@/components/Loading';
+import { LoadError } from '@/components/LoadError';
 import { StopButton } from '@/components/StopButton';
 import { api, type ApiSchemas } from '@/lib/api';
+import { subscribe } from '@/lib/apiCache';
 import { useMe } from '@/lib/me';
 import { viewHash } from '@/lib/route';
 import { useApi } from '@/lib/hooks';
@@ -19,16 +22,39 @@ import { IMRunStatus } from './IMRunStatus';
 import './im.css';
 import './imSession.css';
 
-export function useIMHistory(id: string | null) {
+// Older pages and the trace inspector can put more than 100 runs on screen.
+async function visibleHistory(id: string, scope: string) {
+  const ids = scope ? scope.split(',') : [];
+  const history = await api.im.history(id, ids.slice(0, 100));
+  for (let i = 100; i < ids.length; i += 100) {
+    const page = await api.im.history(id, ids.slice(i, i + 100));
+    history.runs?.push(...page.runs || []);
+    history.deliveries?.push(...page.deliveries || []);
+    Object.assign(history.replies ??= {}, page.replies);
+    Object.assign(history.followups ??= {}, page.followups);
+  }
+  // Sender labels prefer the most recent author header across pages.
+  if (ids.length > 100) history.runs?.sort((a, b) => Date.parse(b.created_at!) - Date.parse(a.created_at!));
+  return history;
+}
+
+export function useIMHistory(id: string | null, scope?: string) {
   const { me } = useMe();
   const enabled = !!id && me?.role === 'admin';
-  const { data, error, reload } = useApi(async () => enabled ? { id, history: await api.im.history(id) } : null,
-    [id, enabled], enabled ? 'im:history:' + id : undefined);
+  const key = enabled ? 'im:history:' + id : undefined;
+  const { data, error, reload } = useApi(async () => enabled ? {
+    id, history: await (scope === undefined ? api.im.history(id) : visibleHistory(id, scope)),
+  } : null, [id, enabled, scope], scope === undefined ? key : undefined);
+  // A visible subset shares invalidations with the dialog, never its full-history cache.
+  useEffect(() => {
+    if (key && scope !== undefined) return subscribe(key, ev => { if (ev.kind === 'invalidate') void reload(); });
+  }, [key, scope, reload]);
   const { data: overview } = useApi(async () => enabled ? api.im.overview() : null, [enabled], enabled ? 'im:accounts' : undefined);
   const { data: emoji } = useApi(async () => enabled ? api.im.emoji() : null, [enabled], enabled ? 'im:emoji' : undefined);
   // useApi keeps its last result during a refresh. Never label a different
   // conversation with the previous place or expose its receipt controls.
   return { ...(enabled && { accounts: overview?.accounts, emoji: emoji ?? undefined }),
+    ...(enabled && scope !== undefined && { detailsID: id }),
     history: enabled && data?.id === id ? data.history : undefined, error, reload };
 }
 
@@ -44,6 +70,12 @@ function automaticReply(r: IMRun) {
 function route(r: IMRun) {
   const source = automaticReply(r) ? 'Automatic reply' : sources[r.source || ''] || r.source;
   return [source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
+}
+
+function FullHistory({ id }: { id: string }) {
+  const { history, error, reload } = useIMHistory(id);
+  if (error) return <LoadError what="deliveries" error={error} onRetry={reload} />;
+  return history ? <RunHistory history={history} /> : <Loading kind="inline" />;
 }
 
 function RunHistory({ history }: { history: IMHistory }) {
@@ -132,7 +164,7 @@ export function IMReplyNotice({ derived, joining }: { derived: boolean; joining:
   );
 }
 
-export function IMSession({ detached, source, scheduled, task, derived, derivedFrom, onStop, pending, approvalExpires, history, accounts, error, reload }: ReturnType<typeof useIMHistory> & {
+export function IMSession({ detached, source, scheduled, task, derived, derivedFrom, onStop, pending, approvalExpires, history, accounts, error, reload, detailsID }: ReturnType<typeof useIMHistory> & {
   source?: IMSessionSource;
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
@@ -148,14 +180,14 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
   // verified account and the thread above can enable its actions.
   const agent = account?.name || source?.agent;
   const place = slackPlace(destination || (source?.place ? { name: source.place, dm: source.dm } : undefined)) || 'Shared conversation';
-  const scheduledOrigin = scheduled || source?.scheduled || history?.runs?.[history.runs.length - 1]?.source === 'schedule';
+  const scheduledOrigin = scheduled || source?.scheduled || (!detailsID && history?.runs?.[history.runs.length - 1]?.source === 'schedule');
   const subtitle = [agent, 'Slack', place, scheduledOrigin && 'Scheduled'].filter(Boolean).join(' · ');
   const gap = history?.conversation?.gap;
-  const unknown = history?.deliveries?.some(d => d.status === 'unknown');
-  const failed = history?.deliveries?.some(d => d.status === 'failed');
+  const unknown = history?.summary?.unknown || history?.deliveries?.some(d => d.status === 'unknown');
+  const failed = history?.summary?.failed || history?.deliveries?.some(d => d.status === 'failed');
   // History is newest first. An old failed run stays in the timeline, while
   // unresolved deliveries need attention regardless of the age of the run.
-  const latest = history?.runs?.[0];
+  const latest = history?.summary ?? history?.runs?.[0];
   const awaiting = pending || latest?.status === 'paused';
   const interrupted = latest?.status === 'interrupted' || latest?.status === 'failed';
   const expired = latest?.status === 'expired';
@@ -213,7 +245,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
       {expanded && history && !error && (
         <Dialog className="mobile-actions" title="Sources and deliveries" subtitle={subtitle}
           width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>
-          <RunHistory history={history} />
+          {detailsID ? <FullHistory id={detailsID} /> : <RunHistory history={history} />}
         </Dialog>
       )}
     </div>
