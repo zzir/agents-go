@@ -1778,6 +1778,22 @@ A hidden Runs view catches up on return, leaving historical pages in place.
 
 [Rule 73](workbench-invariants.md#live-chat-and-reconnects) · [Rule 51](workbench-invariants.md#forms-and-navigation)
 
+### 5.207 Keep eight idle conversations in the workbench
+
+Paging limits the first read of one conversation. Keeping every visited
+transcript and every completed background run still grows with the lifetime
+of a tab. Retain the visible conversation and the eight most recently idle
+ones. This lets frequent switches reuse loaded pages without measuring
+shared strings or serializing the transcript on each update.
+
+Keep live work, queued input, pending decisions, unresolved branch changes
+and a retracted answer outside this limit. Evict a conversation with its
+read markers so a late response cannot restore it. Reopening it reads the
+latest page again. Older pages and expanded span payloads require another
+read. One large conversation can still use substantial memory.
+
+[Rules 17 and 73](workbench-invariants.md#live-chat-and-reconnects)
+
 ### 5.195 Page message history and trace summaries by run
 
 Reading every stored message and span after each reply makes a long chat

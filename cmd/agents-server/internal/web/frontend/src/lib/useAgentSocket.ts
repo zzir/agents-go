@@ -36,7 +36,7 @@ export interface SessionEvents {
 }
 
 export function useAgentSocket(
-  { updateSS: updateSSRaw, getSession }: Pick<ReturnType<typeof useSessionState>, 'updateSS' | 'getSession'>,
+  { updateSS: updateSSRaw, getSession, onEvict }: Pick<ReturnType<typeof useSessionState>, 'updateSS' | 'getSession' | 'onEvict'>,
   events: SessionEvents, drafts: Drafts,
 ) {
   const wsRef = useRef<WSClient | null>(null);
@@ -92,6 +92,7 @@ export function useAgentSocket(
   const {
     changes, deferred, deferDetails, forgetReads, loadTimeline, loadSession, reloadSession, loadTasks, loadTraces, loadSpanPayload, loadEarlier,
   } = useSessionReads(updateSS, getSession, events.activeSession(), eventsRef, runMapRef, deletedRef);
+  useEffect(() => onEvict(forgetReads), [onEvict, forgetReads]);
 
   // The queued inputs per session: the ref is what the event handlers read
   // and write at once; SessionState.queued mirrors it for the view.

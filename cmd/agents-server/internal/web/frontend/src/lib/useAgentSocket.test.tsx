@@ -100,7 +100,7 @@ async function mount(active: () => string | null) {
   const events: SessionEvents = { activeSession: active, onDetailsChanged: vi.fn(), onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
   const getSession = (sid: string | null) => (sid && store[sid]) || defaultSS();
-  function Probe() { hook = useAgentSocket({ updateSS, getSession }, events, drafts); return null; }
+  function Probe() { hook = useAgentSocket({ updateSS, getSession, onEvict: vi.fn() }, events, drafts); return null; }
   const root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Probe />); });
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
@@ -153,6 +153,88 @@ it('renders only the selected snapshot while preserving background output for na
   act(() => sessions.removeSession(S2));
   expect(host.textContent).toBe('');
   act(() => root.unmount());
+});
+
+it('bounds background completions without dropping live work, queues, decisions or branch fences', async () => {
+  const root = createRoot(document.createElement('div'));
+  let state!: ReturnType<typeof useSessionState>;
+  function Probe() { state = useSessionState('selected'); return null; }
+  await act(async () => root.render(<Probe />));
+  act(() => {
+    const put = (sid: string, patch: Partial<SessionState>) => state.updateSS(sid, s => ({ ...s, loaded: true, ...patch }));
+    put('selected', {});
+    put('live', { running: true, liveRunId: RUN, streaming: 'partial' });
+    put('queue', { queued: [{ clientMsgId: 'msg', runId: RUN, text: 'unread', queue: 'steer' }] });
+    put('branch', { branchPending: { leaf: 'other' } });
+    put('blocked', { messages: [{ role: 'turn', parts: [{ type: 'error', content: 'blocked', code: ERR.guardrailTripwire }] }] });
+    put('task', { tasks: { t: { taskId: 't', label: 'worker', status: 'input_required' } } });
+    put('pause', { messages: [{ role: 'turn', parts: [{ type: 'tools', toolCalls: [{
+      tool_call_id: 'c', tool_name: 'exec_command', arguments: '{}', status: null, needs_approval: true, output: null,
+    }] }] }] });
+    for (let i = 0; i < 50; i++) put('done-' + i, {});
+  });
+  for (const id of ['selected', 'live', 'queue', 'task', 'branch', 'pause', 'blocked', 'done-49']) {
+    expect(state.getSession(id).loaded, id).toBe(true);
+  }
+  expect(state.getSession('done-0').loaded).toBe(false);
+  await act(async () => root.unmount());
+});
+
+it('keeps eight idle conversations, fences stale pages and restores evicted history on demand', async () => {
+  const root = createRoot(document.createElement('div'));
+  let state!: ReturnType<typeof useSessionState>;
+  let socket!: ReturnType<typeof useAgentSocket>;
+  function Probe({ sid }: { sid: string }) {
+    state = useSessionState(sid);
+    socket = useAgentSocket(state, {
+      activeSession: () => sid, onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn(),
+    }, drafts);
+    return null;
+  }
+  const visit = async (sid: string) => {
+    await act(async () => root.render(<Probe sid={sid} />));
+    await act(async () => socket.loadSession(sid));
+  };
+  const { messagePage, tasks, traces } = apiMock.sessions;
+  messagePage.mockImplementation(async sid => ({
+    entries: Array.from({ length: 50 }, (_, i) => userRow(sid + i, 'x'.repeat(1024))),
+    before: 'older', after: 'latest',
+  }));
+  let finish!: () => void;
+  try {
+    drafts.saveDraft('chat-0', 'unsent');
+    traces.mockResolvedValueOnce([{ kind: 'span', run_id: RUN, span_id: 'span', data: '{"input":"expanded"}' }]);
+    tasks.mockResolvedValueOnce([{ task_id: 'done', status: 'completed', attempt: 1 }]);
+    await visit('chat-0');
+    expect(state.currentSS.traceRuns[RUN]).toHaveLength(1);
+    expect(state.currentSS.tasks.done.status).toBe('completed');
+    messagePage.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ entries: [userRow('late', 'stale')], after: 'stale' });
+    }));
+    act(() => { void socket.loadEarlier('chat-0'); });
+    const ids = Array.from({ length: 100 }, (_, i) => 'chat-' + i);
+    for (const sid of ids.slice(1)) await visit(sid);
+    const cached = ids.map(state.getSession);
+    expect(cached.reduce((n, s) => n + s.entries.length, 0)).toBe(450);
+    expect(cached.reduce((n, s) => n + s.messages.length, 0)).toBe(450);
+    expect(cached[0]).toEqual(defaultSS());
+    await visit('chat-92');
+    await visit('chat-0');
+    expect(state.getSession('chat-91')).toEqual(defaultSS());
+    expect(state.getSession('chat-92').loaded).toBe(true);
+    for (const read of [messagePage, tasks, traces]) {
+      expect(read.mock.calls.filter(([id]) => id === 'chat-92')).toHaveLength(1);
+    }
+    expect(messagePage).toHaveBeenLastCalledWith('chat-0', undefined);
+    expect(tasks).toHaveBeenCalledTimes(101);
+    expect(traces).toHaveBeenCalledTimes(101);
+    await act(async () => finish());
+    expect(state.currentSS.entries).toHaveLength(50);
+    expect(drafts.loadDraft('chat-0')).toBe('unsent');
+  } finally {
+    drafts.clearDraft('chat-0');
+    await act(async () => root.unmount());
+  }
 });
 
 describe('useAgentSocket reconnect', () => {

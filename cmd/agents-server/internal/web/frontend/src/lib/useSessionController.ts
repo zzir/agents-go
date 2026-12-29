@@ -43,7 +43,8 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const sessionList = useRef<SessionListActions>(null);
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-  const { currentSS, getSession, updateSS, removeSession } = useSessionState(visibleSession);
+  const state = useSessionState(visibleSession);
+  const { currentSS, getSession, updateSS, removeSession } = state;
   const [details, setDetails] = useState<SessionMeta | null>(null);
   const [revision, setRevision] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
@@ -85,7 +86,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
     },
   }), [visibleSession, imKind, rename]);
 
-  const socket = useAgentSocket({ updateSS, getSession }, events, drafts);
+  const socket = useAgentSocket(state, events, drafts);
   const { loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask } = socket;
 
   useEffect(() => {
