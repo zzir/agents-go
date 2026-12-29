@@ -9,7 +9,7 @@ import type { Drafts } from './drafts';
 import { IM_FORK, type IMSessionSource } from './im';
 import type { SessionStatus } from './protocol';
 import { SESSION_LISTS } from './sessionPages';
-import { syncTaskCard } from './streamReducer';
+import { mergeTaskReply } from './taskEvents';
 import { toast } from './toast';
 import { useAgentSocket, type SessionEvents } from './useAgentSocket';
 import { useSessionState } from './useSessionState';
@@ -200,15 +200,8 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
     },
     onWatchTask: watchTask,
     onUnwatchTask: unwatchTask,
-    // REST may be the only notification for a paused task stopped after restart.
-    onPatchTask(sid, taskId, patch) {
-      updateSS(sid, s => {
-        const cur = s.tasks[taskId];
-        if (!cur) return s;
-        const task = { ...cur, updatedAt: Date.now(), ...patch };
-        const messages = cur.toolCallId && syncTaskCard(s.messages, cur.toolCallId, { ...task, id: taskId });
-        return { ...s, tasks: { ...s.tasks, [taskId]: task }, messages: messages || s.messages };
-      });
+    onPatchTask(sid, taskId, reply) {
+      updateSS(sid, s => mergeTaskReply(s, taskId, reply));
     },
     async onLoadSpan(spanSessionId, runId, spanId) {
       if (activeSession) await loadSpanPayload(activeSession, spanSessionId, runId, spanId);

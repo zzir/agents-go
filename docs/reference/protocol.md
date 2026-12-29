@@ -555,6 +555,10 @@ The chat timeline requires `task_id` and a positive integer `attempt` on
 task snapshots and live task events. A task's first attempt is 1. A late
 result from an earlier run cannot replace a newer attempt.
 
+Match retry, stop and dismiss responses to the task and attempt. A delayed
+response cannot reopen a finished attempt or replace a pending approval
+with a running status. Dismissal applies only to the matching finished attempt.
+
 On replay, a tool call's `display.extra` needs `task_id`, `task_status`
 and `task_attempt` to show a task card. The call remains visible without
 these fields. Show `display.summary` only when `task_summary_attempt`

@@ -550,11 +550,11 @@ export const api = {
       const qs = p.toString();
       return request(`/tasks${qs ? '?' + qs : ''}`);
     },
-    stop: (id: string | number, graceful = false) => request(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
-    retry: (id: string | number) => request(`/tasks/${id}/retry`, { method: 'POST' }),
+    stop: (id: string | number, graceful = false) => request<S['bridge.TaskInfo']>(`/tasks/${id}/stop`, { method: 'POST', body: JSON.stringify({ graceful }) }),
+    retry: (id: string | number) => request<S['bridge.TaskInfo']>(`/tasks/${id}/retry`, { method: 'POST' }),
     // Hides a finished task from the chat strip; the panel keeps it, a retry
     // brings it back.
-    dismiss: (id: string | number) => request(`/tasks/${id}/dismiss`, { method: 'POST' }),
+    dismiss: (id: string | number) => request<S['store.Task']>(`/tasks/${id}/dismiss`, { method: 'POST' }),
   },
   sandboxes: {
     ...crud<S['store.Sandbox']>('/sandboxes'),

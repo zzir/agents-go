@@ -6,6 +6,7 @@ import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { draftsFor } from './drafts';
 import { MAX_FRAME_BYTES } from './messageSize';
 import { EV } from './protocol';
+import { createTaskRouter } from './taskEvents';
 import { findToolCall, type TimelineEntry } from './timeline';
 import type { SessionEvents } from './useAgentSocket';
 import { useRunActions } from './useRunActions';
@@ -103,6 +104,30 @@ it('keeps action identities across streaming and ignores a late fork after switc
   await act(async () => finish({ id: 'fork' }));
   expect(session.run.activeSession).toBe('b');
   expect(session.currentSS.streaming).toBe('');
+});
+
+it('keeps newer task events and approvals when action responses arrive late', async () => {
+  await select('a');
+  const router = createTaskRouter(() => ({
+    updateSS: session.run.updateSS, refreshTranscript: vi.fn(), scheduleFrame: vi.fn(),
+    sessionOfRun: () => undefined, isDeleted: () => false,
+  }));
+  const task = { parent_session_id: 'a', task_id: 'task', attempt: 2 };
+  const reply = session.actions.onPatchTask;
+  act(() => router.taskUpdated({ ...task, status: 'input_required', pending_run_id: 'r2',
+    pending_call_id: 'c2', pending_tool_name: 'lookup', pending_approval_id: 'pause2' }));
+  const paused = session.currentSS.tasks.task;
+  expect(paused.pendingDecision).toEqual({ run_id: 'r2', approval_id: 'pause2' });
+  act(() => reply('a', 'task', { attempt: 2, status: 'working' }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+  act(() => reply('a', 'task', { attempt: 1, status: 'cancelled' }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+  act(() => reply('a', 'task', { attempt: 1, dismissed: true }));
+  expect.soft(session.currentSS.tasks.task).toBe(paused);
+
+  act(() => router.taskUpdated({ ...task, status: 'completed', summary: 'done' }));
+  act(() => reply('a', 'task', { attempt: 2, status: 'working' }));
+  expect(session.currentSS.tasks.task).toMatchObject({ status: 'completed', summary: 'done' });
 });
 
 it('clears a removed session behind a hub, including saved drafts and cached state', async () => {

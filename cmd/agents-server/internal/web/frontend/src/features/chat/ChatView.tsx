@@ -14,9 +14,9 @@ import type { DraftPick } from '@/features/commands/commands';
 import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SessionBinding } from '@/lib/binding';
 import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
-import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskStatus } from '@/lib/protocol';
+import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue } from '@/lib/protocol';
 import type { SessionState } from '@/lib/useSessionState';
-import type { TaskState } from '@/lib/taskEvents';
+import type { TaskActionReply } from '@/lib/taskEvents';
 import { ChatSessionProvider, useDerivedChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import { BackgroundListPanel, BackgroundDetailPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
 import { InlineMeta } from '@/components/InlineMeta';
@@ -100,9 +100,7 @@ export interface ChatViewActions {
   onRegenerate: (userEntryId: string, userContent: string, agentConfigId: string, workspaceId?: string) => void;
   onWatchTask: (sid: string, taskId: string, childSessionId: string) => void;
   onUnwatchTask: (sid: string) => void;
-  // Applies a server-confirmed task state change (the stop API response) —
-  // the fallback when no hub broadcast will come (paused task after restart).
-  onPatchTask: (sid: string, taskId: string, patch: Partial<TaskState>) => void;
+  onPatchTask: (sid: string, taskId: string, reply: TaskActionReply) => void;
   // Loads one trace span's payload (left out of the listing) into the panel
   // showing it, from the session whose stored rows hold the span.
   onLoadSpan: (spanSessionId: string, runId: string, spanId: string) => Promise<void>;
@@ -417,44 +415,12 @@ export function ChatView({
   const backgroundItems = chatTasks.items;
   const inspectedItem = panel?.kind === 'task' ? backgroundItems.find(it => it.id === panel.taskId) : undefined;
 
-  const stopTask = useCallback(async (taskId: string) => {
+  const taskAction = useCallback(async (taskId: string, action: 'stop' | 'retry' | 'dismiss') => {
     try {
-      const info = await (api.tasks.stop(taskId) as Promise<{ status?: string }>);
-      // Apply the confirmed state directly: after a restart the hub has no
-      // record of the run, so no run.cancelled broadcast will arrive.
-      if (sessionId && info?.status) {
-        onPatchTask(sessionId, taskId, { status: info.status as TaskStatus, pendingCallId: undefined, pendingToolName: undefined });
-      }
+      const info = await api.tasks[action](taskId);
+      if (sessionId && info?.task_id === taskId) onPatchTask(sessionId, taskId, info);
     } catch (e) {
-      toast.error((e as Error).message || 'Stop failed');
-    }
-  }, [sessionId, onPatchTask]);
-
-  const retryTask = useCallback(async (taskId: string) => {
-    try {
-      const info = await (api.tasks.retry(taskId) as Promise<{ status?: string; attempt?: number; max_attempts?: number }>);
-      // The confirmed state, applied without waiting for the broadcast (as stopTask
-      // does): a button left on "failed" invites a second click that will be refused.
-      if (sessionId && info?.status) {
-        onPatchTask(sessionId, taskId, {
-          status: info.status as TaskStatus, attempt: info.attempt,
-          maxAttempts: info.max_attempts, summary: undefined, dismissed: false,
-        });
-      }
-    } catch (e) {
-      toast.error((e as Error).message || 'Retry failed');
-    }
-  }, [sessionId, onPatchTask]);
-
-  // Hides a finished bar without giving up the row (the Tasks panel keeps it; a
-  // retry un-dismisses server-side). The server broadcasts task.updated; the
-  // local patch spares the round trip.
-  const dismissTask = useCallback(async (taskId: string) => {
-    try {
-      await api.tasks.dismiss(taskId);
-      if (sessionId) onPatchTask(sessionId, taskId, { dismissed: true });
-    } catch (e) {
-      toast.error((e as Error).message || 'Dismiss failed');
+      toast.error((e as Error).message || `Could not ${action} task`);
     }
   }, [sessionId, onPatchTask]);
 
@@ -532,8 +498,9 @@ export function ChatView({
   const turnActions = useMemo<ChatActions>(() => ({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
     fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
-    openTrace, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    retryTask: id => taskAction(id, 'retry'), stopTask: id => taskAction(id, 'stop'), dismissTask: id => taskAction(id, 'dismiss'),
+    openTrace, compact: restricted ? undefined : compact, inspectTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, compact, inspectTask, taskAction, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const workflowStrip = <WorkflowStrip onShowFailures={() => {
     onPanelChange({ kind: 'tasks' });

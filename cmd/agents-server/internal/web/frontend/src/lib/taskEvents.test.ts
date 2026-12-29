@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createTaskRouter, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
+import { createTaskRouter, mergeTaskReply, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
 import { defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
@@ -118,6 +118,33 @@ describe('task router', () => {
 });
 
 describe('task snapshots', () => {
+  it('applies confirmed actions to the task and its card without waiting for a broadcast', () => {
+    const failed = mergeTaskRows(parentWith(null), [
+      { task_id: T, tool_call_id: TC, attempt: 1, status: 'failed', summary: 'first' },
+    ]);
+    const hidden = mergeTaskReply(failed, T, { attempt: 1, dismissed: true });
+    expect(hidden.tasks[T]).toMatchObject({ dismissed: true, summary: 'first' });
+    const retry = mergeTaskReply(hidden, T, { status: 'working', attempt: 2, max_attempts: 3 });
+    expect(retry.tasks[T]).toMatchObject({ status: 'working', attempt: 2, maxAttempts: 3, dismissed: false, summary: undefined });
+    expect(card(retry)?.attempt).toBe(2);
+    expect(card(retry)?.summary).toBeUndefined();
+
+    const paused = withPendingTaskApprovals(retry, [{
+      task_id: T, run_id: 'r2', tool_calls: [{ tool_call_id: 'c', tool_name: 'lookup', approval_id: 'pause' }],
+    }]);
+    expect(mergeTaskReply(paused, T, { status: 'cancelled' })).toBe(paused);
+    const stopped = mergeTaskReply(paused, T, { status: 'cancelled', attempt: 2, summary: 'stopped' });
+    expect(stopped.tasks[T]).toMatchObject({ status: 'cancelled', pendingCallId: undefined, pendingDecision: undefined });
+    expect(card(stopped)).toMatchObject({ status: 'cancelled', attempt: 2, summary: 'stopped' });
+  });
+
+  it('keeps an approval that arrived before the task list identified its attempt', () => {
+    const paused = withPendingTaskApprovals(parentWith(null), [{
+      task_id: T, run_id: 'r2', tool_calls: [{ tool_call_id: 'c', tool_name: 'lookup', approval_id: 'pause' }],
+    }]);
+    expect(mergeTaskReply(paused, T, { status: 'working', attempt: 2 })).toBe(paused);
+  });
+
   it('ignores rows without an attempt on load and reconnect', () => {
     const stale = [{ task_id: T, status: 'failed', summary: 'boom', tool_call_id: TC }];
     for (const changed of [undefined, new Set([T])]) {

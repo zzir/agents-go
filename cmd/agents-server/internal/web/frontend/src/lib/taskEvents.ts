@@ -139,6 +139,24 @@ export function mergeTaskRows(s: SessionState, rows: TaskRow[], changed?: Readon
   return { ...s, tasks, messages };
 }
 
+export type TaskActionReply = Pick<TaskRow, 'attempt' | 'status' | 'summary' | 'max_attempts' | 'dismissed'>;
+
+// REST can be the only confirmation after a restart. Within a known attempt
+// it can confirm an ending, but cannot supersede a live approval or result.
+export function mergeTaskReply(s: SessionState, taskId: string, reply: TaskActionReply): SessionState {
+  const cur = s.tasks[taskId];
+  const { attempt, status, summary, max_attempts } = reply;
+  if (!isTaskAttempt(cur?.attempt) || !isTaskAttempt(attempt)) return s;
+  if (reply.dismissed) {
+    if (attempt !== cur.attempt || !TERMINAL_TASK_STATUSES.has(cur.status) || cur.dismissed) return s;
+    return { ...s, tasks: { ...s.tasks, [taskId]: { ...cur, dismissed: true } } };
+  }
+  if (!status || (attempt === cur.attempt && (isLive(status) || TERMINAL_TASK_STATUSES.has(cur.status)))) return s;
+  return mergeTaskRows(s, [{
+    task_id: taskId, attempt, status, summary, max_attempts, dismissed: false, updated_at: new Date().toISOString(),
+  }]);
+}
+
 // A durable pending approval that belongs to a background task, as
 // GET /sessions/:id/approvals lists it.
 export interface TaskPendingApproval {
