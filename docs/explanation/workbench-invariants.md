@@ -80,12 +80,12 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 14 | Broadcast runs to every owner connection. Keep the latest `run.started` with its prompt outside the replay ring for late subscribers. |
+| 14 | Broadcast runs to every owner connection. Keep the latest `run.started` with its prompt outside the replay ring for late subscribers. A previous run's replay can settle its own queue but cannot replace the current run. |
 | 16 | Streaming and reload must produce equivalent `turn.parts`. Cover both paths and any deliberate differences in `timeline.test.ts`. |
-| 17 | Reconcile optimistic output, errors and cancellations with persisted history. For `guardrail_tripwire`, keep the retracted-answer view. |
+| 17 | Reconcile optimistic output, errors and cancellations with persisted history. For `guardrail_tripwire`, keep the retracted-answer view only on the active branch. |
 | 18 | Patch live Markdown in place to preserve selection. Follow late growth until the user scrolls up, presses in the log or changes selection. Sending resumes tracking. |
-| 38 | Keep session state, actions, task lookups and background items in separate chat contexts. Send changing text, reasoning and parts only to the live `TurnBlock`. |
-| 73 | On reconnect refresh sidebar statuses and the current session, deferring detail until visible. Preserve the live tail and newer task state, prefer stored traces and invalidate other loaded sessions. |
+| 38 | Subscribe the workbench to the visible session snapshot. Keep session state, actions, task lookups and background items in separate chat contexts. Send changing text, reasoning and parts only to the live `TurnBlock`. |
+| 73 | Refresh history, approvals, tasks and trace summaries only for the visible chat. Invalidate changed background sessions until selected. On reconnect relist sidebar statuses immediately and invalidate all sessions. Preserve the live tail, newer task decisions and expanded spans. Ignore superseded reads. |
 | 86 | Use listed statuses and later `session.status` events independently of selection. Approval counts include filtered sessions. Desktop notifications require browser opt-in and a hidden page. |
 | 95 | Reserve `ComposerDock` height. Refit on width changes. Scroll drafts and queue independently. Beyond one-third of a viewport from the bottom show Jump to latest until following resumes, with dots during a run. |
 | 132 | Long tool output scrolls with the transcript. Show the live tail or both ends of a result. Preserve expansion and snapshots through completion and reload. Copy includes hidden text. Keep approval inputs intact. |
@@ -134,7 +134,7 @@ cite it as `invariant 42`. For public contracts see the
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. IM proposals and the reply surface follow rules 138 and 150. |
-| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
+| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Restore decisions only for the current nonterminal task run, in either response order. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Leave unresolved approvals pending. |
 
 ## Tasks and workflows
@@ -149,7 +149,7 @@ cite it as `invariant 42`. For public contracts see the
 | 31 | Record each launched step and run in `state.step_runs` with `Advance`. Count all launches toward the step limit. Count backward edges and self-loops per edge toward lap limits, excluding retries. Commit the final outcome with task status. |
 | 32 | Store wake-ups with terminal task state. One worker drains them when the session is free or after startup recovery, grouping only matching inheritance and IM parent runs. Record failed wakes durably. |
 | 34 | Delegate only with `behavior.subagents`. Task children receive `BackgroundInstructions` and optional checklists. Omit task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
-| 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. Detail shows the child transcript and trace. |
+| 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. On reconnect refresh the open child transcript and trace. Keep the newest read of each, including transcript updates when a run ends. |
 | 39 | Offer `save_workflow` only in opted-in chats. Resolve names before review. Invalid proposals return a refusal. Valid saves require approval and store faults cannot bypass it. |
 | 72 | Sweep unreferenced hidden sessions hourly after spawn grace. Expire finished tasks with their transcripts. Retain unresolved deliveries. Collect closed unpublished scheduled sessions after seven days. |
 | 75 | Resolve `spawn_task` names only among offered IDs. Ordinary chats allow the entry agent and its direct handoff targets. IM uses installation grants and disables handoffs. Reject ambiguous targets. |

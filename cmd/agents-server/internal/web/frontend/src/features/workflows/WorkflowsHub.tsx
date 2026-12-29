@@ -16,15 +16,12 @@ interface WorkflowsHubProps {
   // The conversation the person was in: the default target of a Run and a
   // new trigger.
   sessionId: string | null;
-  // Moves whenever any execution does, so the Runs view follows live work.
-  tasksSig: string;
   onOpenRun: (sessionId: string, taskId: string) => void;
 }
 
 // The hub header sits on the same 48px line as the chat top bar.
-export function WorkflowsHub({ tab, onTabChange, sessionId, tasksSig, onOpenRun }: WorkflowsHubProps) {
-  // Keep-alive (invariant 51): a view is mounted on first visit and kept hidden;
-  // RunsView stays fresh off tasksSig while hidden, its ticker standing down.
+export function WorkflowsHub({ tab, onTabChange, sessionId, onOpenRun }: WorkflowsHubProps) {
+  // Mount on first visit and keep the view while hidden (invariant 51).
   const [visited, setVisited] = useState<Set<HubTab>>(() => new Set([tab]));
   useEffect(() => {
     setVisited(prev => (prev.has(tab) ? prev : new Set(prev).add(tab)));
@@ -43,7 +40,7 @@ export function WorkflowsHub({ tab, onTabChange, sessionId, tasksSig, onOpenRun 
         {visited.has('runs') && (
           <div className="hub-view" hidden={tab !== 'runs'}>
             <div className="hub-content">
-              <RunsView version={tasksSig} onOpenRun={onOpenRun} active={tab === 'runs'} onViewDefinitions={() => onTabChange('definitions')} />
+              <RunsView onOpenRun={onOpenRun} active={tab === 'runs'} onViewDefinitions={() => onTabChange('definitions')} />
             </div>
           </div>
         )}

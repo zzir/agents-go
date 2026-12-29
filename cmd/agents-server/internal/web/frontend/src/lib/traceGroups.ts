@@ -24,11 +24,19 @@ export function withToolTimings(parts: TurnPart[], spans?: TraceEventData[]): Tu
   });
 }
 
-// upsertSpan puts a span into its run's events by span id: a span arrives twice
-// (pending on start, full on end), and a live one can race the stored copy.
+// Reconnect can replay both the start and the summary of an expanded span.
+export function mergeSpan(previous: TraceEventData | undefined, incoming: TraceEventData): TraceEventData {
+  if (previous?.ended_at && (!incoming.ended_at || (incoming.payloadOmitted && !previous.payloadOmitted))) return previous;
+  return incoming;
+}
+
 export function upsertSpan(events: TraceEventData[], ev: TraceEventData): TraceEventData[] {
   const idx = ev.span_id ? events.findIndex(e => e.span_id === ev.span_id) : -1;
-  return idx >= 0 ? [...events.slice(0, idx), ev, ...events.slice(idx + 1)] : [...events, ev];
+  if (idx < 0) return [...events, ev];
+  if (mergeSpan(events[idx], ev) === events[idx]) return events;
+  const next = events.slice();
+  next[idx] = ev;
+  return next;
 }
 
 // A Traces lens entry: a run with the wake-up runs its tasks triggered chained

@@ -28,7 +28,7 @@ const TerminalPanel = React.lazy(() =>
   import('@/features/terminal/TerminalPanel').then(m => ({ default: m.TerminalPanel })),
 );
 import { checkAuth, getToken, api, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
-import { EV, TASK_KIND_WORKFLOW, newInputId, type ChatRunRequest, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
+import { EV, newInputId, type ChatRunRequest, type InjectQueue, type SessionStatus, type SessionStatusEvent } from '@/lib/protocol';
 import { IM_FORK, mayInject, type IMSessionSource, type IMTarget } from '@/lib/im';
 import type { ApprovalIdentity } from '@/lib/protocol';
 import { useHubNavigation } from '@/lib/useHubNavigation';
@@ -37,7 +37,7 @@ import { WorkflowsHub } from '@/features/workflows/WorkflowsHub';
 import { resolveWorkflow, WORKFLOW_COMMAND } from '@/features/chat/SlashMenu';
 import { SESSION_REMOVED } from '@/features/sessions/SessionPicker';
 import { reportedWorkflowFailure } from '@/lib/background';
-import { useAgentSocket, defaultSS, type SessionState } from '@/lib/useAgentSocket';
+import { useAgentSocket, useSessionState } from '@/lib/useAgentSocket';
 import { patchToolCall, type ToolCallPatch } from '@/lib/timeline';
 import { patchApprovalBatch } from '@/lib/approvalBatch';
 import { syncTaskCard } from '@/lib/streamReducer';
@@ -73,8 +73,6 @@ const ADMIN_TABS: DialogTab[] = [
   { key: 'workflows', label: 'Workflows',  icon: WorkflowIcon,          load: () => import('@/features/admin/AdminWorkflowsPanel') },
   { key: 'audit',     label: 'Audit logs', icon: LogIcon,               load: () => import('@/features/admin/AuditPanel') },
 ];
-
-const DEFAULT_SS = defaultSS();
 
 // A session id's width, for sizing a message's frame before its session exists.
 const PLACEHOLDER_SESSION_ID = '00000000-0000-0000-0000-000000000000';
@@ -215,6 +213,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const confirm = useConfirm();
   // IM or Workflows, when open (null = a conversation).
   const [hubTab, setHubTab] = useState(initialRoute.hub);
+  // The hub remembers a workflow target without keeping its chat on screen.
+  const visibleSession = hubTab ? null : activeSession;
   // Opening from a control and restoring a URL can both land on Preferences.
   const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | null>(initialRoute.settings != null ? 'url' : null);
   const [settingsTab, setSettingsTab] = useState(initialRoute.settings || undefined);
@@ -235,7 +235,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // and the title_updated / workspace_bound events; the id rejects a response that
   // lands after a session switch.
   const [sessionMeta, setSessionMeta] = useState<{ id: string; name: string; workspaceId: string; agentConfigId: string; hidden?: boolean; origin?: string; imKind?: string; imSource?: IMSessionSource; derivedFrom?: string } | null>(null);
-  const [imRevision, setIMRevision] = useState(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
   // Bindings announced over the socket, per session: the broadcast can land while
   // the session GET is in flight (meta is null then), and an announced binding
   // wins over what the GET returns — invariant 27.
@@ -259,15 +259,11 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     setTerminalEverOpened(true);
   }, []);
 
-  const [ss, setSS] = useState<Record<string, SessionState>>({});
+  const { currentSS, getSession, updateSS, removeSession } = useSessionState(visibleSession);
   // The socket may attach to an IM run before the session detail arrives.
-  const liveIM = activeSession ? ss[activeSession]?.liveIM : undefined;
+  const liveIM = currentSS.liveIM;
   const imKind = sessionMeta?.id === activeSession && sessionMeta?.origin === 'im'
     ? sessionMeta.imKind || 'thread' : liveIM?.destination === 'root' ? 'schedule' : liveIM ? 'thread' : undefined;
-  // The latest state for callbacks that read it without depending on it —
-  // a callback rebuilt per streaming frame would re-render the memoized view.
-  const ssRef = useRef(ss);
-  ssRef.current = ss;
 
   // The URL names the view, Settings rides as `?settings=<tab>` (invariant 61).
   // A view move or Settings opening pushes a history entry; a lens or a tab
@@ -334,14 +330,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // A link in rendered markdown opens elsewhere; the page stays.
   useEffect(() => installExternalLinkOpener(), []);
 
-  const updateSS = useCallback((sid: string, fn: (s: SessionState) => SessionState) => {
-    setSS(prev => {
-      const cur = prev[sid] || defaultSS();
-      const next = fn(cur);
-      return next === cur ? prev : { ...prev, [sid]: next };
-    });
-  }, []);
-
   // Whether the open session's OWN run waits on a decision (a task's pause is
   // not that): read off the session detail's pending calls, re-read on each
   // status announcement.
@@ -352,12 +340,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     const waiting = calls.find(c => !c.task_id);
     setOwnPending({ id: sid, pending: !!waiting, runId: waiting?.run_id, expiresAt: waiting?.expires_at });
   }, []);
-  const refreshOwnPending = useCallback((sid: string) => {
-    const gen = ++ownPendingGen.current;
-    api.sessions.get(sid)
-      .then(detail => { if (gen === ownPendingGen.current && activeSessionRef.current === sid) readOwnPending(sid, detail); })
-      .catch(() => undefined);
-  }, [readOwnPending]);
 
   // The sidebar's markers: each session's status as last announced
   // (session.status), over the one its list row carries — invariant 86.
@@ -367,8 +349,8 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // What the socket says about a session beyond its runs: the auto-title and
   // the workspace binding (recorded in announcedBindings, which outlives a cleared meta).
   const sessionEvents = useMemo(() => ({
-    activeSession: () => activeSessionRef.current,
-    onIMChanged: () => { if (imKind) setIMRevision(n => n + 1); },
+    activeSession: () => visibleSession,
+    onDetailsChanged: (imOnly = false) => { if (!imOnly || imKind) setSessionRevision(n => n + 1); },
     onTitleUpdated: (sid: string, title: string) => {
       setSessionMeta(prev => (prev && prev.id === sid ? { ...prev, name: title } : prev));
     },
@@ -383,19 +365,17 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         if (!st) return Object.keys(prev).length === 0 ? prev : {};
         return prev[st.session_id] === st.status ? prev : { ...prev, [st.session_id]: st.status };
       });
-      const sid = st ? st.session_id : activeSessionRef.current;
-      if (!sid || sid !== activeSessionRef.current) return;
-      // Nothing waited on needs no read; otherwise the detail says whose call it is.
-      if (st && st.pending_count === 0) {
+      if (!st || st.session_id !== visibleSession) return;
+      if (st.pending_count === 0) {
         ownPendingGen.current++;
-        setOwnPending({ id: sid, pending: false });
-      } else {
-        refreshOwnPending(sid);
+        setOwnPending({ id: visibleSession, pending: false });
+      } else if (document.visibilityState !== 'hidden') {
+        setSessionRevision(n => n + 1);
       }
     },
-  }), [refreshOwnPending, imKind]);
+  }), [visibleSession, imKind]);
 
-  const { wsRef, sendRun, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, forgetLoaded, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents, drafts);
+  const { wsRef, sendRun, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask, queueInput, dropQueued } = useAgentSocket(updateSS, sessionEvents, drafts);
 
   // patchTask applies a server-confirmed task state (the stop API's response)
   // directly, for when no hub broadcast will come (a paused task stopped after
@@ -421,24 +401,24 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   useEffect(() => {
     setSessionMeta(prev => prev?.id === activeSession ? prev : null);
-    if (!activeSession) return;
+    if (!visibleSession || document.visibilityState === 'hidden') return;
     let cancelled = false;
     // The id may come from the URL and not exist; the messages endpoint answers
     // [] for an unknown session, so existence is checked here and a 404 drops the
     // id. A failed re-read of a session on screen can only be said here.
-    const tryLoad = () => loadSession(activeSession).catch(() => {
-      if (ssRef.current[activeSession]?.messages.length) toast.error('Could not refresh the session');
+    const tryLoad = () => loadSession(visibleSession).catch(() => {
+      if (getSession(visibleSession).messages.length) toast.error('Could not refresh the session');
     });
     const pendingGen = ++ownPendingGen.current;
-    api.sessions.get(activeSession)
+    api.sessions.get(visibleSession)
       .then(s => {
         if (cancelled) return;
         // A re-read a status announcement started since is the newer answer.
-        if (pendingGen === ownPendingGen.current) readOwnPending(activeSession, s);
+        if (pendingGen === ownPendingGen.current) readOwnPending(visibleSession, s);
         // A binding announced while this fetch was in flight wins — invariant 27.
-        const announced = announcedBindings.current[activeSession];
+        const announced = announcedBindings.current[visibleSession];
         setSessionMeta({
-          id: activeSession,
+          id: visibleSession,
           name: s?.name || '',
           hidden: s?.hidden, origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
           workspaceId: announced || s?.workspace_id || '',
@@ -454,13 +434,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         else tryLoad(); // transient error — try loading anyway
       });
     return () => { cancelled = true; };
-  }, [activeSession, loadSession, readOwnPending, imRevision]);
-
-  // The session's trace summary, once (loadTraces guards): turn labels and the
-  // trace/context lenses join to its spans; payloads stay lazy — invariant 22.
-  useEffect(() => {
-    if (activeSession) loadTraces(activeSession);
-  }, [activeSession, loadTraces]);
+  }, [visibleSession, loadSession, readOwnPending, sessionRevision, activeSession, getSession]);
 
   // The view's Retry after a failed first load.
   const handleRetryLoad = useCallback(() => {
@@ -473,13 +447,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const handleRetryTraces = useCallback(() => {
     if (activeSession) loadTraces(activeSession);
   }, [activeSession, loadTraces]);
-
-  // reloadTimeline re-reads a session's history after a server-side change no
-  // local patch expresses: a branch move, a compaction, a note the server wrote.
-  const reloadTimeline = useCallback(async (sid: string) => {
-    forgetLoaded(sid);
-    await loadSession(sid).catch(() => toast.error('Could not reload the session'));
-  }, [forgetLoaded, loadSession]);
 
   // The open conversation, or a new one when the composer is empty: the first
   // message or /workflow makes it (invariant 69). Null when the create failed.
@@ -542,13 +509,13 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       // has no file or command tools.
       const bound = (sessionMeta && sessionMeta.id === sid ? !!sessionMeta.workspaceId : false) || !!workspaceId;
       if (!bound) toast.info('This session has no workspace — the workflow has no file or command tools');
-      void reloadTimeline(sid);
+      void reloadSession(sid);
       return true;
     } catch (e) {
       toast.error((e as Error).message || 'Could not start the workflow');
       return false;
     }
-  }, [ensureSession, openCreatedSession, sessionMeta, reloadTimeline]);
+  }, [ensureSession, openCreatedSession, sessionMeta, reloadSession]);
 
   const handleSend = useCallback(async (input: string, agentConfigId: string, workspaceId?: string, attachments?: AttachmentMeta[], pick?: WorkflowPick) => {
     if (!wsRef.current?.isConnected()) {
@@ -611,7 +578,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // back to the box.
   const handleInject = useCallback((text: string, queue: InjectQueue, target?: IMTarget): boolean => {
     const sid = activeSession;
-    const runId = sid ? ssRef.current[sid]?.liveRunId : null;
+    const runId = getSession(sid).liveRunId;
     if (!sid || !runId || !mayInject(runId, queue, !!imKind, target)) {
       toast.info('The run changed — your message is still in the box');
       return false;
@@ -625,7 +592,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       toast.error(e?.status === 409 ? `Not queued — ${e.message}` : 'Could not queue the message — it is back in the box');
     });
     return true;
-  }, [activeSession, imKind, queueInput, dropQueued, drafts]);
+  }, [activeSession, imKind, queueInput, dropQueued, drafts, getSession]);
 
   // handleCancel reports whether the stop was SENT: no live run, or a socket
   // that is down, is a stop that did not happen.
@@ -699,18 +666,13 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     // The conversation kept beside the hub may be the one deleted: the
     // sidebar only clears the SELECTED one, and the hub shows none as such.
     setActiveSession(prev => (prev === deletedId ? null : prev));
-    setSS(prev => {
-      if (!prev[deletedId]) return prev;
-      const next = { ...prev };
-      delete next[deletedId];
-      return next;
-    });
+    removeSession(deletedId);
     // The announced-binding record dies with the session.
     delete announcedBindings.current[deletedId];
     // The deleted session may have carried the last reference to a workspace —
     // the pickers re-aggregate.
     invalidate('workspaces');
-  }, [deleteSession, drafts]);
+  }, [deleteSession, drafts, removeSession]);
 
   // The Sessions admin panel deleting or reassigning a conversation away: the
   // same cleanup as the sidebar's delete.
@@ -744,11 +706,11 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (!activeSession) return;
     try {
       await api.sessions.branch(activeSession, tipEntryId);
-      await reloadTimeline(activeSession);
+      await reloadSession(activeSession);
     } catch (e) {
       toast.error((e as Error).message || 'Could not switch attempt');
     }
-  }, [activeSession, reloadTimeline]);
+  }, [activeSession, reloadSession]);
 
   // The Context panel's "Compact now": one forced pass, then a timeline reload
   // (the fold appends a checkpoint no local patch expresses — invariant 24).
@@ -759,14 +721,14 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       const res = await api.sessions.compact(activeSession) as { compacted?: boolean; before_items?: number; after_items?: number };
       if (res.compacted) {
         toast.success(`Compacted ${res.before_items} items into ${res.after_items}`);
-        await reloadTimeline(activeSession);
+        await reloadSession(activeSession);
       } else {
         toast.info('Nothing to fold — the kept window already covers the history');
       }
     } catch (e) {
       toast.error((e as Error).message || 'Compaction failed');
     }
-  }, [activeSession, reloadTimeline]);
+  }, [activeSession, reloadSession]);
 
   // Regenerating branches back to the user's message and runs again IN PLACE:
   // the attempts live in one session, switchable.
@@ -780,7 +742,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     }
     try {
       const { previous_leaf } = await api.sessions.branch(activeSession, userEntryId);
-      await reloadTimeline(activeSession);
+      await reloadSession(activeSession);
       // The Inspector stays open: an in-place regen keeps its lens valid. Empty
       // input makes the run answer the branch just switched to, adding no user message.
       const payload: Record<string, unknown> = { session_id: activeSession, input: '', agent_config_id: agentConfigId };
@@ -791,7 +753,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         // back to where it was so the person keeps the attempt they had.
         try {
           await api.sessions.branch(activeSession, previous_leaf);
-          await reloadTimeline(activeSession);
+          await reloadSession(activeSession);
           toast.error('Connection lost, reconnecting — regenerate not started');
         } catch {
           toast.error('Connection lost, reconnecting — the previous attempt is in the attempt switcher');
@@ -800,7 +762,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     } catch (e) {
       toast.error((e as Error).message || 'Regenerate failed');
     }
-  }, [activeSession, wsRef, reloadTimeline]);
+  }, [activeSession, wsRef, reloadSession]);
 
   // A trace row opening its payload: fetched into the active session's state
   // (the panel showing it), from the session whose rows hold the span.
@@ -827,21 +789,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     onRetryTraces: handleRetryTraces,
   }), [handleSend, handleLocalSend, handleCancel, handleApprove, handleApproveAll, handleReject, handleInject, handleFork, handleSwitchBranch, handleCompact,
     handleRegenerate, watchTask, unwatchTask, patchTask, handleLoadSpan, handleTerminalOpen, handleOpenSettings, handleRetryLoad, handleRetryTasks, handleRetryTraces]);
-
-  // A signature that moves with any workflow execution in any session (every
-  // connection hears every task.updated), for the hub's Runs view to refetch on.
-  const tasksSig = useMemo(() => {
-    const sig: string[] = [];
-    for (const state of Object.values(ss)) {
-      for (const t of Object.values(state.tasks)) {
-        if (t.kind !== TASK_KIND_WORKFLOW) continue;
-        // What the Runs table shows — not updatedAt, which every tool call
-        // of a step moves.
-        sig.push(t.taskId + ':' + t.status + ':' + (t.attempt ?? '') + ':' + (t.state?.step_id || '') + ':' + (t.state?.step_runs?.length || 0));
-      }
-    }
-    return sig.join('|');
-  }, [ss]);
 
   // Stable reference so MemoizedChatView's shallow compare isn't defeated by a
   // fresh object literal every render.
@@ -882,7 +829,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     setHubTab(null);
   }), [navigate]);
 
-  const currentSS = ss[activeSession!] || DEFAULT_SS;
   const taskAttention = useMemo(() => Object.values(currentSS.tasks).filter(t =>
     t.status === 'input_required' || reportedWorkflowFailure(t)
   ).length, [currentSS.tasks]);
@@ -922,7 +868,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       collapseButton={collapseButton}
       userId={userId}
       ref={sessionList}
-      activeId={hubTab ? null : activeSession}
+      activeId={visibleSession}
       onSelect={handleSelectSession}
       onDelete={handleDeleteSession}
       onRenamed={handleRenamed}
@@ -937,7 +883,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     </UnsavedContext>
   ) : hubTab ? (
     <UnsavedContext value={hubEdits}>
-      <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={targetSession} tasksSig={tasksSig} onOpenRun={handleOpenRun} />
+      <WorkflowsHub tab={hubTab} onTabChange={selectTab} sessionId={targetSession} onOpenRun={handleOpenRun} />
     </UnsavedContext>
   ) : (
     <MemoizedChatView

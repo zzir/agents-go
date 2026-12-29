@@ -120,7 +120,7 @@ describe('Workflow management', () => {
   it('labels the default tab Workflow and keeps its bookmark alongside Triggers and Runs', async () => {
     list.mockResolvedValue([review]);
     await act(async () => root.render(<WorkflowsHub tab="definitions" onTabChange={vi.fn()}
-      sessionId="s" tasksSig="" onOpenRun={vi.fn()} />));
+      sessionId="s" onOpenRun={vi.fn()} />));
     const tabs = [...host.querySelectorAll('nav a')];
     expect(tabs.map(tab => tab.textContent)).toEqual(['Workflow', 'Triggers', 'Runs']);
     expect(tabs[0].getAttribute('aria-current')).toBe('page');

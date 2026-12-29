@@ -1684,6 +1684,20 @@ revealed text.
 
 [Rules 18 and 132](workbench-invariants.md#live-chat-and-reconnects)
 
+### 5.194 Refresh conversation details on demand
+
+Every owner connection receives run events. Fetching each completed
+conversation on every tab multiplies history reads, including for chats
+the viewer never opened. Keep live status, task decisions and queued inputs
+current from events. Invalidate background reads and reconcile the visible
+chat with storage. The first visit after a change pays for a fresh read.
+
+Workflow runs follow workflow task events directly. Scanning every cached
+task on each streaming update did the same work even with the hub closed.
+A hidden Runs view catches up on return, leaving historical pages in place.
+
+[Rule 73](workbench-invariants.md#live-chat-and-reconnects) · [Rule 51](workbench-invariants.md#forms-and-navigation)
+
 ## Slack and IM
 
 ### 5.188 Display saved IM topics

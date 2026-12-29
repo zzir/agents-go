@@ -12,6 +12,7 @@ import { Paged } from '@/components/Paged';
 import { useCompactTable } from '@/components/useCompactTable';
 import { diagnosticTooltip } from '@/features/chat/errorSummary';
 import { api } from '@/lib/api';
+import { subscribe } from '@/lib/apiCache';
 import { PAGE_SIZE, useApi, useCopy, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
@@ -86,12 +87,8 @@ function Started({ row }: { row: RunRow }) {
   return row.createdAt ? <RelativeTime datetime={new Date(row.createdAt).toISOString()} /> : null;
 }
 
-// RunsView lists workflow executions across every session, newest first, a page
-// at a time; version moves when any execution does, so the page follows live
-// work. active=false (hidden by the hub) stands the duration ticker down
-// (invariant 51).
-export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
-  version: string;
+// Only page one follows live work. Later pages are history being read.
+export function RunsView({ onOpenRun, onViewDefinitions, active }: {
   onOpenRun: OpenRun;
   onViewDefinitions: () => void;
   active: boolean;
@@ -104,15 +101,16 @@ export function RunsView({ version, onOpenRun, onViewDefinitions, active }: {
     const result = await api.tasks.list({ kind: TASK_KIND_WORKFLOW, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE }) as TaskPage;
     return { ...result, index: pageIndex };
   }, [pageIndex]);
-  // Only a CHANGE of version refetches (a page change refetches through
-  // useApi's deps), and only the FIRST page follows live work; a later page is
-  // history being read.
-  const seen = useRef(version);
+  const dirty = useRef(false);
   useEffect(() => {
-    if (seen.current === version) return;
-    seen.current = version;
-    if (pageIndex === 0) reload();
-  }, [version, reload, pageIndex]);
+    if (pageIndex !== 0) return;
+    const refresh = () => {
+      dirty.current = !active;
+      if (active) void reload();
+    };
+    if (dirty.current) refresh();
+    return subscribe('workflow-runs', refresh);
+  }, [active, reload, pageIndex]);
 
   const rows = useMemo<RunRow[]>(() => (data?.items || []).map(r => ({
     ...taskItem(taskStateFromRow(r)),

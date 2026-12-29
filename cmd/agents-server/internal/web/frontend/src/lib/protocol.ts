@@ -254,6 +254,7 @@ export interface WorkflowState {
 // task.updated carries it (mirror of store.Task / protocol.TaskUpdated).
 export interface TaskRow {
   task_id: string;
+  run_id?: string; // REST identifies the current step or retry.
   parent_session_id?: string;
   parent_run_id?: string;
   tool_call_id?: string;
