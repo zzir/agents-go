@@ -1824,9 +1824,10 @@ in store order. A trailing amendment advances the cursor. An amendment
 can precede its target, so restricting both reads to the page would miss
 updates. A repeated call ID belongs to the last matching tool call.
 
-This reads all amendments on each window. Older pages with tool calls
-also check newer displays for repeated IDs. Accept these reads to avoid
-a second, mutable representation of the transcript.
+Sort only the amendments after reading them. Ordering the SQL query by
+sequence can make SQLite scan the entire transcript. Older pages with
+amended calls also check newer displays for repeated IDs. Accept these
+reads to avoid a second, mutable representation of the transcript.
 
 [Rule 158](workbench-invariants.md#live-chat-and-reconnects)
 

@@ -133,18 +133,18 @@ func (s *EntryStore) messagePage(ctx context.Context, tx bun.Tx, before, after s
 	var superseded map[string]bool
 	if updated {
 		var updates []entryRow
-		if err := s.scoped(tx.NewSelect().Model(&updates)).
-			Column("id", "seq", "entry_id", "parent_id", "entry").Where(projectionChanges).
-			Where("kind = 'update'").OrderExpr("seq ASC").Scan(ctx); err != nil {
+		if err := s.messageUpdates(tx).Scan(ctx, &updates); err != nil {
 			return MessagePage{}, err
 		}
+		// ORDER BY seq makes SQLite walk the transcript instead of the partial index.
+		slices.SortFunc(updates, func(a, b entryRow) int { return cmp.Compare(a.Seq, b.Seq) })
 		if upper == 0 {
 			// A trailing amendment advances the cursor without adding a message.
 			if last := updates[len(updates)-1]; last.Seq == at.LastSeq {
 				page.After = last.ID
 			}
 		} else {
-			superseded, err = s.newerCalls(ctx, tx, upper, rows)
+			superseded, err = s.newerCalls(ctx, tx, upper, rows, updates)
 			if err != nil {
 				return MessagePage{}, err
 			}
@@ -157,13 +157,28 @@ func (s *EntryStore) messagePage(ctx context.Context, tx bun.Tx, before, after s
 	return page, nil
 }
 
+func (s *EntryStore) messageUpdates(db bun.IDB) *bun.SelectQuery {
+	return s.scoped(db.NewSelect().Model((*entryRow)(nil))).
+		Column("id", "seq", "entry_id", "parent_id", "entry").
+		Where(projectionChanges).Where("kind = 'update'")
+}
+
 // A reused call ID moves an amendment to the last call in the transcript.
-// Only inspect newer displays when the older window contains a tool call.
-func (s *EntryStore) newerCalls(ctx context.Context, tx bun.Tx, upper int64, rows []entryRow) (map[string]bool, error) {
+// Only inspect newer displays if this window contains an amended call.
+func (s *EntryStore) newerCalls(ctx context.Context, tx bun.Tx, upper int64, rows, updates []entryRow) (map[string]bool, error) {
+	targets := make(map[string]bool)
+	for i := range updates {
+		if u, ok := decodeUpdate(updates[i].Entry); ok && u.TargetCallID != "" {
+			targets[u.TargetCallID] = true
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
 	var ids []string
 	for i := range rows {
 		var e session.Entry
-		if json.Unmarshal([]byte(rows[i].Entry), &e) == nil && e.Display != nil && e.Display.Kind == session.DisplayToolCall && e.Display.CallID != "" {
+		if json.Unmarshal([]byte(rows[i].Entry), &e) == nil && e.Display != nil && e.Display.Kind == session.DisplayToolCall && targets[e.Display.CallID] {
 			ids = append(ids, e.Display.CallID)
 		}
 	}
@@ -217,6 +232,15 @@ func linearMessages(rows []entryRow, parent, leaf string) bool {
 	return parent == leaf
 }
 
+func decodeUpdate(body string) (session.UpdatePayload, bool) {
+	var e session.Entry
+	if json.Unmarshal([]byte(body), &e) != nil {
+		return session.UpdatePayload{}, false
+	}
+	u, err := e.UpdatePayload()
+	return u, err == nil
+}
+
 // An update can precede its target. A repeated call ID also moves the
 // display amendment to the newest call, which invalidates a cached turn.
 func (s *EntryStore) retargetsUpdate(ctx context.Context, tx bun.Tx, views []EntryView) (bool, error) {
@@ -226,12 +250,8 @@ func (s *EntryStore) retargetsUpdate(ctx context.Context, tx bun.Tx, views []Ent
 		return false, err
 	}
 	for _, body := range updates {
-		var e session.Entry
-		if json.Unmarshal([]byte(body), &e) != nil {
-			continue
-		}
-		u, err := e.UpdatePayload()
-		if err != nil {
+		u, ok := decodeUpdate(body)
+		if !ok {
 			continue
 		}
 		if slices.ContainsFunc(views, func(v EntryView) bool {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
@@ -242,4 +243,29 @@ func TestMessagePageFoldsUpdatesAcrossWindows(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, all) {
 		t.Fatalf("paged updates differ from full projection: %d vs %d, err %v", len(got), len(all), err)
 	}
+}
+
+func TestSQLiteMessageUpdatesUseProjectionIndex(t *testing.T) {
+	db, err := NewSQLiteDB("file:" + NewID() + "?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := CreateSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := NewEntryStoreFor(db, session.Direct(NewID()))
+	var plan []struct {
+		ID, Parent, Notused int
+		Detail              string
+	}
+	if err := db.NewRaw("EXPLAIN QUERY PLAN ?", s.messageUpdates(db)).Scan(t.Context(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range plan {
+		if strings.Contains(step.Detail, "idx_entries_projection") {
+			return
+		}
+	}
+	t.Fatalf("expected the partial index for amendments, got %v", plan)
 }
