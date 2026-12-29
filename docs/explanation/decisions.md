@@ -438,6 +438,18 @@ switch.
 
 ## Tools and approvals
 
+### 5.197 Resolve each callable name once per turn
+
+The model selects a function by name alone. Build one lookup from the
+enabled local tools, MCP listings and handoffs, then dispatch through it.
+Separate maps let a handoff shadow a tool or another handoff. Resolving
+again after generation could change the set that the model saw.
+
+Applications must disambiguate colliding names, including names generated
+by `HandoffTo`. Disabled entries do not reserve names.
+
+[Spec §2.3b](../reference/spec.md#23b-turn-snapshots)
+
 ### 5.193 Account for tool usage at invocation
 
 The runner adds usage when a tool returns, before a handled error can

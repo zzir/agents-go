@@ -16,6 +16,10 @@ triage := &agents.Agent{
 
 `agents.HandoffTo(target)` builds a no-input tool named `transfer_to_<sanitized name>` whose description includes the target's `HandoffDescription`.
 
+Check generated names against other [enabled tools and handoffs](../reference/spec.md#23b-turn-snapshots).
+For example, `Data Team` and `Data-Team` both produce `transfer_to_data_team`.
+Set a distinct `ToolName` on one handoff before adding it to the agent.
+
 ## Customizing a handoff
 
 For a custom tool name, an input schema, side effects or dynamic targets, build the `Handoff` struct directly:

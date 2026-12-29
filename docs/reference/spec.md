@@ -156,6 +156,9 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
   target. A hook error aborts the run.
 - Each turn resolves its model, settings, instructions, tools, handoffs and
   output schema once before the call. The runner leaves `Agent` unchanged.
+- Enabled local tools, MCP tools and handoffs share one name lookup for
+  dispatch. A blank or duplicate name is a `*UserError` before the model
+  call, including when rebuilding a paused turn.
 - Hooks cannot replace the snapshot or input. `ModelOptions.InputFilter`
   can edit each request after the runner builds it.
 

@@ -14,6 +14,7 @@ type turnSnapshot struct {
 	Instructions string
 	Tools        []*Tool
 	Handoffs     []Handoff
+	targets      map[string]toolTarget
 	OutputSchema OutputSchema
 }
 
@@ -85,22 +86,13 @@ func (r *runner) buildSnapshot(ctx context.Context, agent *Agent) (*turnSnapshot
 	if err != nil {
 		return nil, err
 	}
-	handoffs, err := r.enabledHandoffs(ctx, agent)
-	if err != nil {
+	snap := &turnSnapshot{Model: model, Instructions: instructions}
+	if err := r.resolveTools(ctx, agent, snap); err != nil {
 		return nil, err
 	}
-	tools, err := r.enabledTools(ctx, agent)
-	if err != nil {
-		return nil, err
-	}
-	return &turnSnapshot{
-		Model:        model,
-		Settings:     r.resolveSettings(agent),
-		Instructions: instructions,
-		Tools:        tools,
-		Handoffs:     handoffs,
-		OutputSchema: agent.OutputType,
-	}, nil
+	snap.Settings = r.resolveSettings(agent)
+	snap.OutputSchema = agent.OutputType
+	return snap, nil
 }
 
 // savePointResult is what the save point decided.
