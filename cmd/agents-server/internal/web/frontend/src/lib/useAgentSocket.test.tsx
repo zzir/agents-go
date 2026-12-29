@@ -7,6 +7,9 @@ import { imMessages } from './imMessages';
 vi.mock('@/lib/apiCache', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/apiCache')>()), invalidate: vi.fn() }));
 const apiMock = vi.hoisted(() => ({
   sessions: {
+    messagePage: vi.fn<(_: string, cursor?: { before?: string; after?: string }) => Promise<{
+      entries: unknown[]; after: string; before?: string; reset?: boolean;
+    }>>(),
     messages: vi.fn(async (_sid: string) => [] as unknown[]),
     approvals: vi.fn(async (_sid: string) => [] as unknown[]),
     tasks: vi.fn(async (_sid: string) => [] as unknown[]),
@@ -24,7 +27,8 @@ import { putBackInComposer } from '@/lib/composer';
 import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { EV, ERR } from '@/lib/protocol';
-import { useAgentSocket, defaultSS, type SessionEvents, type SessionState } from '@/lib/useAgentSocket';
+import { useAgentSocket, type SessionEvents } from '@/lib/useAgentSocket';
+import { useSessionState, defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TurnEntry } from '@/lib/timeline';
 
 // The socket the hook opens: the test drives open/auth/events/drop by hand.
@@ -75,6 +79,9 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear();
   for (const fn of Object.values(apiMock.sessions)) fn.mockClear();
   apiMock.sessions.messages.mockImplementation(async () => []);
+  apiMock.sessions.messagePage.mockImplementation(async sid => ({
+    entries: await apiMock.sessions.messages(sid), after: 'current', reset: true,
+  }));
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -90,9 +97,10 @@ async function mount(active: () => string | null) {
     const next = fn(cur);
     if (next !== cur) store[sid] = next;
   });
-  const events: SessionEvents = { activeSession: active, onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
+  const events: SessionEvents = { activeSession: active, onDetailsChanged: vi.fn(), onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
-  function Probe() { hook = useAgentSocket(updateSS, events, drafts); return null; }
+  const getSession = (sid: string | null) => (sid && store[sid]) || defaultSS();
+  function Probe() { hook = useAgentSocket({ updateSS, getSession }, events, drafts); return null; }
   const root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Probe />); });
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
@@ -100,6 +108,7 @@ async function mount(active: () => string | null) {
   return {
     store, events, sock, updateSS,
     hook: () => hook,
+    render: () => act(async () => root.render(<Probe />)),
     // Drops the socket and lets the client reconnect; the new socket comes up authenticated.
     reconnect: async () => {
       vi.useFakeTimers();
@@ -114,6 +123,37 @@ async function mount(active: () => string | null) {
 
 const textParts = (s: SessionState | undefined) =>
   (s?.messages || []).filter(m => m.role === 'turn').flatMap(m => (m as TurnEntry).parts.filter(p => p.type === 'text').map(p => (p as { content: string }).content));
+
+it('renders only the selected snapshot while preserving background output for navigation', async () => {
+  let sessions!: ReturnType<typeof useSessionState>;
+  let renders = 0;
+  function Probe({ sid }: { sid: string | null }) {
+    sessions = useSessionState(sid);
+    renders++;
+    return <div>{sessions.currentSS.streaming}</div>;
+  }
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const select = (sid: string | null) => act(() => root.render(<Probe sid={sid} />));
+  const append = () => act(() => sessions.updateSS(S2, s => ({ ...s, streaming: s.streaming + 'x' })));
+  select(S1);
+  const initial = renders;
+  for (let frame = 0; frame < 20; frame++) append();
+  expect(renders).toBe(initial);
+  select(S2);
+  expect(host.textContent).toBe('x'.repeat(20));
+  append();
+  expect(host.textContent).toBe('x'.repeat(21));
+  select(null);
+  const hub = renders;
+  append();
+  expect(renders).toBe(hub);
+  select(S2);
+  expect(host.textContent).toBe('x'.repeat(22));
+  act(() => sessions.removeSession(S2));
+  expect(host.textContent).toBe('');
+  act(() => root.unmount());
+});
 
 describe('useAgentSocket reconnect', () => {
   it('re-reads the open session, forgets the others until their next select, and relists the sidebar', async () => {
@@ -155,6 +195,56 @@ describe('useAgentSocket reconnect', () => {
     await t.unmount();
   });
 
+  it.each(['output', 'expired', 'error', 'cancel'])('keeps the new run live when the previous subscription ends (%s)', async ending => {
+    const t = await mount(() => S1);
+    const first = { session_id: S1, run_id: RUN, input: 'first' };
+    t.sock().receive(EV.runStarted, first);
+    for (const text of ['read', 'unread']) {
+      t.hook().queueInput(S1, { runId: RUN, clientMsgId: text, text, queue: 'steer' });
+    }
+    await t.reconnect();
+    expect(t.sock().sentOf(EV.runSubscribe)).toEqual([{ run_id: RUN }]);
+    // The server attaches the new run before the old subscription answers.
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: 'next', input: 'second' });
+    t.sock().receive(EV.runStep, { run_id: 'next', delta: 'writing' });
+    const current = t.store[S1].messages;
+    if (ending === 'expired') {
+      t.sock().receive(EV.runError, { run_id: RUN, code: ERR.runNotFound });
+    } else {
+      t.sock().receive(EV.runStarted, first);
+      t.sock().receive(EV.runInjected, { run_id: RUN, input: 'read', index: 1 });
+      t.sock().receive(EV.runStep, { run_id: RUN, delta: 'old' });
+      t.sock().receive(EV.runMessage, { run_id: RUN, text: 'old' });
+      t.sock().receive(EV.runInterrupted, { run_id: RUN });
+      const event = ending === 'output' ? EV.runOutput : ending === 'error' ? EV.runError : EV.runCancelled;
+      t.sock().receive(event, { run_id: RUN, message: 'old error', final_output: 'old answer' });
+    }
+    expect(t.store[S1]).toMatchObject({ running: true, liveRunId: 'next', streaming: 'writing', queued: [] });
+    expect(t.store[S1].messages).toBe(current);
+    expect(t.hook().sessionRunRef.current[S1]).toBe('next');
+    expect(putBackInComposer).toHaveBeenCalledExactlyOnceWith(drafts, S1, ending === 'expired' ? 'read\nunread' : 'unread');
+    await t.unmount();
+  });
+
+  it.each(['cold open', 'route change'])('hydrates a hidden %s on return before the socket reconnects', async mode => {
+    let active = S1;
+    if (mode === 'cold open') visibility = 'hidden';
+    const t = await mount(() => active);
+    vi.useFakeTimers();
+    await act(async () => t.sock().drop());
+    if (mode === 'route change') {
+      visibility = 'hidden';
+      active = S2;
+      await t.render();
+    }
+    expect(apiMock.sessions.messages).not.toHaveBeenCalled();
+    visibility = 'visible';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(t.events.onDetailsChanged).toHaveBeenCalledOnce();
+    expect(apiMock.sessions.messages).toHaveBeenCalledExactlyOnceWith(active);
+    await t.unmount();
+  });
+
   it('defers the re-read of a reconnect while hidden to the next visible moment', async () => {
     const t = await mount(() => S1);
     await act(async () => { await t.hook().loadSession(S1); });
@@ -173,6 +263,246 @@ describe('useAgentSocket reconnect', () => {
     // Once repaired, a later visibility flip does nothing.
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(apiMock.sessions.messages).toHaveBeenCalledTimes(2);
+    await t.unmount();
+  });
+});
+
+describe('visible conversation reads', () => {
+  const { messages, approvals, tasks, traces } = apiMock.sessions;
+  const reads = () => [messages, approvals, tasks, traces].map(fn => fn.mock.calls.map(([sid]) => sid));
+  const task = { task_id: 'task', parent_session_id: S2, kind: 'workflow', attempt: 1 };
+  const pause = { task_id: task.task_id, run_id: 'child', tool_calls: [
+    { tool_call_id: 'call', tool_name: 'run', approval_id: 'old' },
+  ] };
+
+  it('folds background status, approval and queued input events without fetching history until selected', async () => {
+    let active = S2;
+    const t = await mount(() => active);
+    await t.hook().loadSession(S2);
+    active = S1;
+    t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, input: 'start' });
+    t.hook().queueInput(S2, { runId: RUN, clientMsgId: 'unread', text: 'keep me', queue: 'steer' });
+    t.sock().receive(EV.runOutput, { run_id: RUN, final_output: 'done' });
+    expect(putBackInComposer).toHaveBeenCalledWith(drafts, S2, 'keep me');
+    t.sock().receive(EV.taskUpdated, { ...task, status: 'input_required', pending_call_id: 'call',
+      pending_run_id: 'child', pending_approval_id: 'new' });
+    const status = { session_id: S2, status: 'requires_action', pending_count: 1 };
+    t.sock().receive(EV.sessionStatus, status);
+    expect(t.events.onStatus).toHaveBeenCalledWith(status);
+    expect(t.store[S2].tasks.task.pendingDecision).toEqual({ run_id: 'child', approval_id: 'new' });
+    expect(invalidate).toHaveBeenCalledWith('workflow-runs');
+    expect(reads()).toEqual(Array(4).fill([S2]));
+
+    active = S2;
+    messages.mockResolvedValueOnce([userRow(S2, 'stored')]);
+    tasks.mockResolvedValueOnce([{ ...task, status: 'completed' }]);
+    traces.mockResolvedValueOnce([{ kind: 'span', run_id: RUN, span_id: 'sp1', name: 'stored' }]);
+    await Promise.all([t.hook().loadSession(S2), t.hook().loadSession(S2)]);
+    expect(reads()).toEqual(Array(4).fill([S2, S2]));
+    expect(t.store[S2].messages).toMatchObject([{ content: 'stored' }]);
+    expect(t.store[S2].tasks.task).toMatchObject({ status: 'completed', pendingDecision: undefined });
+    expect(t.store[S2].traceRuns[RUN]).toMatchObject([{ name: 'stored' }]);
+    await t.unmount();
+  });
+
+  it('does not open a conversation behind a hub, including after reconnect or an IM update', async () => {
+    const t = await mount(() => null);
+    vi.useFakeTimers();
+    t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, origin: 'im', source: 'slack' });
+    t.sock().receive(EV.runCancelled, { run_id: RUN });
+    t.sock().receive(EV.runError, { session_id: S2, message: 'failed' });
+    vi.advanceTimersByTime(150);
+    expect(invalidate).toHaveBeenCalledWith('im:history:' + S2);
+    await t.hook().reloadSession(S2);
+    await t.reconnect();
+    expect(t.events.onDetailsChanged).not.toHaveBeenCalled();
+    expect(reads()).toEqual([[], [], [], []]);
+    await t.unmount();
+  });
+
+  it('defers hidden approval expiry, coalescing detail reads until visible', async () => {
+    const t = await mount(() => S1);
+    approvals.mockResolvedValueOnce([{ ...pause, task_id: undefined }]);
+    await t.hook().loadSession(S1);
+    expect(findToolCall(t.store[S1].messages, 'call')).toMatchObject({ needs_approval: true });
+    visibility = 'hidden';
+    t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'idle', pending_count: 0 });
+    t.sock().receive(EV.runError, { session_id: S1, code: ERR.approvalFailed, message: 'expired' });
+    expect(reads()).toEqual(Array(4).fill([S1]));
+    visibility = 'visible';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(findToolCall(t.store[S1].messages, 'call')).toBeFalsy();
+    expect(reads()).toEqual(Array(4).fill([S1, S1]));
+    await t.unmount();
+  });
+
+  it.each(['background', 'first read'])('keeps the retracted answer across a %s refresh until the next run or explicit reload', async mode => {
+    let active = S2;
+    const t = await mount(() => active);
+    const prior = { ...userRow(S2, 'earlier'), run_id: 'prior' };
+    messages.mockResolvedValueOnce([prior]);
+    const opening = t.hook().loadSession(S2);
+    if (mode === 'background') {
+      await opening;
+      active = S1;
+      messages.mockResolvedValueOnce([prior, userRow('later', 'question'), {
+        id: 'blocked', run_id: RUN, kind: 'annotation', role: 'system', content: 'blocked',
+        display: { kind: 'error', extra: { code: ERR.guardrailTripwire, guardrail: 'policy', stage: 'output' } },
+      }]);
+    }
+    const session = { session_id: S2, pending_count: 0 };
+    t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, input: 'question' });
+    t.sock().receive(EV.sessionStatus, { ...session, status: 'running', live_run_id: RUN });
+    t.sock().receive(EV.runStep, { run_id: RUN, delta: 'retracted' });
+    t.sock().receive(EV.runError, { run_id: RUN, code: ERR.guardrailTripwire, guardrail: 'policy', stage: 'output', message: 'blocked' });
+    t.sock().receive(EV.sessionStatus, { ...session, status: 'failed' });
+    await opening;
+    active = S2;
+    await t.hook().loadSession(S2);
+    expect(t.store[S2].messages).toMatchObject([{ content: 'earlier' }, { content: 'question' }, {
+      role: 'turn', parts: [{ type: 'text', content: 'retracted' }, { type: 'error', guardrail: 'policy' }],
+    }]);
+
+    messages.mockResolvedValueOnce([userRow('new', 'current')]);
+    if (mode === 'background') {
+      active = S1;
+      await t.hook().reloadSession(S2);
+      active = S2;
+      await t.hook().loadSession(S2);
+    } else await act(async () => {
+      t.sock().receive(EV.runStarted, { session_id: S2, run_id: 'next' });
+      t.sock().receive(EV.runOutput, { run_id: 'next' });
+    });
+    expect(t.store[S2].messages).toMatchObject([{ content: 'current' }]);
+    await t.unmount();
+  });
+
+  it('drops the retracted turn when another tab switched branches during an outage', async () => {
+    const t = await mount(() => S2);
+    await t.hook().loadSession(S2);
+    t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, input: 'old' });
+    t.sock().receive(EV.runStep, { run_id: RUN, delta: 'retracted' });
+    t.sock().receive(EV.runError, { run_id: RUN, code: ERR.guardrailTripwire, message: 'blocked' });
+    expect(textParts(t.store[S2])).toEqual(['retracted']);
+    messages.mockResolvedValueOnce([
+      { ...userRow('old', 'old'), on_path: false },
+      { ...userRow('new', 'current'), run_id: 'new', on_path: true },
+    ]);
+    await t.reconnect();
+    expect(t.store[S2].messages).toMatchObject([{ content: 'current' }]);
+    await t.unmount();
+  });
+
+  it.each(['working', 'completed'])('reconciles a late %s task list with an approval that arrived first', async status => {
+    const t = await mount(() => S2);
+    let finish!: (rows: unknown[]) => void;
+    tasks.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    approvals.mockResolvedValueOnce([pause]);
+    await t.hook().loadSession(S2);
+    expect(t.store[S2].tasks.task.pendingDecision).toBeDefined();
+    await act(async () => finish([{ ...task, status, label: 'job' }]));
+    expect(t.store[S2].tasks.task).toMatchObject({ attempt: 1, label: 'job',
+      status: status === 'working' ? 'input_required' : status,
+      pendingDecision: status === 'working' ? { run_id: 'child', approval_id: 'old' } : undefined,
+    });
+    tasks.mockResolvedValueOnce([{ ...task, attempt: 2, status: 'working' }]);
+    await t.reconnect();
+    expect(t.store[S2].tasks.task).toMatchObject({ attempt: 2, status: 'working', pendingDecision: undefined });
+    await t.unmount();
+  });
+
+  it.each([
+    ['retry', 'failed', 2, 'input_required'],
+    ['same attempt', 'working', 1, 'working'],
+  ] as const)('keeps a fresh pause when tasks arrive last for a %s', async (_, previous, attempt, status) => {
+    const t = await mount(() => S2);
+    tasks.mockResolvedValueOnce([{ ...task, run_id: attempt === 2 ? 'prior' : 'child', status: previous }]);
+    await t.hook().loadSession(S2);
+    let finish!: (rows: unknown[]) => void;
+    tasks.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    approvals.mockResolvedValueOnce([pause]);
+    await t.reconnect();
+    await act(async () => finish([{ ...task, attempt, run_id: 'child', status }]));
+    expect(t.store[S2].tasks.task).toMatchObject({
+      attempt, status: 'input_required', pendingCallId: 'call', pendingDecision: { run_id: 'child', approval_id: 'old' },
+    });
+    await t.unmount();
+  });
+
+  it.each(['completed', 'working'])('ignores an old approval after a %s row arrives first', async status => {
+    const t = await mount(() => S2);
+    tasks.mockResolvedValueOnce([{ ...task, status, run_id: status === 'working' ? 'new-step' : 'child' }]);
+    approvals.mockResolvedValueOnce([pause]);
+    await t.hook().loadSession(S2);
+    expect(t.store[S2].tasks.task).toMatchObject({ status, pendingDecision: undefined });
+    await t.unmount();
+  });
+
+  it('keeps a socket decision over older task and approval responses from the same attempt', async () => {
+    const t = await mount(() => S2);
+    approvals.mockResolvedValueOnce([pause]);
+    tasks.mockResolvedValueOnce([{ ...task, status: 'working' }]);
+    const loading = t.hook().loadSession(S2);
+    t.sock().receive(EV.taskUpdated, { ...task, status: 'input_required', pending_call_id: 'call',
+      pending_run_id: 'child', pending_approval_id: 'new' });
+    await loading;
+    expect(t.store[S2].tasks.task).toMatchObject({ status: 'input_required', pendingDecision: { approval_id: 'new' } });
+    await t.unmount();
+  });
+
+  it.each([true, false])('drops an expired approval in flight and rereads only when selected (still selected: %s)', async selected => {
+    let active = S1;
+    const t = await mount(() => active);
+    approvals.mockResolvedValueOnce([{ ...pause, task_id: undefined }]);
+    const loading = t.hook().loadSession(S1);
+    t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'idle', pending_count: 0 });
+    if (!selected) active = S2;
+    await loading;
+    if (!selected) {
+      expect(reads()).toEqual(Array(4).fill([S1]));
+      active = S1;
+      await t.hook().loadSession(S1);
+    }
+    expect(t.store[S1].messages).toEqual([]);
+    expect(approvals).toHaveBeenCalledTimes(2);
+    expect(tasks).toHaveBeenCalledTimes(selected ? 1 : 2);
+    await t.unmount();
+  });
+
+  it('keeps a restored card when reading approvals fails and retries the timeline', async () => {
+    const t = await mount(() => S1);
+    approvals.mockResolvedValueOnce([{ ...pause, task_id: undefined }]).mockRejectedValueOnce(new Error('unavailable'));
+    await t.hook().loadSession(S1);
+    await t.hook().reloadSession(S1);
+    expect(t.store[S1].loadError).toBe('unavailable');
+    expect(findToolCall(t.store[S1].messages, 'call')).toMatchObject({ needs_approval: true });
+    await t.hook().loadSession(S1);
+    expect(t.store[S1].loadError).toBeUndefined();
+    expect(t.store[S1].messages).toEqual([]);
+    await t.unmount();
+  });
+
+  it('drops stale messages, approval side effects and errors when a newer read wins', async () => {
+    const t = await mount(() => S1);
+    let finish!: (rows: unknown[]) => void;
+    let fail!: (err: Error) => void;
+    messages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+      .mockResolvedValueOnce([userRow(S1, 'current')]);
+    approvals.mockResolvedValueOnce([pause, { ...pause, task_id: undefined }]);
+    const stale = t.hook().loadSession(S1);
+    const staleBranch = t.hook().reloadSession(S1);
+    await t.reconnect();
+    finish([userRow(S1, 'old')]);
+    fail(new Error('old branch failed'));
+    await Promise.all([stale, staleBranch]);
+    t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'idle', pending_count: 0 });
+    await t.hook().loadSession(S1);
+    expect(messages).toHaveBeenCalledTimes(3);
+    expect(t.store[S1].messages).toMatchObject([{ content: 'current' }]);
+    expect(t.store[S1].tasks).toEqual({});
+    expect(t.store[S1].loadError).toBeUndefined();
+    expect(toast.error).not.toHaveBeenCalled();
     await t.unmount();
   });
 });
@@ -298,6 +628,22 @@ it('keeps the same memory preview when a live pause is replayed or reloaded', as
 describe('Inspector reads', () => {
   const span = { kind: 'span', run_id: RUN, span_id: 'sp1', name: 'model' };
 
+  it('keeps expanded data through a replayed start and summary', async () => {
+    const t = await mount(() => S1);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, input: 'go' });
+    const summary = { ...span, ended_at: '2026-10-01T00:00:00Z', payload_omitted: true };
+    t.sock().receive(EV.traceSpan, span);
+    t.sock().receive(EV.traceSpan, summary);
+    expect(t.store[S1].traceRuns[RUN][0].payloadOmitted).toBe(true);
+    apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span, data: JSON.stringify({ input: 'request' }) });
+    await act(async () => { await t.hook().loadSpanPayload(S1, S1, RUN, 'sp1'); });
+    for (const ev of [span, summary]) {
+      t.sock().receive(EV.traceSpan, ev);
+      expect(t.store[S1].traceRuns[RUN][0]).toMatchObject({ data: { input: 'request' }, payloadOmitted: false });
+    }
+    await t.unmount();
+  });
+
   it('keeps a failed summary retryable and retains rows across a failed reconnect', async () => {
     const t = await mount(() => S1);
     apiMock.sessions.traces.mockRejectedValueOnce(new Error('traces unavailable'));
@@ -307,7 +653,7 @@ describe('Inspector reads', () => {
     apiMock.sessions.traces.mockResolvedValueOnce([summary]);
     await act(async () => { t.hook().loadTraces(S1); t.hook().loadTraces(S1); });
     expect(apiMock.sessions.traces).toHaveBeenCalledTimes(2);
-    expect(apiMock.sessions.traces).toHaveBeenLastCalledWith(S1, { summary: true });
+    expect(apiMock.sessions.traces).toHaveBeenLastCalledWith(S1, { summary: true, runLimit: 21 });
     expect(t.store[S1].tracesError).toBeUndefined();
     apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span, data: JSON.stringify({ input: 'request' }) });
     await act(async () => { await t.hook().loadSpanPayload(S1, S1, RUN, 'sp1'); });
@@ -341,6 +687,60 @@ describe('Inspector reads', () => {
     expect(t.store[S2]).toBeUndefined();
     expect(t.store[S1].tasksError).toBeUndefined();
     expect(t.store[S1].tracesError).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('keeps the terminal child transcript and still uses the opening trace response', async () => {
+    const t = await mount(() => S1);
+    t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, parent_session_id: S1, task_id: 'task', attempt: 1 });
+    let finish!: (rows: unknown[]) => void;
+    apiMock.sessions.messages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([userRow(S2, 'final')]);
+    apiMock.sessions.traces.mockResolvedValueOnce([span]);
+    t.hook().watchTask(S1, 'task', S2);
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN, final_output: 'done' }));
+    expect(t.store[S1].taskView?.messages).toMatchObject([{ content: 'final' }]);
+    await act(async () => finish([userRow(S2, 'old')]));
+    expect(t.store[S1].taskView?.messages).toMatchObject([{ content: 'final' }]);
+    expect(t.store[S1].taskView?.traceRuns[RUN][0].name).toBe('model');
+    expect(apiMock.sessions.traces).toHaveBeenCalledOnce();
+    await t.unmount();
+  });
+
+  it('keeps a new child turn that starts during the Inspector read', async () => {
+    const t = await mount(() => S1);
+    apiMock.sessions.messages.mockResolvedValueOnce([{ ...userRow(S2, 'earlier'), run_id: 'previous' }]);
+    await act(async () => {
+      t.hook().watchTask(S1, 'task', S2);
+      t.sock().receive(EV.runStarted, { session_id: S2, run_id: RUN, parent_session_id: S1, task_id: 'task', attempt: 2 });
+      t.sock().receive(EV.runMessage, { run_id: RUN, text: 'live' });
+    });
+    expect(t.store[S1].taskView?.messages).toMatchObject([
+      { content: 'earlier' }, { runId: RUN, parts: [{ content: 'live' }] },
+    ]);
+    await t.unmount();
+  });
+
+  it('recovers only an open Inspector after the child finishes offline', async () => {
+    const t = await mount(() => S1);
+    const task = { parent_session_id: S1, child_session_id: S2, task_id: 'task', attempt: 1 };
+    t.sock().receive(EV.runStarted, { ...task, run_id: RUN, session_id: S2 });
+    await act(async () => t.hook().watchTask(S1, 'task', S2));
+    t.sock().receive(EV.runStep, { run_id: RUN, delta: 'old preview' });
+    apiMock.sessions.tasks.mockResolvedValueOnce([{ ...task, status: 'completed' }]);
+    apiMock.sessions.messages.mockResolvedValueOnce([]).mockResolvedValueOnce([userRow(S2, 'final')]);
+    apiMock.sessions.traces.mockResolvedValueOnce([]).mockResolvedValueOnce([span]);
+    visibility = 'hidden';
+    await t.reconnect();
+    expect(apiMock.sessions.messages).toHaveBeenCalledOnce();
+    visibility = 'visible';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(t.store[S1].tasks.task.status).toBe('completed');
+    expect(t.store[S1].taskView).toMatchObject({ messages: [{ content: 'final' }], streaming: '' });
+    expect(t.store[S1].taskView?.traceRuns[RUN][0].name).toBe('model');
+    t.hook().unwatchTask(S1);
+    await t.reconnect();
+    expect(apiMock.sessions.messages.mock.calls.map(([id]) => id)).toEqual([S2, S1, S2, S1]);
     await t.unmount();
   });
 
@@ -493,6 +893,26 @@ describe('useAgentSocket queued input', () => {
 });
 
 describe('useAgentSocket replay', () => {
+  it('keeps reasoning and answer previews independent across renders and item replays', async () => {
+    const t = await mount(() => S1);
+    const socket = t.sock();
+    socket.receive(EV.runStarted, { session_id: S1, run_id: RUN, input: 'q' });
+    socket.receive(EV.runStep, { run_id: RUN, delta: 'answer' });
+    socket.receive(EV.runReasoning, { run_id: RUN, delta: 'thought' });
+    await t.render();
+    expect(t.sock()).toBe(socket);
+    expect(t.store[S1]).toMatchObject({ streaming: 'answer', reasoning: 'thought' });
+    for (let i = 0; i < 2; i++) {
+      socket.receive(EV.runReasoningItem, { run_id: RUN, item_id: 'r1', text: 'reason' });
+    }
+    expect(t.store[S1]).toMatchObject({ streaming: 'answer', reasoning: '' });
+    socket.receive(EV.runMessage, { run_id: RUN, item_id: 'm1', text: 'reply' });
+    expect(t.store[S1].messages[1]).toMatchObject({
+      parts: [{ type: 'thinking', content: 'reason' }, { type: 'text', content: 'reply' }],
+    });
+    await t.unmount();
+  });
+
   it('a gap drops the delta preview and ignores deltas until the next complete item', async () => {
     const t = await mount(() => S1);
     await act(async () => {
@@ -646,15 +1066,43 @@ describe('useAgentSocket run events', () => {
     await t.unmount();
   });
 
-  it('session_busy rolls back the newest unsent bubble and leaves the rest', async () => {
+  it('keeps the losing draft and the winning turn when two tabs send the same text', async () => {
     const t = await mount(() => S1);
-    const updateSS = (fn: (s: SessionState) => SessionState) => { t.store[S1] = fn(t.store[S1] || defaultSS()); };
-    updateSS(s => ({ ...s, loaded: true, messages: [
-      { role: 'user', content: 'first', messageId: 'row-1', entryId: 'e1' },
-      { role: 'user', content: 'again', clientMsgId: 'c1' },
-    ] }));
-    await act(async () => { t.sock().receive(EV.runError, { session_id: S1, code: ERR.sessionBusy, message: 'busy' }); });
-    expect(t.store[S1].messages.map(m => (m as { content?: string }).content)).toEqual(['first']);
+    const payload = { session_id: S1, input: 'again', input_id: 'mine', attachment_ids: ['image'] };
+    const sent = t.hook().sendRun(payload);
+    expect(t.sock().sentOf(EV.runCreate)).toEqual([payload]);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, input_id: 'other', input: payload.input });
+    t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'mine', code: ERR.sessionBusy, message: 'busy' });
+    expect(await sent).toBe(false);
+    expect(t.store[S1]).toMatchObject({ running: true, liveRunId: RUN, messages: [
+      { role: 'user', content: 'again', runId: RUN }, { role: 'turn', runId: RUN },
+    ] });
+    await t.unmount();
+  });
+
+  it('accepts the matching start once, even on replay', async () => {
+    const t = await mount(() => S1);
+    const payload = { session_id: S1, input: 'hello', input_id: 'mine' };
+    const sent = t.hook().sendRun(payload);
+    t.sock().receive(EV.runError, { ...payload, session_id: S2, message: 'unrelated' });
+    const start = { ...payload, run_id: RUN, attachments: [{ id: 'image', url: 'img' }] };
+    t.sock().receive(EV.runStarted, start);
+    t.sock().receive(EV.runStarted, start);
+    expect(await sent).toBe(true);
+    expect(t.store[S1].messages).toMatchObject([{ role: 'user', attachments: start.attachments }, { role: 'turn' }]);
+    await t.unmount();
+  });
+
+  it('does not accept an unconfirmed send on timeout or disconnect', async () => {
+    const t = await mount(() => S1);
+    vi.useFakeTimers();
+    const payload = { session_id: S1, input: 'again', input_id: 'mine' };
+    const first = t.hook().sendRun(payload);
+    vi.advanceTimersByTime(15000);
+    expect(await first).toBe(false);
+    const second = t.hook().sendRun({ ...payload, input_id: 'retry' });
+    await act(async () => { t.sock().drop(); });
+    expect(await second).toBe(false);
     await t.unmount();
   });
 });
@@ -693,8 +1141,8 @@ describe('IM socket', () => {
 
   it('correlates a refused start to the local draft without ending the competing Slack run', async () => {
     const t = await mount(() => S1);
-    const payload = { session_id: S1, input: 'private draft', intent: 'local', input_id: 'tab-1' };
-    const sent = t.hook().sendLocal(payload);
+    const payload = { session_id: S1, input: 'private draft', intent: 'local' as const, input_id: 'tab-1' };
+    const sent = t.hook().sendRun(payload);
     expect(t.sock().sentOf(EV.runCreate)).toEqual([payload]);
     t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', channel_id: 'C', input_id: 'inbound', input: '[someone] question' });
     t.sock().receive(EV.runError, { session_id: S1, run_id: RUN, input_id: 'tab-1', code: ERR.sessionBusy, message: 'busy' });
@@ -708,7 +1156,7 @@ describe('IM socket', () => {
   it('acknowledges the exact wrapped input, coalesces cache invalidations and matches injected IDs', async () => {
     const t = await mount(() => S1);
     vi.useFakeTimers();
-    const sent = t.hook().sendLocal({ session_id: S1, input: 'q', input_id: 'own' });
+    const sent = t.hook().sendRun({ session_id: S1, input: 'q', intent: 'local', input_id: 'own' });
     t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN, origin: 'im', input: '[me] q', input_id: 'own', source: 'workbench', destination: 'local' });
     expect(await sent).toBe(true);
     t.hook().queueInput(S1, { clientMsgId: 'queue-1', runId: RUN, queue: 'steer', text: 'same' });
@@ -724,6 +1172,125 @@ describe('IM socket', () => {
     expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:approvals', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
     expect(keys.filter(k => k === 'im:accounts')).toHaveLength(1);
     expect(keys.filter(k => k === 'im:memory-proposals')).toHaveLength(1);
+    await t.unmount();
+  });
+});
+
+describe('paged conversation reads', () => {
+  const { messagePage, approvals, traces } = apiMock.sessions;
+  const row = (run_id: string) => ({ ...userRow(run_id, run_id), run_id });
+  const recent = { entries: [row('recent')], before: 'edge', after: 'tail' };
+  const earlier = { entries: [row('older')], after: 'old-tail' };
+
+  it('prepends once while streaming and appends only the next stored turn on completion', async () => {
+    messagePage.mockResolvedValueOnce(recent).mockResolvedValueOnce(earlier)
+      .mockResolvedValueOnce({ entries: [row(RUN)], after: 'new-tail' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: RUN });
+    t.sock().receive(EV.runStep, { run_id: RUN, delta: 'live' });
+    const turn = t.store[S1].messages[2];
+    await Promise.all([t.hook().loadEarlier(S1), t.hook().loadEarlier(S1)]);
+    expect(messagePage.mock.calls).toEqual([[S1, undefined], [S1, { before: 'edge' }]]);
+    expect(approvals).toHaveBeenCalledTimes(1);
+    expect(t.store[S1].messages[3]).toBe(turn);
+    expect(t.store[S1]).toMatchObject({ streaming: 'live', after: 'tail', loadingEarlier: false });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(messagePage).toHaveBeenLastCalledWith(S1, { after: 'tail' });
+    expect(t.store[S1].entries.map(r => r.run_id)).toEqual(['older', 'recent', RUN]);
+    expect(t.store[S1].messages.map(m => m.role)).toEqual(['user', 'user', 'user']);
+    expect(t.store[S1].after).toBe('new-tail');
+    expect(t.store[S1].before).toBeUndefined();
+    expect(traces).toHaveBeenCalledTimes(1);
+    await t.unmount();
+  });
+
+  it('retains a completed prefix by identity but rebuilds a continuation of the same run', async () => {
+    const answer = (run: string, id: string) => ({ ...row(run), id, role: 'assistant', content: id });
+    messagePage.mockResolvedValueOnce({ entries: [row('first'), answer('first', 'a')], after: 'one' })
+      .mockResolvedValueOnce({ entries: [row(RUN), answer(RUN, 'b')], after: 'two' })
+      .mockResolvedValueOnce({ entries: [answer(RUN, 'c')], after: 'three' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    const prefix = t.store[S1].messages[1];
+    const complete = async () => {
+      t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: RUN });
+      await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    };
+    await complete();
+    expect(t.store[S1].messages[1]).toBe(prefix);
+    expect(textParts(t.store[S1])).toEqual(['a', 'b']);
+    await complete();
+    expect(messagePage).toHaveBeenLastCalledWith(S1, { after: 'two' });
+    expect(textParts(t.store[S1])).toEqual(['a', 'b', 'c']);
+    expect(t.store[S1].messages).toHaveLength(4);
+    await t.unmount();
+  });
+
+  it('retries just the earlier page and rejects a late prepend across a branch switch', async () => {
+    let finish!: (page: typeof earlier) => void;
+    messagePage.mockResolvedValueOnce(recent).mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ entries: [row('other')], after: 'new' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    await t.hook().loadEarlier(S1);
+    expect(t.store[S1]).toMatchObject({ earlierError: 'offline', before: 'edge', loaded: true });
+    const stale = t.hook().loadEarlier(S1);
+    await t.hook().reloadSession(S1);
+    finish(earlier);
+    await stale;
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    expect(t.store[S1].entries).toEqual([row('other')]);
+    expect(t.store[S1].earlierError).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('replaces both cursors on a reset and starts fresh on reconnect', async () => {
+    messagePage.mockResolvedValueOnce(recent)
+      .mockResolvedValueOnce({ reset: true, entries: [row('replacement')], after: 'reset-tail' })
+      .mockResolvedValueOnce(recent);
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: 'q' });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(t.store[S1].entries).toEqual([row('replacement')]);
+    expect(t.store[S1].before).toBeUndefined();
+    expect(t.store[S1].after).toBe('reset-tail');
+    await t.reconnect();
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    expect(t.store[S1].entries).toEqual(recent.entries);
+    await t.unmount();
+  });
+
+  it('pages complete trace runs despite interleaving and preserves the loaded payload', async () => {
+    const span = (id: number, run = id) => ({
+      id: String(id), run_id: 'r' + run, span_id: 's' + id, name: 'model', kind: 'span',
+      ended_at: '2026-01-01T00:00:01Z', payload_omitted: true,
+    });
+    const page = [...Array.from({ length: 21 }, (_, i) => span(i)), span(21, 0)];
+    traces.mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([span(0), span(21, 0)]).mockResolvedValueOnce(page);
+    const t = await mount(() => S1);
+    await act(async () => t.hook().loadTraces(S1));
+    expect(t.store[S1].traceBefore).toBe('1');
+    expect(t.store[S1].traceRuns.r0).toBeUndefined();
+    apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span(4), data: '{"input":"expanded"}' });
+    await t.hook().loadSpanPayload(S1, S1, 'r4', 's4');
+    await act(async () => {
+      t.hook().loadTraces(S1, 'older');
+      t.hook().loadTraces(S1, 'older');
+    });
+    expect(traces).toHaveBeenCalledTimes(2);
+    expect(traces).toHaveBeenLastCalledWith(S1, { summary: true, runLimit: 21, before: '1' });
+    expect(t.store[S1]).toMatchObject({ traceRetry: 'older', traceBefore: '1', tracesError: 'offline' });
+    await act(async () => t.hook().loadTraces(S1, t.store[S1].traceRetry));
+    expect(Object.keys(t.store[S1].traceRuns)[0]).toBe('r0');
+    expect(t.store[S1].traceRuns.r0).toHaveLength(2);
+    expect(t.store[S1].traceBefore).toBeUndefined();
+    await act(async () => t.hook().loadTraces(S1, 'all'));
+    expect(traces).toHaveBeenLastCalledWith(S1, { summary: true });
+    expect(t.store[S1].traceRuns.r4[0].data).toEqual({ input: 'expanded' });
     await t.unmount();
   });
 });

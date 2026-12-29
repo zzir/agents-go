@@ -6,7 +6,7 @@ type Composer = {
   drafts: Drafts;
   sessionId: string;
   insert: (text: string) => void;
-  consume: (text: string, images: Set<string>) => void;
+  consume: (text: string, images: Set<string>, workflowId?: string) => void;
 } | null;
 
 let _listener: Composer = null;
@@ -14,9 +14,9 @@ let _listener: Composer = null;
 export function registerComposer(fn: Composer): void { _listener = fn; }
 
 // The first turn can replace the centered composer before onSend resolves.
-export function consumeDraft(drafts: Drafts, sessionId: string, text: string, images: Set<string>): void {
-  if (_listener?.drafts === drafts && _listener.sessionId === sessionId) _listener.consume(text, images);
-  if (drafts.loadDraft(sessionId) === text) drafts.clearDraft(sessionId);
+export function consumeDraft(drafts: Drafts, sessionId: string, text: string, images: Set<string>, workflowId?: string): void {
+  if (_listener?.drafts === drafts && _listener.sessionId === sessionId) _listener.consume(text, images, workflowId);
+  if (drafts.loadDraft(sessionId) === text && drafts.loadWorkflow(sessionId)?.id === workflowId) drafts.clearDraft(sessionId);
   if (!images.size) return;
   const saved = drafts.loadAttachmentDraft(sessionId);
   const remaining = saved.filter(a => !images.has(a.id));
@@ -34,7 +34,7 @@ export function insertIntoComposer(text: string): boolean {
 export function putBackInComposer(drafts: Drafts, sessionId: string, text: string): void {
   if (_listener?.drafts === drafts && _listener.sessionId === sessionId) return _listener.insert(text);
   const draft = drafts.loadDraft(sessionId);
-  drafts.saveDraft(sessionId, draft ? draft + '\n' + text : text);
+  drafts.saveDraft(sessionId, draft ? draft + '\n' + text : text, drafts.loadWorkflow(sessionId));
 }
 
 // quoteAsCodeBlock wraps terminal output in a Markdown fence longer than any

@@ -1,19 +1,7 @@
 import type { ReactNode } from 'react';
-import { ActionList, ActionMenu, Button, CounterLabel, IconButton, Label, PageHeader, Select } from '@primer/react';
-import { ArrowLeftIcon, KebabHorizontalIcon, SyncIcon } from '@primer/octicons-react';
-
-export function IMMenu({ name, disabled, children }: { name: string; disabled?: boolean; children: ReactNode }) {
-  return (
-    <ActionMenu>
-      <ActionMenu.Anchor>
-        <IconButton icon={KebabHorizontalIcon} size="small" variant="invisible" aria-label={`Actions for ${name}`} disabled={disabled} />
-      </ActionMenu.Anchor>
-      <ActionMenu.Overlay align="end">
-        <ActionList>{children}</ActionList>
-      </ActionMenu.Overlay>
-    </ActionMenu>
-  );
-}
+import { Button, CounterLabel, Label, PageHeader, Select } from '@primer/react';
+import { ArrowLeftIcon } from '@primer/octicons-react';
+import { RefreshButton } from '@/components/RefreshButton';
 
 function statusText(status: string) {
   return status === 'unknown' ? 'Verify delivery' : status === 'paused' ? 'Awaiting approval' : status[0].toUpperCase() + status.slice(1);
@@ -39,11 +27,11 @@ export function IMRecordHeader({ parent, onBack, title, description, reload, loa
   return (
     <>
       <div><Button size="small" variant="invisible" leadingVisual={ArrowLeftIcon} onClick={onBack}>{parent}</Button></div>
-      <PageHeader className="im-page-header">
+      <PageHeader className="hub-page-header">
         <PageHeader.TitleArea variant="medium"><PageHeader.Title as="h2">{title} <CounterLabel>{records.length}</CounterLabel></PageHeader.Title></PageHeader.TitleArea>
         <PageHeader.Actions>
           {children}
-          <IconButton icon={SyncIcon} variant="invisible" size="small" disabled={loading} aria-label="Refresh records" onClick={reload} />
+          <RefreshButton label="Refresh records" loading={loading} onRefresh={reload} />
         </PageHeader.Actions>
         <PageHeader.Description>{description}</PageHeader.Description>
       </PageHeader>

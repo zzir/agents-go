@@ -72,6 +72,18 @@ const lens = { staleRuns: new Set<string>(), markers: {}, onRetry: noop };
 const drawer = { ...lens, loading: false, onClose: noop };
 
 describe('TraceDrawer', () => {
+  it('marks the loaded count as partial and asks for an older page', () => {
+    const loadOlder = vi.fn();
+    const m = mount(<TraceDrawer {...drawer} groups={GROUPS} runLabels={LABELS} liveRunId={null}
+      loadOlder={loadOlder} onOpen={noop} />);
+    expect(m.container.querySelector('h2')?.textContent).toContain('2+');
+    const more = m.container.querySelector('button')!;
+    expect(more.textContent).toBe('Load earlier traces');
+    act(() => more.click());
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    m.unmount();
+  });
+
   it('reserves empty text for a successful read and keeps live rows after a failed read', () => {
     const onRetry = vi.fn();
     const props = { ...drawer, runLabels: LABELS, liveRunId: null, onOpen: noop, onRetry };

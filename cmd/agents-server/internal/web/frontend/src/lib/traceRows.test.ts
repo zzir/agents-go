@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { traceEventFromRow, withSpanPayload } from '@/lib/useAgentSocket';
+import { traceEventFromRow, withSpanPayload } from '@/lib/traceRows';
 
 describe('traceEventFromRow', () => {
   it('parses a summary row and keeps its omitted mark', () => {

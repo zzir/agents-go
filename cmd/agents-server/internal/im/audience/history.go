@@ -1,25 +1,21 @@
-package im
+package audience
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"html"
 	"slices"
+	"strings"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-// Keep an unread notice without retaining file names or IDs on automatic receipts.
-func markUnread(text string, files []string) string {
-	if len(files) == 0 {
-		return text
-	}
-	return "[Unread attachment]\n" + text
-}
-
-// The requester has already passed authorize for this turn. A scheduled
-// follow-up has no requester, so verify every historical speaker.
-func (s *Service) modelHistory(ctx context.Context, client *slack.Client, a *store.IMAccount, requester string, dm bool, q slack.HistoryQuery) (slack.History, error) {
+// History verifies each speaker except the requester already checked by Authorize.
+// Scheduled work passes no requester, so every speaker is checked.
+func History(ctx context.Context, db *store.IMStore, client *slack.Client, a *store.IMAccount, requester string, dm bool, q slack.HistoryQuery) (slack.History, error) {
 	if !dm && !a.AllowsChannel(q.ChannelID) {
 		return slack.History{}, store.ErrIMAccess
 	}
@@ -34,7 +30,7 @@ func (s *Service) modelHistory(ctx context.Context, client *slack.Client, a *sto
 			stamps = append(stamps, m.TS)
 		}
 	}
-	replies, err := s.db.AttachedReplies(ctx, a.ID, q.ChannelID, q.ThreadTS, stamps)
+	replies, err := db.AttachedReplies(ctx, a.ID, q.ChannelID, q.ThreadTS, stamps)
 	if err != nil {
 		return slack.History{}, err
 	}
@@ -66,4 +62,25 @@ func (s *Service) modelHistory(ctx context.Context, client *slack.Client, a *sto
 	}
 	h.Messages = keep
 	return h, ctx.Err()
+}
+
+// Prefix formats the newest complete messages as quoted model input.
+func Prefix(history slack.History) string {
+	var lines []string
+	budget := 64 << 10
+	for i := len(history.Messages) - 1; i >= 0; i-- {
+		m := history.Messages[i]
+		entry := fmt.Sprintf("<external source=\"slack\">[%s · %s] %s</external>\n", html.EscapeString(cmp.Or(m.UserID, m.BotID, "unknown")), m.TS, html.EscapeString(slack.Input(m.Text, "", m.Files)))
+		if len(entry) > budget {
+			history.Truncated = true
+			break
+		}
+		budget -= len(entry)
+		lines = append(lines, entry)
+	}
+	if history.Truncated {
+		lines = append(lines, "[Older Slack messages omitted.]\n")
+	}
+	slices.Reverse(lines)
+	return strings.Join(lines, "")
 }

@@ -138,7 +138,8 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 	if err := jpeg.Encode(&second, image.NewGray(image.Rect(0, 0, 2, 3)), nil); err != nil {
 		t.Fatal(err)
 	}
-	r.IMImages = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
+	service := r.IM.(*imStub)
+	service.images = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
 		ids, _, err := db.RunImages(ctx, run)
 		if err != nil || !slices.Equal(ids, in.ImageFileIDs) {
 			t.Error("cannot load the pending image", err)
@@ -146,10 +147,9 @@ func startIMImage(t *testing.T, r *Runner, ac *store.AgentConfig, workspaceID st
 		}
 		return []IMImage{{Data: picture, MIME: "image/png"}, {Data: second.Bytes(), MIME: "image/jpeg"}}, nil
 	}
-	r.IMImageSent = func(ctx context.Context, run *store.IMRun) error { return db.SetImageStatus(ctx, run, "sent") }
-	settled := r.IMOutcome
+	settled := service.outcome
 	done := make(chan *RunOutcome, 1)
-	r.IMOutcome = func(out *RunOutcome) { settled(out); done <- out }
+	service.outcome = func(out *RunOutcome) { settled(out); done <- out }
 	if _, err := r.StartIMRun(row.ID, sess.ID, ac.ID, sess.WorkspaceID, row.Input, func() error { return db.Claim(ctx, row) }); err != nil {
 		t.Fatal(err)
 	}
@@ -341,15 +341,15 @@ func TestIMVisionApprovalRequiresFreshAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fresh.IMOutcome, fresh.IMImageSent = r.IMOutcome, r.IMImageSent
-			fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+			service := &imStub{outcome: r.IM.RecordOutcome, check: func(context.Context, *store.IMRun) error { return nil }}
+			fresh.IM = service
 			var checked atomic.Bool
-			fresh.IMImages = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
+			service.images = func(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
 				checked.Store(true)
 				if change != "none" {
 					return nil, errors.New("private-url")
 				}
-				return r.IMImages(ctx, run)
+				return r.IM.ReadImages(ctx, run)
 			}
 			out = decide(t, fresh, row.ID, call, ApprovalOnce)
 			fresh.hub.waitDone(row.ID, time.Now().Add(5*time.Second))

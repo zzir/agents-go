@@ -74,6 +74,9 @@ names mark the run as resumed.
 | `RawResponses` | Output, usage, response ID, status and incomplete reason. `RequestID` and `Model` are empty on restored responses. |
 | `Extra` | Opaque host data. For durability between pauses the host writes it separately. |
 
+- A pause omits `session_items` when both views share the entire log.
+  Restore also accepts earlier pauses with both copies and keeps distinct
+  views when filtering changed the model input.
 - Supply run options again. `RunStateFromJSON` must resolve every agent,
   including those on items and nested interruptions. A missing agent
   returns `*UserError`.
@@ -89,7 +92,7 @@ names mark the run as resumed.
 - Switch on `RunItem.Kind`. Treat unfamiliar kinds as opaque.
   `Display()` is optional. `Source` identifies the producer, with zero
   meaning the model.
-- Restored items keep `Source`, `RawInput` and display data. `Raw` and
+- Restored items keep `Source`, `RawInput`, `NestedUsage` and display data. `Raw` and
   the tool's native `Output` are nil.
 - `UnmarshalInputItem` accepts unknown types and rejects missing `type`.
   `ItemUnknown` preserves output bytes for Responses replay.
@@ -234,7 +237,7 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 
 ### 2.5d Sessions are trees
 
-- Storage assigns `ParentID` through `PrepareAppend`. `Branch` appends an
+- Storage assigns `ParentID` as in `PrepareAppend`. `Branch` appends an
   `EntryKindLeaf` move within the session. New entries continue from its target,
   preserving abandoned branches.
 - `ActiveBranchOf` returns the active branch in root-to-leaf order. The walk
@@ -376,7 +379,8 @@ See [context and memory limits](#context-and-memory-limits) for defaults.
 
 - `ContextBudget.InputFilter` appends a final system item to model input.
   Traces can show the notice. Instructions and session history stay unchanged.
-- Usage is the last request's input plus output tokens, initially `Occupied`.
+- The initial estimate is `Occupied`. Later estimates use this run's last
+  model response, adding input and output tokens and excluding tool usage.
   The active agent's positive `WindowFor` value overrides `Window`.
 - The notice is omitted if usage or window size is unknown, or if the run
   uses `UsePreviousResponseID` or `ConversationID`.
@@ -591,8 +595,11 @@ depends on whether output has started.
   has one, even without a response ID. If only pending calls remain,
   attribution waits for resume.
 - `SourceUser` entries never take usage. `ItemInjectedInput` has no `ResponseID`.
-- `session.Entry.NestedUsage` and `RunItem.NestedUsage` count tool-initiated
-  calls separately from response usage. Run totals include both.
+- The runner adds each `ToolResult.Usage` once, even alongside an error.
+  A child reports usage on completion or failure, including when its output
+  extractor returns an error or panics.
+- A pause preserves the total and the tool's share on `RunItem.NestedUsage`,
+  stored separately as `session.Entry.NestedUsage`.
 
 ### 2.7h Schema validation
 

@@ -34,7 +34,7 @@ func (*failReceiptWrite) AfterQuery(context.Context, *bun.QueryEvent) {}
 func testDeliveryService(t *testing.T, db *bun.DB) (*Service, *store.IMAccount) {
 	t.Helper()
 	ctx := t.Context()
-	s := New(bridgetest.NewRunner(t, db), "")
+	s := Attach(bridgetest.NewRunner(t, db), "")
 	st := s.runner.Deps.Stores
 	if _, err := st.Users.EnsureLocalUser(ctx); err != nil {
 		t.Fatal(err)
@@ -85,16 +85,16 @@ func TestScheduledReceiptWriteFailure(t *testing.T) {
 			}
 			const ts = "123.001"
 			hook.remaining = failures
-			err = s.recordReceipt(ctx, p, "posted", ts, "", 0)
+			err = s.outbox().RecordPost(ctx, p, ts, nil)
 			if (err != nil) != (failures == 2) {
 				t.Fatalf("unexpected receipt result: %v", err)
 			}
 			if failures == 2 {
-				s.recoverSends(ctx, time.Now())
+				s.outbox().RecoverSends(ctx, time.Now())
 				if current, err := s.db.GetScheduleRun(ctx, tick.ID); err != nil || current.Status != "delivering" {
 					t.Fatal("in-flight post retired", current, err)
 				}
-				s.recoverSends(ctx, time.Now().Add(2*time.Minute))
+				s.outbox().RecoverSends(ctx, time.Now().Add(2*time.Minute))
 				if current, err := s.db.GetScheduleRun(ctx, tick.ID); err != nil || current.Status != "unknown" {
 					t.Fatal(current, err)
 				}
@@ -114,7 +114,10 @@ func TestScheduledReceiptWriteFailure(t *testing.T) {
 					_, _ = fmt.Fprintf(w, `{"ok":true,"messages":[{"ts":%q,"bot_id":"B","app_id":"A","metadata":{"event_type":"workbench_delivery","event_payload":{"ref":%q}}}]}`, ts, p.ID)
 				}))
 				defer remote.Close()
-				s.reconcile(ctx, &connection{client: slack.NewTestClient("bot", "app", remote.URL)}, a)
+				cursor := s.outbox().Reconcile(ctx, slack.NewTestClient("bot", "app", remote.URL), a, "")
+				if cursor != p.ID {
+					t.Fatalf("receipt cursor = %q, want %q", cursor, p.ID)
+				}
 			}
 			if conv, err := s.db.Conversation(ctx, run.SessionID); err != nil || conv.ThreadTS != ts {
 				t.Fatal(conv, err)

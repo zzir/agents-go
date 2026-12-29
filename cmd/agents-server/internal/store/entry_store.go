@@ -55,6 +55,8 @@ type entryRow struct {
 	// unless the active branch still reads it. It decides no fold itself.
 	Compacted bool      `bun:"compacted"          json:"compacted,omitempty"`
 	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
+	// selectBranchRows joins the stored tip. A missing append point yields NULL.
+	LeafEntryID *string `bun:"leaf_entry_id,scanonly" json:"-"`
 }
 
 // BeforeAppendModel mints the id on insert; bun invokes it on insert and update.
@@ -305,6 +307,8 @@ func (s *EntryStore) touchSessionIn(ctx context.Context, db bun.IDB) error {
 	return nil
 }
 
+var errMissingAppendPoint = errors.New("missing append point for nonempty session")
+
 // Only an empty session can lack an append point — invariant 26.
 func (s *EntryStore) appendPointIn(ctx context.Context, db bun.IDB) (session.AppendPoint, error) {
 	row := new(appendPointRow)
@@ -321,7 +325,7 @@ func (s *EntryStore) appendPointIn(ctx context.Context, db bun.IDB) (session.App
 		// A concurrent first append may have committed between the two reads.
 		err = q.Scan(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
-			return session.AppendPoint{}, errors.New("missing append point for nonempty session")
+			return session.AppendPoint{}, errMissingAppendPoint
 		}
 	}
 	if err != nil {
@@ -649,8 +653,8 @@ func entryAttachmentIDs(item json.RawMessage) []string {
 
 // attachEntryAttachments fills views' Attachments from the sentinel ids their
 // items carry, with one batch read; a deleted row simply drops off the view.
-func (s *EntryStore) attachEntryAttachments(ctx context.Context, views []EntryView, perView [][]string) {
-	byID, err := attachmentsByID(ctx, s.db, slices.Concat(perView...))
+func attachEntryAttachments(ctx context.Context, db bun.IDB, views []EntryView, perView [][]string) {
+	byID, err := attachmentsByID(ctx, db, slices.Concat(perView...))
 	if err != nil {
 		return // a panel nicety, never worth failing the page
 	}
@@ -699,6 +703,10 @@ func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryVie
 		return nil, fmt.Errorf("getting entries: %w", err)
 	}
 
+	return projectMessages(ctx, s.db, rows), nil
+}
+
+func projectMessages(ctx context.Context, db bun.IDB, rows []entryRow) []EntryView {
 	entries := make([]session.Entry, 0, len(rows))
 	meta := make(map[string]entryRow, len(rows))
 	for i := range rows {
@@ -734,8 +742,8 @@ func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryVie
 			CreatedAt:   e.CreatedAt,
 		})
 	}
-	s.attachEntryAttachments(ctx, views, attIDs)
-	return views, nil
+	attachEntryAttachments(ctx, db, views, attIDs)
+	return views
 }
 
 // roleOf maps an entry's provenance to the role a renderer groups by.
@@ -832,14 +840,34 @@ func onPath(rows []entryRow, leaf string) map[string]bool {
 	return on
 }
 
-// activePath marks the session's active branch over rows read without bodies,
-// from the stored tip — invariant 26.
-func (s *EntryStore) activePath(ctx context.Context, rows []entryRow) (map[string]bool, error) {
-	at, err := s.appendPointIn(ctx, s.db)
-	if err != nil {
-		return nil, err
+// selectBranchRows reads each tree and its tip in one statement. A concurrent append
+// could otherwise move the tip beyond the rows in hand — invariant 26.
+func selectBranchRows(db *bun.DB) *bun.SelectQuery {
+	return db.NewSelect().Model((*entryRow)(nil)).
+		Column("entry_id", "parent_id").
+		ColumnExpr("ap.leaf_entry_id").
+		Join("LEFT JOIN append_points AS ap USING (session_id, gen)")
+}
+
+func (s *EntryStore) branchRows(ctx context.Context, columns ...string) ([]entryRow, map[string]bool, error) {
+	var rows []entryRow
+	if err := s.scoped(selectBranchRows(s.db)).Column(columns...).
+		OrderExpr("seq ASC").Scan(ctx, &rows); err != nil {
+		return nil, nil, fmt.Errorf("reading session tree: %w", err)
 	}
-	return onPath(rows, at.Leaf), nil
+	on, err := storedPath(rows)
+	return rows, on, err
+}
+
+// storedPath takes the rows of one session generation from selectBranchRows.
+func storedPath(rows []entryRow) (map[string]bool, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if rows[0].LeafEntryID == nil {
+		return nil, errMissingAppendPoint
+	}
+	return onPath(rows, *rows[0].LeafEntryID), nil
 }
 
 // AppendCallDisplayUpdate records an amendment to the display of whichever

@@ -1,7 +1,7 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ActionList, ActionMenu, Button, Dialog, Heading, IconButton, Label, RelativeTime, Select, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
-import { ClockIcon, KebabHorizontalIcon, KeyIcon, PencilIcon, PlayIcon, StopIcon, TrashIcon, WebhookIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
+import { ActionList, Button, Dialog, Heading, Label, RelativeTime, Select, Stack, TextInput, Textarea, useConfirm } from '@primer/react';
+import { ClockIcon, KeyIcon, PencilIcon, PlayIcon, StopIcon, TrashIcon, WebhookIcon, WorkflowIcon, ZapIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { invalidate, useApi, useCopy } from '@/lib/hooks';
 import { nameOf, type Named } from '@/lib/named';
@@ -16,6 +16,7 @@ import { HubEditor } from '@/components/HubEditor';
 import { HubEmpty } from '@/components/HubEmpty';
 import { previewOverflow } from '@/components/OverflowText';
 import { InlineMeta } from '@/components/InlineMeta';
+import { RowMenu } from '@/components/ListTable';
 import { LoadError } from '@/components/LoadError';
 import { Loading } from '@/components/Loading';
 import { UnsavedForm } from '@/components/UnsavedForm';
@@ -223,32 +224,25 @@ export function TriggerRow({ t, sessionName, targetName, targetAvatar, timezone,
       <div className="resource-row-actions" onClick={e => e.stopPropagation()}>
         <Button size="small" variant="invisible" leadingVisual={PlayIcon} className={!t.enabled ? 'wf-trigger-off' : undefined}
           disabled={busy || !t.enabled} onClick={() => actions.fire(t)}>Run now</Button>
-        <ActionMenu>
-          <ActionMenu.Anchor>
-            <IconButton icon={KebabHorizontalIcon} size="small" variant="invisible" aria-label={`Actions for ${targetName || kind} in ${sessionName}`} disabled={busy} />
-          </ActionMenu.Anchor>
-          <ActionMenu.Overlay>
-            <ActionList>
-              <ActionList.Item onSelect={() => actions.setEditing(t)}>
-                <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
-                Edit
-              </ActionList.Item>
-              <ActionList.Item onSelect={() => actions.toggle(t)}>
-                <ActionList.LeadingVisual><ToggleIcon /></ActionList.LeadingVisual>
-                {t.enabled ? 'Disable' : 'Enable'}
-              </ActionList.Item>
-              {t.kind === 'webhook' && <ActionList.Item onSelect={() => actions.rotate(t)}>
-                <ActionList.LeadingVisual><KeyIcon /></ActionList.LeadingVisual>
-                Rotate secret
-              </ActionList.Item>}
-              <ActionList.Divider />
-              <ActionList.Item variant="danger" onSelect={() => actions.remove(t)}>
-                <ActionList.LeadingVisual><TrashIcon size={20} /></ActionList.LeadingVisual>
-                Delete
-              </ActionList.Item>
-            </ActionList>
-          </ActionMenu.Overlay>
-        </ActionMenu>
+        <RowMenu label={`Actions for ${targetName || kind} in ${sessionName}`} disabled={busy}>
+          <ActionList.Item onSelect={() => actions.setEditing(t)}>
+            <ActionList.LeadingVisual><PencilIcon /></ActionList.LeadingVisual>
+            Edit
+          </ActionList.Item>
+          <ActionList.Item onSelect={() => actions.toggle(t)}>
+            <ActionList.LeadingVisual><ToggleIcon /></ActionList.LeadingVisual>
+            {t.enabled ? 'Disable' : 'Enable'}
+          </ActionList.Item>
+          {t.kind === 'webhook' && <ActionList.Item onSelect={() => actions.rotate(t)}>
+            <ActionList.LeadingVisual><KeyIcon /></ActionList.LeadingVisual>
+            Rotate secret
+          </ActionList.Item>}
+          <ActionList.Divider />
+          <ActionList.Item variant="danger" onSelect={() => actions.remove(t)}>
+            <ActionList.LeadingVisual><TrashIcon size={20} /></ActionList.LeadingVisual>
+            Delete
+          </ActionList.Item>
+        </RowMenu>
       </div>
     </>}>
       <div className="hub-row-detail wf-trigger-detail">

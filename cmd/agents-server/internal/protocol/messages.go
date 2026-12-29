@@ -106,7 +106,7 @@ type AttachmentRef struct {
 }
 
 // RunCreate is the client request to start a run; WorkspaceID matters only until
-// the session binds one.
+// the session binds one. InputID correlates the request with a start or refusal.
 type RunCreate struct {
 	Intent       string `json:"intent,omitempty"`
 	InputID      string `json:"input_id,omitempty"`
@@ -188,7 +188,7 @@ type TerminalExit struct {
 
 // Server → Client messages
 
-// RunStarted notifies the client that a run has begun and carries its assigned run ID.
+// RunStarted announces the run ID and echoes the initiating input ID when present.
 type RunStarted struct {
 	Proactive   bool   `json:"proactive,omitempty"`
 	InputID     string `json:"input_id,omitempty"`

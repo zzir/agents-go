@@ -19,7 +19,6 @@
   padding-inline: 3px;
   box-shadow: 0 0 0 1px var(--bgColor-default);
 }
-.im-page-header { min-width: 0; overflow-wrap: anywhere; }
 .im-line, .im-title, .im-actions, :where(.im-caption:not(.inline-meta)) {
   display: flex;
   flex-wrap: wrap;
@@ -184,7 +183,6 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
   font-size: var(--text-caption-size);
   line-height: 1.5;
 }
-.im-compact { list-style: none; margin: 0; padding: 0; }
 .im-compact .Box-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

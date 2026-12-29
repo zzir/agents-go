@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Dialog, Flash, Stack } from '@primer/react';
+import { Flash, Stack } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { canReference } from '@/lib/access';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
 import { invalidate } from '@/lib/hooks';
@@ -83,19 +84,14 @@ export function IMReviewDialog({ definition, agents, account, stale, onClose, on
     }
   };
   return (
-    <Dialog title="Review changes" onClose={() => { if (!saving) onClose(); }}
-      className="mobile-actions" width="large" position={{ narrow: 'fullscreen', regular: 'center' }}
-      footerButtons={[
-        { content: 'Cancel', onClick: onClose, disabled: saving },
-        { content: saving ? 'Saving…' : 'Apply update',
-          buttonType: 'primary', disabled: !!blocked, onClick: () => void save() },
-      ]}>
+    <FormDialog title="Review changes" position={{ narrow: 'fullscreen', regular: 'center' }}
+      saving={saving} saveLabel="Apply update" saveDisabled={!!blocked} onSave={save} onClose={onClose}>
       <Stack gap="normal">
         <Changes account={account} definition={definition} agents={agents} />
         {stale ? <Flash variant="warning">Settings changed. Reopen to review.</Flash>
           : !agent && <Flash variant="warning">This bot needs an available agent with memory tools.</Flash>}
         {error && <Flash variant="danger">{error}</Flash>}
       </Stack>
-    </Dialog>
+    </FormDialog>
   );
 }

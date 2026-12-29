@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,35 @@ func TestPGRepoConformance(t *testing.T) {
 			},
 		}
 	})
+}
+
+// PostgreSQL READ COMMITTED can expose a new branch between the append
+// point read and the page query. The next request should see it first.
+func TestPGMessagePageReadsOneBranchSnapshot(t *testing.T) {
+	ctx := t.Context()
+	db := pgTestDB(t)
+	sess := &Session{ID: NewID(), OwnerID: LocalUserID, Name: "chat"}
+	if err := NewSessionStore(db).Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	writer := NewEntryStoreFor(db, sess.Ref())
+	root := userEntry(t, "root")
+	root.ID = "root"
+	seed(t, writer, root, assistantEntry(t, "answer"))
+	hook := afterEntryRead(sync.OnceFunc(func() {
+		if err := writer.Branch(ctx, root.ID); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	reader := NewSessionStore(db.WithQueryHook(hook))
+	page, err := reader.MessagePage(ctx, sess, "", "", 1)
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].Content != "answer" || !page.Entries[0].OnPath {
+		t.Fatalf("before branch: %+v, %v", page, err)
+	}
+	next, err := reader.MessagePage(ctx, sess, "", page.After, 1)
+	if err != nil || !next.Reset || len(next.Entries) < 2 || !next.Entries[0].OnPath || next.Entries[1].OnPath {
+		t.Fatalf("after branch: %+v, %v", next, err)
+	}
 }
 
 // A duplicate insert must map to a 409-able UniqueViolation on PostgreSQL just
@@ -88,6 +118,10 @@ func TestPGTraceSummary(t *testing.T) {
 	}
 	if strings.Contains(rows[0].Data, "input") || !strings.Contains(rows[0].Data, "model") {
 		t.Errorf("summary data = %q, want payload stripped and the rest kept", rows[0].Data)
+	}
+	page, err := traces.ListSummaryByRun(ctx, sessionID, "", 1)
+	if err != nil || len(page) != 1 || page[0].ID != rows[0].ID || !page[0].PayloadOmitted {
+		t.Fatalf("run summary with UUID keys: %+v, %v", page, err)
 	}
 	full, err := traces.GetBySpan(ctx, sessionID, "sp1")
 	if err != nil {

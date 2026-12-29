@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createTaskRouter, mergeTaskRows, seedTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
-import { defaultSS, type SessionState } from '@/lib/useAgentSocket';
+import { createTaskRouter, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
+import { defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
 const P = 'parent'; const T = 'task-1'; const TC = 'tc1';
@@ -22,7 +22,7 @@ function harness(initial: Record<string, SessionState>) {
   const store = { ...initial };
   const deps: TaskRouterDeps = {
     updateSS: (sid, fn) => { const cur = store[sid] || defaultSS(); const next = fn(cur); if (next !== cur) store[sid] = next; },
-    fetchTimeline: vi.fn(async () => ({ timeline: [] })),
+    refreshTranscript: vi.fn(),
     scheduleFrame: (_k, flush) => flush(),
     sessionOfRun: () => undefined,
     isDeleted: () => false,
@@ -120,8 +120,8 @@ describe('task router', () => {
 describe('task snapshots', () => {
   it('ignores rows without an attempt on load and reconnect', () => {
     const stale = [{ task_id: T, status: 'failed', summary: 'boom', tool_call_id: TC }];
-    for (const apply of [seedTaskRows, mergeTaskRows]) {
-      const state = apply(parentWith(null), stale);
+    for (const changed of [undefined, new Set([T])]) {
+      const state = mergeTaskRows(parentWith(null), stale, changed);
       expect(state.tasks).toEqual({});
       expect(card(state)).toBeUndefined();
     }
@@ -133,7 +133,17 @@ describe('task snapshots', () => {
     const live = mergeTaskRows(first, [{ task_id: T, status: 'working', attempt: 2 }]);
     expect(live.tasks[T].summary).toBeUndefined();
     expect(card(live)?.summary).toBeUndefined();
-    expect(seedTaskRows(live, [failed]).tasks[T].summary).toBeUndefined();
+    expect(mergeTaskRows(live, [failed], new Set([T])).tasks[T].summary).toBeUndefined();
+  });
+
+  it('never transfers a decision to another attempt or retains it on a finished task', () => {
+    const paused = withPendingTaskApprovals(mergeTaskRows(parentWith(null), [
+      { task_id: T, attempt: 1, status: 'working' },
+    ]), [{ task_id: T, run_id: 'run', tool_calls: [{ tool_call_id: TC, tool_name: 'run', approval_id: 'pause' }] }]);
+    for (const row of [{ attempt: 1, status: 'completed' }, { attempt: 2, status: 'input_required' }]) {
+      const next = mergeTaskRows(paused, [{ task_id: T, ...row }], new Set([T]));
+      expect(next.tasks[T]).toMatchObject({ ...row, pendingDecision: undefined, pendingCallId: undefined });
+    }
   });
 
   it('folds a newer durable row into the chip and the card, and drops a stale one', () => {

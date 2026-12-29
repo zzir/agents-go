@@ -182,8 +182,7 @@ type TurnPart = ToolsPart | TextPart | ErrorPart | CancelledPart | ThinkingPart 
 interface UserEntry {
   role: 'user';
   content: string;
-  // Absent on entries not yet persisted (an optimistic bubble, one built from
-  // run.started).
+  // Absent until the live prompt has a durable row.
   messageId?: string;
   // entryId is the durable entry id, which a branch switch aims at (messageId
   // is a row id).
@@ -191,9 +190,6 @@ interface UserEntry {
   runId?: string;
   // The message's image attachments, for the thumbnail grid.
   attachments?: AttachmentMeta[];
-  // Stamped on this browser's own not-yet-sent bubble: what a rollback finds,
-  // and what tells identical sends apart.
-  clientMsgId?: string;
   // Set on a live bubble the run read from its queue (run.injected's index); it
   // shares the prompt's run id.
   injected?: number;
@@ -485,14 +481,13 @@ function assemble(
 
 // A turn keeps its identity when the store supplies a message id after the run.
 // An injection splits one run into multiple turns, distinguished by ordinal.
-export function rowKeys(messages: Array<{ role: string; messageId?: string | number; runId?: string; clientMsgId?: string }>): string[] {
+export function rowKeys(messages: Array<{ role: string; messageId?: string | number; runId?: string }>): string[] {
   const seen = new Map<string, number>();
   return messages.map((m, i) => {
     const role = m.role === 'turn' || m.role === 'user' || m.role === 'compaction' ? m.role : 'msg';
     const base = m.messageId != null && !(role === 'turn' && m.runId) ? role + '-m' + m.messageId
       : m.runId ? role + '-r' + m.runId
-        : m.clientMsgId ? role + '-c' + m.clientMsgId
-          : role + '-i' + i;
+        : role + '-i' + i;
     const n = seen.get(base) || 0;
     seen.set(base, n + 1);
     return n === 0 ? base : base + '~' + n;

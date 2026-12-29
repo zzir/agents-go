@@ -10,7 +10,8 @@ import { useApi } from '@/lib/hooks';
 import { slackPlace, type IMHistory, type IMRun, type IMSessionSource } from '@/lib/im';
 import { imageStatus } from '@/lib/imMessages';
 import { formatTime } from '@/lib/time';
-import { IMMenu, IMStatusLabel } from './IMControls';
+import { RowMenu } from '@/components/ListTable';
+import { IMStatusLabel } from './IMControls';
 import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
 import { IMReceipt } from './IMDeliveries';
@@ -178,7 +179,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
             : history && <IconButton icon={HistoryIcon} size="small" variant="invisible" aria-haspopup="dialog"
               aria-label="Sources and deliveries" tooltipDirection="sw" onClick={() => setExpanded(true)} />}
-          {canSchedule && <IMMenu name="Slack thread">
+          {canSchedule && <RowMenu label="Actions for Slack thread">
             <ActionList.Item onSelect={() => setFollowup({
               account_id: account.id, session_id: thread.session_id, session_gen: thread.session_gen, thread_ts: thread.thread_ts,
               channel_id: destination.channel_id, user_id: destination.user_id, dm: destination.dm, target_name: destination.name,
@@ -190,7 +191,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
               <ActionList.LeadingVisual><CalendarIcon /></ActionList.LeadingVisual>
               View schedules
             </ActionList.LinkItem>
-          </IMMenu>}
+          </RowMenu>}
         </div>
       </div>
       {scheduled ? <div className="im-session-note">Scheduled message. No confirmed Slack thread yet. Review approvals here. <Link href={viewHash(null, null, 'im/scheduled')}>Run history</Link></div>

@@ -21,7 +21,7 @@ func TestLaunchSegmentRecoversPanic(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	r := &Runner{hub: hub}
-	r.launchSegment(seg, "run-1", "sess-1", nil, func() *RunOutcome {
+	r.launchSegment(seg, "run-1", "sess-1", false, nil, func() *RunOutcome {
 		panic("boom")
 	})
 	hub.waitDone("run-1", time.Now().Add(2*time.Second))

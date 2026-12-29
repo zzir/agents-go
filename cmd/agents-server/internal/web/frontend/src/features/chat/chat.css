@@ -181,7 +181,7 @@
   overscroll-behavior: contain;
   /* Native scroll anchoring OFF: useScrollToBottom owns anchoring, and the
      browser's anchor re-selection jitters (~1px) on subpixel trackpad scrolling
-     over fractional-height content (KaTeX/SVG); content only appends at the bottom anyway. */
+     over fractional-height content (KaTeX/SVG). ChatView anchors prepends to a row. */
   overflow-anchor: none;
   padding: var(--base-size-16) var(--base-size-24);
   /* Scrolling into view keeps clear of the dock (--dock-h, set by ComposerDock). */
@@ -692,7 +692,7 @@
 }
 @media (max-width: 767px) {
   .slash-popup [role="option"] > div { min-height: var(--touch-target); }
-  .slash-popup [data-component="ActionList.Description"] { display: none; }
+  .slash-popup .slash-hint { display: none; }
 }
 .slash-group {
   padding: var(--base-size-4) var(--base-size-12);
@@ -1079,24 +1079,8 @@
   font-weight: var(--base-text-weight-semibold);
   margin-bottom: var(--base-size-12);
 }
-.first-mile-steps {
-  margin: 0;
-  padding-left: var(--base-size-20);
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-8);
-}
-.first-mile-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--base-size-8);
-  font-size: var(--base-text-size-sm);
-}
-.first-mile-link {
-  font-weight: var(--base-text-weight-medium);
-}
 .first-mile-detail {
+  margin-bottom: var(--base-size-12);
   color: var(--fgColor-muted);
 }
 

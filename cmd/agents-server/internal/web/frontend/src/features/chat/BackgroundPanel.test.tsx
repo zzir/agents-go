@@ -36,7 +36,7 @@ vi.mock('@/lib/api', () => ({ api: { sessions: { memoryKey }, workflows: { run }
 import { ChatSessionProvider, deriveChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { BackgroundDetailPanel, BackgroundListPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
 import type { BackgroundItem } from '@/lib/background';
-import type { TaskViewState } from '@/lib/useAgentSocket';
+import type { TaskViewState } from '@/lib/taskEvents';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;

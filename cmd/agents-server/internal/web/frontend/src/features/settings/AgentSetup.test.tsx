@@ -1,18 +1,22 @@
 // @vitest-environment jsdom
 import { mockPanelWidth } from '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
+import * as primer from '@primer/react';
 import { createRoot } from 'react-dom/client';
 import { api } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
 import { UnsavedContext } from '@/lib/unsaved';
+import { readHash } from '@/lib/route';
+import { useHubNavigation } from '@/lib/useHubNavigation';
+import { openSettingsTab } from './settingsLink';
 import { AgentConfigPanel } from '@/features/agents/AgentConfigPanel';
 import { ProviderPanel } from '@/features/providers/ProviderPanel';
 import { DecisionEvaluation } from './DecisionEvaluation';
 import { AgentSetup } from './AgentSetup';
 
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'admin' } }) }));
-vi.mock('@/lib/toast', () => ({ toast: { info: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 
 const providers = [
   { id: 'team', name: 'Team', type: 'chat_completions', scope: 'global', api_key: '********' },
@@ -88,6 +92,175 @@ afterEach(() => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('First session', () => {
+  const ready = { id: 'fresh', owner_id: 'me', name: 'Main', api_key: '********' };
+  const created = { id: 'chosen', name: 'Writer', provider_id: ready.id, owner_id: 'me' };
+  const start = vi.fn();
+  const providerAction = (text: string) => act(async () => {
+    [...host.querySelectorAll<HTMLButtonElement>('aside button')].find(b => b.textContent === text)!.click();
+  });
+  function Guide() {
+    const [route, setRoute] = useState(readHash);
+    const { navigate, settingsEdits } = useHubNavigation(route, vi.fn(), setRoute);
+    if (route.settings === null) return null;
+    return <UnsavedContext value={settingsEdits}>
+      <AgentSetup firstSession={{ tab: route.settings, startSession: id => navigate(null, () => start(id), null) }}>
+        <aside hidden={route.settings !== 'providers'}><ProviderPanel /></aside>
+        <section hidden={route.settings !== 'agents'}><AgentConfigPanel /></section>
+      </AgentSetup>
+    </UnsavedContext>;
+  }
+  async function open(tab = 'providers') {
+    start.mockClear();
+    history.replaceState(null, '', '/');
+    history.pushState(null, '', '#/?settings=' + tab);
+    await act(async () => root.render(<Guide />));
+  }
+  const addProvider = async () => {
+    type(host.querySelector<HTMLInputElement>('aside input')!, ready.name);
+    type(host.querySelector<HTMLInputElement>('aside input[type=password]')!, 'new-key');
+    await providerAction('Create provider');
+  };
+
+  it('continues by creation ID, including when a same-name row comes first, and writes no session', async () => {
+    const confirm = vi.fn(async () => true);
+    vi.spyOn(primer, 'useConfirm').mockReturnValue(confirm);
+    vi.spyOn(api.providers, 'list').mockResolvedValueOnce([]).mockResolvedValue([{ ...ready, id: 'other' }, ready]);
+    vi.spyOn(api.providers, 'create').mockResolvedValue(ready);
+    vi.spyOn(api.agents, 'list').mockResolvedValueOnce([]).mockResolvedValue([{ ...created, id: 'other' }, created]);
+    const save = vi.spyOn(api.agents, 'create').mockResolvedValue(created);
+    const session = vi.spyOn(api.sessions, 'create');
+    await open();
+    const length = history.length;
+    await addProvider();
+    expect(location.hash).toBe('#/?settings=agents');
+    expect(history.length).toBe(length);
+    expect(endpoint()).toBe(ready.id);
+    type(nameField(), created.name);
+    type(model(), 'chat');
+    await action('Create and start session');
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider_id: ready.id, model: 'chat' }));
+    expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(session).not.toHaveBeenCalled();
+  });
+
+  it('opens the first agent form when an admin sees only another account’s private agent', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValue([ready]);
+    vi.spyOn(api.agents, 'list').mockResolvedValue([{ ...sharedAgent, scope: 'private' }]);
+    await open('agents');
+    expect(endpoint()).toBe(ready.id);
+    expect(host.textContent).not.toContain('Start session');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('offers only usable chat providers and preserves a draft when changing steps', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValue([
+      ready, { ...ready, id: 'decision', type: 'system_one' }, { ...ready, id: 'foreign', owner_id: 'other' },
+      { id: 'pending', owner_id: 'me', auth_mode: 'chatgpt_login' }, { id: 'blank', owner_id: 'me' },
+    ]);
+    vi.spyOn(api.agents, 'list').mockResolvedValue([]);
+    await open('agents');
+    expect(endpoint()).toBe(ready.id);
+    type(nameField(), 'Unsaved agent');
+    await act(async () => openSettingsTab('providers'));
+    expect([...host.querySelectorAll('aside button')].filter(b => b.textContent === 'Create agent')).toHaveLength(1);
+    await providerAction('Create agent');
+    expect(nameField().value).toBe('Unsaved agent');
+    expect(endpoint()).toBe(ready.id);
+    await action('Cancel');
+    expect(host.querySelector('section [name=provider_id]')).toBeNull();
+    await action('New agent');
+    expect(endpoint()).toBe('');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('waits for ChatGPT sign-in and keeps a failed agent draft available to retry', async () => {
+    vi.stubGlobal('open', () => null);
+    const account = { ...ready, auth_mode: 'chatgpt_login', api_key: '' };
+    vi.spyOn(api.providers, 'list').mockResolvedValueOnce([account]).mockResolvedValue([{ ...account, chatgpt_logged_in: true }]);
+    vi.spyOn(api.chatgpt, 'login').mockResolvedValue({ authorize_url: 'https://example.test' });
+    vi.spyOn(api.chatgpt, 'complete').mockResolvedValue({});
+    vi.spyOn(api.agents, 'list').mockResolvedValueOnce([]).mockResolvedValue([created]);
+    vi.spyOn(api.agents, 'create').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(created);
+    await open();
+    await providerAction('Sign in');
+    expect(location.hash).toBe('#/?settings=providers');
+    type(host.querySelector<HTMLInputElement>('aside input[aria-label="Paste the ChatGPT callback URL"]')!, 'https://example.test/callback');
+    await providerAction('Complete');
+    expect(endpoint()).toBe(ready.id);
+    type(nameField(), created.name);
+    type(model(), 'chat');
+    await action('Create and start session');
+    expect(start).not.toHaveBeenCalled();
+    expect(model().value).toBe('chat');
+    await action('Create and start session');
+    expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
+  });
+
+  it('remains on the current tab if a provider finishes saving after a switch', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValueOnce([]).mockResolvedValue([ready]);
+    let finish!: (row: typeof ready) => void;
+    vi.spyOn(api.providers, 'create').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await open();
+    await addProvider();
+    await act(async () => openSettingsTab('general'));
+    await act(async () => finish(ready));
+    expect(location.hash).toBe('#/?settings=general');
+    expect(start).not.toHaveBeenCalled();
+    await act(async () => openSettingsTab('providers'));
+    await providerAction('Create agent');
+    expect(endpoint()).toBe(ready.id);
+  });
+
+  it('keeps a seeded draft and the current settings URL on canceled Back, then allows exit', async () => {
+    const confirm = vi.fn(async () => false);
+    vi.spyOn(primer, 'useConfirm').mockReturnValue(confirm);
+    vi.spyOn(api.providers, 'list').mockResolvedValue([ready]);
+    vi.spyOn(api.agents, 'list').mockResolvedValue([]);
+    await open();
+    await providerAction('Create agent');
+    type(nameField(), 'Keep me');
+    const back = () => act(async () => {
+      const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+      history.back();
+      await changed;
+    });
+    await back();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(location.hash).toBe('#/?settings=agents');
+    expect(nameField().value).toBe('Keep me');
+    expect(endpoint()).toBe(ready.id);
+    confirm.mockResolvedValueOnce(true);
+    await back();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(location.hash).toBe('');
+    expect(host.textContent).toBe('');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('guards a hidden draft when starting and lets the person resume after canceling', async () => {
+    const confirm = vi.fn(async () => false);
+    vi.spyOn(primer, 'useConfirm').mockReturnValue(confirm);
+    vi.spyOn(api.providers, 'list').mockResolvedValue([ready]);
+    vi.spyOn(api.agents, 'list').mockResolvedValueOnce([]).mockResolvedValue([created]);
+    vi.spyOn(api.agents, 'create').mockResolvedValue(created);
+    await open();
+    await providerAction('New provider');
+    type(host.querySelector<HTMLInputElement>('aside input')!, 'Unfinished provider');
+    await act(async () => openSettingsTab('agents'));
+    type(nameField(), created.name);
+    type(model(), 'chat');
+    await action('Create and start session');
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLInputElement>('aside input')!.value).toBe('Unfinished provider');
+    confirm.mockResolvedValueOnce(true);
+    await action('Start session');
+    expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
+  });
 });
 
 describe('Provider to agent setup', () => {

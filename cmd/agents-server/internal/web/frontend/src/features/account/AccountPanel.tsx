@@ -1,7 +1,9 @@
 import { OverflowText } from '@/components/OverflowText';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ActionList, Button, Dialog, Flash, FormControl, Heading, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
-import { Blankslate, type Column } from '@primer/react/experimental';
+import { ActionList, Button, Flash, FormControl, Heading, IconButton, Label, PageHeader, Stack, TextInput, useConfirm } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
+import { HubEmpty } from '@/components/HubEmpty';
+import type { Column } from '@primer/react/experimental';
 import { KeyIcon, XIcon } from '@primer/octicons-react';
 
 import { AppearanceSection } from '@/features/settings/AppearanceSection';
@@ -130,12 +132,7 @@ function PatSection() {
         onRetry={reload}
         search={{ placeholder: 'Search tokens', match: (p, q) => (p.name || '').toLowerCase().includes(q) }}
         actions={<Button size="small" variant="primary" onClick={() => setCreating(true)}>New token</Button>}
-        empty={(
-          <Blankslate>
-            <Blankslate.Visual><KeyIcon size={24} /></Blankslate.Visual>
-            <Blankslate.Heading>No tokens yet</Blankslate.Heading>
-          </Blankslate>
-        )}
+        empty={<HubEmpty icon={KeyIcon} title="No tokens yet" />}
       />
       {creating && (
         <NewTokenDialog
@@ -177,16 +174,9 @@ function NewTokenDialog({ onClose, onMinted }: { onClose: () => void; onMinted: 
   }, [busy, name, days, onMinted]);
 
   return (
-    <Dialog
-      title="New personal access token"
-      onClose={onClose}
-      width="medium"
-      initialFocusRef={nameRef}
-      footerButtons={[
-        { buttonType: 'default', content: 'Cancel', onClick: onClose },
-        { buttonType: 'primary', content: 'Create token', disabled: busy || !name.trim(), onClick: () => { void create(); } },
-      ]}
-    >
+    <FormDialog title="New personal access token" width="medium" initialFocusRef={nameRef}
+      saving={busy} saveLabel="Create token" savingLabel="Creating…" saveDisabled={!name.trim()}
+      onSave={create} onClose={onClose}>
       {/* A form, so Enter in a field submits like the footer button. */}
       <Stack as="form" gap="normal" onSubmit={(e: FormEvent) => { e.preventDefault(); void create(); }}>
         <FormControl required>
@@ -201,7 +191,7 @@ function NewTokenDialog({ onClose, onMinted }: { onClose: () => void; onMinted: 
           {daysError && <FormControl.Validation variant="error">{daysError}</FormControl.Validation>}
         </FormControl>
       </Stack>
-    </Dialog>
+    </FormDialog>
   );
 }
 

@@ -234,25 +234,22 @@ func (s *TriggerScheduler) enqueueIM(ctx context.Context, t *store.IMSchedule, d
 	return r, err
 }
 
-// NextIMFire returns the live clock's next occurrence for an enabled rule,
-// including the remaining time on an @every interval.
-func (s *TriggerScheduler) NextIMFire(t *store.IMSchedule) *time.Time {
-	if !t.Enabled {
-		return nil
-	}
-	if t.RunAt != nil {
-		if !t.LastTickAt.IsZero() {
-			return nil
-		}
-		return t.RunAt
-	}
+// NextIMFires shares a clock snapshot across recurring rules. One-time
+// requests already carry their own deadline until consumed.
+func (s *TriggerScheduler) NextIMFires(rows []store.IMSchedule) []*time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if held, ok := s.im.entries[t.ID]; ok && held.schedule == t.Schedule {
-		next := s.cron.Entry(held.id).Next
-		if !next.IsZero() {
-			return &next
+	next := s.cronDeadlines()
+	times := make([]*time.Time, len(rows))
+	for i := range rows {
+		t := &rows[i]
+		switch {
+		case !t.Enabled:
+		case t.RunAt == nil:
+			times[i] = next(s.im.entries[t.ID], t.Schedule)
+		case t.LastTickAt.IsZero():
+			times[i] = t.RunAt
 		}
 	}
-	return NextCronFire(t.Schedule, time.Now())
+	return times
 }

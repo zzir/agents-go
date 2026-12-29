@@ -58,11 +58,11 @@ func TestIMQueueAccessErrors(t *testing.T) {
 				t.Fatal("unavailable destination blocked a thread or retained input")
 			}
 			run := &store.IMRun{AccountID: a.ID, Version: a.Version, Initiator: "U1", ChannelID: first.ChannelID}
-			if err := s.checkRun(ctx, run); err == nil || errors.Is(err, store.ErrIMAccess) == temporary {
+			if err := s.CheckRun(ctx, run); err == nil || errors.Is(err, store.ErrIMAccess) == temporary {
 				t.Fatal("incorrect wake disposition", err)
 			}
 			c.status = "connecting"
-			if e, ok := errors.AsType[*slack.Error](s.checkRun(ctx, run)); !ok || !e.Retryable {
+			if e, ok := errors.AsType[*slack.Error](s.CheckRun(ctx, run)); !ok || !e.Retryable {
 				t.Fatal("disconnected socket retired a wakeup")
 			}
 			if posts, err := s.db.NextPosts(ctx, a.ID); err != nil || len(posts) != 0 {

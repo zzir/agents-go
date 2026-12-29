@@ -53,7 +53,7 @@ func testIMFileReply(t *testing.T, mode string) {
 	case "fits":
 		text = strings.Repeat("界", 48000)
 	case "limit":
-		text = strings.Repeat("0", maxReplyBytes+1)
+		text = strings.Repeat("0", (1<<20)+1)
 	case "peer", "disabled-peer":
 		peer := &store.IMAccount{OwnerID: a.OwnerID, Name: "colleague", Enabled: true, AgentConfigID: a.AgentConfigID, BotToken: "peer", AppToken: "other", Members: store.StringList{"U1"}}
 		if err := testdb.CreateIMAccount(ctx, s.db, peer, "mask"); err != nil {
@@ -120,7 +120,7 @@ func testIMFileReply(t *testing.T, mode string) {
 	defer remote.Close()
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", remote.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
-	s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: text})
+	s.RecordOutcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: text})
 	for range 6 {
 		rows, err := s.db.NextPosts(ctx, a.ID)
 		if err != nil {

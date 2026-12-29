@@ -246,3 +246,25 @@ describe('useScrollToBottom', () => {
     expect(fireResize).toBeNull();
   });
 });
+
+it('holds a prepended page through late measurements until the reader moves', () => {
+  const page = mount();
+  const row = page.node.firstElementChild as HTMLElement;
+  let top = 120;
+  Object.defineProperty(row, 'offsetTop', { get: () => top });
+  page.box.scrollTop = 40;
+  scrollEvent(page.node);
+  act(() => page.anchor.preservePosition(row));
+  page.box.scrollHeight += 5000;
+  top += 4500;
+  page.arrive();
+  expect(page.box.scrollTop).toBe(4540);
+  top -= 1700;
+  act(() => fireResize!());
+  expect(page.box.scrollTop).toBe(2840);
+  page.box.scrollTop = 2700;
+  scrollEvent(page.node);
+  top -= 60;
+  act(() => fireResize!());
+  expect(page.box.scrollTop).toBe(2700);
+});

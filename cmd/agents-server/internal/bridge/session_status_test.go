@@ -225,17 +225,21 @@ func TestSessionStatuses(t *testing.T) {
 		if st := mine.Of(sess.ID); st.Status != protocol.SessionIdle {
 			t.Errorf("read through another owner: %q, want idle", st.Status)
 		}
-		for _, call := range mine.Pending() {
+		calls, err := runner.PendingCalls(ctx, owner, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, call := range calls {
 			if call.SessionID == sess.ID {
 				t.Errorf("the inbox lists another owner's call: %+v", call)
 			}
 		}
-		theirs, err := runner.SessionStatuses(ctx, other, nil)
+		theirs, err := runner.PendingCalls(ctx, other, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := theirs.Pending(); len(got) != 1 || got[0].SessionID != sess.ID {
-			t.Errorf("their inbox = %+v, want their one call", got)
+		if len(theirs) != 1 || theirs[0].SessionID != sess.ID {
+			t.Errorf("their inbox = %+v, want their one call", theirs)
 		}
 	})
 }

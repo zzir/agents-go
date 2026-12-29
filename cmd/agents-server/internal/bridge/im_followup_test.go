@@ -32,9 +32,9 @@ func TestIMFollowupToolsOptIn(t *testing.T) {
 		{true, false, true, true},
 	} {
 		a.FollowupTools, a.TieredApprovals = tc.enabled, tc.tiered
-		r.IMFollowups = nil
+		r.IM = nil
 		if tc.service {
-			r.IMFollowups = struct{ IMFollowups }{}
+			r.IM = &imStub{}
 		}
 		b, err := r.buildForRun(ctx, ac.ID, "", false, ac.OwnerID, im)
 		if err != nil {

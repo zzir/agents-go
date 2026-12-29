@@ -1,5 +1,19 @@
+import { loadStylesheet } from '@/lib/stylesheet';
+import light_high_contrast from '@primer/primitives/dist/css/functional/themes/light-high-contrast.css?url';
+import light_colorblind from '@primer/primitives/dist/css/functional/themes/light-colorblind.css?url';
+import light_colorblind_high_contrast from '@primer/primitives/dist/css/functional/themes/light-colorblind-high-contrast.css?url';
+import light_tritanopia from '@primer/primitives/dist/css/functional/themes/light-tritanopia.css?url';
+import light_tritanopia_high_contrast from '@primer/primitives/dist/css/functional/themes/light-tritanopia-high-contrast.css?url';
+import dark_high_contrast from '@primer/primitives/dist/css/functional/themes/dark-high-contrast.css?url';
+import dark_dimmed from '@primer/primitives/dist/css/functional/themes/dark-dimmed.css?url';
+import dark_dimmed_high_contrast from '@primer/primitives/dist/css/functional/themes/dark-dimmed-high-contrast.css?url';
+import dark_colorblind from '@primer/primitives/dist/css/functional/themes/dark-colorblind.css?url';
+import dark_colorblind_high_contrast from '@primer/primitives/dist/css/functional/themes/dark-colorblind-high-contrast.css?url';
+import dark_tritanopia from '@primer/primitives/dist/css/functional/themes/dark-tritanopia.css?url';
+import dark_tritanopia_high_contrast from '@primer/primitives/dist/css/functional/themes/dark-tritanopia-high-contrast.css?url';
+
 // The Primer themes a browser can pick from: three light, four dark, each with
-// a high-contrast twin — the fourteen files main.tsx loads.
+// a high-contrast twin — fourteen files in all.
 export type LightTheme = 'light' | 'light_colorblind' | 'light_tritanopia';
 export type DarkTheme = 'dark' | 'dark_dimmed' | 'dark_colorblind' | 'dark_tritanopia';
 export type ThemeName = LightTheme | DarkTheme;
@@ -82,38 +96,21 @@ export function primerScheme(name: ThemeName, highContrast: boolean): string {
   return PRIMER_SCHEMES.has(file) ? file : name;
 }
 
-// The twelve theme files beyond the two main.tsx bundles, fetched the first
-// time a scheme needs one (18 KB gzipped each) — invariant 92.
-const LAZY_CSS: Record<string, () => Promise<unknown>> = {
-  light_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/light-high-contrast.css'),
-  light_colorblind: () => import('@primer/primitives/dist/css/functional/themes/light-colorblind.css'),
-  light_colorblind_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/light-colorblind-high-contrast.css'),
-  light_tritanopia: () => import('@primer/primitives/dist/css/functional/themes/light-tritanopia.css'),
-  light_tritanopia_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/light-tritanopia-high-contrast.css'),
-  dark_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/dark-high-contrast.css'),
-  dark_dimmed: () => import('@primer/primitives/dist/css/functional/themes/dark-dimmed.css'),
-  dark_dimmed_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/dark-dimmed-high-contrast.css'),
-  dark_colorblind: () => import('@primer/primitives/dist/css/functional/themes/dark-colorblind.css'),
-  dark_colorblind_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/dark-colorblind-high-contrast.css'),
-  dark_tritanopia: () => import('@primer/primitives/dist/css/functional/themes/dark-tritanopia.css'),
-  dark_tritanopia_high_contrast: () => import('@primer/primitives/dist/css/functional/themes/dark-tritanopia-high-contrast.css'),
+// Only the default light and dark themes ship in the initial CSS (invariant 92).
+const themeUrls: Record<string, string> = {
+  light_high_contrast, light_colorblind, light_colorblind_high_contrast, light_tritanopia, light_tritanopia_high_contrast,
+  dark_high_contrast, dark_dimmed, dark_dimmed_high_contrast, dark_colorblind, dark_colorblind_high_contrast,
+  dark_tritanopia, dark_tritanopia_high_contrast,
 };
-const loading = new Map<string, Promise<boolean>>();
 
-// ensureThemeCss resolves true once the file's CSS is on the page, false when
-// its fetch failed (a stale chunk); a bundled file is true at once.
 export function ensureThemeCss(file: string): Promise<boolean> {
-  const load = LAZY_CSS[file];
-  if (!load) return Promise.resolve(true);
-  let p = loading.get(file);
-  if (!p) {
-    p = load().then(() => true, () => { loading.delete(file); return false; });
-    loading.set(file, p);
-  }
-  return p;
+  const url = themeUrls[file];
+  return url ? loadStylesheet(url) : Promise.resolve(file === 'light' || file === 'dark');
 }
 
-// ensureSchemeCss fetches what a scheme shows: its light and its dark file.
-export function ensureSchemeCss(s: Scheme): Promise<[boolean, boolean]> {
-  return Promise.all([ensureThemeCss(themeFile(s.light, s.highContrast)), ensureThemeCss(themeFile(s.dark, s.highContrast))]);
+export async function ensureSchemeCss(s: Scheme) {
+  const light = themeFile(s.light, s.highContrast);
+  const dark = themeFile(s.dark, s.highContrast);
+  const [day, night] = await Promise.all([ensureThemeCss(light), ensureThemeCss(dark)]);
+  return { lightTheme: day ? light : 'light', darkTheme: night ? dark : 'dark' };
 }

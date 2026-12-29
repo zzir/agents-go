@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -65,7 +66,7 @@ func (a *Agent) AsTool(cfg AgentToolConfig) *Tool {
 		IsEnabled:            cfg.IsEnabled,
 		NeedsApproval:        cfg.NeedsApproval,
 		NeedsApprovalFunc:    cfg.NeedsApprovalFunc,
-		OnInvoke: func(ctx context.Context, tc *ToolContext, argsJSON string) (ToolResult, error) {
+		OnInvoke: func(ctx context.Context, tc *ToolContext, argsJSON string) (result ToolResult, err error) {
 			nestedOpts := nestedRunOptions(tc.RunContext)
 			if cfg.ModifyRunOptions != nil {
 				cfg.ModifyRunOptions(&nestedOpts)
@@ -73,30 +74,23 @@ func (a *Agent) AsTool(cfg AgentToolConfig) *Tool {
 			// Parent the nested run's agent spans under this call's function span.
 			nestedOpts.parentSpanID = tc.functionSpanID
 
-			var res *RunResult
-			var err error
-			resumed := false
-			// On resume, continue the nested run this call paused.
+			var paused *RunState
 			if tc.RunContext != nil {
-				if paused := tc.takeNestedToolState(tc.ToolCallID); paused != nil {
-					resumed = true
-					resumeOpts := nestedOpts
-					// The serialized state already carries the conversation so far.
-					resumeOpts.Conversation.ConversationID = ""
-					res, err = runNestedAgent(ctx, a, "", paused, resumeOpts, tc)
-				}
+				paused = tc.takeNestedToolState(tc.ToolCallID)
 			}
-			if !resumed {
-				// Whole-schema check first; a violation is a
-				// *ModelBehaviorError — see spec §2.7h.
-				var args agentToolInput
-				if verr := decodeToolArgs(name, validator, argsJSON, &args); verr != nil {
-					return ToolResult{}, verr
-				}
-				res, err = runNestedAgent(ctx, a, args.Input, nil, nestedOpts, tc)
+			var args agentToolInput
+			if paused != nil {
+				// The serialized state already carries the conversation so far.
+				nestedOpts.Conversation.ConversationID = ""
+			} else if err := decodeToolArgs(name, validator, argsJSON, &args); err != nil {
+				return ToolResult{}, err
 			}
+			res, err := runNestedAgent(ctx, a, args.Input, paused, nestedOpts, tc)
 			if err != nil {
-				return ToolResult{}, fmt.Errorf("agent tool %q run failed: %w", name, err)
+				if failed, ok := errors.AsType[*RunError](err); ok && failed.Result != nil {
+					result.Usage = failed.Result.Usage
+				}
+				return result, fmt.Errorf("agent tool %q run failed: %w", name, err)
 			}
 			// A paused nested run surfaces its interruptions to the parent via
 			// the sentinel.
@@ -107,22 +101,21 @@ func (a *Agent) AsTool(cfg AgentToolConfig) *Tool {
 					interruptions: res.Interruptions,
 				}
 			}
-			// Fold the nested run's usage into the parent's; Add is goroutine-safe.
-			if tc.RunContext != nil && res.Usage != nil {
-				tc.Usage.Add(res.Usage)
-			}
-			out := agentToolOutput(res)
-			if cfg.CustomOutputExtractor != nil {
-				custom, cerr := cfg.CustomOutputExtractor(res)
-				if cerr != nil {
-					return ToolResult{}, cerr
+			// The child has finished even if extraction fails or panics.
+			defer func() {
+				result.Usage = res.Usage
+				if p := recover(); p != nil {
+					err = newToolPanicError(name, p)
 				}
-				out = custom
+			}()
+			if cfg.CustomOutputExtractor == nil {
+				return TextResult(agentToolOutput(res)), nil
 			}
-			// The result carries the nested usage too, attributed to this call.
-			result := resultFromValue(out)
-			result.Usage = res.Usage
-			return result, nil
+			out, err := cfg.CustomOutputExtractor(res)
+			if err != nil {
+				return ToolResult{}, err
+			}
+			return TextResult(out), nil
 		},
 	}
 }

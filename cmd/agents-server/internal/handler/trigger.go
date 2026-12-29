@@ -36,6 +36,7 @@ type TriggerFirer interface {
 	Fire(ctx context.Context, triggerID, payload string) (*bridge.Fired, error)
 	DeliverTo(ctx context.Context, t *store.Trigger, payload, key string) (*bridge.Fired, error)
 	Sync(ctx context.Context, triggerID string)
+	NextTriggerFires([]store.Trigger) []*time.Time
 }
 
 // TriggerHandler serves the triggers that start work without a conversation
@@ -73,11 +74,14 @@ type TriggerView struct {
 	NextFireAt *time.Time `json:"next_fire_at,omitempty"`
 }
 
-func viewOf(t *store.Trigger, mintedSecret string) TriggerView {
-	v := TriggerView{Trigger: t, Secret: mintedSecret}
-	if t.Kind == store.TriggerKindCron && t.Enabled {
-		v.NextFireAt = bridge.NextCronFire(t.Schedule, time.Now())
-	}
+func (h *TriggerHandler) view(t *store.Trigger, mintedSecret string) TriggerView {
+	v := triggerView(t, h.firer.NextTriggerFires([]store.Trigger{*t})[0])
+	v.Secret = mintedSecret
+	return v
+}
+
+func triggerView(t *store.Trigger, next *time.Time) TriggerView {
+	v := TriggerView{Trigger: t, NextFireAt: next}
 	if t.Kind == store.TriggerKindWebhook {
 		v.HookPath = HookPath(t.ID)
 		if n := len(t.Secret); n >= 4 {
@@ -177,9 +181,10 @@ func (h *TriggerHandler) List(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	views := make([]TriggerView, 0, len(rows))
+	next := h.firer.NextTriggerFires(rows)
+	views := make([]TriggerView, len(rows))
 	for i := range rows {
-		views = append(views, viewOf(&rows[i], ""))
+		views[i] = triggerView(&rows[i], next[i])
 	}
 	c.JSON(http.StatusOK, views)
 	return nil
@@ -196,7 +201,7 @@ func (h *TriggerHandler) List(c *gin.Context) error {
 //	@Security	BearerAuth
 //	@Router		/triggers/{id} [get]
 func (h *TriggerHandler) Get(c *gin.Context) error {
-	c.JSON(http.StatusOK, viewOf(gatedTrigger(c), ""))
+	c.JSON(http.StatusOK, h.view(gatedTrigger(c), ""))
 	return nil
 }
 
@@ -235,7 +240,7 @@ func (h *TriggerHandler) Create(c *gin.Context) error {
 		return h.saveError(err)
 	}
 	h.firer.Sync(c.Request.Context(), t.ID)
-	created(c, t.ID, viewOf(t, minted))
+	created(c, t.ID, h.view(t, minted))
 	return nil
 }
 
@@ -280,7 +285,7 @@ func (h *TriggerHandler) Update(c *gin.Context) error {
 		return err
 	}
 	h.firer.Sync(ctx, id)
-	c.JSON(http.StatusOK, viewOf(updated, ""))
+	c.JSON(http.StatusOK, h.view(updated, ""))
 	return nil
 }
 
@@ -377,7 +382,7 @@ func (h *TriggerHandler) RotateSecret(c *gin.Context) error {
 	if err := h.store.SetSecret(ctx, id, t.Secret); err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, viewOf(t, t.Secret))
+	c.JSON(http.StatusOK, h.view(t, t.Secret))
 	return nil
 }
 

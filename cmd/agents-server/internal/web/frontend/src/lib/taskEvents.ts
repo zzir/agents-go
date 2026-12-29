@@ -7,7 +7,7 @@ import {
 import { toast } from '@/lib/toast';
 import { upsertSpan } from '@/lib/traceGroups';
 import { isTaskAttempt, type TimelineEntry } from '@/lib/timeline';
-import type { SessionState, UpdateSSFn } from '@/lib/useAgentSocket';
+import type { SessionState, UpdateSSFn } from '@/lib/useSessionState';
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
 
 // The task side of the run-event stream: a background run's events go to its
@@ -18,6 +18,7 @@ import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
 // events, seeded from the durable task rows on session load.
 export interface TaskState {
   taskId: string;
+  runId?: string;
   label: string;
   // undefined/'' a sub-agent task, 'workflow' an execution whose `state` carries
   // the steps. A workflow's status is the TASK's (task.updated), not its step runs'.
@@ -70,7 +71,7 @@ export interface TaskViewState {
 // seed before any live event has spoken.
 export function taskStateFromRow(row: TaskRow): TaskState {
   return {
-    taskId: row.task_id, label: row.label || '', kind: row.kind, state: row.state, toolCallId: row.tool_call_id,
+    taskId: row.task_id, runId: row.run_id, label: row.label || '', kind: row.kind, state: row.state, toolCallId: row.tool_call_id,
     agentConfigId: row.agent_config_id,
     childSessionId: row.child_session_id,
     status: (row.status || 'working') as TaskStatus, attempt: row.attempt,
@@ -97,74 +98,41 @@ function staleTaskRow(cur: TaskState, status: TaskStatus, attempt: number): bool
   return TERMINAL_TASK_STATUSES.has(cur.status) && !TERMINAL_TASK_STATUSES.has(status);
 }
 
-// seedTaskRows folds the rows a session load fetched into its state. A live
-// event registered first wins per field; the row owns the durable identity fields.
-export function seedTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
-  const tasks = { ...s.tasks };
-  for (const row of rows) {
-    if (!row.task_id || !isTaskAttempt(row.attempt)) continue;
-    const created = row.created_at ? Date.parse(row.created_at) : undefined;
-    const updated = row.updated_at ? Date.parse(row.updated_at) : undefined;
-    const cur = tasks[row.task_id];
-    if (cur) {
-      tasks[row.task_id] = {
-        ...cur,
-        label: cur.label || row.label || '',
-        kind: cur.kind || row.kind,
-        state: cur.state ?? row.state,
-        dismissed: cur.dismissed ?? row.dismissed,
-        toolCallId: cur.toolCallId || row.tool_call_id,
-        childSessionId: cur.childSessionId || row.child_session_id,
-        agentConfigId: cur.agentConfigId || row.agent_config_id,
-        attempt: cur.attempt ?? row.attempt,
-        maxAttempts: row.max_attempts ?? cur.maxAttempts,
-        summary: cur.summary ?? (cur.attempt === row.attempt ? row.summary : undefined),
-        createdAt: created || cur.createdAt,
-        // For a terminal task the row's updated_at IS the finish time
-        // (authoritative); live tasks keep their event-driven value.
-        updatedAt: isLive(cur.status)
-          ? (cur.updatedAt || updated)
-          : (updated || cur.updatedAt),
-      };
-      continue;
-    }
-    tasks[row.task_id] = taskStateFromRow(row);
-  }
-  return { ...s, tasks, tasksLoaded: true };
-}
-
-// mergeTaskRows folds durable rows in after an outage: a snapshot older than what
-// the socket delivered loses (staleTaskRow), and the spawn card follows too,
-// since the run.started that would re-arm it is gone from the hub — invariant 73.
-export function mergeTaskRows(s: SessionState, rows: TaskRow[]): SessionState {
+// Apply stored task rows and their spawn cards together. Events during this
+// read already supplied the latest step and approval for the same attempt.
+export function mergeTaskRows(s: SessionState, rows: TaskRow[], changed?: ReadonlySet<string>): SessionState {
   const tasks = { ...s.tasks };
   let messages = s.messages;
   for (const row of rows) {
     if (!row.task_id || !isTaskAttempt(row.attempt)) continue;
     const cur = tasks[row.task_id];
-    const status = (row.status || 'working') as TaskStatus;
-    if (cur && staleTaskRow(cur, status, row.attempt)) continue;
-    tasks[row.task_id] = {
-      ...cur, taskId: row.task_id,
-      label: cur?.label || row.label || '',
-      toolCallId: cur?.toolCallId || row.tool_call_id,
-      agentConfigId: cur?.agentConfigId || row.agent_config_id,
-      kind: cur?.kind || row.kind,
-      state: row.state ?? cur?.state,
-      dismissed: row.dismissed,
-      childSessionId: cur?.childSessionId || row.child_session_id,
+    const stored = taskStateFromRow(row);
+    if (cur && staleTaskRow(cur, stored.status, row.attempt)) continue;
+    const sameAttempt = cur?.attempt === row.attempt;
+    const live = isLive(stored.status) && sameAttempt && changed?.has(row.task_id);
+    const status = live ? cur.status : stored.status;
+    const runId = live ? cur.runId : stored.runId;
+    const keepDecision = status === 'input_required' && sameAttempt && (!runId || cur.pendingDecision?.run_id === runId);
+    const next: TaskState = {
+      ...cur, taskId: row.task_id, runId,
+      label: cur?.label || stored.label,
+      toolCallId: cur?.toolCallId || stored.toolCallId,
+      agentConfigId: cur?.agentConfigId || stored.agentConfigId,
+      kind: cur?.kind || stored.kind,
+      state: live ? cur.state ?? stored.state : stored.state ?? cur?.state,
+      dismissed: live ? cur.dismissed ?? stored.dismissed : stored.dismissed,
+      childSessionId: cur?.childSessionId || stored.childSessionId,
       status, attempt: row.attempt,
-      ...(status !== 'input_required' && { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined, pendingAgentId: undefined }),
-      maxAttempts: row.max_attempts ?? cur?.maxAttempts,
-      summary: row.summary ?? (cur?.attempt === row.attempt ? cur.summary : undefined),
-      createdAt: (row.created_at ? Date.parse(row.created_at) : undefined) || cur?.createdAt,
-      updatedAt: (row.updated_at ? Date.parse(row.updated_at) : undefined) || cur?.updatedAt,
+      ...(!keepDecision && { pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined, pendingAgentId: undefined }),
+      maxAttempts: stored.maxAttempts ?? cur?.maxAttempts,
+      summary: live ? cur.summary : stored.summary ?? (cur?.attempt === row.attempt ? cur.summary : undefined),
+      createdAt: stored.createdAt || cur?.createdAt,
+      updatedAt: live && isLive(status) ? cur.updatedAt || stored.updatedAt : stored.updatedAt || cur?.updatedAt,
     };
-    const callId = cur?.toolCallId || row.tool_call_id;
-    if (callId) {
-      messages = syncTaskCard(messages, callId, {
-        id: row.task_id, label: row.label || cur?.label,
-        status, summary: row.summary, attempt: row.attempt,
+    tasks[row.task_id] = next;
+    if (next.toolCallId) {
+      messages = syncTaskCard(messages, next.toolCallId, {
+        id: row.task_id, label: next.label, status, summary: next.summary, attempt: row.attempt,
       }) ?? messages;
     }
   }
@@ -188,12 +156,14 @@ function childDecision(run_id?: string, approval_id?: string): ApprovalIdentity 
 
 // withPendingTaskApprovals puts a paused task's decision on its chip, keeping
 // Approve reachable after a reload when no live run.tool_call will arrive.
-export function withPendingTaskApprovals(s: SessionState, pending: TaskPendingApproval[]): SessionState {
+export function withPendingTaskApprovals(s: SessionState, pending: TaskPendingApproval[], changed?: ReadonlySet<string>): SessionState {
+  if (!pending.length) return s;
   const tasks = { ...s.tasks };
   for (const p of pending) {
     const tc = (p.tool_calls || [])[0];
-    if (!p.task_id || !tc) continue;
+    if (!p.task_id || !tc || changed?.has(p.task_id)) continue;
     const cur = tasks[p.task_id] || { taskId: p.task_id, label: '', status: 'input_required' as const };
+    if (TERMINAL_TASK_STATUSES.has(cur.status) || (cur.runId && cur.runId !== p.run_id)) continue;
     tasks[p.task_id] = {
       ...cur, status: 'input_required', pendingCallId: tc.tool_call_id, pendingToolName: tc.tool_name,
       pendingAgentId: p.agent_config_id || cur.pendingAgentId, pendingDecision: childDecision(p.run_id, tc.approval_id),
@@ -214,7 +184,7 @@ interface TaskRunMeta {
 export interface TaskRouterDeps {
   updateSS: UpdateSSFn;
   // The child transcript, re-read after a terminal event.
-  fetchTimeline: (sid: string) => Promise<{ timeline: SessionState['messages'] }>;
+  refreshTranscript: (watch: TaskWatch) => void;
   // Coalesces delta writes to one per frame per key.
   scheduleFrame: (key: string, flush: () => void) => void;
   // The chat's run→session map: the fallback that recognizes a watched
@@ -231,6 +201,9 @@ export interface ToolProgress {
 }
 
 export interface TaskWatch {
+  liveRunId?: string;
+  transcript?: symbol;
+  traces?: symbol;
   sid: string;
   taskId: string;
   childSessionId: string;
@@ -254,7 +227,7 @@ export interface TaskRouter {
   interrupted(p: { run_id: string }): boolean;
   handoff(p: { run_id: string; to?: string }, handoff: { from: string; to: string; fromId?: string; toId?: string }): boolean;
   traceSpan(runId: string, ev: TraceEvent): boolean;
-  watch(sid: string, taskId: string, childSessionId: string): void;
+  watch(sid: string, taskId: string, childSessionId: string): TaskWatch;
   unwatch(sid: string): void;
   watching(runId?: string): TaskWatch | null;
   // A deleted conversation's runs and watch are dropped so the cascade's
@@ -290,31 +263,8 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
   const updateTaskView = (runId: string, fn: (v: TaskViewState) => TaskViewState) => {
     const w = watch;
     if (!w || !isWatchedRun(runId)) return;
+    w.liveRunId = runId;
     deps().updateSS(w.sid, s => (s.taskView && s.taskView.taskId === w.taskId ? { ...s, taskView: fn(s.taskView) } : s));
-  };
-
-  // refetchTaskView re-pulls the child transcript after a terminal event: the
-  // snapshot is the durable truth and closes any merge gap — invariant 17.
-  const refetchTaskView = (runId: string) => {
-    const w = watch;
-    if (!w || !isWatchedRun(runId)) return;
-    // Applied against the watch captured HERE: the terminal handlers drop
-    // the run's registry entry as they return.
-    deps().fetchTimeline(w.childSessionId).then(({ timeline }) => {
-      if (watch !== w) return;
-      deps().updateSS(w.sid, s => (s.taskView && s.taskView.taskId === w.taskId
-        ? { ...s, taskView: { ...s.taskView, messages: timeline, streaming: '', reasoning: '', loaded: true, transcriptError: undefined } }
-        : s));
-    }).catch((e: Error) => {
-      if (watch !== w) return;
-      deps().updateSS(w.sid, s => (s.taskView && s.taskView.taskId === w.taskId
-        ? { ...s, taskView: { ...s.taskView, loaded: true, transcriptError: e?.message || 'request failed' } }
-        : s));
-    }).finally(() => {
-      // The terminal handler kept the run→task entry alive only for this
-      // refetch; a watched task that ended must not leak its routing entry.
-      delete runs[runId];
-    });
   };
 
   const updateTask = (runId: string, patch: Partial<TaskState>) => {
@@ -348,10 +298,12 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     });
   };
 
-  // A terminal event's routing cleanup: the watched run's entry stays for
-  // the refetch that still maps runId → taskId when the fetch resolves.
   const endRun = (runId: string) => {
-    if (!isWatchedRun(runId)) delete runs[runId];
+    if (watch && isWatchedRun(runId)) {
+      watch.liveRunId = undefined;
+      deps().refreshTranscript(watch);
+    }
+    delete runs[runId];
   };
 
   return {
@@ -367,7 +319,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           ? syncTaskCard(s.messages, p.tool_call_id, { id: taskId, label: p.label, attempt })
           : null;
         const task: TaskState = {
-          ...cur, taskId, label: p.label || '', kind: p.kind || cur?.kind, status: 'working',
+          ...cur, taskId, runId: p.run_id, label: p.label || '', kind: p.kind || cur?.kind, status: 'working',
           attempt, maxAttempts: p.max_attempts || cur?.maxAttempts, toolCallId: p.tool_call_id,
           childSessionId: p.session_id, createdAt: cur?.createdAt || Date.now(), updatedAt: Date.now(),
           summary: undefined, dismissed: false, pendingCallId: undefined, pendingDecision: undefined, pendingToolName: undefined,
@@ -394,7 +346,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
         const paused = status === 'input_required';
         const next: TaskState = {
           ...(cur || { taskId: p.task_id, label: '' }),
-          taskId: p.task_id,
+          taskId: p.task_id, runId: p.pending_run_id,
           label: p.label || cur?.label || '',
           kind: p.kind || cur?.kind,
           state: p.state ?? cur?.state,
@@ -484,7 +436,6 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           const msgs = finalizeTurn(v.messages, p.final_output || remaining.text, remaining.reasoning);
           return { ...v, messages: msgs || v.messages, streaming: '', reasoning: '' };
         });
-        refetchTaskView(p.run_id);
       }
       endRun(p.run_id);
       return true;
@@ -501,7 +452,6 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           messages: appendErrorPart(ensureLiveTurn(v.messages, p.run_id) || v.messages, { type: 'error', content: p.message || 'run failed' }, remaining.reasoning, remaining.text),
           streaming: '', reasoning: '',
         }));
-        refetchTaskView(p.run_id);
       }
       endRun(p.run_id);
       return true;
@@ -517,7 +467,6 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
           const msgs = appendCancelledPart(v.messages, remaining.reasoning, remaining.text);
           return { ...v, messages: msgs || v.messages, streaming: '', reasoning: '' };
         });
-        refetchTaskView(p.run_id);
       }
       endRun(p.run_id);
       return true;
@@ -596,6 +545,7 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     watch(sid, taskId, childSessionId) {
       watch = { sid, taskId, childSessionId };
       buf = { text: '', reasoning: '' };
+      return watch;
     },
 
     unwatch(sid) {

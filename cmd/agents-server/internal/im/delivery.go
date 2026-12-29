@@ -3,18 +3,22 @@ package im
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/delivery"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/followup"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/review"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-func (s *Service) outcome(out *bridge.RunOutcome) {
+// RecordOutcome settles the exact segment before the hub releases the session.
+func (s *Service) RecordOutcome(out *bridge.RunOutcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r, err := s.db.GetRun(ctx, out.RunID)
@@ -25,7 +29,7 @@ func (s *Service) outcome(out *bridge.RunOutcome) {
 		return
 	}
 	if err != nil {
-		// This hook also sees non-IM runs. Never queue text without a verified segment.
+		// Abandoned approvals can lack a hub record. Keep only the ID until verified.
 		s.deferSettlement(ctx, settlement{run: &store.IMRun{ID: out.RunID}})
 		return
 	}
@@ -65,7 +69,7 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 			status, kind, text = "interrupted", "error", interruptedReply
 		}
 	case r.DirectRequest() && out.ErrCode == string(agents.CodeGuardrailTripwire):
-		status, kind, text = "failed", "guardrail", guardrailNotice(out.GuardrailStage)
+		status, kind, text = "failed", "guardrail", review.GuardrailNotice(out.GuardrailStage)
 	case out.ErrCode == bridge.CodeIMImage:
 		status, kind, text = "failed", "error", imageNotice(r.ImageStatus)
 		if r.ImageStatus == "pending" {
@@ -112,7 +116,7 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 		// Scheduled checks, including their approvals, stay private until a result is ready.
 		posts = nil
 	case r.Destination != "local":
-		posts = s.replyPosts(ctx, r, kind, text)
+		posts = s.outbox().ReplyPosts(ctx, r, kind, text)
 	}
 	return settlement{run: r, status: status, result: text, posts: posts}
 }
@@ -137,7 +141,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		case "wake", "peer", "followup":
 			err = s.checkAccess(ctx, r, p)
 		case "schedule":
-			err = s.checkChannelOrigin(ctx, c.client, a, r)
+			err = followup.CheckOrigin(ctx, s.db, c.client, a, r)
 		}
 		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
 			return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
@@ -153,7 +157,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			return s.db.Receipt(ctx, p, "cancelled", "", "proactive messages paused", 0)
 		}
 	}
-	ch, u, err := authorizedTarget(ctx, c.client, a, p.ChannelID, p.UserID, proactive)
+	ch, u, err := audience.Target(ctx, c.client, a, p.ChannelID, p.UserID, proactive)
 	if errors.Is(err, store.ErrIMAccess) && p.Kind == "denied" && u.Member(a.TeamID) && ch.Allowed(a.TeamID, p.UserID) {
 		err = nil
 	}
@@ -200,17 +204,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		}
 		p.Text = dmImageNotice
 	}
-	text := p.Text
-	switch p.Kind {
-	case "guardrail":
-		contact := "an administrator"
-		if r != nil && a.Version == r.Version {
-			contact = memberLabel(ctx, c.client, a, a.GuardrailContact, contact)
-		}
-		text += " For help, contact " + contact + "."
-	case "approval_status":
-		text = requestNotice(ctx, c.client, a, p.Text)
-	}
+	text := review.PostText(ctx, c.client, a, r, p)
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		if errors.Is(err, store.ErrIMImageNoticeObsolete) {
 			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
@@ -218,7 +212,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		return err
 	}
 	if p.File != nil && p.File.Stage != "fallback" {
-		return s.sendFile(ctx, c.client, a, r, p)
+		return s.outbox().SendFile(ctx, c.client, a, r, p)
 	}
 	var ts string
 	switch {
@@ -233,125 +227,24 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	default:
 		ts, err = c.client.Post(ctx, slack.Post{ApprovalToken: button, ConfirmPost: a.TieredApprovals && button != "", FollowupID: p.FollowupID, Mentions: mentions, ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, Markdown: text, Ref: p.ID, StopToken: p.StopToken})
 	}
-	status, code, delay := deliveryResult(err, p.Attempts)
-	if status == "posted" && ts == "" {
-		status, code = "unknown", "missing receipt"
-	}
-	return s.recordReceipt(ctx, p, status, ts, code, delay)
+	return s.outbox().RecordPost(ctx, p, ts, err)
 }
 
-// A versioned local write is safe to repeat even if the first commit succeeded.
-func (s *Service) recordReceipt(ctx context.Context, p *store.IMOutbound, status, ts, code string, delay time.Duration) error {
-	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	err := s.db.Receipt(save, p, status, ts, code, delay)
-	if err != nil && !errors.Is(err, store.ErrIMConflict) && save.Err() == nil {
-		logging.Ctx(save).Warn("Retrying IM receipt write", "message_id", p.ID)
-		err = s.db.Receipt(save, p, status, ts, code, delay)
-	}
-	if err != nil {
-		return fmt.Errorf("recording IM receipt: %w", err)
-	}
-	s.changed(save, p.AccountID, p.SessionID)
-	return nil
+func (s *Service) outbox() delivery.Outbox {
+	return delivery.Outbox{DB: s.db, Connected: s.connected, Changed: s.changed}
 }
 
-// Allow both Slack requests (including the metadata fallback) and the local write to finish.
-func (s *Service) recoverSends(ctx context.Context, now time.Time) {
-	rows, err := s.db.StaleSends(ctx, now.Add(-time.Minute))
-	if err != nil {
-		logging.Ctx(ctx).Warn("IM receipt recovery deferred")
-		return
-	}
-	for i := range rows {
-		p := &rows[i]
-		if err := s.db.Receipt(ctx, p, "unknown", "", "receipt not recorded", 0); err == nil {
-			s.changed(ctx, p.AccountID, p.SessionID)
-		} else if !errors.Is(err, store.ErrIMConflict) {
-			logging.Ctx(ctx).Warn("IM receipt recovery deferred", "message_id", p.ID)
-		}
-	}
+// FileScope reports a verified grant, or nil when the installation cannot confirm it.
+func (s *Service) FileScope(a *store.IMAccount, scope string) *bool {
+	return s.outbox().FileScope(a, scope)
 }
 
-// A lost response is never grounds for a retry. Only the pinned installation
-// in the original thread can supply evidence of a successful send.
-func (s *Service) reconcile(ctx context.Context, c *connection, a *store.IMAccount) {
-	rows, err := s.db.ReceiptChecks(ctx, a.ID, c.reconcileAfter)
-	if err != nil {
-		return
-	}
-	for _, p := range rows {
-		c.reconcileAfter = p.ID
-		if p.File != nil && p.File.Stage != "fallback" {
-			if ts, err := s.fileReceipt(ctx, a, &p); err == nil && ts != "" {
-				_ = s.recordReceipt(ctx, &p, "posted", ts, "verified", 0)
-			}
-			continue
-		}
-		var h slack.History
-		if p.Root || p.Kind == "approval_dm" {
-			h, err = c.client.RootHistory(ctx, p.ChannelID, "")
-		} else {
-			h, err = c.client.History(ctx, slack.HistoryQuery{ChannelID: p.ChannelID, ThreadTS: p.ThreadTS, After: p.ThreadTS})
-		}
-		if err != nil {
-			continue
-		}
-		if ts := matchedReceipt(a, p.ID, h); ts != "" {
-			if s.db.Receipt(ctx, &p, "posted", ts, "verified", 0) == nil {
-				s.changed(ctx, a.ID, p.SessionID)
-			}
-		}
-	}
+// VerifyFileReceipt checks the Slack evidence supplied for an uncertain file share.
+func (s *Service) VerifyFileReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool {
+	return s.outbox().VerifyFileReceipt(ctx, a, p, ts)
 }
 
-func matchedReceipt(a *store.IMAccount, id string, h slack.History) string {
-	for _, m := range h.Messages {
-		if m.Ref == id && m.BotID == a.BotID && m.AppID == a.AppID && (m.UserID == "" || m.UserID == a.BotUserID) {
-			return m.TS
-		}
-	}
-	return ""
-}
-
-// VerifyRootReceipt validates the destination before an owner-supplied
-// timestamp can bind a conversation and release the remaining fragments.
+// VerifyRootReceipt checks the Slack evidence supplied for an uncertain root post.
 func (s *Service) VerifyRootReceipt(ctx context.Context, a *store.IMAccount, p *store.IMOutbound, ts string) bool {
-	client := s.connected(a)
-	if client == nil || !a.Enabled || !a.Verified || p.AccountID != a.ID || p.ThreadTS != "" || p.Status != "unknown" {
-		return false
-	}
-	if p.Kind == "approval_dm" {
-		ch, err := client.Channel(ctx, p.ChannelID)
-		if err != nil || !ch.DM || !ch.Allowed(a.TeamID, p.UserID) {
-			return false
-		}
-	} else {
-		if !p.Root || p.ScheduleRunID == "" || p.Part != 1 {
-			return false
-		}
-		ch, _, err := authorizedTarget(ctx, client, a, p.ChannelID, p.UserID, true)
-		if err != nil || ch.DM != (p.UserID != "") {
-			return false
-		}
-	}
-	ok, err := client.RootReceipt(ctx, p.ChannelID, ts, p.ID)
-	return err == nil && ok
-}
-
-func deliveryResult(err error, attempts int) (string, string, time.Duration) {
-	if err == nil {
-		return "posted", "", 0
-	}
-	e, ok := errors.AsType[*slack.Error](err)
-	if !ok {
-		return "unknown", "transport", 0
-	}
-	if e.Unknown {
-		return "unknown", e.Code, 0
-	}
-	if e.Retryable && attempts <= 5 {
-		return "pending", e.Code, max(e.RetryAfter, time.Second<<min(attempts, 5))
-	}
-	return "failed", e.Code, 0
+	return s.outbox().VerifyRootReceipt(ctx, a, p, ts)
 }

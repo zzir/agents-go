@@ -10,8 +10,13 @@ const primer = vi.hoisted(() => ({
   useFocusTrap: vi.fn<(settings: FocusTrapHookSettings) => void>(),
   useOnEscapePress: vi.fn<(handler: (e: KeyboardEvent) => void) => void>(),
 }));
+vi.mock('@primer/react/experimental', () => ({
+  KeybindingHint: ({ keys }: { keys: string }) => <kbd>{keys}</kbd>,
+}));
 vi.mock('@primer/react', () => ({
   ...primer,
+  Button: ({ variant, leadingVisual: Icon, ...props }: ComponentProps<'button'> & { variant: string; leadingVisual: React.ElementType }) =>
+    <button data-variant={variant} {...props}><Icon />{props.children}</button>,
   IconButton: ({ 'aria-label': label, 'aria-expanded': expanded, 'aria-controls': controls, description, onClick, ref }: ComponentProps<'button'> & { description?: string }) =>
     <button aria-label={label} aria-expanded={expanded} aria-controls={controls} data-description={description} onClick={onClick} ref={ref} />,
 }));
@@ -67,6 +72,17 @@ function mount(narrow: boolean, admin: boolean, waitingCount = 0) {
 const labels = (area: string) => Array.from(host.querySelectorAll(area + ' button'), el => el.getAttribute('aria-label'));
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 const click = (label: string) => act(() => button(label).click());
+
+it('renders the styled shortcut before the command palette has ever opened', () => {
+  const { onCommands } = mount(false, false);
+  const trigger = button('Command palette');
+  expect(trigger.dataset.variant).toBe('invisible');
+  expect(trigger.querySelector('kbd')?.textContent).toBe('Mod+k');
+  expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Control+k Meta+k');
+  expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+  click('Command palette');
+  expect(onCommands).toHaveBeenCalledOnce();
+});
 
 it.each([true, false])('moves hub shortcuts out of the account menu only on the rail (admin %s)', admin => {
   localStorage.setItem('paneWidth', '260');

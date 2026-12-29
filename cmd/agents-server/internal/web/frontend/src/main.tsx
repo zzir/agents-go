@@ -13,9 +13,9 @@ import './theme/syntax.css'
 import ReactDOM from 'react-dom/client'
 import { ensureSchemeCss, readScheme } from './theme/themes'
 
-// The stored scheme's theme files land with the app, so the first paint is
-// the right theme and not the default one.
-Promise.all([import('./app'), ensureSchemeCss(readScheme())]).then(([{ default: App }]) => {
+// Use a bundled fallback before mounting if a stored theme could not load.
+Promise.all([import('./app'), ensureSchemeCss(readScheme())]).then(([{ default: App }, themes]) => {
+  Object.assign(document.documentElement.dataset, themes)
   ReactDOM.createRoot(document.getElementById('root')!, {
     // A crash no boundary claims still lands in the console with its
     // component stack.

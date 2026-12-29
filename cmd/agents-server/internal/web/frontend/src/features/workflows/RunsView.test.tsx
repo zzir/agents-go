@@ -3,6 +3,7 @@ import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
+import { invalidate } from '@/lib/apiCache';
 import { PAGE_SIZE } from '@/lib/hooks';
 import { RunsView } from './RunsView';
 
@@ -49,8 +50,8 @@ const onViewDefinitions = vi.fn();
 const onOpenRun = vi.fn();
 const pageLink = (rel: string) => host.querySelector<HTMLAnchorElement>(`a[rel=${rel}][href]`);
 const move = (rel: string) => act(async () => pageLink(rel)!.click());
-const render = (version = '', active = true) => act(async () => {
-  root.render(<RunsView version={version} active={active} onViewDefinitions={onViewDefinitions} onOpenRun={onOpenRun} />);
+const render = (active = true) => act(async () => {
+  root.render(<RunsView active={active} onViewDefinitions={onViewDefinitions} onOpenRun={onOpenRun} />);
 });
 
 beforeEach(() => {
@@ -87,7 +88,7 @@ describe('Workflow runs', () => {
   it('follows live updates on page one and refreshes the selected page on demand', async () => {
     const list = vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: PAGE_SIZE + 1, items: [] });
     await render();
-    await render('updated');
+    await act(async () => invalidate('workflow-runs'));
     expect(list).toHaveBeenCalledTimes(2);
     expect(host.querySelector('table')?.getAttribute('aria-labelledby')).toBe('hub-runs-title');
     expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
@@ -95,13 +96,26 @@ describe('Workflow runs', () => {
     expect(pageLink('prev')).toBeNull();
     await move('next');
     expect(pageLink('next')).toBeNull();
-    await render('later');
+    await act(async () => invalidate('workflow-runs'));
     expect(list).toHaveBeenCalledTimes(3);
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Refresh runs"]')!.click());
     expect(list).toHaveBeenCalledTimes(4);
     expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: PAGE_SIZE, offset: PAGE_SIZE });
     await move('prev');
     expect(list).toHaveBeenLastCalledWith({ kind: 'workflow', limit: 50, offset: 0 });
+  });
+
+  it('catches up once when a hidden first page becomes active', async () => {
+    const list = vi.spyOn(api.tasks, 'list').mockResolvedValue({ total: 0, items: [] });
+    await render();
+    await render(false);
+    await act(async () => { invalidate('workflow-runs'); invalidate('workflow-runs'); });
+    expect(list).toHaveBeenCalledOnce();
+    await render();
+    expect(list).toHaveBeenCalledTimes(2);
+    await render(false);
+    await render();
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('keeps navigation on the displayed rows after a failed request and retries the same offset', async () => {
@@ -218,7 +232,7 @@ describe('Workflow runs', () => {
     expect(host.textContent).toContain('5.0s');
     act(() => { vi.advanceTimersByTime(1000); });
     expect(host.textContent).toContain('6.0s');
-    await render('', false);
+    await render(false);
     act(() => { vi.advanceTimersByTime(1000); });
     expect(host.textContent).toContain('6.0s');
   });

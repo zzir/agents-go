@@ -851,20 +851,24 @@ a:hover {
     margin: 0;
 }
 
-.settings-field-pair {
+.settings-field-pair, .hub-field-pair {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--base-size-16);
 }
 
-.settings-field-pair > * {
-    min-width: 0;
+:is(.settings-field-pair, .hub-field-pair) > * { min-width: 0; }
+:is(.settings-field-pair, .hub-field-pair) > :only-child { grid-column: 1 / -1; }
+
+@container (width < 560px) {
+    .hub-field-pair { grid-template-columns: minmax(0, 1fr); }
 }
 
 .settings-field-warning { color: var(--fgColor-attention); }
 .settings-field-error { color: var(--fgColor-danger); }
 
 /* Primer wraps both text fields and selects in the same control. */
+.hub-editor [data-component="TextInput"],
 .settings-panel :is(.settings-editor, .settings-groups) [data-component="TextInput"] {
     width: 100%;
     min-width: 0;
@@ -882,24 +886,13 @@ a:hover {
         scrollbar-gutter: stable;
     }
 
-    .settings-editor > .settings-form:not(:has(> .settings-editor-fields)) {
-        scrollbar-gutter: stable;
-    }
-
+    .settings-editor > .settings-form:not(:has(> .settings-editor-fields)),
     .settings-panel .settings-editor .settings-editor-fields {
         scrollbar-gutter: stable;
     }
 
     .settings-panel {
         --settings-number-width: 192px;
-    }
-
-    .settings-field-pair {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .settings-field-pair > :only-child {
-        grid-column: 1 / -1;
     }
 
     /* Paired inputs take their width from the grid, including a mixed text/number pair. */
@@ -955,7 +948,11 @@ a:hover {
         margin-inline-end: 0;
     }
 
-    .settings-editor :is(input, textarea, select) {
+    .settings-field-pair {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    }
+
+    :is(.settings-editor, .hub-editor) :is(input, textarea, select) {
         font-size: 16px;
     }
 
@@ -977,6 +974,12 @@ a:hover {
 }
 
 /* List rows inside a Box card */
+ul.Box, ul.resource-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
 .Box-row {
     display: flex;
     align-items: center;
@@ -1193,12 +1196,10 @@ a:hover {
 
 @media (max-width: 767px) {
     .form-review { min-height: var(--touch-target); }
-    .hub-editor :is(input, textarea, select) { font-size: 16px; }
     .form-feedback:not(:empty) { order: -1; flex: 1 1 0; }
     .form-actions:has(.form-actions-delete) .form-feedback:not(:empty) { flex-basis: 100%; }
     .form-feedback:has(.form-dirty) { display: none; }
     .form-actions .form-actions-delete { margin-inline-end: auto; }
-    .hub-view:has(.hub-editor .hub-save-bar) { scroll-padding-bottom: 128px; }
 }
 
 @media (max-width: 359px) {

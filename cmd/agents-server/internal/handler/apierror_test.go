@@ -35,6 +35,8 @@ func TestClassify(t *testing.T) {
 		{"session fenced", wrapped(bridge.ErrSessionBusy{}), http.StatusConflict, ""},
 		{"session deleting", wrapped(bridge.ErrSessionDeleting{SessionID: "s1"}), http.StatusConflict, ""},
 		{"draining", wrapped(bridge.ErrShuttingDown{}), http.StatusServiceUnavailable, "server is shutting down"},
+		{"invalid attachment", wrapped(bridge.ErrInvalidAttachment), http.StatusBadRequest, ""},
+		{"missing attachment storage", wrapped(bridge.ErrAttachmentStorage), http.StatusServiceUnavailable, ""},
 		{"binding that cannot work", wrapped(bridge.ErrInvalidBinding{Reason: "workspace not found: w1"}), http.StatusBadRequest, ""},
 		{"binding lost its race", wrapped(bridge.ErrBindingContention), http.StatusConflict, ""},
 		{"task cap", wrapped(tasks.ErrTaskLimit), http.StatusConflict, ""},

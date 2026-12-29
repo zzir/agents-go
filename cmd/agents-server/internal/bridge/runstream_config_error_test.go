@@ -2,7 +2,9 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
@@ -107,4 +109,45 @@ func TestRunStreamed_ClassifiesTheSessionLookup(t *testing.T) {
 			t.Errorf("user item entries = %d, want 0 before guardrails", got)
 		}
 	})
+}
+
+// A failed build or unavailable provider cannot acknowledge a draft whose
+// text has not passed the input policy.
+func TestRefusedDraft(t *testing.T) {
+	r, db := newBareRunner(t)
+	ctx := t.Context()
+	ac := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "guarded", Model: "gpt-test", Guardrails: store.GuardrailGroup{Guardrails: []string{"max_input_length"}}}
+	if err := r.Deps.AgentConfigs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	for _, agentID := range []string{store.NewID(), ac.ID} {
+		sess := &store.Session{ID: store.NewID(), OwnerID: store.LocalUserID, Name: "chat"}
+		if err := r.Deps.Sessions.Create(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
+		in := RunInput{Direct: true, Text: "unchecked draft", InputID: store.NewID()}
+		id, err := r.StartRun(sess.ID, agentID, "", in, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.hub.waitDone(id, time.Now().Add(5*time.Second))
+		events := make(chan *protocol.Envelope, 4)
+		cancel, ok := r.Hub().Subscribe(id, 0, func(e *protocol.Envelope) { events <- e })
+		if !ok {
+			t.Fatal("run missing")
+		}
+		t.Cleanup(cancel)
+		select {
+		case e := <-events:
+			var refused protocol.RunError
+			if e.Type != protocol.EventRunError || json.Unmarshal(e.Payload, &refused) != nil || refused.Code != protocol.CodeConfigError || refused.InputID != in.InputID || refused.SessionID != sess.ID {
+				t.Fatalf("first event = %s %s, want the matching refusal", e.Type, e.Payload)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing refusal")
+		}
+		if got := countDisplays(t, db, sess.ID, session.EntryKindItem, ""); got != 0 {
+			t.Fatal("persisted an unchecked draft")
+		}
+	}
 }

@@ -6,7 +6,42 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/zzir/agents-go/agents/session"
 )
+
+func TestListOpenUsesOnlyTheSelectedGeneration(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := &Session{ID: NewID(), OwnerID: LocalUserID}
+	if err := NewSessionStore(db).Create(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	approvals := NewPendingApprovalStore(db)
+	if err := approvals.Save(ctx, &PendingApproval{RunID: NewID(), SessionID: s.ID, State: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	breakTip := func(ref session.Ref) {
+		t.Helper()
+		seed(t, NewEntryStoreFor(db, ref), userEntry(t, "one"))
+		if _, err := db.NewDelete().Model((*appendPointRow)(nil)).
+			Where("session_id = ? AND gen = ?", ref.ID, ref.Gen).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An empty current generation may have a pause before its first write.
+	breakTip(session.Direct(s.ID))
+	if got, err := approvals.ListOpen(ctx, s.OwnerID, nil); err != nil || len(got) != 1 {
+		t.Fatalf("empty session: approvals = %v, err = %v", got, err)
+	}
+	breakTip(s.Ref())
+	if _, err := approvals.ListOpen(ctx, s.OwnerID, nil); !errors.Is(err, errMissingAppendPoint) {
+		t.Fatalf("nonempty session: got %v, want missing append point", err)
+	}
+	if _, err := approvals.ListOpen(ctx, NewID(), nil); err != nil {
+		t.Fatalf("unrelated owner's inbox: %v", err)
+	}
+}
 
 func TestPendingApprovalRoundTrip(t *testing.T) {
 	ctx := context.Background()

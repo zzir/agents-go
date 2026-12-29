@@ -97,7 +97,8 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 	}
 	// Deliberately offer a post even on local outcomes. The durable outbox
 	// must enforce the recorded destination for answers, pauses and stops.
-	r.IMOutcome = func(out *RunOutcome) {
+	service := r.IM.(*imStub)
+	service.outcome = func(out *RunOutcome) {
 		status, kind, text := "completed", "reply", out.FinalText
 		switch {
 		case out.Cancelled:
@@ -111,7 +112,7 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	r.IMCheck = func(_ context.Context, run *store.IMRun) error {
+	service.check = func(_ context.Context, run *store.IMRun) error {
 		if run.ID != root.ID || run.Initiator != root.Initiator {
 			return store.ErrIMAccess
 		}

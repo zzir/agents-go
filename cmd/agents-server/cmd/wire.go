@@ -106,6 +106,8 @@ func newBridge(ctx, bgCtx context.Context, db *bun.DB, st *stores, audit protoco
 		return nil, err
 	}
 	svc.Scheduler = bridge.NewTriggerScheduler(svc.Runner, st.Triggers)
+	svc.IM = im.Attach(svc.Runner, baseURL)
+	svc.IM.OnScheduleChanged = svc.Scheduler.SyncIM
 	go mcpservers.ConnectEnabled(bgCtx, svc.Mcp, st.McpServers, svc.OAuth)
 	go bridge.RunTraceRetention(bgCtx, st.SettingReader, st.Traces)
 	return svc, nil
@@ -132,12 +134,10 @@ type handlers struct {
 // newHandlers builds the handlers on the stores and the bridge; info is the
 // process facts /server reports. Handlers.Auth is left for newServer.
 func newHandlers(st *stores, svc *services, audit protocol.AuditFunc, baseURL string, info handler.ServerInfo) *handlers {
-	svc.IM = im.New(svc.Runner, baseURL)
 	terminal := handler.NewTerminalHandler(st.Sandboxes, st.Workspaces, svc.Sandboxes, st.SettingReader)
 	terminal.Audit = audit
 	ws := handler.NewWSHandler(svc.Runner, st.Sessions, st.PendingApprovals)
 	svc.IM.OnAccountChanged = ws.IMChanged
-	svc.IM.OnScheduleChanged = svc.Scheduler.SyncIM
 	svc.Scheduler.EnableIMSchedules(ws.IMChanged, svc.IM.Wake)
 	ws.Audit = audit
 	workspaces := handler.NewWorkspaceHandler(st.Workspaces, st.Sandboxes, svc.Sandboxes, terminal, st.SettingReader)

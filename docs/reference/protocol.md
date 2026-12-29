@@ -168,6 +168,7 @@ pending calls. `GET /sessions/:id` adds the calls in `pending`.
 | Operation | Result |
 |---|---|
 | `GET /messages` | All session entries with row IDs, oldest first. Updates are already applied. |
+| `GET /messages/page` | [Page through stored messages or refresh a window](#message-pagination). |
 | `POST /branch` | Continue from `entry_id`. Abandoned entries remain with `on_path: false`. To regenerate, branch to a user message and run with empty input. |
 | `POST /fork` | Copy through optional `message_id`, or stop before it with `exclusive: true`. Unknown entries return `404`. IDs and parent links are remapped. Traces copy on a best-effort basis. |
 
@@ -200,11 +201,38 @@ can be folded, the server returns `200` with `compacted: false`.
 `/sessions/:id/memory/*key`.
 Use [`/memories/:id`](#memories--apiv1memories) to edit or delete a file.
 
+#### Message pagination
+
+`GET /sessions/:id/messages/page` returns the newest `entries` in append
+order with an `after` cursor and, when older entries remain, a `before`
+cursor. The target `limit` defaults to 100 and accepts 1–500. The older
+edge expands to keep consecutive entries of a run together.
+
+- Pass `before` to prepend older entries. Replace only the `before` cursor.
+- Pass `after` to append new entries. Replace only the `after` cursor.
+  An unchanged session returns an empty array and the same cursor.
+- On `reset: true`, replace the whole window and both cursors. A stale
+  cursor, a gap larger than the limit or a changed projection can trigger
+  a reset. Branch moves, compactions and display updates can require a
+  complete transcript. Subsequent ordinary appends still return deltas.
+
+Treat cursors as opaque and use them only within the same session. Invalid
+limits, malformed cursors and combining `before` with `after` return `400`.
+`GET /sessions/:id/messages` still returns the complete array.
+
 #### Trace pagination
 
-Without `limit`, `traces` returns all events oldest first. Set `limit` to
-fetch the newest events, then pass the smallest UUIDv7 ID as `before_id`
-to fetch an earlier page. The boundary is exclusive. `messages` has no pagination.
+`GET /sessions/:id/traces` returns all events oldest first by default.
+Use `limit` to select the newest events. Pass the smallest retained UUIDv7
+ID as `before_id` to load earlier events. The boundary is exclusive.
+
+With `summary=true`, set a positive `run_limit` instead of `limit` to select
+whole runs by the ID of each run's first stored event. Pass the smallest
+retained ID as `before_id` to load older runs. Results include later events
+of those runs even across the boundary, in ascending ID order. A resumed
+run keeps its original position. Its parent or child can be on another
+page. Reload the full summary to recover a missing run or parent.
+Use `GET /sessions/:id/traces/:span_id` to fetch an omitted payload.
 
 ### Runs — `/api/v1/runs`
 
@@ -269,6 +297,8 @@ curl -N -H "$H" "$BASE/runs/$RUN/events"
 Pending approvals survive restarts. `GET /approvals` lists the caller's
 tool calls and workflow steps oldest first, including background tasks.
 Each includes `session_id` (the parent for tasks) and, when enabled, an expiry.
+The inbox and session status hide a foreground pause when any entry of its
+run leaves the active branch. Switching back restores it while still pending.
 There is no `all=true`. Unpublished Slack sessions stay hidden, but their approvals
 include `im_schedule_account_id`. [IM memory proposals](#im-memory-proposals)
 use separate endpoints and never pause a run.
@@ -814,6 +844,9 @@ first. [Chat authoring](#agents--apiv1agents) is opt-in per agent.
 **Triggers.** A `cron` tick or signed `webhook` call starts work in the
 configured `session_id`. Owners can have 50 triggers (`409` beyond that).
 Deleting the target session, agent or workflow also deletes the trigger.
+For enabled cron triggers, `next_fire_at` follows the live scheduler. Reading
+an `@every` interval does not restart its countdown. Until the clock holds
+the current schedule, the server estimates the next occurrence from now.
 
 | `target` | Starts | Waits when |
 |---|---|---|
@@ -1031,6 +1064,9 @@ Check `GET /attachments/config` for limits. `POST /attachments` accepts one
 checks its header and bytes and returns `201` with `id`, public `url`, `mime`
 and `size`. Unconfigured storage returns `503`. Foreign IDs return `404`.
 `DELETE /attachments/{id}` returns `409` after a run accepts the image.
+Run creation checks uploads before binding a workspace or replacing a pause.
+Missing, foreign or excess uploads and agents without Vision return `400`.
+Unavailable attachment storage returns `503`.
 
 Admins [configure the bucket](../howto/attachments.md#configuring-the-bucket)
 with `PUT /attachments/storage`. Send `{}` to clear it. Saving requires a
@@ -1128,13 +1164,19 @@ and [TypeScript definitions](../../cmd/agents-server/internal/web/frontend/src/l
 
 | Type | Action |
 |---|---|
-| `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. |
+| `run.create` | Start a [run](#runs--apiv1runs) with the same `attachment_ids` as REST. `workspace_id` applies only until binding. Optional `input_id` identifies this send across tabs. |
 | `run.subscribe` | Replay events after `from_seq`. Omit it or use zero for all retained events. |
 | `run.cancel` | Abort immediately or use `mode: "graceful"` to finish the turn. Either abandons a pending chat approval. |
 | `tool.approve` | Send the [reviewed IDs](#approvals--apiv1approvals). `memory_scope` selects an IM memory audience. `scope` can extend command trust outside IM. |
 | `tool.reject` | Send the same IDs and an optional `reason` for the model. |
 
 ### Server → Client
+
+For a chat send, match `session_id` and `input_id` on `run.started` before
+clearing the draft. A send with an `input_id` waits for agent setup before
+that confirmation. A refusal echoes both IDs in `run.error` and may name a
+competing run. A missing confirmation does not imply failure. Check the
+conversation before retrying, as `input_id` does not deduplicate requests.
 
 Route events by `run_id`. For background runs, group by `task_id` under
 `parent_session_id`. `attempt` distinguishes retries from replay.

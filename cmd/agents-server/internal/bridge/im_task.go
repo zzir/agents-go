@@ -41,15 +41,10 @@ func (r *Runner) imParent(ctx context.Context, sess *store.Session, runID string
 	if ac.UpdatedAt.After(row.CreatedAt) {
 		return nil, store.ErrIMAccess
 	}
-	if row.Destination != "local" {
-		if r.IMCheck == nil || row.ChannelID != im.place.ChannelID || (row.Destination == "thread" && row.ThreadTS != im.thread.ThreadTS) {
-			return nil, store.ErrIMAccess
-		}
-		if err := r.IMCheck(ctx, row); err != nil {
-			return nil, err
-		}
-	}
 	im.run = row
+	if err := r.checkIMRun(ctx, im); err != nil {
+		return nil, err
+	}
 	return im, nil
 }
 

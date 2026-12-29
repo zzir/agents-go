@@ -1,3 +1,5 @@
+import { canReference, type ScopedRow } from './access';
+
 // Display metadata for the provider backends the server registers: GET /provider-types
 // serves the machine facts (types, auth modes, unsupported features), this table the
 // wording. Adding a backend = one providerDef in the server registry + one entry here.
@@ -57,6 +59,13 @@ export const PROVIDERS: ProviderMeta[] = [
 // Only an empty selector defaults to Responses. Retired backends need an explicit choice.
 export function providerMeta(value: string | undefined): ProviderMeta | undefined {
   return PROVIDERS.find(p => p.type === (value || 'openai'));
+}
+
+// A new private chat agent needs a supported backend and a usable credential.
+export function readyForChat(p: ScopedRow & { type?: string; auth_mode?: string; api_key?: string; chatgpt_logged_in?: boolean }, meId?: string) {
+  const meta = providerMeta(p.type);
+  if (!meta || meta.type === 'system_one' || !canReference({ scope: 'private', owner_id: meId }, p)) return false;
+  return meta.type === 'openai' && p.auth_mode === 'chatgpt_login' ? !!p.chatgpt_logged_in : !!p.api_key;
 }
 
 /** The server-reported facts for a provider_type value, once fetched. */

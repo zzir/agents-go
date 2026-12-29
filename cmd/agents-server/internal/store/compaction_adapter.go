@@ -92,15 +92,7 @@ func NewCompactionAdapter(
 // entries are marked compacted and a checkpoint appended, the most recent
 // windowSize entries kept — invariant 24.
 func (ca *CompactionAdapter) RunCompaction(ctx context.Context, args session.CompactionArgs) error {
-	// The generation's rows WITHOUT bodies: the lifted columns answer the check.
-	var rows []entryRow
-	if err := ca.scoped(ca.db.NewSelect().Model(&rows)).
-		ExcludeColumn("entry").
-		OrderExpr("seq ASC").
-		Scan(ctx); err != nil {
-		return fmt.Errorf("compaction adapter: loading entries: %w", err)
-	}
-	on, err := ca.activePath(ctx, rows)
+	rows, on, err := ca.branchRows(ctx, "id", "kind", "est_tokens", "usage")
 	if err != nil {
 		return fmt.Errorf("compaction adapter: resolving the active branch: %w", err)
 	}

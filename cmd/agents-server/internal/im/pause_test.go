@@ -25,6 +25,18 @@ func TestIMPauseEndsScheduledApproval(t *testing.T) {
 	}
 }
 
+type pauseOnInterrupt struct {
+	*Service
+	pause func()
+}
+
+func (s pauseOnInterrupt) RecordOutcome(out *bridge.RunOutcome) {
+	if out.Interrupted {
+		s.pause()
+	}
+	s.Service.RecordOutcome(out)
+}
+
 func testPauseApproval(t *testing.T, phase string) {
 	t.Helper()
 	ctx := t.Context()
@@ -56,14 +68,11 @@ func testPauseApproval(t *testing.T, phase string) {
 	run := beginDM(t, s, a)
 	if phase == "settling" {
 		// The interruption is saved just as the site pauses its active run.
-		runner.IMOutcome = func(out *bridge.RunOutcome) {
-			if out.Interrupted {
-				if err := store.NewSettingStore(db).Set(ctx, settings.KeyIMPauseProactive, "true"); err != nil {
-					t.Error(err)
-				}
+		runner.IM = pauseOnInterrupt{Service: s, pause: func() {
+			if err := store.NewSettingStore(db).Set(ctx, settings.KeyIMPauseProactive, "true"); err != nil {
+				t.Error(err)
 			}
-			s.outcome(out)
-		}
+		}}
 	}
 	if _, err := runner.StartIMRun(run.ID, run.SessionID, agent.ID, "", run.Input, func() error { return nil }); err != nil {
 		t.Fatal(err)
@@ -120,7 +129,7 @@ func testPauseApproval(t *testing.T, phase string) {
 			_, _ = io.WriteString(w, `{"ok":false,"error":"invalid_auth"}`)
 		}))
 		defer remote.Close()
-		fresh := New(bridgetest.NewRunner(t, db), "")
+		fresh := Attach(bridgetest.NewRunner(t, db), "")
 		fresh.client = func(bot, app string) *slack.Client { return slack.NewTestClient(bot, app, remote.URL) }
 		if err := fresh.Start(ctx); err != nil {
 			t.Fatal(err)
@@ -200,7 +209,7 @@ func TestIMPauseEndsScheduledTaskApproval(t *testing.T) {
 		t.Fatal(won, err)
 	}
 	// The child can still need a decision after its parent finished.
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, ChatReply: "NOTHING_TO_REPORT"})
+	s.RecordOutcome(&bridge.RunOutcome{RunID: run.ID, ChatReply: "NOTHING_TO_REPORT"})
 	if err := st.Settings.Set(ctx, settings.KeyIMPauseProactive, "true"); err != nil {
 		t.Fatal(err)
 	}

@@ -85,6 +85,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows one empty state in the audit table when there are no records', async () => {
+  audit.mockResolvedValue([]);
+  await act(async () => root.render(<AuditPanel />));
+  expect(host.querySelectorAll('.list-table-empty .Box')).toHaveLength(1);
+  expect(host.textContent).toContain('Nothing recorded yet');
+  expect(host.textContent).toContain('The first change, approval or login writes the first line.');
+});
+
 it('keeps the table action beside search on empty, failed and filtered lists', () => {
   const add = vi.fn();
   const show = (count: number, error?: string) => act(() => root.render(

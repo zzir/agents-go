@@ -13,6 +13,44 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
+// guardIMTools runs after approval modes are applied to the complete tool set.
+func (r *Runner) guardIMTools(b *BuildResult, workspaceID string, proposals map[int]string) {
+	im, agentID := b.im, b.Config.ID
+	if im.canReply() {
+		mark := len(b.Agent.Tools)
+		reply := replyToChatTool()
+		if im.run.Destination == "root" && !im.place.DM {
+			reply.Description = "Publish the scheduled content now as a new top-level channel post. Call alone after all other work. Include only the message for the channel."
+		}
+		b.Agent.Tools = append(b.Agent.Tools, reply)
+		bucketToolsSince(b.Agent, mark, store.ToolSourceIM, &b.Profile)
+	}
+
+	// A role or policy can change during generation or an approval pause.
+	check := func(ctx context.Context) error {
+		if im.run.Source == "task" {
+			child, err := r.Deps.Sessions.Get(ctx, im.run.SessionID)
+			if err != nil {
+				return err
+			}
+			_, err = r.imTaskExecution(ctx, child, im.run.ID, agentID, workspaceID)
+			return err
+		}
+		_, err := r.Deps.IM.CheckAccount(ctx, im.account.ID, im.run.Version)
+		return err
+	}
+	for i, tool := range b.Agent.Tools {
+		// Only drafts have a separate review path.
+		if name, ok := proposals[i]; ok && tool.Name == name {
+			tool.NeedsApproval, tool.NeedsApprovalFunc = false, nil
+			b.Agent.ApproveTools = slices.DeleteFunc(b.Agent.ApproveTools, func(n string) bool { return n == name })
+		} else if (tool.Name == "memory_append" || tool.Name == "memory_write") && !im.place.DM {
+			im.guardSavedAddition(tool)
+		}
+		b.Agent.Tools[i] = guardIMTool(tool, check)
+	}
+}
+
 // instructions describes a fixed audience, independently of the editable text.
 func (im *imExecution) instructions() string {
 	target := "Reply only in this workbench. Future Slack replies may use this conversation."

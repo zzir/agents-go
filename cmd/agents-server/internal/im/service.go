@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/followup"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/participation"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -48,19 +51,14 @@ type connection struct {
 	deciding        sync.Map
 }
 
-// New wires the run hooks before any work can start.
-func New(r *bridge.Runner, baseURL string) *Service {
+// Attach connects the runner and the site-wide pause before recovery starts.
+func Attach(r *bridge.Runner, baseURL string) *Service {
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		baseURL = ""
 	}
 	s := &Service{approvalWake: make(chan struct{}, 1), decisionSlots: make(chan struct{}, 4), imageSlots: make(chan struct{}, 2), runner: r, db: r.Deps.IM, baseURL: strings.TrimRight(baseURL, "/"), accounts: map[string]*connection{}, client: slack.New}
-	r.IMOutcome = s.outcome
-	r.IMStop = s.stopRelay
-	r.IMCheck = s.checkRun
-	r.IMFollowups = s
-	r.IMImages = s.images
-	r.IMImageSent = s.imageSent
+	r.IM = s
 	r.Deps.Settings.OnIMPause = s.cancelWithheld
 	return s
 }
@@ -127,7 +125,7 @@ func (s *Service) Start(ctx context.Context) error {
 			case <-s.ctx.Done():
 				return
 			case now := <-live.C:
-				s.recoverSends(s.ctx, now)
+				s.outbox().RecoverSends(s.ctx, now)
 				s.recoverSettlements(s.ctx)
 				if err := s.db.MarkWaiting(s.ctx, now); err != nil && s.ctx.Err() == nil {
 					logging.Ctx(s.ctx).Warn("IM queue heartbeat deferred")
@@ -410,7 +408,7 @@ func (s *Service) receive(ctx context.Context, a *store.IMAccount, e slack.Event
 	}
 	switch {
 	case e.Ordinary:
-		if !eligibleChannelMessage(a, in) || s.proactivePaused(ctx) {
+		if !participation.Eligible(a, in) || s.proactivePaused(ctx) {
 			return nil
 		}
 		if a.ResponseMode != "active" {
@@ -420,7 +418,7 @@ func (s *Service) receive(ctx context.Context, a *store.IMAccount, e slack.Event
 			}
 		}
 		in.EventType = "candidate"
-		in.Text = markUnread(in.Text, e.Files)
+		in.Text = participation.MarkUnread(in.Text, e.Files)
 	case e.Type == "message" && (e.BotID == "" && !a.AllowsMember(e.UserID) || !e.DM && !a.AllowsChannel(e.ChannelID)):
 		// Keep the receipt for deduplication and refusals without storing denied content.
 		in.Text = ""
@@ -434,7 +432,8 @@ func (s *Service) receive(ctx context.Context, a *store.IMAccount, e slack.Event
 	return nil
 }
 
-func (s *Service) checkRun(ctx context.Context, r *store.IMRun) error {
+// CheckRun revalidates the original audience against the live Slack installation.
+func (s *Service) CheckRun(ctx context.Context, r *store.IMRun) error {
 	return s.checkAccess(ctx, r, nil)
 }
 
@@ -458,7 +457,7 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 		if parent.SessionID != r.SessionID || parent.AccountID != r.AccountID || parent.SessionGen != r.SessionGen {
 			return store.ErrIMAccess
 		}
-		return s.checkRun(ctx, parent)
+		return s.CheckRun(ctx, parent)
 	}
 	if r.Source == "peer" {
 		g, err := s.db.Relay(ctx, a, r.ChannelID, r.ThreadTS)
@@ -483,29 +482,12 @@ func (s *Service) checkAccess(ctx context.Context, r *store.IMRun, post *store.I
 			return &slack.Error{Code: "disconnected", Retryable: true}
 		}
 	}
-	_, _, err = authorizedTarget(ctx, client, a, r.ChannelID, r.Initiator, r.Proactive)
+	_, _, err = audience.Target(ctx, client, a, r.ChannelID, r.Initiator, r.Proactive)
 	if e, ok := errors.AsType[*slack.Error](err); ok && !e.Retryable {
 		return store.ErrIMAccess
 	}
-	if err == nil && r.Source == "schedule" {
-		return s.checkChannelOrigin(ctx, client, a, r)
-	}
-	if r.Source == "followup" {
-		if err != nil {
-			return err
-		}
-		if _, err := s.checkFollowupRequester(ctx, client, a, r.ScheduleRunID, r.ChannelID); err != nil {
-			return err
-		}
-		thread, err := s.db.Conversation(ctx, r.SessionID)
-		if err != nil {
-			return err
-		}
-		if !r.Proactive || r.Destination != "thread" || r.AllowRelay || r.ScheduleRunID == "" ||
-			thread.SessionGen != r.SessionGen || thread.ThreadTS != r.ThreadTS || thread.PlaceID != r.PlaceID {
-			return store.ErrIMAccess
-		}
-		return checkParent(ctx, client, r.ChannelID, r.ThreadTS)
+	if err == nil && (r.Source == "schedule" || r.Source == "followup") {
+		return followup.CheckOrigin(ctx, s.db, client, a, r)
 	}
 	return err
 }

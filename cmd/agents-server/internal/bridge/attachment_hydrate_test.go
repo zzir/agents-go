@@ -2,12 +2,13 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
-	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/attachments"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
@@ -103,70 +104,62 @@ func TestHydrateLeavesRealURLs(t *testing.T) {
 	}
 }
 
-// The pre-flight gates, cheapest violation first: a foreign or missing id
-// fails before anything runs, and an agent without Vision refuses images with
-// an error that names the fix.
+// A refused upload cannot bind the workspace or replace a paused turn.
 func TestRunAttachmentGates(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("unknown attachment id", func(t *testing.T) {
-		runner, db := newBareRunner(t)
-		cfgID := mkAgent(t, store.NewAgentConfigStore(db), "worker")
-		sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "t", AgentConfigID: cfgID}
-		if err := runner.Deps.Sessions.Create(ctx, sess); err != nil {
+	ctx := t.Context()
+	r, db := newBareRunner(t)
+	agent := mkAgent(t, r.Deps.AgentConfigs, "worker")
+	vision := &store.AgentConfig{OwnerID: store.LocalUserID, Name: "vision", Model: "gpt-test", Behavior: store.BehaviorGroup{Vision: true}}
+	if err := r.Deps.AgentConfigs.Create(ctx, vision); err != nil {
+		t.Fatal(err)
+	}
+	sess := &store.Session{ID: store.NewID(), OwnerID: store.LocalUserID, Name: "chat", AgentConfigID: agent}
+	if err := r.Deps.Sessions.Create(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	sid := store.NewID()
+	createSandbox(t, r, sid)
+	workspace := createWorkspace(t, r, "work", sid)
+	pause := store.NewID()
+	pausedRun(t, r, sess.ID, pause)
+	upload := func(owner string) string {
+		t.Helper()
+		a := &store.Attachment{OwnerID: owner, Key: store.NewID(), Mime: "image/png", Size: 1}
+		if err := r.Deps.Attachments.Create(ctx, a); err != nil {
 			t.Fatal(err)
 		}
-		missing := store.NewID()
-		res := runner.runStreamed(ctx, store.NewID(), sess.ID, cfgID, "",
-			RunInput{Text: "hi", AttachmentIDs: []string{missing}}, "")
-		if res.ErrCode != protocol.CodeConfigError || !strings.Contains(res.ErrMessage, "not found") {
-			t.Fatalf("outcome = %q %q, want config error naming the missing attachment", res.ErrCode, res.ErrMessage)
-		}
-		// Neither the attachment nor unchecked input may enter history.
-		entries, err := mustStore(t, db, sess.ID).Entries(ctx, session.Cursor{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		prompt := false
-		for _, e := range entries {
-			if e.Kind != session.EntryKindItem {
-				continue
+		return a.ID
+	}
+	own, foreign := upload(sess.OwnerID), upload(store.NewID())
+	for _, tc := range []struct {
+		name, agent string
+		ids         []string
+		want        error
+		message     string
+	}{
+		{"expired", agent, []string{own, store.NewID()}, ErrInvalidAttachment, "not found"},
+		{"foreign", agent, []string{foreign}, ErrInvalidAttachment, "not found"},
+		{"too many", agent, make([]string, attachments.MaxPerMessage+1), ErrInvalidAttachment, "at most"},
+		{"vision off", agent, []string{own}, ErrInvalidAttachment, "Vision"},
+		{"storage disabled", vision.ID, []string{own}, ErrAttachmentStorage, "not configured"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := RunInput{Direct: true, InputID: "draft", Text: "unchecked", AttachmentIDs: tc.ids}
+			if id, err := r.StartRun(sess.ID, tc.agent, workspace, in, nil); id != "" || !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("start = %q, %v", id, err)
 			}
-			if strings.Contains(string(e.Item), store.AttachmentSentinelURL(missing)) {
-				t.Errorf("the failed run persisted the refused attachment: %s", e.Item)
-			}
-			if strings.Contains(string(e.Item), `"hi"`) {
-				prompt = true
-			}
-		}
-		if prompt {
-			t.Error("persisted an unchecked prompt")
-		}
-	})
-
-	t.Run("vision off", func(t *testing.T) {
-		runner, db := newBareRunner(t)
-		cfgID := mkAgent(t, store.NewAgentConfigStore(db), "worker")
-		sess := &store.Session{OwnerID: store.LocalUserID, ID: store.NewID(), Name: "t", AgentConfigID: cfgID}
-		if err := runner.Deps.Sessions.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
-		a := &store.Attachment{OwnerID: store.LocalUserID, Key: "att/x.png", Mime: "image/png", Size: 1}
-		if err := runner.Deps.Attachments.Create(ctx, a); err != nil {
-			t.Fatal(err)
-		}
-		res := runner.runStreamed(ctx, store.NewID(), sess.ID, cfgID, "",
-			RunInput{Text: "hi", AttachmentIDs: []string{a.ID}}, "")
-		if res.ErrCode != protocol.CodeConfigError || !strings.Contains(res.ErrMessage, "Vision") {
-			t.Fatalf("outcome = %q %q, want config error naming the Vision flag", res.ErrCode, res.ErrMessage)
-		}
-		// The gate fired before binding: the upload stays reapable.
-		got, err := runner.Deps.Attachments.Get(ctx, a.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Bound {
-			t.Error("a refused run must not bind the attachment")
-		}
-	})
+		})
+	}
+	if _, err := r.Deps.PendingApprovals.Get(ctx, pause); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.Deps.Sessions.Get(ctx, sess.ID); err != nil || got.WorkspaceID != "" {
+		t.Fatalf("binding: %+v %v", got, err)
+	}
+	if got, err := r.Deps.Attachments.Get(ctx, own); err != nil || got.Bound {
+		t.Fatalf("upload: %+v %v", got, err)
+	}
+	if entries, err := mustStore(t, db, sess.ID).Entries(ctx, session.Cursor{}); err != nil || len(entries) != 0 {
+		t.Fatalf("history: %v %v", entries, err)
+	}
 }

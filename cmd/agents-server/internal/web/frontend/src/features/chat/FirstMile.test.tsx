@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Primer ships CSS the node loader cannot import; the card's one Primer piece
-// is a plain button here.
+import { api } from '@/lib/api';
+import { invalidate } from '@/lib/apiCache';
+import { useRunnableAgents } from '@/lib/useRunnableAgents';
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'admin' } }) }));
 vi.mock('@primer/react', () => ({
-  Link: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+  Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
+  Flash: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 import { FirstMileCard, composerGate } from '@/features/chat/FirstMile';
 
@@ -16,6 +19,33 @@ beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIR
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
 
 describe('composerGate', () => {
+  it('offers setup when an admin can only inspect the listed agents', async () => {
+    const agents = [
+      { id: 'other', scope: 'private', owner_id: 'member' },
+      { id: 'decision', scope: 'global', behavior: { purpose: 'decision' } },
+    ];
+    const list = vi.spyOn(api.agents, 'list').mockResolvedValue(agents);
+    function Gate() {
+      const { data, error } = useRunnableAgents<{ id: string }>();
+      return <span>{composerGate(data, error).state}</span>;
+    }
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<Gate />));
+      expect(host.textContent).toBe('none');
+      for (const agent of [{ id: 'mine', owner_id: 'me' }, { id: 'shared', scope: 'global' }]) {
+        list.mockResolvedValue([...agents, agent]);
+        await act(async () => invalidate('agents'));
+        expect(host.textContent).toBe('ready');
+      }
+    } finally {
+      act(() => root.unmount());
+      invalidate('agents');
+      list.mockRestore();
+    }
+  });
+
   // A list not yet in hand is never "no agents": the first-mile card and the
   // disabled composer wait for the answer.
   it('treats a null list as loading, or as the failure it was', () => {
@@ -31,34 +61,43 @@ describe('composerGate', () => {
 });
 
 describe('FirstMileCard', () => {
-  it('lists the three steps, and the first two open their Settings tab', () => {
-    const onSettingsOpen = vi.fn();
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    act(() => root.render(<FirstMileCard onSettingsOpen={onSettingsOpen} />));
-    const steps = [...host.querySelectorAll('li')].map(li => li.textContent);
-    expect(steps).toHaveLength(3);
-    expect(steps[0]).toContain('Add a provider');
-    expect(steps[1]).toContain('Create an agent');
-    expect(steps[2]).toContain('Send a message');
-    const links = [...host.querySelectorAll('button')];
-    expect(links).toHaveLength(2);
-    act(() => links[0].click());
-    act(() => links[1].click());
-    expect(onSettingsOpen.mock.calls).toEqual([['providers'], ['agents']]);
+  const host = document.createElement('div');
+  let root: ReturnType<typeof createRoot>;
+  const open = vi.fn();
+  const render = () => act(async () => {
+    root = createRoot(host);
+    root.render(<FirstMileCard onSettingsOpen={open} />);
+  });
+  afterEach(() => {
     act(() => root.unmount());
-    host.remove();
+    invalidate('providers');
+    vi.restoreAllMocks();
+    open.mockClear();
   });
 
-  it('renders the steps as text when Settings cannot be opened from here', () => {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    act(() => root.render(<FirstMileCard />));
-    expect(host.querySelectorAll('button')).toHaveLength(0);
-    expect(host.querySelectorAll('li')).toHaveLength(3);
-    act(() => root.unmount());
-    host.remove();
+  it.each([
+    { providers: [], action: 'Connect a model', tab: 'providers' },
+    { providers: [{ owner_id: 'me', api_key: '********' }], action: 'Create an agent', tab: 'agents' },
+    { providers: [{ scope: 'global', auth_mode: 'chatgpt_login', chatgpt_logged_in: true }], action: 'Create an agent', tab: 'agents' },
+    { providers: [{ owner_id: 'other', api_key: '********' }, { owner_id: 'me', auth_mode: 'chatgpt_login' },
+      { owner_id: 'me', api_key: '********', type: 'system_one' }], action: 'Connect a model', tab: 'providers' },
+  ])('offers one next action, $action, for $providers', async ({ providers, action, tab }) => {
+    vi.spyOn(api.providers, 'list').mockResolvedValue(providers);
+    await render();
+    const buttons = host.querySelectorAll('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toBe(action);
+    act(() => buttons[0].click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(tab, 'setup');
+  });
+
+  it('retries a failed provider lookup without mistaking it for an empty catalog', async () => {
+    vi.spyOn(api.providers, 'list').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
+    await render();
+    expect(host.textContent).toContain('Could not load providers');
+    const retry = host.querySelector('button')!;
+    expect(retry.textContent).toBe('Retry');
+    await act(async () => retry.click());
+    expect(host.querySelector('button')?.textContent).toBe('Connect a model');
   });
 });

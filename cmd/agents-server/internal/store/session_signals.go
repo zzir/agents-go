@@ -21,7 +21,7 @@ type OpenApproval struct {
 	Kind                string          `bun:"kind"`
 	ToolCalls           json.RawMessage `bun:"tool_calls"`
 	CreatedAt           time.Time       `bun:"created_at"`
-	OpenSessionID       string          `bun:"open_session_id"`
+	Gen                 string          `bun:"gen"`
 	IMScheduleAccountID string          `bun:"im_schedule_account_id"`
 	TaskID              string          `bun:"task_id"`
 	TaskLabel           string          `bun:"task_label"`
@@ -65,19 +65,23 @@ func (s *PendingApprovalStore) ListOpen(ctx context.Context, ownerID string, ids
 	if ids != nil && len(ids) == 0 {
 		return nil, nil
 	}
-	const cols = "pa.run_id, pa.session_id, pa.kind, pa.tool_calls, pa.created_at"
+	const cols = "pa.run_id, pa.kind, pa.tool_calls, pa.created_at"
 	var own []OpenApproval
 	if err := ofApprovalSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
 		ColumnExpr(cols).
-		ColumnExpr("pa.session_id AS open_session_id").
+		ColumnExpr("s.id AS session_id, s.gen").
 		Join("JOIN sessions AS s ON s.id = pa.session_id"), "s", ownerID, ids).
 		Scan(ctx, &own); err != nil {
 		return nil, fmt.Errorf("listing open approvals: %w", err)
 	}
+	own, err := s.onBranch(ctx, own)
+	if err != nil {
+		return nil, err
+	}
 	var ofTasks []OpenApproval
 	if err := ofApprovalSessions(s.db.NewSelect().Model((*PendingApproval)(nil)).
 		ColumnExpr(cols).
-		ColumnExpr("t.parent_session_id AS open_session_id").
+		ColumnExpr("ps.id AS session_id, ps.gen").
 		ColumnExpr("t.id AS task_id").
 		ColumnExpr("t.label AS task_label").
 		Join("JOIN tasks AS t ON t.child_session_id = pa.session_id").
@@ -159,24 +163,41 @@ func (s *SessionStore) EndedInError(ctx context.Context, ownerID string, ids []s
 	return out, nil
 }
 
-// RunsOffPath returns the runs holding an entry off the session's active
-// branch — attempts a branch move left behind — from the rows' columns alone.
-func (s *EntryStore) RunsOffPath(ctx context.Context) (map[string]bool, error) {
+// A foreground pause stays visible until any entry of its run falls off the
+// active path. Read just the generations selected for the owner — invariant 19.
+func (s *PendingApprovalStore) onBranch(ctx context.Context, own []OpenApproval) ([]OpenApproval, error) {
+	if len(own) == 0 {
+		return nil, nil
+	}
+	refs := make([][2]string, len(own))
+	visible := make(map[string]string, len(own))
+	for i, a := range own {
+		refs[i] = [2]string{a.SessionID, a.Gen}
+		visible[a.RunID] = a.SessionID
+	}
 	var rows []entryRow
-	if err := s.scoped(s.db.NewSelect().Model(&rows)).
-		Column("entry_id", "parent_id", "run_id").
-		OrderExpr("seq ASC").Scan(ctx); err != nil {
-		return nil, fmt.Errorf("reading the session tree: %w", err)
+	if err := selectBranchRows(s.db).Column("session_id", "run_id").
+		Where("(session_id, gen) IN ?", bun.Tuple(refs)).
+		OrderExpr("session_id").Scan(ctx, &rows); err != nil {
+		return nil, fmt.Errorf("reading approval branches: %w", err)
 	}
-	on, err := s.activePath(ctx, rows)
-	if err != nil {
-		return nil, err
-	}
-	off := map[string]bool{}
-	for i := range rows {
-		if rows[i].RunID != "" && !on[rows[i].EntryID] {
-			off[rows[i].RunID] = true
+	for len(rows) > 0 {
+		n := 1
+		for n < len(rows) && rows[n].SessionID == rows[0].SessionID {
+			n++
 		}
+		on, err := storedPath(rows[:n])
+		if err != nil {
+			return nil, err
+		}
+		// A fork can carry the same run ID in a different session.
+		for i := range n {
+			row := &rows[i]
+			if visible[row.RunID] == row.SessionID && !on[row.EntryID] {
+				delete(visible, row.RunID)
+			}
+		}
+		rows = rows[n:]
 	}
-	return off, nil
+	return slices.DeleteFunc(own, func(a OpenApproval) bool { return visible[a.RunID] == "" }), nil
 }

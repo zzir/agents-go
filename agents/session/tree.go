@@ -8,46 +8,42 @@ import (
 // LeafOf folds entries down to the id of the active branch tip: a leaf entry
 // moves the tip to its target, anything else becomes the tip — spec §2.5d.
 func LeafOf(entries []Entry) string {
-	leaf := ""
-	for _, e := range entries {
-		if e.Kind == EntryKindLeaf {
-			if p, err := e.LeafPayload(); err == nil {
-				leaf = p.TargetID
-			}
-			continue
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		if e.Kind != EntryKindLeaf {
+			return e.ID
 		}
-		leaf = e.ID
+		if p, err := e.LeafPayload(); err == nil {
+			return p.TargetID
+		}
 	}
-	return leaf
+	return ""
 }
 
 // PathToLeaf returns the entries from the root to leafID, oldest first: one
 // branch, abandoned siblings left out; a checkpoint does not end the walk — spec §2.5d.
 func PathToLeaf(entries []Entry, leafID string) []Entry {
-	byID := make(map[string]Entry, len(entries))
-	for _, e := range entries {
-		if e.Kind == EntryKindLeaf {
-			continue
+	byID := make(map[string]int, len(entries))
+	for i := range entries {
+		if entries[i].Kind != EntryKindLeaf {
+			byID[entries[i].ID] = i
 		}
-		byID[e.ID] = e
 	}
 
-	var reversed []Entry
-	seen := make(map[string]bool, len(entries))
+	// Consuming each index also stops a cycle. Copy only the chosen branch.
+	path := make([]int, 0, len(entries))
 	for id := leafID; id != ""; {
-		e, ok := byID[id]
-		if !ok || seen[id] {
-			// A missing parent or a repeated id ends the walk — spec §2.5d.
+		i, ok := byID[id]
+		if !ok {
 			break
 		}
-		seen[id] = true
-		reversed = append(reversed, e)
-		id = e.ParentID
+		delete(byID, id)
+		path = append(path, i)
+		id = entries[i].ParentID
 	}
-
-	out := make([]Entry, len(reversed))
-	for i, e := range reversed {
-		out[len(reversed)-1-i] = e
+	out := make([]Entry, len(path))
+	for i, idx := range path {
+		out[len(path)-1-i] = entries[idx]
 	}
 	return out
 }

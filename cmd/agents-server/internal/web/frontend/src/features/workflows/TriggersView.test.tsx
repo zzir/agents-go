@@ -10,9 +10,9 @@ import { TriggersDialog, type Trigger } from './TriggersDialog';
 
 // Keep the list and its request cache real. Primer's CSS needs a browser.
 vi.mock('@primer/react', async () => {
-  const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-  const Button = ({ children, onClick, disabled }: ComponentProps<'button'>) =>
-    <button type="button" onClick={onClick} disabled={disabled}>{children}</button>;
+  const Box = ({ children, className }: ComponentProps<'div'>) => <div className={className}>{children}</div>;
+  const Button = ({ children, onClick, disabled, 'aria-label': label }: ComponentProps<'button'>) =>
+    <button type="button" aria-label={label} onClick={onClick} disabled={disabled}>{children}</button>;
   return {
     PageHeader: Object.assign(Box, { Title: 'h2', TitleArea: Box, Description: Box, Actions: Box }),
     Stack: Box, Dialog: Box, Button, IconButton: Button, Label: 'span', Flash: Box, Heading: 'h3', useConfirm: () => confirm,
@@ -53,7 +53,7 @@ const { list, update, fire, create, confirm, makeSession, removeSession } = vi.h
 vi.mock('@/lib/api', () => ({ api: {
   triggers: { list, listFor: list, update, fire, create },
   workflows: { list: async () => [{ id: 'w', name: 'Review' }] },
-  agents: { list: async () => [{ id: 'a', name: 'Writer' }] },
+  agents: { list: async () => [{ id: 'a', name: 'Writer', scope: 'global' }] },
   sessions: { list: async () => [{ id: 's', name: 'Engineering' }], get: async () => null, create: makeSession, delete: removeSession },
   server: async () => ({ timezone: 'Asia/Singapore' }),
 } }));
@@ -117,6 +117,22 @@ describe('Triggers', () => {
     expect(host.textContent).toContain(trigger.schedule);
     expect(host.textContent).toContain(trigger.brief);
     expect(host.querySelector('.wf-trigger-meta')?.textContent).toContain('Server time Asia/Singapore');
+  });
+
+  it('keeps the row menu labelled and unavailable until Run now completes', async () => {
+    list.mockResolvedValue([trigger]);
+    let finish!: () => void;
+    fire.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ task_id: 'task' }); }));
+    await render();
+    const menu = () => host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review in Engineering"]')!;
+    expect(button('Disable').closest('.row-actions-menu')).not.toBeNull();
+    expect(menu().disabled).toBe(false);
+    await click('Run now');
+    expect(menu().disabled).toBe(true);
+    expect(button('Run now').disabled).toBe(true);
+    await act(async () => finish());
+    expect(menu().disabled).toBe(false);
+    expect(host.textContent).not.toContain(trigger.brief);
   });
 
   it('separates a zoned schedule, next fire and last receipt without punctuation at line breaks', async () => {

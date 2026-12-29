@@ -1,7 +1,4 @@
 .resource-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   container-type: inline-size;
 }
 
@@ -106,12 +103,6 @@
   gap: var(--base-size-12);
   min-width: 0;
   flex: 1;
-}
-
-.resource-compact {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .resource-compact .Box-row {

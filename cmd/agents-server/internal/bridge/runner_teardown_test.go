@@ -73,7 +73,7 @@ func TestSegmentPanicStillRunsTeardown(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan *RunOutcome, 1)
-	runner.launchSegment(seg, runID, sess.ID, func(o *RunOutcome) { done <- o }, func() *RunOutcome { panic("preamble boom") })
+	runner.launchSegment(seg, runID, sess.ID, false, func(o *RunOutcome) { done <- o }, func() *RunOutcome { panic("preamble boom") })
 
 	var out *RunOutcome
 	select {

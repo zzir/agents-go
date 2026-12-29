@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, Flash, Spinner, Textarea } from '@primer/react';
+import { Button, Flash, Spinner, Textarea } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { api } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
 import { useAsyncMarkdown } from '@/lib/markdown';
@@ -71,10 +72,8 @@ export function SkillDraftDialog({ draft, onClose, onSaved }: {
   };
 
   return (
-    <Dialog title="New skill" onClose={close} width="large" footerButtons={[
-      { content: 'Cancel', onClick: close, disabled: saving },
-      { content: saving ? 'Saving…' : 'Create private skill', onClick: save, buttonType: 'primary', disabled: loading || saving || !content.trim() },
-    ]}>
+    <FormDialog title="New skill" saving={saving} saveLabel="Create private skill"
+      saveDisabled={loading || !content.trim()} onSave={save} onClose={close}>
       {loading ? (
         <div className="skill-draft-status" role="status"><Spinner size="small" />Drafting SKILL.md with the selected agent’s model…</div>
       ) : (
@@ -91,6 +90,6 @@ export function SkillDraftDialog({ draft, onClose, onSaved }: {
           <p className="env-editor-hint">Only you can use this skill. Agents with a limited skill selection need it enabled in settings.</p>
         </>
       )}
-    </Dialog>
+    </FormDialog>
   );
 }

@@ -1,5 +1,5 @@
 import { deletePrompt } from '@/lib/deletePrompt';
-import { useState, useEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
 import { useConfirm } from '@primer/react';
 import { toast } from '@/lib/toast';
 import { CACHE_TTL_MS, fetchShared, getCached, setCached, subscribe, notify } from '@/lib/apiCache';
@@ -245,8 +245,9 @@ interface UseApiResult<T> {
 
 /** Fetches on mount and when `deps` change. With a `key` the response is shared
  * through apiCache: a mount finds the last answer at once, and a reload or
- * invalidate(key) reaches every consumer. Pick a key that changes with `deps`. */
-export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], key?: string): UseApiResult<T> {
+ * invalidate(key) reaches every consumer. Pass null to skip reads and subscriptions. */
+export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyList = [], key?: string): UseApiResult<T> {
+  const enabled = fetcher !== null;
   const cached = key ? getCached(key) : undefined;
   const [data, setData] = useState<T | null>(cached && cached.at > 0 ? cached.data as T : null);
   const [loading, setLoading] = useState(!(cached && cached.at > 0));
@@ -256,6 +257,7 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
   const genRef = useRef(0);
 
   const reload = useCallback(async (opts?: { throwOnError?: boolean }) => {
+    if (!fetcher) return;
     const gen = ++genRef.current;
     setLoading(true);
     try {
@@ -273,7 +275,7 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
       if (gen === genRef.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, key]);
+  }, [...deps, key, enabled]);
 
   const mutateData = useCallback((fn: (prev: T | null) => T | null) => {
     // Bump the generation so any in-flight reload's result is discarded — the
@@ -289,6 +291,13 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
   }, [key]);
 
   useEffect(() => {
+    if (!enabled) {
+      genRef.current++;
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     if (!key) { reload(); return; }
     const entry = getCached(key);
     if (entry && entry.at > 0) {
@@ -298,19 +307,20 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: DependencyList = [], 
       if (Date.now() - entry.at <= CACHE_TTL_MS) return;
     }
     reload();
-  }, [reload, key]);
+  }, [reload, key, enabled]);
 
   useEffect(() => {
-    if (!key) return;
+    if (!enabled || !key) return;
     return subscribe(key, ev => {
       if (ev.kind === 'invalidate') { reload(); return; }
       setData(ev.data as T);
       setError(null);
       setLoading(false);
     });
-  }, [key, reload]);
+  }, [key, reload, enabled]);
 
-  return { data, loading, error, reload, mutateData };
+  return enabled ? { data, loading, error, reload, mutateData }
+    : { data: null, loading: false, error: null, reload, mutateData };
 }
 
 type CrudId = string | number;
@@ -335,7 +345,7 @@ interface UseCrudResult<T, F> {
   startEdit: (item: T) => void;
   cancel: () => void;
   // True once the write landed and the list reloaded; false on an API error.
-  save: (form: F) => Promise<boolean>;
+  save: (form: F, onCreated?: (id: string) => void) => Promise<boolean>;
   remove: (id: CrudId, label?: string) => Promise<boolean>;
 }
 
@@ -357,18 +367,20 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
   const startEdit = useCallback((item: T) => { setAdding(false); setEditing(item); }, []);
   const cancel = useCallback(() => { setAdding(false); setEditing(null); }, []);
 
-  const save = useCallback(async (form: F) => {
+  const save = useCallback(async (form: F, onCreated?: (id: string) => void) => {
     // The ref is the same-tick guard: two clicks can land before a state
     // write renders.
     if (savingRef.current) return false;
     savingRef.current = true;
     setSaving(true);
     try {
+      let created: unknown;
       if (editing) await resource.update(editing.id, form);
-      else await resource.create(form);
+      else created = await resource.create(form);
       setAdding(false);
       setEditing(null);
       await reload();
+      if (created && typeof created === 'object' && 'id' in created && typeof created.id === 'string') onCreated?.(created.id);
       return true;
     } catch (e) {
       toast.error((e as Error).message);
@@ -477,6 +489,7 @@ interface ScrollAnchor {
   ref: RefCallback<HTMLElement>;
   isSticky: boolean;
   scrollToBottom: () => void;
+  preservePosition: (row: HTMLElement) => void;
 }
 
 export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor {
@@ -510,6 +523,26 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     el.scrollTop = el.scrollHeight;
     seen.current = { top: el.scrollTop, dist: el.scrollHeight - el.scrollTop - el.clientHeight };
   }, []);
+  // A prepended row can change height several times as content-visibility
+  // replaces estimates. Pin the old row to its viewport offset until a move.
+  const anchor = useRef<{ row: HTMLElement; offset: number } | null>(null);
+  const preservePosition = useCallback((row: HTMLElement) => {
+    const el = elRef.current;
+    if (!el) return;
+    updateSticky(false);
+    anchor.current = { row, offset: row.offsetTop - el.scrollTop };
+  }, [updateSticky]);
+  const restorePosition = useCallback((el: HTMLElement) => {
+    if (!anchor.current || !el.contains(anchor.current.row)) return;
+    const top = anchor.current.row.offsetTop - anchor.current.offset;
+    if (Math.abs(top - el.scrollTop) < 1) return;
+    el.scrollTop = top;
+    seen.current = { top: el.scrollTop, dist: el.scrollHeight - el.scrollTop - el.clientHeight };
+  }, []);
+  useLayoutEffect(() => {
+    if (elRef.current) restorePosition(elRef.current);
+  }, [dep, restorePosition]);
+
   const selectionInside = useCallback(() => {
     const sel = document.getSelection();
     return !!(sel && !sel.isCollapsed && elRef.current?.contains(sel.anchorNode));
@@ -527,6 +560,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       // layout reads (scrollHeight/scrollTop) to one per frame.
       let rafId = 0;
       const onScroll = () => {
+        if (Math.abs(node.scrollTop - seen.current.top) > 1) anchor.current = null;
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
           rafId = 0;
@@ -554,6 +588,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       };
       const onWheel = (e: WheelEvent) => {
         if (e.ctrlKey) return; // pinch-zoom, not a scroll
+        anchor.current = null;
         if (e.deltaY < 0) {
           lastUpIntent.current = performance.now();
           updateSticky(false);
@@ -561,7 +596,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
           lastUpIntent.current = 0; // wheeling down: let dist<80 re-stick at once
         }
       };
-      const onPress = () => { pressed.current = true; };
+      const onPress = () => { pressed.current = true; anchor.current = null; };
       node.addEventListener('scroll', onScroll, { passive: true });
       node.addEventListener('wheel', onWheel, { passive: true });
       node.addEventListener('pointerdown', onPress, { passive: true });
@@ -570,7 +605,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       const log = node.firstElementChild;
       if (log && typeof ResizeObserver !== 'undefined') {
         observer = new ResizeObserver(() => {
-          if (!stick.current) return;
+          if (!stick.current) return restorePosition(node);
           const now = performance.now();
           if (pressed.current || now - lastSelChange.current < 350 || now - lastUpIntent.current < 350) {
             // The person is working in the log (opened a block, selecting, just
@@ -593,7 +628,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
         node.removeEventListener('keydown', onPress);
       };
     }
-  }, [updateSticky, pin]);
+  }, [updateSticky, pin, restorePosition]);
 
   useEffect(() => {
     // A changing selection in the log suspends following; a static leftover one
@@ -616,7 +651,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     return () => document.removeEventListener('selectionchange', onSelect);
   }, [updateSticky, selectionInside]);
 
-  useEffect(() => { updateSticky(true); }, [resetDep, updateSticky]);
+  useEffect(() => { anchor.current = null; updateSticky(true); }, [resetDep, updateSticky]);
 
   useEffect(() => {
     const el = elRef.current;
@@ -637,6 +672,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     if (elRef.current) {
       // Explicit "follow again" (the button, or the person's own send): clear
       // every veto so the smooth scroll's trailing events can't leave the view unstuck.
+      anchor.current = null;
       lastUpIntent.current = 0;
       lastSelChange.current = 0;
       pressed.current = false;
@@ -645,5 +681,5 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     }
   }, [updateSticky]);
 
-  return { ref, isSticky, scrollToBottom };
+  return { ref, isSticky, scrollToBottom, preservePosition };
 }

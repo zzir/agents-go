@@ -56,7 +56,7 @@ cite it as `invariant 42`. For public contracts see the
 | 12 | Set Boolean defaults in Go. Use Bun `notnull` without a `default:` tag so explicit false survives insertion. |
 | 24 | Store complete `session.Entry` JSON, lifting only query columns. Keep the original display, role and source. Show folded entries in full with the checkpoint inline. |
 | 25 | Startup creates missing tables and indexes and checks model and unique index shapes. [Incompatible schemas](../howto/workbench-deploy.md#upgrades-and-rollback) require a fresh database. |
-| 26 | Update the branch tip and highest sequence in `append_points` with the write. Only an empty session may lack this row. Fail tip lookups and appends if a nonempty session lacks it. |
+| 26 | Update the branch tip and highest sequence in `append_points` with the write. Read the tree and its stored tip in one snapshot. Only an empty session may lack this row. Fail tip lookups and appends if a nonempty session lacks it. |
 | 59 | On PostgreSQL, lock the session row before reading or moving the tip and before cascade deletion. SQLite serializes writers. |
 | 60 | Give each imported skill document its own transaction savepoint so one failure skips only that document. |
 | 102 | Lock referenced rows before counting dependencies and deleting. Writers take at least a shared lock on the same row in their transaction on both dialects. |
@@ -72,7 +72,7 @@ cite it as `invariant 42`. For public contracts see the
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |
 | 76 | Sort by `updated_at`. Transcript changes move it. Renaming, generating titles and changing pins leave it unchanged. |
-| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
+| 77 | Isolate drafts and picks by account after `/auth/me`. Consume only accepted text and images, even when the first turn replaces the composer. Transfer first-send picks to the new session ID. Keep a workflow pick by ID while its command name matches. New retains the last explicit agent without a workspace. Delete drafts with sessions. |
 | 78 | Clip generated and workflow session titles to 40 runes including the ellipsis. Strip enclosing Markdown from generated names and first-line fallbacks. Reserve space for `(fork N)` within 256 runes. |
 | 82 | Fence the session tree during transfer or branch changes. A live run anywhere returns 409. Block new runs and resumes until release, then drain pending wake-ups. |
 
@@ -80,12 +80,13 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 14 | Broadcast runs to every owner connection. Keep the latest `run.started` with its prompt outside the replay ring for late subscribers. |
+| 14 | Broadcast runs to every owner connection. Keep the latest `run.started` with its prompt outside the replay ring for late subscribers. A previous run's replay can settle its own queue but cannot replace the current run. |
 | 16 | Streaming and reload must produce equivalent `turn.parts`. Cover both paths and any deliberate differences in `timeline.test.ts`. |
-| 17 | Reconcile optimistic output, errors and cancellations with persisted history. For `guardrail_tripwire`, keep the retracted-answer view. |
+| 17 | Reconcile optimistic output, errors and cancellations with persisted history. For `guardrail_tripwire`, keep the retracted-answer view only on the active branch. |
 | 18 | Patch live Markdown in place to preserve selection. Follow late growth until the user scrolls up, presses in the log or changes selection. Sending resumes tracking. |
-| 38 | Keep session state, actions, task lookups and background items in separate chat contexts. Send changing text, reasoning and parts only to the live `TurnBlock`. |
-| 73 | On reconnect refresh sidebar statuses and the current session, deferring detail until visible. Preserve the live tail and newer task state, prefer stored traces and invalidate other loaded sessions. |
+| 38 | Subscribe the workbench to the visible session snapshot. Keep session state, actions, task lookups and background items in separate chat contexts. Send changing text, reasoning and parts only to the live `TurnBlock`. |
+| 73 | Refresh history, approvals, tasks and trace summaries only for the visible chat. Invalidate changed background sessions until selected. On reconnect relist sidebar statuses immediately and invalidate all sessions. Preserve the live tail, newer task decisions and expanded spans. Ignore superseded reads. |
+| 158 | Read [message pages](../reference/protocol.md#message-pagination) from one session snapshot. Keep consecutive run entries together. Replace the window on reset. Page trace summaries by the first span of each run, including all resumed spans. |
 | 86 | Use listed statuses and later `session.status` events independently of selection. Approval counts include filtered sessions. Desktop notifications require browser opt-in and a hidden page. |
 | 95 | Reserve `ComposerDock` height. Refit on width changes. Scroll drafts and queue independently. Beyond one-third of a viewport from the bottom show Jump to latest until following resumes, with dots during a run. |
 | 132 | Long tool output scrolls with the transcript. Show the live tail or both ends of a result. Preserve expansion and snapshots through completion and reload. Copy includes hidden text. Keep approval inputs intact. |
@@ -134,7 +135,7 @@ cite it as `invariant 42`. For public contracts see the
 | 89 | Apply `enabled_tools` by original name on discovery and invocation. Keep the full catalog in settings. Trust only explicitly listed, enabled reads under `on_change`. Ignore remote `readOnlyHint` for authorization. |
 | 143 | Limit automatic approval to a single direct command, host-checked and explicitly allowed by the configured model. Reuse the SDK resume path. Keep human pauses durable and never grant trust from a model decision. |
 | 90 | `on_change` checks every tool outside the trusted read-only set. `always` checks all tools. Only unlisted `on_change` commands may reuse executor-bound grants. `approve_tools` can only add review. IM proposals and the reply surface follow rules 138 and 150. |
-| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
+| 123 | Match run, version and unique call ID for tasks, steps and direct approvals. Restore decisions only for the current nonterminal task run, in either response order. Bulk approval requires the session's own run and exact eligible calls. Verify restored interruptions and claim the same persisted calls. Update only matching cards on late replies. |
 | 131 | Rebuild the reachable graph from the entry agent under owner access. Resolve paused agents by configuration ID before claiming. Leave unresolved approvals pending. |
 
 ## Tasks and workflows
@@ -149,7 +150,7 @@ cite it as `invariant 42`. For public contracts see the
 | 31 | Record each launched step and run in `state.step_runs` with `Advance`. Count all launches toward the step limit. Count backward edges and self-loops per edge toward lap limits, excluding retries. Commit the final outcome with task status. |
 | 32 | Store wake-ups with terminal task state. One worker drains them when the session is free or after startup recovery, grouping only matching inheritance and IM parent runs. Record failed wakes durably. |
 | 34 | Delegate only with `behavior.subagents`. Task children receive `BackgroundInstructions` and optional checklists. Omit task, memory, history and workflow-authoring tools. Fail on lookup errors. Trigger turns and wake-ups use chat rules. |
-| 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. Detail shows the child transcript and trace. |
+| 36 | The Tasks panel combines tasks and workflows from persisted rows and `task.updated`. On reconnect refresh the open child transcript and trace. Keep the newest read of each, including transcript updates when a run ends. |
 | 39 | Offer `save_workflow` only in opted-in chats. Resolve names before review. Invalid proposals return a refusal. Valid saves require approval and store faults cannot bypass it. |
 | 72 | Sweep unreferenced hidden sessions hourly after spawn grace. Expire finished tasks with their transcripts. Retain unresolved deliveries. Collect closed unpublished scheduled sessions after seven days. |
 | 75 | Resolve `spawn_task` names only among offered IDs. Ordinary chats allow the entry agent and its direct handoff targets. IM uses installation grants and disables handoffs. Reject ambiguous targets. |
@@ -198,7 +199,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 41 | Use one `useConfirm` dialog for deletes, clearing settings, scope changes or discarding edits. Check `UnsavedForm` on cancel, close and navigation. |
 | 50 | Use `AgentAvatar` with a validated catalog path or name initial. Include config ID beside names and use `AgentPicker`. Sizes are 20px inline, 32px on two-line rows and 80px on forms. |
-| 51 | Keep visited Settings, Workflows and IM panels mounted with drafts and scroll positions. Pause hidden updates. Check dialog edits on tab changes and all tabs on exit. Restore the URL on cancellation. |
+| 51 | Keep visited Settings, Workflows and IM panels mounted with drafts and scroll positions. Pause hidden updates. Check only drafts that would close, including hidden tabs on exit. Back and Forward ask once and restore the full URL on cancellation. |
 | 61 | One `PanelDialog` hosts Settings. Narrow screens start in the directory. Admin filters default to Mine, All includes everyone. Token mode hides Members and ownership filters. Push once and replace on section changes. |
 | 66 | Switches take effect immediately. Checkboxes edit drafts. Compare normalized values, including implicit defaults, to detect unsaved edits. Confirm sensitive trace or debug logging. Show read-only details as text. |
 | 68 | Desktop switches between a 48px rail and a mounted 260–400px list (default 300px). Animate only snaps. Keep Search and New above, hubs and account below. The mobile drawer traps focus. |

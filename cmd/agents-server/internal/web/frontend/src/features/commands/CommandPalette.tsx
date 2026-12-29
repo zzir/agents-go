@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Dialog, IconButton } from '@primer/react';
+import { KeybindingHint } from '@primer/react/experimental';
 import {
   ArrowDownLeftIcon, ClockIcon, CommentDiscussionIcon, DependabotIcon, FileDirectoryIcon, GearIcon,
   HistoryIcon, PlusIcon, QuestionIcon, SearchIcon, WorkflowIcon, XIcon, ZapIcon,
 } from '@primer/octicons-react';
 import type { DialogTab } from '@/layout/PanelDialog';
-import { isComposing, shortcutModifier } from '@/lib/keyboard';
+import { isComposing, paletteShortcut } from '@/lib/keyboard';
 import { SESSION_PAGE } from '@/lib/sessionPages';
 import { filters, resultKey, type Filter, type Result } from './commands';
 import { useResults } from './useResults';
@@ -32,10 +33,10 @@ function verb(item: Result) {
 }
 
 const shortcuts = [
-  ['Workbench', [['Open command palette', shortcutModifier, 'K'], ['Show keyboard shortcuts', '?'], ['Close a dialog or menu', 'Esc']]],
-  ['Command palette', [['Move between results', '↑', '↓'], ['Open selected result', 'Enter']]],
-  ['Conversation', [['Browse commands in an empty message', '/'], ['Send message', 'Enter'], ['Start a new line', 'Shift', 'Enter']]],
-  ['Editors', [['Save or review a missing field', shortcutModifier, 'Enter']]],
+  ['Workbench', [['Open command palette', paletteShortcut], ['Show keyboard shortcuts', '?'], ['Close a dialog or menu', 'Escape']]],
+  ['Command palette', [['Move between results', 'ArrowUp', 'ArrowDown'], ['Open selected result', 'Enter']]],
+  ['Conversation', [['Browse commands in an empty message', '/'], ['Send message', 'Enter'], ['Start a new line', 'Shift+Enter']]],
+  ['Editors', [['Save or review a missing field', 'Mod+Enter']]],
 ] as const;
 
 export function ShortcutHelp({ close }: { close: () => void }) {
@@ -46,7 +47,7 @@ export function ShortcutHelp({ close }: { close: () => void }) {
         {shortcuts.map(([section, rows]) => <section key={section}>
           <h3>{section}</h3>
           <dl>{rows.map(([label, ...keys]) => <div key={label}>
-            <dt>{label}</dt><dd>{keys.map(key => <kbd key={key}>{key}</kbd>)}</dd>
+            <dt>{label}</dt><dd>{keys.map(key => <KeybindingHint key={key} keys={key} />)}</dd>
           </div>)}</dl>
         </section>)}
       </div>
@@ -156,11 +157,12 @@ export function CommandPalette({ userId, settings, admin, close, choose }: {
       </div>
       {more && <Button variant="invisible" disabled={busy} onClick={() => setLimit(n => n + SESSION_PAGE)}>More sessions</Button>}
       <div className="command-footer">
-        <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
-        {active && <span><kbd>Enter</kbd> {verb(active)}</span>}
-        <button type="button" onClick={() => choose({ kind: 'action', id: 'help', name: 'Keyboard shortcuts', type: 'Help' })}>
-          <kbd>?</kbd> Shortcuts
-        </button>
+        <span><KeybindingHint keys="ArrowUp" /><KeybindingHint keys="ArrowDown" /> Navigate</span>
+        {active && <span><KeybindingHint keys="Enter" /> {verb(active)}</span>}
+        <Button size="small" variant="invisible" leadingVisual={<KeybindingHint keys="?" />}
+          onClick={() => choose({ kind: 'action', id: 'help', name: 'Keyboard shortcuts', type: 'Help' })}>
+          Shortcuts
+        </Button>
       </div>
     </Dialog>
   );

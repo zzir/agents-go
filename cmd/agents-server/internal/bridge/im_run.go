@@ -16,6 +16,17 @@ import (
 // ErrIMBinding rejects a change to a Slack session's origin, destination or binding.
 var ErrIMBinding = errors.New("this operation is unavailable in a Slack session")
 
+// IMRuntime is the live installation behind a stored IM run. A runner
+// without one can still serve ordinary sessions.
+type IMRuntime interface {
+	CheckRun(context.Context, *store.IMRun) error
+	ReadImages(context.Context, *store.IMRun) ([]IMImage, error)
+	ScheduleFollowup(context.Context, *store.IMRun, *store.IMSchedule) error
+	CancelFollowup(context.Context, *store.IMRun, string) error
+	StopRelay(context.Context, string)
+	RecordOutcome(*RunOutcome)
+}
+
 // imExecution is resolved from the stored session and run at every segment.
 // Only a workbench launch has no run yet when its grants are checked.
 type imExecution struct {
@@ -70,6 +81,19 @@ func (r *Runner) imAccess(ctx context.Context, sess *store.Session) (*imExecutio
 		return nil, store.ErrIMAccess
 	}
 	return &imExecution{account: a, place: p, thread: thread}, nil
+}
+
+// A public resume, retry or wake needs the original destination and live
+// access. Keep transient Slack errors distinct from a revoked grant.
+func (r *Runner) checkIMRun(ctx context.Context, im *imExecution) error {
+	row := im.run
+	if row.Destination == "local" {
+		return nil
+	}
+	if r.IM == nil || row.ChannelID != im.place.ChannelID || (row.Destination == "thread" && row.ThreadTS != im.thread.ThreadTS) {
+		return store.ErrIMAccess
+	}
+	return r.IM.CheckRun(ctx, row)
 }
 
 // execution refuses a missing or stale run, including after a restart.
@@ -203,6 +227,9 @@ func (r *Runner) startLocal(ctx context.Context, sess *store.Session, agentID, w
 	if agentID != "" && agentID != im.account.AgentConfigID {
 		return "", ErrIMBinding
 	}
+	if err := r.prepareAttachments(ctx, &input, sess.OwnerID, im.account.AgentConfigID); err != nil {
+		return "", err
+	}
 	owner, err := r.Deps.Users.ByID(ctx, sess.OwnerID)
 	if err != nil {
 		return "", err
@@ -233,11 +260,12 @@ func workbenchInput(owner *store.User, text string) string {
 }
 
 func (r *Runner) imOutcome(res *RunOutcome) {
-	if r.IMOutcome != nil {
-		r.guarded(res.RunID, "IM outcome", func() { r.IMOutcome(res) })
-		if (res.Cancelled || res.ErrCode != "" || res.ErrMessage != "") && res.CancelReason != protocol.RunCancelShutdown {
-			r.guarded(res.RunID, "stop IM children", func() { r.stopIMChildren(r.hub.rootCtx, res) })
-		}
+	if r.IM == nil {
+		return
+	}
+	r.guarded(res.RunID, "IM outcome", func() { r.IM.RecordOutcome(res) })
+	if (res.Cancelled || res.ErrCode != "" || res.ErrMessage != "") && res.CancelReason != protocol.RunCancelShutdown {
+		r.guarded(res.RunID, "stop IM children", func() { r.stopIMChildren(r.hub.rootCtx, res) })
 	}
 }
 

@@ -222,7 +222,7 @@ func testImageFromSlack(t *testing.T, mode string) {
 	}
 	openDM := func() {
 		t.Helper()
-		s.outcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "news"})
+		s.RecordOutcome(&bridge.RunOutcome{RunID: beginDM(t, s, a).ID, ChatReply: "news"})
 		post := nextDM(t, s, a)
 		if err := s.db.Sending(ctx, post, a.Version); err != nil || post.Kind != "reply" || post.Text != "news" {
 			t.Fatal("unexpected scheduled notice", err)

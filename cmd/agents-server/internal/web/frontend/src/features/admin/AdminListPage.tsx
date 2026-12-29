@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { PageHeader, Stack } from '@primer/react';
-import { Blankslate, type Column, type UniqueRow } from '@primer/react/experimental';
+import { HubEmpty } from '@/components/HubEmpty';
+import type { Column, UniqueRow } from '@primer/react/experimental';
 import type { Icon } from '@primer/octicons-react';
 import { ListTable } from '@/components/ListTable';
 
@@ -41,13 +42,7 @@ export function AdminListPage<T extends UniqueRow>({ titleId, title, description
         error={error}
         onRetry={onRetry}
         search={{ placeholder: `Search ${what}`, match }}
-        empty={(
-          <Blankslate>
-            <Blankslate.Visual><empty.icon size={24} /></Blankslate.Visual>
-            <Blankslate.Heading>{empty.heading}</Blankslate.Heading>
-            <Blankslate.Description>{empty.text}</Blankslate.Description>
-          </Blankslate>
-        )}
+        empty={<HubEmpty icon={empty.icon} title={empty.heading}>{empty.text}</HubEmpty>}
       />
       {children}
     </Stack>

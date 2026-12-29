@@ -65,6 +65,11 @@ func newTypedTool[A any, R any](
 			}
 			out, err := fn(ctx, tc, args)
 			if err != nil {
+				// Keep reported usage without rendering a failed callback's output.
+				switch any(out).(type) {
+				case ToolResult, *ToolResult:
+					return ToolResult{Usage: resultFromValue(out).Usage}, err
+				}
 				return ToolResult{}, err
 			}
 			// A tool that returns a ToolResult means it; anything else is wrapped,

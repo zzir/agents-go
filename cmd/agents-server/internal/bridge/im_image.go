@@ -176,14 +176,14 @@ type imageModel struct {
 }
 
 func (r *Runner) imImageModel(ctx context.Context, built *BuildResult, im *imExecution) (agents.Model, error) {
-	if r.IMImages == nil || r.IMImageSent == nil || built.Agent.ModelImpl != nil || built.Agent.Model != im.account.ImageModel {
+	if r.IM == nil || built.Agent.ModelImpl != nil || built.Agent.Model != im.account.ImageModel {
 		return nil, ErrIMVision
 	}
 	inner, err := built.Provider.Model(built.Agent.Model)
 	if err != nil || inner == nil {
 		return nil, ErrIMVision
 	}
-	images, err := r.IMImages(ctx, im.run)
+	images, err := r.IM.ReadImages(ctx, im.run)
 	if err != nil || len(images) == 0 || len(images) > imlimits.MaxImages {
 		return nil, ErrIMVision
 	}
@@ -204,7 +204,7 @@ func (r *Runner) imImageModel(ctx context.Context, built *BuildResult, im *imExe
 	}
 	sent := sync.OnceValue(func() error {
 		if im.run.ImageStatus == "pending" {
-			return r.IMImageSent(ctx, im.run)
+			return r.Deps.IM.SetImageStatus(ctx, im.run, "sent")
 		}
 		return nil
 	})

@@ -1,7 +1,8 @@
 import { remember } from '@/lib/recent';
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import { useEffect, useRef, useState } from 'react';
-import { ActionList, Button, PageHeader, Textarea, Select, Stack, Dialog } from '@primer/react';
+import { ActionList, Button, PageHeader, Textarea, Select, Stack } from '@primer/react';
+import { FormDialog } from '@/components/FormDialog';
 import { DialogTarget } from '@/components/DialogTarget';
 import { HubPages } from '@/components/HubPages';
 import { previewOverflow } from '@/components/OverflowText';
@@ -47,7 +48,6 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
   const [target, setTarget] = useState(defaultTarget);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const close = () => { if (!busy) void guardedClose(onClose); };
   const { data: targetSession } = useApi<{ workspace_id?: string } | null>(
     () => (target && target !== NEW_SESSION ? api.sessions.get(target) as Promise<{ workspace_id?: string }> : Promise.resolve(null)), [target]);
   const { data: sandboxDefs } = useSandboxes();
@@ -78,12 +78,9 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
     }
   };
   return (
-    <Dialog className="mobile-actions" title="Run workflow" onClose={close} width="large"
-      initialFocusRef={defaultTarget ? briefRef : pickerRef}
-      footerButtons={[
-        { buttonType: 'default', content: 'Cancel', disabled: busy, onClick: close },
-        { buttonType: 'primary', content: busy ? 'Starting…' : 'Run', onClick: run, disabled: busy || !target },
-      ]}>
+    <FormDialog title="Run workflow" initialFocusRef={defaultTarget ? briefRef : pickerRef}
+      saving={busy} saveLabel="Run" savingLabel="Starting…" saveDisabled={!target}
+      onSave={run} onClose={() => void guardedClose(onClose)}>
       <UnsavedContext value={registry}>
         <UnsavedForm dirty={!!input || target !== defaultTarget || !!workspaceId}>
           <Stack gap="normal">
@@ -101,7 +98,7 @@ export function RunDialog({ workflow, sessionId, onClose }: { workflow: Pick<Wor
           </Stack>
         </UnsavedForm>
       </UnsavedContext>
-    </Dialog>
+    </FormDialog>
   );
 }
 

@@ -13,7 +13,7 @@ vi.mock('@primer/react', () => ({
 }));
 import { ChatSessionProvider, useDerivedChatTasks, type ChatActions, type ChatSessionState } from '@/features/chat/ChatSessionContext';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
-import type { TaskState } from '@/lib/useAgentSocket';
+import type { TaskState } from '@/lib/taskEvents';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;

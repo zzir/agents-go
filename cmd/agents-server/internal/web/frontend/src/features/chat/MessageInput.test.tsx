@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
+import chatStyles from './chat.css?raw';
 import { createRoot } from 'react-dom/client';
 
 // Primer ships CSS the node loader cannot import; the composer's pieces are
@@ -13,7 +14,9 @@ vi.mock('@primer/react', () => {
   const ActionList = ({ children }: { children?: ReactNode }) => <ul>{children}</ul>;
   ActionList.Item = Item;
   ActionList.LeadingVisual = ({ children }: { children?: ReactNode }) => <span>{children}</span>;
-  ActionList.Description = ({ children }: { children?: ReactNode }) => <span>{children}</span>;
+  ActionList.Description = ({ children, className }: { children?: ReactNode; className?: string }) => (
+    <span className={className} data-component="ActionList.Description">{children}</span>
+  );
   ActionList.Divider = () => <hr />;
   const ActionMenu = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   ActionMenu.Anchor = ({ children }: { children?: ReactNode }) => <>{children}</>;
@@ -37,9 +40,15 @@ vi.mock('@primer/octicons-react', () => Object.fromEntries(
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: (text: string) => text }));
+const workflows = vi.hoisted(() => [
+  { id: '1', name: 'release' },
+  { id: 'global', name: 'check', scope: 'global' },
+  { id: 'private', name: 'check', scope: 'private' },
+  { id: 'long', name: 'check code' },
+]);
 vi.mock('@/lib/hooks', () => ({
   useApi: (_load: unknown, deps: string[], key: string) => ({
-    data: key === 'workflows' ? [{ id: '1', name: 'release' }] : {
+    data: key === 'workflows' ? workflows : {
       agentId: deps[0], skills: deps[0] === 'a' ? [{ id: 'r', name: 'acme/review:lint', command: '/lint', description: 'Review code' }] : [],
     },
   }),
@@ -53,6 +62,7 @@ import { uploadAttachment } from '@/lib/attachments';
 import { api, setToken, TOKEN_KEY } from '@/lib/api';
 import { WSClient } from '@/lib/ws';
 import { EV } from '@/lib/protocol';
+import { resolveWorkflow } from '@/features/chat/SlashMenu';
 import { MessageInput } from '@/features/chat/MessageInput';
 import { draftsFor } from '@/lib/drafts';
 import { putBackInComposer } from '@/lib/composer';
@@ -134,10 +144,126 @@ it('opens the chosen command list without sending or replacing a draft', () => {
   m.unmount();
 });
 
+describe('workflow commands', () => {
+  it('shows the scope and ID of same-name options on narrow screens', () => {
+    const m = mount();
+    const style = document.head.appendChild(document.createElement('style'));
+    try {
+      m.type('/check');
+      // Apply the phone rules explicitly since jsdom does not evaluate media queries.
+      style.textContent = chatStyles;
+      for (const rule of Array.from(style.sheet!.cssRules)) {
+        if (rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 767px)') {
+          style.textContent += Array.from(rule.cssRules, r => r.cssText).join('\n');
+        }
+      }
+      const labels = [...m.host.querySelectorAll('[data-component="ActionList.Description"]')]
+        .filter(el => getComputedStyle(el).display !== 'none').map(el => el.textContent);
+      expect(labels).toEqual(expect.arrayContaining(['Global · global', 'Private · private']));
+    } finally {
+      style.remove();
+      m.unmount();
+    }
+  });
+
+  it('keeps a selected ID and the entire brief across session switches and a refused send', async () => {
+    const drafts = draftsFor('u1');
+    const m = mount({ drafts });
+    m.type('/check');
+    const option = [...m.host.querySelectorAll<HTMLElement>('[role="option"]')].find(el => el.textContent?.includes('Private · private'));
+    act(() => option!.click());
+    expect(m.textarea().value).toBe('/workflow check ');
+    m.type('/workflow check code changes\ninclude tests');
+    m.unmount();
+    expect(drafts.loadWorkflow('s2')).toBeUndefined();
+    expect(draftsFor('other').loadWorkflow('s1')).toBeUndefined();
+
+    const restored = mount({ drafts });
+    expect(restored.textarea().getAttribute('aria-description')).toContain('check · private');
+    restored.onSend.mockResolvedValueOnce(false);
+    restored.key('Enter');
+    await act(async () => {});
+    const [text, images, pick] = restored.onSend.mock.calls[0];
+    expect(images).toBeUndefined();
+    expect(resolveWorkflow(text.slice('/workflow '.length), workflows, pick))
+      .toEqual({ id: 'private', name: 'check', brief: 'code changes\ninclude tests' });
+    expect(drafts.loadWorkflow('s1')).toEqual({ id: 'private', name: 'check' });
+    restored.key('Enter');
+    await act(async () => {});
+    expect(drafts.loadWorkflow('s1')).toBeUndefined();
+    expect(restored.textarea().value).toBe('');
+    restored.unmount();
+  });
+
+  it('drops a pick when the command changes and never falls back to a same-name replacement', () => {
+    const m = mount();
+    m.type('/check');
+    m.key('Enter');
+    const drafts = draftsFor('u1');
+    const pick = drafts.loadWorkflow('s1');
+    expect(pick?.id).toBe('global');
+    expect(() => resolveWorkflow('check one', workflows.slice(2), pick)).toThrow(/removed/);
+    m.type('/workflow checker one');
+    expect(drafts.loadWorkflow('s1')).toBeUndefined();
+    m.type('/workflow check one');
+    expect(drafts.loadWorkflow('s1')).toBeUndefined();
+    m.unmount();
+  });
+
+  it('keeps an identically worded draft for a different workflow after a late acceptance', async () => {
+    const drafts = draftsFor('u1');
+    let accept!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { accept = resolve; });
+    const first = mount({ drafts, onSend: () => pending });
+    first.type('/check');
+    first.key('Enter');
+    first.type('/workflow check one');
+    first.key('Enter');
+    first.unmount();
+    const next = mount({ drafts });
+    next.type('/check');
+    next.key('ArrowDown');
+    next.key('Enter');
+    next.type('/workflow check one');
+    await act(async () => accept(true));
+    expect(next.textarea().value).toBe('/workflow check one');
+    expect(drafts.loadWorkflow('s1')?.id).toBe('private');
+    next.unmount();
+  });
+
+  it('accepts unique typed names and asks on collisions or ambiguous word boundaries', () => {
+    expect(resolveWorkflow('CheCk code\tfix', workflows.slice(3))).toEqual({ id: 'long', name: 'check code', brief: 'fix' });
+    expect(() => resolveWorkflow('checker go', workflows)).toThrow(/No matching/);
+    expect(() => resolveWorkflow('check one', workflows)).toThrow(/Several/);
+    expect(() => resolveWorkflow('check code changes', workflows.slice(2))).toThrow(/Several/);
+  });
+});
+
 describe('MessageInput ordinary sends', () => {
   const image = { id: 'one', url: '/one' };
 
-  it('clears accepted text and images from the replacement composer on the first turn', async () => {
+  it('keeps New locked across a session switch until the send settles', async () => {
+    const drafts = draftsFor('u1');
+    let rejectSend!: (ok: boolean) => void;
+    const onSend = vi.fn(() => new Promise<boolean>(resolve => { rejectSend = resolve; }));
+    const first = mount({ drafts, sessionId: '', onSend });
+    first.type('pending');
+    first.key('Enter');
+    first.unmount();
+    const other = mount({ drafts });
+    expect(other.textarea().readOnly).toBe(false);
+    other.unmount();
+    const back = mount({ drafts, sessionId: '', onSend });
+    expect(back.textarea().readOnly).toBe(true);
+    back.key('Enter');
+    expect(onSend).toHaveBeenCalledTimes(1);
+    await act(async () => rejectSend(false));
+    expect(back.textarea().readOnly).toBe(false);
+    expect(back.textarea().value).toBe('pending');
+    back.unmount();
+  });
+
+  it.each([true, false])('clears first-turn text and images only on acceptance (accepted=%s)', async accepted => {
     const drafts = draftsFor('u1');
     drafts.saveAttachmentDraft('s1', [image]);
     let accept!: (ok: boolean) => void;
@@ -149,9 +275,9 @@ describe('MessageInput ordinary sends', () => {
     const dock = mount({ drafts });
     expect(dock.textarea().value).toBe('first');
     expect(dock.host.querySelector('img')).not.toBeNull();
-    await act(async () => accept(true));
-    expect(dock.textarea().value).toBe('');
-    expect(dock.host.querySelector('img')).toBeNull();
+    await act(async () => accept(accepted));
+    expect(dock.textarea().value).toBe(accepted ? '' : 'first');
+    expect(dock.host.querySelector('img') !== null).toBe(!accepted);
     dock.unmount();
   });
 
@@ -190,7 +316,7 @@ describe('MessageInput ordinary sends', () => {
       m.key('Enter');
       m.key('Enter');
       expect(onSend).toHaveBeenCalledTimes(1);
-      expect(onSend).toHaveBeenCalledWith('for a', [image]);
+      expect(onSend).toHaveBeenCalledWith('for a', [image], undefined);
       localStorage.setItem(TOKEN_KEY, 'account-b');
       await act(async () => created('s2'));
       expect(send).not.toHaveBeenCalled();
@@ -222,7 +348,7 @@ describe('MessageInput ordinary sends', () => {
     expect(drafts.loadAttachmentDraft('s1')).toEqual([image]);
     m.key('Enter');
     await act(async () => {});
-    expect(onSend).toHaveBeenLastCalledWith('', [image]);
+    expect(onSend).toHaveBeenLastCalledWith('', [image], undefined);
     expect(drafts.loadAttachmentDraft('s1')).toEqual([]);
     expect(m.host.querySelector('img')).toBeNull();
     m.unmount();
@@ -289,7 +415,7 @@ describe('MessageInput keys', () => {
     m.key('Enter', { shiftKey: true });
     expect(m.onSend).not.toHaveBeenCalled();
     m.key('Enter');
-    expect(m.onSend).toHaveBeenCalledWith('hello', undefined);
+    expect(m.onSend).toHaveBeenCalledWith('hello', undefined, undefined);
     await act(async () => {});
     expect(m.textarea().value).toBe('');
     m.unmount();
@@ -431,7 +557,7 @@ describe('MessageInput layout', () => {
     expect(m.host.querySelector('.chat-input-toolbar')).not.toBeNull();
     m.type('first\nsecond\nthird');
     m.key('Enter');
-    expect(m.onSend).toHaveBeenCalledWith('first\nsecond\nthird', undefined);
+    expect(m.onSend).toHaveBeenCalledWith('first\nsecond\nthird', undefined, undefined);
     m.unmount();
   });
 
@@ -588,7 +714,7 @@ describe('skill commands', () => {
     expect(m.textarea().value).toBe('/lint ');
     m.type('/lint files');
     await act(async () => { m.key('Enter'); });
-    expect(m.onSend).toHaveBeenCalledWith('/lint files', undefined);
+    expect(m.onSend).toHaveBeenCalledWith('/lint files', undefined, undefined);
     m.type('/lint');
     m.render({ agentId: 'b' });
     expect(m.host.querySelector('[role=option]')).toBeNull();

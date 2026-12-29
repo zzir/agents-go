@@ -6960,6 +6960,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{id}/messages/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page through session entries
+         * @description Returns the newest entries in append order. Pass before for an older page or after for additions. Replace cached entries and both cursors on reset. A complete run or a projection spanning multiple pages can exceed the limit.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Target number of entries */
+                    limit?: number;
+                    /** @description Older-page cursor from the previous response */
+                    before?: string;
+                    /** @description Refresh cursor from the previous response */
+                    after?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Session ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["store.MessagePage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["handler.ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{id}/owner": {
         parameters: {
             query?: never;
@@ -7275,14 +7351,17 @@ export interface paths {
         };
         /**
          * List session traces
-         * @description Without limit, returns all events oldest-first. With limit, returns the newest `limit` events (still oldest-first); page backwards by passing the smallest received id as before_id. `summary=true` leaves the payload fields (input, output, system_instructions, tools, handoffs, output_schema) out of each row's data — they are nearly all of a session's trace bytes — and marks such rows `payload_omitted`; GET /sessions/{id}/traces/{span_id} serves one span whole.
+         * @description Returns events oldest first. Use limit to select the newest events or run_limit with summary=true to select whole runs by first event. Pass the smallest retained event id as before_id to load older pages.
+         *     summary=true leaves payload fields out of data and marks those rows payload_omitted. GET /sessions/{id}/traces/{span_id} serves one span whole.
          */
         get: {
             parameters: {
                 query?: {
-                    /** @description Max events to return; 0 or absent returns all */
+                    /** @description Max events to return (0 for all) */
                     limit?: number;
-                    /** @description Only events with id < before_id (backwards cursor) */
+                    /** @description Max complete runs (summary=true only, omit limit) */
+                    run_limit?: number;
+                    /** @description Exclusive upper bound on event id, or first event id per run with run_limit */
                     before_id?: string;
                     /** @description Leave the payload fields out of data (rows marked payload_omitted) */
                     summary?: boolean;
@@ -7305,7 +7384,7 @@ export interface paths {
                         "application/json": components["schemas"]["store.TraceEvent"][];
                     };
                 };
-                /** @description limit is not a non-negative integer */
+                /** @description Invalid trace pagination parameters */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -12022,6 +12101,12 @@ export interface components {
             path?: string;
             paths?: string[];
             version?: string;
+        };
+        "store.MessagePage": {
+            after?: string;
+            before?: string;
+            entries?: components["schemas"]["store.EntryView"][];
+            reset?: boolean;
         };
         "store.NotePreview": {
             after?: string;

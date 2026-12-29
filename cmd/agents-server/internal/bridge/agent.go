@@ -172,7 +172,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		bc.backgroundCommand = r.backgroundCommand
 	}
 	result, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
-	if err == nil && !background && im != nil && im.account.FollowupTools && im.run.DirectRequest() && r.IMFollowups != nil {
+	if err == nil && !background && im != nil && im.account.FollowupTools && im.run.DirectRequest() && r.IM != nil {
 		var tools []*agents.Tool
 		tools, err = r.followupTools(ctx, result)
 		if err == nil {
@@ -308,39 +308,7 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 		applyApprovalMode(r)
 	}
 	if im != nil {
-		// Like a final message, a reply needs no tool approval. Its destination
-		// and delivery remain subject to the same IM checks as the other tools.
-		if im.canReply() {
-			mark := len(result.Agent.Tools)
-			reply := replyToChatTool()
-			if im.run.Destination == "root" && !im.place.DM {
-				reply.Description = "Publish the scheduled content now as a new top-level channel post. Call alone after all other work. Include only the message for the channel."
-			}
-			result.Agent.Tools = append(result.Agent.Tools, reply)
-			bucketToolsSince(result.Agent, mark, store.ToolSourceIM, &result.Profile)
-		}
-		// A role or policy can change during generation, before a tool executes.
-		for i, t := range result.Agent.Tools {
-			// Only the draft handlers have a separate review path.
-			if name, ok := proposals[i]; ok && t.Name == name {
-				t.NeedsApproval, t.NeedsApprovalFunc = false, nil
-				result.Agent.ApproveTools = slices.DeleteFunc(result.Agent.ApproveTools, func(n string) bool { return n == name })
-			} else if (t.Name == "memory_append" || t.Name == "memory_write") && !im.place.DM {
-				im.guardSavedAddition(t)
-			}
-			result.Agent.Tools[i] = guardIMTool(t, func(ctx context.Context) error {
-				if im.run.Source == "task" {
-					child, err := deps.Sessions.Get(ctx, im.run.SessionID)
-					if err != nil {
-						return err
-					}
-					_, err = r.imTaskExecution(ctx, child, im.run.ID, agentConfigID, workspaceID)
-					return err
-				}
-				_, err := deps.IM.CheckAccount(ctx, im.account.ID, im.run.Version)
-				return err
-			})
-		}
+		r.guardIMTools(result, workspaceID, proposals)
 	}
 	// The checklist can replace the entry agent with a clone.
 	result.mcpByAgent = bc.mcpByAgent
@@ -454,7 +422,7 @@ func buildAgentFromConfig(ctx context.Context, deps *AgentDeps, configID string,
 		if !ac.Approval.Asks() {
 			ac.Approval.Mode = store.ApprovalModeOnChange
 		}
-		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.im.account.TaskCommands && !bc.background && bc.im.run.Source != "wake"
+		ac.Behavior.BackgroundCommands = ac.Behavior.BackgroundCommands && bc.backgroundCommand != nil
 		ac.Handoffs = nil
 	}
 	agent := &agents.Agent{

@@ -24,7 +24,7 @@ type IMScheduleService interface {
 // IMScheduleClock holds the cron entries and queues manual runs.
 type IMScheduleClock interface {
 	SyncIM(context.Context, *store.IMSchedule)
-	NextIMFire(*store.IMSchedule) *time.Time
+	NextIMFires([]store.IMSchedule) []*time.Time
 	FireIM(context.Context, *store.IMSchedule, string) (*store.IMScheduleRun, error)
 }
 
@@ -73,7 +73,7 @@ func (h *IMScheduleHandler) owned(c *gin.Context) (*store.IMSchedule, error) {
 }
 
 func (h *IMScheduleHandler) view(t *store.IMSchedule) IMScheduleView {
-	return IMScheduleView{IMSchedule: t, NextFireAt: h.clock.NextIMFire(t)}
+	return IMScheduleView{IMSchedule: t, NextFireAt: h.clock.NextIMFires([]store.IMSchedule{*t})[0]}
 }
 
 // List returns the current administrator's schedules.
@@ -94,9 +94,10 @@ func (h *IMScheduleHandler) List(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	out := make([]IMScheduleView, 0, len(rows))
+	next := h.clock.NextIMFires(rows)
+	out := make([]IMScheduleView, len(rows))
 	for i := range rows {
-		out = append(out, h.view(&rows[i]))
+		out[i] = IMScheduleView{IMSchedule: &rows[i], NextFireAt: next[i]}
 	}
 	c.JSON(http.StatusOK, out)
 	return nil

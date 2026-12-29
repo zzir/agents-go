@@ -269,6 +269,10 @@ order could put another root into model context and history search. Older
 entries without links remain in the log as independent roots. The OpenAI
 Conversations adapter supplies links as it projects the server's linear list.
 
+In-memory storage advances its append point while linking the batch. A clear
+drops the tip and keeps the sequence floor for existing cursors. When reading
+a branch, index the log by position so only the result copies full entries.
+
 The workbench writes the tip and highest sequence with each append or fork.
 Rebuilding a missing point on read would hide incomplete writes and require
 scanning the entire log. Nonempty sessions without that row now fail tip
@@ -433,6 +437,21 @@ switch.
 [Spec §2.15](../reference/spec.md#chat-completions) · [Rules 88 and 130](workbench-invariants.md#providers-and-replay) · [Replay guide](../howto/models.md#replaying-reasoning-across-tool-calls)
 
 ## Tools and approvals
+
+### 5.193 Account for tool usage at invocation
+
+The runner adds usage when a tool returns, before a handled error can
+replace its output. Charging inside agent tools would omit ordinary tools
+or count a child twice. A paused child reports its cumulative usage when
+it finishes, including partial progress from a failed run. Extracting the
+output cannot undo a completed model call. Restoring the parent keeps the
+attribution without charging the completed calls again.
+
+Per-call usage adds bytes to saved items. Encode the full log only when
+it differs from the model-visible items. The optional fields leave existing
+pauses readable, though missing usage cannot be recovered.
+
+[Spec §2.7f](../reference/spec.md#27f-usage-attribution)
 
 ### 5.168 Distinguish requested intent from proposed command effects
 
@@ -639,6 +658,11 @@ The model can search the active branch, including folded history, and read
 saved items by ID. A comprehensive summary would grow toward the original
 transcript, and a separate index could drift. Literal search scans the
 session, and enabling the tools adds their schemas to every request.
+
+The workbench resolves cursors on the active branch and looks up tool calls
+only in the searched prefix. SQL narrows candidates before the SDK matches
+rendered text. Joined parts, JSON escapes and Unicode case mappings can hide
+a match in the stored JSON.
 
 [Spec §2.5i](../reference/spec.md#budget-and-history)
 
@@ -1659,6 +1683,41 @@ out. Retaining text for copying costs memory, and browser search covers only
 revealed text.
 
 [Rules 18 and 132](workbench-invariants.md#live-chat-and-reconnects)
+
+### 5.194 Refresh conversation details on demand
+
+Every owner connection receives run events. Fetching each completed
+conversation on every tab multiplies history reads, including for chats
+the viewer never opened. Keep live status, task decisions and queued inputs
+current from events. Invalidate background reads and reconcile the visible
+chat with storage. The first visit after a change pays for a fresh read.
+
+Workflow runs follow workflow task events directly. Scanning every cached
+task on each streaming update did the same work even with the hub closed.
+A hidden Runs view catches up on return, leaving historical pages in place.
+
+[Rule 73](workbench-invariants.md#live-chat-and-reconnects) · [Rule 51](workbench-invariants.md#forms-and-navigation)
+
+### 5.195 Page message history and trace summaries by run
+
+Reading every stored message and span after each reply makes a long chat
+progressively slower. Start with recent messages, page backwards and use
+a separate cursor to append new entries. Read the boundaries and entries
+in one snapshot. Keep the existing complete transcript endpoint.
+
+Fixed row counts split tool calls from their results. Extend the older
+edge through a contiguous run, accepting that one large turn can exceed
+the requested limit. Branch moves, compactions and folded display updates
+can change earlier rows. Reuse the complete projection in these cases
+and resume incremental reads from its high water mark.
+
+A trace run can resume after other runs have started. Page by the first
+stored span and include every span in each selected run. A cursor on the
+latest span alone would move a resumed run between pages. Recover missing
+parents from the full summary. The two supporting indexes add storage and
+write cost. A large run can still return many spans.
+
+[Rule 158](workbench-invariants.md#live-chat-and-reconnects)
 
 ## Slack and IM
 

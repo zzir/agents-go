@@ -146,23 +146,40 @@ func (s *TraceStore) insert(ctx context.Context, ev *TraceEvent, elemCap int, w 
 // ListBySession returns trace events for sessionID oldest first, payload
 // inlined. limit > 0 selects the newest `limit` rows (id < beforeID when set).
 func (s *TraceStore) ListBySession(ctx context.Context, sessionID string, beforeID string, limit int) ([]TraceEvent, error) {
-	return s.list(ctx, sessionID, beforeID, limit, false)
+	return s.list(ctx, sessionID, beforeID, limit, 0, false)
 }
 
 // ListSummaryBySession is ListBySession without the payload: rows that have
 // one are marked PayloadOmitted, and GetBySpan serves it.
 func (s *TraceStore) ListSummaryBySession(ctx context.Context, sessionID string, beforeID string, limit int) ([]TraceEvent, error) {
-	return s.list(ctx, sessionID, beforeID, limit, true)
+	return s.list(ctx, sessionID, beforeID, limit, 0, true)
 }
 
-func (s *TraceStore) list(ctx context.Context, sessionID string, beforeID string, limit int, summary bool) ([]TraceEvent, error) {
+// ListSummaryByRun pages by each run's first event and includes every event
+// of the chosen runs, even when a resumed run crossed the cursor.
+func (s *TraceStore) ListSummaryByRun(ctx context.Context, sessionID, beforeID string, limit int) ([]TraceEvent, error) {
+	return s.list(ctx, sessionID, beforeID, 0, limit, true)
+}
+
+func (s *TraceStore) list(ctx context.Context, sessionID, beforeID string, limit, runLimit int, summary bool) ([]TraceEvent, error) {
 	var events []TraceEvent
 	q := s.db.NewSelect().Model(&events).
 		Where("session_id = ?", sessionID)
 	if summary {
 		q = q.ExcludeColumn("layout", "refs").ColumnExpr("te.layout IS NOT NULL AS payload_omitted")
 	}
-	if beforeID != "" {
+	if runLimit > 0 {
+		// PostgreSQL has no built-in MIN(uuid). Find first rows through the
+		// (session_id, run_id, id) index, keeping both reads in one snapshot.
+		runs := s.db.NewSelect().TableExpr("trace_events AS first_span").Column("run_id").
+			Where("session_id = ?", sessionID).
+			Where("NOT EXISTS (SELECT 1 FROM trace_events p WHERE p.session_id = first_span.session_id AND p.run_id = first_span.run_id AND p.id < first_span.id)").
+			OrderExpr("id DESC").Limit(int64(runLimit))
+		if beforeID != "" {
+			runs = runs.Where("id < ?", beforeID)
+		}
+		q = q.Where("run_id IN (?)", runs)
+	} else if beforeID != "" {
 		q = q.Where("id < ?", beforeID)
 	}
 	if limit > 0 {

@@ -15,6 +15,25 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
+type imStub struct {
+	IMRuntime
+	outcome func(*RunOutcome)
+	check   func(context.Context, *store.IMRun) error
+	images  func(context.Context, *store.IMRun) ([]IMImage, error)
+	stop    func(string)
+}
+
+func (s *imStub) RecordOutcome(out *RunOutcome)                        { s.outcome(out) }
+func (s *imStub) CheckRun(ctx context.Context, run *store.IMRun) error { return s.check(ctx, run) }
+func (s *imStub) ReadImages(ctx context.Context, run *store.IMRun) ([]IMImage, error) {
+	return s.images(ctx, run)
+}
+func (s *imStub) StopRelay(_ context.Context, id string) {
+	if s.stop != nil {
+		s.stop(id)
+	}
+}
+
 func setupIMThread(t *testing.T, r *Runner, agentID, workspaceID string) (*store.Session, *store.IMRun) {
 	t.Helper()
 	ctx := t.Context()
@@ -49,7 +68,7 @@ func attachIMThread(t *testing.T, r *Runner, a *store.IMAccount, in *store.IMInb
 	row := &store.IMRun{ID: store.NewID(), SessionID: sess.ID, SessionGen: sess.Gen, AccountID: a.ID, PlaceID: place.ID, AgentConfigID: a.AgentConfigID,
 		InboundID: in.ID, Source: "slack", Initiator: in.UserID, Destination: "thread", ThreadTS: thread.ThreadTS, ChannelID: in.ChannelID, Version: a.Version,
 		Original: in.Text, Input: "[Alice] " + in.Text}
-	r.IMOutcome = func(out *RunOutcome) {
+	r.IM = &imStub{outcome: func(out *RunOutcome) {
 		status := "completed"
 		switch {
 		case out.Cancelled:
@@ -62,7 +81,7 @@ func attachIMThread(t *testing.T, r *Runner, a *store.IMAccount, in *store.IMInb
 		if err := r.Deps.IM.Settle(context.Background(), out.RunID, status, out.FinalText, nil); err != nil {
 			t.Error(err)
 		}
-	}
+	}}
 	return sess, row
 }
 
@@ -243,6 +262,24 @@ func TestIMSteerPinnedToPublicRun(t *testing.T) {
 	}
 }
 
+func TestIMRuntimeSkipsOrdinarySegments(t *testing.T) {
+	model := execSeriesModel(t, "echo once")
+	defer model.Close()
+	r, sess, ac := trustFixture(t, model.URL)
+	r.IM = &imStub{outcome: func(out *RunOutcome) {
+		t.Errorf("ordinary segment reached IM delivery: %+v", out)
+	}}
+	id, err := r.StartRun(sess.ID, ac.ID, "", TextInput("run"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := pausedCommand(t, r, sess.ID, id)
+	r.hub.waitDone(id, time.Now().Add(5*time.Second))
+	if out := decide(t, r, id, call, ApprovalOnce); out.FinalText != "done" {
+		t.Fatalf("ordinary resume failed: %+v", out)
+	}
+}
+
 func TestIMApprovalAfterRestart(t *testing.T) {
 	ctx := t.Context()
 	model := execSeriesModel(t, "echo first", "echo second")
@@ -266,20 +303,32 @@ func TestIMApprovalAfterRestart(t *testing.T) {
 	if _, err := r.StartRun(sess.ID, "", "", RunInput{Intent: "local", Text: "next"}, nil); !errors.Is(err, ErrSessionAwaitingApproval) {
 		t.Fatal(err)
 	}
+	invalid := RunInput{Intent: "local", InputID: "replacement", AbandonRunID: row.ID, AttachmentIDs: []string{store.NewID()}}
+	if id, err := r.StartRun(sess.ID, "", "", invalid, nil); id != "" || !errors.Is(err, ErrInvalidAttachment) {
+		t.Fatalf("invalid local replacement: %q, %v", id, err)
+	}
 	r.Deps.SandboxManager.Trust().Forget(sess.ID)
 	r.Deps.SandboxManager.Trust().ForSession(sess.ID).AllowAll(testCommandScope(t, r, ac.ID, ordinary.WorkspaceID))
 	fresh, err := NewRunner(context.Background(), r.db, r.Deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh.IMOutcome = r.IMOutcome
 	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalAll, "", nil); !errors.Is(err, ErrIMBinding) {
 		t.Fatal(err)
 	}
 	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
 		t.Fatal(err)
 	}
-	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	service := &imStub{check: func(context.Context, *store.IMRun) error { return nil }}
+	service.outcome = func(out *RunOutcome) {
+		if out.Interrupted {
+			if active, _ := fresh.hub.ActiveRunForSession(sess.ID); active != row.ID {
+				t.Error("session released before the resumed pause settled")
+			}
+		}
+		r.IM.RecordOutcome(out)
+	}
+	fresh.IM = service
 	if out := decide(t, fresh, row.ID, call, ApprovalOnce); !out.Interrupted {
 		t.Fatalf("next command should pause: %+v", out)
 	}

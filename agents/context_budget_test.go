@@ -170,3 +170,53 @@ func TestContextBudgetFollowsTheActiveAgent(t *testing.T) {
 		t.Fatalf("target call: %q", text)
 	}
 }
+
+func TestContextBudgetExcludesToolUsage(t *testing.T) {
+	spent := agents.RequestUsage{InputTokens: 9_000, OutputTokens: 50, TotalTokens: 9_050}
+	tool := agents.NewTool("summarize", "", func(context.Context, *agents.ToolContext, struct{}) (agents.ToolResult, error) {
+		return agents.ToolResult{Usage: &agents.Usage{Requests: 1, InputTokens: spent.InputTokens,
+			OutputTokens: spent.OutputTokens, TotalTokens: spent.TotalTokens}}, nil
+	})
+	child := &agents.Agent{Name: "child", ModelImpl: agentstest.NewResponseBuilder().Text("summary").Usage(spent).Build()}
+	for _, tc := range []struct {
+		name string
+		tool *agents.Tool
+		args string
+	}{
+		{"tool", tool, "{}"},
+		{"child after approval", child.AsTool(agents.AgentToolConfig{NeedsApproval: true}), `{"input":"go"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The message lets the session persist the parent's usage before approval.
+			model := agentstest.NewResponseBuilder().Text("Checking").FunctionCall(tc.tool.Name, "c", tc.args).
+				Usage(agents.RequestUsage{InputTokens: 1_000, OutputTokens: 50, TotalTokens: 1_050}).
+				NewTurn().Text("done").Build()
+			parent := &agents.Agent{Name: "parent", ModelImpl: model, Tools: []*agents.Tool{tc.tool}}
+			opts := agents.RunOptions{
+				Conversation: agents.ConversationOptions{Session: session.NewInMemorySession()},
+				Model:        agents.ModelOptions{InputFilter: agents.ContextBudget{Window: 10_000, Occupied: 4_000}.InputFilter()},
+			}
+			r, err := agents.RunSync(t.Context(), parent, "go", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.tool.NeedsApproval {
+				if r.State == nil || len(r.State.Interruptions) != 1 || r.State.PersistedSessionItems != 1 {
+					t.Fatal("expected the parent's message to be saved before approval")
+				}
+				state := restoreApprovalPause(t, r.State, parent)
+				state.Approve(state.Interruptions[0], false)
+				r, err = agents.ResumeRunSync(t.Context(), state, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r.Usage.TotalTokens != 10_108 {
+				t.Errorf("run total = %d, want both contexts", r.Usage.TotalTokens)
+			}
+			if _, text := lastInput(t, model.LastRequest()); text != "Context budget: about 1050 of 10000 tokens in use (90% left)." {
+				t.Errorf("parent budget = %q", text)
+			}
+		})
+	}
+}

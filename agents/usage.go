@@ -123,8 +123,8 @@ func (r *runner) attributeUsage(entries []session.Entry) {
 	if !r.usagePending || len(entries) == 0 {
 		return
 	}
-	u := r.lastRequestUsage()
-	if u == nil {
+	u := r.rc.lastModelUsage.Load()
+	if u == nil || (u.TotalTokens == 0 && u.InputTokens == 0 && u.OutputTokens == 0) {
 		r.usagePending = false
 		return
 	}
@@ -135,30 +135,8 @@ func (r *runner) attributeUsage(entries []session.Entry) {
 			r.lastResponseID != "" && entries[i].ResponseID != r.lastResponseID {
 			continue
 		}
-		entries[i].Usage = u
+		entries[i].Usage = new(*u)
 		r.usagePending = false
 		return
 	}
-}
-
-// lastRequestUsage returns the usage of the run's most recent model call, or
-// nil when it reported none.
-func (r *runner) lastRequestUsage() *RequestUsage {
-	if r.lastUsage == nil {
-		return nil
-	}
-	u := r.lastUsage.Request()
-	if u.TotalTokens == 0 && u.InputTokens == 0 && u.OutputTokens == 0 {
-		return nil
-	}
-	return &u
-}
-
-// usageOr returns u or an empty aggregate, so a log site can read a field off a
-// possibly-nil usage without a branch.
-func usageOr(u *Usage) RequestUsage {
-	if u == nil {
-		return RequestUsage{}
-	}
-	return u.Request()
 }

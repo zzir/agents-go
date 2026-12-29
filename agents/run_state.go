@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -264,8 +265,9 @@ type serialItem struct {
 	Input json.RawMessage `json:"input"`
 	// Source and Display carry the item's provenance and UI projection across
 	// an interruption.
-	Source  Source      `json:"source,omitzero"`
-	Display ItemDisplay `json:"display,omitzero"`
+	Source      Source      `json:"source,omitzero"`
+	Display     ItemDisplay `json:"display,omitzero"`
+	NestedUsage *Usage      `json:"nested_usage,omitempty"`
 }
 
 type serialResponse struct {
@@ -531,8 +533,11 @@ func (s *RunState) marshalJSON(keys stateAgentKeys) ([]byte, error) {
 	if out.GeneratedItems, err = serializeItems(s.GeneratedItems, keys); err != nil {
 		return nil, err
 	}
-	if out.SessionItems, err = serializeItems(s.SessionItems, keys); err != nil {
-		return nil, err
+	// Without a filter both views share the same items, including tool usage.
+	if !slices.Equal(s.GeneratedItems, s.SessionItems) {
+		if out.SessionItems, err = serializeItems(s.SessionItems, keys); err != nil {
+			return nil, err
+		}
 	}
 	for _, resp := range s.RawResponses {
 		out.ModelResponses = append(out.ModelResponses, serializeResponse(resp))
@@ -588,7 +593,7 @@ func unmarshalInputItems(raw []json.RawMessage) ([]InputItem, error) {
 
 // serializeItems converts RunItems to their serialized input-item form.
 func serializeItems(items []*RunItem, keys stateAgentKeys) ([]serialItem, error) {
-	var out []serialItem
+	out := slices.Grow([]serialItem(nil), len(items))
 	for _, it := range items {
 		in, err := it.ToInputItem()
 		if err != nil {
@@ -603,11 +608,12 @@ func serializeItems(items []*RunItem, keys stateAgentKeys) ([]serialItem, error)
 			return nil, err
 		}
 		si := serialItem{
-			Type:    string(it.Kind),
-			Agent:   agentKey,
-			Input:   raw,
-			Source:  it.Source,
-			Display: it.Display(),
+			Type:        string(it.Kind),
+			Agent:       agentKey,
+			Input:       raw,
+			Source:      it.Source,
+			Display:     it.Display(),
+			NestedUsage: it.NestedUsage,
 		}
 		out = append(out, si)
 	}
@@ -705,10 +711,18 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 			return nil, err
 		}
 	}
-	if st.GeneratedItems, err = deserializeItems(in.GeneratedItems, lookup); err != nil {
-		return nil, err
+	if in.SessionItems == nil {
+		in.SessionItems = in.GeneratedItems
 	}
 	if st.SessionItems, err = deserializeItems(in.SessionItems, lookup); err != nil {
+		return nil, err
+	}
+	// Older pauses repeated the log. Share a suffix only when all saved
+	// fields match, including agent keys, display data and nested usage.
+	start := len(in.SessionItems) - len(in.GeneratedItems)
+	if start >= 0 && reflect.DeepEqual(in.SessionItems[start:], in.GeneratedItems) {
+		st.GeneratedItems = st.SessionItems[start:]
+	} else if st.GeneratedItems, err = deserializeItems(in.GeneratedItems, lookup); err != nil {
 		return nil, err
 	}
 	for _, sr := range in.ModelResponses {
@@ -755,7 +769,7 @@ func RunStateFromJSON(data []byte, registry map[string]*Agent) (*RunState, error
 
 // deserializeItems rebuilds RunItems from their serialized input-item form.
 func deserializeItems(items []serialItem, lookup func(string) *Agent) ([]*RunItem, error) {
-	var out []*RunItem
+	out := slices.Grow([]*RunItem(nil), len(items))
 	for _, si := range items {
 		item, err := session.UnmarshalInputItem(si.Input)
 		if err != nil {
@@ -763,10 +777,11 @@ func deserializeItems(items []serialItem, lookup func(string) *Agent) ([]*RunIte
 		}
 		disp := si.Display
 		out = append(out, &RunItem{
-			Kind:     ItemKind(si.Type),
-			Agent:    lookup(si.Agent),
-			Source:   si.Source,
-			RawInput: &item,
+			Kind:        ItemKind(si.Type),
+			Agent:       lookup(si.Agent),
+			Source:      si.Source,
+			RawInput:    &item,
+			NestedUsage: si.NestedUsage,
 			// SDK-only tool-result data survives the round-trip on the item
 			// itself; Output is not serialized — only the replayed input form.
 			Extra:   disp.Extra,

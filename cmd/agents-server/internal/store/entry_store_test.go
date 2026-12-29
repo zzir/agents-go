@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -797,12 +798,49 @@ func TestAppendPointMatchesTheFold(t *testing.T) {
 	}
 }
 
+type afterEntryRead func()
+
+func (afterEntryRead) BeforeQuery(ctx context.Context, _ *bun.QueryEvent) context.Context {
+	return ctx
+}
+
+func (f afterEntryRead) AfterQuery(_ context.Context, event *bun.QueryEvent) {
+	if event.Operation() == "SELECT" {
+		f()
+	}
+}
+
+func TestContextReportReadsOneBranchSnapshot(t *testing.T) {
+	db := newTestDB(t)
+	ref := session.Direct(NewID())
+	writer := NewEntryStoreFor(db, ref)
+	seed(t, writer, usageEntry(t, "first", 100, 10, 0))
+
+	// Commit a new tip immediately after the report reads the tree.
+	hook := afterEntryRead(sync.OnceFunc(func() {
+		seed(t, writer, usageEntry(t, "second", 200, 20, 0))
+	}))
+	reader := NewEntryStoreFor(db.WithQueryHook(hook), ref)
+	for _, want := range []int64{100, 300} {
+		report, err := reader.ContextReport(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.SessionInputTokens != want {
+			t.Fatalf("session input tokens = %d, want %d", report.SessionInputTokens, want)
+		}
+	}
+}
+
 func TestAppendPointRequiredForNonemptySession(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
 	s := NewEntryStoreFor(db, session.Direct(NewID()))
 	if leaf, err := s.Leaf(ctx); err != nil || leaf != "" {
 		t.Fatalf("empty session leaf = %q, err = %v", leaf, err)
+	}
+	if report, err := s.ContextReport(ctx); err != nil || report.ConversationTokens != 0 {
+		t.Fatalf("empty session report = %+v, err = %v", report, err)
 	}
 	s.SetRunID(NewID())
 	seed(t, s, userEntry(t, "one"), userEntry(t, "two"))
@@ -811,10 +849,13 @@ func TestAppendPointRequiredForNonemptySession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Leaf(ctx); err == nil || !strings.Contains(err.Error(), "missing append point") {
+	if _, err := s.Leaf(ctx); !errors.Is(err, errMissingAppendPoint) {
 		t.Errorf("leaf error = %v, want missing append point", err)
 	}
-	if err := s.Append(ctx, userEntry(t, "three")); err == nil || !strings.Contains(err.Error(), "missing append point") {
+	if _, err := s.ContextReport(ctx); !errors.Is(err, errMissingAppendPoint) {
+		t.Errorf("context report error = %v, want missing append point", err)
+	}
+	if err := s.Append(ctx, userEntry(t, "three")); !errors.Is(err, errMissingAppendPoint) {
 		t.Errorf("append error = %v, want missing append point", err)
 	}
 	entries, err := s.Entries(ctx, session.Cursor{})

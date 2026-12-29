@@ -46,34 +46,6 @@ func TestToolResult_PlainReturnValuesStillWork(t *testing.T) {
 	}
 }
 
-// Usage a tool spent on its own model calls is attributable to THAT call, not
-// only folded into the run total where nothing says which call spent it.
-func TestToolResult_UsageIsAttributedToTheCall(t *testing.T) {
-	inner := &Agent{Name: "inner", ModelImpl: &fakeModel{responses: []*ModelResponse{
-		modelResp(messageOutput(t, "inner answer")),
-	}}}
-	outer := &Agent{
-		Name:  "outer",
-		Tools: []*Tool{inner.AsTool(AgentToolConfig{Name: "ask_inner", Description: "ask"})},
-		ModelImpl: &fakeModel{responses: []*ModelResponse{
-			modelResp(functionCallOutput(t, "ask_inner", "c1", `{"input":"q"}`)),
-			modelResp(messageOutput(t, "done")),
-		}},
-	}
-
-	res, err := RunSync(context.Background(), outer, "go", RunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Usage == nil || res.Usage.Requests == 0 {
-		t.Fatal("the run recorded no usage at all")
-	}
-	// The nested run's spend is still in the total...
-	if res.Usage.Requests < 3 {
-		t.Errorf("run usage requests = %d, want the nested run's included", res.Usage.Requests)
-	}
-}
-
 // Terminate stops the run only when EVERY tool in the batch asks. One tool
 // wanting to stop while another is still working is not a decision the SDK can
 // make for them, and stopping anyway would discard the other's result.

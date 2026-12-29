@@ -168,14 +168,14 @@ func schemaIndexes(pg bool) []schemaIndex {
 		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_queue", columns: []string{"account_id", "status", "created_at"}},
 		{model: (*IMScheduleRun)(nil), name: "idx_im_followup_deadline", columns: []string{"deadline"}, where: "fire_key='once' AND status='queued'"},
 		{model: (*IMScheduleRun)(nil), name: "idx_im_schedule_history", columns: []string{"schedule_id", "created_at"}},
-		// Entry rows are addressed by (session, generation); both indexes are
-		// UNIQUE and load-bearing: seqs and entry ids are never issued twice
-		// (spec §2.5e2).
+		// Sequences and entry ids are unique per session generation (spec §2.5e2).
 		{model: (*entryRow)(nil), name: "idx_entries_session_seq", unique: true, columns: []string{"session_id", "gen", "seq"}},
-		// Point lookups by entry id, else resolving one entry reads the session.
 		{model: (*entryRow)(nil), name: "idx_entries_entry_id", unique: true, columns: []string{"session_id", "gen", "entry_id"}},
-		// Trace events are read as "all spans of a session, ordered by id".
+		// Keep projection changes sparse so ordinary pages need only their own rows.
+		{model: (*entryRow)(nil), name: "idx_entries_projection", columns: []string{"session_id", "gen", "kind"}, where: projectionChanges},
+		// Page trace events in session order or by the first span of each run.
 		{model: (*TraceEvent)(nil), name: "idx_trace_events_session_id", columns: []string{"session_id", "id"}},
+		{model: (*TraceEvent)(nil), name: "idx_trace_events_run", columns: []string{"session_id", "run_id", "id"}},
 		// Task lookups run by parent (per chat turn) and by child session (per
 		// run start), generation included.
 		{model: (*Task)(nil), name: "idx_tasks_parent_session_id", columns: []string{"parent_session_id", "parent_session_gen"}},
@@ -233,10 +233,10 @@ func schemaIndexes(pg bool) []schemaIndex {
 // another shape fails at startup — invariant 25.
 func verifySchema(ctx context.Context, db *bun.DB) error {
 	for _, model := range schemaModels {
-		// The slice destination makes zero rows a valid result (the nil model
-		// itself would demand exactly one row).
+		// Bun treats Limit(0) as unbounded. Check the columns without
+		// materializing any stored rows.
 		var probe []map[string]any
-		if err := db.NewSelect().Model(model).Limit(0).Scan(ctx, &probe); err != nil {
+		if err := db.NewSelect().Model(model).Where("1 = 0").Scan(ctx, &probe); err != nil {
 			return fmt.Errorf(
 				"database schema is out of date for %T (%w); this build changed the database layout and ships no migrations — back up the database if needed, delete it (or drop its tables), and restart to recreate it",
 				model, err)

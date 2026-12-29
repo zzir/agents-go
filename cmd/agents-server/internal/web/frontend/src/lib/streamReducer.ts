@@ -39,9 +39,8 @@ export function ensureLiveTurn(msgs: Msgs, runId: string, input?: string, attach
   const out = [...msgs];
   if (input || attachments?.length) {
     const last = out[out.length - 1];
-    // Text AND attachment set together are the message's identity.
-    const dup = last?.role === 'user' && (last as UserEntry).content === (input || '')
-      && attachmentIdsEqual((last as UserEntry).attachments, attachments);
+    const dup = last?.role === 'user' && (!last.runId || last.runId === runId)
+      && last.content === (input || '') && attachmentIdsEqual(last.attachments, attachments);
     if (!dup) out.push({ role: 'user', content: input || '', runId, attachments } as UserEntry);
   }
   out.push({ role: 'turn', parts: [], runId } as TurnEntry);
@@ -75,7 +74,7 @@ export function appendInjected(msgs: Msgs, runId: string, input: string, index: 
   return [...msgs, bubble, next];
 }
 
-// mergeLiveTail re-appends the unstamped tail of `current` (optimistic bubbles,
+// mergeLiveTail re-appends the unstamped tail of `current` (live prompts,
 // the live turn) after a fetched timeline, deduping what the store covers; only
 // liveRunId's turns survive — invariant 19.
 export function mergeLiveTail(persisted: Msgs, current: Msgs, liveRunId?: string | null): Msgs {
@@ -100,27 +99,12 @@ export function mergeLiveTail(persisted: Msgs, current: Msgs, liveRunId?: string
         && p.role === 'user' && p.runId === u.runId && p.content === u.content);
       if (idx >= 0) contentConsumed.add(idx); else out.push(u);
     } else if (u.role === 'user') {
-      // Identity keys win: a shared runId or clientMsgId is the same message;
-      // distinct sends differ by clientMsgId.
-      let dup = out.some(p => {
-        if (p.role !== 'user') return false;
-        if (p.runId && u.runId) return p.runId === u.runId;
-        if (p.clientMsgId && u.clientMsgId) return p.clientMsgId === u.clientMsgId;
-        return false;
-      });
-      // Content equality is the last resort, when neither side shares an id
-      // kind; each persisted row is consumed once.
-      if (!dup) {
-        for (let idx = 0; idx < out.length; idx++) {
-          if (contentConsumed.has(idx)) continue;
-          const p = out[idx];
-          if (p.role !== 'user') continue;
-          if (p.runId && u.runId) continue;
-          if (p.clientMsgId && u.clientMsgId) continue;
-          if (p.content === u.content && attachmentIdsEqual(p.attachments, u.attachments)) { contentConsumed.add(idx); dup = true; break; }
-        }
-      }
-      if (!dup) out.push(u);
+      // An older stored row can lack a run ID. Match it by content only once.
+      if (u.runId && out.some(p => p.role === 'user' && p.runId === u.runId)) continue;
+      const idx = persisted.findIndex((p, k) => p.role === 'user' && !(p.runId && u.runId)
+        && !contentConsumed.has(k) && p.content === u.content && attachmentIdsEqual(p.attachments, u.attachments));
+      if (idx >= 0) contentConsumed.add(idx);
+      else out.push(u);
     } else if (u.role === 'turn') {
       const rid = u.runId;
       if (!rid || rid !== liveRunId) continue;

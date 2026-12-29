@@ -140,11 +140,11 @@ func TestIMFollowupClock(t *testing.T) {
 			t.Fatal("wrong follow-up execution", rows, err)
 		}
 		consumed, err := r.Deps.IM.GetSchedule(ctx, def.ID)
-		if err != nil || s.NextIMFire(consumed) != nil {
+		if err != nil || s.NextIMFires([]store.IMSchedule{*consumed})[0] != nil {
 			t.Fatal("consumed follow-up still scheduled", consumed, err)
 		}
 	}
-	if next := s.NextIMFire(later); next == nil || !next.Equal(*later.RunAt) {
+	if next := s.NextIMFires([]store.IMSchedule{*later})[0]; next == nil || !next.Equal(*later.RunAt) {
 		t.Fatal("missing next follow-up", next)
 	}
 	if _, err := s.FireIM(ctx, later, store.NewID()); !errors.Is(err, store.ErrIMConflict) {
@@ -205,7 +205,8 @@ func TestIMFollowupApprovalAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh.IMOutcome = r.IMOutcome
+	service := &imStub{outcome: r.IM.RecordOutcome}
+	fresh.IM = service
 	im, err := fresh.execution(ctx, sess, row.ID, ac.ID, sess.WorkspaceID)
 	if err != nil || !strings.Contains(im.instructions(), "one-time follow-up") {
 		t.Fatal("missing follow-up context", err)
@@ -219,20 +220,25 @@ func TestIMFollowupApprovalAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	service.check = func(context.Context, *store.IMRun) error { return nil }
 	if err := fresh.ResolveSlackCall(ctx, pending, &call, &store.IMInbound{}, true); !errors.Is(err, store.ErrIMAccess) {
 		t.Fatal("accepted Slack approval", err)
 	}
-	fresh.IMCheck = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
+	service.check = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
 	if _, _, err := fresh.resolveTestCall(ctx, row.ID, call.ToolCallID, true, ApprovalOnce, "", nil); !errors.Is(err, store.ErrIMAccess) {
 		t.Fatal("ignored revoked access", err)
 	}
-	fresh.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	service.check = func(context.Context, *store.IMRun) error { return nil }
 	if out := decide(t, fresh, row.ID, call, ApprovalOnce); !out.Interrupted {
 		t.Fatalf("next command should pause: %+v", out)
 	}
 	fresh.hub.waitDone(row.ID, time.Now().Add(5*time.Second))
-	fresh.CancelIMRun(ctx, row.ID)
+	var stopped []string
+	service.stop = func(id string) { stopped = append(stopped, id) }
+	fresh.StopRunAfterTurn(row.ID)
+	if len(stopped) != 1 || stopped[0] != row.ID {
+		t.Fatalf("graceful fallback stopped relays %v, want only %s once", stopped, row.ID)
+	}
 	end, err := db.GetScheduleRun(ctx, fire.ID)
 	if err != nil || end.Status != "cancelled" || end.RunID != row.ID || end.ThreadTS != origin.ThreadTS {
 		t.Fatal("unexpected final state", end, err)
@@ -297,7 +303,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := s.im.entries[def.ID]
-	next := s.NextIMFire(def)
+	next := s.NextIMFires([]store.IMSchedule{*def})[0]
 	if next == nil || len(s.entries) != 0 || len(s.im.entries) != 1 {
 		t.Fatal("IM rule on wrong clock")
 	}
@@ -309,7 +315,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		s.catchUpIM(ticks, time.Now())
 		s.reconcile(ctx)
 	}
-	if got := s.NextIMFire(def); got == nil || !got.Equal(*next) || entry != s.im.entries[def.ID] {
+	if got := s.NextIMFires([]store.IMSchedule{*def})[0]; got == nil || !got.Equal(*next) || entry != s.im.entries[def.ID] {
 		t.Fatal("restarted interval")
 	}
 	rows, err := db.ScheduleRuns(ctx, def.OwnerID, def.ID, "", 50)
@@ -328,7 +334,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.SyncIM(ctx, def)
-	if s.NextIMFire(def) != nil || len(s.im.entries) != 0 {
+	if s.NextIMFires([]store.IMSchedule{*def})[0] != nil || len(s.im.entries) != 0 {
 		t.Fatal("disabled rule still scheduled")
 	}
 	def.Enabled = true

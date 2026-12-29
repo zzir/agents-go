@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/uptrace/bun"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/agents/session"
@@ -74,6 +77,23 @@ func TestSearchHistoryStaysOnTheActiveBranch(t *testing.T) {
 	}
 }
 
+// Compare complete hits and pagination against the SDK, including folded history.
+func checkHistoryQueries(t *testing.T, sa *EntryStore, queries ...session.HistoryQuery) {
+	t.Helper()
+	all, err := sa.load(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range queries {
+		want, wantMore := session.SearchHistory(all, q)
+		got, more, err := sa.SearchHistory(t.Context(), q)
+		if err != nil || more != wantMore || !slices.EqualFunc(got, want, session.Entry.Equal) {
+			t.Errorf("query %.80q tool %q before %q: got %v more=%v err=%v, SDK got %v more=%v",
+				q.Query, q.ToolName, q.Before, hitTexts(got), more, err, hitTexts(want), wantMore)
+		}
+	}
+}
+
 // The SQL narrowing is case-folded and wildcard-safe, and a query the JSON
 // encoding would alter falls back to a full read that still matches.
 func TestSearchHistoryQueryShapes(t *testing.T) {
@@ -102,6 +122,27 @@ func TestSearchHistoryQueryShapes(t *testing.T) {
 			t.Errorf("query %q: %d hits (%v), want %d", c.query, len(hits), hitTexts(hits), c.want)
 		}
 	}
+
+	seed(t, sa,
+		rawEntry(t, `{"role":"user","content":[{"text":"strad"},{"text":"dled"}]}`),
+		rawEntry(t, `{"role":"assistant","content":[{"text":"stradd"},{"text":"led"}]}`),
+		rawEntry(t, `{"role":"user","content":"a\/b"}`),
+		rawEntry(t, `{"role":"user","content":"esc\u0061ped"}`),
+		userEntry(t, "KELVIN"),
+		userEntry(t, "İstanbul"),
+		userEntry(t, "wow!_100%"),
+	)
+	checkHistoryQueries(t, sa,
+		session.HistoryQuery{Query: "STRADDLED", Limit: 1},
+		session.HistoryQuery{Query: "straddled", Role: "user"},
+		session.HistoryQuery{Query: "a/b"},
+		session.HistoryQuery{Query: "escaped"},
+		session.HistoryQuery{Query: "kelvin"},
+		session.HistoryQuery{Query: "istanbul"},
+		session.HistoryQuery{Query: "wow!_100%"},
+		session.HistoryQuery{Query: "content"},
+		session.HistoryQuery{Query: strings.Repeat("x", 50001)},
+	)
 }
 
 func TestSearchHistoryPagesAndFiltersTools(t *testing.T) {
@@ -162,5 +203,81 @@ func TestSearchHistoryFindsRenderedCalls(t *testing.T) {
 		if len(hits) != 1 {
 			t.Fatalf("query %q: %d hits, want the call (%v)", q, len(hits), hitTexts(hits))
 		}
+	}
+}
+
+func TestSearchHistoryUsesTheActivePrefix(t *testing.T) {
+	sa := NewEntryStoreFor(newTestDB(t), session.Direct(NewID()))
+	root := userEntry(t, "root")
+	root.ID = "root"
+	seed(t, sa, root, rawEntry(t, `{"type":"function_call","call_id":"same","name":"abandoned","arguments":"{}"}`))
+	if err := sa.Branch(t.Context(), root.ID); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, sa,
+		rawEntry(t, `{"type":"function_c\u0061ll","call_id":"same","name":"re\u0061d_file","arguments":"{}"}`),
+		toolOutputEntry(t, "same", "earlier output"),
+		rawEntry(t, `{"type":"function_call","call_id":"same","name":"later","arguments":"{}"}`),
+		toolOutputEntry(t, "same", "later output"),
+	)
+	all, err := sa.load(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foldAway(t, sa, all[3].ID, all[4].ID)
+	checkHistoryQueries(t, sa,
+		session.HistoryQuery{Before: all[1].ID}, // abandoned branch
+		session.HistoryQuery{Before: all[2].ID}, // leaf move
+		session.HistoryQuery{ToolName: "abandoned"},
+		session.HistoryQuery{ToolName: "later", Before: all[5].ID},
+		session.HistoryQuery{ToolName: "read_file", Before: all[5].ID, Query: "output"},
+		session.HistoryQuery{ToolName: "read_file"},
+		session.HistoryQuery{ToolName: "later", Limit: 1},
+	)
+}
+
+// Count returned bodies, independently of the SQL dialect's quoting.
+type historyBodyReads []int64
+
+func (*historyBodyReads) BeforeQuery(ctx context.Context, _ *bun.QueryEvent) context.Context {
+	return ctx
+}
+func (reads *historyBodyReads) AfterQuery(_ context.Context, event *bun.QueryEvent) {
+	cols, _, _ := strings.Cut(event.Query, " FROM ")
+	if strings.Contains(cols, `"entry"`) && event.Result != nil {
+		n, _ := event.Result.RowsAffected()
+		*reads = append(*reads, n)
+	}
+}
+
+func TestSearchHistoryPagesOnlyActiveCalls(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	ref := session.Direct(NewID())
+	s := NewEntryStoreFor(db, ref)
+	call := func(name string) session.Entry {
+		return rawEntry(t, `{"type":"function_call","call_id":"same","name":"`+name+`","arguments":"{}"}`)
+	}
+	root := userEntry(t, "root")
+	root.ID = "root"
+	seed(t, s, root, call("abandoned"))
+	if err := s.Branch(ctx, root.ID); err != nil {
+		t.Fatal(err)
+	}
+	batch := make([]session.Entry, historyPage)
+	for i := range batch {
+		batch[i] = call("old")
+	}
+	seed(t, s, batch...)
+	seed(t, s, call("latest"), toolOutputEntry(t, "same", "target"))
+	var reads historyBodyReads
+	reader := NewEntryStoreFor(db.WithQueryHook(&reads), ref)
+	hits, more, err := reader.SearchHistory(ctx, session.HistoryQuery{Query: "target", ToolName: "latest", Limit: 1})
+	if err != nil || more || len(hits) != 1 || session.RenderItem(hits[0].Item) != "target" {
+		t.Fatalf("hits %v more %v err %v", hitTexts(hits), more, err)
+	}
+	// Exactly one page plus one active call, then the matching output.
+	if !slices.Equal(reads, []int64{historyPage, 1, 1}) {
+		t.Fatalf("body reads %v", reads)
 	}
 }

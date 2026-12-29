@@ -120,7 +120,7 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, comp
       ? <div className="Box list-table-empty"><Loading kind="list" /></div>
       : <Table.Skeleton aria-labelledby={labelledBy} columns={visibleColumns} cellPadding="spacious" rows={4} />;
   } else if (rows.length === 0) {
-    body = <div className="Box list-table-empty">{empty}</div>;
+    body = <div className="list-table-empty">{empty}</div>;
   } else if (filtered.length === 0) {
     body = (
       <div className="list-table-empty">
@@ -165,15 +165,20 @@ export function ListTable<T extends UniqueRow>({ labelledBy, rows, columns, comp
   );
 }
 
-// RowMenu is a row's "…" — the actions column's one control, holding the
-// ActionList items the caller passes.
-export function RowMenu({ label, anchorRef, children }: { label: string; anchorRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
+// Align menus to the end of a table row or the start of an inline action bar.
+export function RowMenu({ label, anchorRef, disabled, align = 'end', children }: {
+  label: string;
+  anchorRef?: RefObject<HTMLButtonElement | null>;
+  disabled?: boolean;
+  align?: 'start' | 'end';
+  children: ReactNode;
+}) {
   return (
     <ActionMenu anchorRef={anchorRef}>
       <ActionMenu.Anchor>
-        <IconButton icon={KebabHorizontalIcon} variant="invisible" size="small" aria-label={label} />
+        <IconButton icon={KebabHorizontalIcon} variant="invisible" size="small" aria-label={label} disabled={disabled} />
       </ActionMenu.Anchor>
-      <ActionMenu.Overlay width="small" align="end">
+      <ActionMenu.Overlay width="small" align={align}>
         <ActionList className="row-actions-menu">{children}</ActionList>
       </ActionMenu.Overlay>
     </ActionMenu>
