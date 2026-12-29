@@ -1516,6 +1516,12 @@ full input per span makes trace size grow quadratically. Global deduplication
 would complicate deletion and retention. Identical content such as tool
 schemas therefore occupies space once in each session that uses it.
 
+Retention rechecks each candidate under the same lock as span writes and
+forks. An earlier idle check can miss a new span that shares an old blob.
+All stores in the [single server](workbench-invariants.md#startup-and-configuration)
+share a fixed set of locks. A sweep invalidates cached hashes on that lock.
+Unrelated sessions sharing a lock may briefly wait or reload their hashes.
+
 [Rule 62](workbench-invariants.md#providers-and-replay)
 
 ### 5.55 Each subscriber has its own event buffer

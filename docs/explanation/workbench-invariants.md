@@ -97,7 +97,7 @@ cite it as `invariant 42`. For public contracts see the
 |---|---|
 | 22 | One Inspector holds traces, context and tasks. Load span payloads on expansion, follow tasks only while open and get lineage from `trace_events.parent_run_id`. |
 | 28 | Keep provider window counts, `compaction_tokens` and character estimates distinct. Mark estimates with `~` and show the threshold on the Context bar. |
-| 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. |
+| 62 | Deduplicate `trace_blobs` by SHA-256 within each session. Fork and delete with the session. Remove blobs with the last trace or strip idle payloads and references under `trace_payload_retention_days`. Preserve new spans and their shared blobs during retention. |
 | 83 | Both protocols receive an input budget notice when the window is positive and measured usage is available. |
 | 88 | On model or recorded provider change drop remote item IDs and Responses reasoning. Keep call IDs, Chat turn IDs and scoped markers for adapter checks. Omit legacy markers and reasoning from handoff and compaction transcripts. |
 | 145 | Restrict [decision agents](../reference/protocol.md#decision-agents) to guardrail and command review. Never auto-approve a native verdict. Compare only synthetic inputs and keep their usage separate. |
