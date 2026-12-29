@@ -5994,6 +5994,8 @@ export interface paths {
                 query?: {
                     /** @description Every owner's non-IM sessions (admin only) */
                     all?: boolean;
+                    /** @description Only sessions requiring action or reporting failure */
+                    attention?: boolean;
                     /** @description Session origin, including pinned sessions (default all) */
                     origin?: "all" | "chat" | "im";
                     /** @description Unpinned sessions per page (0 = all) */

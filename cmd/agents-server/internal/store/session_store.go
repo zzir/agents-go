@@ -107,6 +107,8 @@ func (s *SessionStore) List(ctx context.Context, ownerID string) ([]Session, err
 // or the first user message, plus IM sources in workbench listings. Pinned
 // sessions come whole with the first page.
 type SessionPage struct {
+	// IDs restricts a listing before pagination. Nil leaves it unrestricted.
+	IDs []string
 	// Within limits model access before applying search and pagination.
 	Within *Session
 	// Origin selects "chat" or "im". Empty and "all" include both.
@@ -131,6 +133,9 @@ func (s *SessionStore) ListPage(ctx context.Context, ownerID string, page Sessio
 			q = q.Where("s.owner_id = ?", ownerID)
 		} else {
 			q = q.Where("s.origin <> 'im'")
+		}
+		if page.IDs != nil {
+			q = q.Where("s.id IN (?)", bun.List(page.IDs))
 		}
 		if src := page.Within; src != nil {
 			if src.IsIM() {

@@ -37,6 +37,9 @@ func (a *OpenApproval) Calls() []PendingToolCall {
 func ofSessions(q *bun.SelectQuery, alias, ownerID string, ids []string) *bun.SelectQuery {
 	if ownerID != EveryOwner {
 		q = q.Where("?.owner_id = ?", bun.Ident(alias), ownerID)
+	} else if ids == nil {
+		// The admin listing excludes IM. Explicit IDs also serve owner broadcasts.
+		q = q.Where("?.origin <> 'im'", bun.Ident(alias))
 	}
 	if ids != nil {
 		q = q.Where("?.id IN (?)", bun.Ident(alias), bun.List(ids))

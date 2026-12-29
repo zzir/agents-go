@@ -7646,6 +7646,11 @@ paths:
         name: all
         schema:
           type: boolean
+      - description: Only sessions requiring action or reporting failure
+        in: query
+        name: attention
+        schema:
+          type: boolean
       - description: Session origin, including pinned sessions (default all)
         in: query
         name: origin

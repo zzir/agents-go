@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/zzir/agents-go/agents"
+	"github.com/zzir/agents-go/agents/session"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge/bridgetest"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
@@ -22,13 +23,13 @@ import (
 
 // statusRig mounts the session and approval routes over a runner that derives
 // statuses from the real stores.
-func statusRig(t *testing.T) rig {
-	t.Helper()
+func statusRig(tb testing.TB) rig {
+	tb.Helper()
 	gin.SetMode(gin.TestMode)
-	db := testdb.New(t)
+	db := testdb.New(tb)
 	sessions := store.NewSessionStore(db)
 	tasks, approvals := store.NewTaskStore(db), store.NewPendingApprovalStore(db)
-	runner := bridgetest.NewRunner(t, db)
+	runner := bridgetest.NewRunner(tb, db)
 	s := server.New(slog.New(slog.DiscardHandler), usersByToken, nil)
 	s.RegisterAPI(Handlers{
 		Authz:     AuthzDeps{Sessions: sessions, Tasks: tasks, Approvals: approvals, Triggers: store.NewTriggerStore(db), Hub: runner.Hub()},
@@ -70,7 +71,7 @@ func TestIMScheduleApprovalInbox(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	for _, path := range []string{"/sessions", "/sessions?q=private-schedule"} {
+	for _, path := range []string{"/sessions", "/sessions?q=private-schedule", "/sessions?attention=true"} {
 		if got := get(memberUser, path, 200); got != "[]" {
 			t.Errorf("hidden session listed: %s", got)
 		}
@@ -107,16 +108,107 @@ func TestIMScheduleApprovalInbox(t *testing.T) {
 }
 
 // pauseOn files an approval on sessionID, as a run paused there would.
-func pauseOn(t *testing.T, r rig, sessionID, callID string) string {
-	t.Helper()
+func pauseOn(tb testing.TB, r rig, sessionID, callID string) string {
+	tb.Helper()
 	runID := store.NewID()
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: callID, ToolName: "exec_command", Arguments: `{"cmd":"make"}`}})
 	if err := store.NewPendingApprovalStore(r.db).Save(context.Background(), &store.PendingApproval{
 		RunID: runID, SessionID: sessionID, State: "{}", ToolCalls: calls,
 	}); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return runID
+}
+
+// The title and collapsed rail need to find a pending decision even on the
+// oldest conversation, beyond the first page of the sidebar.
+func BenchmarkSessionAttention(b *testing.B) {
+	r := statusRig(b)
+	for i := range 1000 {
+		s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Name: "Daily report"}
+		if err := r.sessions.Create(b.Context(), s); err != nil {
+			b.Fatal(err)
+		}
+		entries := store.NewEntryStoreFor(r.db, s.Ref())
+		entries.SetRunID(store.NewID())
+		if i == 0 {
+			entries.SetRunID(pauseOn(b, r, s.ID, "review"))
+		}
+		if err := entries.Append(b.Context(), session.Entry{Item: json.RawMessage(`{"role":"user","content":"prompt"}`), Source: agents.Source{Type: agents.SourceUser}}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	bench := func(name, query string) {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			var size int
+			for b.Loop() {
+				rec := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/sessions"+query, ""))
+				if rec.Code != http.StatusOK {
+					b.Fatal(rec.Code, rec.Body)
+				}
+				size = rec.Body.Len()
+			}
+			b.ReportMetric(float64(size), "response-B/op")
+		})
+	}
+	bench("all", "")
+	bench("attention", "?attention=true")
+}
+
+func TestSessionAttention(t *testing.T) {
+	r := statusRig(t)
+	ctx := t.Context()
+	create := func(owner, origin string, hidden bool) *store.Session {
+		t.Helper()
+		s := &store.Session{ID: store.NewID(), OwnerID: owner, Origin: origin, Hidden: hidden}
+		if err := r.sessions.Create(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	check := func(user protocol.UserInfo, query string, want map[string]string) {
+		t.Helper()
+		rec := serve(r.engine, as(user, http.MethodGet, "/api/v1/sessions?attention=true"+query, ""))
+		var rows []sessionView
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &rows) != nil || rows == nil || len(rows) != len(want) {
+			t.Fatalf("%s: got %d %s, want %v", query, rec.Code, rec.Body, want)
+		}
+		for _, row := range rows {
+			if row.Status != want[row.ID] {
+				t.Errorf("unexpected session %s: %q, want %v", row.ID, row.Status, want)
+			}
+		}
+	}
+	create(memberUser.ID, "chat", false)
+	check(memberUser, "", nil)
+	parent := create(memberUser.ID, "chat", false)
+	child := create(memberUser.ID, "chat", true)
+	task := &store.Task{ID: store.NewID(), RunID: store.NewID(), ParentSessionID: parent.ID, ChildSessionID: child.ID, Label: "audit", Status: protocol.TaskInputRequired}
+	if err := store.NewTaskStore(r.db).Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	other := create(otherUser.ID, "chat", false)
+	pauseOn(t, r, other.ID, "review")
+	paused := create(memberUser.ID, "im", false)
+	pauseOn(t, r, paused.ID, "review")
+	requester := create(memberUser.ID, "im", false)
+	if err := r.runner.Deps.PendingApprovals.Save(ctx, &store.PendingApproval{
+		RunID: store.NewID(), SessionID: requester.ID, State: "{}", ToolCalls: json.RawMessage(`[{"tool_call_id":"review","requester_confirmation":true}]`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	failed := create(memberUser.ID, "chat", false)
+	if err := store.NewEntryStoreFor(r.db, failed.Ref()).AppendAnnotation(ctx, store.NewID(), "failed"); err != nil {
+		t.Fatal(err)
+	}
+	check(memberUser, "", map[string]string{parent.ID: protocol.SessionRequiresAction, paused.ID: protocol.SessionRequiresAction, failed.ID: protocol.SessionFailed})
+	check(memberUser, "&origin=im", map[string]string{paused.ID: protocol.SessionRequiresAction})
+	check(adminUser, "&all=true", map[string]string{parent.ID: protocol.SessionRequiresAction, other.ID: protocol.SessionRequiresAction, failed.ID: protocol.SessionFailed})
+	states, err := r.runner.SessionStatuses(ctx, store.EveryOwner, nil)
+	if err != nil || len(states.Of(paused.ID).Pending) > 0 {
+		t.Fatalf("admin listing read IM approvals: %v, %v", states.Of(paused.ID), err)
+	}
 }
 
 // GET /approvals is the caller's own inbox: it lists what the caller's

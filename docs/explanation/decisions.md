@@ -1743,6 +1743,17 @@ sooner.
 
 [Rule 68](workbench-invariants.md#forms-and-navigation) · [Rule 86](workbench-invariants.md#live-chat-and-reconnects) · [Rule 125](workbench-invariants.md#forms-and-navigation)
 
+### 5.206 Filter the session list for approval counts and failure alerts
+
+The title and rail request only sessions requiring action or reporting
+failure, across all pages. Counting approval calls would miss tasks waiting
+for input and count some conversations more than once. The session list
+still applies visibility rules and resolves Slack titles. Checking for
+failures still reads the latest run entry per session. A newly announced
+alert outside the filtered list needs a refresh to confirm its visibility.
+
+[Rule 86](workbench-invariants.md#live-chat-and-reconnects) · [Session filters](../reference/protocol.md#sessions--apiv1sessions)
+
 ### 5.150 Bound the text rendered by a tool card
 
 Tool cards preview the live tail or both ends of a result and reveal more on

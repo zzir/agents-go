@@ -232,8 +232,9 @@ export const api = {
     get: (id: string | number) => request<S['handler.sessionDetail']>(`/sessions/${id}`),
     // One page of the caller's sessions (lib/sessionPages.ts): limit unpinned
     // rows after `before`, matching q and origin; no options is the whole list.
-    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin } = {}) => {
+    list: (opts: { limit?: number; before?: string; q?: string; origin?: SessionOrigin; attention?: boolean } = {}) => {
       const p = new URLSearchParams();
+      if (opts.attention) p.set('attention', 'true');
       if (opts.limit) p.set('limit', String(opts.limit));
       if (opts.before) p.set('before', opts.before);
       if (opts.q) p.set('q', opts.q);

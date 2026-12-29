@@ -137,6 +137,7 @@ breaking ties by ID. Filters apply before pagination, including pinned rows.
 | `limit` | Counts unpinned sessions. The first page includes all pinned sessions. Omit for the full list. |
 | `before` | Continue after this session ID. An inaccessible or out-of-filter cursor returns `404`. Restart pagination. |
 | `origin` | `chat` includes private forks. `im` includes detached transcripts. `all` or omitted includes both. |
+| `attention` | `true` limits the list to `requires_action` and `failed` sessions. Only `requires_action` contributes to the approval count. |
 | `q` | Case-insensitive match on title or readable first user message. Treats `%` and `_` literally. Ignores JSON keys, attachment URLs and later messages. |
 
 Slack search also matches assistant, channel, DM partner and original schedule

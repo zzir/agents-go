@@ -1,25 +1,17 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, useCallback, useEffect, useState } from 'react';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// rows.value is what the list endpoint answers; lists counts the reads.
+// The list filters the current conversations on each read.
 const { rows } = vi.hoisted(() => ({ rows: { value: [] as { id: string; name: string; status?: string }[], lists: 0 } }));
-vi.mock('@/lib/api', () => ({ api: { sessions: { list: async () => { rows.lists++; return rows.value; } } } }));
-vi.mock('@/lib/hooks', () => ({
-  useApi: (fetcher: () => Promise<unknown>) => {
-    const [data, setData] = useState<unknown>(null);
-    const [gen, setGen] = useState(0);
-    useEffect(() => {
-      let alive = true;
-      fetcher().then(d => { if (alive) setData(d); });
-      return () => { alive = false; };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [gen]);
-    const reload = useCallback(() => setGen(n => n + 1), []);
-    return { data, loading: data === null, error: null, reload, mutateData: () => {} };
-  },
-}));
+vi.mock('@/lib/api', () => ({ api: { sessions: { list: async (opts?: { attention?: boolean }) => {
+  rows.lists++;
+  return opts?.attention ? rows.value.filter(r => r.status === 'requires_action' || r.status === 'failed') : rows.value;
+} } } }));
+vi.mock('@primer/react', () => ({ useConfirm: () => async () => true }));
+import { invalidate } from '@/lib/apiCache';
+import { SESSION_LISTS } from '@/lib/sessionPages';
 const notify = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/attention', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/attention')>()), notifyAttention: notify }));
 import { useSessionAttention } from '@/features/sessions/useSessionAttention';
@@ -29,7 +21,7 @@ const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
 beforeAll(() => { savedActEnv = g.IS_REACT_ACT_ENVIRONMENT; g.IS_REACT_ACT_ENVIRONMENT = true; });
 afterAll(() => { if (savedActEnv === undefined) delete g.IS_REACT_ACT_ENVIRONMENT; else g.IS_REACT_ACT_ENVIRONMENT = savedActEnv; });
-beforeEach(() => { notify.mockClear(); rows.lists = 0; document.title = 'agents-go'; });
+beforeEach(() => { invalidate(SESSION_LISTS); notify.mockClear(); rows.lists = 0; document.title = 'agents-go'; });
 
 function Signals({ announced }: { announced: Record<string, SessionStatus> }) {
   const { waiting, spoken } = useSessionAttention(announced);
@@ -62,7 +54,11 @@ describe('useSessionAttention', () => {
     expect(m.spoken()).toBe('');
     expect(notify).not.toHaveBeenCalled();
 
+    await m.render({ b: 'running', unknown: 'awaiting_requester' });
+    expect(rows.lists).toBe(1);
+    rows.value[1].status = 'requires_action';
     await m.render({ b: 'requires_action' });
+    expect(rows.lists).toBe(2);
     expect(document.title).toBe('(2) waiting · agents-go');
     expect(m.waiting()).toBe(2);
     expect(m.spoken()).toBe('Beta needs your approval');
@@ -79,7 +75,7 @@ describe('useSessionAttention', () => {
     await m.render({ a: 'idle', b: 'running' });
     expect(m.waiting()).toBe(0);
     expect(document.title).toBe('agents-go');
-    expect(rows.lists).toBe(1);
+    expect(rows.lists).toBe(2);
 
     m.unmount();
     expect(document.title).toBe('agents-go');
@@ -95,6 +91,7 @@ describe('useSessionAttention', () => {
     await m.render({ a: 'requires_action' });
     expect(m.spoken()).toBe('');
     expect(notify).not.toHaveBeenCalled();
+    rows.value[1].status = 'failed';
     await m.render({ a: 'requires_action', b: 'failed' });
     expect(m.spoken()).toBe('Beta failed');
     expect(notify.mock.calls).toEqual([['Beta failed', 'b']]);
@@ -123,6 +120,14 @@ describe('useSessionAttention', () => {
     await act(async () => {});
     await act(async () => {});
     expect(rows.lists).toBe(3);
+    // After the list drops a resolved alert, the next one needs a fresh lookup.
+    rows.value = [];
+    await m.render({ n: 'idle' });
+    await act(async () => { invalidate(SESSION_LISTS); });
+    rows.value = [{ id: 'n', name: 'Nightly', status: 'requires_action' }];
+    await m.render({ n: 'requires_action' });
+    expect(m.waiting()).toBe(1);
+    expect(notify).toHaveBeenCalledTimes(2);
     m.unmount();
   });
 
@@ -132,9 +137,8 @@ describe('useSessionAttention', () => {
     rows.value = [{ id: 'a', name: 'Alpha', status: 'running' }];
     const m = await mount({ a: 'running' });
     rows.value = [{ id: 'a', name: 'Alpha', status: 'failed' }, { id: 'q', name: 'Quiet', status: 'idle' }];
-    // The reconnect clears what was announced; the unknown id forces the relist the socket would ask for.
-    await m.render({ zz: 'idle' });
-    await act(async () => {});
+    await m.render({});
+    await act(async () => { invalidate(SESSION_LISTS); });
     expect(m.spoken()).toBe('Alpha failed');
     expect(notify.mock.calls).toEqual([['Alpha failed', 'a']]);
     m.unmount();
