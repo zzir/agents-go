@@ -910,8 +910,10 @@ crash. Results with the same delivery context can share a turn, but they must
 wait until the parent is ready.
 
 Reserve the session, then claim the exact pending attempts in one transaction.
-A check after launch lets a stale reader start another turn. If one result
-has been retired, regroup the others. Ordinary turns move from `pending` to
+A check after launch lets a stale reader start another turn. Both paths
+report a retired attempt by ID and regroup the others. Treating a stale
+attempt as a missing IM binding would cancel unrelated results in the batch.
+Ordinary turns move from `pending` to
 `starting` and settle after launch. Recovery requeues unconfirmed launches,
 so a crash between launch and settlement can replay a turn. IM turns settle
 with their durable run record.

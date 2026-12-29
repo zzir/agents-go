@@ -127,24 +127,38 @@ func (e StaleWakeup) Error() string { return "wake-up no longer pending: " + e.I
 // IM turns claim their results with the durable IM run instead.
 func (s *WakeupStore) ClaimTaskBatch(ctx context.Context, sessionID string, batch []Wakeup) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		for i := range batch {
-			w := &batch[i]
-			res, err := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state = ?", wakeStarting).
-				Where("session_id = ? AND kind = ? AND inherit = ?", sessionID, WakeKindTask, batch[0].Inherit).
-				Where("id = ? AND attempt = ? AND state = ?", w.ID, w.Attempt, WakePending).Exec(ctx)
-			if err != nil {
-				return err
-			}
-			n, err := res.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return StaleWakeup{ID: w.ID}
-			}
-		}
-		return nil
+		return claimTaskBatch(ctx, tx, sessionID, "", batch)
 	})
+}
+
+// A stale attempt rolls back the whole batch. Only an IM run can confirm
+// delivery in this transaction (invariant 32).
+func claimTaskBatch(ctx context.Context, tx bun.Tx, sessionID, imParentID string, batch []Wakeup) error {
+	state := wakeStarting
+	if imParentID != "" {
+		state = WakeDelivered
+	}
+	for i := range batch {
+		w := &batch[i]
+		q := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state = ?", state).
+			Where("session_id = ? AND kind = ? AND inherit = ?", sessionID, WakeKindTask, batch[0].Inherit).
+			Where("id = ? AND attempt = ? AND state = ?", w.ID, w.Attempt, WakePending)
+		if imParentID != "" {
+			q = q.Where("parent_run_id = ?", imParentID)
+		}
+		res, err := q.Exec(ctx)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return StaleWakeup{ID: w.ID}
+		}
+	}
+	return nil
 }
 
 // DeliverTaskBatch settles only this launch, leaving any intervening cancellation intact.

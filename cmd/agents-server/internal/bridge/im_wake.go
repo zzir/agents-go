@@ -62,95 +62,61 @@ func (r *Runner) checkWakeParent(ctx context.Context, root *store.IMRun) error {
 	return err
 }
 
-func (r *Runner) wakeIM(ctx context.Context, sid string, in store.Inherit, batch []store.Wakeup, text string) {
-	cancel := func() {
-		for _, w := range batch {
-			r.cancelWakeup(ctx, w.SourceID, w.Attempt)
-		}
-	}
+// A nil run with no error waits for the parent or its delivery receipt.
+func (r *Runner) prepareIMWake(ctx context.Context, sid string, in store.Inherit, inputID, text string) (*store.IMRun, error) {
 	root, err := r.Deps.IM.GetRun(ctx, in.IMParentRunID)
-	if errors.Is(err, store.ErrNotFound) {
-		cancel()
-		return
-	}
 	if err != nil {
-		return
+		return nil, err
 	}
 	if root.Withheld {
-		cancel()
-		return
+		return nil, store.ErrIMAccess
 	}
 	switch root.Status {
 	case "running", "paused":
-		return
+		return nil, nil
 	case "completed":
 	default:
-		cancel()
-		return
+		return nil, store.ErrIMAccess
 	}
 	if err := r.checkWakeParent(ctx, root); err != nil {
-		if wakeRevoked(err) {
-			cancel()
-		}
-		return
+		return nil, err
 	}
 	sess, err := r.Deps.Sessions.Get(ctx, sid)
 	if err != nil {
-		return
+		return nil, err
 	}
 	if sess.Gen != root.SessionGen || sess.WorkspaceID != in.WorkspaceID || root.AgentConfigID != in.AgentConfigID || sess.Detached() || root.SessionID != sid {
-		cancel()
-		return
+		return nil, ErrIMBinding
 	}
 	dest, thread := root.Destination, root.ThreadTS
 	if root.Source == "schedule" || root.Source == "followup" {
 		scheduled, err := r.Deps.IM.GetScheduleRun(ctx, root.ScheduleRunID)
-		if errors.Is(err, store.ErrNotFound) {
-			cancel()
-			return
-		}
 		if err != nil {
-			return
+			return nil, err
 		}
 		switch scheduled.Status {
 		case "failed":
-			// An owner can retry a failed opening post or later fragment.
-			// A failed execution with no delivery plan can never publish.
+			// Only a failed post with a delivery plan can be retried.
 			if scheduled.FirstPostID == "" {
-				cancel()
+				return nil, ErrIMBinding
 			}
-			return
+			return nil, nil
 		case "silent", "abandoned", "skipped", "cancelled":
-			cancel()
-			return
+			return nil, ErrIMBinding
 		case "posted":
 			dest, thread = "thread", scheduled.ThreadTS
 		default:
-			return
+			return nil, nil
 		}
 	}
 	im, err := r.imParent(ctx, sess, root.ID)
 	if err != nil {
-		if wakeRevoked(err) {
-			cancel()
-		}
-		return
+		return nil, err
 	}
 	// The first receipt may have bound the generation since the initial read.
 	root = im.run
-	row := &store.IMRun{ID: store.NewID(), SessionID: sid, SessionGen: sess.Gen, PlaceID: root.PlaceID, AccountID: root.AccountID,
+	return &store.IMRun{SessionID: sid, SessionGen: sess.Gen, PlaceID: root.PlaceID, AccountID: root.AccountID,
 		AgentConfigID: root.AgentConfigID, Source: "wake", ParentID: root.ID, Initiator: root.Initiator, Version: root.Version,
-		ChannelID: root.ChannelID, ThreadTS: thread, Generation: root.Generation, Destination: dest, InputID: batch[0].ID,
-		Input: text, Original: text, Proactive: root.Proactive}
-	_, err = r.startRunReserved(row.ID, sid, in.AgentConfigID, in.WorkspaceID, RunInput{Text: text, im: true, WithholdTrust: true}, root.ID, nil, func() error {
-		if paused, err := r.pausedOnApproval(ctx, sid); err != nil {
-			return err
-		} else if paused {
-			return ErrSessionAwaitingApproval
-		}
-		return r.Deps.IM.ClaimWake(ctx, row, batch)
-	})
-	if wakeRevoked(err) {
-		cancel()
-	}
+		ChannelID: root.ChannelID, ThreadTS: thread, Generation: root.Generation, Destination: dest, InputID: inputID,
+		Input: text, Original: text, Proactive: root.Proactive}, nil
 }

@@ -93,17 +93,17 @@ func (r *Runner) wake(ctx context.Context, sessionID string, pending []store.Wak
 			payloads = append(payloads, batch[i].Payload)
 		}
 		text := strings.Join(payloads, "\n\n")
-		if inherit.IMParentRunID != "" {
-			r.wakeIM(ctx, sessionID, inherit, batch, text)
-			return
-		}
 		err := r.startWakeRun(ctx, sessionID, inherit, batch, text, parentRunID)
 		if stale, ok := errors.AsType[store.StaleWakeup](err); ok {
 			// The entire claim rolled back. Regroup the remaining results.
 			deliverable = slices.DeleteFunc(deliverable, func(w store.Wakeup) bool { return w.ID == stale.ID })
 			continue
 		}
-		if err != nil {
+		if inherit.IMParentRunID != "" && wakeRevoked(err) {
+			for _, w := range batch {
+				r.cancelWakeup(ctx, w.SourceID, w.Attempt)
+			}
+		} else if err != nil {
 			log.Debug("wake-up run did not start", "error", err, "session_id", sessionID)
 		}
 		return
@@ -111,16 +111,29 @@ func (r *Runner) wake(ctx context.Context, sessionID string, pending []store.Wak
 }
 
 func (r *Runner) startWakeRun(ctx context.Context, sessionID string, in store.Inherit, batch []store.Wakeup, text, parentRunID string) error {
-	input := RunInput{Text: text, WithholdTrust: r.wakeWithheld(ctx, batch)}
-	_, err := r.startRunReserved(store.NewID(), sessionID, in.AgentConfigID, in.WorkspaceID, input, parentRunID, nil, func() error {
+	runID := store.NewID()
+	var row *store.IMRun
+	if in.IMParentRunID != "" {
+		var err error
+		row, err = r.prepareIMWake(ctx, sessionID, in, batch[0].ID, text)
+		if err != nil || row == nil {
+			return err
+		}
+		row.ID, parentRunID = runID, row.ParentID
+	}
+	input := RunInput{Text: text, im: row != nil, WithholdTrust: row != nil || r.wakeWithheld(ctx, batch)}
+	_, err := r.startRunReserved(runID, sessionID, in.AgentConfigID, in.WorkspaceID, input, parentRunID, nil, func() error {
 		if paused, err := r.pausedOnApproval(ctx, sessionID); err != nil {
 			return err
 		} else if paused {
 			return ErrSessionAwaitingApproval
 		}
+		if row != nil {
+			return r.Deps.IM.ClaimWake(ctx, row, batch)
+		}
 		return r.Deps.Wakeups.ClaimTaskBatch(ctx, sessionID, batch)
 	})
-	if err != nil {
+	if err != nil || row != nil {
 		return err
 	}
 	if err := r.Deps.Wakeups.DeliverTaskBatch(context.WithoutCancel(ctx), batch); err != nil {
