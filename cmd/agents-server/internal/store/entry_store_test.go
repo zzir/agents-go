@@ -804,7 +804,11 @@ func (afterEntryRead) BeforeQuery(ctx context.Context, _ *bun.QueryEvent) contex
 	return ctx
 }
 
-func (f afterEntryRead) AfterQuery(context.Context, *bun.QueryEvent) { f() }
+func (f afterEntryRead) AfterQuery(_ context.Context, event *bun.QueryEvent) {
+	if event.Operation() == "SELECT" {
+		f()
+	}
+}
 
 func TestContextReportReadsOneBranchSnapshot(t *testing.T) {
 	db := newTestDB(t)

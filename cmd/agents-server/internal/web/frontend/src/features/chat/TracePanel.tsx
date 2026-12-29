@@ -1,6 +1,6 @@
 import './trace.css';
 import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { IconButton, Tooltip } from '@primer/react';
+import { Button, IconButton, Tooltip } from '@primer/react';
 import {
   AlertIcon, ChevronRightIcon, CircleSlashIcon, ClockIcon, XCircleFillIcon, XCircleIcon,
   PulseIcon, ToolsIcon, ArrowSwitchIcon, DiamondIcon,
@@ -736,6 +736,7 @@ function TraceRow({ group, label, imLabel, imRuns, stale, isLive, markers, onOpe
 }
 
 interface TraceDrawerProps extends TraceLensContext {
+  loadOlder?: () => void;
   groups: TraceGroupView[];
   loading: boolean;
   imLabels?: Record<string, IMTraceLabel>;
@@ -745,13 +746,16 @@ interface TraceDrawerProps extends TraceLensContext {
 
 // TraceDrawer is the Inspector's "trace" lens: one row per exchange, oldest
 // first, with what it cost and how many spans it left; a row opens the run lens.
-export function TraceDrawer({ groups, liveRunId, runLabels, imRuns, imLabels, staleRuns, markers, loading, error, onRetry, onOpen, onClose }: TraceDrawerProps) {
+export function TraceDrawer({ groups, loadOlder, liveRunId, runLabels, imRuns, imLabels, staleRuns, markers, loading, error, onRetry, onOpen, onClose }: TraceDrawerProps) {
   return (
-    <SidePanel icon={PulseIcon} title="Traces" count={groups.length} onClose={onClose}>
+    <SidePanel icon={PulseIcon} title="Traces" count={loadOlder ? groups.length + '+' : groups.length} onClose={onClose}>
       {error && <LoadError what="traces" error={error} onRetry={onRetry} />}
       {!error && groups.length === 0 && (loading ? <Loading kind="list" /> : <CompactEmpty icon={PulseIcon} title="No traces yet.">Traces appear here when an agent runs.</CompactEmpty>)}
       {groups.length > 0 && (
         <div className="lens-list">
+          {loadOlder && <Button variant="invisible" disabled={loading} onClick={loadOlder}>
+            {loading ? 'Loading…' : 'Load earlier traces'}
+          </Button>}
           {groups.map(group => (
             <TraceRow
               key={group.rootId}
@@ -775,7 +779,7 @@ interface TraceRunPanelProps extends Omit<TraceLensContext, 'runLabels'> {
   question?: string;
   group: TraceGroupView;
   // The list's count: the panel header stays the Traces lens's.
-  total: number;
+  total: number | string;
   // The span to open and mark: the run's last model call when opened from its turn.
   focusSpanId?: string;
   // onJump scrolls the chat to the run's user message; absent when the
@@ -817,7 +821,7 @@ export function TraceRunPanel({ group, question, total, liveRunId, imRuns, stale
 
 interface TraceRunMissingPanelProps extends TraceLoadState {
   runId: string;
-  total: number;
+  total: number | string;
   loading: boolean;
   onBack: () => void;
   onClose: () => void;

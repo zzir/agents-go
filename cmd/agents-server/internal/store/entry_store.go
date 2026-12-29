@@ -653,8 +653,8 @@ func entryAttachmentIDs(item json.RawMessage) []string {
 
 // attachEntryAttachments fills views' Attachments from the sentinel ids their
 // items carry, with one batch read; a deleted row simply drops off the view.
-func (s *EntryStore) attachEntryAttachments(ctx context.Context, views []EntryView, perView [][]string) {
-	byID, err := attachmentsByID(ctx, s.db, slices.Concat(perView...))
+func attachEntryAttachments(ctx context.Context, db bun.IDB, views []EntryView, perView [][]string) {
+	byID, err := attachmentsByID(ctx, db, slices.Concat(perView...))
 	if err != nil {
 		return // a panel nicety, never worth failing the page
 	}
@@ -703,6 +703,10 @@ func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryVie
 		return nil, fmt.Errorf("getting entries: %w", err)
 	}
 
+	return projectMessages(ctx, s.db, rows), nil
+}
+
+func projectMessages(ctx context.Context, db bun.IDB, rows []entryRow) []EntryView {
 	entries := make([]session.Entry, 0, len(rows))
 	meta := make(map[string]entryRow, len(rows))
 	for i := range rows {
@@ -738,8 +742,8 @@ func (s *EntryStore) entriesFrom(ctx context.Context, cursor string) ([]EntryVie
 			CreatedAt:   e.CreatedAt,
 		})
 	}
-	s.attachEntryAttachments(ctx, views, attIDs)
-	return views, nil
+	attachEntryAttachments(ctx, db, views, attIDs)
+	return views
 }
 
 // roleOf maps an entry's provenance to the role a renderer groups by.

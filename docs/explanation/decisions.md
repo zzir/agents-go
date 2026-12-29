@@ -1698,6 +1698,27 @@ A hidden Runs view catches up on return, leaving historical pages in place.
 
 [Rule 73](workbench-invariants.md#live-chat-and-reconnects) · [Rule 51](workbench-invariants.md#forms-and-navigation)
 
+### 5.195 Page message history and trace summaries by run
+
+Reading every stored message and span after each reply makes a long chat
+progressively slower. Start with recent messages, page backwards and use
+a separate cursor to append new entries. Read the boundaries and entries
+in one snapshot. Keep the existing complete transcript endpoint.
+
+Fixed row counts split tool calls from their results. Extend the older
+edge through a contiguous run, accepting that one large turn can exceed
+the requested limit. Branch moves, compactions and folded display updates
+can change earlier rows. Reuse the complete projection in these cases
+and resume incremental reads from its high water mark.
+
+A trace run can resume after other runs have started. Page by the first
+stored span and include every span in each selected run. A cursor on the
+latest span alone would move a resumed run between pages. Recover missing
+parents from the full summary. The two supporting indexes add storage and
+write cost. A large run can still return many spans.
+
+[Rule 158](workbench-invariants.md#live-chat-and-reconnects)
+
 ## Slack and IM
 
 ### 5.188 Display saved IM topics

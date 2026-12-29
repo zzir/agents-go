@@ -7,7 +7,7 @@ import {
 import { toast } from '@/lib/toast';
 import { upsertSpan } from '@/lib/traceGroups';
 import { isTaskAttempt, type TimelineEntry } from '@/lib/timeline';
-import type { SessionState, UpdateSSFn } from '@/lib/useAgentSocket';
+import type { SessionState, UpdateSSFn } from '@/lib/useSessionState';
 import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
 
 // The task side of the run-event stream: a background run's events go to its

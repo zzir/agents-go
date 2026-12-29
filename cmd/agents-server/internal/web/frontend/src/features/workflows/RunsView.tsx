@@ -17,7 +17,7 @@ import { PAGE_SIZE, useApi, useCopy, useNowTicker } from '@/lib/hooks';
 import { StatusLabel } from '@/lib/status';
 import { isLive } from '@/lib/streamReducer';
 import { TASK_KIND_WORKFLOW, type TaskRow } from '@/lib/protocol';
-import { taskStateFromRow } from '@/lib/useAgentSocket';
+import { taskStateFromRow } from '@/lib/taskEvents';
 import { itemDuration, taskItem, type BackgroundItem } from '@/lib/background';
 import { viewHash } from '@/lib/route';
 

@@ -3173,6 +3173,20 @@ components:
         version:
           type: string
       type: object
+    store.MessagePage:
+      properties:
+        after:
+          type: string
+        before:
+          type: string
+        entries:
+          items:
+            $ref: '#/components/schemas/store.EntryView'
+          type: array
+          uniqueItems: false
+        reset:
+          type: boolean
+      type: object
     store.NotePreview:
       properties:
         after:
@@ -8243,6 +8257,67 @@ paths:
       summary: List session entries
       tags:
       - sessions
+  /sessions/{id}/messages/page:
+    get:
+      description: Returns the newest entries in append order. Pass before for an
+        older page or after for additions. Replace cached entries and both cursors
+        on reset. A complete run or a projection spanning multiple pages can exceed
+        the limit.
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Target number of entries
+        in: query
+        name: limit
+        schema:
+          default: 100
+          maximum: 500
+          minimum: 1
+          type: integer
+      - description: Older-page cursor from the previous response
+        in: query
+        name: before
+        schema:
+          type: string
+      - description: Refresh cursor from the previous response
+        in: query
+        name: after
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/store.MessagePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/handler.ErrorResponse'
+          description: Internal Server Error
+      security:
+      - BearerAuth: []
+      summary: Page through session entries
+      tags:
+      - sessions
   /sessions/{id}/owner:
     put:
       parameters:
@@ -8456,13 +8531,9 @@ paths:
       - tasks
   /sessions/{id}/traces:
     get:
-      description: Without limit, returns all events oldest-first. With limit, returns
-        the newest `limit` events (still oldest-first); page backwards by passing
-        the smallest received id as before_id. `summary=true` leaves the payload fields
-        (input, output, system_instructions, tools, handoffs, output_schema) out of
-        each row's data — they are nearly all of a session's trace bytes — and marks
-        such rows `payload_omitted`; GET /sessions/{id}/traces/{span_id} serves one
-        span whole.
+      description: |-
+        Returns events oldest first. Use limit to select the newest events or run_limit with summary=true to select whole runs by first event. Pass the smallest retained event id as before_id to load older pages.
+        summary=true leaves payload fields out of data and marks those rows payload_omitted. GET /sessions/{id}/traces/{span_id} serves one span whole.
       parameters:
       - description: Session ID
         in: path
@@ -8470,12 +8541,19 @@ paths:
         required: true
         schema:
           type: string
-      - description: Max events to return; 0 or absent returns all
+      - description: Max events to return (0 for all)
         in: query
         name: limit
         schema:
           type: integer
-      - description: Only events with id < before_id (backwards cursor)
+      - description: Max complete runs (summary=true only, omit limit)
+        in: query
+        name: run_limit
+        schema:
+          minimum: 1
+          type: integer
+      - description: Exclusive upper bound on event id, or first event id per run
+          with run_limit
         in: query
         name: before_id
         schema:
@@ -8499,7 +8577,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/handler.ErrorResponse'
-          description: limit is not a non-negative integer
+          description: Invalid trace pagination parameters
         "500":
           content:
             application/json:

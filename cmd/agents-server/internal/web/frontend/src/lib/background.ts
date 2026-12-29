@@ -1,6 +1,6 @@
 import { TASK_KIND_COMMAND, TASK_KIND_WORKFLOW, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import { isLive } from '@/lib/streamReducer';
-import { taskRetryable, type TaskState } from '@/lib/useAgentSocket';
+import { taskRetryable, type TaskState } from '@/lib/taskEvents';
 import { fmtDuration } from './time';
 
 // BackgroundItem is one piece of background work as the panel shows it: a

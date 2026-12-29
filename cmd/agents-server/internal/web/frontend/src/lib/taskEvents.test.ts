@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { createTaskRouter, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
-import { defaultSS, type SessionState } from '@/lib/useAgentSocket';
+import { defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
 const P = 'parent'; const T = 'task-1'; const TC = 'tc1';

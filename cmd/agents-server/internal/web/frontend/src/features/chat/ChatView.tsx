@@ -1,7 +1,7 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
 import './chat.css';
 import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
-import { ActionMenu, ActionList, Link } from '@primer/react';
+import { ActionMenu, ActionList, Button, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
 import { api } from '@/lib/api';
 import { CHECK_ICON } from '@/lib/markdownShared';
@@ -15,7 +15,8 @@ import type { Drafts, WorkflowPick } from '@/lib/drafts';
 import { composerWorkspaceRows, composerSandboxView, workspaceLabel, type SessionBinding } from '@/lib/binding';
 import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
 import { parseTaskNotification, TASK_KIND_WORKFLOW, type InjectQueue, type TaskStatus } from '@/lib/protocol';
-import type { SessionState, TaskState } from '@/lib/useAgentSocket';
+import type { SessionState } from '@/lib/useSessionState';
+import type { TaskState } from '@/lib/taskEvents';
 import { ChatSessionProvider, useDerivedChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import { BackgroundListPanel, BackgroundDetailPanel, BackgroundMissingPanel } from '@/features/chat/BackgroundPanel';
 import { InlineMeta } from '@/components/InlineMeta';
@@ -110,7 +111,8 @@ export interface ChatViewActions {
   onRetryLoad: () => void;
   // Fetches the session's task list again after it failed to load.
   onRetryTasks: () => void;
-  onRetryTraces: () => void;
+  onLoadTraces: (mode: 'older' | 'all' | 'latest') => void;
+  onLoadEarlier: () => void;
   onPanelChange: (panel: InspectorPanel) => void;
   // Opens the global terminal panel (open-only; it closes on the panel itself)
   // with the bound session's workspace, so a fresh panel starts a terminal in the
@@ -155,11 +157,11 @@ export function ChatView({
   const messages = state.messages;
   const {
     entries, loaded, loadError, streaming, reasoning, running, compacting, diagnostics, traceRuns,
-    liveRunId, tracesLoaded, tracesError, tasks, tasksLoaded, tasksError, taskView, queued,
+    liveRunId, tracesLoaded, tracesError, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
   } = state;
   const {
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
-    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onRetryTraces,
+    onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadTraces, onLoadEarlier,
   } = actions;
   const { chat, remember } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
   const im = !!imKind;
@@ -234,7 +236,7 @@ export function ChatView({
 
   // The dep changes whenever content ARRIVES (a message, streamed text, a
   // reasoning delta), which tells the hook new content from height that rendered late.
-  const { ref: scrollRef, isSticky, scrollToBottom } = useScrollToBottom(
+  const { ref: scrollRef, isSticky, scrollToBottom, preservePosition } = useScrollToBottom(
     messages.length + (streaming?.length ?? 0) + (reasoning?.length ?? 0),
     sessionId,
   );
@@ -245,6 +247,12 @@ export function ChatView({
     chatElRef.current = node;
     scrollRef(node);
   }, [scrollRef]);
+
+  const earlier = () => {
+    const row = chatElRef.current?.querySelector<HTMLElement>('[data-msg-idx]');
+    if (row) preservePosition(row);
+    onLoadEarlier();
+  };
 
   // The code-block copy buttons live in rendered markdown, outside React, so
   // the click is caught here and the button's icon flipped by hand.
@@ -689,7 +697,7 @@ export function ChatView({
           const prev = messages[j];
           if (prev.role === 'user') { prompt = prev; break; }
         }
-        const rid = turnRunMap[i];
+        const rid = turnRunMap[i] || (traceBefore ? m.runId : undefined);
         const turnDuration = rid && traceRuns[rid]
           ? traceRuns[rid].find(e => e.duration)?.duration
           : undefined;
@@ -715,7 +723,7 @@ export function ChatView({
         );
       }
       if (m.role === 'user') {
-        const rid = userRunMap[i];
+        const rid = userRunMap[i] || (traceBefore ? m.runId : undefined);
         return (
           <UserMessage
             key={keys[i]}
@@ -737,11 +745,31 @@ export function ChatView({
       return <SystemMessage key={keys[i]} content={m.content} />;
   };
 
-  const isEmpty = loaded && messages.length === 0;
+  const isEmpty = loaded && !before && messages.length === 0;
 
   // The run lens's entry: the exchange holding the run the URL names (a
   // wake-up run resolves to its root's).
   const inspectedGroup = panel?.kind === 'run' ? traceGroups.find(g => g.rootId === (traceRootOf[panel.runId] || panel.runId)) : undefined;
+
+  // The first page can omit a deep link's run or an earlier parent. Resolve
+  // lineage before displaying totals, without fetching any span payloads.
+  const needsHistory = !!traceBefore && (panel?.kind === 'run' || panel?.kind === 'trace') &&
+    ((panel.kind === 'run' && !inspectedGroup) || Object.values(traceRunParents).some(id => !traceRuns[id]));
+  useEffect(() => {
+    if (needsHistory && tracesLoaded && !tracesError) onLoadTraces('all');
+  }, [needsHistory, tracesLoaded, tracesError, onLoadTraces]);
+
+  const traceCount = traceBefore ? traceGroups.length + '+' : traceGroups.length;
+  const retryTraces = () => onLoadTraces(state.traceRetry ?? 'latest');
+  const [jump, setJump] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    if (inspectedGroup?.rootId !== jump || earlierError) { setJump(null); return; }
+    if (loadingEarlier) return;
+    if (messageRunIds.has(jump)) jumpToRun(jump);
+    else if (before) { onLoadEarlier(); return; }
+    setJump(null);
+  }, [jump, inspectedGroup, earlierError, loadingEarlier, messageRunIds, jumpToRun, before, onLoadEarlier]);
 
   // The Inspector's lenses, rendered by the empty branch too: a session that
   // never spoke can still own background work (a workflow started on it) and
@@ -750,10 +778,11 @@ export function ChatView({
     <>
       {panel?.kind === 'trace' && (
         <TraceDrawer
-          loading={!tracesLoaded}
+          loading={!tracesLoaded || needsHistory}
           error={tracesError}
-          onRetry={onRetryTraces}
-          groups={traceGroups}
+          onRetry={retryTraces}
+          groups={needsHistory ? [] : traceGroups}
+          loadOlder={traceBefore ? () => onLoadTraces('older') : undefined}
           liveRunId={liveRunId}
           runLabels={runLabels}
           imLabels={imView?.labels}
@@ -765,31 +794,32 @@ export function ChatView({
           onClose={() => onPanelChange(null)}
         />
       )}
-      {panel?.kind === 'run' && inspectedGroup && (
+      {panel?.kind === 'run' && inspectedGroup && !needsHistory && (
         <TraceRunPanel
           key={inspectedGroup.rootId}
           error={tracesError}
-          onRetry={onRetryTraces}
+          onRetry={retryTraces}
           group={inspectedGroup}
           question={imView?.labels[inspectedGroup.rootId]?.title || runLabels[inspectedGroup.rootId]}
-          total={traceGroups.length}
+          total={traceCount}
           liveRunId={liveRunId}
           imRuns={imView?.runs}
           staleRuns={staleRuns}
           markers={traceMarkers}
           focusSpanId={inspectedGroup.segments.some(s => s.runId === traceActiveRun) ? traceFocusSpan : undefined}
-          onJump={messageRunIds.has(inspectedGroup.rootId) ? () => jumpToRun(inspectedGroup.rootId) : undefined}
+          onJump={messageRunIds.has(inspectedGroup.rootId) ? () => jumpToRun(inspectedGroup.rootId)
+            : before && !staleRuns.has(inspectedGroup.rootId) ? () => setJump(inspectedGroup.rootId) : undefined}
           onBack={() => onPanelChange({ kind: 'trace' })}
           onClose={() => onPanelChange(null)}
         />
       )}
-      {panel?.kind === 'run' && !inspectedGroup && (
+      {panel?.kind === 'run' && (!inspectedGroup || needsHistory) && (
         <TraceRunMissingPanel
           error={tracesError}
-          onRetry={onRetryTraces}
+          onRetry={retryTraces}
           runId={panel.runId}
-          total={traceGroups.length}
-          loading={!tracesLoaded}
+          total={traceCount}
+          loading={!tracesLoaded || needsHistory}
           onBack={() => onPanelChange({ kind: 'trace' })}
           onClose={() => onPanelChange(null)}
         />
@@ -898,7 +928,15 @@ export function ChatView({
         <div className="chat-messages-area">
           <div ref={composedScrollRef} className="chat-messages" onClick={handleCopyClick}>
             {/* One child, so useScrollToBottom can watch the log's height. */}
-            <div className="chat-log">{messages.map(renderMessage)}</div>
+            <div className="chat-log">
+              {before && <div className="text-center mb-3">
+                {earlierError && <div role="alert" className="fgColor-danger">{earlierError}</div>}
+                <Button variant="invisible" disabled={loadingEarlier} onClick={earlier}>
+                  {loadingEarlier ? 'Loading…' : earlierError ? 'Retry earlier messages' : 'Load earlier messages'}
+                </Button>
+              </div>}
+              {messages.map(renderMessage)}
+            </div>
           </div>
           <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />
           {!restricted && <ComposerDock

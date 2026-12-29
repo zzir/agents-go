@@ -4,7 +4,7 @@ import type { Checklist } from '@/lib/checklist';
 import type { ApprovalIdentity, RunDiagnostic } from '@/lib/protocol';
 import { backgroundItems, type BackgroundItem } from '@/lib/background';
 import { isLive } from '@/lib/streamReducer';
-import { taskRetryable, type TaskState } from '@/lib/useAgentSocket';
+import { taskRetryable, type TaskState } from '@/lib/taskEvents';
 
 // The chat's session scope: four contexts split by how often each value moves —
 // invariant 38. What moves per streaming delta stays a prop of the live TurnBlock.

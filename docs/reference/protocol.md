@@ -168,6 +168,7 @@ pending calls. `GET /sessions/:id` adds the calls in `pending`.
 | Operation | Result |
 |---|---|
 | `GET /messages` | All session entries with row IDs, oldest first. Updates are already applied. |
+| `GET /messages/page` | [Page through stored messages or refresh a window](#message-pagination). |
 | `POST /branch` | Continue from `entry_id`. Abandoned entries remain with `on_path: false`. To regenerate, branch to a user message and run with empty input. |
 | `POST /fork` | Copy through optional `message_id`, or stop before it with `exclusive: true`. Unknown entries return `404`. IDs and parent links are remapped. Traces copy on a best-effort basis. |
 
@@ -200,11 +201,38 @@ can be folded, the server returns `200` with `compacted: false`.
 `/sessions/:id/memory/*key`.
 Use [`/memories/:id`](#memories--apiv1memories) to edit or delete a file.
 
+#### Message pagination
+
+`GET /sessions/:id/messages/page` returns the newest `entries` in append
+order with an `after` cursor and, when older entries remain, a `before`
+cursor. The target `limit` defaults to 100 and accepts 1–500. The older
+edge expands to keep consecutive entries of a run together.
+
+- Pass `before` to prepend older entries. Replace only the `before` cursor.
+- Pass `after` to append new entries. Replace only the `after` cursor.
+  An unchanged session returns an empty array and the same cursor.
+- On `reset: true`, replace the whole window and both cursors. A stale
+  cursor, a gap larger than the limit or a changed projection can trigger
+  a reset. Branch moves, compactions and display updates can require a
+  complete transcript. Subsequent ordinary appends still return deltas.
+
+Treat cursors as opaque and use them only within the same session. Invalid
+limits, malformed cursors and combining `before` with `after` return `400`.
+`GET /sessions/:id/messages` still returns the complete array.
+
 #### Trace pagination
 
-Without `limit`, `traces` returns all events oldest first. Set `limit` to
-fetch the newest events, then pass the smallest UUIDv7 ID as `before_id`
-to fetch an earlier page. The boundary is exclusive. `messages` has no pagination.
+`GET /sessions/:id/traces` returns all events oldest first by default.
+Use `limit` to select the newest events. Pass the smallest retained UUIDv7
+ID as `before_id` to load earlier events. The boundary is exclusive.
+
+With `summary=true`, set a positive `run_limit` instead of `limit` to select
+whole runs by the ID of each run's first stored event. Pass the smallest
+retained ID as `before_id` to load older runs. Results include later events
+of those runs even across the boundary, in ascending ID order. A resumed
+run keeps its original position. Its parent or child can be on another
+page. Reload the full summary to recover a missing run or parent.
+Use `GET /sessions/:id/traces/:span_id` to fetch an omitted payload.
 
 ### Runs — `/api/v1/runs`
 

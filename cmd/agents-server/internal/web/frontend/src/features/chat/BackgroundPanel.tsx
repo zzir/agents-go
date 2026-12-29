@@ -18,7 +18,7 @@ import { TraceDetail, type TraceEventData } from '@/features/chat/TracePanel';
 import { useAsyncMarkdown } from '@/lib/markdown';
 import { fmtDuration } from '@/lib/time';
 import { itemDuration, reportedWorkflowFailure, stepRows, type BackgroundItem } from '@/lib/background';
-import type { TaskViewState } from '@/lib/useAgentSocket';
+import type { TaskViewState } from '@/lib/taskEvents';
 import type { TurnPart } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatBackground } from '@/features/chat/ChatSessionContext';
 import { RejectButton } from '@/features/chat/RejectButton';

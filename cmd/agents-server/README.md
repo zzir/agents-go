@@ -47,6 +47,13 @@ for database compatibility and backup steps.
 
 ## In this directory
 
+- **Chat UI.** In `internal/web/frontend/src`, `app.tsx` owns navigation
+  and dialogs. Start in `lib/useSessionController.ts` for session lifecycle
+  and `lib/useRunActions.ts` for sending, stopping and deciding approvals.
+  Both use one per-workbench store in `lib/useSessionState.ts`.
+  `lib/useAgentSocket.ts` routes live events, `lib/useSessionReads.ts`
+  reconciles stored history, and `lib/useTaskRouter.ts` follows the
+  inspected child. Trace conversion lives in `lib/traceRows.ts`.
 - **WebSocket.** Keep [Go messages](internal/protocol/messages.go),
   [TypeScript messages](internal/web/frontend/src/lib/protocol.ts) and
   [protocol semantics](../../docs/reference/protocol.md#websocket-protocol)

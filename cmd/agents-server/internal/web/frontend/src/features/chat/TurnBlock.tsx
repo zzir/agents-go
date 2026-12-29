@@ -233,7 +233,8 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
   // One Retry on the error replaces Regenerate. A guardrail block stays distinct.
   const failure = notices.find(p => p.type === 'error' && !p.guardrail);
   const onFork = !awaitingDecision && messageId && fork ? () => fork(String(messageId)) : undefined;
-  const trace = runId && spans?.length && !failure ? () => openTrace(runId) : undefined;
+  // An earlier run may have an id before its trace page is loaded.
+  const trace = runId && spans?.length !== 0 && !failure ? () => openTrace(runId) : undefined;
   const generation = !isLive && runId ? lastGenerationSpan(spans) : undefined;
   const showBranches = !awaitingDecision && branches && branches.tips.length > 1 && switchBranch;
 

@@ -252,13 +252,22 @@ export const api = {
     update: (id: string | number, name: string) => request(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
     // The session's entries, all of them, oldest first.
     messages: (id: string | number) => request(`/sessions/${id}/messages`),
+    messagePage: (id: string, cursor?: { before: string } | { after: string }) => {
+      const query = cursor ? '?' + new URLSearchParams(cursor) : '';
+      return request<S['store.MessagePage']>(`/sessions/${id}/messages/page${query}`);
+    },
     // The session's background work — tasks and workflow executions — newest first.
     tasks: (id: string | number) => request(`/sessions/${id}/tasks`),
     // summary leaves the payload fields (model request and reply, tool arguments
     // and result) out of each row, marked payload_omitted; traceSpan fetches one
     // whole — invariant 22.
-    traces: (id: string | number, opts?: { summary?: boolean }) =>
-      request(`/sessions/${id}/traces` + (opts?.summary ? '?summary=true' : '')),
+    traces: (id: string | number, opts?: { summary?: boolean; runLimit?: number; before?: string }) => {
+      const query = new URLSearchParams();
+      if (opts?.summary) query.set('summary', 'true');
+      if (opts?.runLimit) query.set('run_limit', String(opts.runLimit));
+      if (opts?.before) query.set('before_id', opts.before);
+      return request(`/sessions/${id}/traces` + (query.size ? '?' + query : ''));
+    },
     traceSpan: (id: string | number, spanId: string) => request(`/sessions/${id}/traces/${encodeURIComponent(spanId)}`),
     // What the active branch occupies of the context window, recomputed per
     // call from the entries; no live event carries it, so the panel refetches

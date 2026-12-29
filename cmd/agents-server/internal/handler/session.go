@@ -567,14 +567,67 @@ func (h *SessionHandler) Messages(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	// The URL is a deployment fact (the current public base), filled here.
-	if base := h.Settings.S3Config(ctx).PublicBaseURL; base != "" {
-		for i := range entries {
-			fillAttachmentURLs(base, entries[i].Attachments)
-		}
-	}
+	h.messageURLs(ctx, entries)
 	c.JSON(http.StatusOK, entries)
 	return nil
+}
+
+// MessagePage returns a transcript window or the changes since a previous read.
+//
+//	@Summary		Page through session entries
+//	@Description	Returns the newest entries in append order. Pass before for an older page or after for additions. Replace cached entries and both cursors on reset. A complete run or a projection spanning multiple pages can exceed the limit.
+//	@Tags			sessions
+//	@Produce		json
+//	@Param			id		path		string	true	"Session ID"
+//	@Param			limit	query		int		false	"Target number of entries"	minimum(1)	maximum(500)	default(100)
+//	@Param			before	query		string	false	"Older-page cursor from the previous response"
+//	@Param			after	query		string	false	"Refresh cursor from the previous response"
+//	@Success		200		{object}	store.MessagePage
+//	@Failure		400		{object}	ErrorResponse
+//	@Failure		404		{object}	ErrorResponse
+//	@Failure		500		{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/sessions/{id}/messages/page [get]
+func (h *SessionHandler) MessagePage(c *gin.Context) error {
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "100"))
+	if err != nil || limit < 1 || limit > 500 {
+		return badRequest("limit must be between 1 and 500")
+	}
+	before, after := c.Query("before"), c.Query("after")
+	if before != "" && after != "" {
+		return badRequest("use either before or after")
+	}
+	if before != "" && !store.IsID(before) || after != "" && after != "empty" && !store.IsID(after) {
+		return badRequest("invalid message cursor")
+	}
+	sess, err := gatedSession(c, h.Sessions)
+	if err != nil {
+		return err
+	}
+	ctx := c.Request.Context()
+	page, err := h.Sessions.MessagePage(ctx, sess, before, after, limit)
+	if err != nil {
+		return err
+	}
+	h.messageURLs(ctx, page.Entries)
+	c.JSON(http.StatusOK, page)
+	return nil
+}
+
+func (h *SessionHandler) messageURLs(ctx context.Context, entries []store.EntryView) {
+	var base string
+	for i := range entries {
+		if len(entries[i].Attachments) == 0 {
+			continue
+		}
+		if base == "" {
+			base = h.Settings.String(ctx, settings.KeyS3PublicBaseURL)
+			if base == "" {
+				return
+			}
+		}
+		fillAttachmentURLs(base, entries[i].Attachments)
+	}
 }
 
 // Context responds with the session's context-window report.

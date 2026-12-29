@@ -232,6 +232,11 @@ Restart command pauses saved before executor
 pinning. Check [guardrail names](../reference/protocol.md#guardrails--apiv1guardrails)
 for collisions with reserved names.
 
+On the first startup with [history pagination](../reference/protocol.md#message-pagination),
+allow extra time and disk space to index existing messages and trace events.
+The server builds the two indexes automatically on compatible databases.
+Later startups reuse them.
+
 **Upgrading a database with the previous IM schema requires a fresh
 database.** The relay key now includes the connection owner, and
 connection names are unique per owner. There is no conversion of

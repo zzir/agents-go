@@ -181,7 +181,7 @@
   overscroll-behavior: contain;
   /* Native scroll anchoring OFF: useScrollToBottom owns anchoring, and the
      browser's anchor re-selection jitters (~1px) on subpixel trackpad scrolling
-     over fractional-height content (KaTeX/SVG); content only appends at the bottom anyway. */
+     over fractional-height content (KaTeX/SVG). ChatView anchors prepends to a row. */
   overflow-anchor: none;
   padding: var(--base-size-16) var(--base-size-24);
   /* Scrolling into view keeps clear of the dock (--dock-h, set by ComposerDock). */

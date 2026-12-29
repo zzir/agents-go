@@ -6,7 +6,7 @@ import {
   ChatSessionProvider, deriveChatTasks, useDerivedChatTasks, useChatSession, useChatActions, useChatTaskLookups, useChatBackground,
   type ChatActions, type ChatSessionState,
 } from '@/features/chat/ChatSessionContext';
-import type { TaskState } from '@/lib/useAgentSocket';
+import type { TaskState } from '@/lib/taskEvents';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;

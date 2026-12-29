@@ -1,5 +1,5 @@
 import { deletePrompt } from '@/lib/deletePrompt';
-import { useState, useEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
 import { useConfirm } from '@primer/react';
 import { toast } from '@/lib/toast';
 import { CACHE_TTL_MS, fetchShared, getCached, setCached, subscribe, notify } from '@/lib/apiCache';
@@ -489,6 +489,7 @@ interface ScrollAnchor {
   ref: RefCallback<HTMLElement>;
   isSticky: boolean;
   scrollToBottom: () => void;
+  preservePosition: (row: HTMLElement) => void;
 }
 
 export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor {
@@ -522,6 +523,26 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     el.scrollTop = el.scrollHeight;
     seen.current = { top: el.scrollTop, dist: el.scrollHeight - el.scrollTop - el.clientHeight };
   }, []);
+  // A prepended row can change height several times as content-visibility
+  // replaces estimates. Pin the old row to its viewport offset until a move.
+  const anchor = useRef<{ row: HTMLElement; offset: number } | null>(null);
+  const preservePosition = useCallback((row: HTMLElement) => {
+    const el = elRef.current;
+    if (!el) return;
+    updateSticky(false);
+    anchor.current = { row, offset: row.offsetTop - el.scrollTop };
+  }, [updateSticky]);
+  const restorePosition = useCallback((el: HTMLElement) => {
+    if (!anchor.current || !el.contains(anchor.current.row)) return;
+    const top = anchor.current.row.offsetTop - anchor.current.offset;
+    if (Math.abs(top - el.scrollTop) < 1) return;
+    el.scrollTop = top;
+    seen.current = { top: el.scrollTop, dist: el.scrollHeight - el.scrollTop - el.clientHeight };
+  }, []);
+  useLayoutEffect(() => {
+    if (elRef.current) restorePosition(elRef.current);
+  }, [dep, restorePosition]);
+
   const selectionInside = useCallback(() => {
     const sel = document.getSelection();
     return !!(sel && !sel.isCollapsed && elRef.current?.contains(sel.anchorNode));
@@ -539,6 +560,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       // layout reads (scrollHeight/scrollTop) to one per frame.
       let rafId = 0;
       const onScroll = () => {
+        if (Math.abs(node.scrollTop - seen.current.top) > 1) anchor.current = null;
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
           rafId = 0;
@@ -566,6 +588,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       };
       const onWheel = (e: WheelEvent) => {
         if (e.ctrlKey) return; // pinch-zoom, not a scroll
+        anchor.current = null;
         if (e.deltaY < 0) {
           lastUpIntent.current = performance.now();
           updateSticky(false);
@@ -573,7 +596,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
           lastUpIntent.current = 0; // wheeling down: let dist<80 re-stick at once
         }
       };
-      const onPress = () => { pressed.current = true; };
+      const onPress = () => { pressed.current = true; anchor.current = null; };
       node.addEventListener('scroll', onScroll, { passive: true });
       node.addEventListener('wheel', onWheel, { passive: true });
       node.addEventListener('pointerdown', onPress, { passive: true });
@@ -582,7 +605,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
       const log = node.firstElementChild;
       if (log && typeof ResizeObserver !== 'undefined') {
         observer = new ResizeObserver(() => {
-          if (!stick.current) return;
+          if (!stick.current) return restorePosition(node);
           const now = performance.now();
           if (pressed.current || now - lastSelChange.current < 350 || now - lastUpIntent.current < 350) {
             // The person is working in the log (opened a block, selecting, just
@@ -605,7 +628,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
         node.removeEventListener('keydown', onPress);
       };
     }
-  }, [updateSticky, pin]);
+  }, [updateSticky, pin, restorePosition]);
 
   useEffect(() => {
     // A changing selection in the log suspends following; a static leftover one
@@ -628,7 +651,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     return () => document.removeEventListener('selectionchange', onSelect);
   }, [updateSticky, selectionInside]);
 
-  useEffect(() => { updateSticky(true); }, [resetDep, updateSticky]);
+  useEffect(() => { anchor.current = null; updateSticky(true); }, [resetDep, updateSticky]);
 
   useEffect(() => {
     const el = elRef.current;
@@ -649,6 +672,7 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     if (elRef.current) {
       // Explicit "follow again" (the button, or the person's own send): clear
       // every veto so the smooth scroll's trailing events can't leave the view unstuck.
+      anchor.current = null;
       lastUpIntent.current = 0;
       lastSelChange.current = 0;
       pressed.current = false;
@@ -657,5 +681,5 @@ export function useScrollToBottom(dep: unknown, resetDep: unknown): ScrollAnchor
     }
   }, [updateSticky]);
 
-  return { ref, isSticky, scrollToBottom };
+  return { ref, isSticky, scrollToBottom, preservePosition };
 }

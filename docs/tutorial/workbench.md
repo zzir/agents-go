@@ -112,6 +112,10 @@ If a run fails, use **Retry** beside the summary when available. It starts
 another attempt. Expand **Error details** to read the original message
 and choose **View trace** if the run was recorded.
 
+Long sessions open at the latest turn. Scroll to the top and choose
+**Load earlier messages** to read more without losing your place. A
+branch switch or compaction can require the complete conversation.
+
 ## Inspect a run
 
 Choose **Trace** below a recorded reply to inspect the run at its last
@@ -128,7 +132,10 @@ button includes tasks waiting for input and undismissed workflow failures.
   circular arrows retry the task separately. Open a task to review
   its transcript and trace or
   [inspect workflow steps](../howto/workflows.md#watch-it).
-- **Traces** shows token and span counts for each exchange. The duration
+- **Traces** shows token and span counts for each exchange. A **+** after
+  the count means more runs are available. Choose **Load earlier traces**
+  above the list. Open a run and choose **Jump to message** to bring its
+  question into view, including questions on earlier pages. The duration
   covers the first start through the last end of its recorded finished spans.
   **Failed** marks a failed run. **Span error** flags a failed call in
   an exchange that can still succeed.

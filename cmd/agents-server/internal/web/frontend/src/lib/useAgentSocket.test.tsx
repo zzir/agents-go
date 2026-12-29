@@ -7,6 +7,9 @@ import { imMessages } from './imMessages';
 vi.mock('@/lib/apiCache', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/apiCache')>()), invalidate: vi.fn() }));
 const apiMock = vi.hoisted(() => ({
   sessions: {
+    messagePage: vi.fn<(_: string, cursor?: { before?: string; after?: string }) => Promise<{
+      entries: unknown[]; after: string; before?: string; reset?: boolean;
+    }>>(),
     messages: vi.fn(async (_sid: string) => [] as unknown[]),
     approvals: vi.fn(async (_sid: string) => [] as unknown[]),
     tasks: vi.fn(async (_sid: string) => [] as unknown[]),
@@ -24,7 +27,8 @@ import { putBackInComposer } from '@/lib/composer';
 import { draftsFor } from '@/lib/drafts';
 import { toast } from '@/lib/toast';
 import { EV, ERR } from '@/lib/protocol';
-import { useAgentSocket, useSessionState, defaultSS, type SessionEvents, type SessionState } from '@/lib/useAgentSocket';
+import { useAgentSocket, type SessionEvents } from '@/lib/useAgentSocket';
+import { useSessionState, defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TurnEntry } from '@/lib/timeline';
 
 // The socket the hook opens: the test drives open/auth/events/drop by hand.
@@ -75,6 +79,9 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear();
   for (const fn of Object.values(apiMock.sessions)) fn.mockClear();
   apiMock.sessions.messages.mockImplementation(async () => []);
+  apiMock.sessions.messagePage.mockImplementation(async sid => ({
+    entries: await apiMock.sessions.messages(sid), after: 'current', reset: true,
+  }));
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -92,7 +99,8 @@ async function mount(active: () => string | null) {
   });
   const events: SessionEvents = { activeSession: active, onDetailsChanged: vi.fn(), onTitleUpdated: vi.fn(), onWorkspaceBound: vi.fn(), onStatus: vi.fn() };
   let hook!: ReturnType<typeof useAgentSocket>;
-  function Probe() { hook = useAgentSocket(updateSS, events, drafts); return null; }
+  const getSession = (sid: string | null) => (sid && store[sid]) || defaultSS();
+  function Probe() { hook = useAgentSocket({ updateSS, getSession }, events, drafts); return null; }
   const root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Probe />); });
   const sock = () => FakeSocket.instances[FakeSocket.instances.length - 1];
@@ -645,7 +653,7 @@ describe('Inspector reads', () => {
     apiMock.sessions.traces.mockResolvedValueOnce([summary]);
     await act(async () => { t.hook().loadTraces(S1); t.hook().loadTraces(S1); });
     expect(apiMock.sessions.traces).toHaveBeenCalledTimes(2);
-    expect(apiMock.sessions.traces).toHaveBeenLastCalledWith(S1, { summary: true });
+    expect(apiMock.sessions.traces).toHaveBeenLastCalledWith(S1, { summary: true, runLimit: 21 });
     expect(t.store[S1].tracesError).toBeUndefined();
     apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span, data: JSON.stringify({ input: 'request' }) });
     await act(async () => { await t.hook().loadSpanPayload(S1, S1, RUN, 'sp1'); });
@@ -885,6 +893,26 @@ describe('useAgentSocket queued input', () => {
 });
 
 describe('useAgentSocket replay', () => {
+  it('keeps reasoning and answer previews independent across renders and item replays', async () => {
+    const t = await mount(() => S1);
+    const socket = t.sock();
+    socket.receive(EV.runStarted, { session_id: S1, run_id: RUN, input: 'q' });
+    socket.receive(EV.runStep, { run_id: RUN, delta: 'answer' });
+    socket.receive(EV.runReasoning, { run_id: RUN, delta: 'thought' });
+    await t.render();
+    expect(t.sock()).toBe(socket);
+    expect(t.store[S1]).toMatchObject({ streaming: 'answer', reasoning: 'thought' });
+    for (let i = 0; i < 2; i++) {
+      socket.receive(EV.runReasoningItem, { run_id: RUN, item_id: 'r1', text: 'reason' });
+    }
+    expect(t.store[S1]).toMatchObject({ streaming: 'answer', reasoning: '' });
+    socket.receive(EV.runMessage, { run_id: RUN, item_id: 'm1', text: 'reply' });
+    expect(t.store[S1].messages[1]).toMatchObject({
+      parts: [{ type: 'thinking', content: 'reason' }, { type: 'text', content: 'reply' }],
+    });
+    await t.unmount();
+  });
+
   it('a gap drops the delta preview and ignores deltas until the next complete item', async () => {
     const t = await mount(() => S1);
     await act(async () => {
@@ -1144,6 +1172,125 @@ describe('IM socket', () => {
     expect(keys).toEqual(expect.arrayContaining(['im:accounts', 'im:approvals', 'im:history:s1', 'im:history:s2', 'im:deliveries:app', SESSION_LISTS]));
     expect(keys.filter(k => k === 'im:accounts')).toHaveLength(1);
     expect(keys.filter(k => k === 'im:memory-proposals')).toHaveLength(1);
+    await t.unmount();
+  });
+});
+
+describe('paged conversation reads', () => {
+  const { messagePage, approvals, traces } = apiMock.sessions;
+  const row = (run_id: string) => ({ ...userRow(run_id, run_id), run_id });
+  const recent = { entries: [row('recent')], before: 'edge', after: 'tail' };
+  const earlier = { entries: [row('older')], after: 'old-tail' };
+
+  it('prepends once while streaming and appends only the next stored turn on completion', async () => {
+    messagePage.mockResolvedValueOnce(recent).mockResolvedValueOnce(earlier)
+      .mockResolvedValueOnce({ entries: [row(RUN)], after: 'new-tail' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: RUN });
+    t.sock().receive(EV.runStep, { run_id: RUN, delta: 'live' });
+    const turn = t.store[S1].messages[2];
+    await Promise.all([t.hook().loadEarlier(S1), t.hook().loadEarlier(S1)]);
+    expect(messagePage.mock.calls).toEqual([[S1, undefined], [S1, { before: 'edge' }]]);
+    expect(approvals).toHaveBeenCalledTimes(1);
+    expect(t.store[S1].messages[3]).toBe(turn);
+    expect(t.store[S1]).toMatchObject({ streaming: 'live', after: 'tail', loadingEarlier: false });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(messagePage).toHaveBeenLastCalledWith(S1, { after: 'tail' });
+    expect(t.store[S1].entries.map(r => r.run_id)).toEqual(['older', 'recent', RUN]);
+    expect(t.store[S1].messages.map(m => m.role)).toEqual(['user', 'user', 'user']);
+    expect(t.store[S1].after).toBe('new-tail');
+    expect(t.store[S1].before).toBeUndefined();
+    expect(traces).toHaveBeenCalledTimes(1);
+    await t.unmount();
+  });
+
+  it('retains a completed prefix by identity but rebuilds a continuation of the same run', async () => {
+    const answer = (run: string, id: string) => ({ ...row(run), id, role: 'assistant', content: id });
+    messagePage.mockResolvedValueOnce({ entries: [row('first'), answer('first', 'a')], after: 'one' })
+      .mockResolvedValueOnce({ entries: [row(RUN), answer(RUN, 'b')], after: 'two' })
+      .mockResolvedValueOnce({ entries: [answer(RUN, 'c')], after: 'three' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    const prefix = t.store[S1].messages[1];
+    const complete = async () => {
+      t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: RUN });
+      await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    };
+    await complete();
+    expect(t.store[S1].messages[1]).toBe(prefix);
+    expect(textParts(t.store[S1])).toEqual(['a', 'b']);
+    await complete();
+    expect(messagePage).toHaveBeenLastCalledWith(S1, { after: 'two' });
+    expect(textParts(t.store[S1])).toEqual(['a', 'b', 'c']);
+    expect(t.store[S1].messages).toHaveLength(4);
+    await t.unmount();
+  });
+
+  it('retries just the earlier page and rejects a late prepend across a branch switch', async () => {
+    let finish!: (page: typeof earlier) => void;
+    messagePage.mockResolvedValueOnce(recent).mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ entries: [row('other')], after: 'new' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    await t.hook().loadEarlier(S1);
+    expect(t.store[S1]).toMatchObject({ earlierError: 'offline', before: 'edge', loaded: true });
+    const stale = t.hook().loadEarlier(S1);
+    await t.hook().reloadSession(S1);
+    finish(earlier);
+    await stale;
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    expect(t.store[S1].entries).toEqual([row('other')]);
+    expect(t.store[S1].earlierError).toBeUndefined();
+    await t.unmount();
+  });
+
+  it('replaces both cursors on a reset and starts fresh on reconnect', async () => {
+    messagePage.mockResolvedValueOnce(recent)
+      .mockResolvedValueOnce({ reset: true, entries: [row('replacement')], after: 'reset-tail' })
+      .mockResolvedValueOnce(recent);
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: 'q' });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(t.store[S1].entries).toEqual([row('replacement')]);
+    expect(t.store[S1].before).toBeUndefined();
+    expect(t.store[S1].after).toBe('reset-tail');
+    await t.reconnect();
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    expect(t.store[S1].entries).toEqual(recent.entries);
+    await t.unmount();
+  });
+
+  it('pages complete trace runs despite interleaving and preserves the loaded payload', async () => {
+    const span = (id: number, run = id) => ({
+      id: String(id), run_id: 'r' + run, span_id: 's' + id, name: 'model', kind: 'span',
+      ended_at: '2026-01-01T00:00:01Z', payload_omitted: true,
+    });
+    const page = [...Array.from({ length: 21 }, (_, i) => span(i)), span(21, 0)];
+    traces.mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([span(0), span(21, 0)]).mockResolvedValueOnce(page);
+    const t = await mount(() => S1);
+    await act(async () => t.hook().loadTraces(S1));
+    expect(t.store[S1].traceBefore).toBe('1');
+    expect(t.store[S1].traceRuns.r0).toBeUndefined();
+    apiMock.sessions.traceSpan.mockResolvedValueOnce({ ...span(4), data: '{"input":"expanded"}' });
+    await t.hook().loadSpanPayload(S1, S1, 'r4', 's4');
+    await act(async () => {
+      t.hook().loadTraces(S1, 'older');
+      t.hook().loadTraces(S1, 'older');
+    });
+    expect(traces).toHaveBeenCalledTimes(2);
+    expect(traces).toHaveBeenLastCalledWith(S1, { summary: true, runLimit: 21, before: '1' });
+    expect(t.store[S1]).toMatchObject({ traceRetry: 'older', traceBefore: '1', tracesError: 'offline' });
+    await act(async () => t.hook().loadTraces(S1, t.store[S1].traceRetry));
+    expect(Object.keys(t.store[S1].traceRuns)[0]).toBe('r0');
+    expect(t.store[S1].traceRuns.r0).toHaveLength(2);
+    expect(t.store[S1].traceBefore).toBeUndefined();
+    await act(async () => t.hook().loadTraces(S1, 'all'));
+    expect(traces).toHaveBeenLastCalledWith(S1, { summary: true });
+    expect(t.store[S1].traceRuns.r4[0].data).toEqual({ input: 'expanded' });
     await t.unmount();
   });
 });

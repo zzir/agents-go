@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { backgroundItems, stepProgress, stepRows, taskItem } from '@/lib/background';
-import type { TaskState } from '@/lib/useAgentSocket';
+import type { TaskState } from '@/lib/taskEvents';
 
 const steps = [{ id: 's1', name: 'write' }, { id: 's2', name: 'test' }];
 

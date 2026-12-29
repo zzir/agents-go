@@ -24,15 +24,17 @@ func NewTraceHandler(traces *store.TraceStore, settings *settings.Reader) *Trace
 // ListBySession responds with the trace events for the session identified by the id path parameter.
 //
 //	@Summary		List session traces
-//	@Description	Without limit, returns all events oldest-first. With limit, returns the newest `limit` events (still oldest-first); page backwards by passing the smallest received id as before_id. `summary=true` leaves the payload fields (input, output, system_instructions, tools, handoffs, output_schema) out of each row's data — they are nearly all of a session's trace bytes — and marks such rows `payload_omitted`; GET /sessions/{id}/traces/{span_id} serves one span whole.
+//	@Description	Returns events oldest first. Use limit to select the newest events or run_limit with summary=true to select whole runs by first event. Pass the smallest retained event id as before_id to load older pages.
+//	@Description	summary=true leaves payload fields out of data and marks those rows payload_omitted. GET /sessions/{id}/traces/{span_id} serves one span whole.
 //	@Tags			sessions
 //	@Produce		json
 //	@Param			id			path		string	true	"Session ID"
-//	@Param			limit		query		int		false	"Max events to return; 0 or absent returns all"
-//	@Param			before_id	query		string	false	"Only events with id < before_id (backwards cursor)"
+//	@Param			limit		query		int		false	"Max events to return (0 for all)"
+//	@Param			run_limit	query		int		false	"Max complete runs (summary=true only, omit limit)" minimum(1)
+//	@Param			before_id	query		string	false	"Exclusive upper bound on event id, or first event id per run with run_limit"
 //	@Param			summary		query		bool	false	"Leave the payload fields out of data (rows marked payload_omitted)"
 //	@Success		200			{array}		store.TraceEvent
-//	@Failure		400			{object}	ErrorResponse	"limit is not a non-negative integer"
+//	@Failure		400			{object}	ErrorResponse	"Invalid trace pagination parameters"
 //	@Failure		500			{object}	ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/sessions/{id}/traces [get]
@@ -42,16 +44,29 @@ func (h *TraceHandler) ListBySession(c *gin.Context) error {
 		return err
 	}
 	list := h.traces.ListBySession
-	if c.Query("summary") == "true" {
+	summary := c.Query("summary") == "true"
+	if _, byRun := c.GetQuery("run_limit"); byRun {
+		_, byEvent := c.GetQuery("limit")
+		limit, err = queryInt(c, "run_limit")
+		if err != nil || limit == 0 || byEvent || !summary {
+			return badRequest("run_limit requires a positive integer, summary=true and no limit")
+		}
+		if before := c.Query("before_id"); before != "" && !store.IsID(before) {
+			return badRequest("invalid before_id")
+		}
+		list = h.traces.ListSummaryByRun
+	} else if summary {
 		list = h.traces.ListSummaryBySession
 	}
 	events, err := list(c.Request.Context(), c.Param("id"), c.Query("before_id"), limit)
 	if err != nil {
 		return err
 	}
-	if base := h.settings.S3Config(c.Request.Context()).PublicBaseURL; base != "" {
-		for i := range events {
-			fillAttachmentURLs(base, events[i].Attachments)
+	if !summary {
+		if base := h.settings.String(c.Request.Context(), settings.KeyS3PublicBaseURL); base != "" {
+			for i := range events {
+				fillAttachmentURLs(base, events[i].Attachments)
+			}
 		}
 	}
 	c.JSON(http.StatusOK, nonNilList(events))

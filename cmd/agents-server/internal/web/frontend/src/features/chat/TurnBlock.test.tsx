@@ -140,6 +140,15 @@ describe('TurnBlock controls', () => {
     Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label);
   const generation = { name: 'model', type: 'generation', data: { model: 'alpha', input: [] } };
 
+  it('opens an earlier run by id without offering Replay before its spans load', () => {
+    const openTrace = vi.fn();
+    const { host, unmount } = turn(session, { ...actions, openTrace });
+    act(() => control(host, 'Trace')!.click());
+    expect(openTrace).toHaveBeenCalledWith('run1');
+    expect(control(host, 'Replay')).toBeUndefined();
+    unmount();
+  });
+
   it('opens the trace or last model call directly without regenerating or forking', () => {
     const fork = vi.fn(), openTrace = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
     const { host, unmount } = turn(session, { ...actions, fork, openTrace, switchBranch, regenerate },

@@ -1,223 +1,26 @@
-import type { AttachmentMeta } from '@/lib/attachments';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { IMRun } from './im';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { WSClient } from '@/lib/ws';
-import { EV, ERR, TASK_KIND_WORKFLOW, type ChatRunRequest, type InjectQueue, type PendingCall, type RunDiagnostic, type RunStartedEvent, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
-import { buildTimeline, type DisplayExtra, type EntryView, type TimelineEntry, type ToolCall } from '@/lib/timeline';
+import { EV, ERR, TASK_KIND_WORKFLOW, type ChatRunRequest, type PendingCall, type RunDiagnostic, type RunStartedEvent, type SessionStatusEvent, type TaskRow } from '@/lib/protocol';
+import { type DisplayExtra, type ToolCall } from '@/lib/timeline';
 import {
-  ensureLiveTurn, mergeLiveTail, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
+  ensureLiveTurn, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
   appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart, resolvePendingApprovals, supersedePendingApprovals,
   TERMINAL_TASK_STATUSES,
 } from '@/lib/streamReducer';
-import { api, clearToken } from '@/lib/api';
+import { clearToken } from '@/lib/api';
 import { invalidate } from '@/lib/apiCache';
 import { SESSION_LISTS } from '@/lib/sessionPages';
 import { resyncAfterGap, type GapResync } from '@/lib/gapResync';
-import { mergeSpan, upsertSpan } from '@/lib/traceGroups';
+import { upsertSpan } from '@/lib/traceGroups';
 import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
 import type { Drafts } from '@/lib/drafts';
 import { ME_RELOAD } from '@/lib/me';
-import {
-  createTaskRouter, mergeTaskRows, withPendingTaskApprovals,
-  type TaskPendingApproval, type TaskState, type TaskViewState, type TaskRouter, type TaskWatch, type ToolProgress,
-} from '@/lib/taskEvents';
-
-import type { TraceEventData as TraceEvent } from '@/features/chat/TracePanel';
-
-export { taskStateFromRow, taskRetryable } from '@/lib/taskEvents';
-export type { TaskState, TaskViewState } from '@/lib/taskEvents';
-
-// QueuedInput is a message this tab queued on a live run (POST
-// /runs/:id/inject) and has not yet seen the run read.
-export interface QueuedInput {
-  clientMsgId: string;
-  runId: string;
-  text: string;
-  queue: InjectQueue;
-}
-
-export interface SessionState {
-  messages: TimelineEntry[];
-  streaming: string;
-  reasoning: string;
-  running: boolean;
-  compacting: boolean;
-  // Trouble the current run survived (retries, a fallback model, a failed
-  // compaction); cleared when a new run starts.
-  diagnostics: RunDiagnostic[];
-  traceRuns: Record<string, TraceEvent[]>;
-  // tracesLoaded is set once the stored spans have been asked for — what
-  // tells a run deep link "not here yet" from "not here".
-  tracesLoaded: boolean;
-  tracesError?: string;
-  liveRunId: string | null;
-  liveIM?: IMRun;
-  loaded: boolean;
-  // Why the persisted timeline could not be loaded; cleared by the next attempt.
-  loadError?: string;
-  // The raw rows messages was built from, off-path attempts included: what
-  // the trace panel labels a branched-away run from.
-  entries: EntryView[];
-  tasks: Record<string, TaskState>;
-  // tasksLoaded is set once the durable task rows have been asked for — what
-  // tells a task deep link "not here yet" from "not here".
-  tasksLoaded: boolean;
-  // Set when that fetch failed, so an empty list reads as "could not load";
-  // cleared by a successful load.
-  tasksError?: string;
-  // The task currently inspected in the side panel, or null.
-  taskView: TaskViewState | null;
-  // What this tab queued on the live run and the run has not read yet, in the
-  // order sent.
-  queued: QueuedInput[];
-}
-
-// A fetched timeline: the assembled messages and the raw entries they came from.
-interface FetchedTimeline {
-  timeline: SessionState['messages'];
-  entries: EntryView[];
-  taskPending: TaskPendingApproval[];
-  pausedRunId?: string;
-}
-
-export type UpdateSSFn = (sid: string, updater: (s: SessionState) => SessionState) => void;
-
-export function defaultSS(): SessionState {
-  return {
-    messages: [], streaming: '', reasoning: '', running: false, compacting: false, diagnostics: [],
-    traceRuns: {}, tracesLoaded: false, liveRunId: null, loaded: false,
-    entries: [], tasks: {}, tasksLoaded: false, taskView: null, queued: [],
-  };
-}
-
-// Private to one workbench. A background delta replaces one map entry
-// without copying every conversation or changing the visible snapshot.
-export function useSessionState(activeId: string | null) {
-  const [store] = useState(() => {
-    const sessions = new Map<string, SessionState>();
-    const empty = defaultSS();
-    const listeners = new Set<() => void>();
-    const notify = () => listeners.forEach(fn => fn());
-    const getSession = (sid: string | null) => (sid && sessions.get(sid)) || empty;
-    const updateSS: UpdateSSFn = (sid, apply) => {
-      const prev = getSession(sid);
-      const next = apply(prev);
-      if (next === prev) return;
-      sessions.set(sid, next);
-      notify();
-    };
-    return {
-      getSession, updateSS,
-      removeSession(sid: string) { if (sessions.delete(sid)) notify(); },
-      subscribe(fn: () => void) {
-        listeners.add(fn);
-        return () => { listeners.delete(fn); };
-      },
-    };
-  });
-  const currentSS = useSyncExternalStore(store.subscribe, () => store.getSession(activeId));
-  return { ...store, currentSS };
-}
-
-// TraceRow is a stored span as GET /sessions/:id/traces returns it.
-export interface TraceRow {
-  run_id?: string; parent_run_id?: string; kind?: string; name?: string; data?: string; detail?: string;
-  error?: string; span_id?: string; parent_id?: string; started_at?: string; ended_at?: string; payload_omitted?: boolean;
-  attachments?: AttachmentMeta[];
-}
-
-// The fields a stored row and a live event carry alike, in the panel's shape.
-function spanFields(p: Pick<TraceRow, 'span_id' | 'parent_id' | 'parent_run_id' | 'error' | 'started_at' | 'ended_at' | 'attachments' | 'payload_omitted'>) {
-  return {
-    span_id: p.span_id, parent_id: p.parent_id, parent_run_id: p.parent_run_id,
-    error: p.error, started_at: p.started_at, ended_at: p.ended_at, attachments: p.attachments,
-    duration: spanDuration(p.started_at, p.ended_at), payloadOmitted: !!p.payload_omitted,
-  };
-}
-
-function spanDuration(startedAt?: string, endedAt?: string): string {
-  if (!startedAt || !endedAt) return '';
-  const ms = new Date(endedAt).getTime() - new Date(startedAt).getTime();
-  return ms < 1000 ? ms + 'ms' : (ms / 1000).toFixed(1) + 's';
-}
-
-// traceEventFromRow is a stored span in the panel's shape: data parsed
-// (pre-JSON rows read as none), the duration computed once.
-export function traceEventFromRow(ev: TraceRow): TraceEvent {
-  let parsed: Record<string, unknown> = {};
-  if (ev.data) {
-    try { parsed = JSON.parse(ev.data); } catch (_e) { /* pre-JSON rows */ }
-  }
-  return { name: ev.name || '', type: ev.detail || '', data: Object.keys(parsed).length > 0 ? parsed : null, ...spanFields(ev) };
-}
-
-// groupTraceRows is a session's stored spans by run, in row (= time) order;
-// spans are the sole trace source, so rows of another kind are left out.
-function groupTraceRows(rows: TraceRow[] | null): Record<string, TraceEvent[]> {
-  const runs: Record<string, TraceEvent[]> = {};
-  for (const row of rows || []) {
-    if (row.kind !== 'span') continue;
-    (runs[row.run_id || 'unknown'] ||= []).push(traceEventFromRow(row));
-  }
-  return runs;
-}
-
-// A refresh may finish a pending span. Keep expanded payloads and spans
-// received on the socket while the summary was in flight.
-function refreshTraces(previous: SessionState['traceRuns'], stored: SessionState['traceRuns']) {
-  const runs = { ...stored };
-  for (const [id, prior] of Object.entries(previous)) {
-    const spans = stored[id];
-    if (!spans) { runs[id] = prior; continue; }
-    const byId = new Map(prior.map(ev => [ev.span_id, ev]));
-    const refreshed = spans.map(ev => {
-      const existing = ev.span_id ? byId.get(ev.span_id) : undefined;
-      byId.delete(ev.span_id);
-      return mergeSpan(existing, ev);
-    });
-    runs[id] = refreshed.concat(Array.from(byId.values()));
-  }
-  return runs;
-}
-
-// A live trace.span event in the panel's shape.
-interface TraceSpanEvent {
-  run_id: string; parent_run_id?: string; name: string; type?: string; span_id?: string; parent_id?: string;
-  error?: string; started_at?: string; ended_at?: string; data?: Record<string, unknown>; payload_omitted?: boolean;
-  attachments?: AttachmentMeta[];
-}
-
-function traceEventFromLive(p: TraceSpanEvent): TraceEvent {
-  return { name: p.name, type: p.type || '', data: p.data || null, ...spanFields(p) };
-}
-
-// withSpanPayload puts one span's whole row into every trace group that holds
-// it — the chat's and the inspected task's — replacing the summary.
-export function withSpanPayload(runs: Record<string, TraceEvent[]>, runId: string, spanId: string, full: TraceEvent): Record<string, TraceEvent[]> {
-  const events = runs[runId];
-  if (!events) return runs;
-  const idx = events.findIndex(e => e.span_id === spanId);
-  if (idx < 0) return runs;
-  const cur = events[idx];
-  const next = { ...cur, data: full.data ?? cur.data, attachments: full.attachments ?? cur.attachments, payloadOmitted: false };
-  return { ...runs, [runId]: [...events.slice(0, idx), next, ...events.slice(idx + 1)] };
-}
-
-// Storage omits a retracted answer. Keep its live parts on the matching
-// turn, including when a first history read predates the run (invariant 17).
-function reconcileTimeline(s: SessionState, stored: TimelineEntry[], entries: EntryView[]): TimelineEntry[] {
-  if (s.running) return mergeLiveTail(stored, s.messages, s.liveRunId);
-  const last = s.messages[s.messages.length - 1];
-  if (!s.loaded || last?.role !== 'turn' || !last.runId ||
-      !last.parts.some(p => p.type === 'error' && p.code === ERR.guardrailTripwire) ||
-      entries.some(e => e.run_id === last.runId && e.on_path === false)) return stored;
-  const end = stored[stored.length - 1];
-  if (end?.role === 'turn' && end.runId === last.runId) {
-    return [...stored.slice(0, -1), { ...end, parts: last.parts }];
-  }
-  return mergeLiveTail(stored, s.messages, last.runId);
-}
+import type { TaskWatch, ToolProgress } from './taskEvents';
+import { traceEventFromLive, type TraceSpanEvent } from './traceRows';
+import type { QueuedInput, UpdateSSFn, useSessionState } from './useSessionState';
+import { useTaskRouter } from './useTaskRouter';
+import { useSessionReads } from './useSessionReads';
 
 // SessionEvents is what the socket tells the app about a session beyond its run state;
 // read through a ref per event, so the socket is not rebuilt when a callback changes.
@@ -232,7 +35,10 @@ export interface SessionEvents {
   onStatus: (status: SessionStatusEvent | null) => void;
 }
 
-export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, drafts: Drafts) {
+export function useAgentSocket(
+  { updateSS: updateSSRaw, getSession }: Pick<ReturnType<typeof useSessionState>, 'updateSS' | 'getSession'>,
+  events: SessionEvents, drafts: Drafts,
+) {
   const wsRef = useRef<WSClient | null>(null);
   // Sends leave the draft in place until this tab's exact input starts.
   // Another tab or Slack can start a run in the meantime.
@@ -283,34 +89,9 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
   // Each run's last resync after a gap (see the run.gap handler): when, and
   // from which cursor, so a range the ring has evicted is asked for once.
   const gapResyncRef = useRef<Record<string, GapResync>>({});
-  // A key marks a loaded or in-flight read. Removing it also fences late
-  // responses. During a read, remember the task IDs the socket has advanced.
-  const reads = useRef({
-    timeline: new Map<string, { changed: Set<string>; resolved: boolean } | null>(),
-    tasks: new Map<string, { changed: Set<string>; pending: TaskPendingApproval[] } | null>(),
-    traces: new Map<string, symbol>(),
-    restoredPauses: new Set<string>(),
-  }).current;
-  const forgetReads = useCallback((sid?: string) => {
-    for (const records of Object.values(reads)) {
-      if (sid) records.delete(sid);
-      else records.clear();
-    }
-  }, [reads]);
-  // Selection itself can change while hidden, even with no socket traffic.
-  const selected = events.activeSession();
-  const deferred = useRef(false);
-  useEffect(() => {
-    if (selected && document.visibilityState === 'hidden') deferred.current = true;
-  }, [selected]);
-  const deferDetails = useCallback((sid: string) => {
-    if (eventsRef.current.activeSession() === sid) {
-      if (document.visibilityState !== 'hidden') return false;
-      deferred.current = true;
-    }
-    forgetReads(sid);
-    return true;
-  }, [forgetReads]);
+  const {
+    changes, deferred, deferDetails, forgetReads, loadTimeline, loadSession, reloadSession, loadTasks, loadTraces, loadSpanPayload, loadEarlier,
+  } = useSessionReads(updateSS, getSession, events.activeSession(), eventsRef, runMapRef, deletedRef);
 
   // The queued inputs per session: the ref is what the event handlers read
   // and write at once; SessionState.queued mirrors it for the view.
@@ -348,200 +129,22 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     }
   }, []);
 
-  // fetchTimeline is the single authority for a session's persisted timeline:
-  // the stored entries, with a durable pending approval's tool calls merged
-  // into the turn they belong to.
-  const fetchTimeline = useCallback(async (sid: string): Promise<FetchedTimeline> => {
-    type PendingApproval = { run_id: string; user_input?: string; task_id?: string; tool_calls?: PendingCall[] };
-    const [msgs, pendingAll] = await Promise.all([
-      api.sessions.messages(sid) as Promise<EntryView[]>,
-      api.sessions.approvals(sid) as Promise<PendingApproval[]>,
-    ]);
-    // A background task's approval surfaces on its chip, never in the chat timeline.
-    const taskPending = (pendingAll || []).filter(p => p.task_id);
-    const entries = msgs || [];
-    // A pending approval whose run has off-path entries belongs to a
-    // branched-away attempt: kept server-side, not rebuilt here (switching back
-    // re-admits it) — invariant 19.
-    const offPathRuns = new Set(entries.filter(e => e.run_id && e.on_path === false).map(e => e.run_id));
-    const pending = (pendingAll || []).filter(p => !p.task_id && !offPathRuns.has(p.run_id));
-    const timeline = buildTimeline(entries);
-    if (pending.length === 0) return { entries, timeline, taskPending };
-    const toolCalls: ToolCall[] = pending.flatMap(p => (p.tool_calls || []).map(tc => ({
-      ...tc, approvalRunId: p.run_id,
-      output: null, status: null, needs_approval: true,
-    })));
-    if (toolCalls.length === 0) return { entries, timeline, taskPending };
-    const runId = pending[0].run_id;
-    const userInput = pending[0].user_input || '';
-    // The synthesized rows have no row id: a pending approval was never persisted.
-    const out = [...timeline];
+  const { tasks, refreshTask, watchTask, unwatchTask } = useTaskRouter({
+    updateSS, scheduleFrame,
+    sessionOfRun: runId => runMapRef.current[runId],
+    isDeleted: sid => deletedRef.current.has(sid),
+  }, deferDetails);
 
-    // Merge the pending calls into the run's turn when the timeline already holds it;
-    // only when nothing for this run is persisted is the paused turn rebuilt whole.
-    let lastTurnIdx = -1;
-    for (let i = out.length - 1; i >= 0; i--) {
-      const m = out[i];
-      if (m.role === 'turn') { if (m.runId === runId) lastTurnIdx = i; break; }
-      if (m.role === 'user') break;
-    }
-    const turn = lastTurnIdx >= 0 ? out[lastTurnIdx] : null;
-    if (turn && turn.role === 'turn') {
-      const parts = [...turn.parts];
-      const lastPart = parts[parts.length - 1];
-      if (lastPart?.type === 'tools') parts[parts.length - 1] = { ...lastPart, toolCalls: [...lastPart.toolCalls, ...toolCalls] };
-      else parts.push({ type: 'tools', toolCalls });
-      out[lastTurnIdx] = { ...turn, parts };
-      return { entries, timeline: out, taskPending, pausedRunId: runId };
-    }
-    const hasUser = out.some(m => m.role === 'user' && (m.runId === runId || (userInput && m.content === userInput)));
-    if (userInput && !hasUser) out.push({ role: 'user', content: userInput, runId, messageId: undefined });
-    out.push({ role: 'turn', parts: [{ type: 'tools', toolCalls }], runId, messageId: undefined });
-    return { entries, timeline: out, taskPending, pausedRunId: runId };
+  const forgetRun = useCallback((runId: string) => {
+    const sid = runMapRef.current[runId];
+    delete streamBufsRef.current[runId];
+    delete reasoningBufsRef.current[runId];
+    delete appendedItemsRef.current[runId];
+    delete gapResyncRef.current[runId];
+    delete runMapRef.current[runId];
+    mutedRunsRef.current.delete(runId);
+    if (sid && sessionRunRef.current[sid] === runId) delete sessionRunRef.current[sid];
   }, []);
-
-  // Terminal events refresh the transcript alone. Opening, retrying and
-  // reconnecting also read traces, which can finish independently.
-  const tasksRef = useRef<TaskRouter | null>(null);
-  const refreshTask = useCallback((watch: TaskWatch, includeTraces = false) => {
-    const read = watch.transcript = Symbol();
-    if (includeTraces) watch.traces = read;
-    if (deferDetails(watch.sid)) return;
-    const apply = (key: 'transcript' | 'traces', patch: (view: TaskViewState) => TaskViewState) => {
-      if (tasksRef.current?.watching() !== watch || watch[key] !== read) return;
-      updateSS(watch.sid, s => s.taskView ? { ...s, taskView: patch(s.taskView) } : s);
-    };
-    fetchTimeline(watch.childSessionId).then(({ timeline }) => {
-      apply('transcript', view => ({
-        ...view, loaded: true, transcriptError: undefined,
-        messages: watch.liveRunId ? mergeLiveTail(timeline, view.messages, watch.liveRunId) : timeline,
-      }));
-    }).catch((e: Error) => {
-      apply('transcript', view => ({ ...view, loaded: true, transcriptError: e?.message || 'request failed' }));
-    });
-    if (!includeTraces) return;
-    (api.sessions.traces(watch.childSessionId, { summary: true }) as Promise<TraceRow[] | null>).then(rows => {
-      apply('traces', view => ({ ...view, traceRuns: refreshTraces(view.traceRuns, groupTraceRows(rows)), tracesError: undefined }));
-    }).catch((e: Error) => {
-      apply('traces', view => ({ ...view, tracesError: e?.message || 'request failed' }));
-    });
-  }, [deferDetails, fetchTimeline, updateSS]);
-
-  // The task router lives for the hook's lifetime; it reads the latest
-  // callbacks through the ref on every call.
-  const routerDepsRef = useRef({ updateSS, refreshTranscript: refreshTask, scheduleFrame });
-  routerDepsRef.current = { updateSS, refreshTranscript: refreshTask, scheduleFrame };
-  if (!tasksRef.current) {
-    tasksRef.current = createTaskRouter(() => ({
-      ...routerDepsRef.current,
-      sessionOfRun: runId => runMapRef.current[runId],
-      isDeleted: sid => deletedRef.current.has(sid),
-    }));
-  }
-  const tasks = tasksRef.current;
-
-  const loadTimeline = useCallback(async (sid: string, refresh = false): Promise<void> => {
-    if (!refresh && reads.timeline.has(sid)) return;
-    const read = { changed: new Set<string>(), resolved: false };
-    reads.timeline.set(sid, read);
-    reads.restoredPauses.delete(sid);
-    updateSS(sid, s => (s.loadError ? { ...s, loadError: undefined } : s));
-    try {
-      const { timeline, entries, taskPending, pausedRunId } = await fetchTimeline(sid);
-      if (reads.timeline.get(sid) !== read) return;
-      // Expiry may have arrived before a restored card was even on screen.
-      if (read.resolved && (pausedRunId || taskPending.length)) {
-        if (deferDetails(sid)) return;
-        return loadTimeline(sid, true);
-      }
-      reads.timeline.set(sid, null);
-      if (pausedRunId && !runMapRef.current[pausedRunId]) reads.restoredPauses.add(sid);
-      // A new decision may arrive before the task row identifies its retry.
-      const pending = taskPending.filter(p => p.task_id && !read.changed.has(p.task_id));
-      const listing = reads.tasks.get(sid);
-      if (listing) listing.pending = pending;
-      updateSS(sid, s => {
-        const next = withPendingTaskApprovals(s, pending);
-        // A terminal refresh may race a resume, whose turn is temporarily
-        // absent from both history and approvals.
-        if (refresh && s.running) return next;
-        let messages = reconcileTimeline(s, timeline, entries);
-        for (const id of read.changed) {
-          const t = next.tasks[id];
-          if (t?.toolCallId) messages = syncTaskCard(messages, t.toolCallId, { id, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? messages;
-        }
-        return { ...next, messages, entries, loaded: true };
-      });
-    } catch (err) {
-      if (reads.timeline.get(sid) !== read) return;
-      reads.timeline.delete(sid);
-      updateSS(sid, s => ({ ...s, loadError: (err as Error)?.message || 'Could not load the session' }));
-      throw err;
-    }
-  }, [deferDetails, fetchTimeline, reads, updateSS]);
-
-  // Live changes after a request started win for their task alone. Other
-  // rows may have advanced while the conversation was in the background.
-  const loadTasks = useCallback((sid: string) => {
-    if (reads.tasks.has(sid)) return;
-    const read = { changed: new Set<string>(), pending: [] as TaskPendingApproval[] };
-    reads.tasks.set(sid, read);
-    (api.sessions.tasks(sid) as Promise<TaskRow[]>).then(rows => {
-      if (reads.tasks.get(sid) !== read) return;
-      reads.tasks.set(sid, null);
-      updateSS(sid, s => {
-        const next = rows?.length ? mergeTaskRows(s, rows, read.changed) : s;
-        return { ...withPendingTaskApprovals(next, read.pending, read.changed), tasksLoaded: true, tasksError: undefined };
-      });
-    }).catch((e: Error) => {
-      if (reads.tasks.get(sid) !== read) return;
-      reads.tasks.delete(sid);
-      updateSS(sid, s => ({ ...s, tasksLoaded: true, tasksError: e?.message || 'request failed' }));
-    });
-  }, [reads, updateSS]);
-
-  // Turn durations need span summaries. Payloads stay lazy (invariant 22).
-  const loadTraces = useCallback((sid: string) => {
-    if (!sid || reads.traces.has(sid)) return;
-    const read = Symbol();
-    reads.traces.set(sid, read);
-    (api.sessions.traces(sid, { summary: true }) as Promise<TraceRow[] | null>).then(rows => {
-      if (reads.traces.get(sid) !== read) return;
-      const runs = groupTraceRows(rows);
-      updateSS(sid, s => ({ ...s, tracesLoaded: true, tracesError: undefined, traceRuns: refreshTraces(s.traceRuns, runs) }));
-    }).catch((e: Error) => {
-      if (reads.traces.get(sid) !== read) return;
-      reads.traces.delete(sid);
-      updateSS(sid, s => ({ ...s, tracesLoaded: true, tracesError: e?.message || 'request failed' }));
-    });
-  }, [reads, updateSS]);
-
-  const loadSession = useCallback((sid: string): Promise<void> => {
-    if (!sid) return Promise.resolve();
-    if (document.visibilityState === 'hidden') {
-      deferred.current = true;
-      return Promise.resolve();
-    }
-    // A session transferred away and back takes writes again.
-    deletedRef.current.delete(sid);
-    loadTasks(sid);
-    loadTraces(sid);
-    return loadTimeline(sid);
-  }, [loadTimeline, loadTasks, loadTraces]);
-
-  // loadSpanPayload fetches one span whole and folds it into the chat's trace
-  // groups and the inspected task's; spanSessionId is the session whose stored
-  // rows hold it. Rejects while the span is still live.
-  const loadSpanPayload = useCallback(async (sid: string, spanSessionId: string, runId: string, spanId: string): Promise<void> => {
-    const row = await (api.sessions.traceSpan(spanSessionId, spanId) as Promise<TraceRow>);
-    const full = traceEventFromRow(row);
-    updateSS(sid, s => {
-      const traceRuns = withSpanPayload(s.traceRuns, runId, spanId, full);
-      const viewRuns = s.taskView ? withSpanPayload(s.taskView.traceRuns, runId, spanId, full) : null;
-      const taskView = s.taskView && viewRuns && viewRuns !== s.taskView.traceRuns ? { ...s.taskView, traceRuns: viewRuns } : s.taskView;
-      return traceRuns === s.traceRuns && taskView === s.taskView ? s : { ...s, traceRuns, taskView };
-    });
-  }, [updateSS]);
 
   // deleteSession forgets a session the server deleted: its load marks and
   // every run still routed to it, so the cascade's own late terminal events
@@ -551,17 +154,12 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     forgetReads(deletedId);
     for (const [runId, sid] of Object.entries(runMapRef.current)) {
       if (sid !== deletedId) continue;
-      delete runMapRef.current[runId];
-      delete streamBufsRef.current[runId];
-      delete reasoningBufsRef.current[runId];
-      delete appendedItemsRef.current[runId];
-      delete gapResyncRef.current[runId];
-      mutedRunsRef.current.delete(runId);
+      forgetRun(runId);
     }
     delete sessionRunRef.current[deletedId];
     delete queuedRef.current[deletedId];
     tasks.forgetSession(deletedId);
-  }, [forgetReads, tasks]);
+  }, [forgetReads, forgetRun, tasks]);
 
   useEffect(() => {
     const ws = new WSClient();
@@ -573,12 +171,6 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     const reloadMessages = (sid: string) => {
       if (!deletedRef.current.has(sid) && !deferDetails(sid)) loadTimeline(sid, true).catch(refreshFailed);
     };
-    const taskChanged = (sid?: string, taskId?: string) => {
-      if (!sid || !taskId || deferDetails(sid)) return;
-      reads.timeline.get(sid)?.changed.add(taskId);
-      reads.tasks.get(sid)?.changed.add(taskId);
-    };
-
     // The socket kept closing before authenticating: the token is rejected.
     // Clear it and drop to the login screen (as the REST 401 path does) instead
     // of reconnecting forever.
@@ -621,15 +213,8 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
     // dropRunRefs clears a terminal run's routing bookkeeping (safe no-ops for
     // refs it never acquired).
     const dropRunRefs = (runId: string) => {
-      const sid = runMapRef.current[runId];
       progress.delete(runId);
-      delete streamBufsRef.current[runId];
-      delete reasoningBufsRef.current[runId];
-      delete appendedItemsRef.current[runId];
-      delete gapResyncRef.current[runId];
-      delete runMapRef.current[runId];
-      mutedRunsRef.current.delete(runId);
-      if (sid && sessionRunRef.current[sid] === runId) delete sessionRunRef.current[sid];
+      forgetRun(runId);
     };
 
     // putBackUnread returns what was queued on an ended run and never read to
@@ -671,13 +256,13 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
 
     ws.on(EV.runStarted, (p: RunStartedEvent) => {
       // A background task run (a sub-agent's, a workflow step's) is the router's alone.
-      if (tasks.runStarted(p)) { taskChanged(p.parent_session_id, p.task_id); return; }
+      if (tasks.runStarted(p)) { changes.task(p.parent_session_id, p.task_id); return; }
       if (p.origin === 'im') changed({ session_id: p.session_id });
       const sid = p.session_id;
       if (!sid || deletedRef.current.has(sid)) return;
       if (runMapRef.current[p.run_id] && !currentSession(p.run_id)) return;
       if (p.input_id && (p.origin !== 'im' || p.source === 'workbench')) pending.get(p.input_id)?.(true, sid);
-      reads.restoredPauses.delete(sid);
+      changes.started(sid);
       runMapRef.current[p.run_id] = sid;
       sessionRunRef.current[sid] = p.run_id;
       streamBufsRef.current[p.run_id] = '';
@@ -704,70 +289,43 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
 
     ws.on(EV.taskUpdated, (p: TaskRow) => {
       tasks.taskUpdated(p);
-      taskChanged(p.parent_session_id, p.task_id);
+      changes.task(p.parent_session_id, p.task_id);
       if (p.kind === TASK_KIND_WORKFLOW) scheduleFrame('workflow-runs', () => invalidate('workflow-runs'));
     });
 
-    ws.on(EV.runStep, (p: { run_id: string; delta: string }) => {
-      if (tasks.step(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid || mutedRunsRef.current.has(p.run_id)) return;
-      streamBufsRef.current[p.run_id] = (streamBufsRef.current[p.run_id] || '') + p.delta;
-      scheduleFrame('step:' + p.run_id, () => {
-        const buf = streamBufsRef.current[p.run_id];
-        if (buf !== undefined && currentSession(p.run_id)) updateSS(sid, s => ({ ...s, streaming: buf }));
+    // A complete item replaces its preview. Replay dedupes by id, falling back
+    // to text only for providers that send no item id.
+    function stream(field: 'streaming' | 'reasoning', buffers: Record<string, string>) {
+      const step = field === 'streaming' ? tasks.step : tasks.reasoning;
+      const complete = field === 'streaming' ? tasks.message : tasks.reasoningItem;
+      const append = field === 'streaming' ? appendMessageItem : appendReasoningItem;
+      ws.on(field === 'streaming' ? EV.runStep : EV.runReasoning, (p: { run_id: string; delta: string }) => {
+        if (step(p)) return;
+        const sid = currentSession(p.run_id);
+        if (!sid || mutedRunsRef.current.has(p.run_id)) return;
+        buffers[p.run_id] = (buffers[p.run_id] || '') + p.delta;
+        scheduleFrame(field + ':' + p.run_id, () => {
+          const buf = buffers[p.run_id];
+          if (buf !== undefined && currentSession(p.run_id)) updateSS(sid, s => ({ ...s, [field]: buf }));
+        });
       });
-    });
-
-    ws.on(EV.runReasoning, (p: { run_id: string; delta: string }) => {
-      if (tasks.reasoning(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid || mutedRunsRef.current.has(p.run_id)) return;
-      reasoningBufsRef.current[p.run_id] = (reasoningBufsRef.current[p.run_id] || '') + p.delta;
-      scheduleFrame('reasoning:' + p.run_id, () => {
-        const buf = reasoningBufsRef.current[p.run_id];
-        if (buf !== undefined && currentSession(p.run_id)) updateSS(sid, s => ({ ...s, reasoning: buf }));
+      ws.on(field === 'streaming' ? EV.runMessage : EV.runReasoningItem, (p: { run_id: string; text: string; item_id?: string }) => {
+        if (complete(p)) return;
+        const sid = currentSession(p.run_id);
+        if (!sid || !p.text) return;
+        mutedRunsRef.current.delete(p.run_id);
+        buffers[p.run_id] = '';
+        const seen = appendedItemsRef.current[p.run_id] ??= new Set();
+        const replayed = p.item_id && seen.has(p.item_id);
+        if (p.item_id) seen.add(p.item_id);
+        updateSS(sid, s => ({
+          ...s, [field]: '',
+          messages: replayed ? s.messages : append(s.messages, p.text, !p.item_id) ?? s.messages,
+        }));
       });
-    });
-
-    // One completed assistant message, authoritative over the run.step deltas that
-    // previewed it: the delta buffer is dropped so nothing appends the same text again.
-    ws.on(EV.runMessage, (p: { run_id: string; text: string; item_id?: string }) => {
-      if (tasks.message(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid || !p.text) return;
-      mutedRunsRef.current.delete(p.run_id);
-      streamBufsRef.current[p.run_id] = '';
-      const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
-      // Hub replays re-deliver run.message: dedup by item id, by text only for
-      // backends that send none.
-      if (p.item_id && seen.has(p.item_id)) { updateSS(sid, s => ({ ...s, streaming: '' })); return; }
-      updateSS(sid, s => {
-        const msgs = appendMessageItem(s.messages, p.text, !p.item_id);
-        return msgs ? { ...s, messages: msgs, streaming: '' } : { ...s, streaming: '' };
-      });
-      if (p.item_id) seen.add(p.item_id);
-    });
-
-    // One completed reasoning block, authoritative over the run.reasoning
-    // deltas: freezing it as a part scopes the live preview to the current
-    // turn, and is the only signal on backends that stream no deltas.
-    ws.on(EV.runReasoningItem, (p: { run_id: string; text: string; item_id?: string }) => {
-      if (tasks.reasoningItem(p)) return;
-      const sid = currentSession(p.run_id);
-      if (!sid || !p.text) return;
-      mutedRunsRef.current.delete(p.run_id);
-      reasoningBufsRef.current[p.run_id] = '';
-      const seen = appendedItemsRef.current[p.run_id] || (appendedItemsRef.current[p.run_id] = new Set());
-      // Hub replays re-deliver run.reasoning_item: dedup by item id, by text
-      // only when the backend sends none.
-      if (p.item_id && seen.has(p.item_id)) { updateSS(sid, s => ({ ...s, reasoning: '' })); return; }
-      updateSS(sid, s => {
-        const msgs = appendReasoningItem(s.messages, p.text, !p.item_id);
-        return msgs ? { ...s, messages: msgs, reasoning: '' } : { ...s, reasoning: '' };
-      });
-      if (p.item_id) seen.add(p.item_id);
-    });
+    }
+    stream('streaming', streamBufsRef.current);
+    stream('reasoning', reasoningBufsRef.current);
 
     ws.on(EV.runOutput, (p: { run_id: string; final_output?: string }) => {
       if (tasks.output(p)) { dropRunRefs(p.run_id); return; }
@@ -965,7 +523,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       if (tasks.interrupted(p)) return;
       const sid = currentSession(p.run_id);
       if (!sid) return;
-      if (!deferDetails(sid) && reads.timeline.get(sid)) reloadMessages(sid);
+      if (changes.interrupted(sid)) reloadMessages(sid);
       delete streamBufsRef.current[p.run_id];
       delete reasoningBufsRef.current[p.run_id];
       mutedRunsRef.current.delete(p.run_id);
@@ -1074,9 +632,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       eventsRef.current.onStatus(p);
       if (deferDetails(p.session_id)) return;
       if (p.pending_count || p.live_run_id) return;
-      const read = reads.timeline.get(p.session_id);
-      if (read) read.resolved = true;
-      else if (reads.restoredPauses.has(p.session_id)) reloadMessages(p.session_id);
+      if (changes.idle(p.session_id)) reloadMessages(p.session_id);
     });
 
     // Status counts and live subscriptions recover even while hidden.
@@ -1134,27 +690,7 @@ export function useAgentSocket(updateSSRaw: UpdateSSFn, events: SessionEvents, d
       }
       rafPending.clear();
     };
-  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, refreshTask, setQueued, drafts, deferDetails, forgetReads, reads]);
+  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, refreshTask, setQueued, drafts, deferDetails, forgetReads, forgetRun, changes, deferred]);
 
-  const watchTask = useCallback((sid: string, taskId: string, childSessionId: string) => {
-    let watch = tasks.watching();
-    if (watch?.sid !== sid || watch.taskId !== taskId || watch.childSessionId !== childSessionId) {
-      watch = tasks.watch(sid, taskId, childSessionId);
-      updateSS(sid, s => ({ ...s, taskView: { taskId, childSessionId, messages: [], streaming: '', reasoning: '', traceRuns: {}, loaded: false } }));
-    }
-    refreshTask(watch, true);
-  }, [updateSS, refreshTask, tasks]);
-
-  const unwatchTask = useCallback((sid: string) => tasks.unwatch(sid), [tasks]);
-
-  // A branch move, compaction or workflow note changed the stored path.
-  const reloadSession = useCallback(async (sid: string) => {
-    if (deletedRef.current.has(sid)) return;
-    updateSS(sid, s => ({ ...s, loaded: false, entries: [] }));
-    if (deferDetails(sid)) return;
-    forgetReads(sid);
-    await loadSession(sid).catch(() => toast.error('Could not reload the session'));
-  }, [deferDetails, forgetReads, loadSession, updateSS]);
-
-  return { wsRef, sendRun, sessionRunRef, connected, loadSession, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask, queueInput, dropQueued };
+  return { wsRef, sendRun, sessionRunRef, connected, loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask, queueInput, dropQueued };
 }

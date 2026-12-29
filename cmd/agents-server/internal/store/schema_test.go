@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/uptrace/bun/dialect"
+
+	"github.com/zzir/agents-go/agents/session"
 )
 
 // A database file created by an older build must fail at startup with one
@@ -48,6 +50,18 @@ func TestCreateSchemaIdempotentOnCurrentSchema(t *testing.T) {
 	}
 	if err := CreateSchema(ctx, db); err != nil {
 		t.Fatalf("second CreateSchema on the same database: %v", err)
+	}
+}
+
+func TestVerifySchemaReadsNoStoredMessages(t *testing.T) {
+	db := newTestDB(t)
+	seed(t, NewEntryStoreFor(db, session.Direct(NewID())), userEntry(t, "history"))
+	var reads historyBodyReads
+	if err := verifySchema(t.Context(), db.WithQueryHook(&reads)); err != nil {
+		t.Fatal(err)
+	}
+	if len(reads) != 1 || reads[0] != 0 {
+		t.Fatalf("schema probe read %v entry rows, want one zero-row query", reads)
 	}
 }
 
