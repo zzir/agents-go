@@ -58,7 +58,7 @@ func TestIMChannelMemoryTimeout(t *testing.T) {
 		{`[{"tool_name":"exec_command"}]`, false},
 	} {
 		var outcome *RunOutcome
-		r.IMOutcome = func(out *RunOutcome) { outcome = out }
+		r.IM = &imStub{outcome: func(out *RunOutcome) { outcome = out }}
 		r.imCancelled(&store.PendingApproval{ToolCalls: []byte(tc.calls)}, "expired")
 		if outcome == nil || !outcome.Cancelled || outcome.MemoryReview != tc.private {
 			t.Fatalf("expiry of %s: %+v", tc.calls, outcome)

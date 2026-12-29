@@ -5,41 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/followup"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/participation"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/logging"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
-
-func allowedConversation(a *store.IMAccount, ch slack.Channel, user string) bool {
-	if !ch.Allowed(a.TeamID, user) {
-		return false
-	}
-	return ch.DM || a.AllowsChannel(ch.ID)
-}
-
-func authorize(ctx context.Context, client *slack.Client, a *store.IMAccount, channel, user string) (slack.Channel, slack.User, error) {
-	ch, err := client.Channel(ctx, channel)
-	if err != nil {
-		return ch, slack.User{}, err
-	}
-	if !allowedConversation(a, ch, user) {
-		return ch, slack.User{}, store.ErrIMAccess
-	}
-	u, err := client.User(ctx, user)
-	if err != nil {
-		return ch, u, err
-	}
-	if !u.Member(a.TeamID) || !a.AllowsMember(user) {
-		return ch, u, store.ErrIMAccess
-	}
-	return ch, u, nil
-}
 
 func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) error {
 	if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
@@ -47,14 +23,14 @@ func (s *Service) drain(ctx context.Context, c *connection, a *store.IMAccount) 
 	}
 	if time.Now().After(c.reconcileAt) {
 		c.reconcileAt = time.Now().Add(2 * time.Minute)
-		s.reconcile(ctx, c, a)
+		c.reconcileAfter = s.outbox().Reconcile(ctx, c.client, a, c.reconcileAfter)
 	}
 	if err := s.db.QueueMemoryReviews(ctx, a); err != nil {
 		logging.Ctx(ctx).Warn("IM memory review delivery deferred", "account_id", a.ID)
 	}
 	s.updateApprovalCards(ctx, c.client, a)
 	s.retireStops(ctx, c.client, a)
-	s.retireFollowupControls(ctx, c.client, a)
+	followup.RetireControls(ctx, s.db, c.client, a)
 	posts, err := s.db.NextPosts(ctx, a.ID)
 	if err != nil {
 		return err
@@ -96,7 +72,7 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 	if _, busy := c.deciding.Load(in.ID); busy {
 		return nil
 	}
-	if in.Automatic() && (!eligibleChannelMessage(a, in) || s.proactivePaused(ctx) || time.Since(in.CreatedAt) > 5*time.Minute || in.Reason != "") {
+	if in.Automatic() && (!participation.Eligible(a, in) || s.proactivePaused(ctx) || time.Since(in.CreatedAt) > 5*time.Minute || in.Reason != "") {
 		return s.db.Reject(ctx, *in, "inactive", nil)
 	}
 	if (in.EventType == "message" || in.Automatic()) && in.TS != in.ThreadTS {
@@ -123,10 +99,10 @@ func (s *Service) dispatch(ctx context.Context, c *connection, a *store.IMAccoun
 		return nil
 	}
 	automated := peer != "" && in.UserID == "" && a.AllowScheduledPeers
-	ch, u, err := authorizedTarget(ctx, c.client, a, in.ChannelID, in.UserID, automated)
+	ch, u, err := audience.Target(ctx, c.client, a, in.ChannelID, in.UserID, automated)
 	cancelClick := in.EventType == "action" && in.ActionID == slack.CancelFollowupAction
 	if err == nil && cancelClick {
-		err = checkChannelMember(ctx, c.client, ch, in.UserID)
+		err = audience.CheckMember(ctx, c.client, ch, in.UserID)
 	}
 	if err != nil {
 		// A permanently unavailable destination cannot receive a refusal.
@@ -270,33 +246,13 @@ func (s *Service) input(ctx context.Context, c *connection, a *store.IMAccount, 
 	if err != nil {
 		return missing, true
 	}
-	history, err := s.modelHistory(ctx, c.client, a, in.UserID, in.DM, slack.HistoryQuery{
+	history, err := audience.History(ctx, s.db, c.client, a, in.UserID, in.DM, slack.HistoryQuery{
 		ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, After: conv.SeenTS, Before: in.TS, Exclude: exclude, ExcludeFiles: files,
 	})
 	if err != nil {
 		return missing, true
 	}
-	return historyPrefix(history) + body, false
-}
-
-func historyPrefix(history slack.History) string {
-	var lines []string
-	budget := 64 << 10
-	for i := len(history.Messages) - 1; i >= 0; i-- {
-		m := history.Messages[i]
-		entry := fmt.Sprintf("<external source=\"slack\">[%s · %s] %s</external>\n", html.EscapeString(cmp.Or(m.UserID, m.BotID, "unknown")), m.TS, html.EscapeString(slack.Input(m.Text, "", m.Files)))
-		if len(entry) > budget {
-			history.Truncated = true
-			break
-		}
-		budget -= len(entry)
-		lines = append(lines, entry)
-	}
-	if history.Truncated {
-		lines = append(lines, "[Older Slack messages omitted.]\n")
-	}
-	slices.Reverse(lines)
-	return strings.Join(lines, "")
+	return audience.Prefix(history) + body, false
 }
 
 func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMInbound) error {
@@ -322,7 +278,7 @@ func (s *Service) control(ctx context.Context, a *store.IMAccount, in store.IMIn
 		} else if in.SlackTime().Before(r.CreatedAt) {
 			continue
 		}
-		s.stopRelay(ctx, r.ID)
+		s.StopRelay(ctx, r.ID)
 		s.runner.CancelIMRun(ctx, r.ID)
 		return s.db.Reject(ctx, in, "thread muted", nil)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/imlimits"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -54,13 +55,9 @@ func imageNotice(status string) string {
 	return "I couldn’t process the images with the verified primary model. Please send the details as text."
 }
 
-func (s *Service) imageSent(ctx context.Context, r *store.IMRun) error {
-	return s.db.SetImageStatus(ctx, r, "sent")
-}
-
-// Resolve the current member's original uploads afresh on every segment,
+// ReadImages resolves the member's original uploads afresh on every segment,
 // including approval resume. Only a bounded reason may leave this path.
-func (s *Service) images(parent context.Context, r *store.IMRun) ([]bridge.IMImage, error) {
+func (s *Service) ReadImages(parent context.Context, r *store.IMRun) ([]bridge.IMImage, error) {
 	if !r.DirectRequest() {
 		return nil, bridge.ErrIMVision
 	}
@@ -93,7 +90,7 @@ func (s *Service) images(parent context.Context, r *store.IMRun) ([]bridge.IMIma
 	if client == nil {
 		return fail("unavailable")
 	}
-	if _, _, err := authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil {
+	if _, _, err := audience.Authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil {
 		return fail("unavailable")
 	}
 	// Decode one at a time. Never expose an incomplete comparison to the model.
@@ -130,7 +127,7 @@ func (s *Service) images(parent context.Context, r *store.IMRun) ([]bridge.IMIma
 		return fail("unavailable")
 	}
 	// Download and decode can outlive a policy edit or cancellation.
-	if _, _, err := authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil || client != s.connected(a) {
+	if _, _, err := audience.Authorize(ctx, client, a, r.ChannelID, r.Initiator); err != nil || client != s.connected(a) {
 		return fail("unavailable")
 	}
 	if current, stamp, err := s.db.RunImages(ctx, r); err != nil || !slices.Equal(current, ids) || stamp != ts {

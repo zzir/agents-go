@@ -457,13 +457,8 @@ func (r *Runner) resolvePending(ctx context.Context, pending *store.PendingAppro
 		if im.run.Status != "paused" {
 			return "", store.ErrIMConflict
 		}
-		if im.run.Destination != "local" {
-			if r.IMCheck == nil {
-				return "", store.ErrIMAccess
-			}
-			if err := r.IMCheck(ctx, im.run); err != nil {
-				return "", err
-			}
+		if err := r.checkIMRun(ctx, im); err != nil {
+			return "", err
 		}
 	}
 	if string(header.Extra[agentRegistryKey]) != configIDRegistry {

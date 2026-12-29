@@ -112,15 +112,16 @@ func testIMWakeAfterFailedDelivery(t *testing.T, mode string) {
 		stamp = thread
 	}
 	send("posted", stamp)
-	r.IMCheck = func(context.Context, *store.IMRun) error { return errors.New("temporarily disconnected") }
+	service := r.IM.(*imStub)
+	service.check = func(context.Context, *store.IMRun) error { return errors.New("temporarily disconnected") }
 	drain(store.WakePending)
 	if mode == "revoked" {
-		r.IMCheck = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
+		service.check = func(context.Context, *store.IMRun) error { return store.ErrIMAccess }
 		drain(store.WakeCancelled)
 		must(r.Deps.Sessions.Delete(ctx, root.SessionID))
 		return
 	}
-	r.IMCheck = func(context.Context, *store.IMRun) error { return nil }
+	service.check = func(context.Context, *store.IMRun) error { return nil }
 	drain(store.WakeDelivered)
 	history, err := db.History(ctx, root.SessionID)
 	must(err)

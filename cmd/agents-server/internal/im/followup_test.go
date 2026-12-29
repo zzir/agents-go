@@ -112,7 +112,7 @@ func testThreadFollowup(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.outcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: "root"})
+	s.RecordOutcome(&bridge.RunOutcome{RunID: r.ID, ChatReply: "root"})
 	p := nextDM(t, s, a)
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		t.Fatal(err)

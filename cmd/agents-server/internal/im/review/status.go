@@ -1,4 +1,4 @@
-package im
+package review
 
 import (
 	"context"
@@ -10,7 +10,40 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
-func guardrailNotice(stage agents.GuardrailStage) string {
+// Edit returns an empty string if the source of a pending request is no longer current.
+func Edit(ctx context.Context, db *store.IMStore, client *slack.Client, a *store.IMAccount, u store.IMCardUpdate) (string, string) {
+	if strings.HasPrefix(u.Status, "request_") {
+		return requestEdit(ctx, db, client, a, u)
+	}
+	text := "This approval request is no longer active."
+	switch u.Status {
+	case "approved":
+		text = "Approved once."
+	case "confirmed":
+		text = "Channel post confirmed by the requester."
+	case "declined":
+		text = "Channel post declined."
+	case "saved":
+		text = requestNotice(ctx, client, a, store.RequestSaved)
+	case "unchanged":
+		text = requestNotice(ctx, client, a, store.RequestSaveFailed)
+	case "rejected":
+		text = "Rejected."
+	case "expired":
+		text = "This approval request expired."
+	case "replaced":
+		text = "This request has been superseded. Use the latest approval request."
+	}
+	if u.Memory && u.Status == "approved" {
+		text = "Memory updated."
+	} else if u.Memory && u.Status == "rejected" {
+		text = "Memory proposal rejected."
+	}
+	return text, ""
+}
+
+// GuardrailNotice names the blocked stage without disclosing the request or reply.
+func GuardrailNotice(stage agents.GuardrailStage) string {
 	switch stage {
 	case agents.StageInput:
 		return "🛡️ A safety policy blocked this request."
@@ -74,17 +107,17 @@ func requestNotice(ctx context.Context, client *slack.Client, a *store.IMAccount
 
 // A terminal edit can outlive the session. A pending edit must still refer
 // to the same pause and reviewer before we display a name or keep buttons.
-func (s *Service) requestEdit(ctx context.Context, client *slack.Client, a *store.IMAccount, u store.IMCardUpdate) (string, string) {
+func requestEdit(ctx context.Context, db *store.IMStore, client *slack.Client, a *store.IMAccount, u store.IMCardUpdate) (string, string) {
 	switch u.Status {
 	case store.RequestApproved, store.RequestRejected, store.RequestStopped, store.RequestExpired,
 		store.RequestSaving, store.RequestSaved, store.RequestSaveFailed:
 		return requestNotice(ctx, client, a, u.Status), ""
 	}
-	p, err := s.db.GetPost(ctx, u.OutboundID)
+	p, err := db.GetPost(ctx, u.OutboundID)
 	if err != nil || p.AccountID != a.ID || p.PostedTS != u.PostedTS || p.ChannelID != u.ChannelID {
 		return "", ""
 	}
-	r, err := s.db.GetRun(ctx, p.RunID)
+	r, err := db.GetRun(ctx, p.RunID)
 	if err != nil || !r.DirectRequest() || r.Withheld || r.Version != a.Version || r.Pause != p.Pause || r.Status != "paused" {
 		return "", ""
 	}
@@ -94,9 +127,25 @@ func (s *Service) requestEdit(ctx context.Context, client *slack.Client, a *stor
 	if p.Kind != "approval" || p.ID != u.OriginalID || !strings.HasPrefix(p.ChannelID, "D") {
 		return "", ""
 	}
-	token, err := s.db.ThreadApprovalToken(ctx, p)
+	token, err := db.ThreadApprovalToken(ctx, p)
 	if err != nil {
 		return "", ""
 	}
 	return p.Text + "\n" + requestNotice(ctx, client, a, u.Status), token
+}
+
+// PostText resolves live labels only at send time.
+func PostText(ctx context.Context, client *slack.Client, a *store.IMAccount, r *store.IMRun, p *store.IMOutbound) string {
+	text := p.Text
+	switch p.Kind {
+	case "guardrail":
+		contact := "an administrator"
+		if r != nil && a.Version == r.Version {
+			contact = memberLabel(ctx, client, a, a.GuardrailContact, contact)
+		}
+		text += " For help, contact " + contact + "."
+	case "approval_status":
+		text = requestNotice(ctx, client, a, p.Text)
+	}
+	return text
 }

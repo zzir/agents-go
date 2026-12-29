@@ -170,7 +170,7 @@ func TestIMThreadAttachmentIsolationAndFileFallback(t *testing.T) {
 	}
 	turn(store.IMInbound{TS: "100.002", Text: "<@U> describe this", Files: []string{"private.jpg"}, ImageFileIDs: []string{"FCURRENT"}}, "sent")
 	post := turn(store.IMInbound{TS: "100.004", Text: "<@U> separate question", Files: []string{"one.png", "two.pdf"}}, "unsupported")
-	if post.File == nil || post.File.Stage != "fallback" || post.File.Reason != missingUpload {
+	if post.File == nil || post.File.Stage != "fallback" || post.File.Reason != "Missing files:write permission" {
 		t.Fatal("missing permission fallback", post.File)
 	}
 	// Recovery after the fallback must resume the text parts, never the upload.

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/participation"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -98,7 +99,7 @@ func TestIMDecisionOutputBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			in.CreatedAt = time.Now().Add(-time.Second)
-			if err := s.decideParticipation(ctx, c, a, &in); err != nil {
+			if err := participation.Decide(ctx, s.runner, c.client, a, &in, s.proactivePaused); err != nil {
 				t.Fatal(err)
 			}
 			var saved store.IMInbound

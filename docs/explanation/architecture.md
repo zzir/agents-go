@@ -193,6 +193,13 @@ cmd/agents-server/
 │   │   ├── approvals.go        HITL approval persistence & resolution
 │   │   ├── retention.go        the maintenance loops: approval reaper, trace/audit/token/wake-up pruning
 │   │   └── ...                 tasks, workflows, triggers, tracing, provider resolve
+│   ├── im/                     Slack connection lifecycle, ordered drain, run launch and settlement
+│   │   ├── slack/              Socket Mode and Web API transport
+│   │   ├── audience/           destination checks and verified message history
+│   │   ├── participation/      ordinary channel candidates and bounded decisions
+│   │   ├── followup/           one-time task preparation and source checks
+│   │   ├── review/             approval cards, private previews and status text
+│   │   └── delivery/           file delivery, receipts and reconciliation
 │   ├── mcpservers/             live MCP connections behind stored configs; the MCP OAuth flow
 │   ├── providers/              the registry of model-provider backends; the ChatGPT login
 │   ├── sandboxes/              live sandbox instances behind stored configs; exec_command trust
@@ -222,6 +229,12 @@ cmd/agents-server/
 
 ### Slack in the workbench
 
+[`newBridge`](../../cmd/agents-server/cmd/wire.go) calls `im.Attach` once
+before recovery. The service implements [`bridge.IMRuntime`](../../cmd/agents-server/internal/bridge/im_run.go)
+for live access checks, uploads, follow-ups, relay stops and delivery.
+The bridge derives each segment's IM policy from its stored session,
+including after a restart. Ordinary chat segments skip IM settlement.
+
 Personal Slack MCP follows the ordinary workbench tool path. The bridge
 excludes private servers and the Slack MCP host from every IM run.
 
@@ -236,21 +249,30 @@ to that session and its channel or DM, plus connection-wide IM agent
 files in channels. The `agent/` tool mount resolves to `im_agent` by
 connection ID in IM and to ordinary agent files elsewhere.
 
-`internal/im` runs an outbound Socket Mode connection and an ordered drain
-per bot installation. `im/slack` parses events. DMs and mentions enter the
-direct request path. For ordinary channel text, `im/participation.go`
-checks the sender, channel and thread before a bounded, tool-free decision
-in `bridge/im_participation.go`. Classification, replies and scheduled
-follow-ups use `im/history.go` to filter the Slack messages used as context.
-Narrowing an audience separates affected conversations and chat memory
-from future turns. Positive decisions rejoin the ordered
-drain. The SQL store keeps definition and connection versions,
-thread bindings, inbox receipts, runs and physical posts. The bridge
-reserves the same hub slot as workbench input and builds the restricted
-agent from session provenance. For a Slack destination, `bridge/im_reply.go`
-adds a terminal `reply_to_chat` tool. The bridge separates its checked
-answer from the workbench transcript. `im/delivery.go` prepares posts
-after the run settles. An outcome wakes the drain.
+`im.Service` runs an outbound Socket Mode connection and an ordered drain
+per bot installation. It owns cancellation, concurrency limits and the
+receipt cursor. The workflow packages under `im/` never import the service.
+They use the concrete store for persisted state and `im/slack` for Slack
+I/O. The bridge owns model calls, run reservations and approval resolution.
+
+DMs and mentions enter the direct request path. For ordinary channel text,
+`im/participation` checks eligibility and asks `bridge/im_participation.go`
+for a bounded, tool-free decision. A positive decision rejoins the ordered
+drain. Classification, replies and scheduled follow-ups use `im/audience`
+to check access and filter Slack history. Narrowing an audience separates
+affected conversations and chat memory from future turns.
+
+The bridge reserves the same hub slot as workbench input and builds the
+restricted agent from session provenance. For a Slack destination,
+`bridge/im_reply.go` adds a terminal `reply_to_chat` tool and separates its
+checked answer from the workbench transcript. Before the hub releases the
+session, `im/settlement.go` records the outcome and planned posts together
+or defers [the same segment for retry](decisions.md#5129b-retry-the-local-im-outcome-for-one-execution-segment).
+Settlement wakes the drain, which rechecks access before sending.
+`im/delivery` handles file uploads and records receipts. At startup,
+`store.IMStore.RecoverIM` marks interrupted posts uncertain and resets uploads
+that never reached sharing. Once connected, the drain checks Slack for
+evidence of uncertain sends without reposting them.
 
 For automatic replies in active channels, `bridge/im_memory.go` replaces
 the built-in memory mutations with proposals. `store/im_memory_proposal.go`
@@ -261,17 +283,19 @@ runs and never reserves the hub slot. With private review enabled,
 `im/approval.go` checks the reviewer and source with Slack. The workbench
 and Slack share one transactional decision and the same card update queue.
 For direct requests, `store/im_request_status.go` ties thread updates to
-the pause and its receipts. `im/request_status.go` renders the fixed
-approval and safety notices.
+the pause and its receipts. `im/review` builds the cards, private previews,
+status edits and safety notices.
 
-Recovery reconciles approvals and uncertain deliveries before reopening
-connections. The trigger scheduler shares its clock and catch-up rules
-with IM. Each firing has its own execution record. A first receipt publishes
+The trigger scheduler shares its clock and catch-up rules with IM.
+Each firing has its own execution record. A first receipt publishes
 the hidden session for a new root. `bridge/im_followup.go` checks the task
-excerpt and any explicit channel request. `im/followup_request.go` rechecks
-Slack access and `store/im_followup_request.go` ties cancellation to the
-requester, schedule and delivery receipt. A one-time channel post uses a
-fresh root while retaining the source thread for access checks.
+excerpt and any explicit channel request. `im/followup` verifies the
+requester and source thread and prepares an existing session's input.
+`im/schedule.go` claims that tick inside the hub reservation so a busy
+thread keeps its pending work. A one-time channel post uses a fresh root
+while retaining the source thread for access checks.
+`store/im_followup_request.go` ties cancellation to the requester,
+schedule and delivery receipt.
 `bridge/im_schedule.go` arms a timer for each pending deadline. A fixed
 reminder uses `bridge/im_reminder.go` to invoke just the terminal reply
 through the runner. Dynamic tasks use the configured agent.

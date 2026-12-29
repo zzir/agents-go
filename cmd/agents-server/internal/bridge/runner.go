@@ -27,19 +27,11 @@ type EventSink func(env *protocol.Envelope)
 // Runner executes streamed agent runs; lifecycle, cancellation, buffering and
 // fan-out are the hub's, so a run outlives the connection that started it.
 type Runner struct {
-	// IMCheck verifies current Slack access before a public run resumes.
-	IMCheck     func(context.Context, *store.IMRun) error
-	IMFollowups IMFollowups
-	IMStop      func(context.Context, string)
-	// IMImages resolves this request's complete, ordered Slack image batch.
-	// IMImageSent records the first successful model call with that batch.
-	IMImages    func(context.Context, *store.IMRun) ([]IMImage, error)
-	IMImageSent func(context.Context, *store.IMRun) error
-	// IMOutcome persists segment outcomes before releasing the session.
-	IMOutcome func(*RunOutcome)
-	db        *bun.DB
-	Deps      *AgentDeps
-	hub       *RunHub
+	// IM is attached once at startup, before recovery or any launch.
+	IM   IMRuntime
+	db   *bun.DB
+	Deps *AgentDeps
+	hub  *RunHub
 	// tasks owns the background-task lifecycle. It keeps no wake-up state: the
 	// debt lives in wakeups (waker.go).
 	tasks *tasks.Manager
@@ -199,7 +191,7 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 			r.hub.publish(runID, env)
 		}
 	}
-	r.launchSegment(seg, runID, sessionID, onDone, func() *RunOutcome {
+	r.launchSegment(seg, runID, sessionID, plan.im, onDone, func() *RunOutcome {
 		return r.runStreamed(ctx, runID, sessionID, agentConfigID, plan.workspaceID, input, wakeParentRunID)
 	})
 	return runID, nil
@@ -212,34 +204,34 @@ func (r *Runner) withdrawRun(runID, sessionID string, seg *runSegment) {
 	r.PublishSessionStatus(r.hub.rootCtx, sessionID)
 }
 
-// launchSegment runs one segment's exec in the background. Order matters: the
-// approval row lands inside exec, before finish frees the slot; finalize runs last.
-func (r *Runner) launchSegment(seg *runSegment, runID, sessionID string, onDone func(*RunOutcome), exec func() *RunOutcome) {
+// An IM segment settles before the session is released. postRun and
+// onDone run after release, and finalize always runs last.
+func (r *Runner) launchSegment(seg *runSegment, runID, sessionID string, isIM bool, onDone func(*RunOutcome), exec func() *RunOutcome) {
 	r.publishRunStatus(runID, sessionID)
 	go func() {
 		defer seg.finalize()
-		// Last-resort recover (exec recovers its own past its preamble): the
-		// segment ends as an internal error.
-		defer func() {
-			if p := recover(); p != nil {
-				logging.Ctx(r.hub.rootCtx).Error("run segment panicked", "run_id", runID, "panic", p, "stack", string(debug.Stack()))
-				r.endSegment(runID, sessionID, r.panicOutcome(runID, sessionID, p), onDone)
-			}
-		}()
-		r.endSegment(runID, sessionID, exec(), onDone)
+		result := r.segmentOutcome(runID, sessionID, exec)
+		if isIM {
+			r.imOutcome(result)
+		}
+		r.hub.finish(runID, result.Interrupted)
+		r.guarded(runID, "postRun", func() { r.postRun(runID, sessionID, result) })
+		if onDone != nil {
+			r.guarded(runID, "onDone", func() { onDone(result) })
+		}
+		r.guarded(runID, "status", func() { r.publishRunStatus(runID, sessionID) })
 	}()
 }
 
-// endSegment is a segment's terminal bookkeeping: free the slot, drain and
-// settle (postRun), tell the caller; the last two each recover on their own.
-func (r *Runner) endSegment(runID, sessionID string, result *RunOutcome, onDone func(*RunOutcome)) {
-	r.imOutcome(result)
-	r.hub.finish(runID, result.Interrupted)
-	r.guarded(runID, "postRun", func() { r.postRun(runID, sessionID, result) })
-	if onDone != nil {
-		r.guarded(runID, "onDone", func() { onDone(result) })
-	}
-	r.guarded(runID, "status", func() { r.publishRunStatus(runID, sessionID) })
+// The preamble can panic before execStreamed has installed its own recovery.
+func (r *Runner) segmentOutcome(runID, sessionID string, exec func() *RunOutcome) (out *RunOutcome) {
+	defer func() {
+		if p := recover(); p != nil {
+			logging.Ctx(r.hub.rootCtx).Error("run segment panicked", "run_id", runID, "panic", p, "stack", string(debug.Stack()))
+			out = r.panicOutcome(runID, sessionID, p)
+		}
+	}()
+	return exec()
 }
 
 // publishRunStatus announces the conversation's status as a chat run starts
@@ -660,7 +652,7 @@ func (r *Runner) resumeSegment(runID, sessionID, agentConfigID, workspaceID stri
 	if r.OnRunAttach != nil {
 		r.OnRunAttach(runID)
 	}
-	r.launchSegment(seg, runID, sessionID, onDone, func() *RunOutcome {
+	r.launchSegment(seg, runID, sessionID, sess.IsIM(), onDone, func() *RunOutcome {
 		return r.execStreamed(ctx, runID, sessionID, agentConfigID, workspaceID, spec)
 	})
 	return runID, nil
@@ -715,19 +707,21 @@ func (r *Runner) finishResult(res *agents.RunResult, runID, sessionID, workspace
 // StopRunAfterTurn asks the in-flight run to stop after its current turn; a
 // run with no live stop hook (between turns, paused) takes CancelRun's path.
 func (r *Runner) StopRunAfterTurn(runID string) {
-	if r.IMStop != nil {
-		r.IMStop(r.hub.rootCtx, runID)
-	}
-	if !r.hub.StopAfterTurn(runID) {
-		r.CancelRun(runID)
-	}
+	r.stopRun(runID, true)
 }
 
 // CancelRun cancels the in-flight run with the given run id; a chat run
 // paused for approval is abandoned (abandonApproval), a task's is its task's to stop.
 func (r *Runner) CancelRun(runID string) {
-	if r.IMStop != nil {
-		r.IMStop(r.hub.rootCtx, runID)
+	r.stopRun(runID, false)
+}
+
+func (r *Runner) stopRun(runID string, graceful bool) {
+	if r.IM != nil {
+		r.IM.StopRelay(r.hub.rootCtx, runID)
+	}
+	if graceful && r.hub.StopAfterTurn(runID) {
+		return
 	}
 	if info, ok := r.hub.Info(runID); ok && info.Status == RunInterrupted && info.Task == nil {
 		if pending, err := r.Deps.PendingApprovals.Get(r.hub.rootCtx, runID); err == nil {

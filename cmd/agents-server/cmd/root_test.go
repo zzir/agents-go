@@ -2,13 +2,30 @@ package cmd
 
 import (
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
+
+func TestIMRuntimeAttachedBeforeHandlers(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	st := newStores(db)
+	svc, err := newBridge(ctx, ctx, db, st, auditRecorder(st.Audit, slog.Default()), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	if svc.IM == nil || svc.Runner.IM != svc.IM || st.Settings.OnIMPause == nil || svc.IM.OnScheduleChanged == nil {
+		t.Fatal("runner, site pause and schedule updates must be ready before recovery")
+	}
+}
 
 // An unnamed local zone prints its abbreviation once: when the abbreviation
 // is itself the offset ("+08"), only the UTC offset is shown.

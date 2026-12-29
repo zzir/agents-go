@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/followup"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -412,7 +413,7 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 		}
 		check(s.db.Receipt(ctx, p, "posted", "100.003", code, 0))
 		check(s.dispatch(ctx, c, a, in))
-		s.retireFollowupControls(ctx, c.client, a)
+		followup.RetireControls(ctx, s.db, c.client, a)
 		if mode == "tiered manual" {
 			if !schedules()[0].Enabled || denials.Load() != 1 || edits.Load() != 0 {
 				t.Fatal("manual receipt authorized a button")
@@ -447,8 +448,8 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 		check(s.db.SaveAccount(ctx, a, "mask"))
 		check(s.db.Verify(ctx, a))
 		click("U1", "after-change", "100.003")
-		s.retireFollowupControls(ctx, c.client, a)
-		s.retireFollowupControls(ctx, c.client, a)
+		followup.RetireControls(ctx, s.db, c.client, a)
+		followup.RetireControls(ctx, s.db, c.client, a)
 		if schedules()[0].LastRunStatus != "skipped" || edits.Load() != 1 || denials.Load() != 1 {
 			t.Fatal("stale cancellation after connection change")
 		}
@@ -578,14 +579,14 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 			}
 		}
 		click("U1", "late-click", "100.003")
-		s.retireFollowupControls(ctx, c.client, a)
+		followup.RetireControls(ctx, s.db, c.client, a)
 		if schedules()[0].LastRunStatus != "posted" || buttons.Load() != 1 || denials.Load() != 1 || edits.Load() != 1 {
 			t.Fatal("incorrect delivery")
 		}
 		return
 	}
-	s.retireFollowupControls(ctx, c.client, a)
-	s.retireFollowupControls(ctx, c.client, a)
+	followup.RetireControls(ctx, s.db, c.client, a)
+	followup.RetireControls(ctx, s.db, c.client, a)
 	if row := schedules()[0]; row.Enabled || row.LastRunStatus != "cancelled" || edits.Load() != 1 {
 		t.Fatal("not cancelled", row, edits.Load())
 	}

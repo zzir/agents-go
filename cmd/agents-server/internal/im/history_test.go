@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/participation"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
@@ -56,20 +58,20 @@ func TestIMModelHistoryVerifiesAuthors(t *testing.T) {
 	defer api.Close()
 	client := slack.NewTestClient("bot", "app", api.URL)
 	q := slack.HistoryQuery{ChannelID: "C1", ThreadTS: "1.001"}
-	h, err := s.modelHistory(ctx, client, a, "U1", false, q)
+	h, err := audience.History(ctx, s.db, client, a, "U1", false, q)
 	if err != nil || len(h.Messages) != 3 || lookups.Load() != 4 {
 		t.Fatal(h, lookups.Load(), err)
 	}
-	for _, prompt := range []string{decisionContext(h), historyPrefix(h)} {
+	for _, prompt := range []string{participation.DecisionContext(h), audience.Prefix(h)} {
 		if strings.Contains(prompt, "denied") || !strings.Contains(prompt, "detail") || !strings.Contains(prompt, "Unread attachment") {
 			t.Errorf("incorrect audience or missing unread notice: %s", prompt)
 		}
 	}
-	if strings.Contains(decisionContext(h), "notes.md") || !strings.Contains(historyPrefix(h), "notes.md") {
+	if strings.Contains(participation.DecisionContext(h), "notes.md") || !strings.Contains(audience.Prefix(h), "notes.md") {
 		t.Error("only the full answer may receive approved historical filenames")
 	}
 	a.Channels = store.StringList{"C2"}
-	if _, err := s.modelHistory(ctx, client, a, "U1", false, q); !errors.Is(err, store.ErrIMAccess) {
+	if _, err := audience.History(ctx, s.db, client, a, "U1", false, q); !errors.Is(err, store.ErrIMAccess) {
 		t.Error("unlisted channel accepted", err)
 	}
 }

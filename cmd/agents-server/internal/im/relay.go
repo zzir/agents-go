@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/zzir/agents-go/cmd/agents-server/internal/im/audience"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
@@ -82,7 +83,7 @@ func (s *Service) postMentions(ctx context.Context, a *store.IMAccount, r *store
 			if _, err := s.db.CheckAccount(ctx, b.ID, b.Version); err != nil {
 				continue
 			}
-			if ch, _, err := authorizedTarget(ctx, client, &b, p.ChannelID, r.Initiator, r.Proactive); err != nil || ch.DM {
+			if ch, _, err := audience.Target(ctx, client, &b, p.ChannelID, r.Initiator, r.Proactive); err != nil || ch.DM {
 				continue
 			}
 			p.Targets = append(p.Targets, b.ID)
@@ -119,7 +120,7 @@ func (s *Service) bindPeer(ctx context.Context, a *store.IMAccount, in *store.IM
 		if (parent.Initiator == "" && (!parent.Proactive || !parent.AllowRelay || !a.AllowScheduledPeers)) || parent.Version != b.Version || !permitsPeer(&b, a, p.ChannelID, parent.Initiator) || parent.Status != "completed" || parent.Generation == "" {
 			return "", store.ErrIMRelay
 		}
-		if err := s.checkRun(ctx, parent); err != nil {
+		if err := s.CheckRun(ctx, parent); err != nil {
 			return "", err
 		}
 		g, err := s.db.Relay(ctx, a, in.ChannelID, in.ThreadTS)
@@ -151,7 +152,8 @@ func relayPermits(g *store.IMRelay, r *store.IMRun, p *store.IMOutbound) bool {
 		p.ChannelID == r.ChannelID && p.ThreadTS == r.ThreadTS && p.UserID == r.Initiator
 }
 
-func (s *Service) stopRelay(ctx context.Context, runID string) {
+// StopRelay also handles a paused turn recovered without a live hub record.
+func (s *Service) StopRelay(ctx context.Context, runID string) {
 	r, err := s.db.GetRun(ctx, runID)
 	if err != nil || r.Destination != "thread" || r.Generation == "" || (r.Status != "running" && r.Status != "paused") {
 		return

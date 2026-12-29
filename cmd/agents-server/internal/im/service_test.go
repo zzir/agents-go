@@ -1,7 +1,6 @@
 package im
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -189,7 +188,7 @@ func TestSocketToThreadWithTwoInstallations(t *testing.T) {
 		}
 	}))
 	defer remote.Close()
-	svc := New(runner, "")
+	svc := Attach(runner, "")
 	svc.client = func(bot, app string) *slack.Client { return slack.NewTestClient(bot, app, remote.URL) }
 	if err := svc.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -341,37 +340,5 @@ func TestIMPeerStopAcknowledgement(t *testing.T) {
 	g.StopRunID, g.Generation = r.ID, "2"
 	if relayPermits(g, r, &p) {
 		t.Fatal("stale stop acknowledgement")
-	}
-}
-
-func TestIMDeliveryErrors(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		n    int
-		want string
-	}{
-		{context.DeadlineExceeded, 1, "unknown"}, {&slack.Error{Unknown: true, Retryable: true}, 1, "unknown"}, {&slack.Error{Retryable: true, RetryAfter: time.Minute}, 1, "pending"}, {&slack.Error{Retryable: true}, 6, "failed"},
-	} {
-		status, _, delay := deliveryResult(tc.err, tc.n)
-		if status != tc.want || status == "pending" && delay < time.Minute {
-			t.Fatal(status, delay)
-		}
-	}
-}
-
-func TestReceiptRequiresPinnedAuthor(t *testing.T) {
-	a := &store.IMAccount{BotID: "B", AppID: "A", BotUserID: "U"}
-	h := slack.History{Messages: []slack.Message{
-		{TS: "1", Ref: "post", AppID: "other", BotID: "B"},
-		{TS: "2", Ref: "post", AppID: "A", BotID: "other"},
-		{TS: "3", Ref: "post", AppID: "A", BotID: "B", UserID: "other"},
-		{TS: "4", Ref: "other", AppID: "A", BotID: "B", Text: "same text"},
-	}}
-	if got := matchedReceipt(a, "post", h); got != "" {
-		t.Fatal(got)
-	}
-	h.Messages = append(h.Messages, slack.Message{TS: "5", Ref: "post", AppID: "A", BotID: "B"})
-	if got := matchedReceipt(a, "post", h); got != "5" {
-		t.Fatal(got)
 	}
 }

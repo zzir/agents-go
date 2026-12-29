@@ -20,16 +20,6 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
 
-func TestIMApprovalSummary(t *testing.T) {
-	for _, tool := range []string{"exec_command", "apply_patch", "private-tool", "memory_move", "memory_edit", "memory_write", "memory_delete"} {
-		call := store.PendingToolCall{ToolCallID: "private-id", ToolName: tool, Arguments: "private-arguments", MemoryPreview: &store.MemoryPreview{Path: "agent/private-name", Before: "private-before", After: "private-after", Version: "a0e1"}}
-		text, buttons := approvalSummary(call)
-		if strings.Contains(text, "private") || buttons == strings.HasPrefix(tool, "memory_") {
-			t.Fatalf("%q %q buttons=%v", tool, text, buttons)
-		}
-	}
-}
-
 func TestIMApprovalFromSlack(t *testing.T) {
 	t.Run("approve", func(t *testing.T) { testIMApprovalFromSlack(t, slack.ApproveAction, false) })
 	t.Run("reject", func(t *testing.T) { testIMApprovalFromSlack(t, slack.RejectAction, false) })
@@ -130,7 +120,10 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 		}
 	}))
 	defer remote.Close()
-	s := New(runner, "https://workbench.test")
+	s := Attach(runner, "https://workbench.test")
+	if race {
+		runner.IM = &approvalBarrier{Service: s, ready: make(chan struct{})}
+	}
 	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", remote.URL), status: "connected", wake: make(chan struct{}, 1)}
 	s.accounts[a.ID] = c
 	in := &store.IMInbound{AccountID: a.ID, Version: a.Version, EventType: "message", ChannelID: "C", ThreadTS: "100.001", TS: "100.001", UserID: "U1", Text: "Save a summary of the help discussion. " + question}
@@ -195,23 +188,6 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 	event := click("U2", "102.003", action)
 	actor, approved := event.UserID, action == slack.ApproveAction
 	if race {
-		// Both paths must see the same live pause before either can claim it.
-		var arrivals atomic.Int32
-		ready := make(chan struct{})
-		runner.IMCheck = func(ctx context.Context, r *store.IMRun) error {
-			if err := s.checkRun(ctx, r); err != nil {
-				return err
-			}
-			if arrivals.Add(1) == 2 {
-				close(ready)
-			}
-			select {
-			case <-ready:
-				return nil
-			case <-time.After(5 * time.Second):
-				return errors.New("approval contenders did not meet")
-			}
-		}
 		result := make(chan error, 1)
 		go func() { result <- s.decide(ctx, c.client, a, event) }()
 		_, _, ownerErr := runner.ResolveOwnedCall(ctx, pending, search, true, "once", "", nil)
@@ -287,5 +263,27 @@ func testIMApprovalFromSlack(t *testing.T, action string, race bool) {
 	note, err := st.Memories.GetByKey(ctx, scope, "private-name")
 	if approved && (err != nil || note.Content != "private-content") || !approved && !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("write approved=%v, memory=%v, err=%v", approved, note, err)
+	}
+}
+
+// Both paths must see the same live pause before either can claim it.
+type approvalBarrier struct {
+	*Service
+	arrivals atomic.Int32
+	ready    chan struct{}
+}
+
+func (b *approvalBarrier) CheckRun(ctx context.Context, r *store.IMRun) error {
+	if err := b.Service.CheckRun(ctx, r); err != nil {
+		return err
+	}
+	if b.arrivals.Add(1) == 2 {
+		close(b.ready)
+	}
+	select {
+	case <-b.ready:
+		return nil
+	case <-time.After(5 * time.Second):
+		return errors.New("approval contenders did not meet")
 	}
 }

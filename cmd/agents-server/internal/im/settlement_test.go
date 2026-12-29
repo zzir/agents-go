@@ -39,7 +39,7 @@ func TestIMSettlementUnreadableRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "unverified"})
+	s.RecordOutcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "unverified"})
 	if work := s.unsettled[run.ID]; work == nil || work.status != "" || work.result != "" || len(work.posts) != 0 {
 		t.Fatal("retained an unverified outcome")
 	}
@@ -61,7 +61,7 @@ func TestIMSettlementRetiredInstallation(t *testing.T) {
 	s, a := testDeliveryService(t, testdb.New(t).WithQueryHook(hook))
 	run := beginDM(t, s, a)
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "report"})
+	s.RecordOutcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "report"})
 	if err := s.db.Disable(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestIMSettlementWriteFailure(t *testing.T) {
 			run := beginDM(t, s, a)
 			hook.remaining = failures
 			out := &bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "report ready"}
-			s.outcome(out)
+			s.RecordOutcome(out)
 			if failures > 1 {
 				if hook.remaining != 1 || len(s.unsettled) != 1 {
 					t.Fatal("expected two bounded attempts and one pending outcome")
@@ -143,7 +143,7 @@ func TestIMSettlementDoesNotPauseResumedSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := &bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, Interrupted: true}
-	s.outcome(out)
+	s.RecordOutcome(out)
 	paused, err := s.db.GetRun(ctx, run.ID)
 	if err != nil || paused.Status != "paused" {
 		t.Fatal(paused, err)
@@ -165,8 +165,8 @@ func TestIMSettlementRestartWithoutResult(t *testing.T) {
 	s, a := testDeliveryService(t, db)
 	run := beginDM(t, s, a)
 	hook.remaining = 2
-	s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "never persisted"})
-	fresh := New(bridgetest.NewRunner(t, db), "")
+	s.RecordOutcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, ChatReply: "never persisted"})
+	fresh := Attach(bridgetest.NewRunner(t, db), "")
 	fresh.client = func(bot, app string) *slack.Client { return slack.NewTestClient(bot, app, "http://127.0.0.1:0") }
 	if err := fresh.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestIMSettlementCannotRestoreClaimedPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			hook.remaining = 2
-			s.outcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, Interrupted: true})
+			s.RecordOutcome(&bridge.RunOutcome{RunID: run.ID, SessionID: run.SessionID, Interrupted: true})
 			if work := s.unsettled[run.ID]; work == nil || work.status != "paused" {
 				t.Fatal("expected a deferred pause")
 			}

@@ -88,13 +88,14 @@ func runIMTaskTest(t *testing.T, mode string) {
 	if _, err := r.db.NewUpdate().Model(a).Column("task_agents", "task_workflows", "task_commands").WherePK().Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	base := r.IMOutcome
-	r.IMOutcome = func(out *RunOutcome) {
+	service := r.IM.(*imStub)
+	base := service.outcome
+	service.outcome = func(out *RunOutcome) {
 		if out.SessionID == sess.ID {
 			base(out)
 		}
 	}
-	r.IMCheck = func(_ context.Context, root *store.IMRun) error {
+	service.check = func(_ context.Context, root *store.IMRun) error {
 		if root.ID != row.ID || root.Initiator != "U123" || root.ThreadTS != "42.0" {
 			return store.ErrIMAccess
 		}
