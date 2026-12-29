@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/settings"
@@ -79,6 +80,58 @@ func TestBackgroundBuildIsToldNobodyIsReading(t *testing.T) {
 	// And it stays off a chat run, which does have somebody to ask.
 	if chat := instructionsOf(false); strings.Contains(chat, BackgroundInstructions) {
 		t.Errorf("a chat build must not be told nobody is reading; got:\n%s", chat)
+	}
+}
+
+func TestBuildForRunEntryTools(t *testing.T) {
+	ctx := t.Context()
+	r, _, _, configs := newTaskTestRunner(t)
+	ac := &store.AgentConfig{
+		OwnerID: store.LocalUserID, Name: "worker", Model: "gpt-test",
+		Behavior:   store.BehaviorGroup{Subagents: true, WorkflowAuthoring: true, Checklist: true},
+		Compaction: store.CompactionGroup{Enabled: true, Mode: store.CompactionModeReset},
+		Session:    store.SessionGroup{SessionTools: true},
+		Approval:   store.ApprovalGroup{Mode: store.ApprovalModeAlways},
+	}
+	if err := configs.Create(ctx, ac); err != nil {
+		t.Fatal(err)
+	}
+	_, row := setupIMThread(t, r, ac.ID, "")
+	row.CreatedAt = time.Now().UTC()
+	account, err := r.Deps.IM.GetAccount(ctx, row.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account.TaskAgents = store.StringList{ac.ID}
+	for _, tc := range []struct{ source, destination, want string }{
+		{"chat", "", "spawn_task task_status save_workflow session_list history_search memory_view new_context"},
+		{"slack", "thread", "spawn_task task_status session_list history_search memory_view new_context reply_to_chat"},
+		{"wake", "thread", "task_status session_list history_search memory_view new_context reply_to_chat"},
+		{"schedule", "root", "spawn_task task_status history_search memory_view new_context reply_to_chat"},
+		{"task", "thread", ""},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			var im *imExecution
+			if tc.source != "chat" {
+				run := *row
+				run.Source, run.Destination = tc.source, tc.destination
+				im = &imExecution{account: account, place: &store.IMPlace{ID: row.PlaceID, DM: true}, thread: &store.IMConversation{ThreadTS: row.ThreadTS}, run: &run}
+			}
+			b, err := r.buildForRun(ctx, ac.ID, "", tc.source == "task", ac.OwnerID, im)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Release()
+			if b.AgentIDs[b.Agent] != ac.ID || !asks(t, toolNamed(t, b.Agent.Tools, ChecklistToolName), nil) {
+				t.Fatal("entry lost its identity or checklist approval")
+			}
+			want := strings.Fields(tc.want)
+			for _, name := range strings.Fields("spawn_task task_status save_workflow session_list history_search memory_view new_context reply_to_chat") {
+				if hasTool(b, name) != slices.Contains(want, name) {
+					t.Errorf("unexpected availability of %s", name)
+				}
+			}
+		})
 	}
 }
 

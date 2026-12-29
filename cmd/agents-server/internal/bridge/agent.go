@@ -171,162 +171,144 @@ func (r *Runner) buildForRun(ctx context.Context, agentConfigID, workspaceID str
 	if !background && (im == nil || (im.account.TaskCommands && im.run.Source != "wake")) {
 		bc.backgroundCommand = r.backgroundCommand
 	}
-	result, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
-	if err == nil && !background && im != nil && im.account.FollowupTools && im.run.DirectRequest() && r.IM != nil {
-		var tools []*agents.Tool
-		tools, err = r.followupTools(ctx, result)
-		if err == nil {
-			result.Agent.Instructions = agents.WrapInstructions(result.Agent.Instructions, "", followupGuidance)
-			result.Profile.IMChars += len(followupGuidance)
-			mark := len(result.Agent.Tools)
-			result.Agent.Tools = append(result.Agent.Tools, tools...)
-			bucketToolsSince(result.Agent, mark, store.ToolSourceIM, &result.Profile)
-		}
-	}
-	if err == nil {
-		result.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
-		result.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
-	}
-	// Only opted-in chats can delegate work (invariant 34).
-	if err == nil && !background && result.Config.Behavior.Subagents {
-		mark := len(result.Agent.Tools)
-		if im == nil {
-			result.Agent.Tools = append(result.Agent.Tools, r.spawnTool(ctx, ownerID, result))
-			result.Agent.Tools = append(result.Agent.Tools, r.tasks.TaskTools()...)
-		} else if len(im.account.TaskAgents) > 0 || im.account.TaskCommands {
-			if len(im.account.TaskAgents) > 0 && im.run.Source != "wake" {
-				result.Agent.Tools = append(result.Agent.Tools, r.imSpawnTool(ctx, im))
-			}
-			result.Agent.Tools = append(result.Agent.Tools, r.imTaskTools(im)...)
-		}
-		bucketToolsSince(result.Agent, mark, store.ToolSourceTasks, &result.Profile)
-	}
-	// Workflow authoring is opt-in per agent and chat-only — invariant 39.
-	if err == nil && !background && im == nil && result.Config.Behavior.WorkflowAuthoring {
-		mark := len(result.Agent.Tools)
-		// Every owner may save; saveWorkflow applies the REST edit gate per call.
-		result.Agent.Tools = append(result.Agent.Tools, r.workflowTools(ctx, ownerID)...)
-		bucketToolsSince(result.Agent, mark, store.ToolSourceWorkflows, &result.Profile)
-	}
-	// The tools read the run context's session, a task's parent's
-	// (trustSessionID). A reset mode implies the memory and history tools.
+	b, err := buildAgentFromConfig(ctx, deps, agentConfigID, bc)
 	var proposals map[int]string
-	resetMode := err == nil && result.Config.Compaction.Enabled && result.Config.Compaction.ResetMode()
-	if err == nil && !background && (result.Config.Memory.HistoryTools || result.Config.Memory.Tools || resetMode || result.Config.Session.SessionTools) {
-		mark := len(result.Agent.Tools)
-		sessions := result.Config.Session.SessionTools && (im == nil || im.run.Destination != "root")
-		if sessions {
-			result.Agent.Tools = append(result.Agent.Tools, r.sessionTools(agentConfigID, im)...)
+	if err == nil && !background {
+		proposals, err = r.attachChatTools(ctx, b, ownerID)
+	}
+	// A failed build has no caller to release the graph's sandbox references.
+	releases := bc.releases
+	release := func() {
+		for _, drop := range releases {
+			drop()
 		}
-		if result.Config.Memory.HistoryTools || resetMode || sessions {
-			result.Agent.Tools = append(result.Agent.Tools, r.historyTools(im, agentConfigID, sessions)...)
-		}
-		guidance := ""
-		if result.Config.Memory.Tools || resetMode {
-			tools := r.memoryTools(ctx, ownerID, result)
-			guidance = store.DefaultMemoryGuidance
-			if im != nil {
-				guidance = imMemoryGuidance
-				if !im.place.DM {
-					guidance += "\n" + channelAgentMemoryGuidance
-				}
-			}
-			if im.separateMemoryReview() {
-				proposals = r.bindMemoryProposals(im.run, tools, len(result.Agent.Tools))
-				guidance += "\n" + automaticMemoryGuidance
-			}
-			result.Agent.Tools = append(result.Agent.Tools, tools...)
-		}
-		if resetMode {
-			result.Agent.Tools = append(result.Agent.Tools, agents.NewContextTool())
-			guidance += "\n\n" + store.DefaultResetGuidance
-		}
-		if guidance != "" {
-			// A SUFFIX after the agent's own instructions, measured like every
-			// other layer.
-			result.Agent.Instructions = agents.WrapInstructions(result.Agent.Instructions, "", guidance)
-			result.Profile.ContextGuidanceChars = len(guidance)
-		}
-		bucketToolsSince(result.Agent, mark, store.ToolSourceContext, &result.Profile)
 	}
 	if err != nil {
-		// A failed build has no result to Release: the acquired references are
-		// dropped here.
-		for _, release := range bc.releases {
-			release()
-		}
+		release()
 		return nil, err
 	}
-	if len(bc.releases) > 0 {
-		releases := bc.releases
-		result.releaseSandbox = func() {
-			for _, release := range releases {
-				release()
-			}
-		}
+	if len(releases) > 0 {
+		b.releaseSandbox = release
 	}
-	// A SUFFIX, after the agent's own instructions — invariant 34.
-	if background && result.Agent != nil {
-		result.Agent.Instructions = agents.WrapInstructions(result.Agent.Instructions, "", BackgroundInstructions)
-		result.Profile.BackgroundChars = len(BackgroundInstructions)
+
+	if background {
+		b.Agent.Instructions = agents.WrapInstructions(b.Agent.Instructions, "", BackgroundInstructions)
+		b.Profile.BackgroundChars = len(BackgroundInstructions)
 	}
-	for _, node := range bc.cache {
-		for _, g := range node.Agent.Guardrails {
-			result.guarded = true
-			result.reviewOutput = result.reviewOutput || slices.Contains(g.Stages, agents.StageOutput)
-			result.TraceIncludeSensitive = false
-			result.LogSensitive = false
-		}
-	}
-	// The entry agent's guardrails move to the run level (cleared off the
-	// root); handoff targets keep their own.
-	if result.Agent != nil {
-		result.RunGuardrails = result.Agent.Guardrails
-		result.Agent.Guardrails = nil
-	}
-	// The checklist is the ENTRY agent's, on chat and background runs alike
-	// (invariant 91).
-	if result.Agent != nil && result.Config.Behavior.Checklist {
-		mark := len(result.Agent.Tools)
+	// The checklist belongs to the entry agent, including in a task (rule 91).
+	if b.Config.Behavior.Checklist {
+		mark := len(b.Agent.Tools)
 		keep := func(ctx context.Context, markdown string) {
-			if result.runSessionID == "" {
+			if b.runSessionID == "" {
 				return
 			}
-			if err := r.keepChecklist(ctx, result.runSessionID, ownerID, markdown); err != nil {
-				logging.Ctx(ctx).Warn("keeping the checklist", "error", err, "session_id", result.runSessionID)
+			if err := r.keepChecklist(ctx, b.runSessionID, ownerID, markdown); err != nil {
+				logging.Ctx(ctx).Warn("keeping the checklist", "error", err, "session_id", b.runSessionID)
 			}
 		}
-		// A clone: the entry agent may also be a handoff target of its own graph.
-		entry := result.Agent.Clone()
-		entry.Tools = append(slices.Clone(entry.Tools), checklistTool(keep))
-		result.Agent = entry
-		bucketToolsSince(result.Agent, mark, store.ToolSourceChecklist, &result.Profile)
+		b.Agent.Tools = append(b.Agent.Tools, checklistTool(keep))
+		bucketToolsSince(b.Agent, mark, store.ToolSourceChecklist, &b.Profile)
 	}
-	// Approval modes cover EVERY built agent, background runs included, once
-	// every tool is attached (invariant 90).
-	for _, r := range bc.cache {
-		applyApprovalMode(r)
+
+	b.applyRunPolicies(bc)
+	if !b.guarded {
+		b.TraceIncludeSensitive = deps.SettingReader.Bool(ctx, settings.KeyTraceIncludeSensitiveData)
+		b.LogSensitive = deps.SettingReader.Bool(ctx, settings.KeyLogSensitiveData)
 	}
 	if im != nil {
-		r.guardIMTools(result, workspaceID, proposals)
+		r.guardIMTools(b, workspaceID, proposals)
 	}
-	// The checklist can replace the entry agent with a clone.
-	result.mcpByAgent = bc.mcpByAgent
-	result.commandScopes = bc.commandScopes
-	result.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
-	result.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
-	result.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
-	for id, built := range bc.cache {
-		result.AgentIDs[built.Agent] = id
-		result.commandPolicies[built.Agent] = built.Config.Approval
-		result.ContextWindows[built.Agent] = built.Config.ContextWindow
+	measureMCPTools(ctx, b.Agent, &b.Profile)
+	return b, nil
+}
+
+// attachChatTools adds the entry's interactive tools in profile order. Slack
+// memory proposals retain their positions through approval wrapping.
+func (r *Runner) attachChatTools(ctx context.Context, b *BuildResult, ownerID string) (map[int]string, error) {
+	a, cfg, im := b.Agent, &b.Config, b.im
+	mark := len(a.Tools)
+	if im != nil && im.account.FollowupTools && im.run.DirectRequest() && r.IM != nil {
+		tools, err := r.followupTools(ctx, b)
+		if err != nil {
+			return nil, err
+		}
+		a.Instructions = agents.WrapInstructions(a.Instructions, "", followupGuidance)
+		b.Profile.IMChars += len(followupGuidance)
+		a.Tools = append(a.Tools, tools...)
+		mark = bucketToolsSince(a, mark, store.ToolSourceIM, &b.Profile)
 	}
-	// The entry agent's MCP tool surface, sized after every attachment so the
-	// buckets read local then remote (invariant 93).
-	if result.Agent != nil {
-		measureMCPTools(ctx, result.Agent, &result.Profile)
+	if cfg.Behavior.Subagents {
+		if im == nil {
+			a.Tools = append(a.Tools, r.spawnTool(ctx, ownerID, b))
+			a.Tools = append(a.Tools, r.tasks.TaskTools()...)
+		} else if len(im.account.TaskAgents) > 0 || im.account.TaskCommands {
+			if len(im.account.TaskAgents) > 0 && im.run.Source != "wake" {
+				a.Tools = append(a.Tools, r.imSpawnTool(ctx, im))
+			}
+			a.Tools = append(a.Tools, r.imTaskTools(im)...)
+		}
+		mark = bucketToolsSince(a, mark, store.ToolSourceTasks, &b.Profile)
 	}
-	return result, nil
+	if im == nil && cfg.Behavior.WorkflowAuthoring {
+		a.Tools = append(a.Tools, r.workflowTools(ctx, ownerID)...)
+		mark = bucketToolsSince(a, mark, store.ToolSourceWorkflows, &b.Profile)
+	}
+
+	reset := cfg.Compaction.Enabled && cfg.Compaction.ResetMode()
+	sessions := cfg.Session.SessionTools && (im == nil || im.run.Destination != "root")
+	if sessions {
+		a.Tools = append(a.Tools, r.sessionTools(cfg.ID, im)...)
+	}
+	if cfg.Memory.HistoryTools || reset || sessions {
+		a.Tools = append(a.Tools, r.historyTools(im, cfg.ID, sessions)...)
+	}
+	var proposals map[int]string
+	if cfg.Memory.Tools || reset {
+		tools := r.memoryTools(ctx, ownerID, b)
+		guidance := store.DefaultMemoryGuidance
+		if im != nil {
+			guidance = imMemoryGuidance
+			if !im.place.DM {
+				guidance += "\n" + channelAgentMemoryGuidance
+			}
+			if im.separateMemoryReview() {
+				proposals = r.bindMemoryProposals(im.run, tools, len(a.Tools))
+				guidance += "\n" + automaticMemoryGuidance
+			}
+		}
+		a.Tools = append(a.Tools, tools...)
+		if reset {
+			a.Tools = append(a.Tools, agents.NewContextTool())
+			guidance += "\n\n" + store.DefaultResetGuidance
+		}
+		a.Instructions = agents.WrapInstructions(a.Instructions, "", guidance)
+		b.Profile.ContextGuidanceChars = len(guidance)
+	}
+	bucketToolsSince(a, mark, store.ToolSourceContext, &b.Profile)
+	return proposals, nil
+}
+
+// Apply approval policy once every tool is attached, including on handoff targets.
+// Only the entry's guardrails move to the run level.
+func (b *BuildResult) applyRunPolicies(bc *agentBuildCtx) {
+	b.mcpByAgent = bc.mcpByAgent
+	b.commandScopes = bc.commandScopes
+	b.commandPolicies = make(map[*agents.Agent]store.ApprovalGroup, len(bc.cache))
+	b.AgentIDs = make(map[*agents.Agent]string, len(bc.cache))
+	b.ContextWindows = make(map[*agents.Agent]int, len(bc.cache))
+	for id, node := range bc.cache {
+		applyApprovalMode(node)
+		a := node.Agent
+		b.AgentIDs[a] = id
+		b.commandPolicies[a] = node.Config.Approval
+		b.ContextWindows[a] = node.Config.ContextWindow
+		for _, g := range a.Guardrails {
+			b.guarded = true
+			b.reviewOutput = b.reviewOutput || slices.Contains(g.Stages, agents.StageOutput)
+		}
+	}
+	b.RunGuardrails = b.Agent.Guardrails
+	b.Agent.Guardrails = nil
 }
 
 // mcpMeasureTimeout bounds sizing one MCP server's listing at build; a slower
