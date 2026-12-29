@@ -1,6 +1,16 @@
 import type { TraceEventData } from '@/features/chat/TracePanel';
 import type { ToolCall, TurnPart } from '@/lib/timeline';
 
+// lastGenerationSpan is a run's newest model call: what a replay reopens and
+// what the trace lands on when opened from the run's turn.
+export function lastGenerationSpan(events?: TraceEventData[]): TraceEventData | undefined {
+  if (!events) return undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].type === 'generation') return events[i];
+  }
+  return undefined;
+}
+
 // A call and its result can share one append timestamp. Only completed
 // function spans in this run measure execution, both live and on replay.
 export function withToolTimings(parts: TurnPart[], spans?: TraceEventData[]): TurnPart[] {

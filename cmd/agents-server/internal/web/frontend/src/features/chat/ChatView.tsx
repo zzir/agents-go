@@ -38,9 +38,8 @@ import type { AttachmentMeta } from '@/lib/attachments';
 import { WorkflowStrip } from '@/features/chat/WorkflowStrip';
 import { ComposerDock } from '@/features/chat/ComposerDock';
 import { latestChecklist } from '@/lib/checklist';
-import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, lastGenerationSpan, type TraceGroupView } from '@/features/chat/TracePanel';
-import { groupTraceRuns } from '@/lib/traceGroups';
-import { ReplayDialog } from '@/features/chat/ReplayDialog';
+import { TraceDrawer, TraceRunPanel, TraceRunMissingPanel, type TraceGroupView } from '@/features/chat/TracePanel';
+import { groupTraceRuns, lastGenerationSpan } from '@/lib/traceGroups';
 import { ContextPanel } from '@/features/chat/ContextPanel';
 import { ChatTopBar } from '@/features/chat/ChatTopBar';
 import { useInspectorNavigation } from './useInspectorNavigation';
@@ -106,7 +105,7 @@ export interface ChatViewActions {
   // showing it, from the session whose stored rows hold the span.
   onLoadSpan: (spanSessionId: string, runId: string, spanId: string) => Promise<void>;
   // Opens the Settings dialog, optionally on a named tab (e.g. 'agents').
-  onSettingsOpen: (tab?: string) => void;
+  onSettingsOpen: (tab?: string, source?: 'setup') => void;
   // Fetches the session's history again after a failed first load.
   onRetryLoad: () => void;
   // Fetches the session's task list again after it failed to load.
@@ -394,18 +393,6 @@ export function ChatView({
   // The trace opened from a turn lands on that run's last model call.
   const traceFocusSpan = useMemo(() => traceActiveRun ? lastGenerationSpan(traceRuns[traceActiveRun])?.span_id : undefined, [traceActiveRun, traceRuns]);
 
-  // Replay from a turn: the run's last model call, its payload fetched when
-  // the listing left it out, then the same dialog the trace offers.
-  const [replayRunId, setReplayRunId] = useState<string | null>(null);
-  const replaySpan = replayRunId ? lastGenerationSpan(traceRuns[replayRunId]) : undefined;
-  const replayRun = useCallback((runId: string) => {
-    if (!lastGenerationSpan(traceRuns[runId])) { toast.info('No model call is recorded for this turn'); return; }
-    setReplayRunId(runId);
-  }, [traceRuns]);
-  useEffect(() => {
-    if (!replayRunId || !replaySpan?.payloadOmitted || !replaySpan.span_id || !sessionId) return;
-    onLoadSpan(sessionId, replayRunId, replaySpan.span_id).catch(() => { toast.error('Could not load the model call'); setReplayRunId(null); });
-  }, [replayRunId, replaySpan, onLoadSpan, sessionId]);
   const compact = useCallback(() => { void onCompact(); }, [onCompact]);
 
   const inspectTask = useCallback((taskId: string) => {
@@ -535,8 +522,8 @@ export function ChatView({
   const turnActions = useMemo<ChatActions>(() => ({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
     fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
-    openTrace, replayRun, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, replayRun, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    openTrace, compact: restricted ? undefined : compact, inspectTask, retryTask, stopTask, dismissTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, compact, inspectTask, retryTask, stopTask, dismissTask, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const workflowStrip = <WorkflowStrip onShowFailures={() => {
     onPanelChange({ kind: 'tasks' });
@@ -672,7 +659,7 @@ export function ChatView({
           <span className="chat-input-toolbar-warn">
             Agents could not be loaded — <Link as="button" type="button" onClick={() => reloadAgents()}>retry</Link>
           </span>
-        ) : gate.state === 'none' ? (
+        ) : sessionId && gate.state === 'none' ? (
           <span className="chat-input-toolbar-warn">
             No agents — <Link as="button" type="button" onClick={() => onSettingsOpen('agents')}>add one in Settings</Link>
           </span>
@@ -874,8 +861,7 @@ export function ChatView({
         <div className="chat-content">
           {topBar}
           <div className="chat-content chat-content-centered">
-            {/* A workbench with no agent gets the three steps instead of a
-                greeting. Keep the greeting while agents load. */}
+            {/* Keep the greeting while agents load. */}
             {!sessionId && gate.state === 'none'
               ? <FirstMileCard onSettingsOpen={onSettingsOpen} />
               : <Greeting />}
@@ -960,10 +946,6 @@ export function ChatView({
       </div>
 
       {sidePanels}
-      {/* Replay from a turn: open once the model call's payload is in hand. */}
-      {replayRunId && replaySpan && !replaySpan.payloadOmitted && replaySpan.data && (
-        <ReplayDialog data={replaySpan.data} attachments={replaySpan.attachments} onClose={() => setReplayRunId(null)} />
-      )}
     </div>
   );
 }

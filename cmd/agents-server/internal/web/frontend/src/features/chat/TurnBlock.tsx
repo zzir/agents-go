@@ -1,18 +1,19 @@
 import { useCallback, useMemo, memo } from 'react';
-import { ActionList, Button, IconButton, Tooltip } from '@primer/react';
+import { Button, IconButton, Tooltip } from '@primer/react';
 import { useCopy } from '@/lib/hooks';
-import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon } from '@primer/octicons-react';
+import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon, PulseIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
-import { RowMenu } from '@/components/ListTable';
+import { ReplayDialog } from './ReplayDialog';
+import { toast } from '@/lib/toast';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
 import type { TraceEventData } from './TracePanel';
-import { withToolTimings } from '@/lib/traceGroups';
+import { lastGenerationSpan, withToolTimings } from '@/lib/traceGroups';
 import { ERR } from '@/lib/protocol';
 import { approvalBatch } from '@/lib/approvalBatch';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TextContent } from '@/features/chat/TextContent';
 import { ProcessTimeline, WorkingStatus } from '@/features/chat/ProcessTimeline';
-import { useChatSession, useChatActions } from '@/features/chat/ChatSessionContext';
+import { useChatSession, useChatActions, useReplay } from '@/features/chat/ChatSessionContext';
 
 // STAGE_NOTES says what a trip at each stage stopped: a guardrail runs at four
 // of them, and "blocked before the model ran" misdescribes a tool-result trip.
@@ -137,6 +138,33 @@ function buildSegments(parts: TurnPart[]): { segments: TurnSegment[]; notices: (
   return { segments, notices };
 }
 
+function TurnReplay({ runId, span }: { runId: string; span: TraceEventData }) {
+  const { sessionId } = useChatSession();
+  const { loadSpan } = useChatActions();
+  const replay = useReplay();
+  const { data, payloadOmitted, span_id: id } = span;
+  const load = payloadOmitted && id && sessionId && loadSpan ? () => loadSpan(sessionId, runId, id) : undefined;
+  if (payloadOmitted ? !load : data?.input === undefined && data?.output === undefined) return null;
+  const show = () => {
+    replay.show();
+    load?.().catch(() => {
+      replay.close();
+      toast.error('Could not load the model call');
+    });
+  };
+  return (
+    <>
+      <Tooltip text="Edit and compare the last model call without running tools">
+        <Button size="small" variant="invisible" leadingVisual={PlayIcon} aria-haspopup="dialog"
+          disabled={replay.open && payloadOmitted} onClick={show}>Replay</Button>
+      </Tooltip>
+      {replay.open && !payloadOmitted && data && (
+        <ReplayDialog data={data} attachments={span.attachments} onClose={replay.close} />
+      )}
+    </>
+  );
+}
+
 interface TurnBlockProps {
   parts: TurnPart[];
   spans?: TraceEventData[];
@@ -168,7 +196,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
-  const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, replayRun, compact } = useChatActions();
+  const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, compact } = useChatActions();
   // On a bound session the attempts and forks share the workspace's files,
   // and the controls say so (decisions §5.28).
   const shared = workspaceBound ? SHARED_FILES_COPY : null;
@@ -205,7 +233,8 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
   // One Retry on the error replaces Regenerate. A guardrail block stays distinct.
   const failure = notices.find(p => p.type === 'error' && !p.guardrail);
   const onFork = !awaitingDecision && messageId && fork ? () => fork(String(messageId)) : undefined;
-  const onReplay = runId && replayRun ? () => replayRun(runId) : undefined;
+  const trace = runId && spans?.length && !failure ? () => openTrace(runId) : undefined;
+  const generation = !isLive && runId ? lastGenerationSpan(spans) : undefined;
   const showBranches = !awaitingDecision && branches && branches.tips.length > 1 && switchBranch;
 
   return (
@@ -244,7 +273,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
           <Button size="small" variant="primary" onClick={() => approveAll(sessionId, batch)}>Approve all ({batch.tool_call_ids.length})</Button>
         </div>
       )}
-      {!isLive && (turnText || (rerun && !failure) || onFork || onReplay || showBranches || duration) && (
+      {!isLive && (turnText || (rerun && !failure) || onFork || trace || generation || showBranches || duration) && (
         <div className="turn-actions mobile-actions">
           {showBranches && (
             <span className="branch-switcher">
@@ -286,23 +315,15 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
               onClick={rerun}
             />
           )}
-          {(onFork || onReplay) && (
-            <RowMenu label="More response actions">
-              {onFork && (
-                <ActionList.Item onSelect={onFork}>
-                  <ActionList.LeadingVisual><RepoForkedIcon /></ActionList.LeadingVisual>
-                  {im ? 'Fork privately' : 'Fork'}
-                  {shared && <ActionList.Description variant="block">{shared.fork}</ActionList.Description>}
-                </ActionList.Item>
-              )}
-              {onReplay && (
-                <ActionList.Item onSelect={onReplay}>
-                  <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
-                  Replay…
-                </ActionList.Item>
-              )}
-            </RowMenu>
+          {onFork && (
+            <IconButton icon={RepoForkedIcon} variant="invisible" size="small"
+              aria-label={im ? 'Fork privately' : shared ? 'Fork — ' + shared.fork : 'Fork'}
+              onClick={onFork} />
           )}
+          {trace && (
+            <Button size="small" variant="invisible" leadingVisual={PulseIcon} onClick={trace}>Trace</Button>
+          )}
+          {runId && generation && <TurnReplay key={generation.span_id || runId} runId={runId} span={generation} />}
           {duration && (speed && onToggleSpeed
             ? <Tooltip text={showSpeed ? 'Duration: ' + duration : 'Speed: ' + speed}>
                 <Button size="small" variant="invisible" className="turn-duration" onClick={onToggleSpeed}>{showSpeed ? speed : duration}</Button>

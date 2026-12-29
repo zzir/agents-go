@@ -17,7 +17,7 @@ import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
 import { activates } from '@/lib/activation';
-import { useChatActions, useChatSession } from '@/features/chat/ChatSessionContext';
+import { useChatActions, useChatSession, useReplay } from '@/features/chat/ChatSessionContext';
 import { diagnosticTooltip } from './errorSummary';
 import { ReplayDialog } from '@/features/chat/ReplayDialog';
 import { PayloadItem, TraceMetrics, payloadEntry, payloadItems, prettyMaybeJSON, toolOutputEntry, type PayloadRecord } from '@/features/chat/TracePayload';
@@ -47,16 +47,6 @@ export interface TraceEventData {
   // The image attachments the span's input items reference, resolved by the
   // server (the items themselves keep the stored reference).
   attachments?: AttachmentMeta[];
-}
-
-// lastGenerationSpan is a run's newest model call: what a replay reopens and
-// what the trace lands on when opened from the run's turn.
-export function lastGenerationSpan(events?: TraceEventData[]): TraceEventData | undefined {
-  if (!events) return undefined;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i].type === 'generation') return events[i];
-  }
-  return undefined;
 }
 
 // Span type → icon + color, mirroring the SDK's typed span constructors.
@@ -99,7 +89,7 @@ function FunctionPayload({ data, indent }: { data: PayloadRecord; indent: number
 // Structured view of a generation span's data: the exact request body the
 // model received (instructions, tools, settings, items) and the items it returned.
 function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord; attachments?: AttachmentMeta[]; indent: number }) {
-  const [replayOpen, setReplayOpen] = useState(false);
+  const replay = useReplay();
   const input = payloadItems(data.input);
   const output = payloadItems(data.output);
   const tools = payloadItems(data.tools);
@@ -135,7 +125,7 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
           {typeof data.fallback_index === 'number' && <span>Fallback #{data.fallback_index}</span>}
         </InlineMeta>
         <IconButton icon={PlayIcon} variant="invisible" size="small" aria-label="Replay generation"
-          aria-haspopup="dialog" tooltipDirection="sw" onClick={() => setReplayOpen(true)} />
+          aria-haspopup="dialog" tooltipDirection="sw" onClick={replay.show} />
       </div>
       <TraceMetrics values={[
         ['TTFT', data.time_to_first_token_ms, 'ms'],
@@ -152,7 +142,7 @@ function GenerationPayload({ data, attachments, indent }: { data: PayloadRecord;
           </dl>
         </Disclosure>
       )}
-      {replayOpen && <ReplayDialog data={data} attachments={attachments} onClose={() => setReplayOpen(false)} />}
+      {replay.open && <ReplayDialog data={data} attachments={attachments} onClose={replay.close} />}
       {/* One shared grid for both sections so the tag column width (and thus
           the preview start) is identical across Request and Response. */}
       <div className="trace-payload-list">

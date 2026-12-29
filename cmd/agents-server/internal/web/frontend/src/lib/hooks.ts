@@ -335,7 +335,7 @@ interface UseCrudResult<T, F> {
   startEdit: (item: T) => void;
   cancel: () => void;
   // True once the write landed and the list reloaded; false on an API error.
-  save: (form: F) => Promise<boolean>;
+  save: (form: F, onCreated?: (id: string) => void) => Promise<boolean>;
   remove: (id: CrudId, label?: string) => Promise<boolean>;
 }
 
@@ -357,18 +357,20 @@ export function useCrud<T extends { id: CrudId }, F = Partial<T>>(
   const startEdit = useCallback((item: T) => { setAdding(false); setEditing(item); }, []);
   const cancel = useCallback(() => { setAdding(false); setEditing(null); }, []);
 
-  const save = useCallback(async (form: F) => {
+  const save = useCallback(async (form: F, onCreated?: (id: string) => void) => {
     // The ref is the same-tick guard: two clicks can land before a state
     // write renders.
     if (savingRef.current) return false;
     savingRef.current = true;
     setSaving(true);
     try {
+      let created: unknown;
       if (editing) await resource.update(editing.id, form);
-      else await resource.create(form);
+      else created = await resource.create(form);
       setAdding(false);
       setEditing(null);
       await reload();
+      if (created && typeof created === 'object' && 'id' in created && typeof created.id === 'string') onCreated?.(created.id);
       return true;
     } catch (e) {
       toast.error((e as Error).message);

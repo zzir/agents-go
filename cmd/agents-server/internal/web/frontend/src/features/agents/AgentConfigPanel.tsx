@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActionList, TextInput, Textarea, FormControl, Checkbox, Select, Stack, Link, Button, IconButton } from '@primer/react';
 import { ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
 import { openSettingsTab } from '@/features/settings/settingsLink';
-import { useAgentSetup, SystemAgentsLink } from '@/features/settings/AgentSetup';
+import { useAgentSetup, useSetupStep, SystemAgentsLink } from '@/features/settings/AgentSetup';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { TokenListInput } from '@/components/TokenListInput';
 import { FormActions } from '@/components/FormActions';
@@ -14,7 +14,7 @@ import { CrudPanel, RowActionsMenu, ScopeBadge } from '@/components/CrudPanel';
 import { useScopeFilter } from '@/components/ScopeFilter';
 import { useTransfer } from '@/components/TransferDialog';
 import { filterRows } from '@/lib/listFilter';
-import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, useReadOnly } from '@/lib/access';
+import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, canRunAgent, useReadOnly } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceName } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
@@ -35,7 +35,7 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import './agent-form.css';
 import './agent-options.css';
 import { type Skill, type SkillGroup, groupSkills, qualifiedName } from '@/lib/skills';
-import { decisionModel, supportsDecisions, EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { decisionModel, readyForChat, supportsDecisions, EFFORT_OPTIONS, extraBodyError, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // The agent-config REST payload nests these scalar settings under JSON group
 // objects. The form state stays flat, so flattenConfig lifts a loaded config's
@@ -242,6 +242,7 @@ interface Agent {
 // endpoint select the protocol. Only a mask indicates a stored key.
 interface ProviderRef {
   api_key?: string;
+  chatgpt_logged_in?: boolean;
   auth_mode?: string;
   id: string;
   name: string;
@@ -359,7 +360,8 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     try { return JSON.parse((initial && initial.model_settings) || '{}'); } catch { return {}; }
   };
   const initMs = parseModelSettings() as { reasoning?: { effort?: string }; service_tier?: string; extra_body?: Record<string, unknown>; temperature?: number; top_p?: number; max_tokens?: number };
-  const [requestedProvider, setRequestedProvider] = useAgentSetup();
+  const [requestedProvider, setRequestedProvider, setup] = useAgentSetup();
+  const firstAgent = setup && !initial && !newDecision;
   const [form, setForm] = useState<AgentFormData>(() => {
     const stored = flattenConfig(initial as Record<string, unknown> | undefined);
     for (const k of Object.keys(NUMERIC_FIELDS) as NumericField[]) if (k in stored) stored[k] = numberDraft(stored[k] as number);
@@ -435,9 +437,8 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     ? { scope: initial.scope, owner_id: initial.owner_id }
     : { scope: 'private', owner_id: meId };
   const refOK = (row: { scope?: string; owner_id?: string }) => canReference(holder, row);
-  const visibleProviders = (providers || []).filter(p => refOK(p) && (decision
-    ? !!p.api_key && supportsDecisions(p, providerTypes)
-    : p.type !== 'system_one'));
+  const visibleProviders = (providers || []).filter(p => firstAgent ? readyForChat(p, meId)
+    : refOK(p) && (decision ? !!p.api_key && supportsDecisions(p, providerTypes) : p.type !== 'system_one'));
   const selectedProvider = visibleProviders.find(p => p.id === form.provider_id);
   const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
   const supportsTier = !unsupported.includes('service_tier');
@@ -990,7 +991,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       skills: defaultSkills ? null : selectedSkills && [...selectedSkills].sort(),
     }}>
       {fields}
-      <FormActions saveLabel={initial?.id ? 'Save changes' : 'Create agent'}
+      <FormActions saveLabel={initial?.id ? 'Save changes' : firstAgent ? 'Create and start session' : 'Create agent'}
         saving={saving} saveIssue={!form.name.trim() ? 'Enter a name'
           : invalidProvider ? 'Choose a provider'
           : !form.model.trim() ? 'Enter a model ID'
@@ -1070,7 +1071,7 @@ export function AgentConfigPanel() {
   const startFork = (a: Agent) => { setForkOf(a); startAdd(); };
   const [newDecision, setNewDecision] = useState(false);
   const startBlankAdd = (decision: boolean) => { setNewDecision(decision); setForkOf(null); startAdd(); };
-  const [requestedProvider] = useAgentSetup();
+  const [requestedProvider, requestProvider, setup] = useAgentSetup();
   React.useEffect(() => {
     if (requestedProvider && !adding && !editing) {
       setNewDecision(requestedProvider.decision);
@@ -1082,6 +1083,16 @@ export function AgentConfigPanel() {
   const { data: skills } = useApi<Skill[]>(() => api.skills.list() as Promise<Skill[]>, [], 'skills');
   const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
   const { data: providers, error: providerError, reload: retryProviders } = useApi<ProviderRef[]>(() => api.providers.list() as Promise<ProviderRef[]>, [], 'providers');
+  const runnable = (a: Agent) => canRunAgent(me?.id, a);
+  const firstAgent = !requestedProvider && !adding && !editing && !agents.some(runnable);
+  const onCreated = useSetupStep(setup?.tab === 'agents', loading || !!error || !providers || !!providerError,
+    firstAgent ? () => {
+      const ready = providers?.filter(p => readyForChat(p, me?.id));
+      if (ready?.length === 1) requestProvider({ providerId: ready[0].id, decision: false, model: '' });
+      else startBlankAdd(false);
+    } : undefined, id => {
+      if (agents.some(a => a.id === id && runnable(a))) setup?.startSession(id);
+    });
   const providerNames = new Map(providers?.map(p => [p.id, p.name]));
   const providerName = (a: Agent) => providerNames.get(a.provider_id ?? '') || 'No endpoint';
   const rows = filterRows(agents, { mine: !!scopeFilter?.mine, meId: me?.id, query },
@@ -1095,7 +1106,8 @@ export function AgentConfigPanel() {
   };
   const form = adding ? <AgentForm key={forkOf ? 'fork-' + forkOf.id : 'blank'} saving={saving}
       newDecision={!forkOf && newDecision} initial={forkOf ? forkSeed() : undefined}
-      onSave={save} onCancel={cancel} mcpServers={mcpServers ?? undefined} skills={skills ?? undefined} allAgents={agents} providerTypes={providerTypes ?? undefined} providers={providers ?? undefined} />
+      onSave={onCreated && !forkOf && !newDecision ? f => save(f, onCreated) : save} onCancel={cancel}
+      mcpServers={mcpServers ?? undefined} skills={skills ?? undefined} allAgents={agents} providerTypes={providerTypes ?? undefined} providers={providers ?? undefined} />
     : editing ? <AgentForm saving={saving} initial={editing} onSave={save} onCancel={cancel} onDelete={async () => { if (await remove(editing.id, editing.name)) cancel(); }} mcpServers={mcpServers ?? undefined} skills={skills ?? undefined} allAgents={agents} providerTypes={providerTypes ?? undefined} providers={providers ?? undefined} />
     : null;
 
@@ -1108,7 +1120,8 @@ export function AgentConfigPanel() {
       <CrudPanel title={title} onAdd={() => startBlankAdd(false)}
         addMenu={<ActionList.Item onSelect={() => startBlankAdd(true)}>New decision agent</ActionList.Item>}
         description={providerError ? <LoadError what="providers" error={providerError} onRetry={retryProviders} />
-          : typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} /> : undefined}
+          : typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} />
+          : setup && adding && !forkOf && !decision ? 'Start with a name and model. You can change instructions and tools later.' : undefined}
         onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
         search={{ value: query, onChange: setQuery, placeholder: 'Search agents' }}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
@@ -1118,7 +1131,11 @@ export function AgentConfigPanel() {
           rows,
           nameHeader: 'Agent',
           leading: a => <AgentAvatar name={a.name} avatar={a.avatar} size={32} />,
-          name: a => <ResourceName title={a.name} onOpen={() => startEdit(a)} badges={<ScopeBadge row={a} meId={me?.id} />} />,
+          name: a => <>
+            <ResourceName title={a.name} onOpen={() => startEdit(a)} badges={<ScopeBadge row={a} meId={me?.id} />} />
+            {setup && runnable(a) && <Link as="button" type="button"
+              onClick={() => setup.startSession(String(a.id))}>Start session</Link>}
+          </>,
           details: [
             { header: 'Model', width: '30%', renderCell: a => a.behavior?.purpose === 'decision' ? 'Decision · ' + a.model : a.model || 'No model' },
             { header: 'Provider', width: '21%', renderCell: providerName },

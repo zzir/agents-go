@@ -41,7 +41,10 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 
 ## Add a provider and an agent
 
-Open **Settings** from the account menu at the bottom of the sidebar.
+On an empty workbench, choose **Connect a model**. If you already have
+a usable provider, choose **Create an agent**. The form preselects the
+provider when there is only one choice. You can also open **Settings**
+from the account menu to manage providers and agents separately.
 
 1. Open **Providers → New provider**, enter a name and choose **Backend**.
    - **OpenAI** accepts an API key or **ChatGPT sign-in** for Responses.
@@ -55,13 +58,16 @@ Open **Settings** from the account menu at the bottom of the sidebar.
    IP on the server. Choose **Create provider** and finish signing in if
    prompted. Reopen it and choose **Test provider → Test connection** to check the model
    list or sign-in status. A gateway without `/models` needs a manual model ID.
-2. On the provider's row, choose **… → New agent** to start with that
-   provider selected. You can also start from **Agents → New agent** or choose
+2. First-time setup opens the agent form with the saved provider selected
+   once its credentials are ready. From Settings, choose **… → New agent**
+   on the provider's row. You can also start from **Agents → New agent** or choose
    **… → Make a copy** on a shared agent to create your own private version.
 3. Give the agent a name. Select the avatar beside it to choose a picture.
    Search the provider's models or enter a model ID. Open **Model settings**
    to set **Reasoning effort** and, where supported, **Service tier**.
-   Add instructions if needed, check the approval mode and choose **Create agent**.
+   Add instructions if needed and check the approval mode. Choose **Create
+   and start session** to return to chat with the new agent selected.
+   In ordinary Settings, **Create agent** returns to the list.
 
 **Tools & access** controls what the agent can use. To delegate work,
 enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
@@ -76,8 +82,8 @@ If an existing provider shows **Unsupported**, follow the
 
 ## Start a conversation
 
-Choose **New** in the sidebar to open an empty composer. Pick the agent
-at the bottom left. Open the picker to read a shortened name in full.
+Use the composer after setup or choose **New** in the sidebar. Check the
+selected agent at the bottom left. Open the picker to read a shortened name in full.
 Use **+** beside it to add [images](../howto/attachments.md) or choose a
 workspace when available. Type a message and press Enter or select **Send**
 on the right. The first message creates the session in the
@@ -98,7 +104,7 @@ including hidden lines. The tool itself may have omitted some output.
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
-Choose **… → Fork** to continue in another session. In a regular chat,
+Choose **Fork** to continue in another session. In a regular chat,
 forks and retries share the workspace files. A private fork of a Slack
 thread drops the Slack connection and the workspace binding.
 
@@ -108,7 +114,11 @@ and choose **View trace** if the run was recorded.
 
 ## Inspect a run
 
-Use the Inspector buttons in the session header. On a phone, open the
+Choose **Trace** below a recorded reply to inspect the run at its last
+model call. **Replay** opens that call for editing and comparison when
+the payload is available. Only **Run** inside Replay contacts the model.
+
+You can also use the Inspector buttons in the session header. On a phone, open the
 **Inspector** menu (stack icon) for the same views. The count on the
 button includes tasks waiting for input and undismissed workflow failures.
 
@@ -131,7 +141,6 @@ button includes tasks waiting for input and undismissed workflow failures.
   writes, and reasoning tokens when reported. Expand **Identifiers** to
   read or copy request, previous response and conversation IDs.
   Select **Replay generation** to [try the call again](#replay-a-model-call).
-  Choose **… → Replay…** below a reply to open its last model call directly.
 - **Context** separates the last measured input from estimates for the
   next request and its composition. Expand groups to inspect the sources.
   Memory rows show the scope, what was loaded and any omitted files.
@@ -316,10 +325,17 @@ temperature and Top P values. Expand it to edit them or the model settings
 JSON. Leave the JSON blank to use the agent's settings or enter `{}` to clear
 them for this call.
 
+Choose **Review changes** to compare the draft with the original request
+and read the original input. Return to **Edit** to keep working. Reviewing
+the draft does not send a request.
+
 Choose **Run** to [make one model call](../reference/protocol.md#playground--apiv1playground).
 Tools never execute and the session stays unchanged. **Replay** shows the
-latest result. Select an earlier attempt from the menu or choose **Diff**
-to compare the selected result with **Original**.
+latest result. When the original output was recorded, choose **Diff** to
+compare the selected attempt's submitted request and response with
+**Original**. Input and output token changes appear when both calls reported
+the counts. Editing the draft leaves earlier attempts unchanged.
+
 On desktop, the button beside Close expands or restores the dialog without
 interrupting the call. On phones the dialog opens full screen and **Run**
 switches from **Request** to **Response**.

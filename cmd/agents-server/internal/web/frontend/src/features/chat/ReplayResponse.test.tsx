@@ -16,7 +16,8 @@ vi.mock('@primer/react', () => ({
 }));
 
 const original = [{ role: 'assistant', content: 'Original answer' }];
-const first: ReplayAttempt = { output: [{ role: 'assistant', content: 'First answer' }], model: 'a', settings: '', durationMs: 19 };
+const request = { agent_config_id: 'a', system_instructions: '', input_items: [] };
+const first: ReplayAttempt = { request, output: [{ role: 'assistant', content: 'First answer' }], model: 'a', durationMs: 19 };
 const second: ReplayAttempt = { ...first, output: [{ role: 'assistant', content: 'Second answer' }], durationMs: 29 };
 let host: HTMLDivElement;
 let root: Root;
@@ -33,7 +34,7 @@ afterEach(() => {
 
 function render(attempts: ReplayAttempt[], extra: Partial<ComponentProps<typeof ReplayResponse>> = {}) {
   act(() => root.render(
-    <ReplayResponse original={original} attempts={attempts} busy={false} streamText="" streamReasoning="" error="" {...extra} />,
+    <ReplayResponse original={{ output: original, request }} attempts={attempts} busy={false} streamText="" streamReasoning="" error="" {...extra} />,
   ));
 }
 const body = () => host.querySelector('[role="region"]')!.textContent;
@@ -42,10 +43,10 @@ const button = (label: string) => Array.from(host.querySelectorAll('button')).fi
 
 it('reads the whole original message immediately and expands tool calls separately', () => {
   const text = 'A long answer. '.repeat(30);
-  render([], { original: [
+  render([], { original: { request, output: [
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] },
     { type: 'function_call', name: 'read_file', arguments: '{}' },
-  ] });
+  ] } });
   expect(body()).toContain(text);
   expect(picker()).toBeNull();
   expect(button('Replay')).toBeUndefined();
@@ -97,12 +98,36 @@ it('streams without stale output and restores the selected view until a retry su
 });
 
 it('omits Diff without a baseline and ignores reasoning when comparing outputs', () => {
-  render([], { original: [] });
+  render([], { original: { request, output: [] } });
   expect(body()).toContain('No output recorded');
-  render([first], { original: [] });
+  render([first], { original: { request, output: [] } });
   expect(body()).toBe('First answer');
   expect(button('Diff')).toBeUndefined();
   render([{ ...first, output: [{ type: 'reasoning', summary: [{ text: 'thinking' }] }, ...original] }]);
   act(() => button('Diff')!.click());
   expect(body()).toContain('Identical to the original response.');
+});
+
+it('compares the selected submission and token counts without guessing missing values', () => {
+  const baseline = { request, output: original, usage: { input_tokens: 10, output_tokens: 0 } };
+  render([
+    { ...first, request: { ...request, system_instructions: 'Keep it short' }, usage: { input_tokens: 0, output_tokens: 7 } },
+    { ...second, request: { ...request, model_settings: {} }, usage: { input_tokens: 10 } },
+  ], { original: baseline });
+  const tokens = () => Array.from(host.querySelectorAll('.trace-metrics dd'), el => el.textContent);
+  act(() => button('Original')!.click());
+  expect(tokens()).toEqual(['10', '0']);
+  act(() => button('Diff')!.click());
+  expect(tokens()).toEqual(['10 → 10 (0)', '0 → —']);
+  expect(body()).toContain('Agent defaults');
+  expect(body()).toContain('"model_settings": {}');
+  expect(body()).toContain('Second answer');
+  act(() => {
+    picker()!.value = '0';
+    picker()!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(tokens()).toEqual(['10 → 0 (-10)', '0 → 7 (+7)']);
+  expect(body()).toContain('Keep it short');
+  expect(body()).toContain('First answer');
+  expect(body()).not.toContain('model_settings');
 });

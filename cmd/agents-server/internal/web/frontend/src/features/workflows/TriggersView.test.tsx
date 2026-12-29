@@ -53,7 +53,7 @@ const { list, update, fire, create, confirm, makeSession, removeSession } = vi.h
 vi.mock('@/lib/api', () => ({ api: {
   triggers: { list, listFor: list, update, fire, create },
   workflows: { list: async () => [{ id: 'w', name: 'Review' }] },
-  agents: { list: async () => [{ id: 'a', name: 'Writer' }] },
+  agents: { list: async () => [{ id: 'a', name: 'Writer', scope: 'global' }] },
   sessions: { list: async () => [{ id: 's', name: 'Engineering' }], get: async () => null, create: makeSession, delete: removeSession },
   server: async () => ({ timezone: 'Asia/Singapore' }),
 } }));

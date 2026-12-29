@@ -20,10 +20,10 @@ import { invalidate, useApi, useCrud } from '@/lib/hooks';
 import { fc } from '@/lib/form';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
-import { useAgentSetup } from '@/features/settings/AgentSetup';
+import { useAgentSetup, useSetupStep } from '@/features/settings/AgentSetup';
 import { openSettingsTab } from '@/features/settings/settingsLink';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
-import { DEFAULT_BASE_URL, decisionModel, decisionURL, supportsDecisions, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
+import { DEFAULT_BASE_URL, readyForChat, decisionModel, decisionURL, supportsDecisions, PROVIDERS, providerMeta, providerFacts, type ProviderTypeInfo } from '@/lib/providers';
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
@@ -222,7 +222,7 @@ function ProviderDetails({ provider, providerTypes }: { provider: Provider; prov
 
 export function ProviderPanel() {
   const { me } = useMe();
-  const [, requestAgent] = useAgentSetup();
+  const [, requestAgent, setup] = useAgentSetup();
   const createAgent = (p: Provider, decision = false) => {
     requestAgent({ providerId: p.id, decision, model: decision ? decisionModel(p) : '' });
     openSettingsTab('agents');
@@ -231,6 +231,11 @@ export function ProviderPanel() {
   const rowEditable = (p: Provider) => canEditRow(isAdmin, me?.id, p);
   const { items: providers, loading, error, adding, editing, startAdd, startEdit, cancel, save, saving, remove, reload } =
     useCrud<Provider, ProviderFormData>(api.providers, 'providers');
+  const onCreated = useSetupStep(setup?.tab === 'providers', loading || !!error,
+    !providers.length && !adding && !editing ? startAdd : undefined, id => {
+      const p = providers.find(row => row.id === id);
+      if (p && readyForChat(p, me?.id)) createAgent(p);
+    });
   const [query, setQuery] = usePanelSearch();
   const scopeFilter = useScopeFilter();
   const rows = filterRows(providers, { mine: !!scopeFilter?.mine, meId: me?.id, query }, p => `${p.name} ${p.base_url || ''} ${p.type || ''}`);
@@ -268,7 +273,8 @@ export function ProviderPanel() {
     try {
       await api.chatgpt.complete(id, url);
       setAwaiting(prev => ({ ...prev, [id]: false }));
-      reload();
+      await reload();
+      onCreated?.(id);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -291,14 +297,14 @@ export function ProviderPanel() {
   });
 
   const saveAndHint = async (f: ProviderFormData) => {
-    const ok = await save(f);
+    const ok = await save(f, onCreated);
     if (ok && editing) invalidate('provider-models:' + editing.id);
     if (ok && adding) {
       setQuery('');
       if (f.auth_mode === 'chatgpt_login') toast.info('Sign in to ChatGPT to use this provider.');
       else if (!f.api_key || f.api_key === SECRET_MASK) toast.info('Add an API key to use this provider.');
       else if (f.type === 'system_one') toast.success('Provider saved. Open its actions menu and choose New decision agent.');
-      else toast.success('Provider saved. Open its actions menu and choose New agent.');
+      else if (!setup) toast.success('Provider saved. Open its actions menu and choose New agent.');
     }
     return ok;
   };
@@ -320,7 +326,8 @@ export function ProviderPanel() {
   return (
     <ReadOnlyContext value={readOnly}>
       <CrudPanel title={title} onAdd={startAdd} onCancel={cancel} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
-        description={typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} /> : undefined}
+        description={typesError ? <LoadError what="provider capabilities" error={typesError} onRetry={retryTypes} />
+          : setup && adding ? 'A provider connects the workbench to your model service.' : undefined}
         search={{ value: query, onChange: setQuery, placeholder: 'Search providers' }}
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
@@ -329,10 +336,8 @@ export function ProviderPanel() {
         {rows.map(p => {
           const meta = providerMeta(p.type);
           const chatgpt = meta?.type === 'openai' && p.auth_mode === 'chatgpt_login';
-          // A new agent is private. An admin browsing All can see endpoints
-          // belonging to other users that their own agents cannot reference.
-          const canUse = !!meta && canReference({ scope: 'private', owner_id: me?.id }, p) &&
-            (chatgpt ? p.chatgpt_logged_in : !!p.api_key);
+          const ready = readyForChat(p, me?.id);
+          const decision = !!meta && !!p.api_key && canReference({ scope: 'private', owner_id: me?.id }, p) && supportsDecisions(p, providerTypes);
           return (
             <ResourceRow key={p.id}
               status={chatgpt ? {
@@ -342,13 +347,15 @@ export function ProviderPanel() {
               title={p.name} onOpen={() => startEdit(p)}
               badges={<><ScopeBadge row={p} meId={me?.id} /><Label variant={BADGE.type}>{meta?.badge ?? 'Unsupported'}</Label></>}
               sub={!meta ? 'Reconfiguration required' : !chatgpt && (p.base_url || 'Server default')}
-              connectionAction={chatgpt && rowEditable(p) && !p.chatgpt_logged_in && !awaiting[p.id] &&
-                <Button size="small" onClick={() => handleLogin(p.id)}>Sign in</Button>}
+              connectionAction={setup && ready
+                ? <Button size="small" variant="primary" onClick={() => createAgent(p)}>Create agent</Button>
+                : chatgpt && rowEditable(p) && !p.chatgpt_logged_in && !awaiting[p.id] &&
+                  <Button size="small" onClick={() => handleLogin(p.id)}>Sign in</Button>}
               actions={<>
                 <RowActionsMenu name={p.name} editReadOnly={!rowEditable(p)} onEdit={() => startEdit(p)}
-                  firstAction={canUse && <>
-                    {meta.type !== 'system_one' && <ActionList.Item onSelect={() => createAgent(p)}>New agent</ActionList.Item>}
-                    {supportsDecisions(p, providerTypes) && <ActionList.Item onSelect={() => createAgent(p, true)}>New decision agent</ActionList.Item>}
+                  firstAction={<>
+                    {ready && <ActionList.Item onSelect={() => createAgent(p)}>New agent</ActionList.Item>}
+                    {decision && <ActionList.Item onSelect={() => createAgent(p, true)}>New decision agent</ActionList.Item>}
                   </>}
                   onTransfer={isAdmin ? () => transfer.start(p) : undefined}
                   scope={{ row: p, setScope: api.providers.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, p), onDone: reload }}>

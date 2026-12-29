@@ -39,7 +39,7 @@ function TabLoadError() {
 }
 
 // One settings hub (invariant 61), with a directory on narrow screens.
-export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, search, focusPanelOnOpen, onTabChange, edits, onClose }: {
+export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, search, focusPanelOnOpen, onTabChange, edits, onClose, onStartSession }: {
   title: string;
   tabs: DialogTab[];
   adminTabs?: DialogTab[];
@@ -51,6 +51,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
   onTabChange: (tab: string | undefined) => void;
   edits: UnsavedRegistry;
   onClose: () => void;
+  onStartSession?: (agentId: string) => void;
 }) {
   const all = useMemo(() => (adminTabs ? [...tabs, ...adminTabs] : tabs), [tabs, adminTabs]);
   const narrow = useNarrow();
@@ -165,7 +166,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
         )}
         <UnsavedContext value={edits}>
           <div ref={content} className="settings-content" hidden={showDirectory}>
-            <AgentSetup>
+            <AgentSetup firstSession={onStartSession && { tab: showDirectory ? undefined : tab, startSession: onStartSession }}>
               {all.map(t => {
                 const Comp = loaded[t.key];
                 const query = search?.tab === t.key ? search.name : '';

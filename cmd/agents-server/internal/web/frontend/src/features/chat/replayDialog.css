@@ -71,7 +71,7 @@
   border-inline-end: 1px solid var(--borderColor-muted);
 }
 .trace-replay-col-request h2,
-.trace-replay-inputbar h3,
+.trace-replay-col h3,
 .trace-replay-instructions > .disclosure-header {
   margin: 0;
   font-size: var(--base-text-size-sm);
@@ -98,7 +98,8 @@
   flex-wrap: wrap;
   gap: var(--base-size-4) var(--base-size-8);
 }
-.trace-replay-inputbar h3 {
+.trace-replay-editor:not([hidden]) { display: contents; }
+.trace-replay-inputbar :is(h2, h3) {
   margin-inline-end: auto;
 }
 .trace-replay-col-request .trace-replay-json {

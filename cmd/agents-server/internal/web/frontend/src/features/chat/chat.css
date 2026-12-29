@@ -1079,24 +1079,8 @@
   font-weight: var(--base-text-weight-semibold);
   margin-bottom: var(--base-size-12);
 }
-.first-mile-steps {
-  margin: 0;
-  padding-left: var(--base-size-20);
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-8);
-}
-.first-mile-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--base-size-8);
-  font-size: var(--base-text-size-sm);
-}
-.first-mile-link {
-  font-weight: var(--base-text-weight-medium);
-}
 .first-mile-detail {
+  margin-bottom: var(--base-size-12);
   color: var(--fgColor-muted);
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, type Context, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, useRef, useState, type Context, type ReactNode } from 'react';
 import type { ApproveAllRequest } from '@/lib/api';
 import type { Checklist } from '@/lib/checklist';
 import type { ApprovalIdentity, RunDiagnostic } from '@/lib/protocol';
@@ -41,8 +41,6 @@ export interface ChatActions {
   // Branches back to the user ENTRY id and runs again.
   regenerate?: (userEntryId: string, userContent: string) => void;
   openTrace: (runId: string) => void;
-  // Opens the replay dialog on the run's last model call.
-  replayRun?: (runId: string) => void;
   // Folds the session now (POST /compact).
   compact?: () => void;
   inspectTask: (taskId: string) => void;
@@ -123,6 +121,10 @@ const SessionContext = createContext<ChatSessionState | null>(null);
 const ActionsContext = createContext<ChatActions | null>(null);
 const LookupsContext = createContext<ChatTaskLookups | null>(null);
 const ItemsContext = createContext<BackgroundItem[] | null>(null);
+const ReplayContext = createContext<{
+  selected: string | null;
+  select: React.Dispatch<React.SetStateAction<string | null>>;
+} | null>(null);
 
 interface ChatSessionProviderProps {
   session: ChatSessionState;
@@ -134,11 +136,15 @@ interface ChatSessionProviderProps {
 // The values must be memoized by the caller (ChatView): a fresh object per
 // render would re-render every consumer on every delta.
 export function ChatSessionProvider({ session, actions, tasks, children }: ChatSessionProviderProps) {
+  const [selected, select] = useState<string | null>(null);
+  const replay = useMemo(() => ({ selected, select }), [selected]);
   return (
     <SessionContext.Provider value={session}>
       <ActionsContext.Provider value={actions}>
         <LookupsContext.Provider value={tasks.lookups}>
-          <ItemsContext.Provider value={tasks.items}>{children}</ItemsContext.Provider>
+          <ItemsContext.Provider value={tasks.items}>
+            <ReplayContext.Provider value={replay}>{children}</ReplayContext.Provider>
+          </ItemsContext.Provider>
         </LookupsContext.Provider>
       </ActionsContext.Provider>
     </SessionContext.Provider>
@@ -157,6 +163,17 @@ export function useChatSession(): ChatSessionState {
 
 export function useChatActions(): ChatActions {
   return useRequiredContext(ActionsContext, 'useChatActions');
+}
+
+// The selected button owns the editor, even while its payload is loading.
+export function useReplay() {
+  const id = useId();
+  const { selected, select } = useRequiredContext(ReplayContext, 'useReplay');
+  return {
+    open: selected === id,
+    show: () => select(id),
+    close: () => select(current => current === id ? null : current),
+  };
 }
 
 // useChatTaskLookups is what a tool card reads: the per-call maps, moving only

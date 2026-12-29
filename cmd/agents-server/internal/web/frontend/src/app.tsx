@@ -202,7 +202,6 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const adminTabs = isAdmin ? (authMode === 'token' ? ADMIN_TABS.filter(t => t.key !== 'members') : ADMIN_TABS) : undefined;
   const { view, setView } = useCommands();
   const [pendingPick, setPendingPick] = useState<DraftPick | null>(null);
-  const pickApplied = useCallback(() => setPendingPick(null), []);
   const [runTarget, setRunTarget] = useState<{ id: string; name: string } | null>(null);
   const [panelSearch, setPanelSearch] = useState<{ tab: string; name: string }>();
   const [initialRoute] = useState(readHash);
@@ -216,7 +215,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   // The hub remembers a workflow target without keeping its chat on screen.
   const visibleSession = hubTab ? null : activeSession;
   // Opening from a control and restoring a URL can both land on Preferences.
-  const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | null>(initialRoute.settings != null ? 'url' : null);
+  const [settingsOrigin, setSettingsOrigin] = useState<'url' | 'control' | 'setup' | null>(initialRoute.settings != null ? 'url' : null);
   const [settingsTab, setSettingsTab] = useState(initialRoute.settings || undefined);
   const settings = settingsOrigin === null ? null : settingsTab ?? '';
   const settingsOpen = settings !== null;
@@ -314,7 +313,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     if (hub !== hubTab) setRunTarget(null);
     if (settings !== null) {
       setSettingsTab(settings || undefined);
-      setSettingsOrigin('url');
+      setSettingsOrigin(prev => prev === 'setup' && !sessionId && !hub ? 'setup' : 'url');
     } else {
       closeSettings('url');
       if (!sessionId && !hub) writeHash(null, null, null, null, false);
@@ -773,9 +772,9 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   // A menu's onSelect hands over an event, which must not become a tab name;
   // narrow is read through a ref so the callback keeps its identity.
-  const handleOpenSettings = useCallback((tab?: string) => {
+  const handleOpenSettings = useCallback((tab?: string, source?: 'setup') => {
     setSettingsTab(typeof tab === 'string' ? tab : undefined);
-    setSettingsOrigin('control');
+    setSettingsOrigin(source ?? 'control');
     if (narrowRef.current) setSidebarOpen(false);
   }, [setSettingsTab]);
 
@@ -800,10 +799,15 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
 
   const focusComposer = useCallback(() => {
     setTimeout(() => {
-      const el = document.querySelector('.chat-input-box textarea') as HTMLTextAreaElement | null;
-      if (el) el.focus();
+      document.querySelector<HTMLTextAreaElement>('.chat-input-box textarea')?.focus();
     }, 0);
   }, []);
+
+  // Wait until the picker or Settings dialog has released its focus trap.
+  const pickApplied = useCallback(() => {
+    setPendingPick(null);
+    focusComposer();
+  }, [focusComposer]);
 
   const handleSelectSession = useCallback((id: string | null, reveal?: 'chat' | 'im', pick?: DraftPick) => navigate(null, () => {
     if (pick) setPendingPick(pick);
@@ -813,8 +817,13 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
     setActivePanel(null);
     setHubTab(null);
     if (narrow) setSidebarOpen(false);
-    if (!id && reveal === 'chat') focusComposer();
+    if (!id && !pick && reveal === 'chat') focusComposer();
   }), [narrow, navigate, focusComposer, userId]);
+
+  const startFirstSession = useCallback((id: string) => navigate(null, () => {
+    closeSettings('control');
+    setPendingPick({ kind: 'agent', id });
+  }, null), [navigate, closeSettings]);
 
   // New, from the sidebar or the rail: an empty composer and no conversation
   // yet — the first message makes one (handleSend) — invariant 69.
@@ -939,6 +948,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
         {settingsOpen && (
           <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={adminTabs} search={panelSearch} readOnly={!isAdmin} activeTab={settingsTab}
             focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} edits={settingsEdits}
+            onStartSession={settingsOrigin === 'setup' && !activeSession && !hubTab ? startFirstSession : undefined}
             onClose={() => navigate(hubTab, () => closeSettings('control'), null)} />
         )}
         {/* Lost-connection pill: the socket announces a drop here, not only at

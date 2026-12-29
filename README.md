@@ -31,13 +31,12 @@ Download `agents-server` from [Releases](https://github.com/zzir/agents-go/relea
 Open `http://127.0.0.1:9527` and paste the token it printed. The first
 session needs only the binary, a browser and a model provider.
 
-1. In **Settings → Providers → New provider**, choose **OpenAI**
-   or **Chat Completions**. Enter a name and API key, then choose **Create provider**.
-2. On the provider's row, choose **… → New agent**. Name the agent, pick a
-   model or enter its ID, then choose **Create agent**.
-3. Choose **New** in the sidebar, select the agent and send a message.
-   Open **Traces** to inspect the request and response. Choose
-   **Replay generation** to edit the prompt and compare the results.
+1. Choose **Connect a model** and [add a provider](docs/tutorial/workbench.md#add-a-provider-and-an-agent).
+   If one is already available, choose **Create an agent**.
+2. Name the agent, pick a model or enter its ID, then choose **Create and
+   start session**.
+3. Send a message. Below the reply, choose **Trace** to inspect the model
+   call or **Replay** to edit a recorded request and compare the results.
 
 ## What you get
 

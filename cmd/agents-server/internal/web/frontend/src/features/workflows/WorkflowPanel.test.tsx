@@ -58,7 +58,7 @@ const { list, listFor, run, create, update } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api', () => ({ api: {
   workflows: { list, run, create, update }, triggers: { listFor },
-  agents: { list: async () => [{ id: 'a', name: 'Researcher' }] },
+  agents: { list: async () => [{ id: 'a', name: 'Researcher', owner_id: 'me' }] },
   sessions: { list: async () => [{ id: 's', name: 'Engineering' }], get: async () => ({ workspace_id: 'w' }) },
   sandboxes: { list: async () => [] }, workspaces: { list: async () => [] },
   server: async () => ({ timezone: 'UTC' }),

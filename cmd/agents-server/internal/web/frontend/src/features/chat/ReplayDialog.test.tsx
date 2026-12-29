@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReplayDialog } from './ReplayDialog';
 import { TraceDetail } from './TracePanel';
+import { ChatSessionProvider, deriveChatTasks, type ChatActions } from './ChatSessionContext';
 import replayStyles from './replayDialog.css?raw';
 
 const generate = vi.hoisted(() => vi.fn().mockResolvedValue({ output: [] }));
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me' } }) }));
 vi.mock('@/lib/api', () => ({
   api: { providers: { list: vi.fn() }, playground: { generateStream: generate } },
 }));
@@ -18,7 +20,7 @@ vi.mock('@/lib/hooks', () => {
     { id: 'c', name: 'Old', provider_id: 'retired' },
     { id: 'g', name: 'Helper', scope: 'global', provider_id: 'oa' },
     { id: 'p', name: 'Helper', scope: 'private', provider_id: 'chat' },
-  ];
+  ].map(agent => ({ owner_id: 'me', ...agent }));
   const providers = [{ id: 'oa', type: 'openai' }, { id: 'chat', type: 'chat_completions' }, { id: 'retired', type: 'anthropic' }];
   return {
     useApi: (_fetch: unknown, _deps: unknown, key?: string) =>
@@ -27,7 +29,6 @@ vi.mock('@/lib/hooks', () => {
   };
 });
 vi.mock('@/components/Loading', () => ({ Loading: () => null }));
-vi.mock('./ChatSessionContext', () => ({ useChatActions: () => ({}), useChatSession: () => ({}) }));
 vi.mock('@/components/AgentPicker', () => ({
   AgentPicker: ({ className, value, onChange }: { className: string; value: string; onChange: (id: string) => void }) => (
     !value ? <button onClick={() => onChange('a')}>Select an agent</button> :
@@ -121,7 +122,12 @@ it.each(['a', 'b'])('replays none and max, distinguishing Not set from explicit 
 
 function openReplay(name: string, data: Record<string, unknown>) {
   const events = [{ name: 'generation:' + name, type: 'generation', span_id: 'g', data }];
-  act(() => root.render(<TraceDetail isLive={false} markers={[]} segments={[{ runId: 'r', events }]} />));
+  act(() => root.render(
+    <ChatSessionProvider session={{ sessionId: 's', running: false, compacting: false, agentAvatars: {} }}
+      actions={{} as ChatActions} tasks={deriveChatTasks({})}>
+      <TraceDetail isLive={false} markers={[]} segments={[{ runId: 'r', events }]} />
+    </ChatSessionProvider>
+  ));
   act(() => host.querySelector<HTMLElement>('.trace-span-clickable')!.click());
   act(() => host.querySelector<HTMLButtonElement>('.trace-payload-meta button')!.click());
   return button('Run');
@@ -356,4 +362,63 @@ it('opens full screen on phones, reveals failures on Run and keeps the input whe
   expect(request.hidden).toBe(false);
   expect(editor.value).toContain('Hi');
   expect(generate.mock.lastCall![0].input_items).toEqual([{ role: 'user', content: 'Hi' }]);
+});
+
+it.each([false, true])('reviews the original input and draft without running the model (narrow=%s)', async phone => {
+  narrow = phone;
+  const data = {
+    agent_config_id: 'a', system_instructions: 'Use prose', model_settings: {}, input_tokens: 2, output_tokens: 4,
+    input: [{ role: 'user', content: 'Before' }], output: [{ role: 'assistant', content: 'Old answer' }],
+    handoffs: [{ tool_name: 'transfer' }], output_schema: { schema: { type: 'object' } },
+  };
+  act(() => root.render(<ReplayDialog data={data} onClose={() => {}} />));
+  await click('JSON');
+  const input = host.querySelector<HTMLTextAreaElement>('[aria-label="Input items JSON"]')!;
+  const instructions = host.querySelector<HTMLTextAreaElement>('[aria-label="System instructions"]')!;
+  edit(input, JSON.stringify(data.input));
+  await click('Review changes');
+  const review = () => host.querySelector('[aria-label="Draft review"]')!;
+  expect(review().textContent).toContain('No changes to the original request.');
+  await click('Edit');
+  edit(input, '[');
+  await click('Review changes');
+  expect(review().textContent).toContain('Fix invalid JSON');
+  expect(button('Run').disabled).toBe(true);
+  await click('Edit');
+  edit(instructions, 'Use bullets');
+  edit(input, '[{"role":"user","content":"After"}]');
+  await click('Options');
+  act(() => host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => box.click()));
+  await click('Options');
+  await click('Review changes');
+  expect(review().querySelector('pre')?.textContent).toBe('Use prose');
+  expect(review().querySelector('.trace-replay-inputs')?.textContent).toContain('Before');
+  expect(review().querySelector('.diff-del')?.textContent).toContain('Use prose');
+  expect(review().querySelector('.diff-add')?.textContent).toContain('Use bullets');
+  expect(review().textContent).toContain('After');
+  expect(review().textContent).toContain('transfer');
+  expect(review().textContent).toContain('"output_schema": false');
+  expect(generate).not.toHaveBeenCalled();
+  generate.mockResolvedValueOnce({
+    output: [{ role: 'assistant', content: 'New answer' }], usage: { input_tokens: 3, output_tokens: 1 },
+  });
+  await click('Run');
+  expect(generate.mock.lastCall![0]).toMatchObject({
+    system_instructions: 'Use bullets', input_items: JSON.parse(input.value),
+    model_settings: {}, tools: undefined, output_schema: undefined,
+  });
+  if (phone) await click('Request');
+  await click('Edit');
+  expect(input.value).toContain('After');
+  edit(instructions, 'Unsent edit');
+  if (phone) await click('Response');
+  await click('Diff');
+  const diff = host.querySelector('[aria-label="Diff response"]')!;
+  expect(diff.closest<HTMLElement>('.trace-replay-col')?.hidden).toBe(false);
+  expect(diff.textContent).toContain('Use bullets');
+  expect(diff.textContent).not.toContain('Unsent edit');
+  expect(diff.textContent).toContain('New answer');
+  expect(diff.textContent).toContain('2 → 3 (+1)');
+  expect(diff.textContent).toContain('4 → 1 (-3)');
+  expect(generate).toHaveBeenCalledTimes(1);
 });

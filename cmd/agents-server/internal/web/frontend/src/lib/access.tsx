@@ -41,3 +41,8 @@ export function canReference(holder: ScopedRow, row: ScopedRow): boolean {
   if (holder.scope === 'global') return row.scope === 'global';
   return row.scope === 'global' || (!!row.owner_id && row.owner_id === holder.owner_id);
 }
+
+// Administrators can inspect other private agents but cannot run them.
+export function canRunAgent(meId: string | undefined, agent: ScopedRow & { behavior?: { purpose?: string } }): boolean {
+  return !agent.behavior?.purpose && canReference({ owner_id: meId }, agent);
+}

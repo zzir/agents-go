@@ -3,29 +3,23 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { act, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Keep Primer's menu inline and isolate the turn controls from the markdown worker.
+// Isolate the turn controls from the markdown worker and replay editor.
 vi.mock('@primer/react', () => ({
-  ActionList: {
-    Item: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) => <button role="menuitem" onClick={onSelect}>{children}</button>,
-    LeadingVisual: () => null,
-    Description: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  },
   Tooltip: ({ children, text }: { children: ReactNode; text: string }) => <span data-tooltip={text}>{children}</span>,
-  Button: ({ children, className, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" className={className} onClick={onClick}>{children}</button>,
+  Button: ({ children, className, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" disabled={disabled} className={className} onClick={onClick}>{children}</button>,
   IconButton: ({ 'aria-label': label, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} disabled={disabled} />,
 }));
-vi.mock('@/components/ListTable', () => ({
-  RowMenu: ({ label, children }: { label: string; children: ReactNode }) => (
-    <><button aria-label={label} /><div role="menu">{children}</div></>
-  ),
+vi.mock('@/features/chat/ReplayDialog', () => ({
+  ReplayDialog: ({ data, onClose }: { data: { model: string }; onClose: () => void }) => <button role="dialog" onClick={onClose}>{data.model}</button>,
 }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy: () => {} }) }));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/StreamingMarkdown', () => ({ StreamingMarkdown: () => null }));
 vi.mock('@/features/chat/TextContent', () => ({ TextContent: () => null }));
 vi.mock('@/features/chat/ProcessTimeline', () => ({ ProcessTimeline: () => null, WorkingStatus: () => null }));
 import { ERROR_TITLES, ErrorCard, TurnBlock, endpointTrouble, errorTitle } from '@/features/chat/TurnBlock';
-import { ChatSessionProvider, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
+import { ChatSessionProvider, deriveChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
 import type { ToolCall } from '@/lib/timeline';
 
 const g = globalThis as Record<string, unknown>;
@@ -38,7 +32,7 @@ function mount(node: ReactNode) {
   document.body.appendChild(host);
   const root = createRoot(host);
   act(() => root.render(node));
-  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  return { host, rerender: (next: ReactNode) => act(() => root.render(next)), unmount: () => { act(() => root.unmount()); host.remove(); } };
 }
 
 describe('endpointTrouble', () => {
@@ -113,12 +107,13 @@ describe('ErrorCard titles', () => {
 
 describe('TurnBlock controls', () => {
   const actions: ChatActions = { fork: () => {}, regenerate: () => {}, switchBranch: () => {}, openTrace: () => {}, inspectTask: () => {}, retryTask: async () => {}, stopTask: async () => {}, dismissTask: async () => {} };
-  const turn = (session: ChatSessionState, callbacks = actions, props: Partial<Parameters<typeof TurnBlock>[0]> = {}) => mount(
-    <ChatSessionProvider session={session} actions={callbacks} tasks={{ items: [], lookups: { retryableByCallId: {}, liveTaskStatusByCallId: {}, liveTaskLabelByCallId: {}, taskLabelById: {} } }}>
+  const view = (session: ChatSessionState, callbacks = actions, props: Partial<Parameters<typeof TurnBlock>[0]> = {}) => (
+    <ChatSessionProvider session={session} actions={callbacks} tasks={deriveChatTasks({})}>
       <TurnBlock parts={[{ type: 'text', content: 'done' }]} streaming={null} reasoning={null} isLive={false} runId="run1"
         prompt={{ entryId: 'e1', content: 'go' }} messageId="m1" branches={{ parentId: 'e1', tips: ['a', 'b'], active: 0 }} {...props} />
-    </ChatSessionProvider>,
+    </ChatSessionProvider>
   );
+  const turn = (...args: Parameters<typeof view>) => mount(view(...args));
   const labels = (host: HTMLElement) => Array.from(host.querySelectorAll('button[aria-label]')).map(b => b.getAttribute('aria-label'));
 
   it('identifies an expired approval after the cancelled turn is restored', () => {
@@ -134,30 +129,98 @@ describe('TurnBlock controls', () => {
   it('says the workspace files are shared on a bound session', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true });
     const got = labels(host);
-    expect(host.querySelector('[role="menuitem"] span')?.textContent).toBe("The new session shares this workspace's files.");
+    expect(got).toContain("Fork — The new session shares this workspace's files.");
     expect(got).toContain("Regenerate — the workspace's files keep what the first attempt changed");
     expect(got).toContain("Next attempt — attempts share the workspace's files");
     unmount();
   });
 
-  it('keeps Copy, Regenerate and attempts in the row and routes Fork and Replay through More', () => {
-    const fork = vi.fn(), replayRun = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
-    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {} },
-      { ...actions, fork, replayRun, switchBranch, regenerate });
-    expect(labels(host)).toEqual(['Previous attempt', 'Next attempt', 'Copy', 'Regenerate', 'More response actions']);
+  const session = { sessionId: 's1', running: false, compacting: false, agentAvatars: {} };
+  const control = (host: HTMLElement, label: string) =>
+    Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label);
+  const generation = { name: 'model', type: 'generation', data: { model: 'alpha', input: [] } };
+
+  it('opens the trace or last model call directly without regenerating or forking', () => {
+    const fork = vi.fn(), openTrace = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
+    const { host, unmount } = turn(session, { ...actions, fork, openTrace, switchBranch, regenerate },
+      { spans: [generation, { ...generation, data: { ...generation.data, model: 'beta' } }, { name: 'tool', type: 'function' }] });
     expect(host.querySelector('.turn-actions.mobile-actions')).not.toBeNull();
-    const items = host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
-    expect(Array.from(items, b => b.textContent)).toEqual(['Fork', 'Replay…']);
+    expect(labels(host)).toContain('Copy');
+    act(() => control(host, 'Trace')!.click());
+    expect(openTrace).toHaveBeenCalledWith('run1');
+    act(() => control(host, 'Replay')!.click());
+    expect(host.querySelector('[role="dialog"]')?.textContent).toBe('beta');
+    expect(regenerate).not.toHaveBeenCalled();
+    expect(fork).not.toHaveBeenCalled();
     act(() => {
-      items[0].click();
-      items[1].click();
-      host.querySelector<HTMLButtonElement>('[aria-label="Next attempt"]')!.click();
-      host.querySelector<HTMLButtonElement>('[aria-label="Regenerate"]')!.click();
+      control(host, 'beta')!.click();
+      control(host, 'Fork')!.click();
+      control(host, 'Next attempt')!.click();
+      control(host, 'Regenerate')!.click();
     });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(fork).toHaveBeenCalledWith('m1');
-    expect(replayRun).toHaveBeenCalledWith('run1');
     expect(switchBranch).toHaveBeenCalledWith('b');
     expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    unmount();
+  });
+
+  it('only loads the selected model payload on demand and permits a retry on failure', async () => {
+    const loadSpan = vi.fn().mockRejectedValue(new Error('offline'));
+    const { host, unmount } = turn(session, { ...actions, loadSpan }, {
+      spans: [generation, { name: 'model', type: 'generation', payloadOmitted: true, span_id: 'latest' }],
+    });
+    expect(loadSpan).not.toHaveBeenCalled();
+    for (const count of [1, 2]) {
+      await act(async () => { control(host, 'Replay')!.click(); });
+      expect(loadSpan).toHaveBeenCalledTimes(count);
+      expect(loadSpan).toHaveBeenCalledWith('s1', 'run1', 'latest');
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+    }
+    unmount();
+  });
+
+  it('omits Replay during streaming and when the latest call lacks a captured payload', () => {
+    for (const props of [{}, { isLive: true, spans: [generation] }, { spans: [generation, { ...generation, data: { model: 'expired' } }] }]) {
+      const { host, unmount } = turn(session, actions, props);
+      expect(control(host, 'Replay')).toBeUndefined();
+      unmount();
+    }
+  });
+
+  it('only opens the last replay selected across turns when responses arrive out of order', async () => {
+    const callbacks = { ...actions, loadSpan: vi.fn().mockResolvedValue(undefined) };
+    const turns = (loaded: string[]) => (
+      <ChatSessionProvider session={session} actions={callbacks} tasks={deriveChatTasks({})}>
+        {['a', 'b'].map(id => <TurnBlock key={id} runId={id} prompt={null} isLive={false} streaming={null} reasoning={null}
+          parts={[{ type: 'text', content: 'done' }]} spans={[{ ...generation, span_id: id,
+            payloadOmitted: !loaded.includes(id), data: loaded.includes(id) ? { model: id, input: [] } : undefined }]} />)}
+      </ChatSessionProvider>
+    );
+    const { host, rerender, unmount } = mount(turns([]));
+    for (const button of host.querySelectorAll('button')) {
+      if (button.textContent === 'Replay') await act(async () => button.click());
+    }
+    rerender(turns(['b']));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toBe('b');
+    rerender(turns(['a', 'b']));
+    expect(Array.from(host.querySelectorAll('[role="dialog"]'), d => d.textContent)).toEqual(['b']);
+    unmount();
+  });
+
+  it('opens a fetched payload only for the selected span', async () => {
+    const callbacks = { ...actions, loadSpan: vi.fn().mockResolvedValue(undefined) };
+    const full = { ...generation, span_id: 'selected' };
+    const { host, unmount, rerender } = turn(session, callbacks, {
+      spans: [{ ...full, data: undefined, payloadOmitted: true }],
+    });
+    await act(async () => { control(host, 'Replay')!.click(); });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    rerender(view(session, callbacks, { spans: [full] }));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toBe('alpha');
+    rerender(view(session, callbacks, { spans: [full, { ...full, span_id: 'next' }] }));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(callbacks.loadSpan).toHaveBeenCalledOnce();
     unmount();
   });
 
@@ -283,7 +346,7 @@ describe('TurnBlock controls', () => {
   it('labels a private fork in an IM session', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, im: true, compacting: false, agentAvatars: {} });
     const got = labels(host);
-    expect(host.querySelector('[role="menuitem"]')?.textContent).toBe('Fork privately');
+    expect(got).toContain('Fork privately');
     expect(got).toContain('Regenerate');
     expect(got.some(l => l?.includes('workspace'))).toBe(false);
     unmount();
