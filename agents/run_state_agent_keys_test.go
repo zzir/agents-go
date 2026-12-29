@@ -2,11 +2,73 @@ package agents_test
 
 import (
 	"bytes"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/zzir/agents-go/agents"
 	"github.com/zzir/agents-go/internal/agentstest"
 )
+
+func TestToolChoiceFollowsAgentAcrossHandoffsAndResume(t *testing.T) {
+	for _, mode := range []string{"in memory", "registry keys"} {
+		t.Run(mode, func(t *testing.T) {
+			model := agentstest.NewResponseBuilder().
+				FunctionCall("transfer_to_helper", "first", "{}").NewTurn().
+				FunctionCall("lookup", "gate", "{}").
+				FunctionCall("transfer_to_helper", "second", "{}").NewTurn().
+				FunctionCall("back", "third", "{}").NewTurn().
+				Text("done").Build()
+			entry := &agents.Agent{
+				Name: "Helper", ModelImpl: model,
+				ModelSettings: &agents.ModelSettings{ToolChoice: agents.ToolChoiceRequired},
+			}
+			gated, fresh := entry.Clone(), entry.Clone()
+			entry.Handoffs = []agents.Handoff{agents.HandoffTo(gated)}
+			gated.Handoffs = []agents.Handoff{agents.HandoffTo(fresh)}
+			var ran bool
+			gated.Tools = []*agents.Tool{approvalLookup(&ran)}
+			// The entry's call survives in the full log only.
+			entry.Handoffs[0].InputFilter = func(agents.HandoffInputData) agents.HandoffInputData {
+				return agents.HandoffInputData{InputHistory: agents.InputItemsFromText("continue")}
+			}
+			res, err := agents.RunSync(t.Context(), entry, "go", agents.RunOptions{})
+			if err != nil || res.LastAgent != gated || len(res.Interruptions) != 1 {
+				t.Fatalf("expected a pause on the second agent, got %v, error %v", res, err)
+			}
+			state := res.State
+			if mode == "registry keys" {
+				data, err := state.MarshalJSONWithAgentKeys(map[*agents.Agent]string{entry: "one", gated: "two"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				entry, gated = entry.Clone(), gated.Clone()
+				entry.Name = "Renamed"
+				state, err = agents.RunStateFromJSON(data, map[string]*agents.Agent{"one": entry, "two": gated})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(state.ToolsUsed, []string{"Helper"}) {
+				t.Fatalf("tools_used lost its name summary: %v", state.ToolsUsed)
+			}
+			fresh.Handoffs = []agents.Handoff{{ToolName: "back", Target: entry}}
+			state.Approve(state.Interruptions[0], false)
+			res, err = agents.ResumeRunSync(t.Context(), state, agents.RunOptions{})
+			if err != nil || !ran || res.LastAgent != entry {
+				t.Fatalf("expected a return to the entry agent, got %v, error %v", res, err)
+			}
+			agentstest.AssertFinalOutput(t, res, "done")
+			var choices []agents.ToolChoice
+			for _, req := range model.Requests() {
+				choices = append(choices, req.Settings.ToolChoice)
+			}
+			if want := []agents.ToolChoice{"required", "required", "required", ""}; !slices.Equal(choices, want) {
+				t.Errorf("tool choices = %q, want %q", choices, want)
+			}
+		})
+	}
+}
 
 func TestRunStateAgentKeysNestedApproval(t *testing.T) {
 	var ran bool
@@ -21,6 +83,10 @@ func TestRunStateAgentKeysNestedApproval(t *testing.T) {
 	res, err := agents.RunSync(t.Context(), parent, "go", agents.RunOptions{})
 	if err != nil || res.State == nil || len(res.Interruptions) != 1 || ran {
 		t.Fatalf("expected a nested pause, got %v, error %v", res, err)
+	}
+	_, err = res.State.MarshalJSON()
+	if _, ok := errors.AsType[*agents.UserError](err); !ok {
+		t.Fatalf("ambiguous names: got %v, want *UserError", err)
 	}
 	data, err := res.State.MarshalJSONWithAgentKeys(map[*agents.Agent]string{parent: "private", child: "global"})
 	if err != nil {

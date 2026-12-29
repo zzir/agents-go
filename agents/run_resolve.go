@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 )
@@ -31,7 +30,7 @@ func (r *runner) resolveSettings(agent *Agent) *ModelSettings {
 	}
 	s := base.Resolve(r.opts.Model.Settings)
 	// Once an agent has called tools, tool_choice is left unset on its later turns.
-	if !agent.DisableToolChoiceReset && s.ToolChoice != "" && r.toolsUsedBy[agent.Name] {
+	if !agent.DisableToolChoiceReset && s.ToolChoice != "" && r.toolsUsedBy[agent] {
 		s.ToolChoice = ""
 	}
 	return s
@@ -113,19 +112,20 @@ func (r *runner) resolveTools(ctx context.Context, agent *Agent, snap *turnSnaps
 	return nil
 }
 
-// sortedKeys returns a set's members in a stable order, so serialized RunState
-// does not churn between otherwise identical runs.
-func sortedKeys(m map[string]bool) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	return slices.Sorted(maps.Keys(m))
-}
-
 // markToolsUsed records that agent called tools this run (for tool_choice reset).
 func (r *runner) markToolsUsed(agent *Agent) {
 	if r.toolsUsedBy == nil {
-		r.toolsUsedBy = map[string]bool{}
+		r.toolsUsedBy = map[*Agent]bool{}
 	}
-	r.toolsUsedBy[agent.Name] = true
+	r.toolsUsedBy[agent] = true
+}
+
+// Keep the sorted name summary compatible with existing pauses.
+func (r *runner) toolCallerNames() []string {
+	names := make([]string, 0, len(r.toolsUsedBy))
+	for agent := range r.toolsUsedBy {
+		names = append(names, agent.Name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }

@@ -147,6 +147,16 @@ that need an explicit sequence of tasks must coordinate it separately.
 
 [Spec §2.4](../reference/spec.md#24-handoffs) · [Scope §1.2](scope.md#12-non-goals)
 
+### 5.198 Track tool choice by the agent that made the call
+
+Agents can share a name or change names between pauses. The runner tracks
+calls by `*Agent` and restores each caller from the full item log.
+Scanning the log once on resume avoids a second set of registry keys and
+preserves existing pauses. Name-based serialization rejects collisions
+because a single name cannot restore two agents.
+
+[Spec §2.4](../reference/spec.md#24-handoffs) · [Stable registry keys](#5148-stable-agent-keys-for-approval-recovery)
+
 ### 5.9 Run state and session history have separate lifetimes
 
 The session tree records history and `RunState` preserves pauses for

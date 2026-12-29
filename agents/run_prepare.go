@@ -110,6 +110,12 @@ func (r *runner) seedLoop(startAgent *Agent, originalInput []InputItem) *turnSta
 		sessionSeed = r.resume.GeneratedItems
 	}
 	r.sessionItems = append([]*RunItem{}, sessionSeed...)
+	// The full log keeps each caller's identity even after a handoff filter.
+	for _, item := range sessionSeed {
+		if item.Agent != nil && (item.Kind == ItemToolCall || item.Kind == ItemHandoffCall) {
+			r.markToolsUsed(item.Agent)
+		}
+	}
 	r.generatedFrom = max(0, len(r.sessionItems)-len(r.resume.GeneratedItems))
 	r.persistedSessionItems = r.resume.PersistedSessionItems
 	r.userInputSaved = true

@@ -49,8 +49,8 @@ type RunState struct {
 	// before the pause; zero re-persists all.
 	PersistedSessionItems int
 
-	// ToolsUsed lists the agents that had called tools when the run paused
-	// (tool_choice reset).
+	// ToolsUsed lists distinct names of agents that called tools. Resume
+	// identifies the callers by the agents on their logged calls.
 	ToolsUsed []string
 
 	// ContextReset is a new_context request cut off before its save point;
@@ -232,13 +232,6 @@ func newResumedRunner(state *RunState, opts RunOptions) (*runner, error) {
 	r.overflowRetries = state.overflowRetries
 	// First-turn input guardrails are not re-run on resume; this is their only source.
 	r.guardrailResults = state.GuardrailResults
-	// tool_choice stays reset for every agent that had used tools before the pause.
-	if len(state.ToolsUsed) > 0 {
-		r.toolsUsedBy = make(map[string]bool, len(state.ToolsUsed))
-		for _, name := range state.ToolsUsed {
-			r.toolsUsedBy[name] = true
-		}
-	}
 	return r, nil
 }
 
@@ -435,9 +428,10 @@ func reasoningPolicyFromString(s string) ReasoningItemIDPolicy {
 	return ReasoningItemIDPreserve
 }
 
-// MarshalJSON serializes the run state to JSON for persistence.
+// MarshalJSON serializes the run state by agent name. Use
+// MarshalJSONWithAgentKeys if distinct agents share a name.
 func (s *RunState) MarshalJSON() ([]byte, error) {
-	return s.marshalJSON(nil)
+	return s.MarshalJSONWithAgentKeys(nil)
 }
 
 // MarshalJSONWithAgentKeys writes stable registry keys in place of agent names
@@ -445,29 +439,36 @@ func (s *RunState) MarshalJSON() ([]byte, error) {
 // keys to RunStateFromJSON. A non-nil map must cover every referenced agent
 // with a unique, nonempty key. A nil map uses names as MarshalJSON does.
 func (s *RunState) MarshalJSONWithAgentKeys(keys map[*Agent]string) ([]byte, error) {
-	seen := make(map[string]bool, len(keys))
+	seen := make(map[string]*Agent, len(keys))
 	for agent, key := range keys {
 		if agent == nil || key == "" {
 			return nil, NewUserError("run state requires non-nil agents and nonempty registry keys")
 		}
-		if seen[key] {
+		if seen[key] != nil {
 			return nil, NewUserError("duplicate run state agent key %q", key)
 		}
-		seen[key] = true
+		seen[key] = agent
 	}
-	return s.marshalJSON(keys)
+	return s.marshalJSON(stateAgentKeys{explicit: keys, seen: seen})
 }
 
-type stateAgentKeys map[*Agent]string
+type stateAgentKeys struct {
+	explicit map[*Agent]string
+	seen     map[string]*Agent
+}
 
 func (keys stateAgentKeys) key(agent *Agent) (string, error) {
 	if agent == nil {
 		return "", nil
 	}
-	if keys == nil {
+	if keys.explicit == nil {
+		if other := keys.seen[agent.Name]; other != nil && other != agent {
+			return "", NewUserError("duplicate agent name %q in run state, use MarshalJSONWithAgentKeys", agent.Name)
+		}
+		keys.seen[agent.Name] = agent
 		return agent.Name, nil
 	}
-	if key, ok := keys[agent]; ok {
+	if key, ok := keys.explicit[agent]; ok {
 		return key, nil
 	}
 	return "", NewUserError("missing run state key for agent %q", agent.Name)

@@ -222,8 +222,8 @@ type runner struct {
 	// toolLoop is the tool-loop valves' count — see spec §2.7d.
 	toolLoop toolLoopState
 
-	// toolsUsedBy tracks which agents have called tools (tool_choice reset), by name.
-	toolsUsedBy map[string]bool
+	// toolsUsedBy tracks each agent's tool_choice reset across handoffs.
+	toolsUsedBy map[*Agent]bool
 
 	// lastResponseID is the latest model response's id, stamped on the entries
 	// it produced.
@@ -746,7 +746,7 @@ func (r *runner) buildPauseState(turn int, resp *ModelResponse, step *singleStep
 		Usage:                 r.usageSnapshot(),
 		CurrentTurn:           turn,
 		MaxTurns:              r.maxTurns,
-		ToolsUsed:             sortedKeys(r.toolsUsedBy),
+		ToolsUsed:             r.toolCallerNames(),
 		PendingInput:          r.ctrl.Pending(),
 		ContextReset:          r.rc.contextReset.Load(),
 		ContextFresh:          r.rc.contextFresh.Load(),
