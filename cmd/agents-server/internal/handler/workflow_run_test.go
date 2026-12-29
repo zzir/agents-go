@@ -10,6 +10,29 @@ import (
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 )
 
+func TestWorkflowRefusesTaskSessionBeforeBinding(t *testing.T) {
+	r := authzRig(t)
+	ctx := t.Context()
+	wf := &store.Workflow{Name: "build", OwnerID: memberUser.ID}
+	if err := store.NewWorkflowStore(r.db).Create(ctx, wf); err != nil {
+		t.Fatal(err)
+	}
+	ws := &store.Workspace{OwnerID: memberUser.ID, SandboxID: mkSandboxRow(t, r.db), Name: "files"}
+	if err := store.NewWorkspaceStore(r.db).Create(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	task := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID, Name: "task", Hidden: true}
+	if err := r.sessions.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"session_id":"` + task.ID + `","workspace_id":"` + ws.ID + `","input":"go"}`
+	rec := serve(r.engine, as(memberUser, http.MethodPost, "/api/v1/workflows/"+wf.ID+"/runs", body))
+	got, err := r.sessions.Get(ctx, task.ID)
+	if err != nil || rec.Code != http.StatusBadRequest || got.WorkspaceID != "" {
+		t.Fatalf("rejected workflow changed binding: %d %s, session = %+v, error = %v", rec.Code, rec.Body, got, err)
+	}
+}
+
 // A workflow start the hub refuses answers what every other start does — 409
 // for a session mid-delete, 503 for a draining server — never a 500.
 func TestWorkflowRunAnswersTheHubsRefusals(t *testing.T) {

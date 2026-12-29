@@ -33,6 +33,18 @@ func (s *Session) IsIM() bool { return s.Origin == "im" }
 // Detached reports an IM transcript that cannot be resumed.
 func (s *Session) Detached() bool { return s.IsIM() && s.IMKind == "detached" }
 
+// CheckAutomationTarget applies to ordinary triggers and manual workflows.
+// Slack schedules and tool calls use their own launch rules.
+func (s *Session) CheckAutomationTarget() error {
+	if s.IsIM() {
+		return errors.New("ordinary triggers and manual workflows cannot target Slack sessions")
+	}
+	if s.Hidden {
+		return errors.New("select a conversation outside a background task")
+	}
+	return nil
+}
+
 // OpenEntries returns the entry store of the session currently answering to id.
 func (s *SessionStore) OpenEntries(ctx context.Context, id string) (*EntryStore, error) {
 	ref, err := RefFor(ctx, s.db, id)

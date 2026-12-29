@@ -90,13 +90,12 @@ func (r *Runner) startSessionWorkflow(ctx context.Context, sess *store.Session, 
 // start, with a NOTE on the conversation (DisplayWorkflowStarted) in place of
 // the call's card.
 func (r *Runner) RunWorkflow(ctx context.Context, workflowID, sessionID, input string, origin store.WorkflowOrigin) (*TaskInfo, error) {
-	// A wrong session, a hidden one included, is refused.
 	sess, err := r.Deps.Sessions.Get(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if sess.Hidden {
-		return nil, fmt.Errorf("%w: session %s is a task's own; a workflow reports to a conversation", ErrWorkflowUnavailable, sessionID)
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrWorkflowUnavailable, err)
 	}
 	info, err := r.startSessionWorkflow(ctx, sess, workflowID, input, "", origin)
 	if err != nil {

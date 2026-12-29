@@ -102,6 +102,13 @@ func TestTriggerStoreRoundTripAndFireRecord(t *testing.T) {
 	db := newTestDB(t)
 	s := NewTriggerStore(db)
 	wf, sess := seedRefs(t, db)
+	child := &Session{OwnerID: sess.OwnerID, ID: NewID(), Name: "task", Hidden: true}
+	if err := NewSessionStore(db).Create(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(ctx, &Trigger{WorkflowID: wf.ID, SessionID: child.ID, Kind: TriggerKindWebhook, Brief: "b"}); !errors.Is(err, ErrTriggerRef) {
+		t.Fatalf("trigger targeting a task session: %v, want ErrTriggerRef", err)
+	}
 	// A trigger names a workflow and a session that exist — checked in the
 	// insert's own transaction, so a delete cannot slip between check and write.
 	if err := s.Create(ctx, &Trigger{WorkflowID: NewID(), SessionID: sess.ID, Kind: TriggerKindWebhook, Brief: "b"}); !errors.Is(err, ErrTriggerRef) {

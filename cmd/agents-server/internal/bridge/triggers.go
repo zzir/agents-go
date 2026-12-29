@@ -587,11 +587,8 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 	if err != nil {
 		return nil, err
 	}
-	if sess.IsIM() {
-		return nil, fmt.Errorf("%w: ordinary triggers cannot target Slack sessions", ErrTriggerTarget)
-	}
-	if sess.Hidden {
-		return nil, fmt.Errorf("session %s is a task's own; a trigger prompts a conversation", t.SessionID)
+	if err := sess.CheckAutomationTarget(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTriggerTarget, err)
 	}
 	agent, err := s.runner.Deps.AgentConfigs.Runnable(ctx, t.AgentConfigID)
 	if err != nil {

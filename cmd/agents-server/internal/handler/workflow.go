@@ -63,8 +63,8 @@ func (h *WorkflowHandler) Run(c *gin.Context) error {
 	// workflow the caller may not see reads the same way.
 	if sess, err := requireOwnedSession(c, h.sessions, req.SessionID); err != nil {
 		return err
-	} else if sess.IsIM() {
-		return badRequest("workflows cannot target Slack sessions")
+	} else if err := sess.CheckAutomationTarget(); err != nil {
+		return badRequest(err.Error())
 	}
 	if _, err := gatedRow(c, h.store.CrudStore, workflowScope, visibleRow); err != nil {
 		return err
