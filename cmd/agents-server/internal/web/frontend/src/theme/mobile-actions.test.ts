@@ -110,6 +110,7 @@ it('keeps a fixed menu column beside session titles and expands only its hit are
     </li>
   </ul>`;
   sheet.textContent = withSizes(sessionCss);
+  expect(style('.session-title').whiteSpace).toBe('nowrap');
   expect(style('.session-title').textOverflow).toBe('ellipsis');
   expect(style('.session-kebab').flexBasis).toBe('32px');
   const touch = Array.from(sheet.sheet!.cssRules).find(rule =>

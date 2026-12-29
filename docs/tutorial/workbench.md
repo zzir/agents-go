@@ -283,9 +283,12 @@ on the first page.
 
 The blue bar marks the open session. A ring beside a title means the
 agent is running. An amber alert means it needs your approval. A clock
-means the agent is waiting for the requester in Slack. A red cross marks
-a failed run. Hover over a title or focus it with the keyboard to read
-the full name and current status.
+means the agent is waiting for the requester in Slack.
+
+Each title stays on one line. Hover over it or focus it with the keyboard
+to see the full title, the IM source and the run status when available.
+This is where you can check for a failed run or tell matching titles apart.
+
 Open **…** to pin, rename, fork or delete a session. On a phone, open the
 sidebar and tap **…** beside any title without switching conversations.
 Tap **Close sidebar** at the top left to return to the open conversation.

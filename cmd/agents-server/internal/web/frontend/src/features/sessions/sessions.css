@@ -16,21 +16,13 @@
   gap: var(--base-size-8);
   min-width: 0;
 }
-.session-title,
-.session-source-hint {
+.session-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.session-source-hint {
-  flex: none;
-  max-width: 35%;
-  color: var(--fgColor-muted);
-  font-size: var(--base-text-size-xs);
-  font-weight: var(--base-text-weight-normal);
+  text-spacing-trim: trim-start;
 }
 .session-requester,
-.session-failed,
 .session-running,
 .session-awaiting {
   display: flex;
@@ -38,7 +30,6 @@
   margin-inline-start: auto;
 }
 .session-requester { color: var(--fgColor-muted); }
-.session-failed { color: var(--fgColor-danger); }
 .session-running { color: var(--fgColor-accent); }
 .session-awaiting { color: var(--fgColor-attention); }
 

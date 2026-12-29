@@ -53,7 +53,7 @@ vi.mock('@primer/react', () => {
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['AlertIcon', 'ClockIcon', 'CommentDiscussionIcon', 'XCircleFillIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
+  ['AlertIcon', 'ClockIcon', 'CommentDiscussionIcon', 'KebabHorizontalIcon', 'PencilIcon', 'PinIcon', 'PinSlashIcon', 'PlusIcon', 'RepoForkedIcon', 'SearchIcon', 'TrashIcon', 'WorkflowIcon', 'XIcon']
     .map(n => [n, () => null]),
 ));
 type ListOptions = { limit?: number; q?: string; origin?: string };
@@ -201,7 +201,7 @@ describe('SessionList', () => {
     expect(disconnect).toHaveBeenCalled();
   });
 
-  it('shows a short source only on duplicate IM titles and keeps the full tooltip', async () => {
+  it('keeps IM sources out of titles even when duplicate names span pinned and recent sessions', async () => {
     rows.value = [
       { id: 'a', name: 'Review', pinned: true, origin: 'im', im_source: { agent: 'Scout', place: '#team' } },
       { id: 'b', name: 'Review', pinned: false, origin: 'im', im_source: { agent: 'Scout', dm: true, place: 'Taylor' }, status: 'requires_action' },
@@ -211,16 +211,16 @@ describe('SessionList', () => {
     const onSelect = vi.fn();
     const { host, unmount } = await mount({ onSelect });
     const [channel, dm, chat, unique] = host.querySelectorAll('.session-row');
-    expect(channel.querySelector('.session-title')?.textContent).toBe('Review');
-    expect(channel.querySelector('.session-source-hint')?.textContent).toBe('#team');
-    expect(channel.querySelector('[aria-label="Actions for Review (#team)"]')).not.toBeNull();
+    expect(channel.querySelector('button')?.textContent).toBe('Review');
+    expect(channel.querySelector('[aria-label="Actions for Review (Scout · Slack · #team)"]')).not.toBeNull();
     expect(channel.querySelector('[role="tooltip"]')?.textContent).toBe('Review\nScout · Slack · #team');
-    expect(dm.querySelector('.session-source-hint')?.textContent).toBe('DM with Taylor');
+    expect(dm.querySelector('button')?.textContent).toBe('Review — awaiting your approval');
+    expect(dm.querySelector('[aria-label="Actions for Review (Scout · Slack · DM with Taylor)"]')).not.toBeNull();
     expect(dm.querySelector('.sr-only')?.textContent).toBe(' — awaiting your approval');
     expect(dm.querySelector('[role="tooltip"]')?.getAttribute('aria-label')).toBe('Scout · Slack · DM with Taylor');
     expect(chat.querySelector('[role="tooltip"]')).toBeNull();
-    expect(chat.querySelector('.session-source-hint')).toBeNull();
-    expect(unique.querySelector('.session-source-hint')).toBeNull();
+    expect(chat.querySelector('button')?.textContent).toBe('Review');
+    expect(unique.querySelector('button')?.textContent).toBe('Only one');
     expect(unique.querySelector('[role="tooltip"]')?.textContent).toBe('Only one\nScout · Slack · #news');
     expect(host.querySelector('button button')).toBeNull();
     const trigger = dm.querySelector('button')!;
@@ -249,7 +249,7 @@ describe('SessionList', () => {
     trigger.focus();
     await render({ statuses: { b: 'running' } });
     expect(document.activeElement).toBe(trigger);
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review (Scout · Slack · #team)"]')!.click());
     expect(onSelect).not.toHaveBeenCalled();
     const rename = [...document.querySelectorAll('[role="menu"] li')].find(li => li.textContent === 'Rename') as HTMLElement;
     rename.tabIndex = -1;
@@ -327,8 +327,7 @@ describe('SessionList', () => {
     unmount();
   });
 
-  // The icons have a text equivalent even before opening the conversation.
-  it('says in words which sessions run and which wait for approval', async () => {
+  it('keeps failed sessions accessible without an icon and retains the other activity icons', async () => {
     rows.value = [
       { id: 'a', name: 'Alpha', pinned: false, status: 'running' },
       { id: 'b', name: 'Beta', pinned: false, status: 'requires_action' },
@@ -342,7 +341,11 @@ describe('SessionList', () => {
     expect(text('Beta')).toBe('Beta — awaiting your approval');
     expect(text('Post')).toBe('Post — waiting for the requester in Slack');
     expect(text('Gamma')).toBe('Gamma — failed');
-    expect(host.querySelectorAll('.session-failed')).toHaveLength(1);
+    const failed = host.querySelectorAll('.session-row')[2];
+    expect(failed.querySelector('[role="tooltip"]')?.textContent).toBe('Gamma — failed');
+    expect(failed.querySelector('.sr-only')?.textContent).toBe(' — failed');
+    expect(failed.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(host.querySelectorAll('.session-running')).toHaveLength(1);
     expect(host.querySelectorAll('.session-requester')).toHaveLength(1);
     expect(host.querySelectorAll('.session-awaiting')).toHaveLength(1);
     expect(text('Delta')).toBe('Delta');
@@ -350,6 +353,23 @@ describe('SessionList', () => {
     // off the screen, and the app defines it itself (globals.css).
     expect(host.querySelector('li .sr-only')).not.toBeNull();
     expect([...host.querySelectorAll('li .sr-only')].every(e => e.classList.contains('sr-only'))).toBe(true);
+    unmount();
+  });
+
+  it('updates the focused IM tooltip when a run fails and clears the failure on retry', async () => {
+    rows.value = [{ id: 'a', name: 'Review', pinned: false, origin: 'im', im_source: { place: 'team' }, status: 'running' }];
+    const { host, render, unmount } = await mount();
+    const trigger = host.querySelector<HTMLButtonElement>('.session-row > button')!;
+    const tooltip = () => host.querySelector('[role="tooltip"]')?.textContent;
+    trigger.focus();
+    await render({ statuses: { a: 'failed' } });
+    expect(tooltip()).toBe('Review — failed\nSlack · #team');
+    expect(trigger.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(trigger.querySelector('.sr-only')?.textContent).toBe(' — failed');
+    await render({ statuses: { a: 'running' } });
+    expect(tooltip()).toBe('Review — running\nSlack · #team');
+    expect(trigger.querySelector('.session-running')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
     unmount();
   });
 

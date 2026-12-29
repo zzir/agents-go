@@ -3,8 +3,8 @@ import './sessions.css';
 import { memo, useState, useEffect, useImperativeHandle, useRef, type ComponentProps, type FormEvent, type Ref, type ReactElement, type RefObject } from 'react';
 import { ActionList, Button, ActionMenu, FormControl, IconButton, Spinner, TextInput, Tooltip, useConfirm } from '@primer/react';
 import { FormDialog } from '@/components/FormDialog';
-import { AlertIcon, ClockIcon, CommentDiscussionIcon, XCircleFillIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XIcon } from '@primer/octicons-react';
-import { IM_DELETE, IM_FORK, imSessionSource, slackPlace, type IMSessionSource } from '@/lib/im';
+import { AlertIcon, ClockIcon, CommentDiscussionIcon, KebabHorizontalIcon, PencilIcon, PinIcon, PinSlashIcon, PlusIcon, RepoForkedIcon, SearchIcon, TrashIcon, XIcon } from '@primer/octicons-react';
+import { IM_DELETE, IM_FORK, imSessionSource, type IMSessionSource } from '@/lib/im';
 import { CompactEmpty } from '@/components/CompactEmpty';
 import { Loading } from '@/components/Loading';
 import { LoadError } from '@/components/LoadError';
@@ -31,7 +31,6 @@ interface Session {
 
 interface SessionItemProps {
   s: Session;
-  sourceHint?: string;
   activeId: string | null;
   sessionStatus?: SessionStatus;
   onSelect: (id: string | null) => void;
@@ -92,7 +91,7 @@ function SessionButton({ ref, topic, source, status, onKeyPress: _onKeyPress, ..
   );
 }
 
-interface SessionRowProps extends Pick<SessionItemProps, 'sessionStatus' | 'onSelect' | 'sourceHint'> {
+interface SessionRowProps extends Pick<SessionItemProps, 'sessionStatus' | 'onSelect'> {
   id: string;
   name: string;
   source?: string;
@@ -106,27 +105,24 @@ const activity = {
   running: { label: 'running', className: 'session-running', visual: <Spinner size="small" srText={null} /> },
   requires_action: { label: 'awaiting your approval', className: 'session-awaiting', visual: <AlertIcon /> },
   awaiting_requester: { label: 'waiting for the requester in Slack', className: 'session-requester', visual: <ClockIcon /> },
-  failed: { label: 'failed', className: 'session-failed', visual: <XCircleFillIcon /> },
+  failed: { label: 'failed', visual: null },
 };
 
 // Keep the focused title and its menu stable when other rows change.
-const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isActive, sessionStatus, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
+const SessionRow = memo(function SessionRow({ id, name, source, isActive, sessionStatus, onSelect, anchorRef, menuOpen, setMenuOpen }: SessionRowProps) {
   const marker = sessionStatus && sessionStatus !== 'idle' ? activity[sessionStatus] : undefined;
   const status = marker ? ' — ' + marker.label : '';
   return (
     <ActionList.LinkItem as={SessionButton} topic={name} source={source} status={status}
       className="session-row" active={isActive} aria-current={isActive ? 'page' : undefined} onClick={() => onSelect(id)}>
       <span className="session-title">{name}</span>
-      {sourceHint && <span className="session-source-hint" aria-hidden="true">{sourceHint}</span>}
-      {marker && <>
-        <span className={marker.className} aria-hidden="true">{marker.visual}</span>
-        <span className="sr-only">{status}</span>
-      </>}
+      {marker?.visual && <span className={marker.className} aria-hidden="true">{marker.visual}</span>}
+      {status && <span className="sr-only">{status}</span>}
       <ActionList.TrailingAction
         ref={anchorRef}
         className="session-kebab"
         icon={KebabHorizontalIcon}
-        label={sourceHint ? `Actions for ${name} (${sourceHint})` : `Actions for ${name}`}
+        label={source ? `Actions for ${name} (${source})` : `Actions for ${name}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen(!menuOpen)}
@@ -135,12 +131,12 @@ const SessionRow = memo(function SessionRow({ id, name, source, sourceHint, isAc
   );
 });
 
-function SessionItem({ s, sourceHint, activeId, sessionStatus, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
+function SessionItem({ s, activeId, sessionStatus, onSelect, onPin, onRename, onFork, onDelete }: SessionItemProps): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <SessionRow id={s.id} name={s.name} sourceHint={sourceHint} source={s.origin === 'im' && s.im_source ? imSessionSource(s.im_source) : undefined}
+      <SessionRow id={s.id} name={s.name} source={s.origin === 'im' && s.im_source ? imSessionSource(s.im_source) : undefined}
         isActive={s.id === activeId} sessionStatus={sessionStatus} onSelect={onSelect}
         anchorRef={anchorRef} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} anchorRef={anchorRef as RefObject<HTMLElement>}>
@@ -378,19 +374,15 @@ function SessionRows({ userId, activeId, onSelect, onDelete: onDeleteNotify, onR
   const visible = filtering ? filterSessionsByName(sessions || [], query) : sessions || [];
   const pinned = visible.filter(s => s.pinned);
   const recents = visible.filter(s => !s.pinned);
-  const names = new Map<string, number>();
-  for (const { name } of visible) names.set(name, (names.get(name) ?? 0) + 1);
   const pending = filtering || loading;
   const emptyText = query ? 'No matching sessions' : origin === 'im' ? 'No IM sessions yet' : 'No sessions yet';
 
   const renderItem = (s: Session) => {
     const status = statuses?.[s.id] ?? s.status;
-    const source = s.origin === 'im' && (names.get(s.name) ?? 0) > 1 ? s.im_source : undefined;
     return (
       <SessionItem
         key={s.id}
         s={s}
-        sourceHint={source && (slackPlace({ name: source.place, dm: source.dm }) || source.agent || 'Slack')}
         activeId={activeId}
         sessionStatus={status}
         onSelect={onSelect}
