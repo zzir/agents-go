@@ -319,3 +319,46 @@ func TestRunStateFromJSON_NamesMissingItemAgents(t *testing.T) {
 		t.Fatalf("want a UserError, got %T: %v", err, err)
 	}
 }
+
+// Older pauses wrote both views even when no filter changed the item log.
+func TestRunState_ReencodeOnlyDistinctLogs(t *testing.T) {
+	item := serialItem{
+		Type: string(ItemToolCallOutput), Agent: "a", NestedUsage: &Usage{TotalTokens: 42},
+		Input: json.RawMessage(`{"type":"function_call_output","call_id":"c","output":"ok"}`),
+	}
+	for _, tc := range []struct {
+		name     string
+		tokens   int64
+		wantFull bool
+	}{
+		{"duplicate", 42, false},
+		{"different usage", 17, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			full := item
+			full.NestedUsage = &Usage{TotalTokens: tc.tokens}
+			data, err := json.Marshal(serialRunState{
+				SchemaVersion: RunStateSchemaVersion, CurrentAgent: "a",
+				GeneratedItems: []serialItem{item}, SessionItems: []serialItem{full},
+				PersistedSessionItems: 1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := RunStateFromJSON(data, map[string]*Agent{"a": {Name: "a"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.PersistedSessionItems != 1 || st.GeneratedItems[0].NestedUsage.TotalTokens != 42 || st.SessionItems[0].NestedUsage.TotalTokens != tc.tokens {
+				t.Fatal("restore changed the persistence boundary or tool usage")
+			}
+			encoded, err := st.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := bytes.Contains(encoded, []byte(`"session_items":`)); got != tc.wantFull {
+				t.Fatalf("session_items present = %v, want %v", got, tc.wantFull)
+			}
+		})
+	}
+}

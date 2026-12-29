@@ -199,9 +199,6 @@ type runner struct {
 	// log is the run's logger, tagged with the run's identity. Never nil.
 	log *runLogger
 
-	// lastUsage is the most recent model response's usage, for the entries it produced.
-	lastUsage *Usage
-
 	// usagePending marks a model response whose usage has not yet landed on
 	// an entry — see spec §2.7f.
 	usagePending bool
@@ -437,22 +434,18 @@ func (r *runner) runTurn(ctx context.Context, turn int) (call *turnCall, retry b
 		}
 		resp = out.resp
 	}
+	usage := resp.Usage.Request()
 	r.log.Debug(ctx, "model responded",
 		slog.Int("turn", turn),
 		slog.String("response_id", resp.ResponseID),
 		slog.Int("output_items", len(resp.Output)),
 		slog.String("status", resp.Status),
-		slog.Int64("input_tokens", usageOr(resp.Usage).InputTokens),
-		slog.Int64("output_tokens", usageOr(resp.Usage).OutputTokens))
+		slog.Int64("input_tokens", usage.InputTokens),
+		slog.Int64("output_tokens", usage.OutputTokens))
 	r.lastResponseID = resp.ResponseID
-	if !resumed {
-		r.lastUsage = resp.Usage
-		r.usagePending = true
-	} else if r.resume != nil && r.resume.usagePending {
-		// The pause withheld this response's usage; it transfers once — see spec §2.7f.
-		r.lastUsage = resp.Usage
-		r.usagePending = true
-	}
+	// A resumed response still measures this context even when its usage was saved.
+	r.rc.lastModelUsage.Store(&usage)
+	r.usagePending = !resumed || r.resume.usagePending
 
 	notFound := r.opts.Exec.ToolNotFoundBehavior
 	if r.toolLoop.closing != nil {

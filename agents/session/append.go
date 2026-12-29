@@ -46,22 +46,26 @@ func seqOfEntryID(id string) (int64, bool) {
 func EntryIDFor(seq int64) string { return fmt.Sprintf("e%d", seq) }
 
 // PrepareAppend fills in the fields a store owns (id, sequence number, creation
-// time) and links each entry to the branch it extends; every backend calls it.
+// time) and links each entry to the branch it extends, as in-memory storage does.
 // A non-empty id is kept; every entry gets a fresh sequence number — spec §2.5e2.
 func PrepareAppend(entries []Entry, at AppendPoint) []Entry {
+	return at.appendTo(make([]Entry, 0, len(entries)), entries)
+}
+
+// appendTo advances the point as it links the new entries into the log.
+func (at *AppendPoint) appendTo(dst, entries []Entry) []Entry {
 	// An imported minted-form id (e<seq>) raises the floor so a slower clock
 	// cannot re-mint it.
-	for _, e := range entries {
-		if n, ok := seqOfEntryID(e.ID); ok && n > at.LastSeq {
+	for i := range entries {
+		if n, ok := seqOfEntryID(entries[i].ID); ok && n > at.LastSeq {
 			at.LastSeq = n
 		}
 	}
-	seq := SeqFor(at)
-	out := make([]Entry, 0, len(entries))
-	parent := at.Leaf
+	seq := SeqFor(*at)
 	now := time.Now().UTC()
 	for _, e := range entries {
 		e.Seq = seq
+		at.LastSeq = seq
 		seq++
 		if e.ID == "" {
 			e.ID = EntryIDFor(e.Seq)
@@ -71,17 +75,14 @@ func PrepareAppend(entries []Entry, at AppendPoint) []Entry {
 		}
 		e.Kind = cmp.Or(e.Kind, EntryKindItem)
 		if e.Kind == EntryKindLeaf {
-			// A leaf move has no parent: it moves the tip to its target instead
-			// of extending the branch.
 			if p, err := e.LeafPayload(); err == nil {
-				parent = p.TargetID
+				at.Leaf = p.TargetID
 			}
-			out = append(out, e)
-			continue
+		} else {
+			e.ParentID = cmp.Or(e.ParentID, at.Leaf)
+			at.Leaf = e.ID
 		}
-		e.ParentID = cmp.Or(e.ParentID, parent)
-		parent = e.ID
-		out = append(out, e)
+		dst = append(dst, e)
 	}
-	return out
+	return dst
 }

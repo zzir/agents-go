@@ -21,6 +21,9 @@ type RunContext struct {
 	// Approvals tracks human-in-the-loop tool approval decisions.
 	Approvals *ApprovalStore
 
+	// lastModelUsage measures this conversation alone. Usage also includes tools.
+	lastModelUsage atomic.Pointer[RequestUsage]
+
 	// inheritedOpts carries the run's options for nested runs to inherit. Set
 	// by the runner.
 	inheritedOpts *RunOptions

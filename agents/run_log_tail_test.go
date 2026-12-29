@@ -82,6 +82,10 @@ func TestRunState_GeneratedItemsAreTheLogsTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(restored.SessionItems) != len(st.SessionItems) || len(restored.GeneratedItems) != len(st.GeneratedItems) ||
+		restored.SessionItems[tail] != restored.GeneratedItems[0] {
+		t.Fatal("restored model view should share the tail of the full handoff log")
+	}
 	restored.Approve(restored.Interruptions[0], false)
 	if _, err := agents.ResumeRunSync(t.Context(), restored, opts); err != nil {
 		t.Fatal(err)

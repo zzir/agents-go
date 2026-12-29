@@ -23,9 +23,6 @@ type functionToolResult struct {
 	call                functionCall
 	nestedInterruptions []*ToolApprovalItem
 	nestedState         *RunState
-	// usage is what the tool spent on model calls of its own (an agent-as-tool's
-	// nested run, a summarization step). Nil when the tool called no model.
-	usage *Usage
 	// A terminating tool keeps its checked output for the caller. Even an
 	// empty ToolResult produces a non-nil string. Nil means continue.
 	terminalOutput any
@@ -215,6 +212,9 @@ func (r *runner) runOneTool(ctx, runCtx context.Context, agent *Agent, run toolR
 	// The function span parents whatever the tool does — an MCP round trip, a
 	// sandbox exec — via the context.
 	result, err := invokeTool(tracing.WithSpan(ctx, span), run.Tool, tc, run.Call.Arguments)
+	// A handled failure replaces the output but keeps the cost of the call.
+	usage := result.Usage
+	r.rc.Usage.Add(usage)
 	out := result.ModelOutput()
 	failed := false
 	if err != nil {
@@ -297,13 +297,12 @@ func (r *runner) runOneTool(ctx, runCtx context.Context, agent *Agent, run toolR
 	outputItem.Title = result.Title
 	outputItem.Summary = result.Summary
 	outputItem.IsError = result.IsError
-	outputItem.NestedUsage = result.Usage
+	outputItem.NestedUsage = usage
 	return functionToolResult{
 		call:           run.Call,
 		tool:           run.Tool,
 		outputItem:     outputItem,
 		output:         out,
-		usage:          result.Usage,
 		terminalOutput: terminalOutput,
 		failed:         failed,
 	}, nil

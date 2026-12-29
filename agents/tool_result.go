@@ -23,8 +23,8 @@ type ToolResult struct {
 	// Summary is a one-line account of what happened; never reaches the model.
 	Summary string
 
-	// Usage accounts for model calls the tool made itself (a nested run, a
-	// summarization step).
+	// Usage reports model calls made by this tool. The runner adds them to
+	// the run total, so do not also add them to the live RunContext.Usage.
 	Usage *Usage
 
 	// Terminate asks the run to stop after this batch of tools; it takes

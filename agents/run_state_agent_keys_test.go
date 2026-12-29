@@ -26,6 +26,9 @@ func TestRunStateAgentKeysNestedApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(data, []byte(`"session_items":`)) {
+		t.Fatal("an unfiltered pause encoded its item log twice")
+	}
 	state, err := agents.RunStateFromJSON(data, map[string]*agents.Agent{"private": parent, "global": child})
 	if err != nil {
 		t.Fatal(err)

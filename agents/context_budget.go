@@ -28,7 +28,12 @@ func (b ContextBudget) InputFilter() CallModelInputFilter {
 				window = w
 			}
 		}
-		used := b.used(rc)
+		used := b.Occupied
+		if rc != nil {
+			if last := rc.lastModelUsage.Load(); last != nil {
+				used = last.InputTokens + last.OutputTokens
+			}
+		}
 		if window <= 0 || used <= 0 || serverManaged(rc) {
 			return data, nil
 		}
@@ -45,17 +50,6 @@ func serverManaged(rc *RunContext) bool {
 	}
 	conv := rc.inheritedOpts.Conversation
 	return conv.UsePreviousResponseID || conv.ConversationID != ""
-}
-
-// used is the newest measured figure: the run's last request, else Occupied.
-func (b ContextBudget) used(rc *RunContext) int64 {
-	if rc != nil && rc.Usage != nil {
-		if u := rc.Usage.Snapshot(); len(u.RequestUsageEntries) > 0 {
-			last := u.RequestUsageEntries[len(u.RequestUsageEntries)-1]
-			return last.InputTokens + last.OutputTokens
-		}
-	}
-	return b.Occupied
 }
 
 // notice renders the one line the model reads — see spec §4.

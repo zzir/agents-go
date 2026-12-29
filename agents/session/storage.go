@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -57,7 +58,7 @@ type InMemoryStorage struct {
 
 	mu        sync.Mutex
 	entries   []Entry
-	seq       int64
+	point     AppendPoint
 	createdAt time.Time
 	updatedAt time.Time
 	hidden    bool
@@ -103,6 +104,13 @@ func (s *InMemoryStorage) Metadata(context.Context) (Metadata, error) {
 	}, nil
 }
 
+// A shared leaf payload could change the recorded target behind the cached tip.
+func (e *Entry) detachLeafPayload() {
+	if e.Kind == EntryKindLeaf {
+		e.Payload = slices.Clone(e.Payload)
+	}
+}
+
 // Append implements Storage.
 func (s *InMemoryStorage) Append(_ context.Context, entries ...Entry) error {
 	s.mu.Lock()
@@ -110,10 +118,10 @@ func (s *InMemoryStorage) Append(_ context.Context, entries ...Entry) error {
 	if err := s.checkLive(); err != nil {
 		return err
 	}
-	prepared := PrepareAppend(entries, AppendPoint{Leaf: LeafOf(s.entries), LastSeq: s.seq})
-	s.entries = append(s.entries, prepared...)
-	if n := len(prepared); n > 0 {
-		s.seq = prepared[n-1].Seq
+	start := len(s.entries)
+	s.entries = s.point.appendTo(s.entries, entries)
+	for i := start; i < len(s.entries); i++ {
+		s.entries[i].detachLeafPayload()
 	}
 	s.updatedAt = time.Now().UTC()
 	return nil
@@ -126,6 +134,7 @@ func (s *InMemoryStorage) Entry(_ context.Context, id string) (*Entry, error) {
 	for i := range s.entries {
 		if s.entries[i].ID == id {
 			e := s.entries[i]
+			e.detachLeafPayload()
 			return &e, nil
 		}
 	}
@@ -136,7 +145,11 @@ func (s *InMemoryStorage) Entry(_ context.Context, id string) (*Entry, error) {
 func (s *InMemoryStorage) Entries(_ context.Context, cur Cursor) ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return PageEntries(s.entries, cur), nil
+	page := PageEntries(s.entries, cur)
+	for i := range page {
+		page[i].detachLeafPayload()
+	}
+	return page, nil
 }
 
 // Clear implements Storage.
@@ -147,6 +160,7 @@ func (s *InMemoryStorage) Clear(context.Context) error {
 		return err
 	}
 	s.entries = nil
+	s.point.Leaf = "" // Keep the sequence floor for outstanding cursors.
 	s.updatedAt = time.Now().UTC()
 	return nil
 }
