@@ -87,9 +87,11 @@ describe('agent settings groups', () => {
   it('lets a private workbench agent use its owner’s Slack MCP server independently of IM', () => {
     const slack = { id: 'slack', name: 'My Slack', owner_id: 'me', scope: 'private', status: 'connected',
       config: { endpoint: 'https://mcp.slack.com/mcp' } };
-    draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' }];
+    draft.servers = [slack, { ...slack, id: 'foreign', owner_id: 'other', name: 'Other Slack' },
+      { owner_id: 'me', name: 'Missing ID' }];
     render();
     expect(host.textContent).not.toContain('Other Slack');
+    expect(host.textContent).not.toContain('Missing ID');
     const control = [...host.querySelectorAll<HTMLInputElement>('.form-checkbox-group input[type=checkbox]')]
       .find(input => input.nextElementSibling?.textContent === 'My Slack')!;
     expect(control.checked).toBe(false);

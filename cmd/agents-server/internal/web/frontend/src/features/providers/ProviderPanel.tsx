@@ -12,7 +12,7 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceRow } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
+import { api, type ApiSchemas } from '@/lib/api';
 import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { usePanelSearch } from '@/lib/panelSearch';
@@ -27,27 +27,10 @@ import { DEFAULT_BASE_URL, readyForChat, decisionModel, decisionURL, supportsDec
 
 // A configured endpoint and its credential. Agents and fallbacks point
 // here by id, so this panel is the one place a model-API key is entered.
-interface Provider {
-  id: string;
-  name: string;
-  type?: string;
-  auth_mode?: string;
-  api_key?: string;
-  base_url?: string;
-  chatgpt_logged_in?: boolean;
-  scope?: string;
-  owner_id?: string;
-}
+type Provider = ApiSchemas['store.Provider'] & { id: string; name: string };
 
-interface ProviderFormData {
-  name: string;
-  type: string;
-  auth_mode: string;
-  api_key: string;
-  base_url: string;
-}
-
-const EMPTY: ProviderFormData = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
+const EMPTY = { name: '', type: '', auth_mode: '', api_key: '', base_url: '' };
+type ProviderFormData = typeof EMPTY;
 
 interface ProviderFormProps {
   initial?: ProviderFormData | null;
@@ -64,7 +47,7 @@ interface ProviderFormProps {
 type TestOutcome = { ok: boolean; text: string };
 
 function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
-  const [form, setForm] = useState<ProviderFormData>(initial || EMPTY);
+  const [form, setForm] = useState(initial || EMPTY);
   const set = (k: keyof ProviderFormData, v: string) => setForm(prev => ({ ...prev, [k]: v }));
   // Test connection lists the provider's models with the STORED key: the
   // answer is a count or the status the provider gave, never the key.

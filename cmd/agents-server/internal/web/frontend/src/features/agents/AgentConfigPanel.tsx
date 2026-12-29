@@ -17,8 +17,7 @@ import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, canRunAgent, useReadOnly } from '@/lib/access';
 import { useMe } from '@/lib/me';
 import { ResourceName } from '@/components/ResourceRow';
-import { api } from '@/lib/api';
-import type { components } from '@/lib/apiTypes.gen';
+import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, useCrud } from '@/lib/hooks';
 import { fc, focusField, seg } from '@/lib/form';
 import { JsonField } from '@/lib/JsonField';
@@ -159,111 +158,27 @@ const NUMERIC_FIELDS = {
 } as const;
 type NumericField = keyof typeof NUMERIC_FIELDS;
 
-interface AgentFormData {
-  purpose?: string;
-  name: string;
-  avatar: string;
-  description: string;
-  instructions: string;
-  model: string;
-  provider_id: string;
-  context_window: string;
-  max_turns: string;
-  handoff_description: string;
-  tool_choice_reset: boolean;
-  stop_at_tools: string;
-  retry_enabled: boolean;
-  retry_policy: string;
-  fallback_models: FallbackEntry[];
-  guardrails: string[];
-  output_schema: string;
-  error_handlers: string;
-  history_limit: string;
-  session_tools: boolean;
-  handoff_input_filter: string;
-  max_tool_concurrency: string;
-  tool_not_found_behavior: string;
-  tool_loop: string;
-  reasoning_item_id_policy: string;
-  workflow_authoring: boolean;
-  checklist: boolean;
-  background_commands: boolean;
-  subagents: boolean;
-  vision: boolean;
-  override_system_prompt: boolean;
-  command_review: string;
-  approval_mode: string;
-  approve_tools: string[];
-  compaction_enabled: boolean;
-  compaction_threshold_tokens: string;
-  compaction_window: string;
-  compaction_model: string;
-  compaction_prompt: string;
-  compaction_mode: string;
-  memory_tools: boolean;
-  memory_agent_write: boolean;
-  memory_user_write: boolean;
-  history_tools: boolean;
-  handoffs?: string[];
-  tools?: string[];
-  // null (or absent) is "not customized": the agent gets every skill it can see.
-  skills?: string[] | null;
-  model_settings?: string;
-}
+type AgentPayload = ApiSchemas['store.AgentConfig'];
+// A fork has no ID. A legacy null skill selection means every visible skill.
+type AgentSeed = Omit<AgentPayload, 'skills'> & { skills?: string[] | null };
+type Agent = AgentSeed & { id: string; name: string };
 
-type AgentPayload = components['schemas']['store.AgentConfig'];
-
-interface McpServer {
-  id: string | number;
-  name: string;
-  status?: string;
-  scope?: string;
-  owner_id?: string;
-}
-
-interface Agent {
-  behavior?: { purpose?: string };
-  id: string | number;
-  name: string;
-  avatar?: string;
-  description?: string;
-  model: string;
-  provider_id?: string;
-  instructions: string;
-  handoffs?: string[];
-  tools?: string[];
-  // null/absent means "not customized" -> the agent gets every installed skill.
-  skills?: string[] | null;
-  scope?: string;
-  owner_id?: string;
-}
-
-// The referenced endpoints, for the pickers and the list. Name, type and
-// endpoint select the protocol. Only a mask indicates a stored key.
-interface ProviderRef {
-  api_key?: string;
-  chatgpt_logged_in?: boolean;
-  auth_mode?: string;
-  id: string;
-  name: string;
-  type?: string;
-  base_url?: string;
-  scope?: string;
-  owner_id?: string;
+function hasID<T extends { id?: string }>(row: T): row is T & { id: string } {
+  return !!row.id;
 }
 
 interface AgentFormProps {
   newDecision?: boolean;
-  initial?: Partial<AgentFormData> & { id?: string | number; scope?: string; owner_id?: string };
+  initial?: AgentSeed;
   onSave: (form: AgentPayload) => void;
   onCancel?: () => void;
   onDelete?: () => void;
   saving?: boolean;
-  mcpServers?: McpServer[];
+  mcpServers?: ApiSchemas['handler.mcpServerListItem'][];
   skills?: Skill[];
   allAgents?: Agent[];
   providerTypes?: ProviderTypeInfo[];
-  providers?: ProviderRef[];
+  providers?: ApiSchemas['store.Provider'][];
 }
 
 // Keep summaries tied to the current draft, including when groups are closed.
@@ -362,8 +277,8 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const initMs = parseModelSettings() as { reasoning?: { effort?: string }; service_tier?: string; extra_body?: Record<string, unknown>; temperature?: number; top_p?: number; max_tokens?: number };
   const [requestedProvider, setRequestedProvider, setup] = useAgentSetup();
   const firstAgent = setup && !initial && !newDecision;
-  const [form, setForm] = useState<AgentFormData>(() => {
-    const stored = flattenConfig(initial as Record<string, unknown> | undefined);
+  const [form, setForm] = useState(() => {
+    const stored = flattenConfig(initial);
     for (const k of Object.keys(NUMERIC_FIELDS) as NumericField[]) if (k in stored) stored[k] = numberDraft(stored[k] as number);
     return {
       name: '', avatar: '', description: '', instructions: '',
@@ -373,9 +288,9 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       max_turns: '', handoff_description: '',
       tool_choice_reset: true, stop_at_tools: '',
       retry_enabled: false, retry_policy: '',
-      fallback_models: [],
+      fallback_models: [] as FallbackEntry[],
       command_review: 'off',
-      guardrails: [], output_schema: '', error_handlers: '',
+      guardrails: [] as string[], output_schema: '', error_handlers: '',
       history_limit: '',
       session_tools: false,
       // New agents default to a bounded fan-out; an existing agent keeps its
@@ -386,7 +301,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
       compaction_window: '', compaction_model: '', compaction_prompt: '', compaction_mode: '',
       memory_tools: false, memory_agent_write: false, memory_user_write: false, history_tools: false,
       ...stored,
-      ...initialApproval(stored as { approval_mode?: string; approve_tools?: string[] }),
+      ...initialApproval(stored),
     };
   });
   // Returning from Providers can also resume a new draft whose endpoint was
@@ -414,7 +329,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const [selectedHandoffs, setSelectedHandoffs] = useState<string[]>(initial?.handoffs ?? []);
   const [selectedMcp, setSelectedMcp] = useState<string[]>(initial?.tools ?? []);
   const [selectedSkills, setSelectedSkills] = useState<string[] | null>(initSkills);
-  const set = <K extends keyof AgentFormData>(k: K, v: AgentFormData[K]) => setForm(prev => ({ ...prev, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: typeof form[K]) => setForm(prev => ({ ...prev, [k]: v }));
   // Summary is the default mode and the only one with a kept window and a
   // summary prompt.
   const decision = form.purpose === 'decision';
@@ -437,7 +352,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
     ? { scope: initial.scope, owner_id: initial.owner_id }
     : { scope: 'private', owner_id: meId };
   const refOK = (row: { scope?: string; owner_id?: string }) => canReference(holder, row);
-  const visibleProviders = (providers || []).filter(p => firstAgent ? readyForChat(p, meId)
+  const visibleProviders = (providers || []).filter(hasID).filter(p => firstAgent ? readyForChat(p, meId)
     : refOK(p) && (decision ? !!p.api_key && supportsDecisions(p, providerTypes) : p.type !== 'system_one'));
   const selectedProvider = visibleProviders.find(p => p.id === form.provider_id);
   const unsupported = providerFacts(providerTypes, selectedProvider?.type)?.unsupported ?? [];
@@ -451,7 +366,7 @@ function AgentForm({ initial, newDecision, onSave, onCancel, onDelete, saving, m
   const fallbacks = form.fallback_models || [];
   const setFallback = (i: number, patch: Partial<FallbackEntry>) =>
     set('fallback_models', fallbacks.map((e, j) => j === i ? { ...e, ...patch } : e));
-  const visibleMcp = (mcpServers || []).filter(refOK);
+  const visibleMcp = (mcpServers || []).filter(hasID).filter(refOK);
   const visibleSkills = (skills || []).filter(refOK);
   // A selected id the loaded list lacks is dangling; before the list loads
   // nothing is counted or dropped.
@@ -1079,15 +994,15 @@ export function AgentConfigPanel() {
       startAdd();
     }
   }, [requestedProvider, adding, editing, startAdd]);
-  const { data: mcpServers } = useApi<McpServer[]>(() => api.mcpServers.list() as Promise<McpServer[]>, [], 'mcp-servers');
+  const { data: mcpServers } = useApi(api.mcpServers.list, [], 'mcp-servers');
   const { data: skills } = useApi<Skill[]>(() => api.skills.list() as Promise<Skill[]>, [], 'skills');
   const { data: providerTypes, error: typesError, reload: retryTypes } = useApi<ProviderTypeInfo[]>(() => api.providerTypes.list() as Promise<ProviderTypeInfo[]>, [], 'provider-types');
-  const { data: providers, error: providerError, reload: retryProviders } = useApi<ProviderRef[]>(() => api.providers.list() as Promise<ProviderRef[]>, [], 'providers');
+  const { data: providers, error: providerError, reload: retryProviders } = useApi(api.providers.list, [], 'providers');
   const runnable = (a: Agent) => canRunAgent(me?.id, a);
   const firstAgent = !requestedProvider && !adding && !editing && !agents.some(runnable);
   const onCreated = useSetupStep(setup?.tab === 'agents', loading || !!error || !providers || !!providerError,
     firstAgent ? () => {
-      const ready = providers?.filter(p => readyForChat(p, me?.id));
+      const ready = providers?.filter(hasID).filter(p => readyForChat(p, me?.id));
       if (ready?.length === 1) requestProvider({ providerId: ready[0].id, decision: false, model: '' });
       else startBlankAdd(false);
     } : undefined, id => {
