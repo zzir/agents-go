@@ -53,6 +53,16 @@ during conversion. History that falls outside the wire format needs its own
 
 [Spec §2.1b](../reference/spec.md#21b-items) · [Spec §2.5b](../reference/spec.md#25b-session-entries) · [§5.5b](#55b-wire-types-tie-compatibility-to-openai-go)
 
+### 5.202 Pair calls from either wire form
+
+Model output and restored input both carry the function call ID. Read it
+directly for `RunItem.CallID`, persistence and resume. Converting every
+output to input just to identify a call repeats JSON work. Reading display
+data would rely on an optional hint. The shared lookup must handle both
+wire variants whenever a new call kind is supported.
+
+[Spec §2.1b](../reference/spec.md#21b-items)
+
 ### 5.5b Wire types tie compatibility to openai-go
 
 Public item types alias `openai-go/v4` unions. Independent wrappers would

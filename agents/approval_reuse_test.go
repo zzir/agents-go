@@ -172,3 +172,29 @@ func TestNestedApprovalDoesNotReuseWrapperDecision(t *testing.T) {
 	}
 	agentstest.AssertFinalOutput(t, r, "done")
 }
+
+func TestApprovalRoundTripPreservesCallIDs(t *testing.T) {
+	var ran bool
+	target := &agents.Agent{Name: "receiver", Tools: []*agents.Tool{approvalLookup(&ran)},
+		ModelImpl: agentstest.NewResponseBuilder().FunctionCall("lookup", "pending", "{}").Build()}
+	h := agents.HandoffTo(target)
+	router := &agents.Agent{Name: "router", Handoffs: []agents.Handoff{h}, Tools: []*agents.Tool{timeTool(t)},
+		ModelImpl: agentstest.NewResponseBuilder().FunctionCall("get_time", "done", "{}").
+			NewTurn().FunctionCall(h.ToolName, "transfer", "{}").Build()}
+	result, err := agents.RunSync(t.Context(), router, "hi", agents.RunOptions{})
+	if err != nil || result.State == nil {
+		t.Fatalf("expected a pause, got %v, %v", result, err)
+	}
+	restored := restoreApprovalPause(t, result.State, router, target)
+	want := []string{"done", "done", "transfer", "transfer", "pending"}
+	for _, state := range []*agents.RunState{result.State, restored} {
+		if len(state.GeneratedItems) != len(want) {
+			t.Fatalf("got %d items, want %d", len(state.GeneratedItems), len(want))
+		}
+		for i, item := range state.GeneratedItems {
+			if item.CallID() != want[i] || item.Display().CallID != want[i] {
+				t.Errorf("%s: call ID %q, display %q, want %q", item.Kind, item.CallID(), item.Display().CallID, want[i])
+			}
+		}
+	}
+}

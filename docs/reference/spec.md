@@ -95,7 +95,8 @@ names mark the run as resumed.
   `Display()` is optional. `Source` identifies the producer, with zero
   meaning the model.
 - Restored items keep `Source`, `RawInput`, `NestedUsage` and display data. `Raw` and
-  the tool's native `Output` are nil.
+  the tool's native `Output` are nil. `CallID()` still pairs tool and handoff
+  calls with their outputs.
 - `UnmarshalInputItem` accepts unknown types and rejects missing `type`.
   `ItemUnknown` preserves output bytes for Responses replay.
   [Chat Completions](#215-the-model-adapter-contract) rejects unsupported items.
