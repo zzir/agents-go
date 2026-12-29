@@ -169,7 +169,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
           toast.error(err.status === 409 ? 'Approval changed — refresh and review the pending calls' : err.message || 'Could not approve the pending calls');
         }
       },
-      async onRegenerate(entryId, _input, agent, workspaceId) {
+      async onRegenerate(entryId, agent, workspaceId) {
         if (!sid || getSession(sid).branchPending || !connected()) return;
         try {
           const previous = await switchBranch(sid, entryId);

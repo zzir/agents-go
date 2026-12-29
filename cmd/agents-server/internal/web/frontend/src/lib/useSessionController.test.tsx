@@ -251,7 +251,7 @@ it('keeps the draft and refuses sends and regeneration until the selected branch
   socket.reloadSession.mockImplementationOnce(async () => {
     session.run.updateSS('a', s => ({ ...s, loadError: 'offline', branchPending: { leaf: 'selected' } }));
   });
-  await act(async () => { await run.onRegenerate('selected', 'question', 'agent'); });
+  await act(async () => { await run.onRegenerate('selected', 'agent'); });
   expect(send).not.toHaveBeenCalled();
   expect(await run.onSend('still editing', 'agent')).toBe(false);
   expect(await run.onSend('/workflow Review', 'agent')).toBe(false);
@@ -269,7 +269,7 @@ it('does not regenerate if another window has already changed the selected attem
     session.run.updateSS('a', s => ({ ...s, branchPending: undefined,
       messages: [{ role: 'user', content: 'another question', entryId: 'other' }] }));
   });
-  await act(async () => { await run.onRegenerate('selected', 'question', 'agent'); });
+  await act(async () => { await run.onRegenerate('selected', 'agent'); });
   expect(send).not.toHaveBeenCalled();
   expect(sessions.branch).toHaveBeenCalledTimes(1);
 });
@@ -283,7 +283,7 @@ it('restores the previous branch if the connection drops during regeneration', a
   };
   socket.reloadSession.mockImplementationOnce(reload).mockImplementationOnce(reload);
   send.mockReturnValueOnce(false);
-  await act(async () => { await run.onRegenerate('selected', 'original prompt', 'agent', 'w'); });
+  await act(async () => { await run.onRegenerate('selected', 'agent', 'w'); });
   expect(send).toHaveBeenCalledWith(EV.runCreate, { session_id: 'a', input: '', workspace_id: 'w', agent_config_id: 'agent' });
   expect(sessions.branch.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);
   expect(socket.reloadSession.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);

@@ -280,7 +280,13 @@ describe('TurnBlock controls', () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(fork).toHaveBeenCalledWith('m1');
     expect(switchBranch).toHaveBeenCalledWith('b');
-    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    expect(regenerate).toHaveBeenCalledWith('e1');
+    unmount();
+  });
+
+  it('omits Regenerate for an image-only prompt', () => {
+    const { host, unmount } = turn(session, actions, { prompt: { entryId: 'e1', content: '' } });
+    expect(labels(host)).not.toContain('Regenerate');
     unmount();
   });
 
@@ -390,7 +396,7 @@ describe('TurnBlock controls', () => {
     expect(retry.textContent).toBe('Retry');
     expect(retry.parentElement?.dataset.tooltip).toContain("the workspace's files");
     act(() => retry.click());
-    expect(regenerate).toHaveBeenCalledWith('e1', 'go');
+    expect(regenerate).toHaveBeenCalledWith('e1');
     act(() => host.querySelector<HTMLButtonElement>('.disclosure-header')!.click());
     expect(host.querySelector('pre')?.textContent).toBe('timeout');
     const trace = host.querySelector<HTMLButtonElement>('.error-card-actions button')!;

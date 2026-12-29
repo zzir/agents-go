@@ -95,7 +95,7 @@ export interface ChatViewActions {
   // Forces one compaction pass now (the Context panel's button); resolves
   // after the timeline reload that follows a fold.
   onCompact: () => Promise<void>;
-  onRegenerate: (userEntryId: string, userContent: string, agentConfigId: string, workspaceId?: string) => void;
+  onRegenerate: (userEntryId: string, agentConfigId: string, workspaceId?: string) => void;
   onWatchTask: (sid: string, taskId: string, childSessionId: string) => void;
   onUnwatchTask: (sid: string) => void;
   onPatchTask: (sid: string, taskId: string, reply: TaskActionReply) => void;
@@ -449,8 +449,8 @@ export function ChatView({
   // Bound sessions claim no workspace (the server uses the binding); unbound ones
   // carry the choice, since a regen can be the first workspace-carrying run.
   const regenWorkspaceId = sessionBinding ? '' : workspaceId;
-  const handleRegen = useCallback((messageId: string, content: string) => {
-    onRegenerate(messageId, content, agentConfigId, regenWorkspaceId);
+  const handleRegen = useCallback((entryId: string) => {
+    onRegenerate(entryId, agentConfigId, regenWorkspaceId);
   }, [onRegenerate, agentConfigId, regenWorkspaceId]);
 
   // The session scope every transcript component reads (invariant 38); each value

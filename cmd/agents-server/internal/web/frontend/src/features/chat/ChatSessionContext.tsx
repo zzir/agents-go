@@ -39,7 +39,7 @@ export interface ChatActions {
   fork?: (messageId: string) => void;
   switchBranch?: (tipEntryId: string) => void;
   // Branches back to the user ENTRY id and runs again.
-  regenerate?: (userEntryId: string, userContent: string) => void;
+  regenerate?: (userEntryId: string) => void;
   openTrace: (runId: string) => void;
   // Folds the session now (POST /compact).
   compact?: () => void;

@@ -247,9 +247,8 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
   );
 
   const regenEntryId = prompt?.entryId;
-  const regenContent = prompt?.content;
-  const rerun = !isLive && !running && !awaitingDecision && regenEntryId && regenContent && regenerate
-    ? () => regenerate(regenEntryId, regenContent) : undefined;
+  const rerun = !isLive && !running && !awaitingDecision && regenEntryId && prompt?.content && regenerate
+    ? () => regenerate(regenEntryId) : undefined;
   // One Retry on the error replaces Regenerate. A guardrail block stays distinct.
   const failure = notices.find(p => p.type === 'error' && !p.guardrail);
   const onFork = !awaitingDecision && messageId && fork ? () => fork(String(messageId)) : undefined;
