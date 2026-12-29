@@ -17,7 +17,7 @@ import { BADGE } from '@/lib/badges';
 import { SECRET_MASK } from '@/lib/binding';
 import { usePanelSearch } from '@/lib/panelSearch';
 import { invalidate, useApi, useCrud } from '@/lib/hooks';
-import { fc } from '@/lib/form';
+import { fc, useFormDraft } from '@/lib/form';
 import { toast } from '@/lib/toast';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { useAgentSetup, useSetupStep } from '@/features/settings/AgentSetup';
@@ -47,8 +47,7 @@ interface ProviderFormProps {
 type TestOutcome = { ok: boolean; text: string };
 
 function ProviderForm({ initial, providerId, onSave, onCancel, onDelete, saving, providerTypes }: ProviderFormProps) {
-  const [form, setForm] = useState(initial || EMPTY);
-  const set = (k: keyof ProviderFormData, v: string) => setForm(prev => ({ ...prev, [k]: v }));
+  const { form, set, setForm } = useFormDraft(initial || EMPTY);
   // Test connection lists the provider's models with the STORED key: the
   // answer is a count or the status the provider gave, never the key.
   const [testing, setTesting] = useState(false);

@@ -6,7 +6,8 @@ vi.mock('@primer/react', () => ({}));
 vi.mock('@primer/react/experimental', () => ({}));
 vi.mock('@/lib/hooks', () => ({ useApi: () => ({}), useCrud: () => ({}) }));
 vi.mock('@/lib/api', () => ({ api: {} }));
-import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, danglingRefs, flattenConfig, initialApproval, nestConfig, toggleListEntry } from '@/features/agents/AgentConfigPanel';
+import { danglingRefs, toggleListEntry } from '@/lib/form';
+import { APPROVAL_MODES, CONFIG_GROUPS, approvalListHint, approvalSuggestions, danglingNote, flattenConfig, initialApproval, nestConfig } from '@/features/agents/AgentConfigPanel';
 
 describe('flattenConfig / nestConfig', () => {
   // A distinct value per grouped key, so a key that fell out or landed in the

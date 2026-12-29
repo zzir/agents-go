@@ -118,6 +118,20 @@ describe('agent settings groups', () => {
     expect(set.mock.lastCall![1]).toBe(false);
   });
 
+  it('compares selections without order and saves the actual IDs after reselecting', () => {
+    draft.servers = ['one', 'two'].map(id => ({ id, name: id, owner_id: 'me' }));
+    draft.editing = { id: 'a', owner_id: 'me', tools: ['one', 'two'], handoffs: ['saved'], skills: [] };
+    const set = vi.fn();
+    act(() => root.render(<UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>));
+    const first = host.querySelector<HTMLInputElement>('.form-checkbox-group input')!;
+    act(() => first.click());
+    expect(set.mock.lastCall![1]).toBe(true);
+    act(() => first.click());
+    expect(set.mock.lastCall![1]).toBe(false);
+    save();
+    expect(draft.save.mock.lastCall![0]).toMatchObject({ tools: ['two', 'one'], handoffs: ['saved'], skills: [] });
+  });
+
   it('protects checkbox and approval drafts, then clears the flag when reverted', () => {
     const set = vi.fn();
     act(() => root.render(<UnsavedContext value={{ set, any: () => false }}><AgentConfigPanel /></UnsavedContext>));
@@ -235,7 +249,7 @@ describe('agent settings groups', () => {
   });
 
   it('keeps unlisted effort and tier values visible and preserves other model settings when edited', () => {
-    const settings = { reasoning: { effort: 'custom', summary: 'auto' }, service_tier: 'custom', temperature: 0 };
+    const settings = { reasoning: { effort: 'custom', summary: 'auto' }, service_tier: 'custom', temperature: 0, parallel_tool_calls: false };
     draft.editing = { id: 'a', owner_id: 'me', model_settings: JSON.stringify(settings) };
     render();
     const effort = host.querySelector<HTMLSelectElement>('[name=reasoning_effort]')!;
@@ -252,7 +266,7 @@ describe('agent settings groups', () => {
     });
     save();
     expect(JSON.parse(draft.save.mock.lastCall![0].model_settings)).toEqual({
-      reasoning: { effort: 'max', summary: 'auto' }, service_tier: 'priority', temperature: 0,
+      ...settings, reasoning: { effort: 'max', summary: 'auto' }, service_tier: 'priority',
     });
   });
 

@@ -16,7 +16,7 @@ import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
 import { composerWorkspaceRows, workspaceLabel } from '@/lib/binding';
 import { useSandboxes, useWorkspaces } from '@/lib/useWorkspaces';
-import { fc, seg } from '@/lib/form';
+import { danglingRefs, fc, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
 import { invalidate, useApi, useCopy } from '@/lib/hooks';
 import { useHighlightedJSON } from '@/lib/markdown';
 import { useMe } from '@/lib/me';
@@ -180,14 +180,12 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
-  const [form, setForm] = useState(() => draft(initial));
-  const set = <K extends keyof typeof form>(key: K, v: typeof form[K]) => setForm(old => ({ ...old, [key]: v }));
+  const { form, set, setForm } = useFormDraft(() => draft(initial));
   const setReviewer = (value: string) => setForm(old => ({
     ...old, dm_approver: value,
     unified_approvals: old.unified_approvals && !!value.trim() && value.trim() === old.dm_approver.trim(),
   }));
-  const visible = agents.filter((a): a is Agent & { id: string } =>
-    !!a.id && (a.scope === 'global' || (!!me?.id && me.id === a.owner_id)));
+  const visible = agents.filter(hasID).filter(a => a.scope === 'global' || (!!me?.id && me.id === a.owner_id));
   const agent = visible.find(a => a.id === initial.agent_config_id);
   const model = initial.image_model || agent?.model;
   const provider = initial.image_provider || providers.data?.find(p => p.id === agent?.provider_id)?.name;
@@ -202,21 +200,21 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
   const memory = agent && hasMemory(agent);
   const taskAgents = visible.filter(hasMemory);
   const duplicates = collidingNames(taskAgents);
-  const missingAgents = form.task_agents.filter(id => !taskAgents.some(a => a.id === id));
-  const availableWorkflows = (workflows || []).filter(w => w.id && (w.scope === 'global' || (!!me?.id && w.owner_id === me.id))
+  const missingAgents = danglingRefs(form.task_agents, taskAgents.map(a => a.id));
+  const availableWorkflows = (workflows || []).filter(hasID).filter(w => (w.scope === 'global' || (!!me?.id && w.owner_id === me.id))
     && !!w.steps?.length && w.steps.every(step => !!step.agent_config_id && form.task_agents.includes(step.agent_config_id)
       && taskAgents.some(a => a.id === step.agent_config_id)));
-  const missingWorkflows = form.task_workflows.filter(id => !availableWorkflows.some(w => w.id === id));
+  const missingWorkflows = danglingRefs(form.task_workflows, availableWorkflows.map(w => w.id));
   const commandReady = !!form.workspace_id && !!agent?.behavior?.background_commands;
   const selectedAgents = taskAgents.filter(a => form.task_agents.includes(a.id) || a.id === agent?.id);
   const serverIDs = new Set(selectedAgents.flatMap(a => a.tools || []));
-  const servers = (mcp || []).filter(s => s.id && serverIDs.has(s.id)
+  const servers = (mcp || []).filter(hasID).filter(s => serverIDs.has(s.id)
     && s.scope === 'global' && !slackMcpEndpoint(s.config?.endpoint));
-  const unavailable = form.mcp_servers.filter(id => !servers.some(s => s.id === id && s.enabled));
+  const unavailable = danglingRefs(form.mcp_servers, servers.filter(s => s.enabled).map(s => s.id));
   const hasUnavailable = !!mcp && unavailable.length > 0;
-  const peers = accounts.filter(a => a.owned && !!a.id && a.id !== initial.id &&
+  const peers = accounts.filter(hasID).filter(a => a.owned && a.id !== initial.id &&
     !!initial.team_id && a.team_id === initial.team_id && !!a.bot_user_id);
-  const missingPeers = form.peers.filter(id => !peers.some(p => p.id === id));
+  const missingPeers = danglingRefs(form.peers, peers.map(p => p.id));
   const name = creating ? behavior.values.name : form.name.trim();
   const description = initial.description || '';
   // Match Go rune counts, including characters outside the BMP.
@@ -383,18 +381,18 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
           {servers.map(s => (
             <div key={s.id}>
               <FormControl>
-                <Checkbox checked={form.mcp_servers.includes(s.id!)} disabled={!s.enabled && !form.mcp_servers.includes(s.id!)}
-                  onChange={e => set('mcp_servers', e.target.checked ? [...form.mcp_servers, s.id!] : form.mcp_servers.filter(id => id !== s.id))} />
+                <Checkbox checked={form.mcp_servers.includes(s.id)} disabled={!s.enabled && !form.mcp_servers.includes(s.id)}
+                  onChange={e => set('mcp_servers', toggleListEntry(form.mcp_servers, s.id, e.target.checked))} />
                 <FormControl.Label>{s.name}</FormControl.Label>
                 <FormControl.Caption>
                   <InlineMeta>
-                    {selectedAgents.filter(a => a.tools?.includes(s.id!)).map(a => a.name).join(', ')}
+                    {selectedAgents.filter(a => a.tools?.includes(s.id)).map(a => a.name).join(', ')}
                     {s.has_oauth_token ? 'Stored OAuth authorization' : 'Server configuration'}
                     {s.status}
                   </InlineMeta>
                 </FormControl.Caption>
               </FormControl>
-              {form.mcp_servers.includes(s.id!) && s.status === 'connected' && <ServerTools id={s.id!} />}
+              {form.mcp_servers.includes(s.id) && s.status === 'connected' && <ServerTools id={s.id} />}
             </div>
           ))}
           {mcp && !servers.length && !mcpError && <span className="im-caption">No eligible shared servers.</span>}
@@ -409,7 +407,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
           {taskAgents.map(a => (
             <FormControl key={a.id}>
               <Checkbox checked={form.task_agents.includes(a.id)}
-                onChange={e => set('task_agents', e.target.checked ? [...form.task_agents, a.id] : form.task_agents.filter(id => id !== a.id))} />
+                onChange={e => set('task_agents', toggleListEntry(form.task_agents, a.id, e.target.checked))} />
               <FormControl.Label><AgentAvatar avatar={a.avatar} name={a.name} /> {a.name} <ScopeHint agent={a} colliding={duplicates} /></FormControl.Label>
             </FormControl>
           ))}
@@ -420,8 +418,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
           {workflowError && <LoadError what="workflows" error={workflowError} onRetry={retryWorkflows} />}
           {availableWorkflows.map(w => (
             <FormControl key={w.id}>
-              <Checkbox checked={form.task_workflows.includes(w.id!)}
-                onChange={e => set('task_workflows', e.target.checked ? [...form.task_workflows, w.id!] : form.task_workflows.filter(id => id !== w.id))} />
+              <Checkbox checked={form.task_workflows.includes(w.id)}
+                onChange={e => set('task_workflows', toggleListEntry(form.task_workflows, w.id, e.target.checked))} />
               <FormControl.Label>
                 <InlineMeta>
                   <bdi>{w.name}</bdi>
@@ -441,8 +439,8 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
           <p className="im-caption">Allow other apps in shared channels to relay requests from authorized members. DMs are excluded.</p>
           {peers.map(p => (
             <FormControl key={p.id}>
-              <Checkbox checked={form.peers.includes(p.id!)}
-                onChange={e => set('peers', e.target.checked ? [...form.peers, p.id!] : form.peers.filter(id => id !== p.id))} />
+              <Checkbox checked={form.peers.includes(p.id)}
+                onChange={e => set('peers', toggleListEntry(form.peers, p.id, e.target.checked))} />
               <FormControl.Label>{p.name}</FormControl.Label>
               <FormControl.Caption><InlineMeta>{p.bot_user_id}{p.status}</InlineMeta></FormControl.Caption>
             </FormControl>
