@@ -1,6 +1,7 @@
 package im
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/followup"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
@@ -29,6 +31,18 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 	ctx := t.Context()
 	db := testdb.New(t)
 	s, a := testDeliveryService(t, db)
+	var sourceSession atomic.Value
+	var sourceChanges atomic.Int32
+	s.runner.OnBroadcast = func(_ context.Context, env *protocol.Envelope, _, sid string) {
+		if env.Type != protocol.EventIMChanged || sid != sourceSession.Load() {
+			return
+		}
+		var change protocol.IMChanged
+		if err := json.Unmarshal(env.Payload, &change); err != nil || change.SessionID != sid || change.AccountID != a.ID {
+			t.Error("incorrect follow-up notification", change, err)
+		}
+		sourceChanges.Add(1)
+	}
 	st := s.runner.Deps.Stores
 	check := func(err error) {
 		t.Helper()
@@ -537,6 +551,11 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 			break
 		}
 		revoked.Store(strings.HasSuffix(mode, "revoked"))
+		awaitIM(t, func() bool {
+			_, active := s.runner.Hub().ActiveRunForSession(def.SessionID)
+			return !active
+		})
+		sourceSession.Store(def.SessionID)
 		check(s.schedules(ctx, c, a))
 		if revoked.Load() {
 			if schedules()[0].LastRunStatus != "skipped" || calls.Load() != 2 {
@@ -557,15 +576,24 @@ func testIMRequestedFollowup(t *testing.T, mode string) {
 		if post.ScheduleRunID != tick.ID || post.Text != expected || fixed && calls.Load() != 2 || post.Root != postToChannel || postToChannel && (post.ThreadTS != "" || post.SessionID == def.SessionID) || !postToChannel && post.ThreadTS != root {
 			t.Fatal("wrong destination", post)
 		}
-		if mode == "channel revoke before send" {
-			revoked.Store(true)
-			check(s.send(ctx, c, a, post))
+		// Settlement changes the source receipt. An in-thread run also
+		// announces its launch here, while channel posts start elsewhere.
+		want := int32(1)
+		if !postToChannel {
+			want++
+		}
+		awaitIM(t, func() bool { return sourceChanges.Load() >= want })
+		revoked.Store(mode == "channel revoke before send")
+		check(s.send(ctx, c, a, post))
+		if got := sourceChanges.Load(); got != want+1 {
+			t.Fatal("expected one source notification for the receipt", got, want+1)
+		}
+		if revoked.Load() {
 			if status := schedules()[0].LastRunStatus; status != "abandoned" {
 				t.Fatal("expected withheld post", status)
 			}
 			return
 		}
-		check(s.send(ctx, c, a, post))
 		if postToChannel {
 			conv, err := s.db.Conversation(ctx, post.SessionID)
 			check(err)

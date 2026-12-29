@@ -1,5 +1,6 @@
 import type { ApiSchemas } from './api';
 import type { IMHistory, IMRun } from './im';
+import type { TimelineEntry } from './timeline';
 import { slackInput, slackText } from './imText';
 import { formatTime } from './time';
 
@@ -158,6 +159,43 @@ function primary(run: IMRun, account?: Account, sender?: string): IMMessage | un
 
 export interface IMTraceLabel extends Pick<IMMessage, 'author' | 'source' | 'at'> { title: string }
 
+export interface IMTurnOutcome {
+  reply?: ApiSchemas['handler.IMReply'];
+  followup?: ApiSchemas['store.IMFollowupReceipt'];
+  deliveries: ApiSchemas['store.IMOutbound'][];
+}
+
+function turnOutcomes(history: IMHistory | undefined, runs: Record<string, IMRun>) {
+  const outcomes = new Map<string, IMTurnOutcome>();
+  for (const run of history?.runs || []) {
+    if (!run.id || (run.destination !== 'thread' && run.destination !== 'root')) continue;
+    const reply = history?.replies?.[run.id];
+    const followup = history?.followups?.[run.id];
+    if (reply || followup) outcomes.set(run.id, { reply, followup, deliveries: [] });
+  }
+  for (const post of history?.deliveries || []) {
+    if (post.kind !== 'reply' || !post.run_id) continue;
+    const outcome = outcomes.get(post.run_id);
+    if (outcome?.reply && post.pause === runs[post.run_id].pause) outcome.deliveries.push(post);
+  }
+  for (const outcome of outcomes.values()) outcome.deliveries.sort((a, b) => (a.part ?? 0) - (b.part ?? 0));
+  // An injection or checkpoint can split a run across turns. Attach its result
+  // once, on the last visible turn, independently of trace pagination.
+  return (messages: TimelineEntry[]) => {
+    const rows = new Map<number, IMTurnOutcome>();
+    if (!outcomes.size) return rows;
+    const seen = new Set<string>();
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const row = messages[i];
+      if (row.role !== 'turn' || !row.runId || seen.has(row.runId)) continue;
+      const outcome = outcomes.get(row.runId);
+      if (outcome) rows.set(i, outcome);
+      seen.add(row.runId);
+    }
+    return rows;
+  };
+}
+
 function title(message: IMMessage) {
   // Workbench image-only prompts carry attachments outside the IM receipt.
   return message.body.replace(/\s+/g, ' ').trim() || message.attachment?.label || 'Image';
@@ -238,5 +276,5 @@ export function imMessages(history?: IMHistory, live?: IMRun, accounts?: Account
     }
     return run?.source === 'slack' || run?.source === 'peer' ? display.plain : undefined;
   };
-  return { runs, labels, names, find, preview, reply };
+  return { runs, labels, names, find, preview, reply, outcomes: turnOutcomes(history, runs) };
 }

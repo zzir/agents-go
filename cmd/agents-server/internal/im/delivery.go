@@ -124,6 +124,13 @@ func (s *Service) planOutcome(ctx context.Context, r *store.IMRun, out *bridge.R
 func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p *store.IMOutbound) error {
 	var r *store.IMRun
 	var err error
+	reject := func(status, reason string) error {
+		err := s.db.Receipt(ctx, p, status, "", reason, 0)
+		if err == nil && (p.Kind == "reply" || p.ScheduleRunID != "") {
+			s.broadcastChanged(ctx, p.AccountID, p.SessionID, p.ScheduleRunID)
+		}
+		return err
+	}
 	proactive := p.ScheduleRunID != ""
 	if p.RunID != "" {
 		r, err = s.db.GetRun(ctx, p.RunID)
@@ -135,7 +142,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		}
 		if r.Source == "followup" && (p.Root || p.ChannelID != r.ChannelID || p.ThreadTS != r.ThreadTS ||
 			p.SessionID != r.SessionID || p.ScheduleRunID != r.ScheduleRunID || p.UserID != r.Initiator) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "original thread changed", 0)
+			return reject("cancelled", "original thread changed")
 		}
 		switch r.Source {
 		case "wake", "peer", "followup":
@@ -144,17 +151,17 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 			err = followup.CheckOrigin(ctx, s.db, c.client, a, r)
 		}
 		if errors.Is(err, store.ErrIMAccess) || errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrIMRelay) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "original access expired", 0)
+			return reject("cancelled", "original access expired")
 		}
 		if err != nil {
 			return err
 		}
 		if r.Withheld {
-			return s.db.Receipt(ctx, p, "cancelled", "", "withheld", 0)
+			return reject("cancelled", "withheld")
 		}
 		proactive = r.Proactive
 		if proactive && s.proactivePaused(ctx) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "proactive messages paused", 0)
+			return reject("cancelled", "proactive messages paused")
 		}
 	}
 	ch, u, err := audience.Target(ctx, c.client, a, p.ChannelID, p.UserID, proactive)
@@ -165,24 +172,24 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 		if e, ok := errors.AsType[*slack.Error](err); ok && e.Retryable {
 			return err
 		}
-		return s.db.Receipt(ctx, p, "failed", "", "access unavailable", 0)
+		return reject("failed", "access unavailable")
 	}
 	var mentions []string
 	if r != nil {
 		if p.Kind == "stopped" && r.Generation != "" {
 			g, err := s.db.Relay(ctx, a, p.ChannelID, p.ThreadTS)
 			if err == nil && g.Generation == r.Generation && g.Stopped && g.StopRunID != r.ID {
-				return s.db.Receipt(ctx, p, "cancelled", "", "stop already acknowledged", 0)
+				return reject("cancelled", "stop already acknowledged")
 			}
 		}
 		if !ch.DM && p.File == nil {
 			mentions = s.postMentions(ctx, a, r, p)
 		}
 		if r.Version != a.Version && (p.Error != "manual" || p.Kind == "approval_status") {
-			return s.db.Receipt(ctx, p, "failed", "", "configuration changed", 0)
+			return reject("failed", "configuration changed")
 		}
 		if (p.Kind == "stop" && r.Status != "running") || (p.Kind == "approval" && (r.Status != "paused" || p.Pause != r.Pause)) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "expired", 0)
+			return reject("cancelled", "expired")
 		}
 	}
 	if _, err := s.db.CheckAccount(ctx, a.ID, a.Version); err != nil {
@@ -200,14 +207,14 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 	}
 	if p.Kind == "disclosure" {
 		if !ch.DM || !a.ImageReading {
-			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
+			return reject("cancelled", "image notice no longer needed")
 		}
 		p.Text = dmImageNotice
 	}
 	text := review.PostText(ctx, c.client, a, r, p)
 	if err := s.db.Sending(ctx, p, a.Version); err != nil {
 		if errors.Is(err, store.ErrIMImageNoticeObsolete) {
-			return s.db.Receipt(ctx, p, "cancelled", "", "image notice no longer needed", 0)
+			return reject("cancelled", "image notice no longer needed")
 		}
 		return err
 	}
@@ -231,7 +238,7 @@ func (s *Service) send(ctx context.Context, c *connection, a *store.IMAccount, p
 }
 
 func (s *Service) outbox() delivery.Outbox {
-	return delivery.Outbox{DB: s.db, Connected: s.connected, Changed: s.changed}
+	return delivery.Outbox{DB: s.db, Connected: s.connected, Changed: s.executionChanged}
 }
 
 // FileScope reports a verified grant, or nil when the installation cannot confirm it.

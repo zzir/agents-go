@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { imMessages, messageTime, messageTimestamp } from './imMessages';
 import type { IMRun } from './im';
+import type { TimelineEntry } from './timeline';
 
 const stamp = '2026-12-20 04:58 UTC';
 const at = '2026-12-20T04:58:00Z';
@@ -9,6 +10,23 @@ const input = '[Alice · ' + stamp + ']\n' + body;
 const run: IMRun = { id: 'r', source: 'slack', destination: 'thread', input, original: '<@APP> ' + body };
 
 describe('IM message presentation', () => {
+  it('associates a receipt once with its final visible turn and only the matching reply parts', () => {
+    const view = imMessages({
+      runs: [{ ...run, pause: 1 }, { ...run, id: 'local', destination: 'local' }, { ...run, id: 'other' }],
+      replies: { r: { text: 'Checked' }, other: { text: 'Off path' }, local: { text: 'Local' } },
+      deliveries: [
+        { run_id: 'r', kind: 'approval_dm', pause: 1 }, { run_id: 'r', kind: 'reply', pause: 0 },
+        { run_id: 'r', kind: 'reply', pause: 1, part: 2 }, { run_id: 'r', kind: 'reply', pause: 1, part: 1 },
+      ],
+    });
+    const turn: TimelineEntry = { role: 'turn', runId: 'r', parts: [] };
+    const rows = view.outcomes([turn, { role: 'user', runId: 'r', content: 'Steer', messageId: 'u' },
+      { ...turn }, { ...turn, runId: 'local' }, { ...turn, runId: undefined }]);
+    expect([...rows.keys()]).toEqual([2]);
+    expect(rows.get(2)?.reply?.text).toBe('Checked');
+    expect(rows.get(2)?.deliveries.map(d => d.part)).toEqual([1, 2]);
+  });
+
   it('uses the run and its own input, leaving literal tags, headers and mentions in the body', () => {
     const view = imMessages({ runs: [run] });
     expect(view.find('r', input)).toMatchObject({ author: 'Alice', at, body, source: 'Slack' });

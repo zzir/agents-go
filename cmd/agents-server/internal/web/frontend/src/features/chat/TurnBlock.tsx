@@ -13,6 +13,8 @@ import { ERR } from '@/lib/protocol';
 import { approvalBatch } from '@/lib/approvalBatch';
 import { StreamingMarkdown } from '@/features/chat/StreamingMarkdown';
 import { TextContent } from '@/features/chat/TextContent';
+import { IMTurnReceipts } from '@/features/im/IMTurnReceipts';
+import type { IMTurnOutcome } from '@/lib/imMessages';
 import { ProcessTimeline, WorkingStatus } from '@/features/chat/ProcessTimeline';
 import { useChatSession, useChatActions, useReplay } from '@/features/chat/ChatSessionContext';
 
@@ -188,6 +190,7 @@ function TurnMenu({ runId, span, onTrace, onFork }: {
 
 interface TurnBlockProps {
   parts: TurnPart[];
+  imOutcome?: IMTurnOutcome;
   spans?: TraceEventData[];
   displayText?: (text: string) => string;
   // Per-delta live text, set on the ONE live turn only (null elsewhere), so a
@@ -213,7 +216,7 @@ interface TurnBlockProps {
   runId?: string;
 }
 
-export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, streaming, reasoning, isLive, reading, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
+export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, displayText, streaming, reasoning, isLive, reading, prompt, duration, speed, showSpeed, onToggleSpeed, messageId, branches, runId }: TurnBlockProps) {
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
@@ -238,9 +241,10 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
   const activeIdx = isLive && lastSeg?.kind === 'process' ? segments.length - 1 : -1;
   const liveTail = isLive && activeIdx === -1 && !!reasoning;
 
+  const reply = !isLive && imOutcome?.reply?.text;
   const turnText = useMemo(
-    () => parts.flatMap(p => p.type === 'text' ? [p.content] : []).join('\n\n'),
-    [parts],
+    () => reply || parts.flatMap(p => p.type === 'text' ? [p.content] : []).join('\n\n'),
+    [parts, reply],
   );
 
   const handleCopy = useCallback(() => {
@@ -277,6 +281,10 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
         <ProcessTimeline parts={[]} live reasoning={reasoning} textStreaming={!!streaming} />
       )}
       {streaming && <StreamingMarkdown text={streaming} displayText={displayText} />}
+      {reply && !(lastSeg?.kind === 'text' && lastSeg.content === reply) && (
+        <TextContent content={reply} displayText={displayText} />
+      )}
+      {!isLive && imOutcome && <IMTurnReceipts outcome={imOutcome} />}
       {notices.map((part, i) => (
         part.type === 'cancelled'
           ? <CancelledCard key={'notice-' + i} expired={parts.some(p => p.type === 'tools' && p.toolCalls.some(tc => tc.not_run === 'expired'))} />

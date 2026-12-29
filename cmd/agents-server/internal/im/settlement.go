@@ -54,7 +54,7 @@ func (s *Service) writeSettlement(ctx context.Context, work settlement) error {
 	if work.status == "paused" && work.run.DirectRequest() {
 		s.wakeApprovalClock()
 	}
-	s.changed(ctx, work.run.AccountID, work.run.SessionID)
+	s.executionChanged(ctx, work.run.AccountID, work.run.SessionID, work.run.ScheduleRunID)
 	return nil
 }
 

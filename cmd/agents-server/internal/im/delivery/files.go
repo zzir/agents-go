@@ -155,7 +155,7 @@ func (o Outbox) fallback(ctx context.Context, a *store.IMAccount, r *store.IMRun
 	if err := o.DB.FileFallback(ctx, p, a.Version, slack.Split(r.Result), reason); err != nil {
 		return err
 	}
-	o.Changed(ctx, a.ID, r.SessionID)
+	o.Changed(ctx, a.ID, r.SessionID, p.ScheduleRunID)
 	return nil
 }
 

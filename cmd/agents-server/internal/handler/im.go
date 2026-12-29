@@ -148,6 +148,10 @@ type IMHistory struct {
 	Conversation *store.IMConversation `json:"conversation,omitempty"`
 	Runs         []store.IMRun         `json:"runs"`
 	Deliveries   []store.IMOutbound    `json:"deliveries"`
+	// Replies maps run IDs to committed Slack replies. Check deliveries for each part's status.
+	Replies map[string]IMReply `json:"replies,omitempty"`
+	// Followups maps the original request run IDs to their one-time schedules.
+	Followups map[string]store.IMFollowupReceipt `json:"followups,omitempty"`
 }
 
 // IMResolution applies to a single physical message, without rerunning the agent.
@@ -649,7 +653,7 @@ func (h *IMHandler) Emoji(c *gin.Context) error {
 
 // History returns the run provenance and deliveries for an owned Slack session.
 //
-//	@Summary	Get the Slack thread and delivery history for a session
+//	@Summary	Get the Slack thread, replies, follow-ups and delivery history for a session
 //	@Tags		im
 //	@Produce	json
 //	@Param		id	path		string	true	"Session ID"
@@ -698,6 +702,13 @@ func (h *IMHandler) History(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, IMHistory{Place: place, Conversation: conv, Runs: nonNilList(runs), Deliveries: nonNilList(posts)})
+	followups, err := h.st.IM.FollowupReceipts(ctx, sess, runs)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, IMHistory{
+		Place: place, Conversation: conv, Runs: nonNilList(runs), Deliveries: nonNilList(posts),
+		Replies: imReplyHistory(sess, runs, posts), Followups: followups,
+	})
 	return nil
 }

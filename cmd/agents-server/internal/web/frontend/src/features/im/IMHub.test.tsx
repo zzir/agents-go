@@ -4,7 +4,7 @@ import { act, type ReactNode, type ComponentProps, type ComponentType } from 're
 import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
 import { toast } from '@/lib/toast';
-import type { IMDefinition } from '@/lib/api';
+import { api, type IMDefinition } from '@/lib/api';
 import type { IMTab } from '@/lib/route';
 import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
@@ -1111,6 +1111,28 @@ describe('IM account boundaries', () => {
     expect(host.textContent).toContain('requested by Taylor');
     expect(host.textContent).not.toContain('·');
     expect(host.querySelector('time')).toBeNull();
+  });
+
+  it('keeps cached receipts when a different session finishes loading after switching back', async () => {
+    let finish!: () => void;
+    const history = vi.spyOn(api.im, 'history')
+      .mockResolvedValueOnce({ deliveries: [{ status: 'posted' }] })
+      .mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ deliveries: [{ status: 'failed' }] });
+      }));
+    function Receipt({ id }: { id: string }) {
+      return useIMHistory(id).history?.deliveries?.[0]?.status ?? 'Loading';
+    }
+    const show = (id: string) => act(async () => { root.render(<Receipt id={id} />); });
+    await show('first');
+    expect(host.textContent).toBe('posted');
+    await show('second');
+    expect(host.textContent).toBe('Loading');
+    await show('first');
+    expect(host.textContent).toBe('posted');
+    await act(async () => { finish(); });
+    expect(host.textContent).toBe('posted');
+    expect(history).toHaveBeenCalledTimes(2);
   });
 
   it('shows the session source before history arrives without enabling actions and prefers the current owned account and place', async () => {

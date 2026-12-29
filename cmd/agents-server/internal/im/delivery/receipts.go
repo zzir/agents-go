@@ -17,7 +17,7 @@ import (
 type Outbox struct {
 	DB        *store.IMStore
 	Connected func(*store.IMAccount) *slack.Client
-	Changed   func(context.Context, string, string)
+	Changed   func(ctx context.Context, accountID, sessionID, scheduleRunID string)
 }
 
 // RecordPost persists the result of one Slack message attempt, even after cancellation.
@@ -41,7 +41,7 @@ func (o Outbox) recordReceipt(ctx context.Context, p *store.IMOutbound, status, 
 	if err != nil {
 		return fmt.Errorf("recording IM receipt: %w", err)
 	}
-	o.Changed(save, p.AccountID, p.SessionID)
+	o.Changed(save, p.AccountID, p.SessionID, p.ScheduleRunID)
 	return nil
 }
 
@@ -55,7 +55,7 @@ func (o Outbox) RecoverSends(ctx context.Context, now time.Time) {
 	for i := range rows {
 		p := &rows[i]
 		if err := o.DB.Receipt(ctx, p, "unknown", "", "receipt not recorded", 0); err == nil {
-			o.Changed(ctx, p.AccountID, p.SessionID)
+			o.Changed(ctx, p.AccountID, p.SessionID, p.ScheduleRunID)
 		} else if !errors.Is(err, store.ErrIMConflict) {
 			logging.Ctx(ctx).Warn("IM receipt recovery deferred", "message_id", p.ID)
 		}
@@ -88,7 +88,7 @@ func (o Outbox) Reconcile(ctx context.Context, client *slack.Client, a *store.IM
 		}
 		if ts := matchedReceipt(a, p.ID, h); ts != "" {
 			if o.DB.Receipt(ctx, &p, "posted", ts, "verified", 0) == nil {
-				o.Changed(ctx, a.ID, p.SessionID)
+				o.Changed(ctx, a.ID, p.SessionID, p.ScheduleRunID)
 			}
 		}
 	}

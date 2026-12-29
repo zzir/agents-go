@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	gingzip "github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
@@ -250,7 +251,8 @@ func TestIMApplyReviewedDefinition(t *testing.T) {
 	}
 }
 
-func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
+func imHistoryFixture(t *testing.T) (*store.Stores, *store.IMAccount, *store.IMPlace, *store.IMRun) {
+	t.Helper()
 	ctx := t.Context()
 	st := store.NewStores(testdb.New(t))
 	local, err := st.Users.EnsureLocalUser(ctx)
@@ -261,7 +263,7 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 	if err := st.AgentConfigs.Create(ctx, ac); err != nil {
 		t.Fatal(err)
 	}
-	a := &store.IMAccount{OwnerID: local.ID, Name: "team", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret", Enabled: true}
+	a := &store.IMAccount{OwnerID: local.ID, Name: "team", AgentConfigID: ac.ID, BotToken: "xoxb-secret", AppToken: "xapp-secret", Enabled: true, Members: store.StringList{"U2"}}
 	if err := testdb.CreateIMAccount(ctx, st.IM, a, SecretMask); err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +285,72 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 	if err := st.IM.Claim(ctx, run); err != nil {
 		t.Fatal(err)
 	}
+	return st, a, place, run
+}
+
+func TestIMSessionHistoryReplyAndFollowup(t *testing.T) {
+	ctx := t.Context()
+	st, account, _, run := imHistoryFixture(t)
+	owner := imEngine(st, &imTestService{}, protocol.UserInfo{ID: account.OwnerID, Role: store.RoleAdmin})
+	path := "/sessions/" + run.SessionID
+	read := func() IMHistory {
+		t.Helper()
+		var history IMHistory
+		body := imCall(t, owner, http.MethodGet, path, "", 200)
+		if err := json.Unmarshal([]byte(body), &history); err != nil {
+			t.Fatal(err)
+		}
+		return history
+	}
+	if h := read(); len(h.Replies) != 0 || len(h.Followups) != 0 {
+		t.Fatal("unexpected result before scheduling")
+	}
+	plan, err := st.IM.FollowupTarget(ctx, account.OwnerID, run.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	plan.Name, plan.Brief, plan.Enabled, plan.FixedMessage = "Reminder", "Stand up", true, true
+	plan.RunAt, plan.TimeZone = &at, "Asia/Shanghai"
+	if err := st.IM.SaveRequestedFollowup(ctx, run, plan); err != nil {
+		t.Fatal(err)
+	}
+	if h := read(); len(h.Replies) != 0 || h.Followups[run.ID].Status != "scheduled" {
+		t.Fatal("a scheduled reminder is independent of a reply", h)
+	}
+	const answer = "**Scheduled** in this thread."
+	if err := st.IM.Settle(ctx, run.ID, "completed", answer, []store.IMOutbound{{Kind: "reply", Text: "secret transport text"}}); err != nil {
+		t.Fatal(err)
+	}
+	imCall(t, imEngine(st, &imTestService{}, adminUser), http.MethodGet, path, "", 404)
+	h := read()
+	if h.Replies[run.ID].Text != answer || len(h.Deliveries) != 1 || h.Deliveries[0].Status != "pending" {
+		t.Fatal("missing checked reply before delivery", h)
+	}
+	posts, err := st.IM.NextPosts(ctx, account.ID)
+	if err != nil || len(posts) != 1 {
+		t.Fatal(err, posts)
+	}
+	if err := st.IM.Sending(ctx, &posts[0], account.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IM.Receipt(ctx, &posts[0], "posted", "2.000001", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	h = read()
+	f := h.Followups[run.ID]
+	if h.Replies[run.ID].Text != answer || len(h.Deliveries) != 1 || h.Deliveries[0].Status != "posted" ||
+		f.Status != "scheduled" || !f.RunAt.Equal(at) || f.TimeZone != plan.TimeZone || f.Message != plan.Brief {
+		t.Fatal("wrong reply or schedule after reloading delivery", h)
+	}
+	if list := imCall(t, owner, http.MethodGet, "/accounts/"+account.ID+"/deliveries", "", 200); strings.Contains(list, answer) {
+		t.Fatal("account delivery list exposed a reply")
+	}
+}
+
+func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
+	ctx := t.Context()
+	st, a, place, run := imHistoryFixture(t)
 	if err := st.IM.Settle(ctx, run.ID, "completed", "secret result", []store.IMOutbound{{Kind: "answer", Text: "secret output", StopToken: "secret button"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -298,16 +366,16 @@ func TestIMSessionHistoryAndDeliveryResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := &imTestService{}
-	owner := imEngine(st, svc, protocol.UserInfo{ID: local.ID, Role: store.RoleAdmin})
+	owner := imEngine(st, svc, protocol.UserInfo{ID: a.OwnerID, Role: store.RoleAdmin})
 	foreign := imEngine(st, svc, adminUser)
-	history := "/sessions/" + conv.SessionID
+	history := "/sessions/" + run.SessionID
 	imCall(t, foreign, http.MethodGet, history, "", 404)
 	if foreignOverview := imCall(t, foreign, http.MethodGet, "/accounts", "", 200); strings.Contains(foreignOverview, "owner-only") || !strings.Contains(foreignOverview, `"uncertain":0`) {
 		t.Fatal(foreignOverview)
 	}
 	body := imCall(t, owner, http.MethodGet, history, "", 200)
 	var h IMHistory
-	if err := json.Unmarshal([]byte(body), &h); err != nil || h.Place == nil || h.Place.ID != place.ID || h.Conversation == nil || h.Conversation.ThreadTS != in.ThreadTS ||
+	if err := json.Unmarshal([]byte(body), &h); err != nil || h.Place == nil || h.Place.ID != place.ID || h.Conversation == nil || h.Conversation.ThreadTS != run.ThreadTS ||
 		len(h.Runs) != 1 || h.Runs[0].Original != run.Original || len(h.Deliveries) != 1 || h.Deliveries[0].Status != "unknown" {
 		t.Fatal("history", body)
 	}

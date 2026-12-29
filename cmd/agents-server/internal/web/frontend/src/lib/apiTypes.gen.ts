@@ -3402,7 +3402,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the Slack thread and delivery history for a session */
+        /** Get the Slack thread, replies, follow-ups and delivery history for a session */
         get: {
             parameters: {
                 query?: never;
@@ -10701,7 +10701,15 @@ export interface components {
         "handler.IMHistory": {
             conversation?: components["schemas"]["store.IMConversation"];
             deliveries?: components["schemas"]["store.IMOutbound"][];
+            /** @description Followups maps the original request run IDs to their one-time schedules. */
+            followups?: {
+                [key: string]: components["schemas"]["store.IMFollowupReceipt"];
+            };
             place?: components["schemas"]["store.IMPlace"];
+            /** @description Replies maps run IDs to committed Slack replies. Check deliveries for each part's status. */
+            replies?: {
+                [key: string]: components["schemas"]["handler.IMReply"];
+            };
             runs?: components["schemas"]["store.IMRun"][];
         };
         "handler.IMMemoryDecision": {
@@ -10717,6 +10725,12 @@ export interface components {
             encrypted?: boolean;
             memory_pending?: number;
             uncertain?: number;
+        };
+        "handler.IMReply": {
+            /** @description Text is the full checked answer or a server-generated follow-up receipt. */
+            text?: string;
+            /** @description Truncated means the planned Slack text fragments omit part of the answer. */
+            truncated?: boolean;
         };
         "handler.IMResolution": {
             /** @enum {string} */
@@ -11940,6 +11954,18 @@ export interface components {
             reason?: string;
             size?: number;
             stage?: string;
+        };
+        "store.IMFollowupReceipt": {
+            fixed_message?: boolean;
+            /** @description Message is the original fixed reminder, omitted for revised or dynamic tasks. */
+            message?: string;
+            /** @description PostToChannel starts a new channel post instead of replying in the source thread. */
+            post_to_channel?: boolean;
+            /** @description RunAt is when the check becomes eligible, expressed in UTC. */
+            run_at?: string;
+            /** @description Status tracks the scheduled execution. Only posted confirms delivery of the follow-up. */
+            status?: string;
+            time_zone?: string;
         };
         "store.IMInjection": {
             id?: string;

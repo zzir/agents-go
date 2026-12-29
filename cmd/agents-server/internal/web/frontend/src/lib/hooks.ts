@@ -301,6 +301,8 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
     if (!key) { reload(); return; }
     const entry = getCached(key);
     if (entry && entry.at > 0) {
+      // A cache hit supersedes a pending read for the previous key, even without a reload.
+      genRef.current++;
       setData(entry.data as T);
       setError(null);
       setLoading(false);

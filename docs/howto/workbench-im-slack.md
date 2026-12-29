@@ -697,6 +697,16 @@ partner. **Rename** changes only the workbench title. Expand **earlier
 messages** to see Slack context. **Copy** copies the displayed question
 alone. For the original request, open **Traces → Request** on a model call.
 
+**Read the reply.** The conversation shows the checked Slack answer below
+the folded steps. Expand the steps for tool arguments and results. Open
+the reply receipt below the answer to check each part or file. A truncated
+Slack post still shows the full answer in the workbench.
+
+For a one-time request, open the separate reminder or follow-up receipt
+to check its current time, time zone and destination. A confirmation can
+fail to reach Slack even when the reminder is scheduled. Check this
+receipt before requesting another reminder.
+
 **Check delivery.** Slack shows a short message when a direct request
 fails. Expand the run in **Sources and deliveries** for its ID, status and
 receipts. Use **Retry delivery history** if loading fails. For active

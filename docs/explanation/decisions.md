@@ -2190,6 +2190,21 @@ call. Carry one integer per tool call without exposing sibling arguments.
 
 [Guardrail stages](../reference/spec.md#26-guardrails)
 
+### 5.196 Show Slack replies and receipts on the originating turn
+
+Read the checked answer from the owner's attached session history when
+settlement created a reply. Keep the original tool entries available in
+the steps. A failed run can still have a server confirmation for a
+committed reminder. Track the current schedule by its request link.
+
+Tool arguments can precede a replacement or a safety check. A successful
+tool call can report a rejected schedule. Copying another assistant
+message into the transcript would change future model input. The history
+response carries the reply body and reads linked schedules in one extra
+query. Delivery updates reuse the existing invalidation events.
+
+[Rule 159](workbench-invariants.md#slack-and-im) · [IM reply delivery](../reference/protocol.md#im-reply-delivery)
+
 ## Retired decisions
 
 ### 5.23 Unused SDK interfaces

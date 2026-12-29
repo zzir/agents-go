@@ -275,6 +275,22 @@ describe('visible conversation reads', () => {
     { tool_call_id: 'call', tool_name: 'run', approval_id: 'old' },
   ] };
 
+  it('waits for the committed IM reply after a terminal tool and retains the tool details', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S2, run_id: RUN, origin: 'im', source: 'slack', destination: 'thread', input: 'go' });
+    ws.receive(EV.runToolCall, { run_id: RUN, tool_call_id: 'post', tool_name: 'reply_to_chat', arguments: '{}' });
+    ws.receive(EV.runToolResult, { run_id: RUN, tool_call_id: 'post', output: 'tool result' });
+    ws.receive(EV.runOutput, { run_id: RUN, final_output: 'not yet committed' });
+    const rows = t.store[S2].messages;
+    expect(findToolCall(rows, 'post')?.output).toBe('tool result');
+    expect(rows.some(m => m.role === 'turn' && m.parts.some(p => p.type === 'text'))).toBe(false);
+    ws.receive(EV.runStarted, { session_id: S2, run_id: 'local', origin: 'im', source: 'workbench', destination: 'local', input: 'go' });
+    ws.receive(EV.runOutput, { run_id: 'local', final_output: 'Workbench answer' });
+    expect(t.store[S2].messages).toContainEqual(expect.objectContaining({ role: 'turn', parts: [{ type: 'text', content: 'Workbench answer' }] }));
+    await t.unmount();
+  });
+
   it('folds background status, approval and queued input events without fetching history until selected', async () => {
     let active = S2;
     const t = await mount(() => active);

@@ -336,7 +336,14 @@ export function useAgentSocket(
       const thinking = reasoningBufsRef.current[p.run_id] || '';
       dropRunRefs(p.run_id);
       updateSS(sid, s => {
-        const msgs = finalizeTurn(s.messages, text, thinking);
+        // IM settlement can replace or withhold a terminal answer. Its committed
+        // text arrives with im.changed, after run.output and the tool events.
+        const im = s.liveIM?.id === p.run_id ? s.liveIM : undefined;
+        const last = s.messages[s.messages.length - 1];
+        const tail = last?.role === 'turn' ? last.parts[last.parts.length - 1] : undefined;
+        const reply = (im?.destination === 'thread' || im?.destination === 'root') &&
+          tail?.type === 'tools' && tail.toolCalls.some(tc => tc.tool_name === 'reply_to_chat');
+        const msgs = finalizeTurn(s.messages, reply ? '' : text, thinking);
         return { ...s, messages: msgs || s.messages, streaming: '', reasoning: '', running: false, compacting: false, liveRunId: null };
       });
       putBackUnread(sid, p.run_id);

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 
 // Isolate the turn controls from the markdown worker and replay editor.
 vi.mock('@primer/react', () => ({
+  Label: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   ActionList: {
     Item: ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
       <button role="menuitem" disabled={disabled} onClick={onSelect}>{children}</button>,
@@ -30,14 +31,17 @@ vi.mock('@/features/chat/ReplayDialog', () => ({
     <button role="dialog" data-owner={returnFocusRef.current?.ariaLabel} onClick={onClose}>{data.model}</button>,
 }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
-vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy: () => {} }) }));
+const copy = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy }) }));
 vi.mock('@/lib/markdown', () => ({ useAsyncMarkdown: () => '' }));
 vi.mock('@/features/chat/StreamingMarkdown', () => ({ StreamingMarkdown: () => null }));
-vi.mock('@/features/chat/TextContent', () => ({ TextContent: () => null }));
-vi.mock('@/features/chat/ProcessTimeline', () => ({ ProcessTimeline: () => null, WorkingStatus: () => null }));
+vi.mock('@/features/chat/TextContent', () => ({ TextContent: ({ content }: { content: string }) => <div className="turn-text">{content}</div> }));
+vi.mock('@/features/chat/ToolCallCard', () => ({ ToolCallCard: ({ toolCall }: { toolCall: ToolCall }) => <div>{toolCall.tool_name} {toolCall.output}</div> }));
+vi.mock('@/features/im/IMDeliveries', () => ({ IMReceipt: ({ message }: { message: { posted_ts?: string } }) => <span>{message.posted_ts}</span> }));
 import { ERROR_TITLES, ErrorCard, TurnBlock, endpointTrouble, errorTitle } from '@/features/chat/TurnBlock';
 import { ChatSessionProvider, deriveChatTasks, type ChatSessionState, type ChatActions } from '@/features/chat/ChatSessionContext';
-import type { ToolCall } from '@/lib/timeline';
+import { buildTimeline, type ToolCall } from '@/lib/timeline';
+import { imMessages, type IMTurnOutcome } from '@/lib/imMessages';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -132,6 +136,82 @@ describe('TurnBlock controls', () => {
   );
   const turn = (...args: Parameters<typeof view>) => mount(view(...args));
   const labels = (host: HTMLElement) => Array.from(host.querySelectorAll('button[aria-label]')).map(b => b.getAttribute('aria-label'));
+
+  it('restores a checked Slack answer outside collapsed steps and updates its independent receipts', () => {
+    const session = { sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} };
+    const rows = buildTimeline([
+      { id: '1', run_id: 'r', role: 'user', kind: 'item', content: 'Remind me' },
+      { id: '2', run_id: 'r', role: 'assistant', kind: 'item', display: { kind: 'tool_call', call_id: 'a', tool_name: 'schedule_followup' } },
+      { id: '3', run_id: 'r', role: 'tool', kind: 'item', display: { kind: 'tool_output', call_id: 'a', output: 'scheduled output' } },
+      { id: '4', run_id: 'r', role: 'assistant', kind: 'item', display: { kind: 'tool_call', call_id: 'b', tool_name: 'reply_to_chat' } },
+      { id: '5', run_id: 'r', role: 'tool', kind: 'item', display: { kind: 'tool_output', call_id: 'b', output: 'raw reply' } },
+    ]);
+    const row = rows[1];
+    if (row.role !== 'turn') throw Error('missing tool turn');
+    const { parts } = row;
+    const text = '**Checked reply**';
+    const result = (posted: boolean) => imMessages({
+      runs: [{ id: 'r', destination: 'thread', source: 'slack', status: 'completed' }],
+      replies: { r: { text } },
+      followups: { r: { status: 'scheduled', fixed_message: true, run_at: '2026-12-27T17:49:12Z', time_zone: 'Asia/Shanghai', message: 'Stand up' } },
+      deliveries: [{ id: 'o', run_id: 'r', kind: 'reply', part: 1, parts: 1, status: posted ? 'posted' : 'pending', posted_ts: posted ? '2.000001' : '' }],
+    }).outcomes(rows).get(1);
+    const { host, rerender, unmount } = turn(session, actions, { parts, runId: undefined });
+    expect(host.textContent).not.toContain('raw reply');
+    expect(host.querySelector('.turn-text')).toBeNull();
+    rerender(view(session, actions, { parts, imOutcome: result(false), runId: undefined }));
+    expect(host.querySelector('.turn-text')?.textContent).toBe(text);
+    expect(host.textContent).toContain('Sending reply to Slack');
+    const steps = host.querySelector<HTMLButtonElement>('.process-group-toggle')!;
+    expect(steps.textContent).toBe('2 steps');
+    expect(steps.getAttribute('aria-expanded')).toBe('false');
+    act(() => steps.click());
+    expect(host.querySelector('.process-timeline')?.textContent).toContain('schedule_followup scheduled output');
+    expect(host.querySelector('.process-timeline')?.textContent).toContain('reply_to_chat raw reply');
+    act(() => steps.click());
+    rerender(view(session, actions, { parts: [...parts, { type: 'text', content: text }], imOutcome: result(true) }));
+    expect(host.querySelectorAll('.turn-text')).toHaveLength(1);
+    expect(host.textContent).not.toContain('raw reply');
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Copy"]')!.click());
+    expect(copy).toHaveBeenCalledWith(text);
+    const receipts = host.querySelectorAll<HTMLButtonElement>('.im-turn-receipts button');
+    expect([...receipts].map(b => b.textContent)).toEqual(['Reminder scheduled', 'Reply sent to Slack']);
+    act(() => receipts[0].click());
+    expect(host.textContent).toMatch(/01:49:12.*Asia\/Shanghai.*This Slack thread.*Stand up/);
+    expect(host.textContent).not.toContain('2.000001');
+    act(() => receipts[1].click());
+    expect(host.textContent).toContain('2.000001');
+    rerender(view(session, actions, { parts: [{ type: 'text', content: text }, { type: 'text', content: 'Later note' }, ...parts], imOutcome: result(true) }));
+    expect(host.querySelector('.im-turn-receipts')?.previousElementSibling?.textContent).toBe(text);
+    expect(host.querySelector('.process-group-toggle')?.textContent).toBe('2 steps');
+    unmount();
+  });
+
+  it.each([
+    ['pending', 'Sending reply to Slack… · 1/2 sent'], ['failed', 'Slack reply failed · 1/2 sent'],
+    ['unknown', 'Slack delivery unconfirmed · 1/2 sent'], ['cancelled', 'Slack reply cancelled · 1/2 sent'],
+    ['posted', 'Reply sent to Slack'], ['missing', 'Slack delivery unconfirmed · 1/2 sent'],
+  ])('keeps the planned answer visible for a %s second part', (status, label) => {
+    const first = { id: 'a', part: 1, parts: 2, status: 'posted', posted_ts: '1.0' };
+    const deliveries = status === 'missing' ? [first] : [first, { ...first, id: 'b', part: 2, status, posted_ts: status === 'posted' ? '2.0' : '' }];
+    const imOutcome: IMTurnOutcome = { reply: { text: 'Full reply' }, deliveries };
+    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} }, actions, { parts: [], imOutcome });
+    expect(host.querySelector('.turn-text')?.textContent).toBe('Full reply');
+    expect(host.querySelector('.im-turn-receipts')?.textContent).toBe(label);
+    unmount();
+  });
+
+  it.each([
+    ['shared', '', 'Reply sent to Slack'],
+    ['fallback', '', 'Slack delivery unconfirmed'],
+    ['fallback', '3.0', 'Truncated reply sent to Slack'],
+  ])('distinguishes file shares from text fallback (%s, %s)', (stage, posted_ts, label) => {
+    const deliveries = [{ id: 'a', part: 1, parts: 1, status: 'posted', posted_ts, file: { stage } }];
+    const imOutcome = { reply: { text: 'Full answer', truncated: stage === 'fallback' }, deliveries };
+    const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, im: true, agentAvatars: {} }, actions, { parts: [], imOutcome });
+    expect(host.querySelector('.im-turn-receipts')?.textContent).toBe(label);
+    unmount();
+  });
 
   it('identifies an expired approval after the cancelled turn is restored', () => {
     const tool = { tool_name: 'schedule_followup', tool_call_id: 'x', arguments: '{}', output: null, status: 'not_run', not_run: 'expired' };

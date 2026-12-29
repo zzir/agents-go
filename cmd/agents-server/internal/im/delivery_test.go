@@ -13,6 +13,7 @@ import (
 
 	"github.com/zzir/agents-go/cmd/agents-server/internal/bridge/bridgetest"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/im/slack"
+	"github.com/zzir/agents-go/cmd/agents-server/internal/protocol"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/store"
 	"github.com/zzir/agents-go/cmd/agents-server/internal/testdb"
 )
@@ -52,6 +53,49 @@ func testDeliveryService(t *testing.T, db *bun.DB) (*Service, *store.IMAccount) 
 		t.Fatal(err)
 	}
 	return s, a
+}
+
+func TestIMReplyRejectedBeforeSend(t *testing.T) {
+	ctx := t.Context()
+	s, a := testDeliveryService(t, testdb.New(t))
+	in := receiveDM(t, s, a, "123.001", "123.001")
+	place := &store.IMPlace{AccountID: a.ID, ChannelID: in.ChannelID, DM: true, UserID: in.UserID}
+	thread, err := s.db.Attach(ctx, in, place, "DM", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &store.IMRun{ID: store.NewID(), SessionID: thread.SessionID, SessionGen: thread.SessionGen, AccountID: a.ID, PlaceID: place.ID,
+		AgentConfigID: a.AgentConfigID, InboundID: in.ID, Source: "slack", Destination: "thread", Initiator: in.UserID, ChannelID: in.ChannelID, ThreadTS: in.ThreadTS, Version: a.Version}
+	if err := s.db.Claim(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Settle(ctx, run.ID, "completed", "ok", []store.IMOutbound{{Kind: "reply", Text: "ok", Part: 1, Parts: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/conversations.info" {
+			t.Error("unexpected request", req.URL)
+		}
+		_, _ = fmt.Fprint(w, `{"ok":false,"error":"channel_not_found"}`)
+	}))
+	defer remote.Close()
+	c := &connection{account: *a, client: slack.NewTestClient("bot", "app", remote.URL), wake: make(chan struct{}, 1)}
+	s.accounts[a.ID] = c
+	post := nextDM(t, s, a)
+	changes := 0
+	s.runner.OnBroadcast = func(ctx context.Context, env *protocol.Envelope, _, sid string) {
+		p, err := s.db.GetPost(ctx, post.ID)
+		if env.Type != protocol.EventIMChanged || sid != run.SessionID || err != nil || p.Status != "failed" {
+			t.Fatal("expected a committed failed reply", sid, p, err)
+		}
+		changes++
+	}
+	if err := s.send(ctx, c, a, post); err != nil {
+		t.Fatal(err)
+	}
+	if changes != 1 || len(c.wake) != 0 {
+		t.Fatal("expected one update without waking the sender", changes, len(c.wake))
+	}
 }
 
 func TestScheduledReceiptWriteFailure(t *testing.T) {

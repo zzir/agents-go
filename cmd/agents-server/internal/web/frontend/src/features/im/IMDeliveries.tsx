@@ -56,7 +56,9 @@ export function DeliveryActions({ message, accountId, mayRetry }: { message: Del
       invalidate('im:accounts');
       invalidate('im:schedules');
       invalidate(/^im:schedule-runs:/);
-      if (message.session_id) invalidate('im:history:' + message.session_id);
+      // A scheduled channel post also has a receipt in its source thread.
+      if (message.schedule_run_id) invalidate(/^im:history:/);
+      else if (message.session_id) invalidate('im:history:' + message.session_id);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

@@ -795,8 +795,20 @@ components:
             $ref: '#/components/schemas/store.IMOutbound'
           type: array
           uniqueItems: false
+        followups:
+          additionalProperties:
+            $ref: '#/components/schemas/store.IMFollowupReceipt'
+          description: Followups maps the original request run IDs to their one-time
+            schedules.
+          type: object
         place:
           $ref: '#/components/schemas/store.IMPlace'
+        replies:
+          additionalProperties:
+            $ref: '#/components/schemas/handler.IMReply'
+          description: Replies maps run IDs to committed Slack replies. Check deliveries
+            for each part's status.
+          type: object
         runs:
           items:
             $ref: '#/components/schemas/store.IMRun'
@@ -832,6 +844,17 @@ components:
           type: integer
         uncertain:
           type: integer
+      type: object
+    handler.IMReply:
+      properties:
+        text:
+          description: Text is the full checked answer or a server-generated follow-up
+            receipt.
+          type: string
+        truncated:
+          description: Truncated means the planned Slack text fragments omit part
+            of the answer.
+          type: boolean
       type: object
     handler.IMResolution:
       properties:
@@ -2869,6 +2892,28 @@ components:
         size:
           type: integer
         stage:
+          type: string
+      type: object
+    store.IMFollowupReceipt:
+      properties:
+        fixed_message:
+          type: boolean
+        message:
+          description: Message is the original fixed reminder, omitted for revised
+            or dynamic tasks.
+          type: string
+        post_to_channel:
+          description: PostToChannel starts a new channel post instead of replying
+            in the source thread.
+          type: boolean
+        run_at:
+          description: RunAt is when the check becomes eligible, expressed in UTC.
+          type: string
+        status:
+          description: Status tracks the scheduled execution. Only posted confirms
+            delivery of the follow-up.
+          type: string
+        time_zone:
           type: string
       type: object
     store.IMInjection:
@@ -5911,7 +5956,8 @@ paths:
           description: Not Found
       security:
       - BearerAuth: []
-      summary: Get the Slack thread and delivery history for a session
+      summary: Get the Slack thread, replies, follow-ups and delivery history for
+        a session
       tags:
       - im
   /mcp-servers:

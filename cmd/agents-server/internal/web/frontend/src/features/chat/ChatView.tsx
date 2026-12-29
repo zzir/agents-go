@@ -172,6 +172,7 @@ export function ChatView({
   const live = running && liveRunId === state.liveIM?.id ? state.liveIM : undefined;
   const imView = useMemo(() => im ? imMessages(imData.history, live, imData.accounts, imData.emoji) : undefined,
     [im, imData.history, live, imData.accounts, imData.emoji]);
+  const outcomes = useMemo(() => imView?.outcomes(messages), [imView, messages]);
   const target = useMemo(() => im && running ? imTarget(liveRunId, state.liveIM, imData.history) : undefined,
     [im, running, liveRunId, state.liveIM, imData.history]);
   const { loadSessionAgent, saveSessionAgent, loadLastAgent, saveLastAgent, loadSessionWorkspace, saveSessionWorkspace } = drafts;
@@ -707,6 +708,7 @@ export function ChatView({
             parts={m.parts}
             reading={isLive && !isSticky}
             displayText={imView?.reply(m.runId || (isLive ? live?.id : undefined))}
+            imOutcome={outcomes?.get(i)}
             streaming={isLive ? streaming : null}
             reasoning={isLive ? reasoning : null}
             isLive={isLive}

@@ -298,11 +298,34 @@ func (s *Service) MemoryProposalsChanged(ownerID string) {
 }
 
 func (s *Service) changed(ctx context.Context, id, sid string) {
+	s.executionChanged(ctx, id, sid, "")
+}
+
+func (s *Service) executionChanged(ctx context.Context, id, sid, tickID string) {
 	s.Wake(id)
-	if sid != "" && s.runner.OnBroadcast != nil {
-		if env, err := protocol.NewEnvelope(protocol.EventIMChanged, protocol.IMChanged{AccountID: id, SessionID: sid}); err == nil {
-			s.runner.OnBroadcast(ctx, env, "", sid)
+	s.broadcastChanged(ctx, id, sid, tickID)
+}
+
+func (s *Service) broadcastChanged(ctx context.Context, id, sid, tickID string) {
+	if sid == "" || s.runner.OnBroadcast == nil {
+		return
+	}
+	broadcast := func(sessionID string) {
+		if env, err := protocol.NewEnvelope(protocol.EventIMChanged, protocol.IMChanged{AccountID: id, SessionID: sessionID}); err == nil {
+			s.runner.OnBroadcast(ctx, env, "", sessionID)
 		}
+	}
+	broadcast(sid)
+	if tickID == "" {
+		return
+	}
+	// A channel post changes the receipt in the source thread too. The write
+	// already committed, so a notification failure must never retry delivery.
+	origin, err := s.db.ChannelFollowupSession(ctx, id, sid, tickID)
+	if err != nil {
+		logging.Ctx(ctx).Warn("Could not locate follow-up receipt", "schedule_run_id", tickID)
+	} else if origin != "" {
+		broadcast(origin)
 	}
 }
 

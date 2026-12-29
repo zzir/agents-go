@@ -1429,6 +1429,22 @@ delivery text unchanged.
 
 ### IM reply delivery
 
+`GET /api/v1/im/sessions/{id}` includes two optional maps for the owner
+of an attached conversation. Both use the original request's run ID.
+
+- `replies[id].text` is the full checked answer committed for Slack or
+  the server's confirmation if scheduling succeeded before the reply
+  failed. `truncated: true` means the planned text posts omit part of it.
+- `followups[id]` gives the current one-time request's `run_at`,
+  `time_zone`, `fixed_message`, `post_to_channel` and execution `status`.
+  Only an unrevised fixed reminder can include `message`.
+
+A reply can still be pending, unconfirmed, failed or cancelled. Match
+`deliveries` by `run_id`, `pause` and `kind: "reply"`. Check every part for
+`posted`. A shared file can have an empty `posted_ts`. The follow-up's own
+`posted` status confirms the later [scheduled message](#scheduled-messages).
+These fields leave transcript entries and model context unchanged.
+
 Slack thread and root runs expose `reply_to_chat` with a single nonempty
 `message` string. The destination comes from the run. This tool ends the
 turn without an approval or a network send. Only a final turn with this
