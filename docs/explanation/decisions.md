@@ -730,6 +730,15 @@ appending to an empty session. Nonempty sessions still use the indexed tail.
 
 [Sequence numbers](../reference/spec.md#sequence-numbers) · [SQL upgrades](../howto/sessions.md#sql-sessions-sqlite--postgresql)
 
+### 5.203 Preserve conversation item fields on write
+
+Validate every item before the first request, then filter the original JSON
+fields. Re-encoding a typed item can discard extensions and converting
+numbers through floating point can round large integers. This requires a
+second decode of the top-level fields. Reads still use the SDK item types.
+
+[Spec §2.5b](../reference/spec.md#25b-session-entries)
+
 ### 5.117 An entry store is bound to one session
 
 Each workbench `EntryStore` binds to a single session generation. Resolving

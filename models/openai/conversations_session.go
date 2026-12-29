@@ -10,6 +10,7 @@ import (
 	oai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/conversations"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 
 	"github.com/zzir/agents-go/agents"
@@ -19,7 +20,7 @@ import (
 
 // ConversationsSession is a session.Storage backed by the OpenAI Conversations
 // API: history lives server-side under a conversation ID, created lazily unless
-// SetConversationID supplies one. Items convert through session.UnmarshalInputItem,
+// SetConversationID supplies one. Reads use session.UnmarshalInputItem,
 // so exotic server-only item types may not round-trip.
 type ConversationsSession struct {
 	svc conversations.ConversationService
@@ -171,48 +172,30 @@ func (s *ConversationsSession) listEntries(ctx context.Context, limit int) ([]se
 // POST /conversations/{id}/items ("You may add up to 20 items at a time").
 const conversationItemsBatchLimit = 20
 
-// Append implements session.Storage. Only item entries are stored: the
-// server-managed conversation has nowhere for an annotation, a terminal record
-// or a custom entry, so those are dropped, not failed.
+// Append implements session.Storage. It skips non-item entries and unsupported
+// reasoning, strips top-level provider_data and optional IDs, and preserves the
+// remaining fields, including extensions unknown to the SDK.
 func (s *ConversationsSession) Append(ctx context.Context, entries ...session.Entry) error {
 	items := make([]agents.InputItem, 0, len(entries))
 	for _, e := range entries {
 		if e.Kind != session.EntryKindItem {
 			continue
 		}
-		item, err := e.InputItem()
+		fields, err := sanitizeConversationItem(e.Item)
 		if err != nil {
 			return err
 		}
-		items = append(items, item)
+		if fields != nil {
+			items = append(items, param.Override[agents.InputItem](fields))
+		}
 	}
-	return s.addItems(ctx, items)
-}
-
-// addItems appends in API-sized batches (conversationItemsBatchLimit), each
-// item sanitized for the Conversations API first (sanitizeConversationItem).
-func (s *ConversationsSession) addItems(ctx context.Context, in []agents.InputItem) error {
-	if len(in) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
 	// Serialized with Clear so an append cannot interleave with the delete
 	// that resets the conversation.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sanitized := make([]agents.InputItem, 0, len(in))
-	for _, item := range in {
-		clean, keep, err := sanitizeConversationItem(item)
-		if err != nil {
-			return fmt.Errorf("sanitizing conversation item: %w", err)
-		}
-		if !keep {
-			continue
-		}
-		sanitized = append(sanitized, clean)
-	}
-	if len(sanitized) == 0 {
-		return nil
-	}
 	id, err := s.ensureID(ctx)
 	if err != nil {
 		return err
@@ -220,22 +203,19 @@ func (s *ConversationsSession) addItems(ctx context.Context, in []agents.InputIt
 	// Each batch commits independently with no rollback, so a failure mid-way
 	// leaves a partial turn; the error reports how much was written to reconcile.
 	written := 0
-	for start := 0; start < len(sanitized); start += conversationItemsBatchLimit {
-		end := min(start+conversationItemsBatchLimit, len(sanitized))
-		batch := sanitized[start:end]
+	for batch := range slices.Chunk(items, conversationItemsBatchLimit) {
 		if _, err := s.svc.Items.New(ctx, id, conversations.ItemNewParams{Items: batch}); err != nil {
 			if written > 0 {
-				return fmt.Errorf("adding conversation items: failed after writing %d of %d item(s) in prior batches; conversation may be left in a partially written state: %w", written, len(sanitized), withErrorDetail(err))
+				return fmt.Errorf("adding conversation items: failed after writing %d of %d item(s) in prior batches; conversation may be left in a partially written state: %w", written, len(items), withErrorDetail(err))
 			}
 			return fmt.Errorf("adding conversation items: %w", withErrorDetail(err))
 		}
-		written = end
+		written += len(batch)
 	}
 	return nil
 }
 
-// conversationItemTypesWithRequiredID lists the item types whose top-level id
-// the create-item schema requires; every other type's id is stripped.
+// The create-item schema requires these top-level IDs. Reasoning has its own rule.
 var conversationItemTypesWithRequiredID = map[string]bool{
 	"file_search_call":        true,
 	"web_search_call":         true,
@@ -250,48 +230,33 @@ var conversationItemTypesWithRequiredID = map[string]bool{
 	"item_reference":          true,
 }
 
-// sanitizeConversationItem strips provider-specific fields before persistence;
-// reasoning must belong to Responses and have an id or encrypted content.
-func sanitizeConversationItem(item agents.InputItem) (agents.InputItem, bool, error) {
-	raw, err := json.Marshal(item)
-	if err != nil {
-		return item, false, err
+// sanitizeConversationItem strips provider-specific fields and returns nil
+// for reasoning that cannot be persisted in a Responses conversation.
+func sanitizeConversationItem(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	// Validate as usual, but edit the wire fields so extensions and large integers survive.
+	if _, err := session.UnmarshalInputItem(raw); err != nil {
+		return nil, err
 	}
-	var m map[string]any
-	// raw is a freshly marshaled item, so only non-object JSON can fail to decode
-	// into a map; either way m stays nil and the item passes through untouched.
-	_ = json.Unmarshal(raw, &m)
-	if m == nil {
-		return item, true, nil
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
 	}
-
-	typ, _ := m["type"].(string)
+	str := func(key string) string {
+		var s string
+		_ = json.Unmarshal(fields[key], &s)
+		return s
+	}
+	typ := str("type")
 	if typ == "reasoning" {
-		// Reasoning items keep their id (required to remain persistable), but are
-		// dropped when they carry neither an id nor encrypted content.
-		encrypted, _ := m["encrypted_content"].(string)
-		if reasoning.IsForeign(encrypted) || (!isNonEmptyString(m["id"]) && encrypted == "") {
-			return item, false, nil
+		encrypted := str("encrypted_content")
+		if reasoning.IsForeign(encrypted) || (str("id") == "" && encrypted == "") {
+			return nil, nil
 		}
 	} else if !conversationItemTypesWithRequiredID[typ] {
-		delete(m, "id")
+		delete(fields, "id")
 	}
-	delete(m, "provider_data")
-
-	cleanRaw, err := json.Marshal(m)
-	if err != nil {
-		return item, false, err
-	}
-	clean, err := session.UnmarshalInputItem(cleanRaw)
-	if err != nil {
-		return item, false, err
-	}
-	return clean, true, nil
-}
-
-func isNonEmptyString(v any) bool {
-	s, ok := v.(string)
-	return ok && s != ""
+	delete(fields, "provider_data")
+	return fields, nil
 }
 
 // Clear implements session.Storage by deleting the server-side conversation. A

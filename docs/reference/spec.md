@@ -223,6 +223,9 @@ Save the turn and its tool results before evaluating `ShouldStopAfterTurn`.
 - [Entries](#25e2-the-entry-lifecycle-contract) are append-only. An item entry
   carries a Responses item, its source, display data and model call identity.
   `openai.ConversationsSession` silently drops non-item entries.
+- [Conversations writes](../explanation/decisions.md#5203-preserve-conversation-item-fields-on-write)
+  preserve extension fields and numeric precision after filtering unsupported
+  reasoning and stripping top-level `provider_data` and optional IDs.
 - By default the model sees items and [checkpoints](#25f-compaction).
   Annotations, terminal output and unknown kinds are skipped.
 - `RunOptions.Conversation.Projectors` overrides projection by kind, except
