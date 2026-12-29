@@ -54,7 +54,7 @@ export function useSessionReads(
     updateSS(sid, s => s.loadError || (!after && s.loadingEarlier)
       ? { ...s, loadError: undefined, loadingEarlier: after ? s.loadingEarlier : false } : s);
     try {
-      const { timeline, entries, taskPending, pausedRunId, before, after: nextAfter } = await fetchTimeline(sid, { current, after });
+      const { timeline, entries, taskPending, pausedRunId, before, after: nextAfter, reset } = await fetchTimeline(sid, { current, after });
       if (reads.timeline.get(sid) !== read) return;
       // Expiry may have arrived before a restored card was even on screen.
       if (read.resolved && (pausedRunId || taskPending.length)) {
@@ -72,6 +72,8 @@ export function useSessionReads(
         // A terminal refresh may race a resume, whose turn is temporarily
         // absent from both history and approvals.
         if (refresh && s.running && !s.branchPending) return next;
+        // An amendment can change an older page without moving its boundary.
+        if (reset) reads.earlier.delete(sid);
         let messages = reconcileTimeline(s, timeline, entries);
         for (const id of read.changed) {
           const t = next.tasks[id];
@@ -79,7 +81,7 @@ export function useSessionReads(
         }
         return { ...next, messages, entries, loaded: true, before, after: nextAfter,
           branchPending: s.branchPending?.moving ? s.branchPending : undefined,
-          loadingEarlier: before === s.before && s.loadingEarlier, earlierError: undefined };
+          loadingEarlier: !reset && before === s.before && s.loadingEarlier, earlierError: undefined };
       });
     } catch (err) {
       if (reads.timeline.get(sid) !== read) return;

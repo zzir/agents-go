@@ -1400,6 +1400,25 @@ describe('paged conversation reads', () => {
     await t.unmount();
   });
 
+  it('discards a late prepend when an amendment resets the same page boundary', async () => {
+    let finish!: (page: typeof earlier) => void;
+    messagePage.mockResolvedValueOnce(recent)
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...recent, reset: true, after: 'amendment' })
+      .mockResolvedValueOnce({ entries: [row('updated')], after: 'old-tail' });
+    const t = await mount(() => S1);
+    await t.hook().loadSession(S1);
+    const stale = t.hook().loadEarlier(S1);
+    t.sock().receive(EV.runStarted, { run_id: RUN, session_id: S1, input: 'q' });
+    await act(async () => t.sock().receive(EV.runOutput, { run_id: RUN }));
+    expect(t.store[S1]).toMatchObject({ before: 'edge', after: 'amendment', loadingEarlier: false });
+    const fresh = t.hook().loadEarlier(S1);
+    finish(earlier);
+    await Promise.all([stale, fresh]);
+    expect(t.store[S1].entries).toEqual([row('updated'), row('recent')]);
+    await t.unmount();
+  });
+
   it('replaces both cursors on a reset and starts fresh on reconnect', async () => {
     messagePage.mockResolvedValueOnce(recent)
       .mockResolvedValueOnce({ reset: true, entries: [row('replacement')], after: 'reset-tail' })

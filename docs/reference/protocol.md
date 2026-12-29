@@ -212,9 +212,10 @@ edge expands to keep consecutive entries of a run together.
 - Pass `before` to prepend older entries. Replace only the `before` cursor.
 - Pass `after` to append new entries. Replace only the `after` cursor.
   An unchanged session returns an empty array and the same cursor.
-- On `reset: true`, replace the whole window and both cursors. A stale
-  cursor, a gap larger than the limit or a changed projection can trigger
-  a reset. A display update resets to the latest page and applies even to
+- On `reset: true`, replace the whole window and both cursors. Discard
+  outstanding pages even if their boundary is unchanged. A stale cursor,
+  a gap larger than the limit or a changed projection can trigger a reset.
+  A display update resets to the latest page and applies even to
   targets on older pages. Updates do not consume the message limit.
   Branch moves and compactions can require a complete transcript.
   Subsequent ordinary appends still return deltas.
