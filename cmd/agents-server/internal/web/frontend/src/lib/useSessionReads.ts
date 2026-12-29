@@ -11,7 +11,7 @@ import type { SessionState, UpdateSSFn } from './useSessionState';
 export function useSessionReads(
   updateSS: UpdateSSFn, getSession: (sid: string) => SessionState, selected: string | null,
   eventsRef: RefObject<{ activeSession: () => string | null }>,
-  runMapRef: RefObject<Record<string, string>>, deletedRef: RefObject<Set<string>>,
+  runs: ReadonlyMap<string, unknown>, deletedRef: RefObject<Set<string>>,
 ) {
   // A key marks a loaded or in-flight read. Removing it also fences late
   // responses. During a read, remember the task IDs the socket has advanced.
@@ -61,7 +61,7 @@ export function useSessionReads(
         return loadTimeline(sid, true);
       }
       reads.timeline.set(sid, null);
-      if (pausedRunId && !runMapRef.current[pausedRunId]) reads.restoredPauses.add(sid);
+      if (pausedRunId && !runs.has(pausedRunId)) reads.restoredPauses.add(sid);
       // A new decision may arrive before the task row identifies its retry.
       const pending = taskPending.filter(p => p.task_id && !read.changed.has(p.task_id));
       const listing = reads.tasks.get(sid);
@@ -88,7 +88,7 @@ export function useSessionReads(
       updateSS(sid, s => ({ ...s, loadError: (err as Error)?.message || 'Could not load the session' }));
       throw err;
     }
-  }, [deferDetails, getSession, reads, runMapRef, updateSS]);
+  }, [deferDetails, getSession, reads, runs, updateSS]);
 
   // Live changes after a request started win for their task alone. Other
   // rows may have advanced while the conversation was in the background.

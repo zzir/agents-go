@@ -605,13 +605,25 @@ describe('visible conversation reads', () => {
   });
 });
 
-describe('tool progress frames', () => {
+describe('streaming frames', () => {
   const call = { run_id: RUN, tool_call_id: 'c', tool_name: 'exec_command', arguments: '{}' };
   const chunk = { run_id: RUN, call_id: 'c', delta: 'a' };
   let frame: FrameRequestCallback;
   beforeEach(() => {
     const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { frame = cb; return 1; });
     return () => { raf.mockRestore(); };
+  });
+
+  it('skips a pending preview frame when the full item already arrived', async () => {
+    const t = await mount(() => S1);
+    const ws = t.sock();
+    ws.receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    ws.receive(EV.runStep, { run_id: RUN, delta: 'draft' });
+    ws.receive(EV.runMessage, { run_id: RUN, text: 'complete' });
+    const completed = t.store[S1];
+    frame(0);
+    expect(t.store[S1]).toBe(completed);
+    await t.unmount();
   });
 
   it('writes once per run and call with all deltas and the last renderer hint', async () => {
@@ -963,6 +975,16 @@ describe('useAgentSocket session status', () => {
 describe('useAgentSocket queued input', () => {
   const queued = (clientMsgId: string, text: string, queue: 'steer' | 'follow_up') => ({ clientMsgId, runId: RUN, text, queue });
   const roles = (s: SessionState) => s.messages.map(m => m.role + ('content' in m && m.content ? ':' + m.content : ''));
+
+  it('uses the session queue when appending and withdrawing inputs', async () => {
+    const t = await mount(() => S1);
+    t.sock().receive(EV.runStarted, { session_id: S1, run_id: RUN });
+    t.store[S1].queued = [queued('c1', 'first', 'steer')];
+    t.hook().queueInput(S1, queued('c2', 'second', 'follow_up'));
+    expect(t.hook().dropQueued(S1, 'c1')).toBe(true);
+    expect(t.store[S1].queued).toEqual([queued('c2', 'second', 'follow_up')]);
+    await t.unmount();
+  });
 
   // The run reads one queue in arrival order, but each kind at its own point:
   // a follow-up queued first is still waiting when a later steer is read. So
