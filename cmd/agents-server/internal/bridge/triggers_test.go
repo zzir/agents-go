@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zzir/agents-go/agents/session"
@@ -44,15 +45,58 @@ func TestValidateCronSchedule(t *testing.T) {
 	}
 }
 
+func TestTriggerNextFireTracksTheLiveInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewTriggerScheduler(&Runner{}, nil)
+		row := &store.Trigger{ID: "timer", Kind: store.TriggerKindCron, Enabled: true, Schedule: "@every 30m"}
+		id, err := s.cron.AddFunc(row.Schedule, func() {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.entries[row.ID] = heldEntry{id: id, schedule: row.Schedule}
+		s.cron.Start()
+		defer s.Stop()
+		synctest.Wait()
+		due := s.cron.Entry(id).Next
+		time.Sleep(10 * time.Minute)
+		edited := *row
+		edited.Schedule = "@every 1h"
+		got := s.NextTriggerFires([]store.Trigger{*row, edited, {Kind: store.TriggerKindCron}, {Kind: store.TriggerKindWebhook, Enabled: true}})
+		if got[0] == nil || !got[0].Equal(due) {
+			t.Fatalf("after ten minutes, next = %v, want %v", got[0], due)
+		}
+		if got[1] == nil || !got[1].Equal(time.Now().Add(time.Hour)) {
+			t.Fatalf("stale clock after schedule edit: %v", got[1])
+		}
+		if got[2] != nil || got[3] != nil {
+			t.Fatal("a disabled trigger or a webhook has a deadline")
+		}
+
+		// Crossing a tick during a read must not mix two clock snapshots.
+		current := s.cronDeadlines()
+		held := s.entries[row.ID]
+		first := current(held, row.Schedule)
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+		second := current(held, row.Schedule)
+		after := s.cronDeadlines()(held, row.Schedule)
+		if first == nil || second == nil || after == nil || !first.Equal(*second) || !after.After(*second) {
+			t.Fatalf("deadlines across tick = %v, %v, fresh read %v", first, second, after)
+		}
+	})
+}
+
 // The list shows no next fire for a schedule the clock will not run.
 func TestNextCronFireIsNilForARefusedSchedule(t *testing.T) {
+	s := NewTriggerScheduler(&Runner{}, nil)
 	now := time.Now()
+	lookup := s.cronDeadlines()
 	for _, refused := range []string{"TZ=UTC", "CRON_TZ=UTC @every 1s", "@every 1s", "nonsense"} {
-		if next := NextCronFire(refused, now); next != nil {
+		if next := lookup(heldEntry{}, refused); next != nil {
 			t.Errorf("%q: next fire = %v, want none", refused, next)
 		}
 	}
-	if next := NextCronFire("CRON_TZ=UTC @every 10m", now); next == nil || !next.After(now) {
+	if next := lookup(heldEntry{}, "CRON_TZ=UTC @every 10m"); next == nil || !next.After(now) {
 		t.Errorf("a valid prefixed schedule: next fire = %v, want a time after now", next)
 	}
 }

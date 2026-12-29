@@ -269,6 +269,8 @@ curl -N -H "$H" "$BASE/runs/$RUN/events"
 Pending approvals survive restarts. `GET /approvals` lists the caller's
 tool calls and workflow steps oldest first, including background tasks.
 Each includes `session_id` (the parent for tasks) and, when enabled, an expiry.
+The inbox and session status hide a foreground pause when any entry of its
+run leaves the active branch. Switching back restores it while still pending.
 There is no `all=true`. Unpublished Slack sessions stay hidden, but their approvals
 include `im_schedule_account_id`. [IM memory proposals](#im-memory-proposals)
 use separate endpoints and never pause a run.
@@ -814,6 +816,9 @@ first. [Chat authoring](#agents--apiv1agents) is opt-in per agent.
 **Triggers.** A `cron` tick or signed `webhook` call starts work in the
 configured `session_id`. Owners can have 50 triggers (`409` beyond that).
 Deleting the target session, agent or workflow also deletes the trigger.
+For enabled cron triggers, `next_fire_at` follows the live scheduler. Reading
+an `@every` interval does not restart its countdown. Until the clock holds
+the current schedule, the server estimates the next occurrence from now.
 
 | `target` | Starts | Waits when |
 |---|---|---|

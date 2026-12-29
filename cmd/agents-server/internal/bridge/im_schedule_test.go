@@ -140,11 +140,11 @@ func TestIMFollowupClock(t *testing.T) {
 			t.Fatal("wrong follow-up execution", rows, err)
 		}
 		consumed, err := r.Deps.IM.GetSchedule(ctx, def.ID)
-		if err != nil || s.NextIMFire(consumed) != nil {
+		if err != nil || s.NextIMFires([]store.IMSchedule{*consumed})[0] != nil {
 			t.Fatal("consumed follow-up still scheduled", consumed, err)
 		}
 	}
-	if next := s.NextIMFire(later); next == nil || !next.Equal(*later.RunAt) {
+	if next := s.NextIMFires([]store.IMSchedule{*later})[0]; next == nil || !next.Equal(*later.RunAt) {
 		t.Fatal("missing next follow-up", next)
 	}
 	if _, err := s.FireIM(ctx, later, store.NewID()); !errors.Is(err, store.ErrIMConflict) {
@@ -297,7 +297,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := s.im.entries[def.ID]
-	next := s.NextIMFire(def)
+	next := s.NextIMFires([]store.IMSchedule{*def})[0]
 	if next == nil || len(s.entries) != 0 || len(s.im.entries) != 1 {
 		t.Fatal("IM rule on wrong clock")
 	}
@@ -309,7 +309,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		s.catchUpIM(ticks, time.Now())
 		s.reconcile(ctx)
 	}
-	if got := s.NextIMFire(def); got == nil || !got.Equal(*next) || entry != s.im.entries[def.ID] {
+	if got := s.NextIMFires([]store.IMSchedule{*def})[0]; got == nil || !got.Equal(*next) || entry != s.im.entries[def.ID] {
 		t.Fatal("restarted interval")
 	}
 	rows, err := db.ScheduleRuns(ctx, def.OwnerID, def.ID, "", 50)
@@ -328,7 +328,7 @@ func TestIMScheduleCatchUpOnceAndKeepClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.SyncIM(ctx, def)
-	if s.NextIMFire(def) != nil || len(s.im.entries) != 0 {
+	if s.NextIMFires([]store.IMSchedule{*def})[0] != nil || len(s.im.entries) != 0 {
 		t.Fatal("disabled rule still scheduled")
 	}
 	def.Enabled = true

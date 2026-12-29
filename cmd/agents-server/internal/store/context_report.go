@@ -58,15 +58,9 @@ type ContextReport struct {
 // window: the ACTIVE branch, from lifted columns — invariant 28. The caller
 // fills in Model, ContextWindow and the compaction settings.
 func (s *EntryStore) ContextReport(ctx context.Context) (*ContextReport, error) {
-	var rows []entryRow
-	if err := s.scoped(s.db.NewSelect().Model(&rows)).
-		ExcludeColumn("entry").
-		OrderExpr("seq ASC").Scan(ctx); err != nil {
-		return nil, fmt.Errorf("reading entries for the context report of session %s: %w", s.ref.ID, err)
-	}
-	on, err := s.activePath(ctx, rows)
+	rows, on, err := s.branchRows(ctx, "id", "kind", "est_tokens", "usage")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("context report for session %s: %w", s.ref.ID, err)
 	}
 	folded, err := s.foldedOn(ctx, rows, on)
 	if err != nil {

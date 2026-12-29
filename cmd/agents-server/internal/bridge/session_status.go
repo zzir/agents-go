@@ -87,18 +87,38 @@ func (s SessionStates) Of(sessionID string) SessionState {
 	return out
 }
 
-// Pending lists every decision the covered conversations wait on, oldest first.
-func (s SessionStates) Pending() []PendingCall {
-	out := []PendingCall{}
-	for _, sig := range s.signals {
-		out = append(out, sig.pending...)
+// PendingCalls lists visible decisions oldest first, including approvals
+// before the first scheduled Slack post. Pass nil for the owner's whole inbox.
+func (r *Runner) PendingCalls(ctx context.Context, ownerID string, ids []string) ([]PendingCall, error) {
+	open, err := r.Deps.PendingApprovals.ListOpen(ctx, ownerID, ids)
+	if err != nil {
+		return nil, err
 	}
-	slices.SortStableFunc(out, func(a, b PendingCall) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	return out
+	if len(open) == 0 {
+		return []PendingCall{}, nil
+	}
+	ttl := time.Duration(r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes)) * time.Minute
+	out := make([]PendingCall, 0, len(open))
+	for i := range open {
+		a := &open[i]
+		calls := a.Calls()
+		deadline := approvalDeadline(a.CreatedAt, ttl, calls)
+		for _, c := range calls {
+			call := PendingCall{
+				RequesterConfirmation: c.RequesterConfirmation, ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
+				SessionID: a.SessionID, IMScheduleAccountID: a.IMScheduleAccountID,
+				TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
+			}
+			if !deadline.IsZero() {
+				call.ExpiresAt = &deadline
+			}
+			out = append(out, call)
+		}
+	}
+	return out, nil
 }
 
-// SessionStatuses derives status for an owner's conversations, including
-// approvals before the first scheduled Slack post — invariant 3.
+// SessionStatuses derives status for an owner's conversations — invariant 3.
 func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []string) (SessionStates, error) {
 	states := SessionStates{signals: map[string]*sessionSignals{}, live: r.hub.liveBySession()}
 	of := func(id string) *sessionSignals {
@@ -108,45 +128,13 @@ func (r *Runner) SessionStatuses(ctx context.Context, ownerID string, ids []stri
 		return states.signals[id]
 	}
 
-	open, err := r.Deps.PendingApprovals.ListOpen(ctx, ownerID, ids)
+	pending, err := r.PendingCalls(ctx, ownerID, ids)
 	if err != nil {
 		return states, err
 	}
-	ttl := time.Duration(r.Deps.SettingReader.Int(ctx, settings.KeyApprovalTTLMinutes)) * time.Minute
-	offPath := map[string]map[string]bool{}
-	for i := range open {
-		a := &open[i]
-		// A pause whose run was branched away is out of view — invariant 19.
-		if a.TaskID == "" {
-			off, read := offPath[a.SessionID]
-			if !read {
-				entries, err := r.Deps.Sessions.OpenEntries(ctx, a.SessionID)
-				if err != nil {
-					return states, err
-				}
-				if off, err = entries.RunsOffPath(ctx); err != nil {
-					return states, err
-				}
-				offPath[a.SessionID] = off
-			}
-			if off[a.RunID] {
-				continue
-			}
-		}
-		sig := of(a.OpenSessionID)
-		calls := a.Calls()
-		deadline := approvalDeadline(a.CreatedAt, ttl, calls)
-		for _, c := range calls {
-			call := PendingCall{
-				RequesterConfirmation: c.RequesterConfirmation, ApprovalID: c.ApprovalID, ToolCallID: c.ToolCallID, ToolName: c.ToolName, Kind: a.Kind, RunID: a.RunID,
-				SessionID: a.OpenSessionID, IMScheduleAccountID: a.IMScheduleAccountID,
-				TaskID: a.TaskID, TaskLabel: a.TaskLabel, CreatedAt: a.CreatedAt,
-			}
-			if !deadline.IsZero() {
-				call.ExpiresAt = &deadline
-			}
-			sig.pending = append(sig.pending, call)
-		}
+	for _, call := range pending {
+		sig := of(call.SessionID)
+		sig.pending = append(sig.pending, call)
 	}
 	rows, err := r.Deps.Tasks.LiveSignals(ctx, ownerID, ids)
 	if err != nil {

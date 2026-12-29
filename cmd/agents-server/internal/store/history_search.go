@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"math"
-	"strings"
-	"unicode"
+	"maps"
+	"slices"
 
 	"github.com/zzir/agents-go/agents/session"
 )
@@ -16,71 +14,52 @@ var _ session.HistorySearcher = (*EntryStore)(nil)
 // historyPage is how many candidate bodies one read fetches.
 const historyPage = 64
 
-// SearchHistory implements session.HistorySearcher over the active branch,
-// compacted rows included: walked without bodies, narrowed in SQL where the
-// JSON encoding allows (likeSafe), bodies read newest first until the page is full.
+// SearchHistory reads the active branch including compacted entries. Fetch
+// candidate bodies newest first until the SDK matcher fills a page.
 func (s *EntryStore) SearchHistory(ctx context.Context, q session.HistoryQuery) ([]session.Entry, bool, error) {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = session.DefaultHistoryLimit
 	}
-	var rows []entryRow
-	if err := s.scoped(s.db.NewSelect().Model(&rows)).
-		ExcludeColumn("entry").
-		OrderExpr("seq ASC").
-		Scan(ctx); err != nil {
-		return nil, false, fmt.Errorf("history search: loading entries: %w", err)
-	}
-	on, err := s.activePath(ctx, rows)
+	rows, on, err := s.branchRows(ctx, "id", "kind", "seq")
 	if err != nil {
 		return nil, false, fmt.Errorf("history search: resolving the active branch: %w", err)
 	}
-	beforeSeq := int64(math.MaxInt64)
-	if q.Before != "" {
-		found := false
-		for i := range rows {
-			if rows[i].EntryID == q.Before {
-				beforeSeq, found = rows[i].Seq, true
-				break
-			}
-		}
-		if !found {
-			return nil, false, nil
-		}
+	if q.Before != "" && !on[q.Before] {
+		return nil, false, nil
 	}
-	var keep map[string]bool
-	if q.Query != "" && likeSafe(q.Query) {
-		if keep, err = s.rowsContaining(ctx, q.Query); err != nil {
-			return nil, false, err
-		}
+	keep, err := s.rowsContaining(ctx, q.Query)
+	if err != nil {
+		return nil, false, err
 	}
-	var cands []entryRow
-	for i := len(rows) - 1; i >= 0; i-- {
-		r := rows[i]
-		if r.Kind != string(session.EntryKindItem) || !on[r.EntryID] || r.Seq >= beforeSeq {
-			continue
+	var ids []string
+	var beforeSeq int64
+	for i := range rows {
+		r := &rows[i]
+		if r.EntryID == q.Before {
+			beforeSeq = r.Seq
+			break
 		}
-		if keep != nil && !keep[r.ID] {
-			continue
+		if r.Kind == string(session.EntryKindItem) && on[r.EntryID] && (keep == nil || keep[r.ID]) {
+			ids = append(ids, r.ID)
 		}
-		cands = append(cands, r)
 	}
 	var calls map[string]string
-	if q.ToolName != "" {
-		if calls, err = s.callToolNames(ctx, q.ToolName); err != nil {
+	if q.ToolName != "" && len(ids) > 0 {
+		if calls, err = s.callToolNames(ctx, on, beforeSeq); err != nil {
 			return nil, false, err
 		}
 	}
 
 	var hits []session.Entry
-	for start := 0; start < len(cands); start += historyPage {
-		page := cands[start:min(start+historyPage, len(cands))]
-		bodies, err := s.entryBodies(ctx, rowIDs(page))
+	slices.Reverse(ids)
+	for page := range slices.Chunk(ids, historyPage) {
+		bodies, err := s.entryBodies(ctx, page)
 		if err != nil {
 			return nil, false, err
 		}
-		for _, r := range page {
-			e, ok := bodies[r.ID]
+		for _, id := range page {
+			e, ok := bodies[id]
 			if !ok || !session.MatchesHistory(e, q, calls) {
 				continue
 			}
@@ -93,15 +72,16 @@ func (s *EntryStore) SearchHistory(ctx context.Context, q session.HistoryQuery) 
 	return hits, false, nil
 }
 
-// rowsContaining is the row ids whose stored JSON holds query, case-folded
-// in SQL. A necessary condition only: the caller still matches the rendered text.
+// rowsContaining returns candidate row IDs, or nil when filtering needs decoded items.
 func (s *EntryStore) rowsContaining(ctx context.Context, query string) (map[string]bool, error) {
-	var ids []string
-	if err := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).
+	q := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).
 		Column("id").
-		Where("kind = ?", string(session.EntryKindItem)).
-		Where("lower(entry) LIKE ? ESCAPE '\\'", "%"+escapeLike(strings.ToLower(query))+"%").
-		Scan(ctx, &ids); err != nil {
+		Where("kind = ?", string(session.EntryKindItem))
+	if !narrowEntryText(q, query) {
+		return nil, nil
+	}
+	var ids []string
+	if err := q.Scan(ctx, &ids); err != nil {
 		return nil, fmt.Errorf("history search: narrowing by query: %w", err)
 	}
 	keep := make(map[string]bool, len(ids))
@@ -111,40 +91,40 @@ func (s *EntryStore) rowsContaining(ctx context.Context, query string) (map[stri
 	return keep, nil
 }
 
-// callToolNames maps call id to tool name for every function call of tool in
-// the session, so an output can be matched to the tool that produced it.
-func (s *EntryStore) callToolNames(ctx context.Context, tool string) (map[string]string, error) {
-	var rows []entryRow
-	if err := s.scoped(s.db.NewSelect().Model(&rows)).
-		Column("id", "entry").
+// Call IDs can repeat. Match the SDK's last call on the active prefix,
+// independently of the requested tool name or output text.
+func (s *EntryStore) callToolNames(ctx context.Context, on map[string]bool, beforeSeq int64) (map[string]string, error) {
+	q := s.scoped(s.db.NewSelect().Model((*entryRow)(nil))).
+		Column("id", "entry_id").
 		Where("kind = ?", string(session.EntryKindItem)).
-		Where("entry LIKE ? ESCAPE '\\'", `%"name":"`+escapeLike(tool)+`"%`).
-		Scan(ctx); err != nil {
-		return nil, fmt.Errorf("history search: finding calls of %q: %w", tool, err)
+		Where(`(entry LIKE ? OR entry LIKE ? ESCAPE '!')`, `%"function_call"%`, `%\u%`).
+		OrderExpr("seq ASC")
+	if beforeSeq != 0 {
+		q = q.Where("seq < ?", beforeSeq)
 	}
-	var entries []session.Entry
-	for i := range rows {
-		var e session.Entry
-		if json.Unmarshal([]byte(rows[i].Entry), &e) == nil {
-			entries = append(entries, e)
+	// The broad LIKE also finds escaped text and abandoned calls. Fetch only
+	// the active candidates' bodies, keeping the last call across page breaks.
+	var candidates []struct{ ID, EntryID string }
+	if err := q.Scan(ctx, &candidates); err != nil {
+		return nil, fmt.Errorf("history search: finding tool calls: %w", err)
+	}
+	var ids []string
+	for _, row := range candidates {
+		if on[row.EntryID] {
+			ids = append(ids, row.ID)
 		}
 	}
-	return session.CallToolNames(entries), nil
-}
-
-// likeSafe reports whether a query survives the stored entry's JSON encoding
-// unchanged (a sound SQL LIKE): printable ASCII, nothing encoding/json
-// escapes, no parenthesis (RenderItem adds them around a call's arguments).
-func likeSafe(query string) bool {
-	for _, r := range query {
-		if r > unicode.MaxASCII || r < ' ' || r == unicode.MaxASCII || strings.ContainsRune(`"\<>&()`, r) {
-			return false
+	names := make(map[string]string)
+	for page := range slices.Chunk(ids, historyPage) {
+		bodies, err := s.entryBodies(ctx, page)
+		if err != nil {
+			return nil, err
 		}
+		entries := make([]session.Entry, 0, len(page))
+		for _, id := range page {
+			entries = append(entries, bodies[id])
+		}
+		maps.Copy(names, session.CallToolNames(entries))
 	}
-	return true
-}
-
-// escapeLike quotes LIKE's wildcards and the escape character itself.
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+	return names, nil
 }

@@ -45,19 +45,49 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 // form's floor too).
 const minEveryInterval = time.Minute
 
-// NextCronFire is when expr next fires after now, in the schedule's zone (a
-// CRON_TZ= prefix, else the process's local zone); nil when the scheduler
-// would not run expr.
-func NextCronFire(expr string, now time.Time) *time.Time {
-	sched, err := scheduleFor(expr, minEveryInterval)
-	if err != nil {
-		return nil
+// NextTriggerFires returns deadlines in the order of the requested triggers.
+func (s *TriggerScheduler) NextTriggerFires(rows []store.Trigger) []*time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.cronDeadlines()
+	times := make([]*time.Time, len(rows))
+	for i := range rows {
+		t := &rows[i]
+		if t.Enabled && t.Kind == store.TriggerKindCron {
+			times[i] = next(s.entries[t.ID], t.Schedule)
+		}
 	}
-	next := sched.Next(now)
-	if next.IsZero() {
-		return nil
+	return times
+}
+
+// cron.Entry copies the entire clock. Take one snapshot per list under s.mu,
+// only if an enabled rule matches the clock. An edit can precede its Sync.
+func (s *TriggerScheduler) cronDeadlines() func(heldEntry, string) *time.Time {
+	now := time.Now()
+	var deadlines map[cron.EntryID]time.Time
+	return func(held heldEntry, expr string) *time.Time {
+		if held.id != 0 && held.schedule == expr {
+			if deadlines == nil {
+				entries := s.cron.Entries()
+				deadlines = make(map[cron.EntryID]time.Time, len(entries))
+				for i := range entries {
+					deadlines[entries[i].ID] = entries[i].Next
+				}
+			}
+			if next := deadlines[held.id]; !next.IsZero() {
+				return &next
+			}
+		}
+		sched, err := scheduleFor(expr, s.minEvery)
+		if err != nil {
+			return nil
+		}
+		next := sched.Next(now)
+		if next.IsZero() {
+			return nil
+		}
+		return &next
 	}
-	return &next
 }
 
 // ValidateCronSchedule reports whether expr is a schedule the scheduler runs.
@@ -121,7 +151,7 @@ func NewTriggerScheduler(r *Runner, s *store.TriggerStore) *TriggerScheduler {
 	ts := &TriggerScheduler{
 		runner:   r,
 		store:    s,
-		cron:     cron.New(cron.WithParser(cronParser)),
+		cron:     cron.New(),
 		stop:     make(chan struct{}),
 		entries:  map[string]heldEntry{},
 		minEvery: minEveryInterval,
@@ -279,21 +309,18 @@ func (s *TriggerScheduler) Sync(ctx context.Context, triggerID string) {
 	}
 	// A stored row is held to the rule a new one is: a violating one stays off
 	// the clock.
-	if _, err := scheduleFor(t.Schedule, s.minEvery); err != nil {
+	sched, err := scheduleFor(t.Schedule, s.minEvery)
+	if err != nil {
 		logging.Ctx(ctx).Warn("trigger schedule not scheduled", "error", err, "trigger_id", t.ID)
 		return
 	}
-	entry, err := s.cron.AddFunc(t.Schedule, func() {
+	entry := s.cron.Schedule(sched, cron.FuncJob(func() {
 		// The hub's root context: a fire outlives nothing but the process.
 		root := s.runner.hub.rootCtx
 		if _, err := s.Deliver(root, triggerID, "", tickKey(time.Now())); err != nil {
 			logging.Ctx(root).Warn("cron trigger did not fire", "error", err, "trigger_id", triggerID)
 		}
-	})
-	if err != nil {
-		logging.Ctx(ctx).Warn("trigger schedule not scheduled", "error", err, "trigger_id", t.ID, "schedule", t.Schedule)
-		return
-	}
+	}))
 	s.entries[t.ID] = heldEntry{id: entry, schedule: t.Schedule}
 }
 

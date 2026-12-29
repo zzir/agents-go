@@ -659,6 +659,11 @@ saved items by ID. A comprehensive summary would grow toward the original
 transcript, and a separate index could drift. Literal search scans the
 session, and enabling the tools adds their schemas to every request.
 
+The workbench resolves cursors on the active branch and looks up tool calls
+only in the searched prefix. SQL narrows candidates before the SDK matches
+rendered text. Joined parts, JSON escapes and Unicode case mappings can hide
+a match in the stored JSON.
+
 [Spec §2.5i](../reference/spec.md#budget-and-history)
 
 ### 5.63 Context resets run at the save point

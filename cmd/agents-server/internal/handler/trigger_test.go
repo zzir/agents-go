@@ -21,11 +21,13 @@ import (
 // fakeFirer records fires and syncs; refuse makes a fire or a delivery fail,
 // queue makes a delivery wait.
 type fakeFirer struct {
-	fires  []string // trigger id + "|" + payload
-	synced []string
-	refuse error
-	queue  bool
-	held   map[string]bool // trigger id + "|" + delivery key
+	fires     []string // trigger id + "|" + payload
+	synced    []string
+	next      *time.Time
+	snapshots int
+	refuse    error
+	queue     bool
+	held      map[string]bool // trigger id + "|" + delivery key
 }
 
 func (f *fakeFirer) Fire(_ context.Context, id, payload string) (*bridge.Fired, error) {
@@ -57,6 +59,15 @@ func (f *fakeFirer) DeliverTo(ctx context.Context, t *store.Trigger, payload, ke
 }
 
 func (f *fakeFirer) Sync(_ context.Context, id string) { f.synced = append(f.synced, id) }
+
+func (f *fakeFirer) NextTriggerFires(rows []store.Trigger) []*time.Time {
+	f.snapshots++
+	times := make([]*time.Time, len(rows))
+	for i := range times {
+		times[i] = f.next
+	}
+	return times
+}
 
 // triggerRig is a router with the trigger endpoints (API and hook) over a real
 // store, one workflow and one session to name.
@@ -254,6 +265,32 @@ func TestHookVerifiesTheSignature(t *testing.T) {
 	// An unknown trigger is 404, before any signature talk.
 	if code := doJSON(t, engine, "POST", server.HooksPrefix+"/nope", "").Code; code != http.StatusNotFound {
 		t.Fatalf("unknown trigger: %d, want 404", code)
+	}
+}
+
+func TestTriggerViewsUseSchedulerDeadline(t *testing.T) {
+	engine, firer, wf, sess := triggerRig(t)
+	next := time.Now().UTC().Truncate(time.Second).Add(17 * time.Minute)
+	firer.next = &next
+	path := server.APIPrefix + "/triggers"
+	body, _ := json.Marshal(map[string]any{"workflow_id": wf.ID, "session_id": sess.ID, "kind": "cron", "schedule": "@every 30m", "brief": "go", "enabled": true})
+	created := decodeView(t, doJSON(t, engine, "POST", path, string(body)))
+	one := path + "/" + created.ID
+	updated := decodeView(t, doJSON(t, engine, "PUT", one, string(body)))
+	fetched := decodeView(t, doJSON(t, engine, "GET", one, ""))
+	decodeView(t, doJSON(t, engine, "POST", path, string(body)))
+	before := firer.snapshots
+	var rows []TriggerView
+	if err := json.Unmarshal(doJSON(t, engine, "GET", path, "").Body.Bytes(), &rows); err != nil || len(rows) != 2 {
+		t.Fatalf("list = %+v, err = %v", rows, err)
+	}
+	if got := firer.snapshots - before; got != 1 {
+		t.Fatalf("list took %d clock snapshots, want one", got)
+	}
+	for source, view := range map[string]TriggerView{"create": created, "update": updated, "get": fetched, "first": rows[0], "second": rows[1]} {
+		if view.NextFireAt == nil || !view.NextFireAt.Equal(next) {
+			t.Errorf("%s: next fire = %v, want scheduler deadline %v", source, view.NextFireAt, next)
+		}
 	}
 }
 

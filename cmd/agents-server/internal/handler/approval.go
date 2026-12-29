@@ -80,11 +80,11 @@ func (h *ApprovalHandler) ListBySession(c *gin.Context) error {
 //	@Router			/approvals [get]
 func (h *ApprovalHandler) List(c *gin.Context) error {
 	u, _ := server.CurrentUser(c)
-	states, err := h.runner.SessionStatuses(c.Request.Context(), u.ID, nil)
+	calls, err := h.runner.PendingCalls(c.Request.Context(), u.ID, nil)
 	if err != nil {
 		return err
 	}
-	c.JSON(http.StatusOK, states.Pending())
+	c.JSON(http.StatusOK, calls)
 	return nil
 }
 

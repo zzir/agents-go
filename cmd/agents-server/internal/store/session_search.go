@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/uptrace/bun"
 
@@ -65,13 +66,8 @@ func (s *SessionStore) searchSessions(ctx context.Context, owner string, page Se
 	} else {
 		q = q.Where("s.owner_id=?", owner)
 	}
-	// Narrow only AFTER choosing the first message. JSON escapes, split
-	// text parts and non-ASCII case folds must still reach the Go matcher.
-	if len(query) <= 256 && likeSafe(query) {
-		pattern := "%" + escapeLike(query) + "%"
-		q = q.Where(`(lower(e.entry) LIKE ? ESCAPE '\' OR e.entry LIKE ? OR e.entry LIKE ? ESCAPE '!' OR e.entry LIKE ? OR e.entry LIKE ?)`,
-			pattern, `%"content":[%`, `%\u%`, "%K%", "%İ%")
-	}
+	// Narrow only after choosing the first user message.
+	narrowEntryText(q, query)
 	var bodies []struct{ ID, Gen, Body string }
 	if err := q.Scan(ctx, &bodies); err != nil {
 		return nil, fmt.Errorf("searching first messages: %w", err)
@@ -83,4 +79,27 @@ func (s *SessionStore) searchSessions(ctx context.Context, owner string, page Se
 		}
 	}
 	return found, nil
+}
+
+// narrowEntryText restricts candidate rows (alias e) only when the query
+// can use LIKE. Go matches the actual rendered text on both databases.
+func narrowEntryText(q *bun.SelectQuery, query string) bool {
+	if query == "" || len(query) > 256 {
+		return false
+	}
+	// JSON can escape punctuation and RenderItem adds call parentheses.
+	for _, r := range query {
+		if r < ' ' || r >= unicode.MaxASCII || strings.ContainsRune(`"\()`, r) {
+			return false
+		}
+	}
+	escape := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+	pattern := "%" + escape.Replace(strings.ToLower(query)) + "%"
+	// Escapes and joined text parts can hide a match in JSON. Go also
+	// lowercases K and İ to ASCII even when the database does not.
+	q.Where(`(lower(e.entry) LIKE ? ESCAPE '!' OR e.entry LIKE ?
+		OR e.entry LIKE ? ESCAPE '!' OR e.entry LIKE ? ESCAPE '!'
+		OR e.entry LIKE ? OR e.entry LIKE ?)`,
+		pattern, `%[%`, `%\u%`, `%\/%`, "%K%", "%İ%")
+	return true
 }

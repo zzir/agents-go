@@ -107,14 +107,16 @@ func TestIMScheduleApprovalInbox(t *testing.T) {
 }
 
 // pauseOn files an approval on sessionID, as a run paused there would.
-func pauseOn(t *testing.T, r rig, sessionID, callID string) {
+func pauseOn(t *testing.T, r rig, sessionID, callID string) string {
 	t.Helper()
+	runID := store.NewID()
 	calls, _ := json.Marshal([]store.PendingToolCall{{ToolCallID: callID, ToolName: "exec_command", Arguments: `{"cmd":"make"}`}})
 	if err := store.NewPendingApprovalStore(r.db).Save(context.Background(), &store.PendingApproval{
-		RunID: store.NewID(), SessionID: sessionID, State: "{}", ToolCalls: calls,
+		RunID: runID, SessionID: sessionID, State: "{}", ToolCalls: calls,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return runID
 }
 
 // GET /approvals is the caller's own inbox: it lists what the caller's
@@ -175,6 +177,60 @@ func TestApprovalsInboxIsOwnerScoped(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "[]" {
 		t.Errorf("admin inbox = %d %s, want an empty list", rec.Code, rec.Body.String())
 	}
+}
+
+func TestApprovalsInboxBatchesBranchReads(t *testing.T) {
+	r := statusRig(t)
+	ctx := t.Context()
+	inbox := func(want int) uint32 {
+		t.Helper()
+		before := r.db.DBStats().Queries
+		rec := serve(r.engine, as(memberUser, http.MethodGet, "/api/v1/approvals", ""))
+		queries := r.db.DBStats().Queries - before
+		var calls []bridge.PendingCall
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &calls) != nil || len(calls) != want {
+			t.Fatalf("inbox = %d %s, want %d calls", rec.Code, rec.Body, want)
+		}
+		t.Logf("%d visible approvals, %d queries", want, queries)
+		return queries
+	}
+	var first uint32
+	var firstRun, lastRun string
+	var last *store.EntryStore
+	for i := 1; i <= 20; i++ {
+		s := &store.Session{ID: store.NewID(), OwnerID: memberUser.ID}
+		if err := r.sessions.Create(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		last = store.NewEntryStoreFor(r.db, s.Ref())
+		lastRun = pauseOn(t, r, s.ID, "review")
+		if err := last.AppendAnnotation(ctx, lastRun, "paused turn"); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			firstRun = lastRun
+			first = inbox(1)
+		}
+	}
+	if got := inbox(20); got != first || got > 4 {
+		t.Fatalf("queries for 1 and 20 approvals = %d and %d, want a fixed batch of at most 4", first, got)
+	}
+	// Branch away from part of the last run and a copy of the first run.
+	// Only the last session loses its pause.
+	tip, err := last.Leaf(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := last.AppendAnnotation(ctx, firstRun, "copied turn"); err != nil {
+		t.Fatal(err)
+	}
+	if err := last.AppendAnnotation(ctx, lastRun, "more of the paused turn"); err != nil {
+		t.Fatal(err)
+	}
+	if err := last.Branch(ctx, tip); err != nil {
+		t.Fatal(err)
+	}
+	inbox(19)
 }
 
 // GET /sessions and GET /sessions/:id carry the derived status, so a tab that
