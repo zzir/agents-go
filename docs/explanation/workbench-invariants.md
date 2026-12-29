@@ -204,7 +204,7 @@ cite it as `invariant 42`. For public contracts see the
 | 66 | Switches take effect immediately. Checkboxes edit drafts. Compare normalized values, including implicit defaults, to detect unsaved edits. Confirm sensitive trace or debug logging. Show read-only details as text. |
 | 68 | Desktop switches between a 48px rail and a mounted 260–400px list (default 300px). Animate only snaps. Keep Search and New above, hubs and account below. The mobile drawer traps focus. |
 | 74 | Use “session” in the UI. Distinguish a new empty list from results hidden by Mine or search. |
-| 79 | Show `LoadError` and Retry above cached rows on every affected tab. Keep drafts mounted. Use empty states only after successful reads and toasts for writes. |
+| 79 | Show `LoadError` and Retry above cached rows on every affected tab. After a local list edit, ignore older responses and errors on every tab sharing the list. Keep drafts mounted. Use empty states only after successful reads and toasts for writes. |
 | 80 | Edit numbers as strings and parse on save. Blank means zero. Keep allowed negatives, parse fractional quantities as decimals and identify invalid fields. |
 | 92 | Apply browser-local themes immediately, including for read-only members. System remembers one swatch per mode. Set theme attributes only on the root element before paint. Code and terminals use its tokens. |
 | 94 | The Inspector header shows the view, name and count. Keep status, ID and figures on the back row with secondary actions below. Back restores row and scroll. Close restores focus to the opener. |

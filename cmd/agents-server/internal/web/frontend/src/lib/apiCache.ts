@@ -19,8 +19,10 @@ export function getCached(key: string): CacheEntry | undefined {
   return cache.get(key);
 }
 
-export function setCached(key: string, entry: CacheEntry): void {
-  cache.set(key, entry);
+// Publishing supersedes any older read, including for the next reload.
+export function publish(key: string, data: unknown, at = Date.now()): void {
+  cache.set(key, { data, at, inflight: null });
+  notify(key, { kind: 'data', data });
 }
 
 export function subscribe(key: string, fn: CacheListener): () => void {
@@ -30,7 +32,7 @@ export function subscribe(key: string, fn: CacheListener): () => void {
   return () => { set.delete(fn); if (set.size === 0) listeners.delete(key); };
 }
 
-export function notify(key: string, ev: CacheEvent): void {
+function notify(key: string, ev: CacheEvent): void {
   for (const fn of listeners.get(key) || []) fn(ev);
 }
 
@@ -40,11 +42,9 @@ export function fetchShared<T>(key: string, fetcher: () => Promise<T>): Promise<
   const cur = cache.get(key);
   if (cur?.inflight) return cur.inflight as Promise<T>;
   const p = fetcher().then(result => {
-    // An invalidation (e.g. a live delivery receipt) may have superseded this
-    // request. Its late answer must not undo a newer refresh on every mount.
+    // A mutation or invalidation may have superseded this request.
     if (cache.get(key)?.inflight !== p) return result;
-    cache.set(key, { data: result, at: Date.now(), inflight: null });
-    notify(key, { kind: 'data', data: result });
+    publish(key, result);
     return result;
   }, err => {
     const e = cache.get(key);

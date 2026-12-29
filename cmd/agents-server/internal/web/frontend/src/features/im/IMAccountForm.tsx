@@ -470,6 +470,7 @@ export function IMAccountForm({ initial: existing, source, accounts, agents, hid
             onClose={() => setCreatingWorkspace(false)} onCreated={w => {
               mutateData(prev => [...(prev || []).filter(p => p.id !== w.id), w]);
               set('workspace_id', w.id);
+              void retryWorkspaces();
               setCreatingWorkspace(false);
             }} />}
           <CheckboxRow label="Background commands" description="Enable on the agent and choose a workspace. Approve each command separately."

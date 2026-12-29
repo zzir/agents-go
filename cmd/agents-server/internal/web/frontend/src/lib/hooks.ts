@@ -2,7 +2,7 @@ import { deletePrompt } from '@/lib/deletePrompt';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, type DependencyList, type RefCallback, type PointerEvent, type KeyboardEvent } from 'react';
 import { useConfirm } from '@primer/react';
 import { toast } from '@/lib/toast';
-import { CACHE_TTL_MS, fetchShared, getCached, setCached, subscribe, notify } from '@/lib/apiCache';
+import { CACHE_TTL_MS, fetchShared, getCached, publish, subscribe } from '@/lib/apiCache';
 
 export { invalidate } from '@/lib/apiCache';
 
@@ -249,8 +249,9 @@ interface UseApiResult<T> {
 export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyList = [], key?: string): UseApiResult<T> {
   const enabled = fetcher !== null;
   const cached = key ? getCached(key) : undefined;
-  const [data, setData] = useState<T | null>(cached && cached.at > 0 ? cached.data as T : null);
-  const [loading, setLoading] = useState(!(cached && cached.at > 0));
+  // A local edit can supply data before the first complete response.
+  const [data, setData] = useState<T | null>((cached?.data as T | undefined) ?? null);
+  const [loading, setLoading] = useState(cached?.data === undefined);
   const [error, setError] = useState<string | null>(null);
   // Monotonic request id: only the newest reload/mutateData writes state, so a
   // slow earlier reload cannot overwrite a newer result or an optimistic update.
@@ -278,16 +279,12 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
   }, [...deps, key, enabled]);
 
   const mutateData = useCallback((fn: (prev: T | null) => T | null) => {
-    // Bump the generation so any in-flight reload's result is discarded — the
-    // optimistic update is the source of truth until a newer reload lands.
-    genRef.current++;
-    if (!key) { setData(prev => fn(prev)); return; }
-    // Keyed: the cache is the truth, and the notify reaches this consumer
-    // and every other mount of the key alike.
-    const e = getCached(key);
-    const next = fn((e?.data as T | undefined) ?? null);
-    setCached(key, { data: next, at: e?.at ?? Date.now(), inflight: e?.inflight ?? null });
-    notify(key, { kind: 'data', data: next });
+    if (!key) { genRef.current++; setData(fn); return; }
+    const entry = getCached(key);
+    const prev = (entry?.data as T | undefined) ?? null;
+    const next = fn(prev);
+    // A local edit leaves the age of the last full response unchanged.
+    if (!Object.is(next, prev)) publish(key, next, entry?.at);
   }, [key]);
 
   useEffect(() => {
@@ -300,13 +297,13 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
     }
     if (!key) { reload(); return; }
     const entry = getCached(key);
-    if (entry && entry.at > 0) {
+    if (entry?.data !== undefined) {
       // A cache hit supersedes a pending read for the previous key, even without a reload.
       genRef.current++;
       setData(entry.data as T);
       setError(null);
       setLoading(false);
-      if (Date.now() - entry.at <= CACHE_TTL_MS) return;
+      if (entry.at > 0 && Date.now() - entry.at <= CACHE_TTL_MS) return;
     }
     reload();
   }, [reload, key, enabled]);
@@ -315,6 +312,8 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
     if (!enabled || !key) return;
     return subscribe(key, ev => {
       if (ev.kind === 'invalidate') { reload(); return; }
+      // Every subscriber may still be awaiting the superseded shared read.
+      genRef.current++;
       setData(ev.data as T);
       setError(null);
       setLoading(false);

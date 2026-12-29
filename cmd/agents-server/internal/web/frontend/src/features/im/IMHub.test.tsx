@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { invalidate } from '@/lib/apiCache';
 import { toast } from '@/lib/toast';
 import { api, type IMDefinition } from '@/lib/api';
+import type { Workspace } from '@/lib/binding';
 import type { IMTab } from '@/lib/route';
 import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
@@ -76,7 +77,10 @@ vi.mock('@/components/AgentPicker', () => ({
   ScopeHint: () => null, collidingNames: () => new Set(),
 }));
 vi.mock('@/components/Loading', () => ({ Loading: () => <div role="status">Loading…</div> }));
-vi.mock('@/features/chat/WorkspaceControls', () => ({ NewWorkspaceDialog: () => null }));
+vi.mock('@/features/chat/WorkspaceControls', () => ({
+  NewWorkspaceDialog: ({ onCreated }: { onCreated: (workspace: Workspace) => void }) =>
+    <button onClick={() => onCreated({ id: 'new', name: 'Created', sandbox_id: 'box' })}>Create workspace</button>,
+}));
 let role = 'admin';
 vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
 
@@ -1055,6 +1059,23 @@ describe('IM account boundaries', () => {
     await input(field, '');
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ dm_approver: '', unified_approvals: false });
+  });
+
+  it('keeps a newly selected workspace and reloads the full list after creation during initial loading', async () => {
+    let finish!: (rows: Workspace[]) => void;
+    const existing = { id: 'old', name: 'Existing', sandbox_id: 'box' };
+    const created = { id: 'new', name: 'Created', sandbox_id: 'box' };
+    vi.spyOn(api.sandboxes, 'list').mockResolvedValue([{ id: 'box', name: 'Machine' }]);
+    vi.spyOn(api.workspaces, 'list').mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue([existing, created]);
+    await click('Edit');
+    await click('Workspace');
+    await click('New workspace…');
+    await click('Create workspace');
+    await act(async () => finish([existing]));
+    const select = host.querySelector('option[value="new"]')?.closest('select');
+    expect(select?.value).toBe('new');
+    expect(select?.textContent).toContain('Existing');
   });
 
   it('offers only workflows with every step agent explicitly selected', async () => {

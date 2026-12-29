@@ -3,7 +3,7 @@ import '@/features/agents/agentPanelMocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getCached, invalidate, setCached } from '@/lib/apiCache';
+import { getCached, invalidate, publish } from '@/lib/apiCache';
 import { toast } from '@/lib/toast';
 import { ProviderPanel } from './ProviderPanel';
 
@@ -201,7 +201,7 @@ describe('Provider setup', () => {
 
   it('keeps the current backend intact and resets the destination and model cache when switching', async () => {
     await render({ ...custom, type: 'openai' });
-    setCached('provider-models:one', { data: ['old-model'], at: Date.now(), inflight: null });
+    publish('provider-models:one', ['old-model']);
     await click('Edit');
     select('type', '');
     expect(field('input[type=password]').value).toBe('********');
