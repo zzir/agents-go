@@ -71,13 +71,14 @@ export function useSessionReads(
         const next = withPendingTaskApprovals(s, pending);
         // A terminal refresh may race a resume, whose turn is temporarily
         // absent from both history and approvals.
-        if (refresh && s.running) return next;
+        if (refresh && s.running && !s.branchPending) return next;
         let messages = reconcileTimeline(s, timeline, entries);
         for (const id of read.changed) {
           const t = next.tasks[id];
           if (t?.toolCallId) messages = syncTaskCard(messages, t.toolCallId, { id, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? messages;
         }
         return { ...next, messages, entries, loaded: true, before, after: nextAfter,
+          branchPending: s.branchPending?.moving ? s.branchPending : undefined,
           loadingEarlier: before === s.before && s.loadingEarlier, earlierError: undefined };
       });
     } catch (err) {
@@ -167,13 +168,20 @@ export function useSessionReads(
   }, [updateSS]);
 
   // A branch move, compaction or workflow note changed the stored path.
-  const reloadSession = useCallback(async (sid: string) => {
+  const reloadSession = useCallback(async (sid: string, branchLeaf?: string) => {
     if (deletedRef.current.has(sid)) return;
-    updateSS(sid, s => ({ ...s, loaded: false, entries: [], before: undefined, after: undefined, loadingEarlier: false }));
+    updateSS(sid, s => ({ ...s, loaded: false, entries: [], before: undefined, after: undefined, loadingEarlier: false,
+      branchPending: branchLeaf ? { leaf: branchLeaf } : s.branchPending }));
     if (deferDetails(sid)) return;
+    if (branchLeaf) {
+      // A branch changes the path and its approvals. Tasks and trace runs span all attempts.
+      reads.timeline.delete(sid);
+      await loadTimeline(sid).catch(() => undefined);
+      return;
+    }
     forgetReads(sid);
     await loadSession(sid).catch(() => toast.error('Could not reload the session'));
-  }, [deferDetails, deletedRef, forgetReads, loadSession, updateSS]);
+  }, [deferDetails, deletedRef, forgetReads, loadSession, loadTimeline, reads, updateSS]);
 
   const loadEarlier = useCallback(async (sid: string) => {
     const { before } = getSession(sid);

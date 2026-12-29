@@ -60,7 +60,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
         toast.error((e as Error).message || 'Could not list workflows');
         return false;
       }
-      if (!token || token !== getToken()) return false;
+      if (!token || token !== getToken() || getSession(sid).branchPending) return false;
       return withSession(agent, workspaceId, async id => {
         if (token !== getToken()) return false;
         try {
@@ -102,7 +102,7 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
 
     return {
       async onSend(input, agent, workspaceId, attachments, pick) {
-        if (!connected()) return false;
+        if (getSession(sid).branchPending || !connected()) return false;
         if (WORKFLOW_COMMAND.test(input)) {
           return runWorkflow(input.replace(WORKFLOW_COMMAND, '').trim(), agent, workspaceId, pick);
         }
@@ -170,9 +170,16 @@ export function useRunActions(session: ReturnType<typeof useSessionController>['
         }
       },
       async onRegenerate(entryId, _input, agent, workspaceId) {
-        if (!sid || !connected()) return;
+        if (!sid || getSession(sid).branchPending || !connected()) return;
         try {
           const previous = await switchBranch(sid, entryId);
+          const { branchPending, messages } = getSession(sid);
+          if (branchPending || activeSessionRef.current !== sid) return;
+          const tip = messages[messages.length - 1];
+          if (tip?.role !== 'user' || tip.entryId !== entryId) {
+            toast.info('The conversation changed — regenerate not started');
+            return;
+          }
           // Empty input answers the selected branch without appending another user message.
           const payload = { session_id: sid, input: '', agent_config_id: agent, ...(workspaceId && { workspace_id: workspaceId }) };
           if (wsRef.current?.send(EV.runCreate, payload)) return;

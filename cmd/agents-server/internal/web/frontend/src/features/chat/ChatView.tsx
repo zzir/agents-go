@@ -23,6 +23,7 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { AgentAvatar } from '@/components/AgentAvatar';
 import { ScopeHint, collidingNames } from '@/components/AgentPicker';
 import { Loading } from '@/components/Loading';
+import { LoadError } from '@/components/LoadError';
 import { SystemMessage } from '@/features/chat/SystemMessage';
 import { TurnBlock } from '@/features/chat/TurnBlock';
 import { UserMessage } from '@/features/chat/UserMessage';
@@ -156,7 +157,7 @@ export function ChatView({
   // the trace panel still lists their runs, so it reads the raw entries.
   const messages = state.messages;
   const {
-    entries, loaded, loadError, streaming, reasoning, running, compacting, diagnostics, traceRuns,
+    entries, loaded, loadError, branchPending, streaming, reasoning, running, compacting, diagnostics, traceRuns,
     liveRunId, tracesLoaded, tracesError, traceBefore, before, loadingEarlier, earlierError, tasks, tasksLoaded, tasksError, taskView, queued,
   } = state;
   const {
@@ -868,7 +869,7 @@ export function ChatView({
 
   // A selected session whose timeline is still loading, or could not be. No
   // session has nothing to load, so it falls through to the composer below.
-  if (sessionId && !loaded && messages.length === 0) {
+  if (sessionId && !branchPending && !loaded && messages.length === 0) {
     return scoped(
       <div className="chat-main">
         <div className="chat-content">
@@ -887,7 +888,7 @@ export function ChatView({
 
   // No session yet, or an empty one: the same centered composer. Sending with no
   // session creates one (app-level handleSend).
-  if (!sessionId || (isEmpty && !im)) {
+  if (!sessionId || (isEmpty && !im && !branchPending)) {
     return scoped(
       <div ref={chat} className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
         <div className="chat-content">
@@ -937,10 +938,13 @@ export function ChatView({
                   {loadingEarlier ? 'Loading…' : earlierError ? 'Retry earlier messages' : 'Load earlier messages'}
                 </Button>
               </div>}
-              {messages.map(renderMessage)}
+              {branchPending ? loadError
+                ? <LoadError what="the selected attempt" error={loadError} onRetry={actions.onRetryLoad} />
+                : <Loading kind="panel" />
+                : messages.map(renderMessage)}
             </div>
           </div>
-          <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />
+          {!branchPending && <ChatToc items={tocItems} scrollElRef={chatElRef} onJump={jumpToMsg} />}
           {!restricted && <ComposerDock
             following={isSticky}
             transcriptRef={chatElRef}
@@ -969,7 +973,7 @@ export function ChatView({
               onSend={handleSend}
               onCancel={handleCancel}
               disabled={running || (!im && !agentConfigId)}
-              blocked={im ? undefined : gate.blocked}
+              blocked={branchPending ? (loadError ? 'Retry loading this attempt before sending' : 'Loading the selected attempt…') : im ? undefined : gate.blocked}
               hint={ownPending ? PENDING_HINT : target?.intent === 'slack' ? 'Wait to send locally, or join the Slack reply' : undefined}
               running={running}
               onLocalSend={im ? handleLocalSend : undefined}

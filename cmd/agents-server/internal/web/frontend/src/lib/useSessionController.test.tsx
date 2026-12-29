@@ -204,12 +204,47 @@ it('never marks an unsent decision and limits IM approval to one use', async () 
   expect(findToolCall(session.currentSS.messages, 'c')?.status).toBe('approved');
 });
 
+it('keeps the draft and refuses sends and regeneration until the selected branch has loaded', async () => {
+  await select('a');
+  drafts.saveDraft('a', 'still editing');
+  sessions.branch.mockResolvedValueOnce({ previous_leaf: 'old' });
+  socket.reloadSession.mockImplementationOnce(async () => {
+    session.run.updateSS('a', s => ({ ...s, loadError: 'offline', branchPending: { leaf: 'selected' } }));
+  });
+  await act(async () => { await run.onRegenerate('selected', 'question', 'agent'); });
+  expect(send).not.toHaveBeenCalled();
+  expect(await run.onSend('still editing', 'agent')).toBe(false);
+  expect(await run.onSend('/workflow Review', 'agent')).toBe(false);
+  expect(workflows.list).not.toHaveBeenCalled();
+  expect(socket.sendRun).not.toHaveBeenCalled();
+  expect(drafts.loadDraft('a')).toBe('still editing');
+  act(() => session.actions.onRetryLoad());
+  expect(socket.loadSession).toHaveBeenLastCalledWith('a');
+});
+
+it('does not regenerate if another window has already changed the selected attempt again', async () => {
+  await select('a');
+  sessions.branch.mockResolvedValueOnce({ previous_leaf: 'old' });
+  socket.reloadSession.mockImplementationOnce(async () => {
+    session.run.updateSS('a', s => ({ ...s, branchPending: undefined,
+      messages: [{ role: 'user', content: 'another question', entryId: 'other' }] }));
+  });
+  await act(async () => { await run.onRegenerate('selected', 'question', 'agent'); });
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.branch).toHaveBeenCalledTimes(1);
+});
+
 it('restores the previous branch if the connection drops during regeneration', async () => {
   sessions.branch.mockResolvedValueOnce({ previous_leaf: 'previous' }).mockResolvedValueOnce({ previous_leaf: 'selected' });
   await select('a');
+  const reload = async (sid: string, entryId: string) => {
+    session.run.updateSS(sid, s => ({ ...s, branchPending: undefined,
+      messages: [{ role: 'user', content: 'original prompt', entryId }] }));
+  };
+  socket.reloadSession.mockImplementationOnce(reload).mockImplementationOnce(reload);
   send.mockReturnValueOnce(false);
-  await run.onRegenerate('selected', 'original prompt', 'agent', 'w');
+  await act(async () => { await run.onRegenerate('selected', 'original prompt', 'agent', 'w'); });
   expect(send).toHaveBeenCalledWith(EV.runCreate, { session_id: 'a', input: '', workspace_id: 'w', agent_config_id: 'agent' });
   expect(sessions.branch.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);
-  expect(socket.reloadSession.mock.calls).toEqual([['a'], ['a']]);
+  expect(socket.reloadSession.mock.calls).toEqual([['a', 'selected'], ['a', 'previous']]);
 });

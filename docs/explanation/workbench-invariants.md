@@ -67,7 +67,7 @@ cite it as `invariant 42`. For public contracts see the
 
 | ID | Rule |
 |---|---|
-| 19 | A send or cancel abandons an ordinary pause. Slack input leaves it intact. A local replacement in IM requires the exact `abandon_run_id`. Automatic turns wait. Refetch on branch changes and hide off-branch approvals. |
+| 19 | A send or cancel abandons an ordinary pause. Slack input leaves it intact. A local replacement in IM requires the exact `abandon_run_id`. Automatic turns wait. Refetch on branch changes in every window and hide off-branch approvals. Preserve drafts and block sends until the selected path loads. |
 | 42 | Hidden tasks, triggers and approvals inherit session ownership. Workspaces have an owner. Configuration visibility follows `scope` and authorship follows `owner_id`. [Recheck on writes](../reference/protocol.md#authorization) and return 409 on conflict. |
 | 52 | Transfer a bound session only to its workspace owner. Any other destination returns 409. |
 | 69 | New opens a draft. Create the session on first send, including `/workflow`, or on form save. Each new trigger session gets its own ID and target name. |

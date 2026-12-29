@@ -1203,7 +1203,7 @@ the workflow does.
 | `run.cancelled` | `stopped`, [`superseded` or `expired`](#approvals--apiv1approvals), or `shutdown`. Startup marks interrupted tasks failed. |
 | `session.title_updated` | New session title |
 | `session.workspace_bound` | First permanent workspace binding, announced once |
-| `session.status` | Current status from `GET /sessions`. Relist after reconnect because status events have no replay. |
+| `session.status` | Current status from `GET /sessions`. A successful `POST /sessions/:id/branch` adds `branch_leaf` with the selected entry ID even if status is unchanged. Discard message cursors and reload history and approvals. Relist after reconnect because status events have no replay. |
 | `task.updated` | Merge by `task_id`. Sent on the run stream and to the owner's other connections. |
 | `im.changed` | Refresh the [Slack session or account](#im-connections-and-thread-delivery) and [memory proposals](#im-memory-proposals). |
 | `trace.span` | Live span. `payload_omitted` marks payloads exceeding 256 KiB. Fetch the stored span for details. |

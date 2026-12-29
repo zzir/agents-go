@@ -434,6 +434,8 @@ const (
 type SessionStatus struct {
 	SessionID string `json:"session_id"`
 	Status    string `json:"status"`
+	// BranchLeaf identifies a branch move, even when the status is unchanged.
+	BranchLeaf string `json:"branch_leaf,omitempty"`
 	// LiveRunID is the conversation's own executing run; a paused run is not live.
 	LiveRunID    string `json:"live_run_id,omitempty"`
 	PendingCount int    `json:"pending_count"`

@@ -104,6 +104,10 @@ including hidden lines. The tool itself may have omitted some output.
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
+Other windows follow the selected attempt when you view the chat there.
+If the attempt fails to load, choose **Retry**. Your draft stays in the
+composer and sending resumes when the conversation loads.
+
 Choose **… → Fork** below a reply to continue in another session. In a
 regular chat, forks and retries share the workspace files. **Fork privately**
 on a Slack thread drops the Slack connection and the workspace binding.

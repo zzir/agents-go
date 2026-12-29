@@ -78,7 +78,7 @@ type noStatuses struct{}
 func (noStatuses) SessionStatuses(context.Context, string, []string) (bridge.SessionStates, error) {
 	return bridge.SessionStates{}, nil
 }
-func (noStatuses) PublishSessionStatus(context.Context, string) {}
+func (noStatuses) PublishBranchChange(context.Context, string, string) {}
 
 // noopActions covers a SessionActions that finds nothing to fold.
 type noopCompactor struct{}

@@ -637,6 +637,12 @@ export function useAgentSocket(
     ws.on(EV.sessionStatus, (p: SessionStatusEvent) => {
       if (!p?.session_id || !p.status) return;
       eventsRef.current.onStatus(p);
+      if (p.branch_leaf) {
+        // Our POST also fetches the new path. Its echo can arrive before or during that read.
+        const pending = getSession(p.session_id).branchPending;
+        if (!pending?.moving && pending?.leaf !== p.branch_leaf) void reloadSession(p.session_id, p.branch_leaf);
+        return;
+      }
       if (deferDetails(p.session_id)) return;
       if (p.pending_count || p.live_run_id) return;
       if (changes.idle(p.session_id)) reloadMessages(p.session_id);
@@ -697,7 +703,7 @@ export function useAgentSocket(
       }
       rafPending.clear();
     };
-  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, refreshTask, setQueued, drafts, deferDetails, forgetReads, forgetRun, changes, deferred]);
+  }, [updateSS, scheduleFrame, tasks, loadTimeline, loadSession, reloadSession, getSession, refreshTask, setQueued, drafts, deferDetails, forgetReads, forgetRun, changes, deferred]);
 
   return { wsRef, sendRun, sessionRunRef, connected, loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask, queueInput, dropQueued };
 }

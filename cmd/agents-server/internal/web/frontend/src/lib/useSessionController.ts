@@ -155,10 +155,14 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   }, [remove]);
 
   const switchBranch = useCallback(async (sid: string, entryId: string) => {
-    const { previous_leaf } = await api.sessions.branch(sid, entryId);
-    await reloadSession(sid);
-    return previous_leaf;
-  }, [reloadSession]);
+    updateSS(sid, s => ({ ...s, branchPending: { leaf: entryId, moving: true } }));
+    try {
+      return (await api.sessions.branch(sid, entryId)).previous_leaf;
+    } finally {
+      // A lost response may still have moved the server's tip.
+      await reloadSession(sid, entryId);
+    }
+  }, [reloadSession, updateSS]);
 
   const actions = useMemo<SessionActions>(() => ({
     async onFork(messageId) {

@@ -1732,6 +1732,21 @@ write cost. A large run can still return many spans.
 
 [Rule 158](workbench-invariants.md#live-chat-and-reconnects)
 
+### 5.199 Refresh the selected attempt in every window
+
+Two attempts can both be idle. A status transition alone misses the
+switch, while reloading on every idle event repeats ordinary history reads.
+Include the selected entry in the existing status broadcast for a branch
+move. This lets the initiating window recognize its own in-flight read.
+Other windows discard their cursors and refresh the next time the chat
+is visible.
+
+Reading history and approvals can fail after the move succeeds. Keep the
+draft, hide the old attempt and require a successful read before sending.
+This can delay regeneration or require a manual retry.
+
+[Rules 19](workbench-invariants.md#ownership-and-session-changes) and [73](workbench-invariants.md#live-chat-and-reconnects)
+
 ## Slack and IM
 
 ### 5.188 Display saved IM topics

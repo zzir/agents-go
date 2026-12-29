@@ -50,7 +50,7 @@ type SessionActions interface {
 // handler made to one (the bridge's Runner).
 type SessionStatuser interface {
 	SessionStatuses(ctx context.Context, ownerID string, ids []string) (bridge.SessionStates, error)
-	PublishSessionStatus(ctx context.Context, sessionID string)
+	PublishBranchChange(ctx context.Context, sessionID, leaf string)
 }
 
 // SessionDeps is what a SessionHandler runs on. Every field is required;
@@ -772,9 +772,7 @@ func (h *SessionHandler) Branch(c *gin.Context) error {
 	if err != nil {
 		return fencedError(err)
 	}
-	// A pause the move left behind, or returned to, changes what the session
-	// waits on.
-	h.Statuses.PublishSessionStatus(ctx, id)
+	h.Statuses.PublishBranchChange(ctx, id, leaf)
 	c.JSON(http.StatusOK, gin.H{"leaf": leaf, "previous_leaf": previousLeaf})
 	return nil
 }

@@ -782,6 +782,62 @@ describe('Inspector reads', () => {
 });
 
 describe('useAgentSocket session status', () => {
+  it('reloads a branch changed in another window even when both attempts are idle', async () => {
+    const t = await mount(() => S1);
+    const { messages, messagePage, approvals } = apiMock.sessions;
+    messages.mockResolvedValueOnce([userRow(S1, 'original')]);
+    await t.hook().loadSession(S1);
+    const idle = { session_id: S1, status: 'idle', pending_count: 0 };
+    await act(async () => t.sock().receive(EV.sessionStatus, idle));
+    expect(messagePage).toHaveBeenCalledTimes(1);
+    messages.mockResolvedValueOnce([userRow(S1, 'other attempt')]);
+    await act(async () => t.sock().receive(EV.sessionStatus, { ...idle, branch_leaf: 'other' }));
+    expect(t.store[S1].messages).toMatchObject([{ content: 'other attempt' }]);
+    expect(approvals).toHaveBeenCalledTimes(2);
+    expect(messagePage).toHaveBeenLastCalledWith(S1, undefined);
+    await t.unmount();
+  });
+
+  it('ignores its own branch echo but lets another move supersede a slow read', async () => {
+    const t = await mount(() => S1);
+    const { messages } = apiMock.sessions;
+    const signal = (leaf: string) => t.sock().receive(EV.sessionStatus, {
+      session_id: S1, status: 'idle', pending_count: 0, branch_leaf: leaf,
+    });
+    let finish!: (rows: unknown[]) => void;
+    messages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const loading = t.hook().reloadSession(S1, 'mine');
+    signal('mine');
+    expect(messages).toHaveBeenCalledTimes(1);
+    messages.mockResolvedValueOnce([userRow(S1, 'theirs')]);
+    await act(async () => signal('theirs'));
+    finish([userRow(S1, 'mine')]);
+    await loading;
+    expect(t.store[S1].messages).toMatchObject([{ content: 'theirs' }]);
+    await t.unmount();
+  });
+
+  it('defers a branch change while hidden and keeps the draft blocked through a failed reload until retry', async () => {
+    const t = await mount(() => S1);
+    const { messages, approvals } = apiMock.sessions;
+    messages.mockResolvedValueOnce([userRow(S1, 'previous attempt')]);
+    await t.hook().loadSession(S1);
+    visibility = 'hidden';
+    t.sock().receive(EV.sessionStatus, { session_id: S1, status: 'requires_action', pending_count: 1, branch_leaf: 'other' });
+    expect(messages).toHaveBeenCalledTimes(1);
+    expect(t.store[S1].branchPending).toEqual({ leaf: 'other' });
+    approvals.mockRejectedValueOnce(new Error('offline'));
+    visibility = 'visible';
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(t.store[S1]).toMatchObject({ branchPending: { leaf: 'other' }, loadError: 'offline' });
+    messages.mockResolvedValueOnce([userRow(S1, 'new attempt')]);
+    await t.hook().loadSession(S1);
+    expect(t.store[S1].messages).toMatchObject([{ content: 'new attempt' }]);
+    expect(t.store[S1].branchPending).toBeFalsy();
+    expect(t.store[S1].loadError).toBeUndefined();
+    await t.unmount();
+  });
+
   it('retires a restored requester card on expiry without a live run subscription', async () => {
     const t = await mount(() => S1);
     apiMock.sessions.approvals.mockResolvedValueOnce([{ run_id: RUN, tool_calls: [{

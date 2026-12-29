@@ -33,6 +33,8 @@ export interface SessionState {
   liveRunId: string | null;
   liveIM?: IMRun;
   loaded: boolean;
+  // Keep the draft mounted while moving the tip and until the new path is readable.
+  branchPending?: { leaf: string; moving?: boolean };
   // Why the persisted timeline could not be loaded; cleared by the next attempt.
   loadError?: string;
   // The raw rows messages was built from, off-path attempts included: what
