@@ -152,7 +152,7 @@ func TestIMRunScopesAndLocalIntent(t *testing.T) {
 			t.Errorf("launch %+v: %v", tc, err)
 		}
 	}
-	if _, err := r.startWakeRun(sess.ID, ac.ID, "", "wake", "", false); !errors.Is(err, ErrIMBinding) {
+	if err := r.startWakeRun(ctx, sess.ID, store.Inherit{AgentConfigID: ac.ID}, nil, "wake", ""); !errors.Is(err, ErrIMBinding) {
 		t.Fatal(err)
 	}
 	if _, err := r.StartWorkflow(ctx, "", sess.ID, "", "", store.WorkflowOrigin{}); !errors.Is(err, ErrWorkflowUnavailable) {

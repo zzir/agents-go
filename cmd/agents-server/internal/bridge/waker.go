@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/zzir/agents-go/agents/tasks"
@@ -84,33 +86,47 @@ func (r *Runner) wake(ctx context.Context, sessionID string, pending []store.Wak
 		}
 		deliverable = append(deliverable, pending[i])
 	}
-	if len(deliverable) == 0 {
-		return
-	}
-
-	batch, inherit, parentRunID := oldestInheritGroup(deliverable)
-	payloads := make([]string, 0, len(batch))
-	for i := range batch {
-		payloads = append(payloads, batch[i].Payload)
-	}
-	if inherit.IMParentRunID != "" {
-		r.wakeIM(ctx, sessionID, inherit, batch, strings.Join(payloads, "\n\n"))
-		return
-	}
-
-	if _, err := r.startWakeRun(sessionID, inherit.AgentConfigID, inherit.WorkspaceID,
-		strings.Join(payloads, "\n\n"), parentRunID, r.wakeWithheld(ctx, batch)); err != nil {
-		// Lost a race with a run that started meanwhile; its own boundary re-drains.
-		log.Debug("wake-up run did not start", "error", err, "session_id", sessionID)
-		return
-	}
-	// Settled only AFTER the launch and bound to the attempt read; only THIS
-	// group — a different-inherit debt stays pending for its own turn.
-	for i := range batch {
-		if _, err := r.Deps.Wakeups.Settle(ctx, batch[i].ID, batch[i].Attempt, store.WakeDelivered); err != nil {
-			log.Warn("marking a wake-up delivered", "error", err, "wakeup_id", batch[i].ID)
+	for len(deliverable) > 0 {
+		batch, inherit, parentRunID := oldestInheritGroup(deliverable)
+		payloads := make([]string, 0, len(batch))
+		for i := range batch {
+			payloads = append(payloads, batch[i].Payload)
 		}
+		text := strings.Join(payloads, "\n\n")
+		if inherit.IMParentRunID != "" {
+			r.wakeIM(ctx, sessionID, inherit, batch, text)
+			return
+		}
+		err := r.startWakeRun(ctx, sessionID, inherit, batch, text, parentRunID)
+		if stale, ok := errors.AsType[store.StaleWakeup](err); ok {
+			// The entire claim rolled back. Regroup the remaining results.
+			deliverable = slices.DeleteFunc(deliverable, func(w store.Wakeup) bool { return w.ID == stale.ID })
+			continue
+		}
+		if err != nil {
+			log.Debug("wake-up run did not start", "error", err, "session_id", sessionID)
+		}
+		return
 	}
+}
+
+func (r *Runner) startWakeRun(ctx context.Context, sessionID string, in store.Inherit, batch []store.Wakeup, text, parentRunID string) error {
+	input := RunInput{Text: text, WithholdTrust: r.wakeWithheld(ctx, batch)}
+	_, err := r.startRunReserved(store.NewID(), sessionID, in.AgentConfigID, in.WorkspaceID, input, parentRunID, nil, func() error {
+		if paused, err := r.pausedOnApproval(ctx, sessionID); err != nil {
+			return err
+		} else if paused {
+			return ErrSessionAwaitingApproval
+		}
+		return r.Deps.Wakeups.ClaimTaskBatch(ctx, sessionID, batch)
+	})
+	if err != nil {
+		return err
+	}
+	if err := r.Deps.Wakeups.DeliverTaskBatch(context.WithoutCancel(ctx), batch); err != nil {
+		logging.Ctx(ctx).Warn("marking task wake-ups delivered", "error", err, "session_id", sessionID)
+	}
+	return nil
 }
 
 // oldestInheritGroup selects the debts one turn may deliver: the oldest plus

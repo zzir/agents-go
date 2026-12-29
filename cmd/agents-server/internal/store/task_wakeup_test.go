@@ -125,6 +125,27 @@ func TestRetryWakeupLifecycle(t *testing.T) {
 		t.Fatalf("after A fails: %d pending, want 1", len(p))
 	}
 
+	// A crash between reserving the parent and launching the turn leaves
+	// no orphan tasks. The startup sweep still has to recover this batch.
+	claim := func() {
+		t.Helper()
+		p, err := wakeups.Pending(ctx, task.ParentSessionID)
+		if err != nil || len(p) != 1 || p[0].Attempt != id("runA") {
+			t.Fatalf("pending: %+v, err=%v", p, err)
+		}
+		if err := wakeups.ClaimTaskBatch(ctx, task.ParentSessionID, p); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := wakeups.Pending(ctx, task.ParentSessionID); err != nil || len(p) != 0 {
+			t.Fatalf("claimed batch still visible: %+v, err=%v", p, err)
+		}
+	}
+	claim()
+	if _, err := ts.FailOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	claim()
+
 	// Retry claims attempt B → A's debt is cancelled in the same transition.
 	if won, err := ts.RetryClaim(ctx, task.ID, id("runB"), 5); err != nil || !won {
 		t.Fatalf("retry claim: won=%v err=%v", won, err)
@@ -136,6 +157,9 @@ func TestRetryWakeupLifecycle(t *testing.T) {
 	// The retry's launch fails → release owes a fresh failure debt.
 	if won, err := adapter.ReleaseRetryClaim(ctx, task.ID, id("runB"), "launch failed", ""); err != nil || !won {
 		t.Fatalf("release: won=%v err=%v", won, err)
+	}
+	if _, err := ts.FailOrphans(ctx); err != nil {
+		t.Fatal(err)
 	}
 	p, _ := wakeups.Pending(ctx, task.ParentSessionID)
 	if len(p) != 1 || p[0].Attempt != id("runB") {

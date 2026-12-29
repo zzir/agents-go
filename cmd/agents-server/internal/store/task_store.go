@@ -258,7 +258,7 @@ func (s *TaskStore) RetryClaim(ctx context.Context, id, newRunID string, maxAtte
 				Set("state = ?", WakeCancelled).
 				Where("kind = ?", WakeKindTask).
 				Where("source_id = ?", id).
-				Where("state = ?", WakePending).
+				Where("state IN (?, ?)", WakePending, wakeStarting).
 				Exec(ctx); err != nil {
 				return err
 			}
@@ -574,6 +574,11 @@ func (s *TaskStore) FailOrphans(ctx context.Context) ([]Task, error) {
 	var orphans []Task
 	const summary = "server restarted while the task was running"
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		// No session reservations survive restart, even if no tasks were running.
+		if _, err := tx.NewUpdate().Model((*Wakeup)(nil)).Set("state = ?", WakePending).
+			Where("kind = ? AND state = ?", WakeKindTask, wakeStarting).Exec(ctx); err != nil {
+			return fmt.Errorf("recovering unconfirmed task wake-ups: %w", err)
+		}
 		// Read first, then write: the caller has to TELL each parent.
 		if err := tx.NewSelect().Model(&orphans).Where("status = ?", "working").Scan(ctx); err != nil {
 			return fmt.Errorf("listing orphaned tasks: %w", err)

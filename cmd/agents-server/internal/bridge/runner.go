@@ -159,13 +159,6 @@ func (r *Runner) StartRun(sessionID, agentConfigID, workspaceID string, input Ru
 	})
 }
 
-// startWakeRun is StartRun for a task notification delivery: same launch, plus
-// the lineage (the run whose spawn started the chain) the trace records.
-// withholdTrust is set for a delivery of work a trigger started.
-func (r *Runner) startWakeRun(sessionID, agentConfigID, workspaceID, input, parentRunID string, withholdTrust bool) (string, error) {
-	return r.startRunReserved(store.NewID(), sessionID, agentConfigID, workspaceID, RunInput{Text: input, WithholdTrust: withholdTrust}, parentRunID, nil, nil)
-}
-
 // startRunReserved launches a run under a caller-chosen id (a task's row
 // carries it before the launch); reserved, when non-nil, runs once the session
 // is RESERVED and before the launch, an error from it withdrawing the reservation.
