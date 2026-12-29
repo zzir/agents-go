@@ -298,11 +298,12 @@ export function createTaskRouter(deps: () => TaskRouterDeps): TaskRouter {
     if (!meta) return false;
     let applied = false;
     deps().updateSS(meta.parentSid, s => {
-      // A late result belongs to the attempt that started this run.
       const cur = s.tasks[meta.taskId];
       if (!cur || cur.attempt !== meta.attempt || !isLive(cur.status)) return s;
-      // A workflow step run ending is NOT the workflow ending (task.updated says
-      // which): keep the run-level facts, drop the verdict.
+      // Steps share an attempt. A late result cannot settle the next step's approval.
+      const current = cur.pendingDecision?.run_id ?? cur.runId;
+      if (current && current !== runId) return s;
+      // Only task.updated can settle the entire workflow.
       if ((meta.kind || cur.kind) === TASK_KIND_WORKFLOW && patch.status && TERMINAL_TASK_STATUSES.has(patch.status)) {
         const { status: _status, summary: _summary, ...runFacts } = patch;
         patch = runFacts;

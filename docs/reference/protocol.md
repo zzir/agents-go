@@ -314,7 +314,7 @@ use separate endpoints and never pause a run.
 |---|---|
 | `POST /approvals/:tool_call_id/approve` or `POST /approvals/:tool_call_id/reject` | Call ID in the path, `run_id` and `approval_id` in the query |
 | WebSocket `tool.approve` or `tool.reject` | `tool_call_id`, `run_id` and `approval_id` in the payload |
-| Task or workflow step | Use the child run. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
+| Task or workflow step | Use the child run. Ignore results from earlier steps even within one attempt. `task.updated` gives `pending_call_id`, `pending_run_id` and `pending_approval_id`. |
 
 Missing, ambiguous or stale IDs return `404` or WebSocket `approval_failed`.
 A live session run prevents approval (`409`). Resolving a pause with an

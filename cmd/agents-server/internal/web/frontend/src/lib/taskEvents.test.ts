@@ -114,6 +114,19 @@ describe('task router', () => {
     expect(store[P].tasks[T].pendingDecision).toBeUndefined();
   });
 
+  it('keeps the next workflow approval when an earlier step finishes in the same attempt', () => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    const task = { task_id: T, parent_session_id: P, kind: 'workflow', attempt: 1 };
+    router.runStarted({ ...task, run_id: 'first', session_id: 'child' });
+    router.taskUpdated({ ...task, status: 'input_required', pending_run_id: 'next',
+      pending_call_id: TC, pending_approval_id: 'pause', pending_tool_name: 'start_step' });
+    const paused = store[P].tasks[T];
+    expect(paused.pendingDecision).toEqual({ run_id: 'next', approval_id: 'pause' });
+    router.toolResult({ run_id: 'first', tool_call_id: 'old', output: 'ok' });
+    router.output({ run_id: 'first', final_output: 'done' });
+    expect(store[P].tasks[T]).toBe(paused);
+  });
+
   it.each([{ attempt: 2 }, { attempt: 1, pending_run_id: 'next' }])('drops the previous decision on a retry or step change %o', change => {
     const { store, router } = harness({ [P]: parentWith(null) });
     const paused = { task_id: T, parent_session_id: P, status: 'input_required', attempt: 1, pending_run_id: 'step' };
