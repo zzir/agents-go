@@ -1,16 +1,33 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { act, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { act, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // Isolate the turn controls from the markdown worker and replay editor.
 vi.mock('@primer/react', () => ({
+  ActionList: {
+    Item: ({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) =>
+      <button role="menuitem" disabled={disabled} onClick={onSelect}>{children}</button>,
+    LeadingVisual: () => null,
+    Description: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  },
   Tooltip: ({ children, text }: { children: ReactNode; text: string }) => <span data-tooltip={text}>{children}</span>,
   Button: ({ children, className, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" disabled={disabled} className={className} onClick={onClick}>{children}</button>,
   IconButton: ({ 'aria-label': label, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" aria-label={label} onClick={onClick} disabled={disabled} />,
 }));
+// Like Primer, unmount all menu items after selection.
+vi.mock('@/components/ListTable', () => ({
+  RowMenu({ label, children, anchorRef }: { label: string; children: ReactNode; anchorRef: RefObject<HTMLButtonElement | null> }) {
+    const [open, setOpen] = useState(false);
+    return <>
+      <button ref={anchorRef} aria-label={label} onClick={() => setOpen(!open)} />
+      {open && <div role="menu" onClick={() => setOpen(false)}>{children}</div>}
+    </>;
+  },
+}));
 vi.mock('@/features/chat/ReplayDialog', () => ({
-  ReplayDialog: ({ data, onClose }: { data: { model: string }; onClose: () => void }) => <button role="dialog" onClick={onClose}>{data.model}</button>,
+  ReplayDialog: ({ data, onClose, returnFocusRef }: { data: { model: string }; onClose: () => void; returnFocusRef: RefObject<HTMLButtonElement | null> }) =>
+    <button role="dialog" data-owner={returnFocusRef.current?.ariaLabel} onClick={onClose}>{data.model}</button>,
 }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@/lib/hooks', () => ({ useCopy: () => ({ copied: false, copy: () => {} }) }));
@@ -129,7 +146,8 @@ describe('TurnBlock controls', () => {
   it('says the workspace files are shared on a bound session', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true });
     const got = labels(host);
-    expect(got).toContain("Fork — The new session shares this workspace's files.");
+    toggleMenu(host);
+    expect(host.querySelector('[role="menu"]')?.textContent).toContain("The new session shares this workspace's files.");
     expect(got).toContain("Regenerate — the workspace's files keep what the first attempt changed");
     expect(got).toContain("Next attempt — attempts share the workspace's files");
     unmount();
@@ -138,31 +156,43 @@ describe('TurnBlock controls', () => {
   const session = { sessionId: 's1', running: false, compacting: false, agentAvatars: {} };
   const control = (host: HTMLElement, label: string) =>
     Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label);
+  const more = 'More response actions';
+  const toggleMenu = (host: HTMLElement) => act(() => control(host, more)!.click());
+  const menuItems = (host: HTMLElement) => Array.from(host.querySelectorAll('[role="menuitem"]'), item => item.textContent);
   const generation = { name: 'model', type: 'generation', data: { model: 'alpha', input: [] } };
 
   it('opens an earlier run by id without offering Replay before its spans load', () => {
     const openTrace = vi.fn();
-    const { host, unmount } = turn(session, { ...actions, openTrace });
+    const { host, unmount } = turn(session, { ...actions, openTrace, fork: undefined });
+    toggleMenu(host);
+    expect(menuItems(host)).toEqual(['Trace']);
     act(() => control(host, 'Trace')!.click());
     expect(openTrace).toHaveBeenCalledWith('run1');
-    expect(control(host, 'Replay')).toBeUndefined();
     unmount();
   });
 
-  it('opens the trace or last model call directly without regenerating or forking', () => {
+  it('keeps common actions inline and the selected replay open after the menu closes', () => {
     const fork = vi.fn(), openTrace = vi.fn(), switchBranch = vi.fn(), regenerate = vi.fn();
     const { host, unmount } = turn(session, { ...actions, fork, openTrace, switchBranch, regenerate },
       { spans: [generation, { ...generation, data: { ...generation.data, model: 'beta' } }, { name: 'tool', type: 'function' }] });
     expect(host.querySelector('.turn-actions.mobile-actions')).not.toBeNull();
-    expect(labels(host)).toContain('Copy');
+    expect(labels(host)).toEqual(['Previous attempt', 'Next attempt', 'Copy', 'Regenerate', more]);
+    expect(host.querySelectorAll('.turn-actions button')).toHaveLength(5);
+    toggleMenu(host);
+    expect(menuItems(host)).toEqual(['Trace', 'Replay', 'Fork']);
     act(() => control(host, 'Trace')!.click());
     expect(openTrace).toHaveBeenCalledWith('run1');
+    toggleMenu(host);
     act(() => control(host, 'Replay')!.click());
-    expect(host.querySelector('[role="dialog"]')?.textContent).toBe('beta');
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toBe('beta');
+    expect(dialog.dataset.owner).toBe(more);
     expect(regenerate).not.toHaveBeenCalled();
     expect(fork).not.toHaveBeenCalled();
+    act(() => dialog.click());
+    toggleMenu(host);
     act(() => {
-      control(host, 'beta')!.click();
       control(host, 'Fork')!.click();
       control(host, 'Next attempt')!.click();
       control(host, 'Regenerate')!.click();
@@ -181,6 +211,7 @@ describe('TurnBlock controls', () => {
     });
     expect(loadSpan).not.toHaveBeenCalled();
     for (const count of [1, 2]) {
+      toggleMenu(host);
       await act(async () => { control(host, 'Replay')!.click(); });
       expect(loadSpan).toHaveBeenCalledTimes(count);
       expect(loadSpan).toHaveBeenCalledWith('s1', 'run1', 'latest');
@@ -189,10 +220,33 @@ describe('TurnBlock controls', () => {
     unmount();
   });
 
-  it('omits Replay during streaming and when the latest call lacks a captured payload', () => {
-    for (const props of [{}, { isLive: true, spans: [generation] }, { spans: [generation, { ...generation, data: { model: 'expired' } }] }]) {
-      const { host, unmount } = turn(session, actions, props);
-      expect(control(host, 'Replay')).toBeUndefined();
+  it('omits unusable model calls without falling back to an earlier one', () => {
+    const expired = { ...generation, data: { model: 'expired' } };
+    for (const last of [expired, { ...expired, payloadOmitted: true, span_id: 'unavailable' }]) {
+      const { host, unmount } = turn(session, actions, { spans: [generation, last] });
+      toggleMenu(host);
+      expect(menuItems(host)).toEqual(['Trace', 'Fork']);
+      unmount();
+    }
+  });
+
+  it('offers only Replay for a recorded failure in a read-only session', () => {
+    const { host, unmount, rerender } = turn(session, { ...actions, fork: undefined, regenerate: undefined }, {
+      parts: [{ type: 'error', content: 'timeout' }], spans: [generation],
+    });
+    toggleMenu(host);
+    expect(menuItems(host)).toEqual(['Replay']);
+    rerender(view(session, { ...actions, fork: undefined, regenerate: undefined }, {
+      parts: [{ type: 'error', content: 'timeout' }], spans: [{ ...generation, data: undefined }],
+    }));
+    expect(control(host, more)).toBeUndefined();
+    unmount();
+  });
+
+  it('renders no empty menu while streaming or without any available action', () => {
+    for (const props of [{ isLive: true, spans: [generation] }, { spans: [] }, { runId: undefined, spans: [generation] }]) {
+      const { host, unmount } = turn(session, { ...actions, fork: undefined }, props);
+      expect(control(host, more)).toBeUndefined();
       unmount();
     }
   });
@@ -207,8 +261,9 @@ describe('TurnBlock controls', () => {
       </ChatSessionProvider>
     );
     const { host, rerender, unmount } = mount(turns([]));
-    for (const button of host.querySelectorAll('button')) {
-      if (button.textContent === 'Replay') await act(async () => button.click());
+    for (const row of host.querySelectorAll<HTMLElement>('.turn-actions')) {
+      toggleMenu(row);
+      await act(async () => control(row, 'Replay')!.click());
     }
     rerender(turns(['b']));
     expect(host.querySelector('[role="dialog"]')?.textContent).toBe('b');
@@ -217,17 +272,26 @@ describe('TurnBlock controls', () => {
     unmount();
   });
 
-  it('opens a fetched payload only for the selected span', async () => {
+  it('opens a fetched payload only for the selected run and span', async () => {
     const callbacks = { ...actions, loadSpan: vi.fn().mockResolvedValue(undefined) };
     const full = { ...generation, span_id: 'selected' };
     const { host, unmount, rerender } = turn(session, callbacks, {
       spans: [{ ...full, data: undefined, payloadOmitted: true }],
     });
+    toggleMenu(host);
     await act(async () => { control(host, 'Replay')!.click(); });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
+    toggleMenu(host);
+    expect(control(host, 'Replay')!.disabled).toBe(true);
+    toggleMenu(host);
     rerender(view(session, callbacks, { spans: [full] }));
     expect(host.querySelector('[role="dialog"]')?.textContent).toBe('alpha');
-    rerender(view(session, callbacks, { spans: [full, { ...full, span_id: 'next' }] }));
+    rerender(view(session, callbacks, { runId: 'run2', spans: [full] }));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    toggleMenu(host);
+    act(() => control(host, 'Replay')!.click());
+    expect(host.querySelector('[role="dialog"]')?.textContent).toBe('alpha');
+    rerender(view(session, callbacks, { runId: 'run2', spans: [full, { ...full, span_id: 'next' }] }));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(callbacks.loadSpan).toHaveBeenCalledOnce();
     unmount();
@@ -238,6 +302,9 @@ describe('TurnBlock controls', () => {
     const { host, unmount } = turn({ sessionId: 's1', running: false, compacting: false, agentAvatars: {}, workspaceBound: true },
       { ...actions, regenerate, openTrace }, { parts: [{ type: 'error', content: 'timeout', code: 'provider_error' }] });
     expect(labels(host).some(label => label?.startsWith('Regenerate'))).toBe(false);
+    toggleMenu(host);
+    expect(control(host, 'Trace')).toBeUndefined();
+    toggleMenu(host);
     expect(host.querySelector('pre')).toBeNull();
     const retry = host.querySelector<HTMLButtonElement>('.error-card-summary button')!;
     expect(retry.textContent).toBe('Retry');
@@ -276,7 +343,8 @@ describe('TurnBlock controls', () => {
       </ChatSessionProvider>,
     );
     const got = labels(host);
-    expect(got.some(l => l?.startsWith('Fork') || l?.startsWith('Regenerate') || l?.includes('attempt'))).toBe(false);
+    expect(got).not.toContain(more);
+    expect(got.some(l => l?.startsWith('Regenerate') || l?.includes('attempt'))).toBe(false);
     expect(host.querySelector('[role="menu"]')).toBeNull();
     unmount();
   });
@@ -353,9 +421,10 @@ describe('TurnBlock controls', () => {
   });
 
   it('labels a private fork in an IM session', () => {
-    const { host, unmount } = turn({ sessionId: 's1', running: false, im: true, compacting: false, agentAvatars: {} });
+    const { host, unmount } = turn({ ...session, im: true });
     const got = labels(host);
-    expect(got).toContain('Fork privately');
+    toggleMenu(host);
+    expect(menuItems(host)).toEqual(['Trace', 'Fork privately']);
     expect(got).toContain('Regenerate');
     expect(got.some(l => l?.includes('workspace'))).toBe(false);
     unmount();

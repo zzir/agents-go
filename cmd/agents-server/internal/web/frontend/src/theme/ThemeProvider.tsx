@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { ThemeProvider as PrimerThemeProvider, BaseStyles } from '@primer/react';
-import { DEFAULT_SCHEME, ensureThemeCss, primerScheme, readScheme, themeFile, writeScheme, type Scheme } from '@/theme/themes';
+import { DEFAULT_SCHEME, ensureSchemeCss, primerScheme, readScheme, writeScheme, type Scheme } from '@/theme/themes';
 
 // The person's choice: a theme, or the system's. Stored under localStorage
 // 'theme' as 'light' | 'dark' | 'system' (an older 'light'/'dark' reads as is).
@@ -73,20 +73,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const theme = resolveTheme(preference, dark);
-  const lightFile = themeFile(scheme.light, scheme.highContrast);
-  const darkFile = themeFile(scheme.dark, scheme.highContrast);
   useEffect(() => {
-    // <html> alone carries the theme (invariant 92): Primer's CSS keys on these
-    // three attributes, and the terminal and mermaid watch them. A file is
-    // stamped once its CSS is on the page; one that failed to load is not.
+    // Only the current choice may update the root theme (invariant 92).
     let cancelled = false;
-    Promise.all([ensureThemeCss(lightFile), ensureThemeCss(darkFile)]).then(([lightOk, darkOk]) => {
+    ensureSchemeCss(scheme).then(themes => {
       if (cancelled) return;
       const h = document.documentElement;
       const isDark = theme === 'night';
       h.setAttribute('data-color-mode', isDark ? 'dark' : 'light');
-      h.setAttribute('data-light-theme', lightOk ? lightFile : 'light');
-      h.setAttribute('data-dark-theme', darkOk ? darkFile : 'dark');
+      Object.assign(h.dataset, themes);
 
       const color = getComputedStyle(h).getPropertyValue('--bgColor-default').trim() || (isDark ? '#0d1117' : '#ffffff');
       const old = document.querySelector('meta[name="theme-color"]');
@@ -97,7 +92,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       document.head.appendChild(meta);
     });
     return () => { cancelled = true; };
-  }, [theme, lightFile, darkFile]);
+  }, [theme, scheme]);
 
   // contextOnly: no wrapper div with its own theme attributes, which would
   // override <html>'s for the five combined names Primer's object lacks.

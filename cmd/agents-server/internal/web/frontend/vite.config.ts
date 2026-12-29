@@ -8,7 +8,7 @@ function katexWoff2Only(): Plugin {
     name: 'katex-woff2-only',
     enforce: 'pre',
     transform(code, id) {
-      if (!id.includes('katex') || !id.endsWith('.css')) return
+      if (!id.includes('katex') || !id.split('?')[0].endsWith('.css')) return
       return code
         .replace(/,\s*url\([^)]+\.woff\)\s*format\("woff"\)/g, '')
         .replace(/,\s*url\([^)]+\.ttf\)\s*format\("truetype"\)/g, '')
@@ -19,8 +19,8 @@ function katexWoff2Only(): Plugin {
 export default defineConfig({
   plugins: [react(), katexWoff2Only()],
   test: {
-    // Keep explicit stylesheet fixtures while stubbing ordinary style imports.
-    css: { include: [/\.css\?raw$/] },
+    // Keep stylesheet URLs and raw fixtures while stubbing ordinary style imports.
+    css: { include: [/\.css\?(raw|url)$/] },
     // Node 25+ defines its own localStorage global, which hides jsdom's.
     execArgv: ['--no-experimental-webstorage'],
   },

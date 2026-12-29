@@ -11,7 +11,7 @@ vi.mock('@primer/react', () => ({
   BaseStyles: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 import { ThemeProvider, readPreference, resolveTheme, useTheme } from '@/theme/ThemeProvider';
-import { primerScheme, readScheme, themeFile } from '@/theme/themes';
+import { ensureSchemeCss, primerScheme, readScheme, themeFile } from '@/theme/themes';
 
 const g = globalThis as Record<string, unknown>;
 let savedActEnv: unknown;
@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 const flipSystem = (dark: boolean) => { systemDark = dark; for (const fn of listeners) fn({ matches: dark }); };
 const htmlAttr = (name: string) => document.documentElement.getAttribute(name);
+const sheet = (name: string) => document.head.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href*="/${name}.css"]`)!;
 // The stamp lands once a theme's CSS has loaded: wait for it rather than a tick.
 async function stamped(name: string, value: string) {
   for (let i = 0; i < 100 && htmlAttr(name) !== value; i++) await act(async () => { await new Promise(r => setTimeout(r, 5)); });
@@ -90,6 +91,7 @@ describe('ThemeProvider', () => {
     await stamped('data-light-theme', 'light');
     expect(htmlAttr('data-dark-theme')).toBe('dark');
     act(() => m.ctx().setScheme({ dark: 'dark_dimmed' }));
+    sheet('dark-dimmed').dispatchEvent(new Event('load'));
     await stamped('data-dark-theme', 'dark_dimmed');
     expect(htmlAttr('data-light-theme')).toBe('light');
     expect(localStorage.getItem('theme.dark')).toBe('dark_dimmed');
@@ -100,6 +102,8 @@ describe('ThemeProvider', () => {
   it('high contrast names the twin of each theme, with Primer given a name it defines', async () => {
     const m = mount();
     act(() => m.ctx().setScheme({ light: 'light_colorblind', highContrast: true }));
+    sheet('light-colorblind-high-contrast').dispatchEvent(new Event('load'));
+    sheet('dark-high-contrast').dispatchEvent(new Event('load'));
     await stamped('data-light-theme', 'light_colorblind_high_contrast');
     expect(htmlAttr('data-dark-theme')).toBe('dark_high_contrast');
     expect(localStorage.getItem('theme.highContrast')).toBe('true');
@@ -107,6 +111,27 @@ describe('ThemeProvider', () => {
     expect(primerProps.dayScheme).toBe('light_colorblind');
     expect(primerProps.nightScheme).toBe('dark_high_contrast');
     expect(primerProps.contextOnly).toBe(true);
+    m.unmount();
+  });
+
+  it('falls back before mount and waits for a real retry before applying a missing stylesheet', async () => {
+    localStorage.setItem('theme.light', 'light_tritanopia');
+    const first = ensureSchemeCss(readScheme());
+    const failed = sheet('light-tritanopia');
+    failed.dispatchEvent(new Event('error'));
+    Object.assign(document.documentElement.dataset, await first);
+    expect(htmlAttr('data-light-theme')).toBe('light');
+    expect(failed.isConnected).toBe(false);
+
+    const m = mount();
+    const retry = sheet('light-tritanopia');
+    expect(retry).not.toBe(failed);
+    const concurrent = ensureSchemeCss(readScheme());
+    expect(document.head.querySelectorAll('link[href*="/light-tritanopia.css"]')).toHaveLength(1);
+    expect(htmlAttr('data-light-theme')).toBe('light');
+    retry.dispatchEvent(new Event('load'));
+    expect(await concurrent).toEqual({ lightTheme: 'light_tritanopia', darkTheme: 'dark' });
+    await stamped('data-light-theme', 'light_tritanopia');
     m.unmount();
   });
 

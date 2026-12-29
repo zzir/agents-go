@@ -1,5 +1,5 @@
 import { useRunnableAgents } from '@/lib/useRunnableAgents';
-import { memo, useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
+import { memo, useState, useEffect, useMemo, useRef, useCallback, useId, type RefObject } from 'react';
 import { Button, CounterLabel, Dialog, SegmentedControl, Textarea, type SelectPanelItemInput } from '@primer/react';
 import { ChevronDownIcon, ChevronUpIcon, PlayIcon } from '@primer/octicons-react';
 import { AgentPicker } from '@/components/AgentPicker';
@@ -77,7 +77,12 @@ function recordedGeneration(data: PayloadRecord) {
 }
 
 // Replay sends one model call without creating a session or executing tools.
-export function ReplayDialog({ data, attachments, onClose }: { data: PayloadRecord; attachments?: AttachmentMeta[]; onClose: () => void }) {
+export function ReplayDialog({ data, attachments, onClose, returnFocusRef }: {
+  data: PayloadRecord;
+  attachments?: AttachmentMeta[];
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const { data: agentList, error: agentsError } = useRunnableAgents<AgentOption>();
   const { data: providers } = useApi(api.providers.list, [], 'providers');
   const agents = useMemo(() => agentList || [], [agentList]);
@@ -268,6 +273,7 @@ export function ReplayDialog({ data, attachments, onClose }: { data: PayloadReco
   return (
     <Dialog
       {...dialogProps}
+      returnFocusRef={returnFocusRef}
       className="mobile-actions"
       onClose={onClose}
       renderBody={({ children }) => (

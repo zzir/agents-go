@@ -1,9 +1,9 @@
-// Markdown facade for the main thread. renderMarkdownLite is synchronous (no
-// hljs/KaTeX) for streaming text; renderMarkdownAsync / useAsyncMarkdown run
-// the full pipeline in a Web Worker, the main thread sanitizing (DOMPurify
-// needs a DOM) and caching.
+// Streaming Markdown uses the lite renderer. Settled text runs through a worker,
+// then the main thread sanitizes and caches the HTML.
 import { useState, useEffect } from 'react';
 import DOMPurify from 'dompurify';
+import katexUrl from 'katex/dist/katex.min.css?url';
+import { loadStylesheet } from './stylesheet';
 import { renderLiteCore } from './markdownShared';
 
 const SANITIZE_OPTS = { ADD_TAGS: ['math-inline'], ADD_ATTR: ['data-code', 'aria-label'] };
@@ -106,49 +106,34 @@ export function useHighlightedJSON(text?: string): string {
   return result && result.text === text ? result.html : '';
 }
 
-function renderMarkdownAsync(text: string): Promise<string> {
-  if (!text) return Promise.resolve('');
-  const hit = lruGet(text);
-  if (hit !== undefined) return Promise.resolve(hit);
-  const w = ensureWorker();
-  if (!w) {
-    const html = renderMarkdownLite(text);
-    lruSet(text, html);
-    return Promise.resolve(html);
-  }
-  return new Promise((resolve) => {
-    const id = ++seq;
-    inflight.set(id, (rawHtml) => {
-      const clean = rawHtml
-        ? DOMPurify.sanitize(rawHtml, SANITIZE_OPTS)
-        : renderMarkdownLite(text); // worker died mid-flight
-      lruSet(text, clean);
-      resolve(clean);
-    });
-    w.postMessage({ id, text });
-  });
-}
-
-// KaTeX's stylesheet (~77KB gz) loads the first time worker output contains
-// math; a failed load retries on the next math block.
 let katexCssLoaded = false;
-function ensureKatexCss(html: string): void {
-  if (katexCssLoaded || !html.includes('class="katex')) return;
-  katexCssLoaded = true;
-  import('katex/dist/katex.min.css').catch(() => { katexCssLoaded = false; });
-}
 
-// React hook: returns cached HTML synchronously when available, otherwise ''
-// until the worker responds. Callers render into dangerouslySetInnerHTML.
 export function useAsyncMarkdown(text: string): string {
   const [html, setHtml] = useState<string>(() => (text ? lruGet(text) ?? '' : ''));
   useEffect(() => {
     if (!text) { setHtml(''); return; }
     const hit = lruGet(text);
-    if (hit !== undefined) { ensureKatexCss(hit); setHtml(hit); return; }
+    if (hit !== undefined) { setHtml(hit); return; }
+
     let cancelled = false;
-    renderMarkdownAsync(text).then((h) => { if (!cancelled) { ensureKatexCss(h); setHtml(h); } });
-    return () => { cancelled = true; };
+    async function finish(raw: string) {
+      const clean = raw ? DOMPurify.sanitize(raw, SANITIZE_OPTS) : renderMarkdownLite(text);
+      if (!katexCssLoaded && clean.includes('class="katex')) {
+        // Keep the source readable until the fraction bars and other layout rules are ready.
+        setHtml(renderMarkdownLite(text));
+        katexCssLoaded = await loadStylesheet(katexUrl);
+        if (cancelled || !katexCssLoaded) return;
+      }
+      lruSet(text, clean);
+      setHtml(clean);
+    }
+
+    const w = ensureWorker();
+    if (!w) { void finish(''); return; }
+    const id = ++seq;
+    inflight.set(id, finish);
+    w.postMessage({ id, text });
+    return () => { cancelled = true; inflight.delete(id); };
   }, [text]);
   return html;
 }

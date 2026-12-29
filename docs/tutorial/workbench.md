@@ -104,9 +104,9 @@ including hidden lines. The tool itself may have omitted some output.
 Use **Copy** below a reply to copy the answer or **Copy code** beside a
 code block for just that block. **Regenerate** answers the same message
 again on a new branch. The ◀ 1 / 2 ▶ switcher moves between attempts.
-Choose **Fork** to continue in another session. In a regular chat,
-forks and retries share the workspace files. A private fork of a Slack
-thread drops the Slack connection and the workspace binding.
+Choose **… → Fork** below a reply to continue in another session. In a
+regular chat, forks and retries share the workspace files. **Fork privately**
+on a Slack thread drops the Slack connection and the workspace binding.
 
 If a run fails, use **Retry** beside the summary when available. It starts
 another attempt. Expand **Error details** to read the original message
@@ -118,9 +118,10 @@ branch switch or compaction can require the complete conversation.
 
 ## Inspect a run
 
-Choose **Trace** below a recorded reply to inspect the run at its last
-model call. **Replay** opens that call for editing and comparison when
-the payload is available. Only **Run** inside Replay contacts the model.
+Open **… (More response actions)** below a recorded reply. Choose **Trace**
+to inspect the run at its last model call. **Replay** opens that call for
+editing and comparison when the payload is available. Only **Run** inside
+Replay contacts the model.
 
 You can also use the Inspector buttons in the session header. On a phone, open the
 **Inspector** menu (stack icon) for the same views. The count on the

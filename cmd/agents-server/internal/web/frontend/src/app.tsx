@@ -156,28 +156,22 @@ function App() {
   }, []);
 
   if (!authed && checkError) return (
-    <ThemeProvider>
-      <div className="login-page">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-          <Flash variant="danger">{checkError}</Flash>
-          <Button onClick={runCheck}>Retry</Button>
-        </div>
+    <div className="login-page">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
+        <Flash variant="danger">{checkError}</Flash>
+        <Button onClick={runCheck}>Retry</Button>
       </div>
-    </ThemeProvider>
+    </div>
   );
-  if (!authed && !checking) return <ThemeProvider><LoginPage onLogin={() => setAuthed(true)} authError={authError} /></ThemeProvider>;
-  if (!authed) return <ThemeProvider>{null}</ThemeProvider>;
+  if (!authed && !checking) return <LoginPage onLogin={() => setAuthed(true)} authError={authError} />;
+  if (!authed) return null;
 
   // Remount the composer, queues and socket together when the verified account changes.
-  if (!meState.me?.id) return (
-    <ThemeProvider>
-      {meState.loading ? null : (
-        <Flash variant="danger">
-          Could not load the signed-in account. <Button onClick={meState.reload}>Retry</Button>
-          <Button onClick={() => void logout()}>Sign out</Button>
-        </Flash>
-      )}
-    </ThemeProvider>
+  if (!meState.me?.id) return meState.loading ? null : (
+    <Flash variant="danger">
+      Could not load the signed-in account. <Button onClick={meState.reload}>Retry</Button>
+      <Button onClick={() => void logout()}>Sign out</Button>
+    </Flash>
   );
   return <Workbench key={meState.me.id} userId={meState.me.id} meState={meState} />;
 }
@@ -430,49 +424,47 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   );
 
   return (
-    <ThemeProvider>
-      <MeContext value={meState}>
-        <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
-        <AppShell mobileTitle={mobileTitle} onCommands={() => setView('search')} waitingCount={waiting}
-          mobileInspector={activeSession && !hubTab && <MobileInspector panel={activePanel} attention={taskAttention} onPanelChange={setActivePanel} />}
-          activeHub={isIMTab(hubTab) ? 'im' : hubTab ? 'workflows' : null} onOpenIM={openIM}
-          onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
-          onNewSession={handleNewSession} onOpenHub={openWorkflows}
-          onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
-          {/* A bad turn payload must not take the sidebar, composer and socket
-              down with it; switching session or hub tab retries. */}
-          <ErrorBoundary resetKey={hubTab ?? activeSession}>{main}</ErrorBoundary>
-          {terminalEverOpened && (
-            <React.Suspense fallback={null}>
-              <TerminalPanel
-                open={terminalOpen}
-                onClose={() => setTerminalOpen(false)}
-                openRequest={terminalRequest}
-              />
-            </React.Suspense>
-          )}
-        </AppShell>
-        {view && <React.Suspense fallback={null}>
-          {view === 'search' ? <CommandPalette userId={userId} settings={[...SETTINGS_TABS, ...(adminTabs || [])]}
-            admin={isAdmin} close={() => setView(null)} choose={chooseCommand} /> : <ShortcutHelp close={() => setView(null)} />}
-        </React.Suspense>}
-        {runTarget && <UnsavedContext value={hubEdits}>
-          <RunDialog workflow={runTarget} sessionId={targetSession} onClose={() => setRunTarget(null)} />
-        </UnsavedContext>}
-        {/* The sidebar relists on close: the admin panels delete and reassign
-            conversations. */}
-        {settingsOpen && (
-          <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={adminTabs} search={panelSearch} readOnly={!isAdmin} activeTab={settingsTab}
-            focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} edits={settingsEdits}
-            onStartSession={settingsOrigin === 'setup' && !activeSession && !hubTab ? startFirstSession : undefined}
-            onClose={() => navigate(hubTab, () => closeSettings('control'), null)} />
+    <MeContext value={meState}>
+      <div className="sr-only" role="status" aria-live="polite">{spoken}</div>
+      <AppShell mobileTitle={mobileTitle} onCommands={() => setView('search')} waitingCount={waiting}
+        mobileInspector={activeSession && !hubTab && <MobileInspector panel={activePanel} attention={taskAttention} onPanelChange={setActivePanel} />}
+        activeHub={isIMTab(hubTab) ? 'im' : hubTab ? 'workflows' : null} onOpenIM={openIM}
+        onSettingsOpen={() => handleOpenSettings()} sidebarPane={sidebarPane}
+        onNewSession={handleNewSession} onOpenHub={openWorkflows}
+        onSidebarSearch={() => sessionList.current?.openSearch()} sidebarOpen={sidebarOpen} onSidebarToggle={setSidebarOpen}>
+        {/* A bad turn payload must not take the sidebar, composer and socket
+            down with it; switching session or hub tab retries. */}
+        <ErrorBoundary resetKey={hubTab ?? activeSession}>{main}</ErrorBoundary>
+        {terminalEverOpened && (
+          <React.Suspense fallback={null}>
+            <TerminalPanel
+              open={terminalOpen}
+              onClose={() => setTerminalOpen(false)}
+              openRequest={terminalRequest}
+            />
+          </React.Suspense>
         )}
-        {/* Lost-connection pill: the socket announces a drop here, not only at
-            the moment a send fails. */}
-        {!session.connected && <div className="conn-indicator" role="status">Reconnecting…</div>}
-        <GlobalToast />
-      </MeContext>
-    </ThemeProvider>
+      </AppShell>
+      {view && <React.Suspense fallback={null}>
+        {view === 'search' ? <CommandPalette userId={userId} settings={[...SETTINGS_TABS, ...(adminTabs || [])]}
+          admin={isAdmin} close={() => setView(null)} choose={chooseCommand} /> : <ShortcutHelp close={() => setView(null)} />}
+      </React.Suspense>}
+      {runTarget && <UnsavedContext value={hubEdits}>
+        <RunDialog workflow={runTarget} sessionId={targetSession} onClose={() => setRunTarget(null)} />
+      </UnsavedContext>}
+      {/* The sidebar relists on close: the admin panels delete and reassign
+          conversations. */}
+      {settingsOpen && (
+        <PanelDialog title="Settings" tabs={SETTINGS_TABS} adminTabs={adminTabs} search={panelSearch} readOnly={!isAdmin} activeTab={settingsTab}
+          focusPanelOnOpen={settingsOrigin === 'url'} onTabChange={setSettingsTab} edits={settingsEdits}
+          onStartSession={settingsOrigin === 'setup' && !activeSession && !hubTab ? startFirstSession : undefined}
+          onClose={() => navigate(hubTab, () => closeSettings('control'), null)} />
+      )}
+      {/* Lost-connection pill: the socket announces a drop here, not only at
+          the moment a send fails. */}
+      {!session.connected && <div className="conn-indicator" role="status">Reconnecting…</div>}
+      <GlobalToast />
+    </MeContext>
   );
 }
 
@@ -486,7 +478,7 @@ export default function Root() {
         <button onClick={() => window.location.reload()}>Reload</button>
       </div>
     )}>
-      <App />
+      <ThemeProvider><App /></ThemeProvider>
     </ErrorBoundary>
   );
 }

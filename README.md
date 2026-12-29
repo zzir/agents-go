@@ -35,8 +35,9 @@ session needs only the binary, a browser and a model provider.
    If one is already available, choose **Create an agent**.
 2. Name the agent, pick a model or enter its ID, then choose **Create and
    start session**.
-3. Send a message. Below the reply, choose **Trace** to inspect the model
-   call or **Replay** to edit a recorded request and compare the results.
+3. Send a message. Open **… (More response actions)** below the reply.
+   Choose **Trace** to inspect the model call or **Replay** to edit a
+   recorded request and compare the results.
 
 ## What you get
 

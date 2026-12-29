@@ -4,6 +4,8 @@ import { act, Children, isValidElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReadOnlyContext } from '@/lib/access';
 
+vi.mock('@/lib/stylesheet', () => ({ loadStylesheet: async () => true }));
+
 // Primer ships CSS the node loader cannot import: its pieces are bare elements
 // here, each carrying exactly the props the section wires onto it.
 vi.mock('@primer/react', () => {

@@ -1,8 +1,9 @@
-import { useCallback, useMemo, memo } from 'react';
-import { Button, IconButton, Tooltip } from '@primer/react';
+import { useCallback, useMemo, useRef, memo } from 'react';
+import { ActionList, Button, IconButton, Tooltip } from '@primer/react';
 import { useCopy } from '@/lib/hooks';
 import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon, PulseIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
+import { RowMenu } from '@/components/ListTable';
 import { ReplayDialog } from './ReplayDialog';
 import { toast } from '@/lib/toast';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
@@ -138,13 +139,20 @@ function buildSegments(parts: TurnPart[]): { segments: TurnSegment[]; notices: (
   return { segments, notices };
 }
 
-function TurnReplay({ runId, span }: { runId: string; span: TraceEventData }) {
-  const { sessionId } = useChatSession();
+function TurnMenu({ runId, span, onTrace, onFork }: {
+  runId?: string;
+  span?: TraceEventData;
+  onTrace?: () => void;
+  onFork?: () => void;
+}) {
+  const { sessionId, im, workspaceBound } = useChatSession();
   const { loadSpan } = useChatActions();
+  const anchor = useRef<HTMLButtonElement>(null);
   const replay = useReplay();
-  const { data, payloadOmitted, span_id: id } = span;
-  const load = payloadOmitted && id && sessionId && loadSpan ? () => loadSpan(sessionId, runId, id) : undefined;
-  if (payloadOmitted ? !load : data?.input === undefined && data?.output === undefined) return null;
+  const { data, payloadOmitted, span_id: id } = span ?? {};
+  const load = payloadOmitted && id && sessionId && runId && loadSpan ? () => loadSpan(sessionId, runId, id) : undefined;
+  const canReplay = payloadOmitted ? !!load : data?.input !== undefined || data?.output !== undefined;
+  if (!onTrace && !canReplay && !onFork) return null;
   const show = () => {
     replay.show();
     load?.().catch(() => {
@@ -154,12 +162,25 @@ function TurnReplay({ runId, span }: { runId: string; span: TraceEventData }) {
   };
   return (
     <>
-      <Tooltip text="Edit and compare the last model call without running tools">
-        <Button size="small" variant="invisible" leadingVisual={PlayIcon} aria-haspopup="dialog"
-          disabled={replay.open && payloadOmitted} onClick={show}>Replay</Button>
-      </Tooltip>
-      {replay.open && !payloadOmitted && data && (
-        <ReplayDialog data={data} attachments={span.attachments} onClose={replay.close} />
+      <RowMenu label="More response actions" anchorRef={anchor} align="start">
+        {onTrace && <ActionList.Item onSelect={onTrace}>
+          <ActionList.LeadingVisual><PulseIcon /></ActionList.LeadingVisual>
+          Trace
+        </ActionList.Item>}
+        {canReplay && <ActionList.Item onSelect={show} disabled={replay.open && payloadOmitted} aria-haspopup="dialog"
+          aria-description="Edit and compare the last model call without running tools">
+          <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
+          Replay
+        </ActionList.Item>}
+        {onFork && <ActionList.Item onSelect={onFork}>
+          <ActionList.LeadingVisual><RepoForkedIcon /></ActionList.LeadingVisual>
+          {im ? 'Fork privately' : 'Fork'}
+          {!im && workspaceBound && <ActionList.Description variant="block">{SHARED_FILES_COPY.fork}</ActionList.Description>}
+        </ActionList.Item>}
+      </RowMenu>
+      {/* The menu unmounts its items on selection, including while the payload loads. */}
+      {replay.open && canReplay && !payloadOmitted && data && (
+        <ReplayDialog data={data} attachments={span?.attachments} onClose={replay.close} returnFocusRef={anchor} />
       )}
     </>
   );
@@ -316,15 +337,9 @@ export const TurnBlock = memo(function TurnBlock({ parts, spans, displayText, st
               onClick={rerun}
             />
           )}
-          {onFork && (
-            <IconButton icon={RepoForkedIcon} variant="invisible" size="small"
-              aria-label={im ? 'Fork privately' : shared ? 'Fork — ' + shared.fork : 'Fork'}
-              onClick={onFork} />
+          {(trace || generation || onFork) && (
+            <TurnMenu key={`${runId}/${generation?.span_id}`} runId={runId} span={generation} onTrace={trace} onFork={onFork} />
           )}
-          {trace && (
-            <Button size="small" variant="invisible" leadingVisual={PulseIcon} onClick={trace}>Trace</Button>
-          )}
-          {runId && generation && <TurnReplay key={generation.span_id || runId} runId={runId} span={generation} />}
           {duration && (speed && onToggleSpeed
             ? <Tooltip text={showSpeed ? 'Duration: ' + duration : 'Speed: ' + speed}>
                 <Button size="small" variant="invisible" className="turn-duration" onClick={onToggleSpeed}>{showSpeed ? speed : duration}</Button>
