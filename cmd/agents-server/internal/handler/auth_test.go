@@ -375,9 +375,7 @@ func TestAuthGroupRateLimited(t *testing.T) {
 	}
 }
 
-// A valid credential never spends budget: a signed-in caller hammering
-// /auth/me or the SPA's /auth/check probe (every page load, every tab) must
-// never see 429 — a 429 there signs a legitimate user out.
+// Repeated authenticated requests never spend the caller's rate limit budget.
 func TestValidCredentialIsNeverRateLimited(t *testing.T) {
 	local := &store.User{ID: store.LocalUserID, Email: "local@localhost", Role: store.RoleAdmin}
 	engine := authEngine(t, authn.NewStatic("tok", local), nil)

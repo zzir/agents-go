@@ -27,7 +27,7 @@ const IMHub = React.lazy(() => import('@/features/im/IMHub').then(m => ({ defaul
 const TerminalPanel = React.lazy(() =>
   import('@/features/terminal/TerminalPanel').then(m => ({ default: m.TerminalPanel })),
 );
-import { checkAuth, getToken, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
+import { getToken, exchangeCode, logout, tokenChanged, TOKEN_KEY } from '@/lib/api';
 import { useSessionController } from '@/lib/useSessionController';
 import { useRunActions } from '@/lib/useRunActions';
 import { useHubNavigation } from '@/lib/useHubNavigation';
@@ -90,48 +90,19 @@ const AUTH_FRAGMENT = consumeAuthFragment();
 
 function App() {
   const [authError, setAuthError] = useState(AUTH_FRAGMENT.error || '');
-  const [authed, setAuthed] = useState(() => !AUTH_FRAGMENT.code && !!getToken());
-  const meState = useMeLoader(authed);
-  const [checking, setChecking] = useState(true);
-  // The initial auth check failed at the network level (not "not authenticated"):
-  // shown as a retryable error, never a blank screen.
-  const [checkError, setCheckError] = useState('');
-  const runCheck = useCallback(() => {
-    setChecking(true);
-    setCheckError('');
-    checkAuth()
-      .then(ok => { setAuthed(ok); setChecking(false); })
-      // A network failure or a non-refusal status (429, 502) rejects here:
-      // leave "checking", stay signed in, show the retry screen.
-      .catch(e => {
-        setChecking(false);
-        const status = (e as { status?: number } | null)?.status;
-        setCheckError(status === 429
-          ? 'Too many requests from your address — wait a minute and retry.'
-          : status ? `The server answered HTTP ${status} — try again.`
-          : 'Couldn\'t reach the server. Check your connection and try again.');
-      });
+  // Only an OAuth exchange delays the choice. /auth/me verifies a stored login.
+  const [authed, setAuthed] = useState(() => AUTH_FRAGMENT.code ? null : !!getToken());
+  const meState = useMeLoader(authed === true);
+
+  useEffect(() => {
+    if (!AUTH_FRAGMENT.code) return;
+    exchangeCode(AUTH_FRAGMENT.code)
+      .then(() => { setAuthed(true); restoreReturnHash(); })
+      .catch(e => { setAuthError(exchangeErrorTag(e)); setAuthed(false); });
   }, []);
 
   useEffect(() => {
-    // An OAuth callback landed us here: trade the one-time code for the
-    // session token instead of probing a credential that doesn't exist yet.
-    if (AUTH_FRAGMENT.code) {
-      exchangeCode(AUTH_FRAGMENT.code)
-        .then(() => { setAuthed(true); setChecking(false); restoreReturnHash(); })
-        .catch(e => {
-          setAuthError(exchangeErrorTag(e));
-          setChecking(false);
-        });
-      return;
-    }
-    runCheck();
-  }, [runCheck]);
-
-  useEffect(() => {
-    // A logout is a definitive "not authenticated" — clear any lingering
-    // network-error state so the login page shows, not the retry screen.
-    const handler = () => { setAuthed(false); setCheckError(''); };
+    const handler = () => setAuthed(false);
     window.addEventListener('auth:logout', handler);
     return () => window.removeEventListener('auth:logout', handler);
   }, []);
@@ -155,16 +126,8 @@ function App() {
     };
   }, []);
 
-  if (!authed && checkError) return (
-    <div className="login-page">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-        <Flash variant="danger">{checkError}</Flash>
-        <Button onClick={runCheck}>Retry</Button>
-      </div>
-    </div>
-  );
-  if (!authed && !checking) return <LoginPage onLogin={() => setAuthed(true)} authError={authError} />;
-  if (!authed) return null;
+  if (authed === null) return null;
+  if (!authed) return <LoginPage onLogin={() => setAuthed(true)} authError={authError} />;
 
   // Remount the composer, queues and socket together when the verified account changes.
   if (!meState.me?.id) return meState.loading ? null : (

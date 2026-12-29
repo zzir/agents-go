@@ -56,7 +56,8 @@ async function rawFetch(path: string, opts: RequestInit = {}): Promise<Response>
   if (!t && tokenChanged()) throw new Error('Sign in again to continue');
   if (t) headers['Authorization'] = `Bearer ${t}`;
   const res = await fetch(`${BASE}${path}`, { ...opts, headers });
-  if (res.status === 401) {
+  // A refusal at /auth/me rejects the login. Elsewhere a 403 only denies that operation.
+  if (res.status === 401 || (path === '/auth/me' && res.status === 403)) {
     if (t === getToken()) {
       clearToken();
       window.dispatchEvent(new Event('auth:logout'));
@@ -88,20 +89,6 @@ export async function login(token: string): Promise<boolean> {
   });
   if (!res.ok) throw new Error('invalid token');
   setToken(token, { persist: false });
-  return true;
-}
-
-// Probes the stored credential. Only a refusal (401/403) clears the token; any
-// other failure rejects with its status so the caller can retry rather than sign out.
-export async function checkAuth(): Promise<boolean> {
-  const t = getToken();
-  if (!t) return false;
-  const res = await fetch(`${BASE}/auth/check`, {
-    headers: { 'Authorization': `Bearer ${t}` },
-  });
-  if (t !== getToken()) return false;
-  if (res.status === 401 || res.status === 403) { clearToken(); return false; }
-  if (!res.ok) throw httpError(res);
   return true;
 }
 
