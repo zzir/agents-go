@@ -127,10 +127,8 @@ func (r *Runner) startWakeRun(ctx context.Context, sessionID string, in store.In
 	}
 	input := RunInput{Text: text, im: row != nil, WithholdTrust: row != nil || r.wakeWithheld(ctx, batch)}
 	_, err := r.startRunReserved(runID, sessionID, in.AgentConfigID, in.WorkspaceID, input, parentRunID, nil, func() error {
-		if paused, err := r.pausedOnApproval(ctx, sessionID); err != nil {
+		if err := r.requireUnpaused(ctx, sessionID); err != nil {
 			return err
-		} else if paused {
-			return ErrSessionAwaitingApproval
 		}
 		if row != nil {
 			return r.Deps.IM.ClaimWake(ctx, row, batch)
@@ -167,7 +165,7 @@ func (r *Runner) canWake(ctx context.Context, sessionID string) bool {
 	if _, busy := r.hub.ActiveRunForSession(sessionID); busy {
 		return false
 	}
-	paused, err := r.pausedOnApproval(ctx, sessionID)
+	paused, err := r.Deps.PendingApprovals.HasForSession(ctx, sessionID)
 	if err != nil {
 		logging.Ctx(ctx).Warn("checking pending approvals before a wake-up; skipping", "error", err, "session_id", sessionID)
 		return false

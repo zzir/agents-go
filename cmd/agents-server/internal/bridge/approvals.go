@@ -636,13 +636,16 @@ func (r *Runner) notPausedError(ctx context.Context, taskID, approvalRunID strin
 // run is paused for a person's decision.
 var ErrSessionAwaitingApproval = errors.New("the session is paused on an approval; answer it first")
 
-// pausedOnApproval reports whether the session holds an unanswered approval.
-func (r *Runner) pausedOnApproval(ctx context.Context, sessionID string) (bool, error) {
-	rows, err := r.Deps.PendingApprovals.ListBySession(ctx, sessionID)
+// Automatic starts check again under the session reservation, before any claim.
+func (r *Runner) requireUnpaused(ctx context.Context, sessionID string) error {
+	paused, err := r.Deps.PendingApprovals.HasForSession(ctx, sessionID)
 	if err != nil {
-		return false, err
+		return fmt.Errorf("checking pending approvals for session %s: %w", sessionID, err)
 	}
-	return len(rows) > 0, nil
+	if paused {
+		return ErrSessionAwaitingApproval
+	}
+	return nil
 }
 
 // abandonPaused abandons the session's chat run paused for approval, if any

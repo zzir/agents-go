@@ -64,6 +64,11 @@ func (s *PendingApprovalStore) Get(ctx context.Context, runID string) (*PendingA
 	return p, nil
 }
 
+// HasForSession checks for a pause without loading the saved run or tool calls.
+func (s *PendingApprovalStore) HasForSession(ctx context.Context, sessionID string) (bool, error) {
+	return s.db.NewSelect().Model((*PendingApproval)(nil)).Where("session_id = ?", sessionID).Exists(ctx)
+}
+
 // ListBySession returns the pending approvals for a session, oldest first.
 func (s *PendingApprovalStore) ListBySession(ctx context.Context, sessionID string) ([]PendingApproval, error) {
 	var out []PendingApproval

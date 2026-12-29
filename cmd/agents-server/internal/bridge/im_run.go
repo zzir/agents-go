@@ -212,12 +212,8 @@ func (r *Runner) StartIMRun(runID, sessionID, agentID, workspaceID, text string,
 	}
 	input := RunInput{Text: text, WithholdTrust: true, im: true}
 	return r.startRunReserved(runID, sessionID, agentID, workspaceID, input, "", nil, func() error {
-		paused, err := r.pausedOnApproval(r.hub.rootCtx, sessionID)
-		if err != nil {
+		if err := r.requireUnpaused(r.hub.rootCtx, sessionID); err != nil {
 			return err
-		}
-		if paused {
-			return ErrSessionAwaitingApproval
 		}
 		return claim()
 	})

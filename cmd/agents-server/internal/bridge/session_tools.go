@@ -157,12 +157,8 @@ func (r *Runner) drainSessionOrders(ctx context.Context, sessionID string) {
 		id := store.NewID()
 		input := RunInput{Text: o.Text, WithholdTrust: true, im: dst.IsIM()}
 		_, err = r.startRunReserved(id, dst.ID, o.AgentID, dst.WorkspaceID, input, "", nil, func() error {
-			paused, err := r.pausedOnApproval(ctx, dst.ID)
-			if err != nil {
+			if err := r.requireUnpaused(ctx, dst.ID); err != nil {
 				return err
-			}
-			if paused {
-				return ErrSessionAwaitingApproval
 			}
 			return r.Deps.Sessions.TakeOrder(ctx, o, id)
 		})

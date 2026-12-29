@@ -616,12 +616,8 @@ func (s *TriggerScheduler) fireAgentTurn(ctx context.Context, t *store.Trigger, 
 		}
 	}
 	reserved := func() error {
-		paused, perr := s.runner.pausedOnApproval(noteCtx, t.SessionID)
-		if perr != nil {
-			return fmt.Errorf("pending approvals: %w", perr)
-		}
-		if paused {
-			return ErrSessionAwaitingApproval
+		if err := s.runner.requireUnpaused(noteCtx, t.SessionID); err != nil {
+			return err
 		}
 		note()
 		return nil
