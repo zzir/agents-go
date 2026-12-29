@@ -34,10 +34,6 @@
 }
 
 .chat-topbar-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--base-text-size-sm);
   font-weight: var(--base-text-weight-semibold); /* match .side-panel-title */
   /* The title is the session's identity and never yields to the badge: it
@@ -68,7 +64,11 @@
 .chat-topbar-binding svg {
   flex-shrink: 0;
 }
+.chat-topbar-title,
 .chat-topbar-binding-path,
+.ToolCallCard-tasktitle,
+.chat-queued-text,
+.task-row-actions > .task-row-activity,
 .lens-row-name,
 .slash-popup [data-component="ActionList.Item.Label"] {
   min-width: 0;
@@ -508,7 +508,7 @@
 .process-pending { flex-wrap: wrap; }
 .process-pending { color: var(--fgColor-default); }
 .process-working:not(:first-child) { margin-top: var(--base-size-8); }
-.process-time, .tool-elapsed {
+.process-time, .tool-elapsed, .lens-row-duration {
   font-variant-numeric: tabular-nums;
   color: var(--fgColor-muted);
   font-size: var(--base-text-size-xs);
@@ -840,10 +840,6 @@
 }
 .ToolCallCard-tasktitle {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--base-text-size-xs);
   font-weight: var(--base-text-weight-normal);
   color: var(--fgColor-muted);
@@ -917,10 +913,7 @@
   color: var(--fgColor-muted);
 }
 .chat-queued-note { flex: none; }
-.chat-queued-text {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--fgColor-default);
-}
+.chat-queued-text { color: var(--fgColor-default); }
 
 /* Keep Stop with the decision buttons when Reject opens a reason below. */
 .reject-reason { flex: 1 0 100%; min-width: 0; order: 1; }
@@ -1209,10 +1202,6 @@
 }
 .task-attempt { font-size: var(--base-text-size-xs); }
 .lens-row-duration {
-  font-size: var(--base-text-size-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--fgColor-muted);
-  white-space: nowrap;
   flex: none;
   margin-inline-start: auto;
 }
@@ -1244,13 +1233,7 @@
 }
 .task-row > .task-row-actions { margin-inline-start: var(--task-label-inset); }
 .task-row:has(.task-row-approval) .task-row-actions { margin-top: var(--base-size-6); }
-.task-row-actions > .task-row-activity {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.task-row-actions > .task-row-activity { flex: 1; }
 @media (max-width: 767px) {
   .task-row:has(.task-row-actions) .task-row-open { min-height: calc(var(--touch-target) - var(--base-size-8)); }
   .task-row:has(.task-row-retry) { padding-inline-end: 48px; }
@@ -1266,14 +1249,16 @@
 }
 
 .task-view { display: flex; flex-direction: column; gap: var(--base-size-8); overflow-wrap: anywhere; }
-.task-reason {
-  margin-block: var(--base-size-4);
-  padding: var(--base-size-8) var(--base-size-12);
+.task-reason, .task-view-command, .task-view-result {
   font-size: var(--base-text-size-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border-radius: var(--borderRadius-medium);
   background: var(--bgColor-muted);
+}
+.task-reason {
+  margin-block: var(--base-size-4);
+  padding: var(--base-size-8) var(--base-size-12);
 }
 .task-identity, .task-error-head {
   display: flex;
@@ -1303,12 +1288,7 @@
 .task-view-command, .task-view-result {
   margin: 0;
   padding: var(--base-size-8);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-muted);
   font-family: var(--fontStack-monospace);
-  font-size: var(--base-text-size-xs);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .task-view-user {
   align-self: flex-end;
@@ -1346,30 +1326,37 @@
   text-align: center;
 }
 
-/* Image attachments */
-
-/* Composer strip: thumbnails of images queued for the next message. */
-.chat-attachment-strip {
-  grid-area: att;
+/* Queued and sent images use the same square thumbnails. */
+.chat-attachment-strip,
+.message-attachments {
   display: flex;
   flex-wrap: wrap;
   gap: var(--base-size-8);
+}
+.chat-attachment-chip,
+.message-attachments img {
+  width: 50px;
+  height: 50px;
+  border-radius: var(--borderRadius-medium);
+  border: 1px solid var(--borderColor-default);
+  background: var(--bgColor-muted);
+}
+.chat-attachment-chip img,
+.message-attachments img {
+  display: block;
+  object-fit: contain;
+}
+.chat-attachment-strip {
+  grid-area: att;
   padding: var(--base-size-8) var(--base-size-8) 0;
 }
 .chat-attachment-chip {
   position: relative;
-  width: 50px;
-  height: 50px;
-  border-radius: var(--borderRadius-medium);
   overflow: hidden;
-  border: 1px solid var(--borderColor-default);
-  background: var(--bgColor-muted);
 }
 .chat-attachment-chip img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  display: block;
 }
 .chat-attachment-error {
   display: flex;
@@ -1418,10 +1405,7 @@
 
 /* Sent message: thumbnail grid above the bubble text. */
 .message-attachments {
-  display: flex;
   max-width: 100%;
-  flex-wrap: wrap;
-  gap: var(--base-size-8);
   justify-content: flex-end;
 }
 .message-attachments button {
@@ -1430,18 +1414,6 @@
   border-radius: var(--borderRadius-medium);
   background: none;
   cursor: zoom-in;
-}
-/* Uniform 50px squares: mixed aspect ratios line up instead of a ragged
-   row; the image scales to fit inside (contain) and the zoom overlay is
-   where it reads at full size. */
-.message-attachments img {
-  display: block;
-  width: 50px;
-  height: 50px;
-  object-fit: contain;
-  background: var(--bgColor-muted);
-  border-radius: var(--borderRadius-medium);
-  border: 1px solid var(--borderColor-default);
 }
 
 .ToolCallCard-memory { display: flex; flex-direction: column; gap: var(--base-size-4); }

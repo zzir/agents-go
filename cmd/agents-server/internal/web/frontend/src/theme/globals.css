@@ -194,10 +194,13 @@ a:hover {
     border-right: 1px solid var(--borderColor-muted);
 }
 
-/* Shared resize-handle visuals — parity with Primer's PageLayout.DragHandle:
-   a neutral wash on hover/focus, a solid accent bar while dragging. Every
-   pane divider (left sidebar, right side panel, bottom terminal panel) layers
-   this class over its own positioning class so the three lines stay in sync. */
+/* Sidebar, Inspector and terminal dividers share pointer behavior and feedback. */
+.pane-resize-handle {
+    position: absolute;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
 .pane-resize-handle::before {
     content: "";
     position: absolute;
@@ -217,18 +220,20 @@ a:hover {
     opacity: 1;
 }
 
-/* Left sidebar drag handle — positioning only; visuals come from .pane-resize-handle */
-.app-sidebar-handle {
-    position: absolute;
+.app-sidebar-handle,
+.side-panel-handle {
     top: 0;
-    right: -2px;
     bottom: 0;
     width: 4px;
     cursor: col-resize;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
+}
+.app-sidebar-handle {
+    right: -2px;
     z-index: 1;
+}
+.side-panel-handle {
+    left: -2px;
+    z-index: 3; /* Keep the resize target above the full-width sticky header. */
 }
 
 /* The rail: the sidebar's shape below its minimum width (invariant 68) */
@@ -486,20 +491,6 @@ a:hover {
     inset: 0;
     height: auto;
     z-index: var(--zIndex-panel);
-}
-
-/* Right side-panel drag handle — positioning only; visuals come from .pane-resize-handle */
-.side-panel-handle {
-    position: absolute;
-    top: 0;
-    left: -2px;
-    bottom: 0;
-    width: 4px;
-    cursor: col-resize;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    z-index: 3; /* Keep the resize target above the full-width sticky header. */
 }
 
 .side-panel-header {
@@ -1250,15 +1241,20 @@ textarea.textarea-grow.textarea-rows-4 {
     min-height: calc(4lh + 2 * var(--base-size-12));
 }
 
-/* Per-panel controls sized by class, not by an inline pixel count. */
-.provider-sign-in {
-    grid-column: 1 / -1;
+/* Provider sign-in and connection test actions. */
+.provider-sign-in,
+.provider-test {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    margin-top: var(--base-size-12);
     gap: var(--base-size-8);
 }
+.provider-sign-in {
+    grid-column: 1 / -1;
+    margin-top: var(--base-size-12);
+}
+.provider-test-ok { color: var(--fgColor-success); }
+.provider-test-bad { color: var(--fgColor-danger); }
 .provider-paste-input {
     flex: 1 1 220px;
     min-width: 0;
@@ -1357,7 +1353,8 @@ textarea.textarea-grow.textarea-rows-4 {
     padding: var(--base-size-4) 0;
 }
 
-.form-checkbox-group {
+.form-checkbox-group,
+.checkbox-group-body {
     display: flex;
     flex-direction: column;
     gap: var(--base-size-4);
@@ -1406,9 +1403,6 @@ textarea.textarea-grow.textarea-rows-4 {
 
 .checkbox-group-body {
     padding-left: var(--base-size-24);
-    display: flex;
-    flex-direction: column;
-    gap: var(--base-size-4);
     margin-top: var(--base-size-4);
 }
 /* Lets a clipped skill description shrink to the column instead of widening it. */
@@ -1446,20 +1440,18 @@ textarea.textarea-grow.textarea-rows-4 {
 }
 
 /* Keep filter and Add together when the search needs a full row. */
-.list-toolbar {
+.list-toolbar,
+.list-toolbar-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--base-size-8);
 }
+.list-toolbar { flex-wrap: wrap; }
 .list-toolbar-search {
   flex: 1 1 12rem;
   min-width: 0;
 }
 .list-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--base-size-8);
   margin-inline-start: auto;
 }
 .list-toolbar-actions:empty {
@@ -1623,8 +1615,3 @@ img.user-avatar {
   font-size: var(--base-text-size-xs);
   word-break: break-all;
 }
-
-/* Provider Test connection: the button and its one-line answer. */
-.provider-test { display: flex; align-items: center; gap: var(--base-size-8); flex-wrap: wrap; }
-.provider-test-ok { color: var(--fgColor-success); }
-.provider-test-bad { color: var(--fgColor-danger); }
