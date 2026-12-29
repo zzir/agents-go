@@ -25,6 +25,8 @@ func TestSanitizeConversationItem(t *testing.T) {
 	}{
 		{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":[]}],"id":"msg_1"}`, true, ""},
 		{`{"type":"item_reference","id":"msg_2"}`, true, `"msg_2"`},
+		{`{"type":"program","id":"pg_1","call_id":"c1","code":"1","fingerprint":"fp"}`, true, `"pg_1"`},
+		{`{"type":"program_output","id":"pgo_1","call_id":"c1","result":"1","status":"completed"}`, true, `"pgo_1"`},
 		{`{"type":"reasoning","summary":[]}`, false, ""},
 		{`{"type":"reasoning","summary":[],"encrypted_content":"abc"}`, true, ""},
 		{`{"type":"reasoning","summary":[],"id":"rs_1"}`, true, `"rs_1"`},

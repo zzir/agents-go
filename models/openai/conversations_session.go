@@ -228,6 +228,8 @@ var conversationItemTypesWithRequiredID = map[string]bool{
 	"mcp_approval_request":    true,
 	"mcp_call":                true,
 	"item_reference":          true,
+	"program":                 true,
+	"program_output":          true,
 }
 
 // sanitizeConversationItem strips provider-specific fields and returns nil
