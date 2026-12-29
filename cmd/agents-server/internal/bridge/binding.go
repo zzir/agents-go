@@ -133,7 +133,7 @@ func (r *Runner) reserveRun(runID, sessionID, agentConfigID, workspaceID string)
 		}
 		won, err := r.Deps.Sessions.BindWorkspaceIfEmpty(r.hub.rootCtx, sessionID, plan.workspaceID)
 		if err != nil {
-			r.withdrawRun(runID, sessionID, seg)
+			r.withdrawRun(runID, sessionID, seg, true)
 			return nil, nil, bindingPlan{}, false, err
 		}
 		if won {
@@ -141,7 +141,7 @@ func (r *Runner) reserveRun(runID, sessionID, agentConfigID, workspaceID string)
 		}
 		// The CAS refused (another run bound it, or the workspace/session
 		// vanished): withdraw and go around.
-		r.withdrawRun(runID, sessionID, seg)
+		r.withdrawRun(runID, sessionID, seg, attempt == maxBindAttempts)
 		if attempt == maxBindAttempts {
 			return nil, nil, bindingPlan{}, false, ErrBindingContention
 		}

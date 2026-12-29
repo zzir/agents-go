@@ -155,8 +155,9 @@ func (r *Runner) drainSessionOrders(ctx context.Context, sessionID string) {
 			continue
 		}
 		id := store.NewID()
-		input := RunInput{Text: o.Text, WithholdTrust: true, im: dst.IsIM()}
-		_, err = r.startRunReserved(id, dst.ID, o.AgentID, dst.WorkspaceID, input, "", nil, func() error {
+		input := RunInput{Text: o.Text, WithholdTrust: true, im: dst.IsIM(), fromOrder: true}
+		// Use the destination's current binding. An instruction never binds a workspace.
+		_, err = r.startRunReserved(id, dst.ID, o.AgentID, "", input, "", nil, func() error {
 			if err := r.requireUnpaused(ctx, dst.ID); err != nil {
 				return err
 			}

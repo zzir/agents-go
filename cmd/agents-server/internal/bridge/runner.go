@@ -168,14 +168,13 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 		return "", err
 	}
 	if input.im != plan.im {
-		r.withdrawRun(runID, sessionID, seg)
-		return "", ErrIMBinding
+		err = ErrIMBinding
+	} else if reserved != nil {
+		err = reserved()
 	}
-	if reserved != nil {
-		if err := reserved(); err != nil {
-			r.withdrawRun(runID, sessionID, seg)
-			return "", err
-		}
+	if err != nil {
+		r.withdrawRun(runID, sessionID, seg, !input.fromOrder)
+		return "", err
 	}
 	if r.OnRunAttach != nil {
 		r.OnRunAttach(runID)
@@ -196,9 +195,13 @@ func (r *Runner) startRunReserved(runID, sessionID, agentConfigID, workspaceID s
 
 // withdrawRun gives a registered run's slot back before it launched. A status
 // derived while the slot was held named the run as live: publish it again.
-func (r *Runner) withdrawRun(runID, sessionID string, seg *runSegment) {
+func (r *Runner) withdrawRun(runID, sessionID string, seg *runSegment, retryOrders bool) {
 	r.hub.unregister(runID, seg)
 	r.PublishSessionStatus(r.hub.rootCtx, sessionID)
+	// Instructions may have arrived during the reservation. No postRun follows.
+	if retryOrders {
+		r.drainSessionOrders(r.hub.rootCtx, sessionID)
+	}
 }
 
 // An IM segment settles before the session is released. postRun and
@@ -621,6 +624,7 @@ func (r *Runner) resumeSegment(runID, sessionID, agentConfigID, workspaceID stri
 			// subscribers and goes back to interrupted.
 			r.hub.abortResume(runID, seg, reopened)
 			r.PublishSessionStatus(r.hub.rootCtx, sessionID)
+			r.drainSessionOrders(r.hub.rootCtx, sessionID)
 			return "", verr
 		}
 	}
