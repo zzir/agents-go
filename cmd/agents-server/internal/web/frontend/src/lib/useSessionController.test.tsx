@@ -74,13 +74,14 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
   await select('b');
   act(() => {
     events.onWorkspaceBound('b', 'bound');
+    events.onTitleUpdated('b', 'Broadcast title');
     events.onStatus({ session_id: 'b', status: 'idle', pending_count: 0 });
   });
   await act(async () => {
     second({ workspace_id: 'old', name: 'B', pending: [{ run_id: 'ended' }] });
     first({ name: 'A' });
   });
-  expect(session.meta?.name).toBe('B');
+  expect(session.meta?.name).toBe('Broadcast title');
   expect(session.binding).toEqual({ workspaceId: 'bound' });
   expect(session.meta?.ownPending).toBeUndefined();
   expect(socket.loadSession.mock.calls).toEqual([['b']]);
@@ -88,6 +89,20 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
   expect(session.meta?.name).toBe('New title');
   act(() => events.onTitleUpdated('a', 'Late title'));
   expect(session.meta?.name).toBe('New title');
+});
+
+it('keeps a local rename over a pending refresh but accepts the next snapshot', async () => {
+  await select('a');
+  let finish!: (detail: object) => void;
+  sessions.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => events.onDetailsChanged?.());
+  act(() => session.rename('a', 'Local title'));
+  await act(async () => finish({ name: 'Stale title' }));
+  expect(session.meta?.name).toBe('Local title');
+
+  sessions.get.mockResolvedValueOnce({ name: 'Server title' });
+  await act(async () => events.onDetailsChanged?.());
+  expect(session.meta?.name).toBe('Server title');
 });
 
 it('keeps action identities across streaming and ignores a late fork after switching', async () => {
