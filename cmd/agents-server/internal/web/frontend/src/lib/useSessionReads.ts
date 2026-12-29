@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { api } from './api';
 import type { TaskRow } from './protocol';
 import { fetchTimeline, reconcileTimeline } from './sessionTimeline';
-import { syncTaskCard } from './streamReducer';
-import { mergeTaskRows, withPendingTaskApprovals, type TaskPendingApproval } from './taskEvents';
+import { mergeTaskRows, syncTaskMessages, withPendingTaskApprovals, type TaskPendingApproval } from './taskEvents';
 import { TRACE_RUNS, tracePage, refreshTraces, traceEventFromRow, withSpanPayload, type TraceRow } from './traceRows';
 import { toast } from './toast';
 import { buildTimeline, type EntryView } from './timeline';
@@ -77,7 +76,7 @@ export function useSessionReads(
         let messages = reconcileTimeline(s, timeline, entries);
         for (const id of read.changed) {
           const t = next.tasks[id];
-          if (t?.toolCallId) messages = syncTaskCard(messages, t.toolCallId, { id, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? messages;
+          if (t) messages = syncTaskMessages(messages, t);
         }
         return { ...next, messages, entries, loaded: true, before, after: nextAfter,
           branchPending: s.branchPending?.moving ? s.branchPending : undefined,

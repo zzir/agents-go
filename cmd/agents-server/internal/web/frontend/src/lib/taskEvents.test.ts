@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { createTaskRouter, mergeTaskReply, mergeTaskRows, withPendingTaskApprovals, type TaskRouterDeps } from '@/lib/taskEvents';
+import { toast } from '@/lib/toast';
 import { defaultSS, type SessionState } from '@/lib/useSessionState';
 import { findToolCall, type TimelineEntry } from '@/lib/timeline';
 
@@ -61,6 +62,21 @@ describe('task router', () => {
     expect(card(store[P])).toEqual({ id: T, label: 'L', attempt: 2 });
   });
 
+  it('ignores a late child interruption after a stop confirmed the same attempt', () => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    router.runStarted({ run_id: 'child', session_id: 'sid', parent_session_id: P, task_id: T, tool_call_id: TC, attempt: 1 });
+    store[P] = mergeTaskReply(store[P], T, { attempt: 1, status: 'cancelled' });
+    const info = vi.spyOn(toast, 'info');
+    try {
+      router.interrupted({ run_id: 'child' });
+      expect(info).not.toHaveBeenCalled();
+    } finally {
+      info.mockRestore();
+    }
+    expect(store[P].tasks[T].status).toBe('cancelled');
+    expect(card(store[P])?.status).toBe('cancelled');
+  });
+
   it('does not infer a task identity or attempt from an incomplete run start', () => {
     const { store, router } = harness({ [P]: parentWith(null) });
     const run = { run_id: 'r1', session_id: 'child', parent_session_id: P, tool_call_id: TC };
@@ -96,6 +112,28 @@ describe('task router', () => {
     expect(findToolCall(store[P].messages, TC)?.tool_name).toBe('spawn_task');
     router.toolResult({ run_id: 'tool-run', tool_call_id: TC, output: 'ok' });
     expect(store[P].tasks[T].pendingDecision).toBeUndefined();
+  });
+
+  it.each([{ attempt: 2 }, { attempt: 1, pending_run_id: 'next' }])('drops the previous decision on a retry or step change %o', change => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    const paused = { task_id: T, parent_session_id: P, status: 'input_required', attempt: 1, pending_run_id: 'step' };
+    router.taskUpdated({ ...paused, pending_call_id: TC, pending_approval_id: 'old', pending_tool_name: 'run' });
+    expect(store[P].tasks[T].pendingDecision?.approval_id).toBe('old');
+    router.taskUpdated({ ...paused, ...change });
+    expect(store[P].tasks[T]).toMatchObject({ pendingDecision: undefined, pendingCallId: undefined, pendingToolName: undefined });
+  });
+
+  it('keeps a dismissal across older snapshots and broadcasts until retry', () => {
+    const { store, router } = harness({ [P]: parentWith(null) });
+    const row = { task_id: T, parent_session_id: P, status: 'failed', attempt: 1, dismissed: false };
+    router.taskUpdated(row);
+    store[P] = mergeTaskReply(store[P], T, { attempt: 1, dismissed: true });
+    store[P] = mergeTaskRows(store[P], [row]);
+    expect(store[P].tasks[T].dismissed).toBe(true);
+    router.taskUpdated(row);
+    expect(store[P].tasks[T].dismissed).toBe(true);
+    router.taskUpdated({ ...row, attempt: 2, status: 'working' });
+    expect(store[P].tasks[T].dismissed).toBe(false);
   });
 
   it('a run of an unknown parent is not a background run', () => {

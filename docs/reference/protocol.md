@@ -561,7 +561,8 @@ result from an earlier run cannot replace a newer attempt.
 
 Match retry, stop and dismiss responses to the task and attempt. A delayed
 response cannot reopen a finished attempt or replace a pending approval
-with a running status. Dismissal applies only to the matching finished attempt.
+with a running status. Keep a dismissal across snapshots and broadcasts
+until a retry. Never transfer a pending decision to a new attempt or step.
 
 On replay, a tool call's `display.extra` needs `task_id`, `task_status`
 and `task_attempt` to show a task card. The call remains visible without

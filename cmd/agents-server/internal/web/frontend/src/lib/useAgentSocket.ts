@@ -4,7 +4,7 @@ import { EV, ERR, TASK_KIND_WORKFLOW, type ChatRunRequest, type PendingCall, typ
 import { type DisplayExtra, type ToolCall } from '@/lib/timeline';
 import {
   ensureLiveTurn, appendInjected, appendMessageItem, appendReasoningItem, finalizeTurn,
-  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, syncTaskCard, appendToolProgress, appendHandoffPart, resolvePendingApprovals, supersedePendingApprovals,
+  appendErrorPart, appendCancelledPart, appendToolCall, applyToolResult, appendToolProgress, appendHandoffPart, resolvePendingApprovals, supersedePendingApprovals,
   TERMINAL_TASK_STATUSES,
 } from '@/lib/streamReducer';
 import { clearToken } from '@/lib/api';
@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast';
 import { putBackInComposer } from '@/lib/composer';
 import type { Drafts } from '@/lib/drafts';
 import { ME_RELOAD } from '@/lib/me';
-import type { TaskWatch, ToolProgress } from './taskEvents';
+import { syncTaskMessages, type TaskWatch, type ToolProgress } from './taskEvents';
 import { traceEventFromLive, type TraceSpanEvent } from './traceRows';
 import type { QueuedInput, UpdateSSFn, useSessionState } from './useSessionState';
 import { useTaskRouter } from './useTaskRouter';
@@ -478,7 +478,7 @@ export function useAgentSocket(
         if (msgs) {
           for (const t of Object.values(s.tasks)) {
             if (t.toolCallId === p.tool_call_id && TERMINAL_TASK_STATUSES.has(t.status)) {
-              msgs = syncTaskCard(msgs, p.tool_call_id, { id: t.taskId, label: t.label, status: t.status, summary: t.summary, attempt: t.attempt }) ?? msgs;
+              msgs = syncTaskMessages(msgs, t);
               break;
             }
           }
