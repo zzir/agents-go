@@ -2,6 +2,9 @@ package session
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -60,6 +63,31 @@ func TestSearchHistoryFilters(t *testing.T) {
 	}
 }
 
+func TestSearchHistoryUsesStoredItemText(t *testing.T) {
+	entries := []Entry{
+		historyEntry("future", "", `{"type":"future","role":"assistant","content":[{"text":"pa"},{"text":"rser"}]}`),
+		historyEntry("opaque", "future", `{"type":"future","content":"parser"}`),
+		{ID: "note", ParentID: "opaque", Kind: EntryKindAnnotation, Display: &ItemDisplay{Text: "parser"}},
+		historyEntry("call", "note", `{"type":"function_call","name":"read","call_id":"c","arguments":"{}"}`),
+		historyEntry("out", "call", `{"type":"function_call_output","call_id":"c","output":[{"text":"parser"}]}`),
+	}
+	entries[0].Display = &ItemDisplay{Text: "display only"}
+	entries[4].Display = &ItemDisplay{ToolName: "other", Output: "display only"}
+	for _, tc := range []struct {
+		q    HistoryQuery
+		want []string
+	}{
+		{HistoryQuery{Query: "PARSER"}, []string{"out", "future"}},
+		{HistoryQuery{Query: "display"}, nil},
+		{HistoryQuery{Query: "parser", Role: "assistant"}, []string{"future"}},
+		{HistoryQuery{Query: `"text":"parser"`, ToolName: "read"}, []string{"out"}},
+	} {
+		if got, more := SearchHistory(entries, tc.q); more || !slices.Equal(ids(got), tc.want) {
+			t.Errorf("%+v: hits=%v more=%v, want %v", tc.q, ids(got), more, tc.want)
+		}
+	}
+}
+
 func TestSearchHistoryPagesBackwards(t *testing.T) {
 	fx := historyFixture()
 	first, more := SearchHistory(fx, HistoryQuery{Limit: 2})
@@ -106,5 +134,32 @@ func TestRenderItemAndRole(t *testing.T) {
 		if got := RenderItem(raw); got != c.text {
 			t.Errorf("RenderItem(%s) = %q, want %q", c.raw, got, c.text)
 		}
+	}
+}
+
+func BenchmarkSearchHistory(b *testing.B) {
+	var entries []Entry
+	parent := ""
+	for i := range 1024 {
+		for _, raw := range []string{
+			`{"role":"user","content":"Look up the parser"}`,
+			fmt.Sprintf(`{"type":"function_call","name":"read","call_id":"c%d","arguments":"{}"}`, i),
+			fmt.Sprintf(`{"type":"function_call_output","call_id":"c%d","output":"package parser"}`, i),
+			`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Found it"}]}`,
+		} {
+			id := strconv.Itoa(len(entries))
+			entries = append(entries, historyEntry(id, parent, raw))
+			parent = id
+		}
+	}
+	for name, q := range map[string]HistoryQuery{
+		"Recent": {}, "Miss": {Query: "absent"}, "ToolOutput": {Query: "package", ToolName: "read"},
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				SearchHistory(entries, q)
+			}
+		})
 	}
 }
