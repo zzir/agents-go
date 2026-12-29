@@ -174,9 +174,11 @@ func TestIMSessionOrdersAreLocalAndScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, expected := range []SessionOrder{o, follow} {
-			rows, err := st.Sessions.Orders(ctx)
-			if err != nil || len(rows) != 1 || rows[0].ID != expected.ID {
-				t.Fatal(rows, err)
+			for _, sessionID := range []string{"", expected.SessionID} {
+				rows, err := st.Sessions.Orders(ctx, sessionID)
+				if err != nil || len(rows) != 1 || rows[0].ID != expected.ID {
+					t.Fatal(rows, err)
+				}
 			}
 			runID := NewID()
 			if im && st.Sessions.TakeOrder(ctx, &expected, o.RootID) == nil {
@@ -300,7 +302,7 @@ func TestSessionOrdersDoNotReviveAfterGrantRestored(t *testing.T) {
 				}
 			}
 		}
-		if rows, err := st.Sessions.Orders(ctx); err != nil || len(rows) != 0 {
+		if rows, err := st.Sessions.Orders(ctx, ""); err != nil || len(rows) != 0 {
 			t.Fatal(change, rows, err)
 		}
 		if err := st.Sessions.TakeOrder(ctx, &o, NewID()); err == nil {
@@ -334,7 +336,7 @@ func TestIMSessionOrderDuringAccountEdit(t *testing.T) {
 	if edit != nil {
 		t.Fatal(edit)
 	}
-	if rows, err := st.Sessions.Orders(ctx); err != nil || len(rows) != 0 {
+	if rows, err := st.Sessions.Orders(ctx, ""); err != nil || len(rows) != 0 {
 		t.Fatal("pending orders after installation edit", rows, err)
 	}
 }

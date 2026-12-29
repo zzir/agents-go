@@ -101,7 +101,8 @@ func (r *Runner) sessionTools(agent string, im *imExecution) []*agents.Tool {
 		if err := r.Deps.Sessions.QueueOrder(ctx, o, name); err != nil {
 			return agents.ToolResult{}, errSessionTarget
 		}
-		r.drainSessionOrders(ctx)
+		// Once queued, the instruction survives cancellation of the issuing tool.
+		r.drainSessionOrders(r.hub.rootCtx, o.SessionID)
 		r.PublishSessionStatus(ctx, o.SessionID)
 		return agents.TextResult(fmt.Sprintf("Accepted local instruction for session_id %s. No automatic reply to this session.", o.SessionID)), nil
 	}
@@ -138,10 +139,10 @@ func (r *Runner) sessionTools(agent string, im *imExecution) []*agents.Tool {
 
 // A durable local instruction is paid only under a fresh reservation. No
 // standing command grants follow an automatic start, including ordinary ones.
-func (r *Runner) drainSessionOrders(ctx context.Context) {
-	orders, err := r.Deps.Sessions.Orders(ctx)
+func (r *Runner) drainSessionOrders(ctx context.Context, sessionID string) {
+	orders, err := r.Deps.Sessions.Orders(ctx, sessionID)
 	if err != nil {
-		logging.Ctx(ctx).Warn("listing local session instructions")
+		logging.Ctx(ctx).Warn("listing local session instructions", "session_id", sessionID, "error", err)
 		return
 	}
 	for i := range orders {

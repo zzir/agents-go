@@ -31,7 +31,11 @@ func (r *Runner) drainWakeups(ctx context.Context, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	r.drainSessionOrders(ctx)
+	r.drainSessionOrders(ctx, sessionID)
+	r.drainWakeupDebts(ctx, sessionID)
+}
+
+func (r *Runner) drainWakeupDebts(ctx context.Context, sessionID string) {
 	owed, err := r.Deps.Wakeups.Pending(ctx, sessionID)
 	if err != nil {
 		logging.Ctx(ctx).Warn("listing wake-up debts", "error", err, "session_id", sessionID)
@@ -175,14 +179,16 @@ func (r *Runner) canWake(ctx context.Context, sessionID string) bool {
 // the restart reconciliation, after FailOrphanedTasks wrote every debt. It
 // starts runs, so it runs after the handlers are wired — invariant 32.
 func (r *Runner) DrainPendingWakeups(ctx context.Context) {
-	r.drainSessionOrders(ctx)
+	r.drainSessionOrders(ctx, "")
 	sessions, err := r.Deps.Wakeups.PendingSessions(ctx)
 	if err != nil {
 		logging.Ctx(ctx).Warn("listing sessions owed a wake-up", "error", err)
 		return
 	}
 	for _, id := range sessions {
-		r.drainWakeups(ctx, id)
+		if id != "" {
+			r.drainWakeupDebts(ctx, id)
+		}
 	}
 }
 

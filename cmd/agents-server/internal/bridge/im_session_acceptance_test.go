@@ -199,7 +199,7 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 	blocked.reply <- callOutput("send", "session_send", fmt.Sprintf(`{"session_id":%q,"text":"queued instruction"}`, child.ID))
 	approve(root.ID, "send")
 	sent := next(public, "queued instruction")
-	orders, err := r.Deps.Sessions.Orders(ctx)
+	orders, err := r.Deps.Sessions.Orders(ctx, "")
 	if err != nil || len(orders) != 1 || orders[0].SessionID != child.ID || orders[0].RootID != root.ID || orders[0].Version != root.Version {
 		t.Fatal("instruction crossed the approval boundary", orders, err)
 	}
@@ -238,7 +238,7 @@ func TestIMSessionToolsAcrossTurns(t *testing.T) {
 		}
 	}
 	r.hub.waitDone(root.ID, time.Now().Add(5*time.Second))
-	if rows, err := r.Deps.Sessions.Orders(ctx); err != nil || len(rows) != 0 {
+	if rows, err := r.Deps.Sessions.Orders(ctx, ""); err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
 	}
 	if wakes, err := r.Deps.Wakeups.Pending(ctx, parent.ID); err != nil || len(wakes) != 0 {

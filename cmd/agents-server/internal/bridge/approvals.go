@@ -689,7 +689,7 @@ func (r *Runner) abandonApproval(ctx context.Context, pending *store.PendingAppr
 	// queue now. Supersession leaves the slot for the user's replacement.
 	switch reason {
 	case protocol.RunCancelStopped:
-		r.drainSessionOrders(r.hub.rootCtx)
+		r.drainSessionOrders(r.hub.rootCtx, pending.SessionID)
 	case "expired":
 		r.drainWakeups(ctx, pending.SessionID)
 	}
