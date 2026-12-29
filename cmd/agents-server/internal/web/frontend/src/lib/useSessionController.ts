@@ -31,6 +31,11 @@ type SessionActions = Pick<ChatViewActions,
   'onFork' | 'onSwitchBranch' | 'onCompact' | 'onWatchTask' | 'onUnwatchTask' | 'onPatchTask' |
   'onLoadSpan' | 'onRetryLoad' | 'onRetryTasks' | 'onLoadEarlier' | 'onLoadTraces'>;
 
+type DetailRead = { id: string; changes: Partial<SessionMeta>; generatedTitle?: string };
+
+// Match SessionStore.NameIfDefault when the hub replays an automatic title.
+const unnamed = (name?: string) => !name || name === 'New Session';
+
 // A hub remembers the selected session without subscribing to its transcript.
 export function useSessionController({ activeSession, visibleSession, setActiveSession, setActivePanel, drafts }: {
   activeSession: string | null;
@@ -48,7 +53,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const [details, setDetails] = useState<SessionMeta | null>(null);
   const [revision, setRevision] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
-  const detailRead = useRef<Partial<SessionMeta> | null>(null);
+  const detailRead = useRef<DetailRead | null>(null);
   const meta = details?.id === activeSession ? details : null;
   // A socket may attach to an IM run before the session detail arrives.
   const imKind = meta?.origin === 'im' ? meta.imKind || 'thread'
@@ -58,7 +63,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
 
   // Keep changes made during this GET, including events before the first render.
   const patch = useCallback(<K extends 'name' | 'workspaceId' | 'ownPending'>(id: string, key: K, value: SessionMeta[K]) => {
-    if (detailRead.current?.id === id) detailRead.current[key] = value;
+    if (detailRead.current?.id === id) detailRead.current.changes[key] = value;
     setDetails(prev => prev?.id === id && prev[key] !== value ? { ...prev, [key]: value } : prev);
   }, []);
   const rename = useCallback((id: string, name: string) => patch(id, 'name', name), [patch]);
@@ -66,7 +71,10 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const events = useMemo<SessionEvents>(() => ({
     activeSession: () => visibleSession,
     onDetailsChanged: imOnly => { if (!imOnly || imKind) setRevision(n => n + 1); },
-    onTitleUpdated: rename,
+    onTitleUpdated(id, title) {
+      if (detailRead.current?.id === id) detailRead.current.generatedTitle = title;
+      setDetails(prev => prev?.id === id && unnamed(prev.name) ? { ...prev, name: title } : prev);
+    },
     onWorkspaceBound(sid, workspaceId) {
       patch(sid, 'workspaceId', workspaceId);
       invalidate('workspaces');
@@ -83,7 +91,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
         setRevision(n => n + 1);
       }
     },
-  }), [visibleSession, imKind, rename, patch]);
+  }), [visibleSession, imKind, patch]);
 
   const socket = useAgentSocket(state, events, drafts);
   const { loadSession, loadEarlier, loadTasks, loadTraces, loadSpanPayload, deleteSession, reloadSession, watchTask, unwatchTask } = socket;
@@ -91,7 +99,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   useEffect(() => {
     setDetails(prev => prev?.id === activeSession ? prev : null);
     if (!visibleSession || document.visibilityState === 'hidden') return;
-    const read: Partial<SessionMeta> = { id: visibleSession };
+    const read: DetailRead = { id: visibleSession, changes: {} };
     detailRead.current = read;
     const load = () => loadSession(visibleSession).catch(() => {
       if (getSession(visibleSession).messages.length) toast.error('Could not refresh the session');
@@ -101,10 +109,11 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
       if (detailRead.current !== read) return;
       detailRead.current = null;
       setDetails({
-        id: visibleSession, name: s?.name || '', agentConfigId: s?.agent_config_id || '',
+        id: visibleSession, agentConfigId: s?.agent_config_id || '',
+        name: read.generatedTitle && unnamed(s?.name) ? read.generatedTitle : s?.name || '',
         hidden: s?.hidden, origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
         workspaceId: s?.workspace_id || '', ownPending: s?.pending?.find(call => !call.task_id),
-        ...read,
+        ...read.changes,
       });
       void load();
     }, (e: { status?: number }) => {

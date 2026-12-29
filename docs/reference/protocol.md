@@ -1210,7 +1210,7 @@ the workflow does.
 | `run.gap` | Events dropped. Resubscribe from `last_good`. If zero, older events are unavailable. Reload stored messages. |
 | `run.error` | [Failure](#run-error-codes). A rejected start includes `session_id` and any `input_id`. With `session_busy`, `run_id` can refer to the competing run. |
 | `run.cancelled` | `stopped`, [`superseded` or `expired`](#approvals--apiv1approvals), or `shutdown`. Startup marks interrupted tasks failed. |
-| `session.title_updated` | New session title |
+| `session.title_updated` | Automatic title. Apply it only to a default `New Session` name so replay preserves manual edits. |
 | `session.workspace_bound` | First permanent workspace binding, announced once |
 | `session.status` | Current status from `GET /sessions`. A successful `POST /sessions/:id/branch` adds `branch_leaf` with the selected entry ID even if status is unchanged. Discard message cursors and reload history and approvals. Relist after reconnect because status events have no replay. |
 | `task.updated` | Merge by `task_id`. Sent on the run stream and to the owner's other connections. |

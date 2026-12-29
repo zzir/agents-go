@@ -78,7 +78,7 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
     events.onStatus({ session_id: 'b', status: 'idle', pending_count: 0 });
   });
   await act(async () => {
-    second({ workspace_id: 'old', name: 'B', pending: [{ run_id: 'ended' }] });
+    second({ workspace_id: 'old', name: 'New Session', pending: [{ run_id: 'ended' }] });
     first({ name: 'A' });
   });
   expect(session.meta?.name).toBe('Broadcast title');
@@ -91,12 +91,26 @@ it('keeps current metadata, bindings and pending decisions when older reads arri
   expect(session.meta?.name).toBe('New title');
 });
 
+it('ignores replayed automatic titles before and after loading a manual name', async () => {
+  let finish!: (detail: object) => void;
+  sessions.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await select('a');
+  act(() => events.onTitleUpdated('a', 'Automatic title'));
+  await act(async () => finish({ name: 'Manual title' }));
+  expect(session.meta?.name).toBe('Manual title');
+  act(() => events.onTitleUpdated('a', 'Automatic title'));
+  expect(session.meta?.name).toBe('Manual title');
+});
+
 it('keeps a local rename over a pending refresh but accepts the next snapshot', async () => {
   await select('a');
   let finish!: (detail: object) => void;
   sessions.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   act(() => events.onDetailsChanged?.());
-  act(() => session.rename('a', 'Local title'));
+  act(() => {
+    session.rename('a', 'Local title');
+    events.onTitleUpdated('a', 'Replayed title');
+  });
   await act(async () => finish({ name: 'Stale title' }));
   expect(session.meta?.name).toBe('Local title');
 
