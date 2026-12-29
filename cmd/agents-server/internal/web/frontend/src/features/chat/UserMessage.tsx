@@ -1,13 +1,13 @@
-import { useCallback, useState, memo } from 'react';
+import { useState, memo } from 'react';
 import { IconButton } from '@primer/react';
-import { useCopy } from '@/lib/hooks';
-import { PulseIcon, CopyIcon, CheckIcon } from '@primer/octicons-react';
+import { PulseIcon } from '@primer/octicons-react';
 import { parseTaskNotification } from '@/lib/protocol';
 import { IMMessageAttachment, IMMessageContext, IMMessageMeta } from '@/features/im/IMMessageMeta';
 import type { IMMessage } from '@/lib/imMessages';
 import { useChatActions } from '@/features/chat/ChatSessionContext';
 import { ZoomOverlay } from '@/features/chat/ZoomOverlay';
 import type { AttachmentMeta } from '@/lib/attachments';
+import { MessageCopyButton } from './MessageCopyButton';
 
 interface UserMessageProps {
   content: string;
@@ -20,13 +20,8 @@ interface UserMessageProps {
 
 export const UserMessage = memo(function UserMessage({ content, imMessage, imNames, attachments, traceRunId, msgIdx }: UserMessageProps) {
   const { openTrace } = useChatActions();
-  const { copied, copy } = useCopy();
   const [zoomed, setZoomed] = useState<AttachmentMeta | null>(null);
-
   const body = imMessage?.body ?? content;
-  const handleCopy = useCallback(() => {
-    if (body) copy(body);
-  }, [body, copy]);
 
   // A server-injected task notification never renders — invariant 21.
   if (parseTaskNotification(content)) return null;
@@ -42,14 +37,7 @@ export const UserMessage = memo(function UserMessage({ content, imMessage, imNam
           onClick={() => openTrace(traceRunId)}
         />
       )}
-      {body && <IconButton
-        icon={copied ? CheckIcon : CopyIcon}
-        variant="invisible"
-        size="small"
-        aria-label={copied ? 'Copied!' : 'Copy'}
-        onClick={handleCopy}
-        style={copied ? { color: 'var(--fgColor-success)' } : undefined}
-      />}
+      {body && <MessageCopyButton text={body} />}
     </div>
   );
   const hasContext = imMessage && (imMessage.earlier?.length || imMessage.notice);

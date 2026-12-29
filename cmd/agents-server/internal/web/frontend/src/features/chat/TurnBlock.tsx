@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useRef, memo } from 'react';
+import { useMemo, useRef, memo } from 'react';
 import { ActionList, Button, IconButton, Tooltip } from '@primer/react';
-import { useCopy } from '@/lib/hooks';
-import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, CopyIcon, CheckIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon, PulseIcon } from '@primer/octicons-react';
+import { ChevronRightIcon, ChevronLeftIcon, RepoForkedIcon, SyncIcon, AlertIcon, StopIcon, ShieldIcon, PlayIcon, PulseIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { RowMenu } from '@/components/ListTable';
+import { MessageCopyButton } from './MessageCopyButton';
 import { ReplayDialog } from './ReplayDialog';
 import { toast } from '@/lib/toast';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
@@ -225,7 +225,6 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
   // and the controls say so (decisions §5.28).
   const shared = workspaceBound ? SHARED_FILES_COPY : null;
   const isEmpty = parts.length === 0 && !streaming && !reasoning;
-  const { copied, copy } = useCopy();
   // A turn paused on a decision offers no fork, regenerate or attempt switch:
   // the decision is what it waits for, and a branch here would abandon it.
   const pendingCalls = parts.flatMap(p => p.type === 'tools' ? p.toolCalls.filter(tc => tc.needs_approval && !tc.status) : []);
@@ -246,10 +245,6 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
     () => reply || parts.flatMap(p => p.type === 'text' ? [p.content] : []).join('\n\n'),
     [parts, reply],
   );
-
-  const handleCopy = useCallback(() => {
-    if (turnText) copy(turnText);
-  }, [turnText, copy]);
 
   const regenEntryId = prompt?.entryId;
   const regenContent = prompt?.content;
@@ -326,16 +321,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
               />
             </span>
           )}
-          {turnText && (
-            <IconButton
-              icon={copied ? CheckIcon : CopyIcon}
-              variant="invisible"
-              size="small"
-              aria-label={copied ? 'Copied!' : 'Copy'}
-              onClick={handleCopy}
-              style={copied ? { color: 'var(--fgColor-success)' } : undefined}
-            />
-          )}
+          {turnText && <MessageCopyButton text={turnText} />}
           {rerun && !failure && (
             <IconButton
               icon={SyncIcon}

@@ -114,7 +114,6 @@
 
 /* Prompt actions sit beside the bubble, keeping the space below it for the reply. */
 .message-user-actions {
-  display: flex;
   order: -1;
   flex: none;
   transition: opacity var(--base-duration-100) var(--base-easing-easeInOut);
@@ -125,6 +124,7 @@
   }
 }
 :is(.message-user-actions, .turn-actions) {
+  display: flex;
   align-items: center;
   gap: var(--base-size-4);
 }
@@ -139,7 +139,6 @@
   margin-top: var(--base-size-8);
 }
 .turn-actions {
-  display: flex;
   flex-wrap: wrap;
   margin-top: var(--base-size-6);
 }
