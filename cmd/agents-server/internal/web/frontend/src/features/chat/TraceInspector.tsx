@@ -31,16 +31,20 @@ export function TraceInspector({ panel, state, actions, labels, imView, focusRun
   }, [needsHistory, tracesLoaded, tracesError, onLoadTraces]);
 
   const root = group?.rootId;
+  const selected = panel.kind === 'run' ? panel.runId : null;
   const anchors = useMemo(() => new Set([...Object.values(labels.userRunMap), ...Object.values(labels.turnRunMap)]), [labels]);
   const [jump, setJump] = useState<string | null>(null);
   useEffect(() => {
     if (!jump) return;
-    if (root !== jump || earlierError) { setJump(null); return; }
+    if (jump !== selected || !root) { setJump(null); return; }
     if (loadingEarlier) return;
-    if (anchors.has(jump)) onJump(jump);
-    else if (before) { onLoadEarlier(); return; }
+    if (anchors.has(root)) onJump(root);
+    else if (before && !labels.staleRuns.has(root)) {
+      if (!earlierError) onLoadEarlier();
+      return;
+    }
     setJump(null);
-  }, [jump, root, earlierError, loadingEarlier, anchors, onJump, before, onLoadEarlier]);
+  }, [jump, selected, root, earlierError, loadingEarlier, anchors, onJump, before, onLoadEarlier, labels.staleRuns]);
 
   const markers = useMemo(() => queuedInputMarkers(messages, imView?.preview), [messages, imView]);
   const focus = useMemo(() => focusRun ? lastGenerationSpan(traceRuns[focusRun])?.span_id : undefined, [focusRun, traceRuns]);
@@ -60,10 +64,16 @@ export function TraceInspector({ panel, state, actions, labels, imView, focusRun
   };
   if (!group || needsHistory) return <TraceRunMissingPanel {...detail} runId={panel.runId} loading={loading} />;
   const { rootId } = group;
+  const jumpToMessage = () => {
+    if (anchors.has(rootId)) return onJump(rootId);
+    setJump(selected);
+    if (earlierError) onLoadEarlier();
+  };
   return (
     <TraceRunPanel key={rootId} {...detail} {...exchange} group={group}
       question={imView?.labels[rootId]?.title || labels.runLabels[rootId]}
       focusSpanId={focusRun && byRun.get(focusRun) === group ? focus : undefined}
-      onJump={anchors.has(rootId) ? () => onJump(rootId) : before && !labels.staleRuns.has(rootId) ? () => setJump(rootId) : undefined} />
+      onJump={anchors.has(rootId) || (before && !labels.staleRuns.has(rootId)) ? jumpToMessage : undefined}
+      jumping={!!jump && jump === selected} jumpError={earlierError} />
   );
 }

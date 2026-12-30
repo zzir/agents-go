@@ -11,6 +11,10 @@ import type { AttachmentMeta } from '@/lib/attachments';
 
 export type PayloadRecord = Record<string, unknown>;
 
+export function isPayloadRecord(value: unknown): value is PayloadRecord {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 // Recorded and replayed generations use the same labels and number formatting.
 export function TraceMetrics({ values }: { values: [label: string, value: unknown, unit?: 'ms'][] }) {
   const items = values.map(([label, value, unit]) => {
@@ -89,7 +93,7 @@ export function itemText(item: PayloadRecord): string {
   }
   if (Array.isArray(item.summary)) {
     const s = item.summary
-      .map(p => (p && typeof p === 'object' ? (p as PayloadRecord).text : null))
+      .map(p => (isPayloadRecord(p) ? p.text : null))
       .filter((t): t is string => typeof t === 'string' && t !== '')
       .join('\n');
     if (s) return s;
@@ -115,6 +119,54 @@ function partImages(parts: PayloadRecord[], attachments?: AttachmentMeta[]): Pay
 // result's.
 export function itemImages(item: PayloadRecord, attachments?: AttachmentMeta[]): PayloadImage[] {
   return partImages(itemParts(item), attachments);
+}
+
+// Only whole stored elements are replaced (store/trace_payload.go, bridge/tracing.go).
+// A message or tool result can quote the same strings as ordinary text.
+const omitted = new Map([
+  ['[omitted: over the stored span limit (trace_span_data_kb)]', 'over the storage limit'],
+  ['[omitted: the stored payload was pruned]', 'expired'],
+  ['[omitted from the live update — reopen this trace to load it]', 'reopen the trace'],
+]);
+export function inputIssue(items: unknown, attachments?: AttachmentMeta[]): string | undefined {
+  if (!Array.isArray(items)) return 'Input items';
+  for (const item of items) {
+    if (!isPayloadRecord(item)) return 'Input items';
+    if (itemParts(item).some(p => p.type === 'input_image' && !p.file_id &&
+      (typeof p.image_url !== 'string' || !resolveImage(p.image_url, attachments).url))) return 'Attachments';
+  }
+}
+
+export function instructionMissing(text: unknown) {
+  return text !== undefined && (typeof text !== 'string' || omitted.has(text));
+}
+
+// Optional fields can be absent on a complete trace. A missing input is never [].
+export function replayAvailability(data: PayloadRecord, attachments?: AttachmentMeta[]) {
+  const missing: string[] = [];
+  const report = (label: string, value: unknown) => {
+    const marker = Array.isArray(value) ? value.find(v => omitted.has(v)) : value;
+    const reason = typeof marker === 'string' && omitted.get(marker);
+    missing.push(reason ? label + ' (' + reason + ')' : label);
+  };
+  const input = inputIssue(data.input, attachments);
+  if (input) report(input, data.input);
+  if (instructionMissing(data.system_instructions)) report('System instructions', data.system_instructions);
+  if (data.model_settings !== undefined && !isPayloadRecord(data.model_settings)) report('Model settings', data.model_settings);
+  if (data.output_schema !== undefined && (!isPayloadRecord(data.output_schema) || !isPayloadRecord(data.output_schema.schema))) {
+    report('Output schema', data.output_schema);
+  }
+  for (const [field, label, key] of [['tools', 'Tool definitions', 'name'], ['handoffs', 'Handoffs', 'tool_name']]) {
+    const list = data[field];
+    if (list !== undefined && (!Array.isArray(list) || list.some(t => !isPayloadRecord(t) ||
+      typeof t[key] !== 'string' || !t[key] || (t.parameters !== undefined && !isPayloadRecord(t.parameters))))) report(label, list);
+  }
+  const output = data.output;
+  const partial = data.status === 'incomplete' || (Array.isArray(output) && output.some(v => !isPayloadRecord(v) || v.status === 'incomplete'));
+  return {
+    request: missing.length ? 'Replay unavailable. Missing or invalid fields include ' + missing.join(', ') + '.' : undefined,
+    output: partial ? 'Original output is incomplete.' : !Array.isArray(output) || !output.length ? 'Original output unavailable.' : undefined,
+  };
 }
 
 // payloadEntry is what a PayloadItem shows: tag, preview, images, and the text
@@ -210,7 +262,7 @@ export function PayloadItem({ tag, text, full, images }: { tag: string; text: st
 }
 
 export function payloadItems(value: unknown): PayloadRecord[] {
-  return Array.isArray(value) ? value.filter((x): x is PayloadRecord => !!x && typeof x === 'object') : [];
+  return Array.isArray(value) ? value.filter(isPayloadRecord) : [];
 }
 
 // prettyMaybeJSON pretty-prints a value that may hold a JSON string.

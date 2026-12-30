@@ -106,7 +106,7 @@ cite it as `invariant 42`. For public contracts see the
 | 93 | Build Context from stored entries and `context_profiles` without network requests. Bound MCP measurements at build time. Mark missing measurements unavailable. |
 | 124 | Enabled model retries use the resolved primary adapter's classifier and delay hints. Ordinary invalid requests fail immediately. SDK attempt and stream limits apply. |
 | 128 | Only an empty provider type defaults to `openai`. Unknown types remain editable but cannot make requests. `chat_completions` requires a key. Only `openai` supports ChatGPT sign-in. |
-| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
+| 129 | Replay traced settings including `extra_body` under the same capture and retention limits. Block missing request elements and withhold equality for incomplete output. Omit header and query overrides. An empty object clears defaults. Select by configuration ID or ask the user to choose an agent. |
 | 130 | An explicitly pinned fallback model drops only the primary's `extra_body.model` override for that attempt. Keep the original settings intact. |
 
 ## Memory and context

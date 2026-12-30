@@ -361,7 +361,13 @@ Tools never execute and the session stays unchanged. **Replay** shows the
 latest result. When the original output was recorded, choose **Diff** to
 compare the selected attempt's submitted request and response with
 **Original**. Input and output token changes appear when both calls reported
-the counts. Editing the draft leaves earlier attempts unchanged.
+the counts. When multiple baselines are available, choose **Compare with**
+to compare attempts. Editing the draft leaves earlier attempts unchanged.
+
+Missing request data or an unavailable attachment can block **Run**.
+Reload the trace if its live update was clipped. You can read a partial
+**Original**, but only a complete response serves as a baseline. If the
+request is intact, you can still compare two successful attempts.
 
 On desktop, the button beside Close expands or restores the dialog without
 interrupting the call. On phones the dialog opens full screen and **Run**

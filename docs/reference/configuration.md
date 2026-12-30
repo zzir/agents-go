@@ -113,14 +113,14 @@ The table groups keys by their entry in the settings registry (invariant 40).
 [invariant 72](../explanation/workbench-invariants.md#tasks-and-workflows); `max_tasks_per_session`
 backs the SDK's `tasks.Config.MaxConcurrentPerParent` resolver.
 
-The two payload limits decide what Replay can seed from. An element past
-`trace_span_data_kb` (an input or reply item, a tool's arguments or result,
-the system prompt) is stored as a marker, the rest of its span intact, and a
-Replay of that call goes without it; the limit applies to new runs, and the
-browser's live 256 KiB cap per span is separate
-([`trace.span`](protocol.md#server--client)). A session past
-`trace_payload_retention_days` keeps its spans' timing, usage and errors, so
-the trace panel reads as before, but has no payloads to replay.
+The two payload limits affect [Replay](../tutorial/workbench.md#replay-a-model-call).
+An element past `trace_span_data_kb` is stored as a marker, leaving the
+rest of the span intact. Missing request elements block Replay. Missing
+response elements prevent a complete comparison with the original.
+The limit applies to new runs. The browser's live 256 KiB cap per span is
+separate ([`trace.span`](protocol.md#server--client)).
+A session past `trace_payload_retention_days` keeps its spans' timing,
+usage and errors but has no payloads to replay.
 
 Admins configure the `storage` keys together via
 [attachment storage](protocol.md#attachments--apiv1attachments).

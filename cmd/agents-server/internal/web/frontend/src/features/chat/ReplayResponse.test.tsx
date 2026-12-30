@@ -97,6 +97,41 @@ it('streams without stale output and restores the selected view until a retry su
   expect(button('Replay')!.getAttribute('aria-pressed')).toBe('true');
 });
 
+it('compares two successful attempts and keeps their submitted requests after a failure', () => {
+  const one = { ...first, request: { ...request, system_instructions: 'First prompt' }, usage: { input_tokens: 4 } };
+  const two = { ...second, request: { ...request, system_instructions: 'Second prompt' }, usage: { input_tokens: 2 } };
+  render([one, two]);
+  act(() => button('Diff')!.click());
+  const baseline = host.querySelector<HTMLSelectElement>('[aria-label="Compare with"]')!;
+  expect(Array.from(baseline.options, o => o.text)).toEqual(['Original', 'Attempt 1']);
+  act(() => {
+    baseline.selectedIndex = 1;
+    baseline.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  render([one, two], { error: 'Failed' });
+  expect(body()).toContain('First prompt');
+  expect(body()).toContain('Second prompt');
+  expect(body()).toContain('4 → 2 (-2)');
+  expect(body()).toContain('First answer');
+  expect(body()).not.toContain('Original answer');
+  act(() => {
+    picker()!.value = '0';
+    picker()!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(body()).toContain('Original answer');
+});
+
+it('compares attempts without a recorded output and avoids equality for empty responses', () => {
+  render([first, second], { original: { request, output: [] } });
+  expect(button('Original')).toBeUndefined();
+  act(() => button('Diff')!.click());
+  expect(body()).toContain('First answer');
+  expect(body()).toContain('Second answer');
+  render([{ ...first, output: [] }], { original: { request, output: [{ type: 'reasoning' }] } });
+  act(() => button('Diff')?.click());
+  expect(body()).not.toContain('Identical');
+});
+
 it('omits Diff without a baseline and ignores reasoning when comparing outputs', () => {
   render([], { original: { request, output: [] } });
   expect(body()).toContain('No output recorded');

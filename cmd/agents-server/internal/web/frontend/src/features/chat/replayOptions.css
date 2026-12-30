@@ -88,9 +88,4 @@
   .replay-options-advanced > .disclosure-header {
     min-height: var(--touch-target);
   }
-
-  .replay-options-pair :is(input, select),
-  .replay-options-json textarea {
-    font-size: var(--base-text-size-md);
-  }
 }

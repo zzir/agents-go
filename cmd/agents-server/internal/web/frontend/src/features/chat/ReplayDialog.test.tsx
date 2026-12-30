@@ -54,6 +54,7 @@ vi.mock('@primer/react', () => {
     <button onClick={onClick} disabled={disabled} aria-label={label} aria-expanded={expanded}>{children}</button>;
   return {
     Dialog, Button, IconButton: Button, CounterLabel: 'span', SelectPanel: () => null,
+    Banner: ({ title, role }: ComponentProps<'section'>) => <section role={role}>{title}</section>,
     Flash: ({ children, role }: ComponentProps<'div'>) => <div role={role}>{children}</div>,
     SegmentedControl: Object.assign(({ children, onChange }: {
       children: ReactElement<{ selected: boolean; children: ReactNode }>[];
@@ -98,7 +99,7 @@ function edit(editor: HTMLTextAreaElement, value: string) {
   });
 }
 function effortFor(agent_config_id: string) {
-  act(() => root.render(<ReplayDialog data={{ agent_config_id }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id, input: [] }} onClose={() => {}} />));
   act(() => button('Options').click());
   return host.querySelector<HTMLSelectElement>('[aria-label="reasoning effort"]')!;
 }
@@ -176,14 +177,70 @@ it('opens the traced agent with its original body options and strict schemas', a
 });
 
 it('preserves empty traced settings when the agent has since acquired defaults', async () => {
-  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', model_settings: {} }} onClose={() => {}} />));
+  const data = { agent_config_id: 'a', name: 'First', input: [], system_instructions: '', model_settings: {} };
+  act(() => root.render(<ReplayDialog data={data} onClose={() => {}} />));
   await click('Run');
-  expect(generate.mock.lastCall![0].model_settings).toEqual({});
+  expect(generate.mock.lastCall![0]).toMatchObject({ input_items: [], system_instructions: '', model_settings: {} });
+});
+
+const capped = '[omitted: over the stored span limit (trace_span_data_kb)]';
+const pruned = '[omitted: the stored payload was pruned]';
+const missingImage = { role: 'user', content: [{ type: 'input_image', image_url: 'agents-attachment:gone' }] };
+
+it.each([
+  ['System instructions', { system_instructions: capped }],
+  ['Input items', { input: [{ role: 'user', content: 'Hi' }, pruned] }],
+  ['Input items', { input: undefined, output: [{ role: 'assistant', content: 'Answer' }] }],
+  ['Input items', { input: null }],
+  ['Model settings', { model_settings: pruned }],
+  ['Tool definitions', { tools: [{ name: 'read' }, capped] }],
+  ['Tool definitions', { tools: [{ name: 'read', parameters: pruned }] }],
+  ['Handoffs', { handoffs: [pruned] }],
+  ['Output schema', { output_schema: capped }],
+  ['Attachments', { input: [missingImage] }],
+] as const)('keeps replay unavailable for missing %s', async (field, partial) => {
+  const data = { agent_config_id: 'a', input: [], ...partial };
+  act(() => root.render(<ReplayDialog data={data} onClose={() => {}} />));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(field);
+  expect(button('Run').disabled).toBe(true);
+  await click('Review changes');
+  expect(host.querySelector('[aria-label="Draft review"]')?.textContent).not.toContain('Replay unavailable');
+  expect(host.textContent).not.toContain('No changes');
+  await click('Run');
+  expect(generate).not.toHaveBeenCalled();
+});
+
+it('keeps normal text intact and checks edited inputs before submission', async () => {
+  const data = { agent_config_id: 'a', input: [], system_instructions: 'Explain ' + capped };
+  act(() => root.render(<ReplayDialog data={data} onClose={() => {}} />));
+  await click('JSON');
+  const input = host.querySelector<HTMLTextAreaElement>('[aria-label="Input items JSON"]')!;
+  for (const item of [pruned, missingImage]) {
+    edit(input, JSON.stringify([item]));
+    expect(button('Run').disabled).toBe(true);
+  }
+  edit(input, JSON.stringify([{ role: 'user', content: pruned }]));
+  await click('Run');
+  expect(generate.mock.lastCall![0].system_instructions).toEqual(data.system_instructions);
+});
+
+it.each(['capped', 'incomplete'])('can rerun a complete request with %s output without claiming the results match', async kind => {
+  const answer = { role: 'assistant', content: 'OK' };
+  const response = kind === 'capped' ? { output: [answer, capped] } : { output: [answer], status: 'incomplete' };
+  const run = openReplay('First', { agent_config_id: 'a', input: [], ...response });
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Original output');
+  generate.mockResolvedValueOnce({ output: [answer] });
+  await act(async () => run.click());
+  expect(generate).toHaveBeenCalledOnce();
+  expect(button('Diff')).toBeUndefined();
+  await click('Original');
+  expect(host.querySelector('[aria-label="Original response"]')?.textContent).toContain('OK');
+  expect(host.textContent).not.toContain('Identical');
 });
 
 it('blocks replay through a retired backend', () => {
   effortFor('c');
-  expect(host.textContent).toContain('reconfigure the unsupported backend');
+  expect(host.textContent).toContain('reconfigure the unsupported backend in Model connections');
   expect(button('Run').disabled).toBe(true);
 });
 
@@ -260,7 +317,7 @@ it('shows the selected response metrics without dangling separators or unavailab
 
 it('expands in place before Close and preserves a draft and active stream on restore', async () => {
   const onClose = vi.fn();
-  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', model: 'traced-model' }} onClose={onClose} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', input: [], model: 'traced-model' }} onClose={onClose} />));
   const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
   const expand = button('Expand replay');
   expect(expand.nextElementSibling).toBe(button('Close'));
@@ -292,7 +349,7 @@ it('expands in place before Close and preserves a draft and active stream on res
 });
 
 it('keeps the original when a cancelled stream finishes late', async () => {
-  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', input: [], output: [{ role: 'assistant', content: 'Original response' }] }} onClose={() => {}} />));
   let finish!: () => void;
   generate.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({ output: [{ role: 'assistant', content: 'Cancelled response' }] });
@@ -307,7 +364,7 @@ it('keeps the original when a cancelled stream finishes late', async () => {
 
 it('keeps invalid JSON discoverable and sends the selected options after closing them', async () => {
   const data = {
-    agent_config_id: 'a', name: 'First', handoffs: [{ tool_name: 'transfer', agent_name: 'Agent' }],
+    agent_config_id: 'a', name: 'First', input: [], handoffs: [{ tool_name: 'transfer', agent_name: 'Agent' }],
     output_schema: { name: 'Example', schema: { type: 'object' } },
     model_settings: { temperature: 0, top_p: 0.8 },
   };
@@ -335,7 +392,7 @@ it('keeps invalid JSON discoverable and sends the selected options after closing
 
 it('opens full screen on phones, reveals failures on Run and keeps the input when changing panes', async () => {
   narrow = true;
-  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First' }} onClose={() => {}} />));
+  act(() => root.render(<ReplayDialog data={{ agent_config_id: 'a', name: 'First', input: [] }} onClose={() => {}} />));
   expect(host.querySelector('[role="dialog"]')?.getAttribute('data-position-narrow')).toBe('fullscreen');
   expect(button('Expand replay')).toBeUndefined();
   const request = host.querySelector<HTMLElement>('.trace-replay-col-request')!;

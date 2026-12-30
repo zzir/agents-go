@@ -10,6 +10,9 @@ interface LensHeadProps {
   /** What the list row shows before its label: the status dot, a kind mark. */
   marks?: ReactNode;
   id: string;
+  /** Lead with a subject when available. Keep the ID and its action in details. */
+  subject?: string;
+  idAction?: ReactNode;
   /** Run outcomes and flags, just before the actions. */
   tags?: ReactNode;
   separateTags?: boolean;
@@ -25,22 +28,27 @@ interface LensHeadProps {
 }
 
 /** Keep the back row aligned with IM. Secondary controls wrap below it (invariant 94). */
-export function LensHead({ onBack, backLabel, marks, id, tags, separateTags, activity, figures, actions, separateActions, children }: LensHeadProps) {
+export function LensHead({ onBack, backLabel, marks, id, subject, idAction, tags, separateTags, activity, figures, actions, separateActions, children }: LensHeadProps) {
   const [expanded, setExpanded] = useState(false);
+  const title = subject || id;
   return (
     <div className="lens-chrome">
       <div className="lens-head">
         <IconButton icon={ArrowLeftIcon} variant="invisible" size="small" aria-label={backLabel} tooltipDirection="se" onClick={onBack} />
         {marks}
-        <button type="button" className="lens-head-id" title={id} aria-expanded={expanded}
-          aria-label={`Details for ${id}`} onClick={() => setExpanded(!expanded)}>{id}</button>
+        <button type="button" className="lens-head-id" title={title} aria-expanded={expanded}
+          aria-label={`Details for ${title}`} onClick={() => setExpanded(!expanded)}>{title}</button>
         {activity && <span className="lens-head-activity" title={activity}>{activity}</span>}
         <span className="lens-head-spacer" />
         {!separateTags && tags}
         <InlineMeta mode="dot" className="lens-head-fig">{figures}</InlineMeta>
         {!separateActions && actions && <span className="lens-actions">{actions}</span>}
       </div>
-      {expanded && <div className="lens-identity"><code>{id}</code>{activity && <div>{activity}</div>}</div>}
+      {expanded && <div className="lens-identity">
+        {subject && <div>{subject}</div>}
+        <code>{id}</code>{idAction}
+        {activity && <div>{activity}</div>}
+      </div>}
       {separateTags && <div className="lens-extra-tags">{tags}</div>}
       {separateActions ? (
         <div className="lens-controls">
