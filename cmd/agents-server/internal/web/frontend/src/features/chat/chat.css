@@ -111,10 +111,8 @@
   .inspector-count { top: 3px; right: 2px; }
 }
 
-/* Prompt actions sit beside the bubble, keeping the space below it for the reply. */
+/* Keep the action row in the flow so hover and focus never move the reply. */
 .message-user-actions {
-  order: -1;
-  flex: none;
   transition: opacity var(--base-duration-100) var(--base-easing-easeInOut);
 }
 @media (hover: hover) and (min-width: 768px) {
@@ -127,10 +125,6 @@
   align-items: center;
   gap: var(--base-size-4);
 }
-:is(.message-user-actions, .turn-actions) button:enabled {
-  color: var(--fgColor-muted);
-}
-:is(.message-user-actions, .turn-actions) button:enabled:hover { color: var(--fgColor-default); }
 
 /* One decision for a pause of several calls, above the per-call cards' row. */
 .turn-approve-all {
@@ -357,26 +351,17 @@
 .message-turn + .message-user { margin-top: var(--base-size-8); }
 
 /* User message — right-aligned bubble */
-.message-user, .message-user-content {
+.message-user {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  scroll-margin-top: var(--base-size-12);
 }
-.message-user { scroll-margin-top: var(--base-size-12); }
-.message-user-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--base-size-6);
-  width: 100%;
-}
-.message-user-content {
-  min-width: 0;
-  max-width: 75%;
-  gap: var(--base-size-4);
-}
+.message-user:has(.message-user-actions) { padding-bottom: 0; }
+.message-user:has(.message-user-actions) + .message-turn { padding-top: var(--base-size-4); }
+.message-user :is(.message-attachments, .message-body) { max-width: 75%; }
+.message-attachments + .message-body { margin-top: var(--base-size-4); }
 .message-user .message-body {
-  max-width: 100%;
   font-size: var(--base-text-size-sm);
   line-height: 1.5;
   color: var(--fgColor-default);
@@ -387,12 +372,19 @@
   border-radius: var(--borderRadius-large) var(--borderRadius-large) var(--borderRadius-small) var(--borderRadius-large);
   border: 1px solid var(--borderColor-muted);
 }
+.message-user-text:not([data-expanded="true"]) {
+  overflow: clip;
+  max-height: 8lh;
+}
+.message-user-text[data-expanded="false"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
 @container (max-width: 500px) {
-  .message-user-content { max-width: 88%; }
-  .message-user-row { flex-direction: column; align-items: flex-end; gap: 0; }
-  .message-user-actions { order: 0; }
-  .message-user:has(.message-user-actions) { padding-bottom: 0; }
-  .message-user:has(.message-user-actions) + .message-turn { padding-top: var(--base-size-4); }
+  .message-user-text:not([data-expanded="true"]) { max-height: 6lh; }
+  .message-user-text[data-expanded="false"] { -webkit-line-clamp: 4; }
+  .message-user :is(.message-attachments, .message-body) { max-width: 88%; }
 }
 
 /* Flash ring when the trace panel jumps to this message. outline, not
@@ -720,9 +712,9 @@
   border: 1px solid var(--borderColor-default);
   border-radius: var(--borderRadius-medium);
 }
-.chat-input-box:focus-within {
-  border-color: var(--fgColor-accent);
-  box-shadow: inset 0 0 0 1px var(--fgColor-accent);
+.chat-input-box:has(textarea:focus) {
+  border-color: var(--borderColor-accent-emphasis);
+  box-shadow: inset 0 0 0 1px var(--borderColor-accent-emphasis);
 }
 .chat-input-hint {
   grid-area: hint;
@@ -973,11 +965,17 @@
 }
 .error-card-summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--base-size-8);
 }
 .error-card-summary svg { color: var(--fgColor-danger); flex: none; }
-.error-card-summary strong { flex: 1; }
+.error-card-summary strong { flex: 1 1 12rem; }
+.error-card-retry-note {
+  margin-block-start: var(--base-size-4);
+  font-size: var(--base-text-size-xs);
+  overflow-wrap: anywhere;
+}
 .error-card-details {
   margin-top: var(--base-size-4);
   font-size: var(--base-text-size-xs);
@@ -1394,7 +1392,6 @@
 
 /* Sent message: thumbnail grid above the bubble text. */
 .message-attachments {
-  max-width: 100%;
   justify-content: flex-end;
 }
 .message-attachments button {

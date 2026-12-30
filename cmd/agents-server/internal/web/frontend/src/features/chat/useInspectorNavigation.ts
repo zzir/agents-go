@@ -7,6 +7,7 @@ export function useInspectorNavigation(sessionId: string | null, panel: Inspecto
   const saved = useRef<{ sessionId: string | null; list: 'tasks' | 'trace'; id: string; top: number } | null>(null);
   const kind = panel?.kind;
   const previous = useRef(kind);
+  const traceOpener = useRef<HTMLButtonElement | null>(null);
   const remember = useCallback((list: 'tasks' | 'trace', id: string) => {
     const body = chat.current?.querySelector('.side-panel-body');
     if (body && previous.current === list) saved.current = { sessionId, list, id, top: body.scrollTop };
@@ -16,6 +17,8 @@ export function useInspectorNavigation(sessionId: string | null, panel: Inspecto
     const last = previous.current;
     previous.current = kind;
     const root = chat.current;
+    const opener = traceOpener.current;
+    if (kind !== 'run') traceOpener.current = null;
     const entry = saved.current;
     const returning = entry?.sessionId === sessionId && entry.list === kind;
     if (entry?.sessionId !== sessionId || (kind !== 'task' && kind !== 'run')) saved.current = null;
@@ -25,7 +28,8 @@ export function useInspectorNavigation(sessionId: string | null, panel: Inspecto
     if (!kind) {
       if (last && document.activeElement === document.body) {
         const trigger = last === 'task' ? 'tasks' : last === 'run' ? 'trace' : last;
-        (mobile ?? root.querySelector<HTMLButtonElement>(`[data-lens-trigger="${trigger}"]`))?.focus({ preventScroll: true });
+        const source = last === 'run' && opener && root.contains(opener) ? opener : mobile;
+        (source ?? root.querySelector<HTMLButtonElement>(`[data-lens-trigger="${trigger}"]`))?.focus({ preventScroll: true });
       }
       return;
     }
@@ -47,5 +51,5 @@ export function useInspectorNavigation(sessionId: string | null, panel: Inspecto
     }
     root.querySelector<HTMLElement>('.side-panel-title-text')?.focus({ preventScroll: true });
   }, [kind, sessionId]);
-  return { chat, remember };
+  return { chat, remember, traceOpener };
 }

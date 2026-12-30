@@ -27,14 +27,14 @@ vi.mock('@primer/react', () => {
       <div role="dialog">{children}{footerButtons.map(b => <button key={b.content} disabled={b.disabled} onClick={b.onClick}>{b.content}</button>)}</div>
     ),
     Textarea: ({ value, onChange }: { value: string; onChange: () => void }) => <textarea aria-label="SKILL.md" value={value} onChange={onChange} />,
-    IconButton: ({ 'aria-label': label, onClick, disabled, type, variant }: { 'aria-label'?: string; onClick?: (e: unknown) => void; disabled?: boolean; type?: 'submit' | 'button'; variant?: string }) => (
-      <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} data-variant={variant} />
+    IconButton: ({ 'aria-label': label, onClick, disabled, type, variant, size = 'medium' }: React.ComponentProps<'button'> & { variant?: string; size?: string }) => (
+      <button type={type || 'button'} aria-label={label} onClick={onClick} disabled={disabled} data-variant={variant} data-size={size} />
     ),
     Spinner: () => null,
   };
 });
 vi.mock('@primer/octicons-react', () => Object.fromEntries(
-  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon', 'CommandPaletteIcon']
+  ['ImageIcon', 'PaperAirplaneIcon', 'PlusIcon', 'SquareCircleIcon', 'TriangleDownIcon', 'XIcon', 'SyncIcon', 'SparkleIcon', 'WorkflowIcon', 'ClockIcon']
     .map(n => [n, () => null]),
 ));
 const toastMock = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }));
@@ -383,7 +383,8 @@ describe('MessageInput keys', () => {
     expect(onLocalSend).not.toHaveBeenCalled();
     expect(join).not.toHaveBeenCalled();
     expect(m.onSend).not.toHaveBeenCalled();
-    expect(m.host.textContent).not.toContain('Follow up');
+    expect(m.host.textContent).not.toContain('Send after run');
+    expect(m.host.textContent).toContain('Stop run and Slack relays');
     const button = m.host.querySelector<HTMLButtonElement>('button[aria-label="Join Slack reply · #ops"]')!;
     expect(button.type).toBe('button');
     act(() => button.click());
@@ -480,8 +481,8 @@ describe('MessageInput keys', () => {
     expect(m.host.querySelector('button[type="submit"]')).toBeNull();
     const items = [...m.host.querySelectorAll('li')];
     expect(items.map(li => li.textContent)).toEqual([
-      'Stop nowCancels the run where it is.',
-      'Finish this turn, then stopThe current step completes; no further turn starts.',
+      'Stop now',
+      'Stop after turn',
     ]);
     act(() => items[1].click());
     expect(m.onCancel).toHaveBeenCalledWith(true);
@@ -566,8 +567,9 @@ describe('MessageInput layout', () => {
     const tools = m.host.querySelectorAll('.chat-input-toolbar button');
     expect(tools[0].getAttribute('aria-label')).toBe('Add');
     expect(tools[1].textContent).toBe('Agent');
-    const send = () => m.host.querySelector('.chat-input-box.mobile-actions > .chat-input-toolbar-send button[type="submit"]');
+    const send = () => m.host.querySelector('.chat-input-box > .chat-input-toolbar-send button[type="submit"]');
     expect(send()?.getAttribute('data-variant')).toBe('invisible');
+    expect(tools[0].getAttribute('data-size')).toBe(send()?.getAttribute('data-size'));
     m.type('hello');
     expect(send()?.getAttribute('data-variant')).toBe('primary');
     m.unmount();
@@ -617,7 +619,8 @@ describe('MessageInput while a run is live', () => {
     const m = live({ onLocalSend });
     const box = m.textarea();
     expect(box.getAttribute('aria-label')).toBe('Message');
-    expect(box.getAttribute('aria-description')).toBe('Enter queues after this step');
+    expect(box.placeholder).toBe('Queue after this step');
+    expect(m.host.querySelector('.chat-input-hint')).toBeNull();
 
     m.render({ onLocalSend });
     expect(m.textarea()).toBe(box);
@@ -637,7 +640,8 @@ describe('MessageInput while a run is live', () => {
   it('queues what is typed as a steer on Enter, and does not send', () => {
     const m = live();
     m.type('  use staging instead ');
-    expect(m.host.querySelector('.chat-input-hint')?.textContent).toBe('Enter queues after this step');
+    expect(m.host.querySelector('.chat-input-hint')).toBeNull();
+    expect(m.textarea().getAttribute('aria-description')).toBe('Queue after this step');
     m.key('Enter');
     expect(m.onQueue.mock.calls).toEqual([['use staging instead', 'steer']]);
     expect(m.onSend).not.toHaveBeenCalled();
@@ -672,9 +676,9 @@ describe('MessageInput while a run is live', () => {
     m.unmount();
   });
 
-  it('offers Send after this run in the run menu, queued as a follow-up', () => {
+  it('offers Send after run in the run menu, queued as a follow-up', () => {
     const m = live();
-    const item = () => [...m.host.querySelectorAll('li')].find(li => li.textContent?.startsWith('Send after this run'))!;
+    const item = () => [...m.host.querySelectorAll('li')].find(li => li.textContent === 'Send after run')!;
     expect(item().getAttribute('aria-disabled')).toBe('true');
     m.type('then write the changelog');
     expect(item().getAttribute('aria-disabled')).toBeNull();

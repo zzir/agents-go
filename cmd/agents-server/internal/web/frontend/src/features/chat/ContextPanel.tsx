@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
-import { Button, IconButton, Link } from '@primer/react';
+import { ActionList, Button, IconButton, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { ChevronRightIcon, MeterIcon, SyncIcon } from '@primer/octicons-react';
+import { ChevronRightIcon, FoldIcon, MeterIcon, NoteIcon, PersonIcon, SparkleIcon, SyncIcon, UndoIcon } from '@primer/octicons-react';
 import { SidePanel } from '@/layout/SidePanel';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
@@ -314,14 +314,21 @@ function SessionMemory({ sessionId, personalSession, running, reloadKey, im }:
       {notes.error && <LoadError what="memory suggestions" error={notes.error} onRetry={notes.reload} />}
       {enabled && !proposal && (
         <>
-          <p className="ctx-line">Send new messages and this session’s notes to the curator. Review changes before saving.</p>
-          <Button size="small" disabled={busy} onClick={() => void review('session')}>Organize session notes</Button>
-          {notes.data?.personal && (
-            <>
-              <p className="ctx-line">Send only your new messages and personal memory. Saved preferences apply across chats.</p>
-              <Button size="small" disabled={busy} onClick={() => void review('user')}>Suggest personal preferences</Button>
-            </>
-          )}
+          <ActionList variant="full" aria-label="Memory suggestions">
+            <ActionList.Item disabled={busy} onSelect={() => void review('session')}>
+              <ActionList.LeadingVisual><NoteIcon /></ActionList.LeadingVisual>
+              Organize session notes
+              <ActionList.Description variant="block">Sends new messages and session notes.</ActionList.Description>
+            </ActionList.Item>
+            {notes.data?.personal && (
+              <ActionList.Item disabled={busy} onSelect={() => void review('user')}>
+                <ActionList.LeadingVisual><PersonIcon /></ActionList.LeadingVisual>
+                Suggest personal preferences
+                <ActionList.Description variant="block">Sends your new messages and personal memory.</ActionList.Description>
+              </ActionList.Item>
+            )}
+          </ActionList>
+          <p className="ctx-line">Review the curator’s suggestions before saving.</p>
         </>
       )}
       {proposal && preview?.path && (
@@ -384,12 +391,12 @@ function Overview({ data, measured, next, running, onCompact, onSettingsOpen }: 
       <div className="ctx-cap">
         <h3>{measured ? 'Last request' : 'Context usage'}</h3>
         {data.compaction_enabled && onCompact && (
-          <Button size="small" disabled={running || compacting} onClick={compact}
-            title={running ? 'Wait for the run to finish'
-              : reset ? 'Start over with session memory and the latest message. History stays searchable.'
-                : 'Summarize older history and keep recent messages.'}>
-            {compacting ? (reset ? 'Resetting…' : 'Compacting…') : reset ? 'Reset now' : 'Compact now'}
-          </Button>
+          <IconButton icon={reset ? UndoIcon : FoldIcon} size="small" variant="invisible" tooltipDirection="sw"
+            aria-label={reset ? 'Reset context' : 'Compact context'}
+            description={reset ? 'Restart with memory and the latest message. History stays searchable.'
+              : 'Summarize older messages and keep recent ones.'}
+            loading={compacting} loadingAnnouncement={reset ? 'Resetting context' : 'Compacting context'}
+            disabled={running || compacting} onClick={compact} />
         )}
       </div>
       <div className="ctx-line">
@@ -523,15 +530,15 @@ function SessionSummary({ sessionId, running, reloadKey }: Pick<ContextPanelProp
   return (
     <section className="ctx-sec">
       <div className="ctx-cap"><h3>Session summary</h3>
-        {data?.enabled && <Button size="small" disabled={running || busy} onClick={() => void refresh()}>
-          {busy ? 'Summarizing…' : data.summary ? 'Refresh' : 'Summarize'}
-        </Button>}
+        {data?.enabled && <IconButton icon={data.summary ? SyncIcon : SparkleIcon} size="small" variant="invisible"
+          aria-label={data.summary ? 'Refresh summary' : 'Summarize'} tooltipDirection="sw"
+          loading={busy} loadingAnnouncement="Summarizing" disabled={running || busy} onClick={() => void refresh()} />}
       </div>
       {error && <LoadError what="session summary" error={error} onRetry={reload} />}
       {data?.summary?.stale && <div className="ctx-line">New messages since this summary</div>}
       {data?.summary && <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.summary.text}</div>}
-      {data?.enabled && <p className="ctx-line">Sends recent messages to the configured model without changing chat history.</p>}
-      {failed && <div role="alert">Could not summarize this session. Check the model and try again when the session is idle.</div>}
+      {data?.enabled && <p className="ctx-line">Sends recent messages to the model.</p>}
+      {failed && <div role="alert">Could not summarize. Check the model and retry when idle.</div>}
     </section>
   );
 }

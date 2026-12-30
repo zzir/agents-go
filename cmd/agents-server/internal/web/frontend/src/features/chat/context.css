@@ -216,5 +216,5 @@
   .ctx-body .memory-node span { grid-column: 2; }
 }
 @media (max-width: 767px) {
-  .ctx-body :is(.ctx-row-group, .memory-node) { min-height: var(--touch-target); }
+  .ctx-body .ctx-row-group { min-height: var(--touch-target); }
 }

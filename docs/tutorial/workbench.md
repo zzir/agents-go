@@ -98,6 +98,9 @@ workspace when available. Type a message and press Enter or select **Send**
 on the right. The first message creates the session in the
 [sidebar](#find-a-conversation).
 
+Long messages you send show a preview. Choose **Show more** to read the
+full message or **Show less** to collapse it. **Copy** includes hidden lines.
+
 The transcript shows what the agent is doing while it works. Expand a
 step count to review tool calls and handoffs. A tool error can appear here
 even if the agent recovered and answered.
@@ -131,10 +134,11 @@ branch switch or compaction can require the complete conversation.
 
 ## Inspect a run
 
-Open **… (More response actions)** below a recorded reply. Choose **Trace**
-to inspect the run at its last model call. **Replay** opens that call for
-editing and comparison when the payload is available. Only **Run** inside
-Replay contacts the model.
+Under a recorded reply, choose **… → Trace** to inspect the run.
+Choose **… → Replay** to edit and compare its last model call.
+Only **Run** inside Replay contacts the model.
+**Regenerate** reruns the turn and can execute tools again. **Fork** starts
+a separate conversation from the selected branch.
 
 You can also use the Inspector buttons in the session header. On a phone, open the
 **Inspector** menu (stack icon) for the same views. The count on the
@@ -169,13 +173,15 @@ button includes tasks waiting for input and undismissed workflow failures.
   Percentages cover known sources only. An unavailable tool source makes
   the next estimate unknown. The tick is an approximate compaction point.
   Without a declared window, the bar tracks progress toward the threshold.
+  Use the icon beside **Last request** or **Context usage** to
+  [compact or reset context](../reference/protocol.md#session-compaction).
 
 Drag the Inspector's left edge or focus it and use the arrow keys.
 Double-click the edge to restore the 440px default. The Inspector overlays
 the conversation on phones and when there is too little room beside it.
 Select a detail's ID to read it in full. The back arrow restores your
 place in the list. Press Escape inside the Inspector to close it and
-return focus to the corresponding button in the session header.
+return focus to the opening control.
 Choosing **Retry** after a load error reads the data again and leaves
 task execution unchanged.
 
@@ -244,8 +250,9 @@ from the server module with 194 cases or 254 including command intent tests.
 ## Steer a run
 
 Press Shift+Enter for a new line. After scrolling up, use **Jump to latest**
-to return to the live reply. **Stop** cancels the run immediately.
-Shift-click it or use the adjacent menu to finish the current turn first.
+to return to the live reply. **Stop now** cancels the run immediately.
+Shift-click it or choose **Stop after turn** in the adjacent menu to
+finish the current turn first.
 
 Type `/` at the start of a personal chat message to list commands and
 skills. Type part of a name to filter the menu. Choose a row with the
@@ -261,10 +268,10 @@ Review the generated `SKILL.md`, edit it and choose **Create private skill**.
 Cancel to keep your request in the composer. If your agent has a limited
 skill selection, enable the new skill in its settings.
 
-While the agent is working, the hint above your draft stays visible as
-you type. Press Enter or choose **Queue after this step** to let the agent
+While the agent is working, the empty composer shows **Queue after this
+step**. Press Enter or use the send button to let the agent
 read your message after its current step and change course.
-**Send after this run**, in the menu beside **Stop**, queues
+**Send after run**, in the menu beside **Stop now**, queues
 it for when the run finishes instead. A queued message waits above the box
 until it is read, and comes back into the box if the run ends first. It joins
 the run that read it rather than starting one, so **Traces** keeps one row

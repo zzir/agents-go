@@ -53,7 +53,7 @@ afterEach(() => {
 
 function Inspector({ list, mobile = false }: { list: 'tasks' | 'trace' | 'context'; mobile?: boolean }) {
   const [panel, setPanel] = useState<InspectorPanel>(mobile ? null : { kind: list });
-  const { chat, remember } = useInspectorNavigation('s', panel);
+  const { chat, remember, traceOpener } = useInspectorNavigation('s', panel);
   const title = list === 'tasks' ? 'Tasks' : list === 'trace' ? 'Traces' : 'Context';
   const id = 'long-identifier';
   return (
@@ -62,6 +62,10 @@ function Inspector({ list, mobile = false }: { list: 'tasks' | 'trace' | 'contex
       <div ref={chat}>
         <div className="chat-content">
           <ChatTopBar sessionName="Session" panel={panel} onPanelChange={setPanel} terminalEnabled={false} />
+          <div className="turn-actions"><button onClick={e => {
+            traceOpener.current = e.currentTarget;
+            setPanel({ kind: 'run', runId: id });
+          }}>More response actions</button></div>
         </div>
         {panel && (
           <SidePanel key={panel.kind} icon={() => null} title={title} onClose={() => setPanel(null)}>
@@ -93,6 +97,18 @@ it('moves focus from the mobile menu anchor to the panel and back on Escape', ()
   expect(document.activeElement).toBe(find('.side-panel-title-text'));
   key(find('.side-panel-title-text'), 'Escape');
   expect(document.activeElement).toBe(trigger);
+});
+
+it('returns from the trace overlay to the response action that opened it', () => {
+  width = 390;
+  act(() => root.render(<Inspector list="trace" mobile />));
+  const inspect = find('.turn-actions button');
+  act(() => inspect.click());
+  expect(find('.chat-content').inert).toBe(true);
+  expect(document.activeElement).toBe(find('.side-panel-title-text'));
+  key(find('.side-panel-title-text'), 'Escape');
+  expect(find('.chat-content').inert).toBe(false);
+  expect(document.activeElement).toBe(inspect);
 });
 
 it('keeps the docked divider above the sticky back row and below the resize handle', () => {

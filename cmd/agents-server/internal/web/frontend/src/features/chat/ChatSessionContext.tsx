@@ -41,7 +41,8 @@ export interface ChatActions {
   switchBranch?: (tipEntryId: string) => void;
   // Branches back to the user ENTRY id and runs again.
   regenerate?: (userEntryId: string) => void;
-  openTrace: (runId: string) => void;
+  openTrace: (runId: string, opener: HTMLButtonElement | null) => void;
+  openContext?: () => void;
   // Folds the session now (POST /compact).
   compact?: () => void;
   inspectTask: (taskId: string) => void;

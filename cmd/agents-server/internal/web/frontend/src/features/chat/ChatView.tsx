@@ -151,7 +151,7 @@ export function ChatView({
     onSend, onCancel, onApprove, onApproveAll, onReject, onInject, onFork, onSwitchBranch, onCompact, onRegenerate,
     onWatchTask, onUnwatchTask, onPatchTask, onLoadSpan, onPanelChange, onTerminalOpen, onSettingsOpen, onRetryTasks, onLoadEarlier,
   } = actions;
-  const { chat, remember } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
+  const { chat, remember, traceOpener } = useInspectorNavigation(sessionId, loaded || messages.length > 0 ? panel : null);
   const im = !!imKind;
   const detached = imKind === 'detached';
   const scheduled = imKind === 'schedule';
@@ -371,11 +371,13 @@ export function ChatView({
 
   // From a turn, focus its last model call. From the list, restore the row on Back.
   const [traceActiveRun, setTraceActiveRun] = useState<string | null>(null);
-  const openTrace = useCallback((runId: string, fromList = false) => {
-    if (fromList) remember('trace', runId);
-    setTraceActiveRun(fromList ? null : runId);
+  const openTrace = useCallback((runId: string, source: 'list' | HTMLButtonElement | null) => {
+    if (source === 'list') remember('trace', runId);
+    // A menu item unmounts before the Inspector opens. Keep its anchor instead.
+    traceOpener.current = source === 'list' ? null : source;
+    setTraceActiveRun(source === 'list' ? null : runId);
     onPanelChange({ kind: 'run', runId });
-  }, [onPanelChange, remember]);
+  }, [onPanelChange, remember, traceOpener]);
 
   const compact = useCallback(() => { void onCompact(); }, [onCompact]);
 
@@ -468,8 +470,9 @@ export function ChatView({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
     fork: restricted ? undefined : onFork, switchBranch: im ? undefined : onSwitchBranch, regenerate: im ? undefined : handleRegen,
     retryTask: id => taskAction(id, 'retry'), stopTask: id => taskAction(id, 'stop'), dismissTask: id => taskAction(id, 'dismiss'),
-    openTrace, compact: restricted ? undefined : compact, inspectTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
-  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, compact, inspectTask, taskAction, onLoadSpan, onSettingsOpen, onRetryTasks]);
+    openTrace, openContext: () => onPanelChange({ kind: 'context' }), compact: restricted ? undefined : compact,
+    inspectTask, loadSpan: onLoadSpan, openSettings: onSettingsOpen, retryTasks: onRetryTasks,
+  }), [im, detached, restricted, onApprove, onApproveAll, onReject, onFork, onSwitchBranch, handleRegen, openTrace, onPanelChange, compact, inspectTask, taskAction, onLoadSpan, onSettingsOpen, onRetryTasks]);
 
   const workflowStrip = <WorkflowStrip onShowFailures={() => {
     onPanelChange({ kind: 'tasks' });
@@ -582,7 +585,7 @@ export function ChatView({
           <ActionMenu>
             {/* Text-only: at composer size an avatar reads as clutter; the
                 dropdown rows carry the avatars. */}
-            <ActionMenu.Button size="small" variant="invisible" title={selectedAgentLabel}>
+            <ActionMenu.Button variant="invisible" title={selectedAgentLabel}>
               {selectedAgentLabel}
             </ActionMenu.Button>
             <ActionMenu.Overlay>
@@ -665,7 +668,7 @@ export function ChatView({
         const rid = userRunMap[i] || (traceBefore ? m.runId : undefined);
         return (
           <UserMessage
-            key={keys[i]}
+            key={sessionId + '/' + keys[i]}
             content={m.content}
             imMessage={imView?.find(m.runId, m.content)}
             imNames={imView?.names}
@@ -693,7 +696,7 @@ export function ChatView({
     <>
       {(panel?.kind === 'trace' || panel?.kind === 'run') && (
         <TraceInspector panel={panel} state={state} actions={actions} labels={labels} imView={imView}
-          focusRun={traceActiveRun} onOpen={rid => openTrace(rid, true)} onJump={jumpToRun} />
+          focusRun={traceActiveRun} onOpen={rid => openTrace(rid, 'list')} onJump={jumpToRun} />
       )}
       {panel?.kind === 'context' && sessionId && (
         <ContextPanel
@@ -831,7 +834,7 @@ export function ChatView({
               <div className="chat-queued" aria-live="polite">
                 {queued.map(q => (
                   <div key={q.clientMsgId} className="chat-queued-item">
-                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued until this run ends' : 'Queued until this step ends'}</span>
+                    <span className="chat-queued-note">{q.queue === 'follow_up' ? 'Queued until run ends' : 'Queued until step ends'}</span>
                     <span className="chat-queued-text">{q.text}</span>
                   </div>
                 ))}

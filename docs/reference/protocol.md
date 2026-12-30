@@ -192,9 +192,9 @@ can be folded, the server returns `200` with `compacted: false`.
 
 | Mode | Context panel | Result |
 |---|---|---|
-| `summary` (default) | Compact now | Summarize older exchanges, keeping recent turns and call/result pairs together. Earlier summaries alone do not trigger another summary. |
-| `reset` | Reset now | Keep the newest user message and write a `reset: true` checkpoint with available session memory. |
-| `hybrid` | Reset now | Reset and request a recap of at most 300 words. A failed or empty recap leaves a plain reset. |
+| `summary` (default) | Compact context | Summarize older exchanges, keeping recent turns and call/result pairs together. Earlier summaries alone do not trigger another summary. |
+| `reset` | Reset context | Keep the newest user message and write a `reset: true` checkpoint with available session memory. |
+| `hybrid` | Reset context | Reset and request a recap of at most 300 words. A failed or empty recap leaves a plain reset. |
 
 #### Session memory
 

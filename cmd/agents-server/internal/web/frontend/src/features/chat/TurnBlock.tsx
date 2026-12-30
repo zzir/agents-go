@@ -5,6 +5,7 @@ import { Disclosure } from '@/components/Disclosure';
 import { RowMenu } from '@/components/ListTable';
 import { MessageCopyButton } from './MessageCopyButton';
 import { ReplayDialog } from './ReplayDialog';
+import { replayAvailability } from './TracePayload';
 import { toast } from '@/lib/toast';
 import { type TurnPart, type ErrorPart, type CancelledPart, type Branches } from '@/lib/timeline';
 import type { TraceEventData } from './TracePanel';
@@ -68,15 +69,17 @@ interface ErrorCardProps {
   guardrail?: string;
   stage?: string;
   onOpenProviders?: () => void;
+  onOpenContext?: () => void;
   // Runs the turn again (the regenerate), when the turn can be.
   onRetry?: () => void;
   retryHint?: string;
-  onOpenTrace?: () => void;
+  completedTools?: string[];
+  onOpenTrace?: (opener: HTMLButtonElement) => void;
   // Folds the session, offered when the context overflowed.
   onCompact?: () => void;
 }
 
-export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, onRetry, retryHint, onOpenTrace, onCompact }: ErrorCardProps) {
+export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, onOpenContext, onRetry, retryHint, completedTools, onOpenTrace, onCompact }: ErrorCardProps) {
   // A guardrail block is not a system failure — render it as a distinct
   // "blocked" state.
   if (guardrail) {
@@ -88,22 +91,32 @@ export function ErrorCard({ message, code, guardrail, stage, onOpenProviders, on
       </Disclosure>
     );
   }
-  const retry = onRetry && <Button size="small" onClick={onRetry}>Retry</Button>;
-  const actions = [
-    code === ERR.contextOverflow && onCompact && <Button key="compact" size="small" onClick={onCompact}>Compact</Button>,
-    onOpenProviders && endpointTrouble(message) && <Button key="providers" size="small" onClick={onOpenProviders}>Open Providers</Button>,
-    onOpenTrace && <Button key="trace" size="small" variant="invisible" onClick={onOpenTrace}>View trace</Button>,
-  ].filter(Boolean);
+  const overflow = code === ERR.contextOverflow;
+  const review = overflow && onOpenContext ? <Button size="small" onClick={onOpenContext}>Review context</Button>
+    : onOpenProviders && (code === ERR.providerError || endpointTrouble(message))
+      ? <Button size="small" onClick={onOpenProviders}>Open model connections</Button> : null;
+  const retry = onRetry && <Button size="small" variant={review ? 'invisible' : 'default'} onClick={onRetry}>Retry</Button>;
+  const retryButton = retry && retryHint ? <Tooltip text={retryHint}>{retry}</Tooltip> : retry;
+  const compact = overflow && onCompact && <Button size="small" onClick={onCompact}>Compact</Button>;
   return (
-    <div className="error-card error-card-failure mobile-actions">
+    <div className="error-card error-card-failure">
       <div className="error-card-summary">
         <AlertIcon size={16} />
         <strong>{errorTitle(code)}</strong>
-        {retry && retryHint ? <Tooltip text={retryHint}>{retry}</Tooltip> : retry}
+        {review || retryButton}
       </div>
+      {onRetry && !!completedTools?.length && (
+        <div className="error-card-retry-note">Completed tools include {completedTools.join(', ')}. Retry starts a new attempt. Tools may run again.</div>
+      )}
+      {(compact || onOpenTrace || (review && retryButton)) && (
+        <div className="error-card-actions">
+          {compact}
+          {onOpenTrace && <Button size="small" variant="invisible" onClick={e => onOpenTrace(e.currentTarget)}>View trace</Button>}
+          {review && retryButton}
+        </div>
+      )}
       <Disclosure label="Error details" variant="plain" className="error-card-details">
         <pre>{message}</pre>
-        {actions.length > 0 && <div className="error-card-actions">{actions}</div>}
       </Disclosure>
     </div>
   );
@@ -141,20 +154,33 @@ function buildSegments(parts: TurnPart[]): { segments: TurnSegment[]; notices: (
   return { segments, notices };
 }
 
+// Inspect the potentially long request only while the menu is mounted.
+function ReplayItem({ span, loading, onSelect }: { span: TraceEventData; loading: boolean; onSelect: () => void }) {
+  const issue = !span.payloadOmitted && span.data && replayAvailability(span.data, span.attachments).request;
+  return (
+    <ActionList.Item onSelect={onSelect} disabled={loading || !!issue} aria-haspopup="dialog">
+      <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
+      Replay
+      {issue && <ActionList.Description variant="block">{issue}</ActionList.Description>}
+    </ActionList.Item>
+  );
+}
+
 function TurnMenu({ runId, span, onTrace, onFork }: {
   runId?: string;
   span?: TraceEventData;
-  onTrace?: () => void;
+  onTrace?: (anchor: HTMLButtonElement | null) => void;
   onFork?: () => void;
 }) {
   const { sessionId, im, workspaceBound } = useChatSession();
+  const forkHint = !im && workspaceBound ? SHARED_FILES_COPY.fork : undefined;
   const { loadSpan } = useChatActions();
   const anchor = useRef<HTMLButtonElement>(null);
   const replay = useReplay();
   const { data, payloadOmitted, span_id: id } = span ?? {};
   const load = payloadOmitted && id && sessionId && runId && loadSpan ? () => loadSpan(sessionId, runId, id) : undefined;
   const canReplay = payloadOmitted ? !!load : data?.input !== undefined || data?.output !== undefined;
-  if (!onTrace && !canReplay && !onFork) return null;
+  if (!onTrace && !canReplay && !onFork && !replay.open) return null;
   const show = () => {
     replay.show();
     load?.().catch(() => {
@@ -164,25 +190,20 @@ function TurnMenu({ runId, span, onTrace, onFork }: {
   };
   return (
     <>
-      <RowMenu label="More response actions" anchorRef={anchor} align="start">
-        {onTrace && <ActionList.Item onSelect={onTrace}>
+      <RowMenu label="More response actions" anchorRef={anchor} align="start" width="auto">
+        {onTrace && <ActionList.Item onSelect={() => onTrace(anchor.current)}>
           <ActionList.LeadingVisual><PulseIcon /></ActionList.LeadingVisual>
           Trace
         </ActionList.Item>}
-        {canReplay && <ActionList.Item onSelect={show} disabled={replay.open && payloadOmitted} aria-haspopup="dialog"
-          aria-description="Edit and compare the last model call without running tools">
-          <ActionList.LeadingVisual><PlayIcon /></ActionList.LeadingVisual>
-          Replay
-        </ActionList.Item>}
-        {onFork && <ActionList.Item onSelect={onFork}>
+        {canReplay && span && <ReplayItem span={span} onSelect={show} loading={replay.open && !!payloadOmitted} />}
+        {onFork && <ActionList.Item onSelect={onFork} title={forkHint} aria-description={forkHint}>
           <ActionList.LeadingVisual><RepoForkedIcon /></ActionList.LeadingVisual>
           {im ? 'Fork privately' : 'Fork'}
-          {!im && workspaceBound && <ActionList.Description variant="block">{SHARED_FILES_COPY.fork}</ActionList.Description>}
         </ActionList.Item>}
       </RowMenu>
       {/* The menu unmounts its items on selection, including while the payload loads. */}
-      {replay.open && canReplay && !payloadOmitted && data && (
-        <ReplayDialog data={data} attachments={span?.attachments} onClose={replay.close} returnFocusRef={anchor} />
+      {replay.open && !payloadOmitted && (
+        <ReplayDialog data={data || {}} attachments={span?.attachments} onClose={replay.close} returnFocusRef={anchor} />
       )}
     </>
   );
@@ -220,7 +241,7 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
   // Live-run state applies to the live turn only — every read below is gated
   // on isLive.
   const { sessionId, running, compacting, workspaceBound, im } = useChatSession();
-  const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, compact } = useChatActions();
+  const { regenerate, fork, switchBranch, openSettings, approveAll, openTrace, openContext, compact } = useChatActions();
   // On a bound session the attempts and forks share the workspace's files,
   // and the controls say so (decisions §5.28).
   const shared = workspaceBound ? SHARED_FILES_COPY : null;
@@ -251,9 +272,11 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
     ? () => regenerate(regenEntryId) : undefined;
   // One Retry on the error replaces Regenerate. A guardrail block stays distinct.
   const failure = notices.find(p => p.type === 'error' && !p.guardrail);
+  const completedTools = failure && rerun ? [...new Set(parts.flatMap(p => p.type === 'tools'
+    ? p.toolCalls.filter(tc => tc.status === 'completed' && !tc.is_error).map(tc => tc.tool_name) : []))] : undefined;
   const onFork = !awaitingDecision && messageId && fork ? () => fork(String(messageId)) : undefined;
   // An earlier run may have an id before its trace page is loaded.
-  const trace = runId && spans?.length !== 0 && !failure ? () => openTrace(runId) : undefined;
+  const trace = runId && spans?.length !== 0 && !failure ? (anchor: HTMLButtonElement | null) => openTrace(runId, anchor) : undefined;
   const generation = !isLive && runId ? lastGenerationSpan(spans) : undefined;
   const showBranches = !awaitingDecision && branches && branches.tips.length > 1 && switchBranch;
 
@@ -286,19 +309,21 @@ export const TurnBlock = memo(function TurnBlock({ parts, imOutcome, spans, disp
               onOpenProviders={openSettings ? () => openSettings('providers') : undefined}
               onRetry={part === failure ? rerun : undefined}
               retryHint={shared?.regenerate}
-              onOpenTrace={runId ? () => openTrace(runId) : undefined}
-              onCompact={compact} />
+              completedTools={completedTools}
+              onOpenTrace={runId ? opener => openTrace(runId, opener) : undefined}
+              onOpenContext={openContext}
+              onCompact={!running && !compacting && !awaitingDecision ? compact : undefined} />
       ))}
       {isLive && (compacting ? activeIdx === -1 && !liveTail : isEmpty) && (
         <WorkingStatus compacting={compacting} />
       )}
       {sessionId && batch && approveAll && (
-        <div className="turn-approve-all mobile-actions">
+        <div className="turn-approve-all">
           <Button size="small" variant="primary" onClick={() => approveAll(sessionId, batch)}>Approve all ({batch.tool_call_ids.length})</Button>
         </div>
       )}
       {!isLive && (turnText || (rerun && !failure) || onFork || trace || generation || showBranches || duration) && (
-        <div className="turn-actions mobile-actions">
+        <div className="turn-actions">
           {showBranches && (
             <span className="branch-switcher">
               <IconButton
