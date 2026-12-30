@@ -225,14 +225,17 @@ describe('Settings navigation', () => {
     d.unmount();
   });
 
-  it('falls back to editable Preferences for a member opening an admin link and keeps server policies read-only', async () => {
+  it.each([false, true])('explains the member fallback and keeps server policies read-only (narrow=%s)', async phone => {
+    narrow = phone;
     const d = await mount(true, 'sessions', true);
     expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Preferences');
+    expect(d.el.textContent).toContain('administrator');
     expect(d.el.querySelector('input')?.readOnly).toBe(false);
     expect(d.el.textContent).not.toMatch(/Read-only|Administration|Sessions/);
     await d.click('a[href$="=general"]');
     expect(d.el.querySelector('[aria-current]')?.textContent).toBe('Server settings');
     expect(d.el.textContent).toContain('Member policy');
+    expect(d.el.textContent).not.toContain('administrator');
     expect(d.el.textContent).not.toContain('Read-only');
     expect(d.onTabChange).toHaveBeenCalledWith('general');
     d.unmount();

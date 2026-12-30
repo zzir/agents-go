@@ -3,7 +3,8 @@ import './chat.css';
 import { useState, useEffect, useCallback, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { ActionMenu, ActionList, Button, Link } from '@primer/react';
 import { Blankslate } from '@primer/react/experimental';
-import { api } from '@/lib/api';
+import { api, type ApiSchemas } from '@/lib/api';
+import { toolPolicy } from '@/features/agents/toolPolicy';
 import { CHECK_ICON } from '@/lib/markdownShared';
 import { rowKeys, type TimelineEntry } from '@/lib/timeline';
 import { labelRuns } from '@/lib/runLabels';
@@ -53,14 +54,7 @@ import { toast } from '@/lib/toast';
 // the list row was.
 export type InspectorPanel = null | { kind: 'trace' } | { kind: 'run'; runId: string } | { kind: 'tasks' } | { kind: 'task'; taskId: string } | { kind: 'context' };
 
-interface AgentConfig {
-  id: string;
-  name: string;
-  avatar?: string;
-  scope?: string;
-  // The behavior group, read for the Vision flag (image input gate).
-  behavior?: { vision?: boolean };
-}
+type AgentConfig = ApiSchemas['store.AgentConfig'] & { id: string; name: string };
 
 // Restartable jump-target flash, shared by trace reverse-navigation and the
 // TOC rail.
@@ -764,17 +758,18 @@ export function ChatView({
   // No session yet, or an empty one: the same centered composer. Sending with no
   // session creates one (app-level handleSend).
   if (!sessionId || (isEmpty && !im && !branchPending)) {
+    const setup = !sessionId && gate.state === 'none';
     return scoped(
       <div ref={chat} className={'chat-main' + (panel && sessionId ? ' trace-open' : '')}>
         <div className="chat-content">
           {topBar}
           <div className="chat-content chat-content-centered">
             {/* Keep the greeting while agents load. */}
-            {!sessionId && gate.state === 'none'
+            {setup
               ? <FirstMileCard onSettingsOpen={onSettingsOpen} />
               : <Greeting />}
             {workflowStrip}
-            <MessageInput
+            {!setup && <MessageInput
               shortcuts={!sessionId && gate.state === 'ready'}
               agentId={agentConfigId}
               drafts={drafts}
@@ -788,7 +783,11 @@ export function ChatView({
               allowAttachments={allowAttachments}
               toolbar={inputToolbar}
               plusItems={plusItems}
-            />
+            />}
+            {!sessionId && selectedAgent && <div className="FormControl-caption composer-policy">
+              {selectedWorkspace && 'Workspace file and command tools enabled. '}{toolPolicy(selectedAgent.approval)}{' '}
+              <Link as="button" type="button" onClick={() => onSettingsOpen('agents')}>Agent settings</Link>
+            </div>}
           </div>
         </div>
         {sessionId ? sidePanels : null}

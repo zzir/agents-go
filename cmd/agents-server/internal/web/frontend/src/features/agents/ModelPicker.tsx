@@ -3,22 +3,24 @@ import { ActionList, FormControl, TextInput } from '@primer/react';
 import { ChevronDownIcon } from '@primer/octicons-react';
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
+import { LoadError } from '@/components/LoadError';
 import './model-picker.css';
 
 interface ModelPickerProps {
   providerId: string;
+  manual?: boolean;
   value: string;
   onChange: (name: string) => void;
 }
 
 // A typed ID is always valid input, even when this provider can't list models.
 // Focusing an existing value shows the full catalog until the user starts typing.
-export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
-  const { data, loading } = useApi(async () => {
-    if (!providerId) return [];
-    const models = await api.providers.models(providerId).catch(() => []);
+export function ModelPicker({ providerId, value, onChange, manual }: ModelPickerProps) {
+  const catalog = providerId && !manual;
+  const { data, loading, error, reload } = useApi(!catalog ? null : async () => {
+    const models = await api.providers.models(providerId);
     return models.flatMap(m => m.id ? [m.id] : []);
-  }, [providerId], providerId ? 'provider-models:' + providerId : undefined);
+  }, [providerId], catalog ? 'provider-models:' + providerId : undefined);
   const models = data ?? [];
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -80,10 +82,11 @@ export function ModelPicker({ providerId, value, onChange }: ModelPickerProps) {
               input.current?.focus();
               search(open && !query ? null : '');
             }} /> : undefined} />
-        {providerId && !loading && !models.length && (
+        {providerId && !error && !loading && !models.length && (
           <FormControl.Caption>Use the model ID from your provider.</FormControl.Caption>
         )}
       </FormControl>
+      {error && <LoadError what="models" error={error + ' You can still enter a model ID manually.'} onRetry={reload} />}
       {open && (
         <div className="agent-model-options" onMouseDown={e => e.preventDefault()}>
           <ActionList id={listId} role="listbox" aria-label="Models" selectionVariant="single" disableFocusZone>

@@ -45,8 +45,8 @@ import { installExternalLinkOpener } from '@/lib/externalLinks';
 // Keep the URL keys stable for saved links and the composer's shortcuts.
 const SETTINGS_TABS: DialogTab[] = [
   { key: 'account',    label: 'Preferences', icon: PersonIcon,      load: () => import('@/features/account/AccountPanel') },
-  { key: 'agents',     label: 'Agents',      icon: DependabotIcon,  load: () => import('@/features/agents/AgentConfigPanel'), scoped: true },
-  { key: 'providers',  label: 'Providers',   icon: CpuIcon,         load: () => import('@/features/providers/ProviderPanel'), scoped: true },
+  { key: 'agents',     label: 'Agents',      icon: DependabotIcon,  load: () => import('@/features/agents/AgentConfigPanel'), scoped: true, group: 'agents' },
+  { key: 'providers',  label: 'Model connections', icon: CpuIcon,    load: () => import('@/features/providers/ProviderPanel'), scoped: true, group: 'agents' },
   { key: 'mcp',        label: 'MCP servers', icon: McpIcon,         load: () => import('@/features/mcp/McpServerPanel'), scoped: true, group: 'resources' },
   { key: 'skills',     label: 'Skills',      icon: SparkleIcon,     load: () => import('@/features/skills/SkillsPanel'), scoped: true, group: 'resources' },
   { key: 'sandbox',    label: 'Sandboxes',   icon: ContainerIcon,   load: () => import('@/features/sandbox/SandboxPanel'), group: 'resources' },
@@ -58,9 +58,9 @@ const SETTINGS_TABS: DialogTab[] = [
 // Administration: people, then what members own, then the record of it all.
 const ADMIN_TABS: DialogTab[] = [
   { key: 'members',   label: 'Members',    icon: PeopleIcon,            load: () => import('@/features/admin/MembersPanel') },
-  { key: 'sessions',  label: 'Sessions',   icon: ChatIcon,              load: () => import('@/features/admin/SessionsPanel') },
-  { key: 'workspaces',  label: 'Workspaces',   icon: FileDirectoryIcon,     load: () => import('@/features/admin/WorkspacesPanel') },
-  { key: 'workflows', label: 'Workflows',  icon: WorkflowIcon,          load: () => import('@/features/admin/AdminWorkflowsPanel') },
+  { key: 'sessions',  label: 'Manage sessions',   icon: ChatIcon,          load: () => import('@/features/admin/SessionsPanel') },
+  { key: 'workspaces', label: 'Manage workspaces', icon: FileDirectoryIcon, load: () => import('@/features/admin/WorkspacesPanel') },
+  { key: 'workflows', label: 'Manage workflows',  icon: WorkflowIcon,      load: () => import('@/features/admin/AdminWorkflowsPanel') },
   { key: 'audit',     label: 'Audit logs', icon: LogIcon,               load: () => import('@/features/admin/AuditPanel') },
 ];
 

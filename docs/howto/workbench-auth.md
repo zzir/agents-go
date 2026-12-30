@@ -155,7 +155,7 @@ for what admins and members can read and change.
 
 Review the [deployment trust boundary](workbench-deploy.md#trust-boundary)
 before sharing infrastructure with a team.
-In Settings, admins can filter Agents, Providers, MCP servers and Skills by
+In Settings, admins can filter Agents, Model connections, MCP servers and Skills by
 owner. Each list opens on **Show: Mine**. Select **All** in that menu to
 include other members' rows. Team controls are under **Administration**. See
 [invariant 61](../explanation/workbench-invariants.md#forms-and-navigation) and

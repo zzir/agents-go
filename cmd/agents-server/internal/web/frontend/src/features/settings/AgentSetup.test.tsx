@@ -15,7 +15,8 @@ import { ProviderPanel } from '@/features/providers/ProviderPanel';
 import { DecisionEvaluation } from './DecisionEvaluation';
 import { AgentSetup } from './AgentSetup';
 
-vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role: 'admin' } }) }));
+let role = 'admin';
+vi.mock('@/lib/me', () => ({ useMe: () => ({ me: { id: 'me', role } }) }));
 vi.mock('@/lib/toast', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 
 const providers = [
@@ -65,6 +66,7 @@ const type = (input: HTMLInputElement, value: string) => act(() => {
 });
 
 beforeEach(() => {
+  role = 'admin';
   agent = sharedAgent;
   unsupported = ['reasoning.summary', 'response_include'];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -124,6 +126,53 @@ describe('First session', () => {
     await providerAction('Create provider');
   };
 
+  it('starts a chat connection even when other providers are visible but unusable', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValue([
+      { ...ready, type: 'system_one' }, { ...ready, id: 'foreign', owner_id: 'other' },
+    ]);
+    await open();
+    const form = host.querySelector('aside')!;
+    expect(form.querySelector<HTMLInputElement>('input')!.value).toBeTruthy();
+    expect(form.querySelector('select[name=type]')!.textContent).not.toContain('System One');
+    expect(form.textContent).toContain('Step 1 of 2 · Connect a provider.');
+    expect(form.textContent).toContain('Enter an API key');
+  });
+
+  it('repairs the existing connection and keeps the first agent policy explicit', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValueOnce([{ ...ready, api_key: '' }]).mockResolvedValue([ready]);
+    vi.spyOn(api.agents, 'list').mockResolvedValue([]);
+    const update = vi.spyOn(api.providers, 'update').mockResolvedValue(ready);
+    await open();
+    type(host.querySelector<HTMLInputElement>('aside input[type=password]')!, 'new-key');
+    await providerAction('Save changes');
+    expect(update).toHaveBeenCalledWith(ready.id, expect.objectContaining({ api_key: 'new-key' }));
+    expect(endpoint()).toBe(ready.id);
+    expect(nameField().value).toBeTruthy();
+    expect(model().value).toBe('');
+    expect(host.textContent).toContain('Step 2 of 2 · Choose a model for your private agent.');
+    expect(host.querySelector<HTMLSelectElement>('[name=approval_mode]')!.value).toBe('never');
+    expect(host.querySelector('[name=max_turns]')).toBeNull();
+    type(model(), 'chosen');
+    await action('Show all agent settings');
+    expect(host.querySelector('[name=max_turns]')).not.toBeNull();
+    expect(model().value).toBe('chosen');
+  });
+
+  it('retries a failed catalog without clearing a manual model or sending a test', async () => {
+    vi.spyOn(api.providers, 'list').mockResolvedValue([ready]);
+    vi.spyOn(api.agents, 'list').mockResolvedValue([]);
+    const list = vi.spyOn(api.providers, 'models').mockRejectedValueOnce(new Error('offline')).mockResolvedValue([{ id: 'live' }]);
+    const check = vi.spyOn(api.providers, 'test');
+    await open('agents');
+    expect(host.textContent).toContain('Could not load models');
+    type(model(), 'manual-id');
+    await action('Retry');
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(model().value).toBe('manual-id');
+    expect(host.textContent).not.toContain('Could not load models');
+    expect(check).not.toHaveBeenCalled();
+  });
+
   it('continues by creation ID, including when a same-name row comes first, and writes no session', async () => {
     const confirm = vi.fn(async () => true);
     vi.spyOn(primer, 'useConfirm').mockReturnValue(confirm);
@@ -140,7 +189,7 @@ describe('First session', () => {
     expect(endpoint()).toBe(ready.id);
     type(nameField(), created.name);
     type(model(), 'chat');
-    await action('Create and start session');
+    await action('Create and open chat');
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider_id: ready.id, model: 'chat' }));
     expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
     expect(confirm).not.toHaveBeenCalled();
@@ -152,7 +201,7 @@ describe('First session', () => {
     vi.spyOn(api.agents, 'list').mockResolvedValue([{ ...sharedAgent, scope: 'private' }]);
     await open('agents');
     expect(endpoint()).toBe(ready.id);
-    expect(host.textContent).not.toContain('Start session');
+    expect(host.textContent).not.toContain('Open chat');
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -191,12 +240,14 @@ describe('First session', () => {
     type(host.querySelector<HTMLInputElement>('aside input[aria-label="Paste the ChatGPT callback URL"]')!, 'https://example.test/callback');
     await providerAction('Complete');
     expect(endpoint()).toBe(ready.id);
+    expect(modelRequests).toEqual([]);
+    expect(host.textContent).toContain('Use the model ID');
     type(nameField(), created.name);
     type(model(), 'chat');
-    await action('Create and start session');
+    await action('Create and open chat');
     expect(start).not.toHaveBeenCalled();
     expect(model().value).toBe('chat');
-    await action('Create and start session');
+    await action('Create and open chat');
     expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
   });
 
@@ -253,17 +304,30 @@ describe('First session', () => {
     await act(async () => openSettingsTab('agents'));
     type(nameField(), created.name);
     type(model(), 'chat');
-    await action('Create and start session');
+    await action('Create and open chat');
     expect(confirm).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
     expect(host.querySelector<HTMLInputElement>('aside input')!.value).toBe('Unfinished provider');
     confirm.mockResolvedValueOnce(true);
-    await action('Start session');
+    await action('Open chat');
     expect(start).toHaveBeenCalledExactlyOnceWith(created.id);
   });
 });
 
 describe('Provider to agent setup', () => {
+  it('opens a private draft directly from shared read-only details', async () => {
+    role = 'member';
+    await render();
+    await action('View');
+    expect(host.querySelector('section fieldset:disabled')).not.toBeNull();
+    await action('Make a private copy');
+    expect(nameField().value).toBe('Writer-fork');
+    expect(writes).toHaveLength(0);
+    await action('Create agent');
+    expect(writes[0]).toMatchObject({ provider_id: 'team', model: 'example' });
+    for (const key of ['id', 'scope', 'owner_id']) expect(writes[0]).not.toHaveProperty(key);
+  });
+
   it('searches providers without matching credentials and keeps one agent menu across layouts', async () => {
     const resize = mockPanelWidth();
     await render();

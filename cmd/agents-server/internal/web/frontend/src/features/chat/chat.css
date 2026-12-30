@@ -1049,6 +1049,13 @@
 @media (max-width: 767px) {
   .composer-shortcuts { min-height: var(--touch-target); margin-top: var(--base-size-8); }
   .chat-greeting { font-size: var(--base-text-size-lg); }
+  .composer-policy button { min-height: var(--touch-target); }
+}
+
+.FormControl-caption.composer-policy {
+  margin-top: var(--base-size-8);
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* First-mile card: the greeting's place on a workbench with no agent. */
@@ -1056,19 +1063,6 @@
   width: 100%;
   max-width: var(--content-max-width);
   margin-bottom: var(--base-size-24);
-  padding: var(--base-size-16) var(--base-size-20);
-  border: 1px solid var(--borderColor-default);
-  border-radius: var(--borderRadius-large);
-  background: var(--bgColor-muted);
-}
-.first-mile-title {
-  font-size: var(--base-text-size-md);
-  font-weight: var(--base-text-weight-semibold);
-  margin-bottom: var(--base-size-12);
-}
-.first-mile-detail {
-  margin-bottom: var(--base-size-12);
-  color: var(--fgColor-muted);
 }
 
 /* Message entrance — quiet staggered fade-up. `backwards` (not `both`) so

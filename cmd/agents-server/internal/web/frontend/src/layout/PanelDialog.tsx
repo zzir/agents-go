@@ -19,7 +19,7 @@ export interface DialogTab {
   label: string;
   icon: Icon;
   load: () => Promise<{ default: React.ComponentType }>;
-  group?: 'resources' | 'server';
+  group?: 'agents' | 'resources' | 'server';
   // Rows carry their own scope/owner, so a member writes there too — the
   // dialog's blanket read-only applies only to the other tabs.
   scoped?: boolean;
@@ -127,6 +127,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
       {t.label}
     </NavList.Item>
   );
+  const agents = tabs.filter(t => t.group === 'agents');
   const resources = tabs.filter(t => t.group === 'resources');
   const server = tabs.filter(t => t.group === 'server');
   const group = (label: string, entries: DialogTab[]) => narrow ? (
@@ -152,6 +153,7 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
       <div className="settings-layout" data-expanded={expanded || undefined}>
         <NavList ref={nav} className="settings-nav" aria-label={`${title} sections`} hidden={narrow && !showDirectory}>
           {tabs.filter(t => !t.group).map(item)}
+          {agents.length > 0 && group('Agent configuration', agents)}
           {resources.length > 0 && group('Resources', resources)}
           {adminTabs?.length ? group('Administration', [...server, ...adminTabs]) : server.map(item)}
         </NavList>
@@ -174,6 +176,10 @@ export function PanelDialog({ title, tabs, adminTabs, readOnly, activeTab, searc
                 const shared = readOnly && t.key !== 'account' && !t.scoped;
                 return (
                   <div key={t.key} className="settings-panel" hidden={t.key !== tab}>
+                    {t.key === tab && activeTab && activeTab !== tab && <Flash variant="warning" style={{ marginBottom: 'var(--base-size-16)' }}>
+                      {readOnly ? 'This section is unavailable to your account. Ask an administrator to check your access or link.'
+                        : 'This settings section is unavailable on this server. Check the link or choose another section.'}
+                    </Flash>}
                     <ReadOnlyContext value={shared}>
                       <ErrorBoundary resetKey={t.key}>
                         <InitialSearch value={query}>

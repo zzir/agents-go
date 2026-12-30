@@ -43,12 +43,12 @@ what CI runs — is in [`cmd/agents-server/README.md`](../../cmd/agents-server/R
 
 ## Add a provider and an agent
 
-On an empty workbench, choose **Connect a model**. If you already have
-a usable provider, choose **Create an agent**. The form preselects the
-provider when there is only one choice. You can also open **Settings**
-from the account menu to manage providers and agents separately.
+If a chat agent is available, [start a conversation](#start-a-conversation).
+Otherwise, choose **Connect a model**. **Finish connecting** lets you repair
+a private connection with a missing key or sign-in. When a chat connection
+already has credentials, **Create an agent** takes you straight to step 2.
 
-1. Open **Providers → New provider**, enter a name and choose **Backend**.
+1. Keep or edit the suggested connection name and choose **Backend**.
    - **OpenAI** accepts an API key or **ChatGPT sign-in** for Responses.
      With an API key you can also use [decision models](#try-a-native-decision-model).
      Open **Custom endpoint** to use your own API root.
@@ -57,26 +57,33 @@ from the account menu to manage providers and agents separately.
      `https://api.deepseek.com` and a DeepSeek key for `deepseek-flash`.
 
    Use HTTPS for remote endpoints. HTTP works for `localhost` or a loopback
-   IP on the server. Choose **Create provider** and finish signing in if
-   prompted. Reopen it and choose **Test provider → Test connection** to check the model
-   list or sign-in status. A gateway without `/models` needs a manual model ID.
-2. First-time setup opens the agent form with the saved provider selected
-   once its credentials are ready. From Settings, choose **… → New agent**
-   on the provider's row. You can also start from **Agents → New agent** or choose
-   **… → Make a copy** on a shared agent to create your own private version.
-3. Give the agent a name. Select the avatar beside it to choose a picture.
-   Search the provider's models or enter a model ID. Open **Model settings**
-   to set **Reasoning effort** and, where supported, **Service tier**.
-   Add instructions if needed and check the approval mode. Choose **Create
-   and start session** to return to chat with the new agent selected.
-   In ordinary Settings, **Create agent** returns to the list.
+   IP on the server. Choose **Create provider** or **Save changes** and
+   finish signing in if prompted. **Show all provider settings** also
+   offers backends for [decision agents](#try-a-native-decision-model).
+2. Check the private agent's name and provider. Setup selects the connection
+   you just saved or the only eligible one. Choose a model or type its ID.
+   For ChatGPT sign-in or a gateway without `/models`, enter the ID manually.
+   If listing fails, **Retry** keeps the typed ID. Check **Approval mode**.
+   The default **Never ask** lets tools run automatically unless a tool
+   requires approval. Choose **Show all agent settings** to configure tools,
+   an avatar or instructions. **Create and open chat** selects this agent.
+   The first message creates the session.
+
+To manage either step later, open **Settings → Agent configuration**.
+In **Model connections**, select **New provider** or reopen an existing one.
+**Test provider → Test connection** checks the model list or sign-in status.
+A successful check does not guarantee a reply. Choose **… → New agent** on
+a provider's row or **Agents → New agent**. **Create agent** returns to the
+list. For a shared agent, use **… → Make a copy** or **Make a private copy**
+in its read-only details. Save the copy to keep it.
 
 **Tools & access** controls what the agent can use. To delegate work,
 enable [**Spawn subagents & background tasks**](../howto/workflows.md#run-it-from-a-session).
-**Model settings** also includes **Model parameters**. **Advanced** contains
-history, limits, retries and guardrails. All three sections can stay closed.
-Workbench runs have no turn limit by default. To set one,
-enter a positive number in **Advanced → Run limits & tool behavior → Max turns**.
+**Model settings** includes **Reasoning effort**, **Service tier** where
+supported and **Model parameters**. **Retries, guardrails & output** also
+contains fallback models. Workbench runs have no turn limit by default.
+To set one, enter a positive number in
+**History & run limits → Run limits & tool behavior → Max turns**.
 Leave it blank or enter `0` to remove the limit.
 
 If an existing provider shows **Unsupported**, follow the
@@ -204,7 +211,7 @@ decision agent can advise on pending commands but cannot approve them.
 
 ### Try a native decision model
 
-1. In **Providers**, choose **OpenAI** or **System One** and save an API key.
+1. In **Model connections**, choose **OpenAI** or **System One** and save an API key.
    OpenAI uses `https://api.openai.com/v1` for decisions if the URL is blank.
    For System One, enter the HTTPS API root without `/systemone`.
    Reopen the provider and choose **Test provider → Test decision** if you
@@ -434,7 +441,7 @@ to apply it with the other fields. Checkboxes in new resources take effect
 on creation. Closing Settings checks every open draft, including other tabs.
 Reverting all edits clears the discard prompt.
 
-In Agents, Providers, MCP servers, Skills, Sandboxes and Guardrails, use the
+In Agents, Model connections, MCP servers, Skills, Sandboxes and Guardrails, use the
 search box to find a resource. Select its name to edit it or view its
 read-only details. Choose **Back** to return from a read-only view.
 **Agents** and **Guardrails** show all matching rows together. On narrow
@@ -461,8 +468,8 @@ below each name. Expand a built-in guardrail to read its description.
 
 In [team mode](../howto/workbench-auth.md), admins can open **Show: Mine**
 beside the search box and select **All** to include other members' rows.
-**Administration** also contains Members, Sessions, Workspaces, Workflows
-and Audit logs. On narrow screens, expand a row in the first four sections
+**Administration** also contains Members, Manage sessions, Manage workspaces,
+Manage workflows and Audit logs. On narrow screens, expand a row in the first four sections
 or in **Personal access tokens** to see its other fields. The **…** menu
 stays beside the summary. **Audit logs** pairs each event with its actor
 and time.
@@ -510,3 +517,5 @@ ignores any Settings parameter.
 On a phone, **All settings** changes the ending to `?settings`. Reloading
 that link opens the directory on a phone and **Preferences** on desktop.
 Use `?settings=account` to go straight to **Preferences** on either screen.
+The link to **Model connections** still uses `?settings=providers`. If the
+section in a link is unavailable, Settings explains why and opens **Preferences**.

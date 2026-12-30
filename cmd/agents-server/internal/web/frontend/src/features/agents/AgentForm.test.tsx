@@ -176,7 +176,7 @@ describe('agent settings groups', () => {
     expect(host.querySelector('details[open]')).toBeNull();
     expect(toggle('Spawn subagents & background tasks').checked).toBe(false);
     expect(Array.from(host.querySelectorAll('.settings-groups > details > summary .settings-group-title'),
-      item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'Advanced']);
+      item => item.textContent)).toEqual(['Tools & access', 'Model settings', 'History & run limits', 'Retries, guardrails & output']);
     expect(host.querySelector('textarea')!.closest('details')).toBeNull();
     const pairs = fields.querySelectorAll(':scope > .settings-field-pair');
     expect(Array.from(pairs, row => Array.from(row.querySelectorAll('[name]'), field => field.getAttribute('name'))))
@@ -459,8 +459,9 @@ describe('agent settings groups', () => {
     render();
     expect(host.querySelector('dl')?.textContent).toContain(draft.editing.instructions);
     expect(host.textContent).toContain('Always ask');
+    expect(host.textContent).toContain('Make a private copy');
     expect(Array.from(host.querySelectorAll('details .settings-group-title'), el => el.textContent))
-      .toEqual(['Tools & access', 'Model settings', 'Advanced']);
+      .toEqual(['Tools & access', 'Model settings', 'History & run limits', 'Retries, guardrails & output']);
     for (const section of host.querySelectorAll('details')) {
       // jsdom's click() suppresses every fieldset descendant, even a summary.
       act(() => { section.querySelector('summary')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
@@ -469,7 +470,7 @@ describe('agent settings groups', () => {
     expect(host.textContent).toContain('Subagents & background tasksDisabled');
     expect(host.textContent).toContain('Context window12000');
     expect(host.querySelector('input, select, textarea, [role=switch]')).toBeNull();
-    expect(host.textContent).not.toContain('Manage providers');
+    expect(host.textContent).not.toContain('Model connections');
     expect(host.querySelector('.agent-add-field')).toBeNull();
     expect(host.querySelector('.form-actions')).toBeNull();
   });

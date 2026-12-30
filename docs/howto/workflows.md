@@ -225,7 +225,8 @@ trigger with it.
 
 ## Let an agent write workflows
 
-Workflow authoring is off by default. Open the agent in **Settings → Agents**.
+Workflow authoring is off by default. Open the agent in
+**Settings → Agent configuration → Agents**.
 Under **Tools & access**, turn on **Author workflows from a session**.
 The agent can then use two tools in a session.
 
