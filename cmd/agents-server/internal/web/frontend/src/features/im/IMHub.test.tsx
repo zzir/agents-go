@@ -95,7 +95,7 @@ const mine = {
   id: 'a', team_id: 'T1', bot_user_id: 'U1', owned: true, name: 'Scout', description: 'Researcher', enabled: true, verified: true, status: 'connected' as const,
   agent_config_id: 'agent', version: 3, bot_token: '********', app_token: '********',
 };
-let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number };
+let connection: Omit<typeof mine, 'status'> & { status: 'disabled' | 'connected'; memory_pending?: number; uncertain?: number };
 const foreign = {
   definition_id: 'source', definition_name: 'Foreign snapshot', definition_version: 1,
   id: 'b', team_id: 'T1', bot_user_id: 'U2', owned: false, enabled: true, status: 'error' as const, name: 'Private name', error: 'Foreign detail',
@@ -354,10 +354,56 @@ describe('Unified IM agent editor', () => {
     await click('New agent');
     await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Name]')!, 'Support');
     await click('Writer');
-    await click('Active');
+    await click('Also relevant posts');
     expect(buttons('Create agent')[0].disabled).toBe(true);
     await input(host.querySelector<HTMLInputElement>('.im-form input[aria-label=Description]')!, 'Answer order questions');
   };
+
+  it('offers Settings before setup and keeps the behavior draft when the agent catalog changes', async () => {
+    const prior = window.location.href;
+    try {
+      window.history.replaceState(null, '', '#/im');
+      const list = vi.spyOn(api.agents, 'list').mockResolvedValue([
+        { id: 'no-memory', scope: 'global' },
+        { id: 'private', owner_id: 'someone', memory: { memory_tools: true } },
+      ]);
+      await act(async () => { invalidate('agents'); });
+      expect(host.querySelector('a[href="#/im?settings=agents"]')).not.toBeNull();
+      await click('New agent');
+      const name = host.querySelector<HTMLInputElement>('.im-form input[aria-label=Name]')!;
+      await input(name, 'Support');
+      expect(buttons('Create agent')[0].disabled).toBe(true);
+      const link = host.querySelector<HTMLAnchorElement>('.im-form a[href="#/im?settings=agents"]')!;
+      window.history.replaceState(null, '', link.href);
+      list.mockRestore();
+      await act(async () => { invalidate('agents'); });
+      window.history.replaceState(null, '', '#/im');
+      expect(name.isConnected && name.value).toBe('Support');
+      expect(buttons('Create agent')[0].disabled).toBe(true);
+      await click('Writer');
+      expect(buttons('Create agent')[0].disabled).toBe(false);
+      expect(requests.some(r => r.method)).toBe(false);
+    } finally {
+      window.history.replaceState(null, '', prior);
+    }
+  });
+
+  it('previews the member and channel rules including uncommitted IDs and leaves test messages to the owner', async () => {
+    await newAgent();
+    await expand('Connect Slack');
+    const form = host.querySelector('.im-form')!;
+    expect(form.textContent).toContain('Nobody can ask in DMs or channels');
+    await input(form.querySelector<HTMLInputElement>('input[aria-label="Member IDs"]')!, 'U1, U2, U1');
+    expect(form.textContent).toContain('2 listed members can ask in DMs and in all joined internal channels');
+    await input(form.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
+    await click('All members');
+    expect(form.textContent).toContain('All internal members can ask in DMs and in one listed channel');
+    await expand('Check the connection in Slack');
+    expect(form.textContent).toMatch(/short test DM.*Mention it.*threaded reply/);
+    expect(requests.some(r => r.method)).toBe(false);
+    await click('Create agent');
+    expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({ access: 'members', channels: ['C1'] });
+  });
 
   it('saves a private draft without a Slack account, then opens setup in place', async () => {
     expect([...host.querySelectorAll('nav a')].map(a => a.getAttribute('href'))).toEqual(['#/im', '#/im/scheduled']);
@@ -366,7 +412,7 @@ describe('Unified IM agent editor', () => {
     expect(host.querySelector('.im-form')?.textContent).not.toContain('Permissions');
     expect(host.querySelector('.im-form input[type=password]')).toBeNull();
     await expand('Connect Slack');
-    expect(host.querySelector('.im-form')?.textContent).toMatch(/General.*Slack app.*Permissions.*Advanced/);
+    expect(host.querySelector('.im-form')?.textContent).toMatch(/Slack behavior.*Slack app.*Permissions.*Advanced/);
     expect(host.querySelector('.im-form')?.textContent).toContain('read and retain DMs and shared DM memory');
     expect(checkboxFor('Enable connection').checked).toBe(false);
     await expand('Connect Slack');
@@ -493,7 +539,7 @@ describe('Unified IM agent editor', () => {
     await click('Scout');
     await click('Edit behavior');
     expect(host.querySelectorAll('.im-form input[type=password]')).toHaveLength(0);
-    await click('Active');
+    await click('Also relevant posts');
     await click('Save changes');
     expect(requests.filter(r => r.method === 'PUT')).toEqual([{ path: '/im/definitions/source', method: 'PUT',
       body: { name: definition.name, description: definition.description, response_mode: 'active', agent_config_id: 'agent', version: 1 } }]);
@@ -588,7 +634,7 @@ describe('IM account boundaries', () => {
     expect(requests.filter(r => r.method === 'POST')).toEqual([{
       path: '/im/accounts/a/apply-definition', method: 'POST', body: { version: 3, definition_version: 2 },
     }]);
-    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect(host.querySelector('.im-form')?.textContent).toContain('Slack behavior');
     expect(host.querySelector('.im-form')?.textContent).toContain('without a mention');
     expect(host.querySelector<HTMLInputElement>('input[placeholder=Researcher]')!.value).toBe(mine.name);
     expect(buttons('Review changes')).toHaveLength(0);
@@ -674,9 +720,9 @@ describe('IM account boundaries', () => {
     expect(buttons('Personal')).toHaveLength(0);
     expect(host.textContent).toContain('follow-ups in that thread');
     await input(host.querySelector<HTMLInputElement>('input[aria-label="Channel IDs"]')!, 'C1');
-    expect(buttons('Active')).toHaveLength(0);
-    expect(buttons('Passive')).toHaveLength(0);
-    expect(host.querySelector('.im-form')?.textContent).toContain('General');
+    expect(buttons('Also relevant posts')).toHaveLength(0);
+    expect(buttons('Mentions and follow-ups')).toHaveLength(0);
+    expect(host.querySelector('.im-form')?.textContent).toContain('Slack behavior');
     expect([...host.querySelectorAll<HTMLInputElement>('.im-form input')].some(el => el.value === mine.description)).toBe(false);
     await click('Save changes');
     expect(requests.find(r => r.method === 'PUT')?.body).toMatchObject({
@@ -745,7 +791,7 @@ describe('IM account boundaries', () => {
     const hidden = /Slack personal|Slack global|My documents|Foreign documents|Wrong Slack endpoint/;
     expect(host.textContent).not.toMatch(hidden);
     await act(async () => { checkboxFor('Shared server').click(); });
-    expect(buttons('Passive')).toHaveLength(0);
+    expect(buttons('Mentions and follow-ups')).toHaveLength(0);
     expect(host.textContent).not.toMatch(hidden);
     expect(checkboxFor('Shared server').checked).toBe(true);
     expect(requests.filter(r => r.path.endsWith('/tools')).map(r => r.path)).toEqual(['/mcp-servers/team/tools']);
@@ -1501,8 +1547,15 @@ describe('IM account boundaries', () => {
     await toggleGroup('Files and images');
     await act(async () => { checkboxFor('Send long replies as files').click(); });
     expect(host.textContent).toContain('Granted');
+    expect(host.textContent).toContain('Credentials verified');
     await toggleGroup('Manage credentials');
     await input(host.querySelector<HTMLInputElement>('input[type=password]')!, 'updated');
+    connection.uncertain = 1;
+    await act(async () => { invalidate('im:accounts'); });
+    expect(host.textContent).toContain('1 delivery to review');
+    expect(host.textContent).toContain('Verify on save');
+    expect(host.textContent).not.toContain('Credentials verified');
+    expect(host.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('updated');
     expect(host.textContent).not.toContain('Granted');
     expect(host.textContent).toContain('Not checked');
     expect(host.textContent).not.toContain('reinstall the app');

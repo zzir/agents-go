@@ -3,6 +3,7 @@ import { Button, CounterLabel, Dialog, Flash, Link, Stack } from '@primer/react'
 import { Disclosure } from '@/components/Disclosure';
 import { InlineMeta } from '@/components/InlineMeta';
 import { LoadError } from '@/components/LoadError';
+import { Loading } from '@/components/Loading';
 import { canReviewMemory, memoryActions, MemoryChange } from '@/features/chat/MemoryChange';
 import { api, type ApiSchemas } from '@/lib/api';
 import { invalidate, useApi } from '@/lib/hooks';
@@ -48,7 +49,7 @@ function Review({ proposal, name, onClose }: { proposal: Proposal; name: string;
     }
   };
   return (
-    <Dialog title="Review memory change" className="mobile-actions" width="large"
+    <Dialog title="Review memory change" width="large"
       onClose={() => { if (!saving) onClose(); }} position={{ narrow: 'fullscreen', regular: 'center' }}
       footerButtons={[
         { content: 'Reject', disabled: saving, onClick: () => void decide(false) },
@@ -85,8 +86,11 @@ export function IMMemoryProposals({ accounts, openSession }: {
   if (error) return <LoadError what="memory proposals" error={error} onRetry={reload} />;
   const names = new Map(accounts.filter(a => a.owned).map(a => [a.id, a.name]));
   const proposals = data?.filter(p => p.id && p.account_id && names.has(p.account_id));
-  if (!proposals?.length) return null;
   const total = accounts.reduce((sum, a) => sum + (a.owned ? a.memory_pending || 0 : 0), 0);
+  if (!proposals?.length) {
+    if (!total) return null;
+    return data ? <p>No memory proposals need review.</p> : <Loading kind="inline" />;
+  }
   const current = proposals.find(p => p.id === selected);
   return (
     <Disclosure defaultOpen={proposals.length <= 3}

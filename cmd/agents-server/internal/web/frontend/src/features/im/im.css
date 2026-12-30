@@ -119,6 +119,8 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
 .im-connect > .disclosure-header { font-weight: var(--base-text-weight-semibold); }
 .im-connect > .disclosure-body { padding-top: var(--base-size-16); }
 .im-form .im-caption { font-weight: var(--base-text-weight-normal); }
+.im-checks { padding-inline-start: var(--base-size-24); margin: 0; }
+.im-checks > li + li { margin-top: var(--base-size-4); }
 .im-behavior { min-width: 0; overflow-wrap: anywhere; }
 .im-behavior-description { margin-top: var(--base-size-8); }
 .im-behavior-description .im-description { flex: 1; }

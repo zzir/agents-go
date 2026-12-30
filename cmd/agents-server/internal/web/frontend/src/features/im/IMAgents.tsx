@@ -11,14 +11,14 @@ import { InlineMeta } from '@/components/InlineMeta';
 import { RefreshButton } from '@/components/RefreshButton';
 import { ListToolbar } from '@/components/ListToolbar';
 import { Paged } from '@/components/Paged';
-import { canDeleteRow, canDemoteRow, canEditRow, canReference } from '@/lib/access';
+import { canDeleteRow, canDemoteRow, canEditRow } from '@/lib/access';
 import { api, type ApiSchemas, type IMDefinition } from '@/lib/api';
 import { invalidate, PAGE_SIZE, usePage } from '@/lib/hooks';
 import { useMe } from '@/lib/me';
 import { scopeFlipPrompt } from '@/lib/scopeFlipPrompt';
 import { toast } from '@/lib/toast';
-import { IMDefinitionForm } from './IMDefinitionForm';
-import { hasMemory, responseModeHint, type IMRow } from './imAgent';
+import { AgentSetup, IMDefinitionForm } from './IMDefinitionForm';
+import { eligibleAgent, responseModeHint, type IMRow } from './imAgent';
 import { IMMetadata } from './IMMetadata';
 import { IMAccountForm } from './IMAccountForm';
 import { IMDeliveries } from './IMDeliveries';
@@ -58,7 +58,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
   for (const { source } of rows) if (source) sources.set(source.id, source);
   const agentFor = (d: IMDefinition) => {
     const a = configs.get(d.agent_config_id);
-    return a && canReference(d, a) && hasMemory(a) ? a : undefined;
+    return a && eligibleAgent(d, a) ? a : undefined;
   };
   const installedAgent = (a: Account) => a.owned ? configs.get(a.agent_config_id || '') : undefined;
   const query = search.trim().toLowerCase();
@@ -93,7 +93,6 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
   const stop = async (account: Account) => {
     if (busy || (!account.enabled && !account.owned)) return false;
     if (!await confirm({
-      className: 'mobile-actions',
       title: account.enabled ? 'Disable this connection?' : 'Delete this connection?',
       content: account.enabled
         ? 'New requests and retries stop. Approved runs won’t resume. Only the owner can re-enable this connection.'
@@ -124,7 +123,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
       const content = 'The author must choose a global agent with memory tools for “' + d.name + '”.';
       if (!own(d)) toast.error(content);
       else if (await confirm({
-        className: 'mobile-actions', title: 'Choose a global agent first', content, confirmButtonContent: 'Edit behavior',
+        title: 'Choose a global agent first', content, confirmButtonContent: 'Edit behavior',
       })) edit(d);
       return;
     }
@@ -139,13 +138,13 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         <div>
           <p>Everyone can view and copy this agent. The author can still edit it.</p>
           <IMMetadata fields={[
-            ['Agent', agent?.name], ['Response mode', d.response_mode], ['Description', d.description || 'None'],
+            ['Workbench agent', agent?.name], ['Response mode', d.response_mode], ['Description', d.description || 'None'],
           ]} />
           <p>Connections stay private and unchanged.</p>
         </div>
       ) : 'Only the author and admins can see it. Connections and copies stay unchanged.',
     };
-    if (!await confirm({ className: 'mobile-actions', ...prompt })) return;
+    if (!await confirm(prompt)) return;
     setBusy(true);
     try {
       if (action === 'delete') await api.im.deleteDefinition(d.id, d.version);
@@ -197,7 +196,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
         </PageHeader>
         <IMMetadata fields={[
           ['Visibility', current.scope === 'global' ? 'Global' : 'Private'], ['Author', owner(current)],
-          ['Agent', agentFor(current)?.name || 'Unavailable'], ['Response mode', current.response_mode === 'active' ? 'Active' : 'Passive'],
+          ['Workbench agent', agentFor(current)?.name || 'Unavailable'],
         ]} />
         <p className="im-caption">{responseModeHint(current.response_mode)}</p>
         <div className="im-actions">
@@ -294,16 +293,17 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           <PageHeader.Actions>
             <RefreshButton label="Refresh agents" loading={refreshing} onRefresh={onChanged} />
           </PageHeader.Actions>
-          {!admin && <PageHeader.Description>Create a private agent or copy a shared one.</PageHeader.Description>}
+          <PageHeader.Description>Only admins can connect Slack.</PageHeader.Description>
         </PageHeader>
+        {ready && !editor && !agents.some(a => eligibleAgent({ owner_id: me?.id }, a)) && <AgentSetup />}
         {!editor && approvals}
         <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search agents', value: search, onChange: v => { setSearch(v); page.setIndex(0); } }}>
-          <Select aria-label="Filter agents" size="small" value={filter} onChange={e => { setFilter(e.target.value); page.setIndex(0); }}>
+          <Select aria-label="Filter agents" value={filter} onChange={e => { setFilter(e.target.value); page.setIndex(0); }}>
             <Select.Option value="all">All</Select.Option>
             <Select.Option value="mine">Mine</Select.Option>
             <Select.Option value="global">Global</Select.Option>
           </Select>
-          <Button size="small" variant="primary" disabled={!me || loading || busy || !ready} onClick={() => setEditor({ action: 'new' })}>New agent</Button>
+          <Button variant="primary" disabled={!me || loading || busy || !ready} onClick={() => setEditor({ action: 'new' })}>New agent</Button>
         </ListToolbar>
         {visible.length ? (
           <Paged page={page} label="Agent pages">
@@ -313,7 +313,7 @@ export function IMAgents({ rows, agents, accounts = [], onChanged, hidden, notic
           <HubEmpty icon={SearchIcon} title="No matching agents" actions={<Button size="small" onClick={() => { clearFilters(); searchRef.current?.focus(); }}>Clear filters</Button>}>
             Try a different name or filter.
           </HubEmpty>
-        ) : ready && <HubEmpty icon={DependabotIcon} title="No agents yet">Choose an agent and a response mode to get started.</HubEmpty>}
+        ) : ready && <HubEmpty icon={DependabotIcon} title="No IM agents yet">Save a behavior now and connect Slack later.</HubEmpty>}
         <Disclosure variant="plain" label="What does publishing share?">
           <p className="im-caption">Everyone can see the name, description, response mode and global agent.</p>
           <p className="im-caption">Credentials, permissions, conversations, memory and schedules stay private to each connection.</p>

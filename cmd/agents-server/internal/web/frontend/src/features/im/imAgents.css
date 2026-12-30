@@ -18,6 +18,8 @@
     grid-row: 2;
     margin: var(--base-size-4) 0 0 var(--base-size-40);
   }
-  .im-agent-row .im-actions button, .im-agent-row > button { min-height: var(--touch-target); }
-  .im-agent-row > button { margin-block-start: var(--base-size-negative-8); min-width: var(--touch-target); }
+  @media (min-width: 768px) {
+    .im-agent-row .im-actions button, .im-agent-row > button { min-height: var(--touch-target); }
+    .im-agent-row > button { margin-block-start: var(--base-size-negative-8); min-width: var(--touch-target); }
+  }
 }

@@ -53,7 +53,17 @@ bot. Only admins can connect it to Slack. In
 [token mode](workbench-auth.md#ownership-and-roles) everyone uses one
 admin identity.
 
-1. Choose **New agent**. Under **General**, enter a name unique among
+The **workbench agent** supplies the model, instructions and available
+tools. The **IM agent** defines shareable Slack behavior. A private
+**Slack connection** installs that behavior with its own credentials
+and permissions.
+
+If there is no eligible workbench agent, choose **Open Settings → Agents**.
+Create an agent, edit one you own or choose **Make a copy** on a shared
+one. Under **Tools & access → Memory & sessions**, enable **Memory tools**
+if appropriate. Save and close Settings to return to your draft.
+
+1. Choose **New agent**. Under **Slack behavior**, enter a name unique among
    your IM agents (up to 35 characters).
 2. Select a workbench agent with memory tools enabled, directly or through
    reset or hybrid compaction. Choose a global agent if you plan to share.
@@ -82,15 +92,15 @@ can affect future runs on every connection using it.
 
 ## Choose when to reply
 
-Select **Response mode** under **General**. To change an existing bot,
+Select **Response mode** under **Slack behavior**. To change an existing bot,
 [apply the update](#update-a-connection) after saving. Both modes answer
 DMs and direct mentions from allowed members. Channel answers stay in the
 thread. A mention takes priority over pending automatic replies.
 
 | Mode | When can the bot answer without a mention? |
 |---|---|
-| **Passive** (default) | After a member mentions the bot and it replies in that thread, any allowed member can ask a related follow-up there. |
-| **Active** | The bot can also start a thread under a relevant channel message or join an existing discussion. |
+| **Mentions and follow-ups** (Passive, default) | After a member mentions the bot and it replies in that thread, any allowed member can ask a related follow-up there. |
+| **Also relevant posts** (Active) | The bot can also start a thread under a relevant channel message or join an existing discussion. |
 
 A scheduled post, a request from another bot or an earlier automatic
 answer alone cannot invite a passive bot into a thread. Mention the bot
@@ -160,9 +170,9 @@ Even when you request a note, check its status in the workbench or the
 reply does not confirm that the note was saved.
 
 Once Slack confirms the full reply, the owner's IM badge includes pending
-memory proposals. Open **IM → Agents → Memory proposals → Review**. The
-count covers every pending proposal. Review the oldest ten first to see
-more. Check the source channel, [audience](#remember-a-fact-across-threads),
+memory proposals. Open **IM → Agents** and choose **Memory proposals → Review**.
+The count covers every pending proposal. Review the oldest ten first to see more.
+Check the source channel, [audience](#remember-a-fact-across-threads),
 path and preview. Choose where to save the addition. If a file has changed,
 you can still review the other destination. Only select it if the audience
 is appropriate. For a fixed destination, approve the reviewed change or
@@ -240,9 +250,11 @@ requires no inbound webhook.
    for **App-level token**. Keep both out of messages, logs and manifests.
 4. Invite the bot to each internal channel it needs. Start with one private
    test channel. Under **Permissions**, enter the two test members' IDs
-   and the test channel ID. An empty member list admits nobody in **Listed
-   members** mode. Leaving **Channel IDs** empty allows all joined internal
-   channels.
+   and the test channel ID. Check the audience preview as you edit.
+   An empty member list admits nobody in **Listed members** mode.
+   Leaving **Channel IDs** empty allows all joined internal
+   channels. Channel restrictions leave DMs available to allowed members.
+   Everyone in a channel can see replies there.
 5. Leave **Enable connection** unchecked and choose **Create connection**
    or **Create agent** for a new agent. Open the installation by name
    under **IM → Agents**. Check its behavior and permissions before
@@ -258,6 +270,12 @@ Select **Enable connection**, save and refresh **IM → Agents**.
 If loading fails, choose **Retry** to keep your draft. Wait for
 **Connected** and verify the workspace, app and bot user IDs in
 **Installation details**.
+
+Check each status separately. A workbench agent can be eligible before
+the credentials are verified. A connected app can have outstanding delivery
+issues or a site-wide pause on automatic replies and schedules. Expand
+**Check the connection in Slack** for manual checks. Opening the checklist
+sends nothing. Test messages can incur model charges.
 
 For two-member tests, send messages directly from each member's Slack
 client. A connector can post with a member's name and an app ID. The
