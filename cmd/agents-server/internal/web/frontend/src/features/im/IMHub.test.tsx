@@ -11,6 +11,7 @@ import { DISCARD_PROMPT, UnsavedContext } from '@/lib/unsaved';
 import { SettingsPanel } from '@/features/settings/SettingsPanel';
 import { IMReplyNotice, IMSession, useIMHistory } from './IMSession';
 import { IMHub } from './IMHub';
+import { IMTurnReceipts } from './IMTurnReceipts';
 import { IMAccountForm } from './IMAccountForm';
 import { IMMessageAttachment, IMMessageContext, IMMessageMeta } from './IMMessageMeta';
 import { IMScheduleForm } from './IMScheduleForm';
@@ -1227,7 +1228,6 @@ describe('IM account boundaries', () => {
     const props = { detached: false, source: { agent: 'Scout', place: 'dev' }, reload };
     await act(async () => { root.render(<IMSession {...props} history={undefined} error={null} />); });
     const bar = host.querySelector('.im-source-bar')!;
-    expect(bar.classList.contains('mobile-actions')).toBe(true);
     expect(bar.querySelector('.im-place')).not.toBeNull();
     await act(async () => { root.render(<IMSession {...props} history={undefined} error="offline" />); });
     expect(bar.textContent).toContain('Retry delivery history');
@@ -1307,6 +1307,44 @@ describe('IM account boundaries', () => {
     expect(history).toHaveBeenLastCalledWith('thread');
     expect(host.querySelector('[role=dialog]')?.textContent).toContain('Older request');
     expect(host.textContent).toContain('1 turns');
+  });
+
+  it('reviews outstanding fragments across pages from the banner and refreshes a stale version', async () => {
+    const post = { id: 'part', version: 4, session_id: 'thread', account_id: 'a', status: 'unknown', kind: 'reply',
+      part: 2, parts: 3, channel_id: 'C1', thread_ts: '1.20' };
+    const history = vi.spyOn(api.im, 'history').mockImplementation(async (_, ids) => ({
+      place: { account_id: 'a', channel_id: 'C1' }, summary: { unknown: true },
+      deliveries: ids ? [] : [post, { ...post, id: 'posted', part: 1, status: 'posted' },
+        { ...post, id: 'foreign', account_id: 'b', target_name: 'Hidden' }],
+    }));
+    function Chat() {
+      return <IMSession detached={false} {...useIMHistory('thread', 'recent')} />;
+    }
+    await act(async () => { root.render(<Chat />); });
+    expect(history).toHaveBeenCalledTimes(1);
+    await click('Review deliveries');
+    expect(history).toHaveBeenCalledWith('thread');
+    expect(host.textContent).toContain('part 2/3');
+    expect(host.textContent).not.toMatch(/Hidden|part 1/);
+    const timestamp = () => host.querySelector<HTMLInputElement>('input[aria-label="Slack message timestamp"]')!;
+    await input(timestamp(), '123.45');
+    const resolve = vi.spyOn(api.im, 'resolve').mockRejectedValueOnce(Object.assign(new Error('Stale receipt'), { status: 409 }));
+    history.mockResolvedValue({ place: { account_id: 'a' }, deliveries: [{ ...post, version: 5, archived: true }] });
+    await click('Mark as posted');
+    expect(resolve).toHaveBeenCalledWith('a', 'part', { action: 'posted', version: 4, posted_ts: '123.45' });
+    expect(timestamp().value).toBe('');
+    expect(buttons('Retry')).toHaveLength(0);
+    expect(buttons('Abandon')).toHaveLength(1);
+  });
+
+  it('allows review in the expanded reply but never offers to resend an uncertain file share', async () => {
+    const post = { id: 'file', account_id: 'a', version: 2, kind: 'reply', status: 'unknown', file: { stage: 'sharing' } };
+    await act(async () => { root.render(<IMTurnReceipts outcome={{ deliveries: [post], reply: {} }} />); });
+    expect(buttons('Abandon')).toHaveLength(0);
+    await click('Slack delivery unconfirmed');
+    expect(buttons('Mark as posted')).toHaveLength(1);
+    expect(buttons('Retry')).toHaveLength(0);
+    expect(host.textContent).toContain('Files cannot be resent');
   });
 
   it('keeps delivery and interruption warnings visible with the sources dialog closed', async () => {

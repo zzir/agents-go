@@ -44,7 +44,6 @@ export function IMScheduleForm({ accounts, initial, current = initial, timezone,
     && current.schedule === form.schedule && localTime(current.deadline) === form.deadline ? current.next_fire_at : undefined;
   const save = async () => {
     if (initial.enabled && !form.enabled && !await confirm({
-      className: 'mobile-actions',
       title: 'Disable this schedule?', content: 'This cancels queued runs. Active runs may still post to Slack.',
       confirmButtonContent: 'Disable', confirmButtonType: 'danger',
     })) return;

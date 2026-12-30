@@ -93,6 +93,7 @@ p.im-caption, .im-title + .im-caption { margin-top: var(--base-size-6); }
 }
 .im-record-summary .disclosure-body { padding-inline-start: var(--base-size-24); }
 .im-record .im-error, .im-resolution p { margin-block: var(--base-size-8); }
+.Box.im-hub { container-type: inline-size; }
 .im-run-deliveries .im-line + .im-line { margin-top: var(--base-size-12); }
 .im-run-deliveries .im-resolution { width: 100%; }
 .im-hub .im-record:has(.expanded):hover { background: var(--bgColor-default); }

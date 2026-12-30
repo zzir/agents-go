@@ -725,12 +725,19 @@ to check its current time, time zone and destination. A confirmation can
 fail to reach Slack even when the reminder is scheduled. Check this
 receipt before requesting another reminder.
 
-**Check delivery.** Slack shows a short message when a direct request
-fails. Expand the run in **Sources and deliveries** for its ID, status and
-receipts. Use **Retry delivery history** if loading fails. For active
-scheduled work, choose **Stop run** to cancel. Under **IM → Agents →
-… → Deliveries**, expand a delivery for timestamps, IDs and the conversation
-link. Use **Verify** for missing receipts.
+**Check delivery.** Expand the receipt under a Slack reply to review its
+parts. Choose **Review deliveries** in the conversation banner to find
+unconfirmed and failed deliveries even on older pages. Expand a run in
+**Sources and deliveries** for the full timeline. Use **Retry delivery
+history** if loading fails. For active scheduled work, choose **Stop run**
+to cancel.
+
+For recent history, open **IM → Agents → … → Deliveries** or **Verify**.
+Expand a delivery for its version, IDs and timestamps. An unconfirmed
+receipt can mean the post already arrived.
+Check the exact part in Slack before acting. A failed receipt offers
+**Retry** only for a part that can be sent again. Review a refreshed
+receipt before submitting another decision.
 
 - **A finished run still appears active.** Look for `IM outcome pending recovery`
   and the run ID in server logs. Restore database access and keep the server

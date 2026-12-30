@@ -17,7 +17,7 @@ import { RowMenu } from '@/components/ListTable';
 import { IMStatusLabel } from './IMControls';
 import { IMFollowUp } from './IMFollowUp';
 import { IMMetadata } from './IMMetadata';
-import { IMReceipt } from './IMDeliveries';
+import { IMDeliveryIssues, IMReceipt } from './IMDeliveries';
 import { IMRunStatus } from './IMRunStatus';
 import './im.css';
 import './imSession.css';
@@ -72,13 +72,21 @@ function route(r: IMRun) {
   return [source, targets[r.destination || ''] || r.destination].filter(Boolean).join(' → ');
 }
 
-function FullHistory({ id }: { id: string }) {
-  const { history, error, reload } = useIMHistory(id);
-  if (error) return <LoadError what="deliveries" error={error} onRetry={reload} />;
-  return history ? <RunHistory history={history} /> : <Loading kind="inline" />;
+type Account = ApiSchemas['handler.IMAccount'];
+
+function HistoryView({ id, visible, account, review }: { id?: string; visible: IMHistory; account?: Account; review: boolean }) {
+  const full = useIMHistory(id || null);
+  if (id && full.error) return <LoadError what="deliveries" error={full.error} onRetry={full.reload} />;
+  const history = id ? full.history : visible;
+  if (!history) return <Loading kind="inline" />;
+  if (review && account) {
+    const messages = history.deliveries?.filter(m => !id || m.session_id === id) || [];
+    return <IMDeliveryIssues account={account} messages={messages} />;
+  }
+  return <RunHistory history={history} account={account} />;
 }
 
-function RunHistory({ history }: { history: IMHistory }) {
+function RunHistory({ history, account }: { history: IMHistory; account?: Account }) {
   const byRun = useMemo(() => {
     const groups = new Map<string, NonNullable<IMHistory['deliveries']>>();
     for (const d of history.deliveries || []) {
@@ -117,7 +125,7 @@ function RunHistory({ history }: { history: IMHistory }) {
                 <IMRunStatus status={r.status} />
               </summary>
               <div className="im-source-detail">
-                {posts?.map(m => <IMReceipt key={m.id} message={m} />)}
+                {posts?.map(m => <IMReceipt key={m.id} message={m} account={account} />)}
                 {(r.destination === 'thread' || r.destination === 'root') && !posts && <span className="im-caption">No delivery recorded.</span>}
                 <IMMetadata fields={[
                   ['Run', r.id, 'id'],
@@ -143,7 +151,7 @@ function RunHistory({ history }: { history: IMHistory }) {
           );
         })}
       </div>}
-      {byRun.get('')?.map(m => <IMReceipt key={m.id} message={m} />)}
+      {byRun.get('')?.map(m => <IMReceipt key={m.id} message={m} account={account} />)}
       {!history.runs?.length && !history.deliveries?.length && <p className="im-caption">No runs or deliveries yet.</p>}
     </Stack>
   );
@@ -168,7 +176,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
   source?: IMSessionSource;
   detached: boolean; scheduled?: boolean; task?: boolean; derived?: boolean; derivedFrom?: string; onStop?: () => void; pending?: boolean; approvalExpires?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [dialog, setDialog] = useState<'history' | 'review'>();
   const [followup, setFollowup] = useState<ApiSchemas['handler.IMScheduleView']>();
   if (detached) return <div className="im-banner im-banner-attention">Read-only history. This Slack connection has been deleted.</div>;
   const account = accounts?.find(a => a.owned && a.id && a.id === history?.place?.account_id);
@@ -195,7 +203,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
     || account?.status === 'error' || account?.status === 'disabled';
   return (
     <div className={attention ? 'im-banner im-banner-attention' : 'im-banner'}>
-      <div className="im-line im-source-bar mobile-actions">
+      <div className="im-line im-source-bar">
         <InlineMeta className="im-place" title={subtitle}>
           {agent && <bdi className="im-place-agent">{agent}</bdi>}
           <span className="im-place-platform">Slack</span>
@@ -210,7 +218,7 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
           {onStop && <StopButton label="Stop run" onClick={onStop} />}
           {error ? <Link as="button" type="button" onClick={() => void reload()}>Retry delivery history</Link>
             : history && <IconButton icon={HistoryIcon} size="small" variant="invisible" aria-haspopup="dialog"
-              aria-label="Sources and deliveries" tooltipDirection="sw" onClick={() => setExpanded(true)} />}
+              aria-label="Sources and deliveries" tooltipDirection="sw" onClick={() => setDialog('history')} />}
           {canSchedule && <RowMenu label="Actions for Slack thread">
             <ActionList.Item onSelect={() => setFollowup({
               account_id: account.id, session_id: thread.session_id, session_gen: thread.session_gen, thread_ts: thread.thread_ts,
@@ -237,15 +245,17 @@ export function IMSession({ detached, source, scheduled, task, derived, derivedF
         {interrupted && <div>Last run {latest.status}. Check for side effects before retrying.</div>}
         {(unknown || failed) && <div>
           {unknown && 'Slack delivery unconfirmed. '}{failed && 'Slack delivery failed. '}
-          <Link href={viewHash(null, null, 'im')}>{unknown ? 'Verify in IM' : 'Review in IM'}</Link>
+          {account && !error
+            ? <Link as="button" type="button" aria-haspopup="dialog" onClick={() => setDialog('review')}>Review deliveries</Link>
+            : <Link href={viewHash(null, null, 'im')}>{unknown ? 'Verify in IM' : 'Review in IM'}</Link>}
         </div>}
       </div>
       {followup && account && <IMFollowUp initial={followup} account={account} onClose={() => setFollowup(undefined)}
         stale={!canSchedule || account.id !== followup.account_id || thread?.session_gen !== followup.session_gen || thread?.session_id !== followup.session_id} />}
-      {expanded && history && !error && (
-        <Dialog className="mobile-actions" title="Sources and deliveries" subtitle={subtitle}
-          width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setExpanded(false)}>
-          {detailsID ? <FullHistory id={detailsID} /> : <RunHistory history={history} />}
+      {dialog && history && !error && (
+        <Dialog title={dialog === 'review' ? 'Review deliveries' : 'Sources and deliveries'} subtitle={subtitle}
+          width="xlarge" position={{ narrow: 'fullscreen', regular: 'center' }} onClose={() => setDialog(undefined)}>
+          <HistoryView id={detailsID} visible={history} account={account} review={dialog === 'review'} />
         </Dialog>
       )}
     </div>

@@ -36,7 +36,7 @@ export function IMRecordHeader({ parent, onBack, title, description, reload, loa
         <PageHeader.Description>{description}</PageHeader.Description>
       </PageHeader>
       {(options.size > 1 || status) && <div>
-        <Select size="small" aria-label="Filter this page by status" value={status} onChange={e => onStatus(e.target.value)}>
+        <Select aria-label="Filter this page by status" value={status} onChange={e => onStatus(e.target.value)}>
           <Select.Option value="">All statuses on this page</Select.Option>
           {[...options].sort().map(s => <Select.Option key={s} value={s}>{statusText(s)}</Select.Option>)}
         </Select>
