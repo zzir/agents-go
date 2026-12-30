@@ -1,0 +1,164 @@
+.resource-card-panel {
+  container: card-panel / inline-size;
+}
+
+/* Keep the header and toolbar aligned with the grid, including empty results. */
+.resource-card-panel > * {
+  align-self: center;
+  width: min(100%, 760px);
+}
+
+.resource-cards {
+  display: grid;
+  grid-auto-rows: 148px;
+  gap: var(--base-size-16);
+}
+
+@container card-panel (min-width: 640px) {
+  .resource-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.resource-cards > li {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.resource-cards [data-component="Card"] {
+  padding-block: var(--base-size-12);
+}
+
+.resource-card-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: var(--base-size-32) minmax(0, 1fr);
+  gap: var(--base-size-8);
+  min-width: 0;
+  min-height: 0;
+}
+
+.resource-card-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-width: 0;
+}
+
+.resource-card-heading > :first-child { flex-shrink: 0; }
+.resource-card-heading .inline-meta { flex-wrap: nowrap; }
+
+.resource-card-heading [data-component="Card.Button"] {
+  font: var(--text-title-shorthand-small);
+  color: var(--fgColor-accent);
+}
+
+.resource-card-labels {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--base-size-4);
+}
+
+.resource-card-labels:empty { display: none; }
+
+.resource-cards [data-component="Card.Action"] {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: var(--base-size-4);
+}
+
+.resource-card-details {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-4);
+  min-width: 0;
+  color: var(--fgColor-muted);
+}
+
+.resource-card-details [data-component="Card.Description"] { min-width: 0; }
+
+.resource-card-details [data-multiline]:not(:has(> button)),
+.resource-card-details [data-multiline] > .list-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.resource-cards .resource-card-meta {
+  margin-top: auto;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  gap: var(--base-size-2) var(--base-size-12);
+}
+
+.resource-card-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  min-width: 0;
+}
+
+.resource-card-meta svg { flex-shrink: 0; }
+
+.agent-card [data-component="Card.Description"] {
+  min-height: 2lh;
+}
+
+/* Let short fields fit first and reserve a column for Open chat when present. */
+.resource-cards .agent-card .resource-card-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+
+.resource-card-preview {
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+/* Primer caps its medium overlay at the viewport width minus two gutters. */
+@media (max-width: 352px) {
+  .resource-card-preview { left: var(--base-size-16) !important; }
+}
+
+.resource-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.resource-card-preview p {
+  margin: var(--base-size-8) 0 0;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (max-width: 767px) {
+  /* Keep rows equal when stacked preview buttons and a warning need more space. */
+  .resource-cards { grid-auto-rows: minmax(192px, 1fr); }
+  .resource-cards [data-component="Card"] { padding-block: var(--base-size-8); }
+  .resource-card-layout {
+    grid-template-rows: calc(var(--touch-target) + var(--base-size-20)) minmax(0, 1fr);
+    row-gap: var(--base-size-4);
+  }
+
+  .resource-card-heading { align-items: flex-start; }
+  .resource-card-heading > :first-child { margin-block-start: var(--base-size-6); }
+  .resource-card-heading [data-component="Card.Button"]:focus-visible { outline-offset: -2px; }
+
+  .resource-card-heading .inline-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .agent-card .resource-card-meta { min-height: var(--touch-target); }
+}

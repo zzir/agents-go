@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ActionList, Button, TextInput, Textarea, Label, Select, Stack } from '@primer/react';
-import { AlertIcon, LockIcon, ServerIcon } from '@primer/octicons-react';
+import { Card } from '@primer/react/experimental';
+import { AlertIcon, CloudIcon, ContainerIcon, LockIcon, ServerIcon } from '@primer/octicons-react';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
@@ -10,9 +11,7 @@ import { FormActions } from '@/components/FormActions';
 import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { useReadOnly } from '@/lib/access';
-import { OverflowText } from '@/components/OverflowText';
-import { InlineMeta } from '@/components/InlineMeta';
-import { ResourceRow } from '@/components/ResourceRow';
+import { CardValue, ResourceCard } from '@/components/ResourceCard';
 import { api } from '@/lib/api';
 import { listEmpty } from '@/features/settings/listEmpty';
 import { searchRows } from '@/lib/listFilter';
@@ -489,24 +488,6 @@ function sandboxFacts(s: SandboxRow) {
   };
 }
 
-function sandboxDetails(s: SandboxRow) {
-  const { type, source, endpoint, policy, network, warning } = sandboxFacts(s);
-  return {
-    badges: <Label variant={BADGE.type}>{type}</Label>,
-    sub: source && <div className="sandbox-source">
-      {s.type === 'e2b' ? 'Template' : 'Image'} <code><OverflowText>{source}</OverflowText></code>
-    </div>,
-    meta: <InlineMeta as="div" className="sandbox-facts">
-      {endpoint && <div className="sandbox-endpoint">
-        <ServerIcon /><OverflowText>{endpoint.replace(/^ssh:\/\//, '')}</OverflowText>
-      </div>}
-      {policy && <div>{policy}</div>}
-      <div>{network}</div>
-      {warning && <div className="sandbox-warning"><AlertIcon />{warning}</div>}
-    </InlineMeta>,
-  };
-}
-
 // copyOf is Duplicate's seed: everything but the identity and the credential.
 // A credential comes back masked, and a mask resolves to empty on a create —
 // carrying it would look like it copied and store nothing.
@@ -559,14 +540,22 @@ export function SandboxPanel() {
   const title = adding ? 'New sandbox' : !editing ? 'Sandboxes' : readOnly ? 'Sandbox details' : 'Edit sandbox';
   return (
     <CrudPanel title={title} onAdd={() => { setSeed(null); startAdd(); }} onCancel={close} form={form} loading={loading} error={error} onRetry={reload} isEmpty={rows.length === 0}
+      listLayout="cards" count={rows.length}
       search={{ value: query, onChange: setQuery, placeholder: 'Search sandboxes' }}
       {...listEmpty({ noun: 'sandboxes', addLabel: 'New sandbox', total: items.length, query, mine: false, addHint: readOnly ? '' : undefined,
         hint: "A sandbox is where a workspace's files live and its commands run." })}>
-      {rows.map(s => {
+      {!form && rows.map(s => {
         const busy = testing.has(s.id);
+        const { type, source, endpoint, policy, network, warning } = sandboxFacts(s);
+        const cloud = s.type === 'e2b';
+        const sourceLabel = cloud ? 'Template' : 'Image';
         return (
-          <ResourceRow key={s.id} title={s.name} onOpen={() => open(s)}
-            {...sandboxDetails(s)}
+          <ResourceCard key={s.id} className="sandbox-card" title={s.name} onOpen={() => open(s)}
+            leading={<Card.Icon icon={cloud ? CloudIcon : ContainerIcon} />}
+            badges={<Label variant={BADGE.type}>{type}</Label>}
+            description={source && <span className="sandbox-source">
+              {sourceLabel} <code><CardValue label={sourceLabel}>{source}</CardValue></code>
+            </span>}
             actions={<>
               {!readOnly && <span role="status" className={busy ? 'sandbox-testing' : 'sr-only'}>
                 {busy && <>Testing<span className="sr-only"> {s.name}</span>…</>}
@@ -574,8 +563,14 @@ export function SandboxPanel() {
               <RowActionsMenu name={s.name} onEdit={() => open(s)}
                 firstAction={!readOnly && <ActionList.Item disabled={busy} onSelect={() => void handleTest(s)}>Test sandbox</ActionList.Item>}
                 onDuplicate={readOnly ? undefined : () => { setSeed(copyOf(s)); startAdd(); }} />
-            </>}
-          />
+            </>}>
+            {endpoint && <span className="sandbox-endpoint">
+              <ServerIcon /><CardValue label="Endpoint">{endpoint.replace(/^ssh:\/\//, '')}</CardValue>
+            </span>}
+            {policy && <span className="sandbox-policy"><CardValue label={cloud ? 'Expiry' : 'Runtime'}>{policy}</CardValue></span>}
+            <span><CardValue label="Network">{network}</CardValue></span>
+            {warning && <span className="sandbox-warning"><AlertIcon />{warning}</span>}
+          </ResourceCard>
         );
       })}
     </CrudPanel>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ActionList, TextInput, Textarea, FormControl, Checkbox, Select, Stack, Link, Button, IconButton } from '@primer/react';
-import { ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
+import { ActionList, TextInput, Textarea, FormControl, Checkbox, Select, Stack, Link, Button, IconButton, Label } from '@primer/react';
+import { ChevronRightIcon, CpuIcon, PlusIcon, ServerIcon, XIcon } from '@primer/octicons-react';
 import { openSettingsTab } from '@/features/settings/settingsLink';
 import { useAgentSetup, useSetupStep, SystemAgentsLink } from '@/features/settings/AgentSetup';
 import { listEmpty } from '@/features/settings/listEmpty';
@@ -16,7 +16,8 @@ import { useTransfer } from '@/components/TransferDialog';
 import { filterRows } from '@/lib/listFilter';
 import { ReadOnlyContext, canDeleteRow, canDemoteRow, canEditRow, canReference, canRunAgent, useReadOnly } from '@/lib/access';
 import { useMe } from '@/lib/me';
-import { ResourceName } from '@/components/ResourceRow';
+import { CardValue, ResourceCard } from '@/components/ResourceCard';
+import { BADGE } from '@/lib/badges';
 import { api, type ApiSchemas } from '@/lib/api';
 import { useApi, useCrud } from '@/lib/hooks';
 import { danglingRefs, fc, focusField, hasID, seg, toggleListEntry, useFormDraft } from '@/lib/form';
@@ -1010,26 +1011,26 @@ export function AgentConfigPanel() {
         onDelete={editing && canDeleteRow(isAdmin, me?.id, editing)
           ? async () => { if (await remove(editing.id, editing.name)) cancel(); } : null}
         {...listEmpty({ noun: 'agents', addLabel: 'New agent', total: agents.length, query, mine: !!scopeFilter?.mine, hint: 'Choose a provider and model, then give your agent instructions.' })}
-        table={{
-          rows,
-          nameHeader: 'Agent',
-          leading: a => <AgentAvatar name={a.name} avatar={a.avatar} size={32} />,
-          name: a => <>
-            <ResourceName title={a.name} onOpen={() => startEdit(a)} badges={<ScopeBadge row={a} meId={me?.id} />} />
-            {setup && runnable(a) && <Link as="button" type="button"
-              onClick={() => setup.startSession(String(a.id))}>Open chat</Link>}
-          </>,
-          details: [
-            { header: 'Model', width: '30%', renderCell: a => a.behavior?.purpose === 'decision' ? 'Decision · ' + a.model : a.model || 'No model' },
-            { header: 'Provider', width: '21%', renderCell: providerName },
-          ],
-          actions: a => (
-            <RowActionsMenu name={a.name} editReadOnly={!rowEditable(a)} onEdit={() => startEdit(a)}
+        listLayout="cards" count={rows.length}>
+        {!form && rows.map(a => (
+          <ResourceCard key={a.id} className="agent-card" title={a.name} onOpen={() => startEdit(a)}
+            leading={<AgentAvatar name={a.name} avatar={a.avatar} size={32} />}
+            badges={<>
+              <ScopeBadge row={a} meId={me?.id} />
+              {a.behavior?.purpose === 'decision' && <Label variant={BADGE.type}>Decision</Label>}
+            </>}
+            description={a.description?.trim() ? <CardValue label="Description" multiline>{a.description}</CardValue> : 'No description yet'}
+            actions={<RowActionsMenu name={a.name} editReadOnly={!rowEditable(a)} onEdit={() => startEdit(a)}
               firstAction={<ActionList.Item onSelect={() => startFork(a)}>{a.scope === 'global' ? 'Make a copy' : 'Fork'}</ActionList.Item>}
               onTransfer={isAdmin ? () => transfer.start(a) : undefined}
-              scope={{ row: a, setScope: api.agents.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, a), onDone: reload }} />
-          ),
-        }} />
+              scope={{ row: a, setScope: api.agents.setScope, canPromote: isAdmin, canDemote: canDemoteRow(isAdmin, me?.id, a), onDone: reload }} />}>
+            <span><CpuIcon /><span className="sr-only">Model </span><CardValue label="Model">{a.model || 'No model'}</CardValue></span>
+            <span><ServerIcon /><span className="sr-only">Provider </span><CardValue label="Provider">{providerName(a)}</CardValue></span>
+            {setup && runnable(a) && <Link as="button" type="button"
+              onClick={() => setup.startSession(String(a.id))}>Open chat</Link>}
+          </ResourceCard>
+        ))}
+      </CrudPanel>
       {transfer.dialog}
     </ReadOnlyContext>
   );
