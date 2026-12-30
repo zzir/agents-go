@@ -24,7 +24,7 @@ type SessionMeta = {
   imKind?: string;
   imSource?: IMSessionSource;
   derivedFrom?: string;
-  ownPending?: ApiSchemas['bridge.PendingCall'];
+  pending?: ApiSchemas['bridge.PendingCall'][];
 };
 
 type SessionActions = Pick<ChatViewActions,
@@ -54,7 +54,8 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const [revision, setRevision] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
   const detailRead = useRef<DetailRead | null>(null);
-  const meta = details?.id === activeSession ? details : null;
+  const meta = useMemo(() => details?.id === activeSession
+    ? { ...details, ownPending: details.pending?.find(call => !call.task_id) } : null, [details, activeSession]);
   // A socket may attach to an IM run before the session detail arrives.
   const imKind = meta?.origin === 'im' ? meta.imKind || 'thread'
     : currentSS.liveIM?.destination === 'root' ? 'schedule' : currentSS.liveIM ? 'thread' : undefined;
@@ -62,7 +63,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
   const binding = useMemo(() => workspaceId ? { workspaceId } : null, [workspaceId]);
 
   // Keep changes made during this GET, including events before the first render.
-  const patch = useCallback(<K extends 'name' | 'workspaceId' | 'ownPending'>(id: string, key: K, value: SessionMeta[K]) => {
+  const patch = useCallback(<K extends 'name' | 'workspaceId' | 'pending'>(id: string, key: K, value: SessionMeta[K]) => {
     if (detailRead.current?.id === id) detailRead.current.changes[key] = value;
     setDetails(prev => prev?.id === id && prev[key] !== value ? { ...prev, [key]: value } : prev);
   }, []);
@@ -86,7 +87,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
       });
       if (!st || st.session_id !== visibleSession) return;
       if (st.pending_count === 0) {
-        patch(st.session_id, 'ownPending', undefined);
+        patch(st.session_id, 'pending', undefined);
       } else if (document.visibilityState !== 'hidden') {
         setRevision(n => n + 1);
       }
@@ -112,7 +113,7 @@ export function useSessionController({ activeSession, visibleSession, setActiveS
         id: visibleSession, agentConfigId: s?.agent_config_id || '',
         name: read.generatedTitle && unnamed(s?.name) ? read.generatedTitle : s?.name || '',
         hidden: s?.hidden, origin: s?.origin, imKind: s?.im_kind, imSource: s?.im_source, derivedFrom: s?.derived_from,
-        workspaceId: s?.workspace_id || '', ownPending: s?.pending?.find(call => !call.task_id),
+        workspaceId: s?.workspace_id || '', pending: s?.pending,
         ...read.changes,
       });
       void load();

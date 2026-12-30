@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useMemo, useRef, useState, type Context, type ReactNode } from 'react';
-import type { ApproveAllRequest } from '@/lib/api';
+import type { ApiSchemas, ApproveAllRequest } from '@/lib/api';
 import type { Checklist } from '@/lib/checklist';
 import type { ApprovalIdentity, RunDiagnostic } from '@/lib/protocol';
 import { backgroundItems, type BackgroundItem } from '@/lib/background';
@@ -12,6 +12,7 @@ import { taskRetryable, type TaskState } from '@/lib/taskEvents';
 export interface ChatSessionState {
   sessionId: string | null;
   im?: boolean;
+  pending?: ApiSchemas['bridge.PendingCall'][];
   running: boolean;
   compacting: boolean;
   // Agent-config id → avatar path, for the parts that name an agent by id

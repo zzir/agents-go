@@ -398,8 +398,10 @@ tools** to add [exceptions](../reference/protocol.md#sandboxes--apiv1sandboxes).
 Workflow saves and proposed changes to agent or personal
 [memory](../howto/workbench-memory.md) still require approval.
 
-For a command, approve once, trust that exact command for this session or
-trust all commands in the session. **Reject** sends the model your reason.
+For a background tool, choose **Review** to read the pending call in the
+task transcript. Check the command, arguments or diff before deciding.
+For a command, choose **Approve once** or expand **Trust for this session**
+to grant access for that command or all commands when allowed. **Reject** sends the model your reason.
 With the card focused, `y` approves and `n` opens the reason box.
 Sending a new chat message abandons the paused run. Each tab's title
 counts sessions awaiting approval. Enable **Desktop notifications** in

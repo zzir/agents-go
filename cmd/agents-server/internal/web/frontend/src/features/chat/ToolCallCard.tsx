@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, IconButton, Label } from '@primer/react';
+import { ActionList, ActionMenu, Button, IconButton, Label } from '@primer/react';
 import { StatusLabel } from '@/lib/status';
 import { AlertIcon, CheckCircleIcon, StackIcon, SyncIcon, ToolsIcon, XCircleIcon } from '@primer/octicons-react';
 import { Disclosure } from '@/components/Disclosure';
 import { useAsyncMarkdown } from '@/lib/markdown';
-import { fmtDuration } from '@/lib/time';
+import { fmtDuration, formatTime } from '@/lib/time';
+import { approvalExpiry } from '@/lib/approvalBatch';
 import { type ToolCall } from '@/lib/timeline';
 import { useChatActions, useChatSession, useChatTaskLookups } from '@/features/chat/ChatSessionContext';
 import { RejectButton, type RejectHandle } from '@/features/chat/RejectButton';
@@ -18,6 +19,7 @@ import { ChecklistItems } from '@/features/chat/ChecklistItems';
 
 interface ToolCallCardProps {
   toolCall: ToolCall;
+  reviewBlocked?: boolean;
   live?: boolean;
   reading?: boolean;
   onRead?: () => void;
@@ -169,13 +171,13 @@ function mcpArgSummary(args: string): { text: string; mono: boolean } | null {
   }
 }
 
-export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading, onRead, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
+export const ToolCallCard = memo(function ToolCallCard({ toolCall, reviewBlocked, live, reading, onRead, onInspectTask, onRetryTask, stale }: ToolCallCardProps) {
   const { tool_call_id, tool_name, arguments: args, needs_approval, status, output, task, progress } = toolCall;
-  const { im } = useChatSession();
+  const { im, pending } = useChatSession();
   const { approve: onApprove, reject: onReject } = useChatActions();
-  const decision = useMemo(() => toolCall.approvalRunId && toolCall.approval_id
+  const decision = useMemo(() => !reviewBlocked && toolCall.approvalRunId && toolCall.approval_id
     ? { run_id: toolCall.approvalRunId, approval_id: toolCall.approval_id }
-    : undefined, [toolCall.approvalRunId, toolCall.approval_id]);
+    : undefined, [reviewBlocked, toolCall.approvalRunId, toolCall.approval_id]);
   const approve = useCallback((scope: 'once' | 'same' | 'all' = 'once') => {
     if (decision) onApprove?.(tool_call_id, scope, decision);
   }, [onApprove, decision, tool_call_id]);
@@ -244,6 +246,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   const diffHtml = useAsyncMarkdown(diffText ? '```diff\n' + diffText + '\n```' : '');
 
   const pendingApproval = !!needs_approval && !status;
+  const expires = pendingApproval && approvalExpiry(pending, decision);
   const reviewMemory = pendingApproval && MEMORY_MUTATIONS.has(tool_name);
   const preview = toolCall.memory_preview;
   const targets = im && reviewMemory ? memoryActions(preview) : [];
@@ -254,9 +257,8 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
   // message superseded it (invariant 19).
   const notRun = status === 'not_run';
   const isRunning = !!live && !pendingApproval && !notRun && !output && status !== 'completed' && status !== 'rejected';
-  // A decision unmounts the buttons; focus moves to the card's header first,
-  // so a keyboard user is not dropped on <body>.
   const cardRef = useRef<HTMLDivElement>(null);
+  // Move focus to the header before a decision unmounts the buttons.
   const decide = (send: () => void) => {
     cardRef.current?.querySelector<HTMLElement>('.disclosure-header')?.focus();
     send();
@@ -385,6 +387,7 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
           : toolCall.command_review === 'ask' ? 'Reviewer needs your judgment.'
           : 'Reviewer unavailable. Check the command manually.'}</p>
       )}
+      {expires && <p className="FormControl-caption">Approval expires <time dateTime={expires}>{formatTime(expires, 'long')}</time>.</p>}
       {pendingApproval && requesterOnly && <p className="color-fg-muted">Waiting for the requester to confirm the channel post in Slack.</p>}
       {pendingApproval && !decision && <p role="alert">Missing approval details. Refresh the conversation before deciding.</p>}
       {pendingApproval && decision && (onApprove || onReject) && (
@@ -392,24 +395,29 @@ export const ToolCallCard = memo(function ToolCallCard({ toolCall, live, reading
           {blocked || requesterOnly ? null : chooseTarget ? targets.map(({ label, scope }) => (
             <Button key={scope} size="small" onClick={() => decide(() =>
               onApprove?.(tool_call_id, 'once', { ...decision, memory_scope: scope }))}>{label}</Button>
-          )) : tool_name === 'exec_command' && !im && !toolCall.once_only ? (
-            <>
-              <Button size="small" variant="primary" onClick={() => decide(approve)}>
-                Approve once
-              </Button>
-              <Button size="small" onClick={() => decide(() => approve('same'))}>
-                Trust this command
-              </Button>
-              <Button size="small" onClick={() => decide(() => approve('all'))}>
-                Trust all this session
-              </Button>
-            </>
-          ) : (
+          )) : (
             <Button size="small" variant="primary" onClick={() => decide(approve)}>
               {tool_name === 'exec_command' ? 'Approve once' : tool_name === 'save_workflow' ? 'Save workflow' : 'Approve'}
             </Button>
           )}
           <RejectButton ref={rejectRef} onReject={reason => decide(() => onReject?.(tool_call_id, reason, decision))} />
+          {!blocked && !requesterOnly && tool_name === 'exec_command' && !im && !toolCall.once_only && (
+            <ActionMenu>
+              <ActionMenu.Button size="small" variant="invisible">Trust for this session</ActionMenu.Button>
+              <ActionMenu.Overlay align="end" width="medium">
+                <ActionList>
+                  <ActionList.Item onSelect={() => decide(() => approve('same'))}>
+                    Trust this command
+                    <ActionList.Description variant="block">Approve now and skip prompts for this exact command in this session.</ActionList.Description>
+                  </ActionList.Item>
+                  <ActionList.Item variant="danger" onSelect={() => decide(() => approve('all'))}>
+                    Trust all this session
+                    <ActionList.Description variant="block">Approve now and skip prompts for all commands in this session.</ActionList.Description>
+                  </ActionList.Item>
+                </ActionList>
+              </ActionMenu.Overlay>
+            </ActionMenu>
+          )}
         </div>
       )}
     </Disclosure>

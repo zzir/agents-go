@@ -257,7 +257,7 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
   const session = useSessionController({ activeSession, visibleSession, setActiveSession, setActivePanel, drafts });
   const { sessionList, selectSession, meta, imKind, currentSS, actions: sessionActions } = session;
   const { waiting, spoken } = useSessionAttention(session.statuses);
-  const runActions = useRunActions(session.run, narrowRef);
+  const runActions = useRunActions(session.run);
 
   // A menu's onSelect hands over an event, which must not become a tab name;
   // narrow is read through a ref so the callback keeps its identity.
@@ -374,11 +374,10 @@ function Workbench({ userId, meState }: { userId: string; meState: MeState }) {
       imKind={imKind}
       imSource={meta?.imSource}
       derivedFrom={meta?.derivedFrom}
-      approvalExpires={meta?.ownPending?.expires_at}
+      pending={meta?.pending}
       sessionName={narrow ? '' : sessionName}
       sessionAgentId={meta?.agentConfigId}
       sessionBinding={session.binding}
-      ownPending={!!meta?.ownPending}
       state={currentSS}
       panel={activePanel}
       taskAttention={taskAttention}

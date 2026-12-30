@@ -195,9 +195,10 @@ trigger with it.
   In a narrow panel the verdict, duration and token counts appear below
   each step. Use **Transcript** and **Trace** to inspect the child session.
   With a tab focused, use the arrow keys to switch views.
-- A step waiting on `pause_before` offers approval in the session and in
-  **Tasks**. Choose **Reject with reason…** from the menu next to **Reject**
-  to record a reason. Press Escape to cancel the entry.
+- For a tool, choose **Review** to open the pending call in **Transcript**.
+  A step waiting on `pause_before` opens in **Steps**. A step with no extra
+  input can also offer approval directly in the session.
+  Choose **Reject with reason…** from the menu next to **Reject** to record a reason. Press Escape to cancel the entry.
 - The square stop icon ends the execution and cancels the current step.
 - Multiple failures share a notification above the composer. **View tasks**
   takes you to the first reported failure. Hover over a failed row or focus

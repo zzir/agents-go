@@ -163,7 +163,7 @@ export function ProcessTimeline({ parts, live, reasoning, textStreaming, reading
         <DiagnosticBadge diagnostics={live ? diagnostics : undefined} />
       </div>
       {shouldShow && (
-        <div className="process-timeline mobile-actions">
+        <div className="process-timeline">
           {parts.map((p, i) => {
             if (p.type === 'thinking') return <TimelineThinking key={'pt-' + i} content={p.content || ''} />;
             if (p.type === 'handoff') return <TimelineHandoff key={'pt-' + i} part={p} />;

@@ -1,4 +1,4 @@
-import { TASK_KIND_COMMAND, TASK_KIND_WORKFLOW, type TaskStatus, type WorkflowState } from '@/lib/protocol';
+import { STEP_APPROVAL_TOOL, TASK_KIND_COMMAND, TASK_KIND_WORKFLOW, type TaskStatus, type WorkflowState } from '@/lib/protocol';
 import { isLive } from '@/lib/streamReducer';
 import { taskRetryable, type TaskState } from '@/lib/taskEvents';
 import { fmtDuration } from './time';
@@ -25,7 +25,7 @@ export interface BackgroundItem {
   stepPosition?: string;
   attempt?: number;
   maxAttempts?: number;
-  // The approval it is stuck on, answerable from the row, and the agent that
+  // The approval to open in the task detail, and the agent that
   // asked (the paused run's, else the task's own).
   pendingCallId?: string;
   pendingDecision?: TaskState['pendingDecision'];
@@ -36,6 +36,16 @@ export interface BackgroundItem {
   dismissed?: boolean;
   // Workflow only: the definition snapshot and the launch log the detail lens lists.
   state?: WorkflowState;
+}
+
+// Incomplete step metadata still opens Steps, but cannot authorize a decision.
+export function workflowStepGate(item: BackgroundItem) {
+  if (item.kind !== 'workflow' || item.status !== 'input_required' || item.pendingToolName !== STEP_APPROVAL_TOOL) return;
+  const { pendingCallId: callId, pendingDecision: decision } = item;
+  return {
+    input: item.state?.pending_input,
+    approval: item.activity && callId && decision ? { callId, decision } : null,
+  };
 }
 
 // The chat strip, Inspector shortcut and Tasks list share this visibility rule.

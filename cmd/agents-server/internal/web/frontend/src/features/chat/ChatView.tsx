@@ -126,12 +126,9 @@ interface ChatViewProps {
   imKind?: string;
   imSource?: IMSessionSource;
   derivedFrom?: string;
-  approvalExpires?: string;
   // The session's workspace binding, or null while unbound — invariant 27.
   sessionBinding?: SessionBinding | null;
-  // The session's OWN run waits on a decision (the server's word): a message
-  // sent now abandons that pause, and the composer says so.
-  ownPending?: boolean;
+  pending?: ChatSessionState['pending'];
   // The session as the socket layer keeps it: timeline, stream, live run,
   // tasks. One reference per session, replaced on change.
   state: SessionState;
@@ -141,7 +138,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
-  drafts, pendingPick, onPickApplied, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, approvalExpires, sessionBinding, ownPending, state, panel, taskAttention, actions,
+  drafts, pendingPick, onPickApplied, sessionId, personalSession, sessionName, sessionAgentId, imKind, imSource, derivedFrom, sessionBinding, pending, state, panel, taskAttention, actions,
 }: ChatViewProps) {
   // The rendered timeline drops the entries no longer on the active branch;
   // the trace panel still lists their runs, so it reads the raw entries.
@@ -459,11 +456,13 @@ export function ChatView({
     for (const a of agentConfigs || []) m[a.id] = a.name;
     return m;
   }, [agentConfigs]);
+  // Only a pause in the session's own run would be abandoned on send.
+  const ownPending = pending?.find(call => !call.task_id);
   const workspaceBound = !!sessionBinding?.workspaceId;
   const checklist = useMemo(() => latestChecklist(messages), [messages]);
   const session = useMemo<ChatSessionState>(
-    () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist }),
-    [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist],
+    () => ({ sessionId, im, running, compacting, diagnostics, agentAvatars, agentNames, tasksError, workspaceBound, checklist, pending }),
+    [sessionId, im, running, compacting, agentAvatars, agentNames, diagnostics, tasksError, workspaceBound, checklist, pending],
   );
   const turnActions = useMemo<ChatActions>(() => ({
     approve: detached ? undefined : onApprove, approveAll: im ? undefined : onApproveAll, reject: detached ? undefined : onReject,
@@ -799,8 +798,8 @@ export function ChatView({
     <div ref={chat} className={'chat-main' + (panel ? ' trace-open' : '')}>
       <div className="chat-content">
         {topBar}
-        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={ownPending}
-          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={approvalExpires} {...imData} />
+        {im ? <IMSession key={sessionId} source={imSource} detached={detached} scheduled={scheduled} task={imKind === 'task'} derived={imKind === 'derived'} derivedFrom={derivedFrom} pending={!!ownPending}
+          onStop={scheduled && running ? () => handleCancel() : undefined} approvalExpires={ownPending?.expires_at} {...imData} />
           : derivedFrom && <div className="im-banner"><DerivedSource id={derivedFrom} /></div>}
         <div className="chat-messages-area">
           <div ref={composedScrollRef} className="chat-messages" onClick={handleCopyClick}>

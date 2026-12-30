@@ -37,13 +37,12 @@ vi.mock('./useAgentSocket', () => ({
 let root: Root;
 let session: ReturnType<typeof useSessionController>;
 let run: ReturnType<typeof useRunActions>;
-const narrow = { current: false };
 const setActivePanel = vi.fn();
 const drafts = draftsFor('account');
 function Probe({ hub }: { hub: boolean }) {
   const [activeSession, setActiveSession] = useState<string | null>(null);
   session = useSessionController({ activeSession, visibleSession: hub ? null : activeSession, setActiveSession, setActivePanel, drafts });
-  run = useRunActions(session.run, narrow);
+  run = useRunActions(session.run);
   return null;
 }
 
@@ -238,6 +237,35 @@ it('controls the original live run and returns rejected input to the session tha
   await act(async () => fail());
   expect(drafts.loadDraft('a')).toBe('steer me');
   expect(drafts.loadDraft('b')).toBe('');
+});
+
+it('waits for the selected branch before deciding, then reloads conflicting approvals without resubmitting', async () => {
+  await select('a');
+  const decision = { run_id: 'run', approval_id: 'old' };
+  const batch = { ...decision, tool_call_ids: ['x', 'y'] };
+  act(() => session.run.updateSS('a', s => ({ ...s, branchPending: { leaf: 'new' } })));
+  act(() => run.onApprove('x', 'once', decision));
+  await act(async () => run.onApproveAll('a', batch));
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.approveAll).not.toHaveBeenCalled();
+  act(() => session.run.updateSS('a', s => ({ ...s, branchPending: undefined })));
+  sessions.approveAll.mockRejectedValueOnce({ status: 409 });
+  await act(async () => run.onApproveAll('a', batch));
+  expect(sessions.approveAll).toHaveBeenCalledOnce();
+  expect(socket.reloadSession).toHaveBeenCalledWith('a');
+});
+
+it('prevents expired individual and batch decisions without carrying the deadline across pauses', async () => {
+  const old = { run_id: 'run', approval_id: 'old' };
+  sessions.get.mockResolvedValueOnce({ pending: [{ ...old, expires_at: '2000-01-01T00:00:00Z' }] });
+  await select('a');
+  act(() => run.onApprove('x', 'once', old));
+  await act(async () => run.onApproveAll('a', { ...old, tool_call_ids: ['x', 'y'] }));
+  expect(send).not.toHaveBeenCalled();
+  expect(sessions.approveAll).not.toHaveBeenCalled();
+  expect(socket.reloadSession).toHaveBeenCalledWith('a');
+  act(() => run.onApprove('x', 'once', { ...old, approval_id: 'new' }));
+  expect(send).toHaveBeenCalledOnce();
 });
 
 it('never marks an unsent decision and limits IM approval to one use', async () => {
