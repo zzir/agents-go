@@ -1,7 +1,22 @@
-.sandbox-source {
+.resource-row:has(.sandbox-facts) .resource-row-actions {
+  align-self: start;
+}
+
+.sandbox-source, .sandbox-endpoint {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
   gap: var(--base-size-4);
+}
+
+.sandbox-facts {
+  gap: var(--base-size-4) var(--base-size-16);
+}
+
+.sandbox-endpoint {
+  min-width: 0;
+  max-width: 100%;
+  gap: 0;
 }
 
 .sandbox-source code {

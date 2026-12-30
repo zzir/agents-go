@@ -380,7 +380,10 @@ and bind a workspace to the session.
    enter a template ID and API key. Use **Service connection** for a custom
    endpoint. To describe the environment, open **Agent instructions** and
    write a prompt or choose **Insert working agreement** for a starting point.
-   After saving, select the sandbox name to edit it or choose
+   Each row shows the image or template above the connection and runtime
+   details. Search for a policy such as **No network** or a host key
+   warning to narrow the list. Select a shortened value to expand it.
+   Select the sandbox name to edit it or choose
    **… → Test sandbox** on its row to run a health check.
 2. In a session, choose **+ → Workspace → New workspace…** in the composer
    to create a working tree on that sandbox, mounted at `/workspace`.

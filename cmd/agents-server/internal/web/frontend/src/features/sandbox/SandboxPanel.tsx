@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ActionList, Button, TextInput, Textarea, Label, Select, Stack } from '@primer/react';
-import { AlertIcon, LockIcon } from '@primer/octicons-react';
+import { AlertIcon, LockIcon, ServerIcon } from '@primer/octicons-react';
 import { SettingsGroup } from '@/features/settings/SettingsGroup';
 import { SecretInput } from '@/components/SecretInput';
 import { DetailList } from '@/components/DetailList';
@@ -11,6 +11,7 @@ import { SettingsForm } from '@/components/SettingsForm';
 import { CrudPanel, RowActionsMenu } from '@/components/CrudPanel';
 import { useReadOnly } from '@/lib/access';
 import { OverflowText } from '@/components/OverflowText';
+import { InlineMeta } from '@/components/InlineMeta';
 import { ResourceRow } from '@/components/ResourceRow';
 import { api } from '@/lib/api';
 import { listEmpty } from '@/features/settings/listEmpty';
@@ -469,37 +470,40 @@ function SandboxForm({ initial, seed, inUse, onSave, onCancel, onDelete, saving 
   );
 }
 
-function sandboxSearchText(s: SandboxRow) {
-  const c = s.config || {};
-  return (s.type === 'e2b'
-    ? [s.name, 'E2B', c.template_id, c.api_url || 'api.e2b.app']
-    : [s.name, c.host ? 'Remote Docker' : 'Local Docker', c.image, c.host, c.runtime, c.network]
-  ).join(' ');
-}
-
-function sandboxDetails(s: SandboxRow) {
+// Only index the fields shown in the list. Config can also contain credentials.
+function sandboxFacts(s: SandboxRow) {
   if (s.type === 'e2b') {
     const c = (s.config || {}) as E2BShape;
     return {
-      badges: <Label variant={BADGE.type}>E2B</Label>,
-      meta: <>
-        <div className="sandbox-source">Template <code><OverflowText>{c.template_id || '(no template ID)'}</OverflowText></code></div>
-        <OverflowText>{c.api_url || 'api.e2b.app'}</OverflowText>
-        <div>{c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry'}</div>
-        <div>{c.allow_internet ? 'Internet enabled' : 'No internet'}</div>
-      </>,
+      type: 'E2B', source: c.template_id || '(no template ID)', endpoint: c.api_url || 'api.e2b.app',
+      policy: c.auto_pause === false ? 'Delete on expiry' : 'Pause on expiry',
+      network: c.allow_internet ? 'Internet enabled' : 'No internet',
     };
   }
   const c = (s.config || {}) as DockerShape;
   return {
-    badges: <Label variant={BADGE.type}>{c.host ? 'Remote Docker' : 'Local Docker'}</Label>,
-    meta: <>
-      {c.image && <div className="sandbox-source">Image <code><OverflowText>{c.image}</OverflowText></code></div>}
-      {c.host && <OverflowText>{c.host.replace(/^ssh:\/\//, '')}</OverflowText>}
-      {c.runtime && <div>Runtime {c.runtime}</div>}
-      <div>{c.network ? `Network ${c.network}` : 'No network'}</div>
-      {c.ssh_insecure_host_key && <div className="sandbox-warning"><AlertIcon />Host key verification disabled</div>}
-    </>,
+    type: c.host ? 'Remote Docker' : 'Local Docker', source: c.image, endpoint: c.host,
+    policy: c.runtime && 'Runtime ' + c.runtime,
+    network: c.network ? 'Network ' + c.network : 'No network',
+    warning: c.ssh_insecure_host_key ? 'Host key verification disabled' : undefined,
+  };
+}
+
+function sandboxDetails(s: SandboxRow) {
+  const { type, source, endpoint, policy, network, warning } = sandboxFacts(s);
+  return {
+    badges: <Label variant={BADGE.type}>{type}</Label>,
+    sub: source && <div className="sandbox-source">
+      {s.type === 'e2b' ? 'Template' : 'Image'} <code><OverflowText>{source}</OverflowText></code>
+    </div>,
+    meta: <InlineMeta as="div" className="sandbox-facts">
+      {endpoint && <div className="sandbox-endpoint">
+        <ServerIcon /><OverflowText>{endpoint.replace(/^ssh:\/\//, '')}</OverflowText>
+      </div>}
+      {policy && <div>{policy}</div>}
+      <div>{network}</div>
+      {warning && <div className="sandbox-warning"><AlertIcon />{warning}</div>}
+    </InlineMeta>,
   };
 }
 
@@ -519,7 +523,7 @@ export function SandboxPanel() {
   const { items, loading, error, reload, adding, editing, startAdd, startEdit, cancel, save, saving, remove } =
     useCrud<SandboxRow, PackedForm>(api.sandboxes, 'sandboxes');
   const [query, setQuery] = usePanelSearch();
-  const rows = searchRows(items, query, sandboxSearchText);
+  const rows = searchRows(items, query, s => [s.name, ...Object.values(sandboxFacts(s))].join(' '));
   const [seed, setSeed] = useState<SandboxRow | null>(null);
   const [testing, setTesting] = useState<Set<string>>(new Set());
   // Every owner's workspaces, to know which sandboxes have workspaces on them

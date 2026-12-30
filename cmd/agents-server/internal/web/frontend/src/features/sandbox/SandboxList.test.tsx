@@ -68,19 +68,26 @@ describe('Sandbox list', () => {
     if (sandbox.type === 'docker') expect(host.textContent).toContain('Host key verificationDisabled');
   });
 
-  it('leads the wrapping metadata line with the image or template and keeps the SSH warning', () => {
+  it('keeps the image or template on its own line, separate from wrapping policy and host warnings', () => {
     const rows = list();
     const [local, remote, cloud, custom] = rows.querySelectorAll('li');
-    const details = (row: Element) => [...row.querySelectorAll('.resource-row-meta > *')].map(el => el.textContent);
+    const details = (row: Element) => [...row.querySelectorAll('.sandbox-facts > *')].map(el => el.textContent);
+    for (const row of [local, remote, cloud, custom]) {
+      expect(row.querySelector('.resource-row-sub .sandbox-source code .list-clip')).not.toBeNull();
+      expect(row.querySelector('.resource-row-meta code')).toBeNull();
+      expect(row.querySelector('.resource-row-meta .sandbox-facts')).not.toBeNull();
+    }
     expect(local.textContent).toContain('Local Docker');
     expect(local.querySelector('code')?.textContent).toBe('node:22');
-    expect(details(local)).toEqual(['Image node:22', 'No network']);
+    expect(details(local)).toEqual(['No network']);
     expect(remote.textContent).toContain('Remote Docker');
     expect(remote.querySelector('code')?.textContent).toBe('registry.example/build:latest');
-    expect(details(remote)).toEqual(['Image registry.example/build:latest', 'dev@box', 'Runtime runsc', 'Network bridge', 'Host key verification disabled']);
+    expect(remote.querySelector('.sandbox-warning')?.textContent).toBe('Host key verification disabled');
+    expect(remote.querySelector('.sandbox-endpoint .list-clip')?.textContent).toBe('dev@box');
+    expect(details(remote)).toEqual(['dev@box', 'Runtime runsc', 'Network bridge', 'Host key verification disabled']);
     expect(cloud.querySelector('code')?.textContent).toBe('base');
-    expect(details(cloud)).toEqual(['Template base', 'api.e2b.app', 'Pause on expiry', 'No internet']);
-    expect(details(custom)).toEqual(['Template custom', 'https://api.example', 'Delete on expiry', 'Internet enabled']);
+    expect(details(cloud)).toEqual(['api.e2b.app', 'Pause on expiry', 'No internet']);
+    expect(details(custom)).toEqual(['https://api.example', 'Delete on expiry', 'Internet enabled']);
     expect(rows.innerHTML).not.toContain('hidden-');
   });
 
@@ -95,6 +102,9 @@ describe('Sandbox list', () => {
       return [...host.querySelectorAll('.resource-row-title')].map(el => el.textContent);
     };
     expect(search('RUNSC')).toEqual(['Build']);
+    expect(search('Host key verification disabled')).toEqual(['Build']);
+    expect(search('No network')).toEqual(['Local']);
+    expect(search('Internet enabled')).toEqual(['Custom']);
     expect(search('api.example')).toEqual(['Custom']);
     expect(search('hidden-')).toEqual([]);
     expect(host.textContent).toContain('No matching sandboxes');
