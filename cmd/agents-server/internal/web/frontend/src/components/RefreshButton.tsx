@@ -5,7 +5,7 @@ export function RefreshButton({ label, loading, onRefresh }: {
   label: string; loading: boolean; onRefresh: () => void;
 }) {
   return (
-    <IconButton className="list-refresh" icon={SyncIcon} size="small" variant="invisible"
+    <IconButton className="list-refresh" icon={SyncIcon} variant="invisible"
       aria-label={label} aria-busy={loading} disabled={loading} onClick={() => onRefresh()} />
   );
 }

@@ -10,6 +10,10 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 767px) {
+  .settings-panel .resource-list .resource-row { padding-top: var(--base-size-8); }
+}
+
 /* Only skill rows have a click target spanning the entire row. */
 .resource-list.Box > .resource-row:hover {
   background: transparent;

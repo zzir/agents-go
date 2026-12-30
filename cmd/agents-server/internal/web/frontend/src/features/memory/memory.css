@@ -29,7 +29,7 @@
   min-width: var(--control-minTarget-auto);
   min-height: var(--control-minTarget-auto);
 }
-.memory-folders .memory-delete:hover { color: var(--fgColor-danger); }
+.memory-delete:hover { color: var(--fgColor-danger); }
 /* Only the hovered row, not its parent folders, reveals a pointer action. */
 @media (hover: hover) and (pointer: fine) {
   .memory-folders [role="treeitem"]:not(:focus-visible) > div:not(:hover):not(:focus-within) .memory-delete {
@@ -102,23 +102,20 @@
   overflow: auto;
 }
 .memory-tree ul { list-style: none; padding: 0; margin: 0; }
-.memory-row, .memory-node, .memory-remove {
+.memory-row, .memory-node {
   display: flex;
   align-items: center;
   min-width: 0;
   border-radius: var(--borderRadius-small);
 }
-.memory-node, .memory-remove {
+.memory-node {
   cursor: pointer;
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
-  min-height: 30px;
+  min-height: var(--control-medium-size, 32px);
   padding: var(--base-size-4);
-}
-.memory-node:disabled, .memory-remove:disabled { cursor: default; }
-.memory-node {
   flex: 1;
   gap: var(--base-size-6);
   text-align: left;
@@ -128,13 +125,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.memory-node svg, .memory-remove svg { flex-shrink: 0; color: var(--fgColor-muted); }
+.memory-node svg { flex-shrink: 0; color: var(--fgColor-muted); }
 .memory-node[aria-expanded="true"] > svg:first-child {
   transform: rotate(90deg);
 }
-.memory-node:hover:not(:disabled), .memory-remove:hover:not(:disabled) { background: var(--bgColor-muted); }
+.memory-node:hover { background: var(--bgColor-muted); }
 .memory-node[aria-current="true"] { background: var(--bgColor-accent-muted); }
-.memory-remove:hover:not(:disabled) svg { color: var(--fgColor-danger); }
 .memory-tree .memory-node span, .memory-warning {
   color: var(--fgColor-muted);
   font-size: var(--base-text-size-xs);
@@ -155,5 +151,8 @@
   .memory-file-header .memory-back { display: flex; justify-self: start; margin-inline-start: calc(-1 * var(--base-size-8)); }
   .memory-file-actions { grid-area: 1 / 2; }
   .memory-path { grid-column: 1 / -1; }
-  .memory-node, .memory-remove { min-height: 40px; }
+}
+
+@media (max-width: 767px) {
+  .memory-node { min-height: var(--touch-target); }
 }

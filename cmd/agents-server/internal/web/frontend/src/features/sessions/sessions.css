@@ -1,12 +1,6 @@
-/* Reserve the action column even when the button is hidden. Scope the
-   visibility rule to one row, never the parent Pinned or Recents group. */
+/* Touch and non-hover devices keep the action beside the title. */
 .sidebar-scroll .session-kebab {
   flex: 0 0 var(--touch-control);
-}
-@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  .sidebar-scroll .session-row:not([data-active], :hover, :focus-within) .session-kebab:not(:has([aria-expanded="true"])) {
-    opacity: 0;
-  }
 }
 
 .session-row > button { min-width: 0; }
@@ -21,6 +15,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-spacing-trim: trim-start;
+}
+/* Leave the dots to the actions menu. Keep a solid cue in forced colors. */
+@media (forced-colors: none) {
+  [data-title-clipped] .session-title {
+    text-overflow: clip;
+    mask-image: linear-gradient(to right, black calc(100% - var(--base-size-24)), transparent);
+  }
 }
 .session-requester,
 .session-running,
@@ -84,12 +85,30 @@
   overflow-wrap: anywhere;
 }
 
-/* The tooltip is anchored to the topic button. Clear the adjacent 32px
-   actions button without hiding the next row. Primer handles narrow edges. */
+/* Clear the inline action when the tooltip opens beside the title. */
 @media (min-width: 768px) {
   .sidebar-scroll .session-source-tip[data-direction="e"] {
     margin-inline-start: var(--base-size-40);
     max-width: min(360px, calc(100vw - 448px));
+  }
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .sidebar-scroll .session-kebab {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+  }
+  .session-row:not(:hover, :has(:focus-visible, [aria-expanded="true"])) .session-kebab {
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* Keep the title button full width and move only its clipping edge. */
+  .session-row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) [data-component="ActionList.Item.Label"] {
+    padding-inline-end: var(--touch-control);
+  }
+  .sidebar-scroll .session-source-tip[data-direction="e"] {
+    margin-inline-start: var(--base-size-8);
   }
 }
 
@@ -100,12 +119,3 @@
     justify-content: center;
     padding: var(--base-size-8);
 }
-.sidebar-more-button {
-    background: none;
-    border: none;
-    color: var(--fgColor-muted);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--base-text-size-xs);
-}
-.sidebar-more-button:hover:not(:disabled) { color: var(--fgColor-default); }

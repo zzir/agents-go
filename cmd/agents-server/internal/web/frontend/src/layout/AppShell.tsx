@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useId, useMemo, useRef } from 'react';
 import { Button, IconButton, useFocusTrap, useOnEscapePress } from '@primer/react';
 import { KeybindingHint } from '@primer/react/experimental';
-import { CommandPaletteIcon, PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
+import { PlusIcon, SearchIcon, SidebarCollapseIcon, SidebarExpandIcon, ThreeBarsIcon, WorkflowIcon, XIcon } from '@primer/octicons-react';
 import { useNarrow, useResizablePane } from '@/lib/hooks';
 import { paletteShortcut } from '@/lib/keyboard';
 import { IMEntry, IMStatus } from '@/features/im/IMEntry';
@@ -38,8 +38,6 @@ export function AppShell({
 }: AppShellProps) {
   const narrow = useNarrow();
   const sidebarId = useId();
-  const commands = <IconButton icon={CommandPaletteIcon} variant="invisible" aria-label="Command palette"
-    aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" keybindingHint={paletteShortcut} onClick={onCommands} />;
   const closeSidebar = useCallback(() => onSidebarToggle(false), [onSidebarToggle]);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -85,12 +83,13 @@ export function AppShell({
   return (
     <div className={'app-layout' + (sidebarOpen ? ' sidebar-open' : '')}>
       {narrow && (
-        <header className="mobile-header mobile-actions" inert={drawerOpen}>
+        <header className="mobile-header" inert={drawerOpen}>
           <IconButton ref={menuButtonRef} icon={ThreeBarsIcon} variant="invisible" aria-label="Open sidebar"
             aria-controls={sidebarId} aria-expanded={drawerOpen} aria-haspopup="dialog" onClick={() => onSidebarToggle(true)} />
           <div className="mobile-header-title" title={mobileTitle}>{mobileTitle}</div>
           <div className="mobile-header-actions">
-            {commands}
+            <IconButton icon={SearchIcon} variant="invisible" aria-label="Command palette" aria-haspopup="dialog"
+              aria-keyshortcuts="Control+k Meta+k" keybindingHint={paletteShortcut} onClick={onCommands} />
             {mobileInspector}
             {accountMenu}
           </div>
@@ -113,7 +112,7 @@ export function AppShell({
               {!narrow && !rail && (
                 <div className="sidebar-footer">
                   {accountMenu}
-                  <Button size="small" variant="invisible" leadingVisual={CommandPaletteIcon} onClick={onCommands} aria-label="Command palette"
+                  <Button size="small" variant="invisible" onClick={onCommands} aria-label="Command palette"
                     aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="Command palette">
                     <KeybindingHint keys={paletteShortcut} size="small" />
                   </Button>
@@ -134,7 +133,6 @@ export function AppShell({
                   requestAnimationFrame(onSidebarSearch);
                 }} />
                 <IconButton icon={PlusIcon} variant="invisible" aria-label="New" tooltipDirection="e" onClick={onNewSession} />
-                {commands}
                 <div className="sidebar-rail-foot">
                   <IconButton icon={WorkflowIcon} variant="invisible" aria-label="Workflows" aria-current={activeHub === 'workflows' ? 'page' : undefined}
                     tooltipDirection="e" onClick={onOpenHub} />

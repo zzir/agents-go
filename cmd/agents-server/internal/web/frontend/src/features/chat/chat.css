@@ -80,17 +80,13 @@
 .chat-topbar-actions {
   display: flex;
   align-items: center;
-  gap: var(--base-size-2);
+  gap: var(--base-size-4);
   flex-shrink: 0;
 }
 
 .inspector-trigger {
   position: relative;
   display: inline-flex;
-}
-.inspector-trigger button:is([aria-pressed=true], [data-active=true]) {
-  background: var(--bgColor-accent-muted);
-  color: var(--fgColor-accent);
 }
 .inspector-count {
   position: absolute;
@@ -108,7 +104,10 @@
 }
 @media (max-width: 767px) {
   .chat-session-bar:not(:has(.chat-topbar-binding)), .chat-topbar-actions { display: none; }
-  .inspector-menu [role="menuitem"] { min-height: var(--touch-target); }
+  /* Primer owns aria-expanded for the menu. The panel can stay open after the menu closes. */
+  .inspector-trigger button[data-active=true]:not(:hover, :active) {
+    background-color: var(--button-invisible-bgColor-active);
+  }
   .inspector-count { top: 3px; right: 2px; }
 }
 
@@ -813,10 +812,6 @@
 .ToolCallCard {
   margin: var(--base-size-4) 0;
   container: tool-card / inline-size;
-}
-.ToolCallCard > .disclosure-header:focus-visible {
-  outline: 2px solid var(--focus-outlineColor);
-  outline-offset: -2px;
 }
 .ToolCallCard .disclosure-chevron,
 .ToolCallCard .disclosure-icon { color: var(--fgColor-muted); }

@@ -148,7 +148,7 @@ export function useTriggerActions(reload: () => void, sessionName: (id: string) 
     rotate: (t: Trigger) => run(t.id, async () => { setMinted(await api.triggers.rotateSecret(t.id) as Trigger); }, 'Secret rotated — the old one no longer works'),
     remove: async (t: Trigger) => {
       if (!await confirm({
-        className: 'mobile-actions', title: 'Delete trigger?',
+        title: 'Delete trigger?',
         content: 'It stops firing at once. Work it already started keeps running.',
         confirmButtonContent: 'Delete', confirmButtonType: 'danger',
       })) return;
@@ -397,7 +397,7 @@ export function TriggersDialog({ workflowId, workflowName, sessionId, onClose }:
   const title = !editing ? 'Triggers' : editing === 'new' ? 'New trigger' : 'Edit trigger';
 
   return (
-    <Dialog className="mobile-actions" title={`${title} · ${workflowName}`} onClose={close} width="xlarge"
+    <Dialog title={`${title} · ${workflowName}`} onClose={close} width="xlarge"
       footerButtons={editing ? undefined : [{ buttonType: 'default', content: 'Close', onClick: close }]}>
       <UnsavedContext value={registry}>
         {editing ? (

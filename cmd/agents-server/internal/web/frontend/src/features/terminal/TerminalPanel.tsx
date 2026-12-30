@@ -75,7 +75,6 @@ export function TerminalPanel({ open, onClose, openRequest }: TerminalPanelProps
     const running = tab.status === 'connected' || tab.status === 'connecting';
     if (running && !(await confirm({
       title: restart ? 'Restart terminal?' : 'Close terminal?',
-      className: 'mobile-actions',
       content: <>This ends the shell in <strong><bdi className="terminal-confirm-name">{terminalName(tab)}</bdi></strong> and may interrupt running commands.
         {restart ? ' A new shell will open in the same workspace.' : ' Hide the panel to keep it running.'}</>,
       confirmButtonContent: restart ? 'Restart terminal' : 'Close terminal',

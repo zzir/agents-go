@@ -26,6 +26,7 @@ export function resultKey(item: Command) {
 function matches(item: Result, query: string) {
   // Sessions come from the server, which can also match the first message.
   if (item.kind === 'session') return true;
+  if (item.kind === 'settings' && item.id.includes(query)) return true;
   return [item.name, item.detail, item.type].some(s => s?.toLowerCase().includes(query));
 }
 

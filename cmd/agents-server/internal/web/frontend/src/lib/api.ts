@@ -87,7 +87,7 @@ export async function login(token: string): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
   });
-  if (!res.ok) throw new Error('invalid token');
+  if (!res.ok) throw httpError(res);
   setToken(token, { persist: false });
   return true;
 }

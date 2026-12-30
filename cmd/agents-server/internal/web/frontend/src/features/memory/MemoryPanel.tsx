@@ -91,7 +91,7 @@ function FileView({ file, scopeName, refreshing, onBack, onEdit, onDelete, onRef
   return (
     <>
       <header className="memory-file-header">
-        <Button autoFocus className="memory-back" size="small" variant="invisible" leadingVisual={ChevronLeftIcon} onClick={onBack}>
+        <Button autoFocus className="memory-back" variant="invisible" leadingVisual={ChevronLeftIcon} onClick={onBack}>
           Files
         </Button>
         <Breadcrumbs className="memory-path">
@@ -273,7 +273,7 @@ function MemoryBrowser({ scopes, active, select, refreshScopes }: {
                 Refresh
               </ActionList.Item>
             </SplitButton>
-          ) : <Button size="small" leadingVisual={SyncIcon} onClick={refresh} disabled={loading}>Refresh</Button>}
+          ) : <Button leadingVisual={SyncIcon} onClick={refresh} disabled={loading}>Refresh</Button>}
         </PageHeader.Actions>}
       </PageHeader>
       {error && <LoadError what="files" error={error} onRetry={reload} />}

@@ -27,7 +27,7 @@ vi.mock('@primer/react', async () => {
       items.map(item => <Button key={item.text} onClick={() => onSelectedChange(item)}>{item.text}</Button>),
     SegmentedControl: Object.assign(Box, { Button }),
     RelativeTime: ({ datetime }: { datetime: string }) => <time dateTime={datetime} />,
-    ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: Box, Button }),
+    ActionMenu: Object.assign(Box, { Anchor: Box, Overlay: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>, Button }),
     ActionList: Object.assign(Box, {
       LeadingVisual: () => null, Divider: 'hr',
       Item: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) =>
@@ -125,7 +125,7 @@ describe('Triggers', () => {
     fire.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ task_id: 'task' }); }));
     await render();
     const menu = () => host.querySelector<HTMLButtonElement>('[aria-label="Actions for Review in Engineering"]')!;
-    expect(button('Disable').closest('.row-actions-menu')).not.toBeNull();
+    expect(button('Disable').closest('[role="menu"]')).not.toBeNull();
     expect(menu().disabled).toBe(false);
     await click('Run now');
     expect(menu().disabled).toBe(true);

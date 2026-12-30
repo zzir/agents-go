@@ -16,7 +16,7 @@ vi.mock('@primer/react', () => {
     AnchoredOverlay: ({ renderAnchor, open, onOpen, onClose, children }: {
       renderAnchor: (props: object) => ReactNode; open: boolean; onOpen: () => void; onClose: () => void; children: ReactNode;
     }) => <>{renderAnchor({ onClick: open ? onClose : onOpen })}{open && <div role="dialog">{children}</div>}</>,
-    ActionList: Object.assign(Pass, { Group: Pass, GroupHeading: Pass, Divider: Pass, LeadingVisual: Pass, TrailingVisual: Pass, Description: Pass, Item }),
+    ActionList: Object.assign(Pass, { Divider: () => <hr />, LeadingVisual: Pass, TrailingVisual: Pass, Description: Pass, Item }),
   };
 });
 
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function mount(compact = false, hubs?: ComponentProps<typeof UserMenu>['hubs']) {
-  const account = { me: { id: 'me', name: 'Local' }, loading: false, error: false, reload: vi.fn() };
+  const account = { me: { id: 'me', name: 'Local', email: 'user@example.org' }, loading: false, error: false, reload: vi.fn() };
   act(() => root.render(
     <MeContext value={account}><UserMenu hubs={hubs} compact={compact} onSettingsOpen={settings} /></MeContext>,
   ));
@@ -53,10 +53,14 @@ describe('UserMenu', () => {
     const anchor = mount(compact, { active, onWorkflows, onIM, notice: { info: '2 awaiting approval', count: 2 } });
     expect(anchor.querySelector('.user-menu-dot') !== null).toBe(!compact);
     expect(anchor.querySelector('.user-menu-chevron') !== null).toBe(!compact);
+    expect(anchor.querySelector('.user-menu-name')?.textContent).toBe(compact ? undefined : 'Local');
     expect(anchor.querySelector('.user-menu-avatar .im-count')?.textContent).toBe(compact ? '2' : undefined);
     expect(anchor.getAttribute('aria-description')).toContain('2 awaiting approval');
     expect(el.querySelector('.user-menu-count')).toBeNull();
     act(() => anchor.click());
+    const menu = el.querySelector('[role="dialog"]')!;
+    expect(menu.textContent).not.toMatch(/Local|user@example\.org/);
+    expect(menu.firstElementChild).toBe(action('Workflows'));
     expect(el.querySelector('.user-menu-count')?.textContent).toBe('2');
     expect(el.querySelector('[aria-current="page"]')).toBe(action(active === 'im' ? 'IM' : 'Workflows'));
     act(() => action('Workflows').click());
@@ -92,7 +96,7 @@ describe('UserMenu', () => {
     expect(anchor.textContent).not.toContain('Local');
     act(() => anchor.click());
     expect(el.querySelector('[role="dialog"]')!.textContent).not.toContain('Theme');
-    expect(action('Settings')).toBeDefined();
+    expect(el.querySelector('[role="dialog"]')!.firstElementChild).toBe(action('Settings'));
     expect(action('Workflows')).toBeUndefined();
     expect(action('IM')).toBeUndefined();
     expect(anchor.querySelector('.user-menu-chevron, .user-menu-dot')).toBeNull();

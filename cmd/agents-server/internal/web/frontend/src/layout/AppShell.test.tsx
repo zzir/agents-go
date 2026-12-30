@@ -15,8 +15,8 @@ vi.mock('@primer/react/experimental', () => ({
 }));
 vi.mock('@primer/react', () => ({
   ...primer,
-  Button: ({ variant, leadingVisual: Icon, ...props }: ComponentProps<'button'> & { variant: string; leadingVisual: React.ElementType }) =>
-    <button data-variant={variant} {...props}><Icon />{props.children}</button>,
+  Button: ({ variant, leadingVisual: Icon, ...props }: ComponentProps<'button'> & { variant: string; leadingVisual?: React.ElementType }) =>
+    <button data-variant={variant} {...props}>{Icon && <Icon />}{props.children}</button>,
   IconButton: ({ 'aria-label': label, 'aria-expanded': expanded, 'aria-controls': controls, description, onClick, ref }: ComponentProps<'button'> & { description?: string }) =>
     <button aria-label={label} aria-expanded={expanded} aria-controls={controls} data-description={description} onClick={onClick} ref={ref} />,
 }));
@@ -77,6 +77,7 @@ it('renders the styled shortcut before the command palette has ever opened', () 
   const { onCommands } = mount(false, false);
   const trigger = button('Command palette');
   expect(trigger.dataset.variant).toBe('invisible');
+  expect(trigger.querySelector('svg')).toBeNull();
   expect(trigger.querySelector('kbd')?.textContent).toBe('Mod+k');
   expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Control+k Meta+k');
   expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
@@ -103,7 +104,7 @@ it.each([true, false])('moves hub shortcuts out of the account menu only on the 
   expect(host.querySelector('.sidebar-footer')).toBeNull();
   expect(button('Account menu').dataset.hub).toBeUndefined();
   expect(labels('.sidebar-rail-account')).toEqual(['Account menu']);
-  expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', 'Command palette', ...hubs, 'Account menu']);
+  expect(labels('.sidebar-rail')).toEqual(['Expand sidebar', 'Search', 'New', ...hubs, 'Account menu']);
   expect(labels('.sidebar-rail-foot')).toEqual([...hubs, 'Account menu']);
   click('IM');
   click('Workflows');

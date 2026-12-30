@@ -209,7 +209,7 @@ cite it as `invariant 42`. For public contracts see the
 | 92 | Apply browser-local themes immediately, including for read-only members. System remembers one swatch per mode. Set theme attributes only on the root element before paint. Code and terminals use its tokens. |
 | 94 | The Inspector header shows the view, name and count. Keep status, ID and figures on the back row with secondary actions below. Back restores row and scroll. Close restores focus to the opener. |
 | 99 | Keep desktop captions and switch descriptions to one line. Expose clipped supplied text on hover. Test registry descriptions with `TestDescriptionsFitOneLine`. |
-| 125 | Up to 767px, reserve separate 44×44px tap targets including split buttons. Use 32px actions and square icon buttons in the sidebar, Inspector, Workflows and IM. IM source and detail back rows use 44px plus border. |
+| 125 | Up to 767px, reserve separate 44×44px tap targets including split buttons. Use 36px for single-line fields and regular actions, 32px for compact actions and icons. Use 16px field text and 14px button labels. IM source and detail back rows use 44px plus border. |
 | 126 | Separate wrapping fields with spacing and use decorative dots only for short single-line pairs. Separate actions and long explanations. Keep zeros, punctuation and wire formats intact. |
 | 127 | [Routes](../tutorial/workbench.md#bookmark-a-view) identify the current view. Hub roots select default tabs. Detail paths append IDs. Only recognized paths or `#/` host `?settings` or `?settings=<tab>`. |
 

@@ -10,18 +10,11 @@
   color: var(--fgColor-muted);
 }
 
-.command-search:focus-within > svg { color: var(--fgColor-accent); }
-.command-search input {
+.command-search [data-component="TextInput"],
+.command-scope [data-component="TextInput"] {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  color: var(--fgColor-default);
-  background: none;
-  font: var(--base-text-size-md)/1.5 var(--fontStack-sansSerif);
 }
-.command-search input:focus { outline: none; }
-.command-search input::placeholder { color: var(--fgColor-muted); }
 
 .command-body {
   display: flex;
@@ -158,8 +151,13 @@
 }
 .shortcut-help dd { display: flex; gap: var(--base-size-4); margin-inline-start: auto; }
 
+@media (min-width: 768px) and (pointer: coarse) {
+  .command-dialog :is(button, [data-component="TextInput"]) { min-height: var(--touch-target); }
+  .command-search button { min-width: var(--touch-target); }
+}
+
 @media (max-width: 767px), (pointer: coarse) {
-  .command-item, .command-footer button { min-height: var(--touch-target); }
+  .command-item { min-height: var(--touch-target); }
   .command-body { max-height: calc(100dvh - 160px); }
   .command-footer { padding-block: 0; }
   .command-footer > span:first-child { display: none; }
@@ -173,18 +171,8 @@
     font-size: var(--base-text-size-xs);
     border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
   }
-  .command-scope select {
-    flex: 1;
-    height: var(--touch-target);
-    font: inherit;
-    font-weight: var(--base-text-weight-semibold);
-    color: var(--fgColor-default);
-    background: var(--overlay-bgColor);
-    border: none;
-  }
   .command-enter { display: none; }
   .command-search { gap: var(--base-size-8); padding: var(--base-size-8) var(--base-size-12); }
-  .command-search button { min-height: var(--touch-target); min-width: var(--touch-target); }
   .command-item { gap: var(--base-size-8); }
   .command-footer { gap: var(--base-size-4); }
 }

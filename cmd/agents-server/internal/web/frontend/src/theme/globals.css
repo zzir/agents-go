@@ -75,7 +75,7 @@ a:hover {
    chat top bar, and side-panel header — they must sit on the same 48px line. */
 :root {
     --topbar-height: var(--base-size-48, 48px);
-    --touch-target: var(--base-size-44, 44px);
+    --touch-target: var(--control-minTarget-coarse, 44px);
     --touch-control: var(--base-size-32, 32px);
     --touch-inset: var(--base-size-6, 6px);
     /* Align the account row with the collapsed terminal, including the top border. */
@@ -434,8 +434,12 @@ a:hover {
     font: inherit;
     cursor: pointer;
 }
-.user-menu-trigger:hover:not(:disabled) {
-    background: var(--control-transparent-bgColor-hover);
+.user-menu-trigger:enabled:hover {
+    background-color: var(--button-invisible-bgColor-hover);
+}
+.user-menu-trigger[aria-expanded="true"],
+.user-menu-trigger:enabled:active {
+    background-color: var(--button-invisible-bgColor-active);
 }
 .user-menu-trigger:disabled {
     cursor: default;
@@ -451,9 +455,6 @@ a:hover {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-.user-menu-identity {
-    overflow-wrap: anywhere;
 }
 
 /* Main content area */
@@ -927,29 +928,8 @@ a:hover {
         --settings-inset: var(--base-size-16);
     }
 
-    .settings-panel [data-component="ButtonGroup"] button,
-    .settings-editor .form-actions button,
-    .settings-editor .settings-groups button[data-size][data-variant="default"],
-    .system-agent-fields button[data-size] {
-        min-width: var(--touch-target);
-        min-height: var(--touch-target);
-    }
-
-    .settings-panel [data-component="ButtonGroup"] > div {
-        margin-inline-end: 0;
-    }
-
     .settings-field-pair {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-    }
-
-    :is(.settings-editor, .hub-editor) :is(input, textarea, select) {
-        font-size: 16px;
-    }
-
-    .settings-editor [data-component="TextInput"]:has(input, select),
-    .system-agent-fields [data-component="TextInput"]:has(select) {
-        min-height: var(--touch-target);
     }
 
     /* A responsive SegmentedControl becomes a menu button on phones. */
@@ -1385,11 +1365,6 @@ textarea.textarea-grow.textarea-rows-4 {
     color: var(--fgColor-accent);
 }
 
-.checkbox-group-toggle > .disclosure-header:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px var(--bgColor-accent-muted);
-}
-
 .checkbox-group-toggle > .disclosure-body {
     grid-column: 1 / -1;
 }
@@ -1555,12 +1530,11 @@ nav.list-pagination {
   padding: 0;
   min-width: 0;
 }
-/* The fieldset disables through the ancestor, which Primer's wrappers do not
-   see: paint the disabled look on the boxes ourselves. */
-.readonly-form .TextInput-wrapper:has(:disabled),
-.readonly-form textarea:disabled,
-.readonly-form select:disabled {
-  background-color: var(--control-bgColor-disabled, var(--bgColor-disabled));
+/* Fieldset disabling does not set data-disabled on Primer's field wrappers. */
+.readonly-form:disabled [data-component="TextInput"] {
+  background-color: var(--control-bgColor-disabled);
+  border-color: var(--control-borderColor-disabled);
+  box-shadow: none;
 }
 .readonly-form :is(input, textarea, select):disabled {
   color: var(--fgColor-muted);

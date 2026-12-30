@@ -140,10 +140,6 @@
   }
   .terminal-panel-header { gap: 0; padding-inline: var(--base-size-4); }
   .terminal-panel-actions { gap: 0; }
-  .terminal-panel-actions button {
-    width: var(--touch-target);
-    height: var(--touch-target);
-  }
   .terminal-switch { padding-inline: var(--base-size-6); }
 }
 

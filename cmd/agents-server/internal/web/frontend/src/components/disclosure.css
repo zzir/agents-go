@@ -34,6 +34,10 @@
   user-select: none;
   text-align: left;
 }
+.disclosure-header:focus-visible {
+  outline: 2px solid var(--focus-outlineColor);
+  outline-offset: -2px;
+}
 .disclosure-header[aria-disabled="true"] { cursor: default; }
 .disclosure:has(> .disclosure-actions) {
   display: grid;

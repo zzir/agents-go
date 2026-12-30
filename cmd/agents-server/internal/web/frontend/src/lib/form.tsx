@@ -61,7 +61,7 @@ export function seg(
   // Long labels need the same narrow dropdown as a row of five options.
   const variant = layout ?? (options.length > 4 ? ({ narrow: 'dropdown' } as const) : undefined);
   return fc(label, (
-    <SegmentedControl aria-label={label} size="small" variant={variant}>
+    <SegmentedControl aria-label={label} variant={variant}>
       {options.map(([v, text]) => (
         <SegmentedControl.Button key={v} selected={value === v} onClick={() => onChange(v)}>
           {text}

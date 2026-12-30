@@ -16,7 +16,9 @@ the `agents-server` binary is at the top level.
 ./agents-server
 ```
 
-Open `http://127.0.0.1:9527` and paste the token printed at startup.
+Open `http://127.0.0.1:9527` and enter the **Auth token** printed at
+startup. If you configured a token yourself, use that value. The workbench
+asks for a model provider's API key only after you sign in.
 By default, the server keeps its SQLite database in `data.db` in the
 current directory. See [configuration](../reference/configuration.md)
 to change the address, port or database.
@@ -263,8 +265,9 @@ for the exchange, with a *Queued input* row where the run picked it up.
 
 ## Jump to a session or resource
 
-Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux. You can also
-open **Command palette** beside your account, or in the phone header.
+Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux to open the
+**Command palette**. You can also click the shortcut beside your name in
+the expanded sidebar or tap the search icon in the phone header.
 Type a name, use the arrow keys to highlight a result and press Enter.
 Escape closes the palette. Press **?** outside text fields, menus, dialogs
 and the terminal for keyboard shortcuts.

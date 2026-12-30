@@ -105,7 +105,7 @@ describe('MemoryPanel', () => {
     const menu = button('More memory actions')!;
     // An inline IconButton shifts down on the title's taller line box.
     expect(menu.dataset.component).toBe('ActionMenu.Button');
-    expect(create.dataset.size).toBe('small');
+    expect(create.dataset.size).toBe('medium');
     expect(menu.dataset.size).toBe(create.dataset.size);
   });
 

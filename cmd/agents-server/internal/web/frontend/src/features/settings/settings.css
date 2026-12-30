@@ -67,27 +67,25 @@
   background: var(--borderColor-default);
 }
 
-/* A phone stacks each row: the control under its text, the seven closer together. */
+/* Keep each palette on its own line if the full set cannot fit. */
 @media (max-width: 767px) {
-  .theme-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .theme-swatches {
-    gap: clamp(5px, 2vw, var(--base-size-8));
+  .theme-row { grid-template-columns: minmax(0, 1fr); }
+  .theme-swatches { flex-wrap: wrap; gap: 0; }
+  .theme-swatch { margin: var(--touch-inset); }
+  .theme-swatch::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * (var(--touch-inset) + var(--borderWidth-thin)));
   }
 }
-
-@media (max-width: 380px) {
-  .theme-swatches .theme-swatch {
-    width: 26px;
-    height: 26px;
-  }
+@media (max-width: 379px) {
+  .theme-swatches-divider { flex-basis: 100%; height: 0; }
 }
 
 .theme-swatch {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: var(--base-size-32);
+  height: var(--base-size-32);
   padding: 0;
   border: 1px solid var(--borderColor-default);
   border-radius: 50%;

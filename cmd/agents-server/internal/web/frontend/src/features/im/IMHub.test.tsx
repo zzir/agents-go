@@ -814,7 +814,7 @@ describe('IM account boundaries', () => {
     expect(list.textContent).toContain('3 queued');
     expect(buttons(name)).toHaveLength(1);
     expect(buttons('Actions for ' + name)).toHaveLength(1);
-    expect(buttons('Deliveries')[0].closest('.row-actions-menu')).not.toBeNull();
+    expect(buttons('Deliveries')[0].closest('[role="menu"]')).not.toBeNull();
     expect(buttons('Deliveries')).toHaveLength(1);
     expect(buttons('Verify (2)')).toHaveLength(1);
     await input(search, '');

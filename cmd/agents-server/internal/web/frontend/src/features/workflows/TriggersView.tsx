@@ -58,7 +58,7 @@ export function TriggersView({ sessionId, hidden }: { sessionId: string | null; 
       </PageHeader>
 
       <ListToolbar inputRef={searchRef} search={{ placeholder: 'Search triggers', value: search, onChange: changeSearch }}>
-        <Button variant="primary" size="small" onClick={() => actions.setEditing('new')}>New trigger</Button>
+        <Button variant="primary" onClick={() => actions.setEditing('new')}>New trigger</Button>
       </ListToolbar>
       {actions.minted && <SecretBox trigger={actions.minted} />}
       <TriggerListState loading={loading} error={error} onRetry={reload} count={list.length} />

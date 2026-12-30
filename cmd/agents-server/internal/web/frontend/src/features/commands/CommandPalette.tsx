@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, Dialog, IconButton } from '@primer/react';
+import { Button, Dialog, IconButton, Select, TextInput } from '@primer/react';
 import { KeybindingHint } from '@primer/react/experimental';
 import {
   ArrowDownLeftIcon, ClockIcon, CommentDiscussionIcon, DependabotIcon, FileDirectoryIcon, GearIcon,
-  HistoryIcon, PlusIcon, QuestionIcon, SearchIcon, WorkflowIcon, XIcon, ZapIcon,
+  HistoryIcon, PlusIcon, QuestionIcon, SearchIcon, WorkflowIcon, XCircleFillIcon, XIcon, ZapIcon,
 } from '@primer/octicons-react';
 import type { DialogTab } from '@/layout/PanelDialog';
 import { isComposing, paletteShortcut } from '@/lib/keyboard';
@@ -42,7 +42,7 @@ const shortcuts = [
 export function ShortcutHelp({ close }: { close: () => void }) {
   const body = useRef<HTMLDivElement>(null);
   return (
-    <Dialog title="Keyboard shortcuts" width="large" initialFocusRef={body} onClose={close} className="mobile-actions">
+    <Dialog title="Keyboard shortcuts" width="large" initialFocusRef={body} onClose={close}>
       <div className="shortcut-help" tabIndex={-1} ref={body}>
         {shortcuts.map(([section, rows]) => <section key={section}>
           <h3>{section}</h3>
@@ -106,12 +106,12 @@ export function CommandPalette({ userId, settings, admin, close, choose }: {
       initialFocusRef={input} onClose={close}
       renderHeader={({ dialogLabelId }) => <div className="command-search">
         <h2 id={dialogLabelId} className="sr-only">Command palette</h2>
-        <SearchIcon size={20} />
-        <input ref={input} role="combobox" aria-label="Search workbench" autoComplete="off"
+        <TextInput ref={input} leadingVisual={SearchIcon} role="combobox" aria-label="Search workbench" autoComplete="off"
           aria-expanded="true" aria-controls={id} aria-activedescendant={activeId}
           aria-autocomplete="list" placeholder="Search or jump to…" value={text} onKeyDown={onKey}
-          onChange={event => { setText(event.target.value); reset(); }} />
-        {text && <Button size="small" variant="invisible" onClick={() => { setText(''); reset(); }}>Clear</Button>}
+          onChange={event => { setText(event.target.value); reset(); }}
+          trailingAction={text ? <TextInput.Action icon={XCircleFillIcon} aria-label="Clear search field"
+            onClick={() => { setText(''); reset(); }} /> : undefined} />
         <IconButton icon={XIcon} variant="invisible" aria-label="Close command palette" onClick={close} />
       </div>}
       renderFooter={() => null}
@@ -126,9 +126,9 @@ export function CommandPalette({ userId, settings, admin, close, choose }: {
       </div>
       <label className="command-scope">
         Search in
-        <select aria-label="Search in" value={filter} onChange={event => { setFilter(event.target.value as Filter); reset(); }}>
-          {filters.map(f => <option key={f} value={f}>{f === 'All' ? 'All categories' : f}</option>)}
-        </select>
+        <Select aria-label="Search in" value={filter} onChange={event => { setFilter(event.target.value as Filter); reset(); }}>
+          {filters.map(f => <Select.Option key={f} value={f}>{f === 'All' ? 'All categories' : f}</Select.Option>)}
+        </Select>
       </label>
       {retry && <div className="command-warning" role="alert">Some results are unavailable.
         <Button size="small" onClick={retry}>Retry</Button>

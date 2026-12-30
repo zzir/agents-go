@@ -12,7 +12,7 @@ vi.mock('@primer/react', async () => {
     ...(await import('@/components/splitButtonTestStub')).splitButtonStub,
     PageHeader, Stack: box(), Label: box(),
     Flash: (p: Record<string, unknown>) => <div role="alert">{p.children as ReactNode}</div>,
-    TextInput: () => <input />,
+    TextInput: ({ size = 'medium' }: { size?: string }) => <input data-size={size} />,
     useConfirm: () => async () => true,
   };
 });
@@ -41,6 +41,7 @@ async function mount(props: Props, rows: ReactNode = null, readOnly = false) {
     </ReadOnlyContext>,
   ));
   return {
+    toolbar: () => [...el.querySelectorAll<HTMLElement>('.list-toolbar input, .list-toolbar button[data-component]')],
     buttons: () => [...el.querySelectorAll('button')],
     alert: () => el.querySelector('[role="alert"]'),
     blankslate: () => el.querySelector('[data-blankslate]'),
@@ -51,6 +52,13 @@ async function mount(props: Props, rows: ReactNode = null, readOnly = false) {
 }
 
 describe('CrudPanel header actions', () => {
+  it('keeps the search field and both halves of New at the standard Primer size', async () => {
+    const search = { value: '', placeholder: 'Search agents', onChange: vi.fn() };
+    const p = await mount({ search, addMenu: <button>Import</button> });
+    expect(p.toolbar().map(control => control.dataset.size)).toEqual(['medium', 'medium', 'medium']);
+    await p.unmount();
+  });
+
   it('keeps a single Add button without alternative actions', async () => {
     const onAdd = vi.fn();
     const p = await mount({ onAdd });

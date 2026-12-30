@@ -73,7 +73,7 @@ export function MobileInspector({ panel, onPanelChange, attention = 0 }: Pick<Ch
             data-lens-trigger="mobile" data-active={!!panel} />
         </ActionMenu.Anchor>
         <ActionMenu.Overlay align="end">
-          <ActionList className="inspector-menu">
+          <ActionList>
             {lenses.map(({ kind, icon: Icon, label }) => (
               <ActionList.Item key={kind} active={activeLens(panel) === kind}
                 // Let Primer return focus to the anchor before the panel takes it.
@@ -123,7 +123,6 @@ export function ChatTopBar({
               <IconButton
                 icon={KebabHorizontalIcon}
                 variant="invisible"
-                size="small"
                 aria-label={`Actions for ${binding.workspaceName}`}
                 disabled={workspaceMenu.busy}
               />
@@ -178,15 +177,15 @@ export function ChatTopBar({
         )}
       </div>
       {sessionId && (
-        <div className="chat-topbar-actions mobile-actions">
+        <div className="chat-topbar-actions">
           {lenses.map(({ kind, label, icon }) => {
             const active = activeLens(panel) === kind;
             const count = kind === 'tasks' ? attention : 0;
             return (
               <span key={kind} className="inspector-trigger">
-                <IconButton icon={icon} variant="invisible" size="small" aria-label={label}
+                <IconButton icon={icon} variant="invisible" aria-label={label}
                   description={count ? `Tasks · ${count} needing attention` : undefined}
-                  aria-pressed={active} data-lens-trigger={kind}
+                  aria-expanded={active} data-lens-trigger={kind}
                   onClick={() => onPanelChange(active ? null : { kind })} />
                 <AttentionCount count={count} />
               </span>

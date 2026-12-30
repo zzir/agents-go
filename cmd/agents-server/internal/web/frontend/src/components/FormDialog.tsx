@@ -19,7 +19,7 @@ export function FormDialog({
 }: FormDialogProps) {
   const close = () => { if (!saving) onClose(); };
   return (
-    <Dialog width="large" {...props} className="mobile-actions" onClose={close}
+    <Dialog width="large" {...props} onClose={close}
       footerButtons={[
         { content: cancelLabel, onClick: close, disabled: saving },
         { buttonType: 'primary', content: saving ? savingLabel : saveLabel, onClick: onSave, disabled: saving || saveDisabled },

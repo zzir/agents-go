@@ -34,7 +34,7 @@ export function AppearanceSection() {
         <div className="theme-row-title">Theme mode</div>
         {/* onChange plus `selected` is Primer's controlled form: a swatch
             click also moves the mode, which an uncontrolled control would not show. */}
-        <SegmentedControl aria-label="Theme mode" size="small" onChange={i => setPreference(MODES[i][0])}>
+        <SegmentedControl aria-label="Theme mode" onChange={i => setPreference(MODES[i][0])}>
           {MODES.map(([value, text]) => (
             <SegmentedControl.Button key={value} selected={preference === value}>{text}</SegmentedControl.Button>
           ))}

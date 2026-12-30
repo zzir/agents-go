@@ -22,7 +22,7 @@ export function ScopeFilter() {
   const { mine, setMine } = filter;
   return (
     <ActionMenu>
-      <ActionMenu.Button className="list-owner-filter" size="small" leadingVisual={FilterIcon}>
+      <ActionMenu.Button className="list-owner-filter" leadingVisual={FilterIcon}>
         Show: {mine ? 'Mine' : 'All'}
       </ActionMenu.Button>
       <ActionMenu.Overlay align="end" width="auto">

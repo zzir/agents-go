@@ -55,7 +55,7 @@
   gap: var(--base-size-4) var(--base-size-8);
 }
 
-.server-fields .server-setting > * {
+:where(.server-fields) .server-setting > * {
   grid-area: input;
   min-width: 0;
   margin-top: 0;
@@ -63,7 +63,6 @@
 
 .server-fields .server-setting > label {
   grid-area: label;
-  line-height: var(--base-size-28);
 }
 
 .server-fields .server-setting > [data-component="FormControl.Caption"] {
@@ -80,8 +79,14 @@
   grid-template-areas: "label label" "input save" "caption caption";
 }
 
-.server-fields .server-setting-number > label {
-  line-height: inherit;
+.server-fields .server-setting:not(.server-setting-number) {
+  grid-template-rows: minmax(var(--control-medium-size, 32px), auto);
+}
+
+@media (max-width: 767px) {
+  .server-fields .server-setting:not(.server-setting-number) {
+    grid-template-rows: minmax(var(--touch-target), auto);
+  }
 }
 
 @container (min-width: 520px) {

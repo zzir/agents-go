@@ -1,11 +1,10 @@
 /* The login page: the sign-in control centered on the page. */
 .login-page {
   display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100vh;
   height: 100dvh;
-  padding: var(--base-size-32);
+  overflow-y: auto;
+  padding: var(--base-size-16);
   background: var(--bgColor-default);
 }
 
@@ -14,11 +13,9 @@
   flex-direction: column;
   gap: var(--base-size-16);
   width: 100%;
-  max-width: 320px;
+  max-width: 352px;
+  margin: auto;
+  padding: var(--base-size-16);
 }
 
-.login-heading {
-  margin: 0 0 var(--base-size-4);
-  font-size: var(--base-text-size-xl);
-  font-weight: var(--base-text-weight-semibold);
-}
+.login-card h1 { text-align: center; }
